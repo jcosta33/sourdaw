@@ -1,5 +1,6 @@
 import { loopStationStore } from '../../stores/loopStationStore';
 
+import { loopSlotAudio } from './loopSlotAudio';
 import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 
 /**
@@ -27,7 +28,12 @@ export function stopSlot(slotId: string, releaseBuffer = false): void {
             if (slot.layers.length === 0) {
                 return { ...slot, state: 'empty' as const, lengthBeats: 0 };
             }
-            return { ...slot, state: 'stopped' as const };
+            const owner = loopSlotAudio.get(slotId);
+            return {
+                ...slot,
+                state: 'stopped' as const,
+                overdubHistory: owner?.kind === 'loop' ? owner.history?.direction : undefined,
+            };
         }),
     });
 }

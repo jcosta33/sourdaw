@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 
 import { type AudioEngine } from '../models/AudioEngineState';
 import { type AudioPreviewIntent } from '../models/AudioPreviewIntent';
@@ -213,17 +214,19 @@ function startAuditionNote(trackId: string, pitch: number, velocity: number): ()
         const dn = exactDeviceNode ?? parentStrip.deviceNodes.find((data) => hostsPadOutputs(data.type));
 
         if (dn?.toasterControls?.ready) {
-            let pad = pitch - 36;
+            let pad: number | null = resolveToasterPadIndex(pitch);
+            let note = TOASTER_NEUTRAL_MIDI_NOTE;
 
             if (toasterParentTrack) {
                 const children = trackCandidates?.filter((time) => time.parentId === toasterParentTrack.id) || [];
-                const childPad = children.findIndex((time) => time.id === trackId);
-                if (childPad !== -1) {
-                    pad = childPad;
-                }
+                pad = children.findIndex((time) => time.id === trackId);
+                note = pitch;
+            }
+            if (pad === null || pad < 0) {
+                return () => {};
             }
 
-            dn.toasterControls.noteOn(pad, velocity ?? 100, pitch);
+            dn.toasterControls.noteOn(pad, velocity, note);
             return () => {
                 dn.toasterControls?.noteOff(pad);
             };

@@ -400,4 +400,20 @@ describe('versioned Loop Station Record arguments', () => {
         expect(validateVersionedCommandArguments('toggleLoopRecord', { ...oldPayload, feedback: '50' })).toBe(false);
         expect(validateVersionedCommandArguments('toggleLoopRecord', { feedback: 50 })).toBe(false);
     });
+
+    it.each(['undo', 'redo'])('admits the %s history direction', (direction) => {
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { slotId: 'loop-1', direction })).toBe(true);
+    });
+
+    it.each([
+        { slotId: 'loop-1', direction: 'undo', feedback: 50 },
+        { slotId: 'loop-1', direction: 'redo', feedback: 0 },
+        { slotId: 'loop-1', direction: 'reset' },
+        { slotId: 'loop-1', direction: 1 },
+        { slotId: 1, direction: 'undo' },
+        { slotId: null, direction: 'redo' },
+        { direction: 'undo' },
+    ])('rejects malformed or mixed history arguments %j', (payload) => {
+        expect(validateVersionedCommandArguments('toggleLoopRecord', payload)).toBe(false);
+    });
 });

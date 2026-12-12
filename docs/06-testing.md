@@ -965,7 +965,7 @@ recorded cwd and receipt ownership still come from the stopped lane.
 
 Vitest config is in `vite.config.ts` (`test` and `test.coverage` blocks). Global setup is `src/setupTests.ts`, which loads `@testing-library/jest-dom`. Coverage uses `@vitest/coverage-istanbul`.
 
-CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.test.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
+CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
 
 ---
 
@@ -1037,12 +1037,22 @@ its result to the required `Gate`. The unit coverage artifact contains the HTML 
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
 wall-clock durations.
 
-The isolated PR coverage child computes all file assignments using Vitest's default sharder, then
-assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to the last shard to spread the
-work of the Agent acceptance corpus. It requires exactly one collected copy of that file and the
-six-shard matrix. It also assigns selected measured expensive specs to shard one. Every other file
-keeps its default assignment, and Vitest still orders the selected files for dispatch. Nightly and
-local runs use Vitest's default sequencer.
+The isolated PR coverage child computes all six assignments from the collected Vitest specs. It
+requires exactly one copy of `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` and
+reserves its measured cost on shard six. It places the other measured expensive specs from longest
+to shortest on the lightest shard. The remaining specs start in equal path-hash ranges. Each shard
+keeps the portion of its range that fits its estimated capacity, and the excess fills the other
+shards. Every collected project occurrence keeps its own specification. Vitest still orders the
+selected files for dispatch. Nightly and local runs use Vitest's default sequencer.
+
+Refresh `scripts/prUnitTestDurations.ts` from successful full PR coverage runs on the hosted
+Linux runners. Use per-file Vitest durations from the parallel coverage invocation in each
+`Run shard` log. Take the median across runs and retain specs present in every source run with
+at least 15 seconds of median test time, rounded to the nearest second. The sequencer also budgets
+1.8 seconds of equivalent work per file for transforms, imports, environment and setup. This
+estimate comes from the non-test share of the parallel Vitest duration per file, converted using
+the ratio of test wall time to reported test time. Keep the isolated serial preflight outside
+these estimates and compare any refresh against separate full runs.
 
 Coverage applies to production TypeScript and TSX under `src/`. It excludes declarations, test
 specs and test helpers, the test setup and the app bootstrap entry point. The coverage configuration

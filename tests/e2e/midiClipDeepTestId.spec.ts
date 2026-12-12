@@ -1,84 +1,89 @@
-import { test, expect } from './e2eTest';
-import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { type Page } from '@playwright/test';
 
-test.describe('MIDI clip deep operations — test-id targeted', () => {
+import { expect, test } from './e2eTest';
+import { add_midi_track, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+
+async function openNewMidiClip(page: Page): Promise<void> {
+    await add_midi_track(page);
+    const canvas = page.getByLabel('Timeline editor surface');
+    const pianoRoll = page.getByLabel('Piano roll editor');
+    await expect(canvas).toBeVisible();
+    await expect(pianoRoll).toHaveCount(0);
+    await canvas.click({ button: 'right', position: { x: 300, y: 30 } });
+    await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
+
+    const browse = page.getByRole('button', { name: 'Browse timeline clips' });
+    await browse.click();
+    const clips = page.getByRole('listbox', { name: 'Timeline clips' });
+    await expect(clips.getByRole('option', { name: /^New midi clip, .+, MIDI clip, start beat /i })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('listbox', { name: 'Timeline clips' })).not.toBeVisible();
+
+    await canvas.dblclick({ position: { x: 300, y: 30 } });
+    await expect(pianoRoll).toBeVisible();
+}
+
+test('Pop Song contains a MIDI track and no seeded clips', async ({ page }) => {
+    test.setTimeout(120000);
+    await setupWorkspace(page);
+    await launch_from_template({ page, template_name: 'Pop Song' });
+    const trackList = page.getByRole('grid', { name: /Track list/i }).first();
+    const bass = trackList.locator('[data-track-id]').filter({ has: page.getByText('Bass', { exact: true }) });
+    await expect(bass).toHaveCount(1);
+    await bass.click();
+    await expect(bass).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByLabel('MIDI output destination')).toBeVisible();
+    await page.getByRole('button', { name: 'Browse timeline clips' }).click();
+    await expect(page.getByText('No clips', { exact: true })).toBeVisible();
+});
+
+test.describe('MIDI clip toolbar', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
-        await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
-        await page.getByRole('button', { name: 'Pop Song' }).click();
-        await wait_for_workspace_ready(page);
+        await launch_new_project(page);
+        await openNewMidiClip(page);
     });
 
-    test('Pop Song template has tracks with MIDI clips', async ({ page }) => {
-        const trackList = page.getByRole('grid', { name: /Track list/i }).first();
-        const rows = trackList.getByRole('row');
-        const count = await rows.count();
-        expect(count).toBeGreaterThan(0);
+    test('double-clicking a created MIDI clip opens piano roll and changes scale root', async ({ page }) => {
+        const root = page.getByTestId('toolbar-scale-root');
+        await root.selectOption('0');
+        await expect(root).toHaveValue('0');
+        await root.selectOption('2');
+        await expect(root).toHaveValue('2');
     });
 
-    test('double-clicking a clip on timeline opens piano roll', async ({ page }) => {
-        const canvas = page.getByLabel('Timeline editor surface');
-        await expect(canvas).toBeVisible({ timeout: 15_000 });
-
-        // Double-click somewhere in the timeline to try opening a clip.
-        await canvas.dblclick({ position: { x: 200, y: 40 } });
-        await page.waitForTimeout(1000);
-
-        // Piano roll editor should be visible if a clip was found.
-        const pianoRoll = page.locator('[aria-label="Piano roll editor"]');
-        const hasPianoRoll = await pianoRoll.isVisible().catch(() => false);
-        if (hasPianoRoll) {
-            // Scale root selector should be present.
-            await expect(page.getByTestId('toolbar-scale-root')).toBeVisible({ timeout: 5000 });
-        }
+    test('paint mode round-trips', async ({ page }) => {
+        const paint = page.getByTestId('toolbar-paint');
+        await expect(paint).toHaveAttribute('aria-pressed', 'false');
+        await paint.click();
+        await expect(paint).toHaveAttribute('aria-pressed', 'true');
+        await paint.click();
+        await expect(paint).toHaveAttribute('aria-pressed', 'false');
     });
 
-    test('paint mode toggle works in piano roll', async ({ page }) => {
-        const canvas = page.getByLabel('Timeline editor surface');
-        await canvas.dblclick({ position: { x: 200, y: 40 } });
-        await page.waitForTimeout(1000);
-
-        const pianoRoll = page.locator('[aria-label="Piano roll editor"]');
-        if (await pianoRoll.isVisible().catch(() => false)) {
-            const paint = page.getByTestId('toolbar-paint');
-            await expect(paint).toBeVisible({ timeout: 5000 });
-            await expect(paint).toHaveAttribute('aria-pressed', 'false');
-
-            await paint.click();
-            await expect(paint).toHaveAttribute('aria-pressed', 'true');
-        }
+    test('ghost notes round-trip', async ({ page }) => {
+        const ghost = page.getByTestId('toolbar-ghost');
+        await expect(ghost).toHaveAttribute('aria-pressed', 'true');
+        await ghost.click();
+        await expect(ghost).toHaveAttribute('aria-pressed', 'false');
+        await ghost.click();
+        await expect(ghost).toHaveAttribute('aria-pressed', 'true');
     });
 
-    test('ghost notes toggle works in piano roll', async ({ page }) => {
-        const canvas = page.getByLabel('Timeline editor surface');
-        await canvas.dblclick({ position: { x: 200, y: 40 } });
-        await page.waitForTimeout(1000);
-
-        const pianoRoll = page.locator('[aria-label="Piano roll editor"]');
-        if (await pianoRoll.isVisible().catch(() => false)) {
-            const ghost = page.getByTestId('toolbar-ghost');
-            const before = await ghost.getAttribute('aria-pressed');
-            await ghost.click();
-            await page.waitForTimeout(300);
-            await expect(ghost).not.toHaveAttribute('aria-pressed', before ?? '');
-        }
-    });
-
-    test('chord stamp mode reveals chord type selector', async ({ page }) => {
-        const canvas = page.getByLabel('Timeline editor surface');
-        await canvas.dblclick({ position: { x: 200, y: 40 } });
-        await page.waitForTimeout(1000);
-
-        const pianoRoll = page.locator('[aria-label="Piano roll editor"]');
-        if (await pianoRoll.isVisible().catch(() => false)) {
-            const chord = page.getByTestId('toolbar-chord');
-            await chord.click();
-            await page.waitForTimeout(300);
-
-            const chordType = page.getByTestId('toolbar-chord-type');
-            await expect(chordType).toBeVisible({ timeout: 5000 });
-        }
+    test('chord stamp reveals and hides chord type', async ({ page }) => {
+        const chord = page.getByTestId('toolbar-chord');
+        const chordType = page.getByTestId('toolbar-chord-type');
+        await expect(chord).toHaveAttribute('aria-pressed', 'false');
+        await expect(chordType).toHaveCount(0);
+        await chord.click();
+        await expect(chord).toHaveAttribute('aria-pressed', 'true');
+        await expect(chordType).toBeVisible();
+        await expect(chordType).toHaveValue('major');
+        await chordType.selectOption('minor');
+        await expect(chordType).toHaveValue('minor');
+        await chord.click();
+        await expect(chord).toHaveAttribute('aria-pressed', 'false');
+        await expect(chordType).toHaveCount(0);
     });
 });

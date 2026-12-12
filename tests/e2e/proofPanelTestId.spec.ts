@@ -34,47 +34,42 @@ test.describe('Proof device — add to chain', () => {
         expect(devices_after).toBe(devices_before + 1);
     });
 
-    test('shared named tiers retain the earlier controls and their settings', async ({ page }) => {
+    test('named sections remain reachable and preserve the mastering ceiling', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await inspector.getByRole('button', { name: 'Add device' }).click();
         await page.getByRole('menuitem', { name: /^Proof$/ }).click();
         await expect(inspector.getByRole('button', { name: /^Bypass Proof$/i })).toBeVisible();
         await inspector.getByText('Proof', { exact: false }).first().click();
 
-        const selector = page.getByRole('group', { name: 'Effect control detail' });
-        await expect(selector).toBeVisible();
-        await expect(selector.getByRole('button', { name: 'play', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        const ceiling = page.getByRole('slider', { name: 'Mission limiter ceiling', exact: true });
+        const selector = page.getByRole('group', { name: 'Proof editor sections' });
+        const ceiling = page.getByRole('slider', { name: 'Master limiter ceiling', exact: true });
         await expect(ceiling).toBeVisible();
         const before = await ceiling.getAttribute('aria-valuenow');
         if (before === null) {
-            throw new Error('Proof mission ceiling has no current value');
+            throw new Error('Proof ceiling has no current value');
         }
-
-        for (const [selected, tier] of ['play', 'shape', 'build', 'route', 'lab'].entries()) {
-            await selector.getByRole('button', { name: tier, exact: true }).click();
-            await expect(selector.getByRole('button', { name: tier, exact: true })).toHaveAttribute(
-                'aria-pressed',
-                'true'
-            );
-            for (const [floor, name] of ['Play', 'Shape', 'Build', 'Route', 'Lab'].entries()) {
-                await expect(page.getByRole('region', { name: `${name} controls`, exact: true })).toHaveCount(
-                    floor <= selected ? 1 : 0
-                );
-            }
+        for (const section of [
+            'Macros',
+            'EQ',
+            'Dynamics',
+            'Imager',
+            'Exciter',
+            'Limiter',
+            'Signal Chain',
+            'Metering',
+        ]) {
+            const button = selector.getByRole('button', { name: section, exact: true });
+            await button.click();
+            await expect(button).toHaveAttribute('aria-pressed', 'true');
+            await expect(page.getByRole('region', { name: `${section} controls`, exact: true })).toBeVisible();
             await expect(ceiling).toHaveAttribute('aria-valuenow', before);
         }
-        await selector.getByRole('button', { name: 'play', exact: true }).click();
-        await expect(page.getByRole('region', { name: 'Build controls', exact: true })).toHaveCount(0);
-        await expect(ceiling).toHaveAttribute('aria-valuenow', before);
+        await expect(page.getByRole('region', { name: 'Macros controls', exact: true })).toHaveCount(0);
     });
 
-    test('saved disclosure and ceiling survive reopening in a fresh page', async ({ page }) => {
+    test('saved ceiling survives reopening while section selection is transient', async ({ page }) => {
         test.setTimeout(120_000);
-        const name = 'Proof disclosure round trip';
+        const name = 'Proof mastering round trip';
         const projectNameControl = page.getByTestId('project-name');
         await expect(projectNameControl).toBeVisible();
         await expect(projectNameControl).toHaveText('Untitled Project');
@@ -91,22 +86,19 @@ test.describe('Proof device — add to chain', () => {
         await expect(inspector.getByRole('button', { name: /^Bypass Proof$/i })).toBeVisible();
         await inspector.getByText('Proof', { exact: false }).first().click();
 
-        const selector = page.getByRole('group', { name: 'Effect control detail' });
-        await selector.getByRole('button', { name: 'lab', exact: true }).click();
-        await expect(selector.getByRole('button', { name: 'lab', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        const ceiling = page.getByRole('slider', { name: 'Mission limiter ceiling', exact: true });
+        const selector = page.getByRole('group', { name: 'Proof editor sections' });
+        await selector.getByRole('button', { name: 'Metering', exact: true }).click();
+        await expect(page.getByRole('region', { name: 'Metering controls', exact: true })).toBeVisible();
+        const ceiling = page.getByRole('slider', { name: 'Master limiter ceiling', exact: true });
         const prior = await ceiling.getAttribute('aria-valuenow');
         if (prior === null) {
-            throw new Error('Proof mission ceiling has no current value');
+            throw new Error('Proof ceiling has no current value');
         }
         await ceiling.press('ArrowLeft');
         await expect(ceiling).not.toHaveAttribute('aria-valuenow', prior);
         const savedCeiling = await ceiling.getAttribute('aria-valuenow');
         if (savedCeiling === null) {
-            throw new Error('Proof mission ceiling has no saved value');
+            throw new Error('Proof ceiling has no saved value');
         }
         await page.getByRole('button', { name: 'Close Proof', exact: true }).click();
         await page.keyboard.press(`${MOD}+k`);
@@ -217,15 +209,18 @@ test.describe('Proof device — add to chain', () => {
             const restoredProof = restoredInspector.getByText('Proof', { exact: false }).first();
             await expect(restoredProof).toBeVisible({ timeout: 15_000 });
             await restoredProof.click();
-            const restoredSelector = reopened.getByRole('group', { name: 'Effect control detail' });
-            await expect(restoredSelector.getByRole('button', { name: 'lab', exact: true })).toHaveAttribute(
+            const restoredSelector = reopened.getByRole('group', { name: 'Proof editor sections' });
+            await expect(restoredSelector.getByRole('button', { name: 'Macros', exact: true })).toHaveAttribute(
                 'aria-pressed',
                 'true'
             );
-            await expect(reopened.getByRole('region', { name: 'Lab controls', exact: true })).toBeVisible();
-            await expect(
-                reopened.getByRole('slider', { name: 'Mission limiter ceiling', exact: true })
-            ).toHaveAttribute('aria-valuenow', savedCeiling);
+            await expect(reopened.getByRole('region', { name: 'Macros controls', exact: true })).toBeVisible();
+            await restoredSelector.getByRole('button', { name: 'Metering', exact: true }).click();
+            await expect(reopened.getByRole('region', { name: 'Metering controls', exact: true })).toBeVisible();
+            await expect(reopened.getByRole('slider', { name: 'Master limiter ceiling', exact: true })).toHaveAttribute(
+                'aria-valuenow',
+                savedCeiling
+            );
         } finally {
             await reopened.close();
         }

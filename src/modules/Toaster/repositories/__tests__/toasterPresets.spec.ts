@@ -49,9 +49,10 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('names every kit after its preset', () => {
+    it('uses each factory preset’s name and enables circuit Crunch', () => {
         for (const preset of TOASTER_PRESETS) {
             expect(preset.kit.name).toBe(preset.name);
+            expect(preset.kit.circuitCrunch, preset.id).toBe(true);
         }
     });
 
@@ -71,11 +72,13 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('builds the init preset as an unmodified default kit renamed to "Blank Flour"', () => {
+    it('builds Blank Flour from the default kit with the factory name and circuit Crunch opt-in', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
+        const baseline = createDefaultKit();
         expect(initPreset).toBeDefined();
+        expect(baseline).not.toHaveProperty('circuitCrunch');
 
-        expect(initPreset?.kit).toEqual({ ...createDefaultKit(), name: 'Blank Flour' });
+        expect(initPreset?.kit).toEqual({ ...baseline, name: 'Blank Flour', circuitCrunch: true });
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {

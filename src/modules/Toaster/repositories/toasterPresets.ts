@@ -18,7 +18,7 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
         name,
         description: desc,
         tags: ['toaster', ...tags],
-        kit: { ...createDefaultKit(), name, ...overrides },
+        kit: { ...createDefaultKit(), name, ...overrides, circuitCrunch: true },
     };
 }
 

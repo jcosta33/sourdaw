@@ -5,21 +5,40 @@ import {
     type FixtureMarker,
     type MarkerInputWindow,
 } from './loopStationAudioFixture';
-import { waitForLoopReplay } from './loopStationReplayObserver';
+import {
+    readLoopReplay,
+    waitForLoopReplay,
+    type Launch,
+    type LoopReplayWitness,
+    type RenderBlock,
+} from './loopStationReplayObserver';
 import {
     assertPunchRecordingBackingReads,
     installPunchRecordingBackingObserver,
 } from './punchRecordingBackingObserver';
 
+import type { RecordingAcquireDiagnostic } from '../../src/modules/AudioEngine/models/RecordingRingChunk';
 import type { Page } from '@playwright/test';
 
-type RenderBlock = { frame: number; output: Float32Array[]; input: Float32Array[]; reference: Float32Array[] };
-type Launch = { frame: number; frames: number; channels: number; offset: number };
-type FinalizedTake = { frame: number; rate: number; channels: 1 | 2; frames: number; tempFile: string };
+type RingReceipt = {
+    diagnostic: RecordingAcquireDiagnostic;
+    localReadHead: number;
+    totalSamplesWritten: number;
+    phase: 'poll' | 'final';
+    stopRequested: boolean;
+    expectedStopCount: number | null;
+};
 type CaptureProbe = {
     node: AudioWorkletNode;
     readFrames: () => { frame: number; count: number } | null;
     stoppedSamples: number | null;
+    ringReceipt?: {
+        sideband: Int32Array;
+        start: { type?: string; startFrame?: number; endFrame?: number } | null;
+        stop: { type?: string; startFrame?: number; endFrame?: number } | null;
+        workerStop: number | null;
+        rejection: RingReceipt | null;
+    };
 };
 type SharedTap = { pcm: Float32Array; stamps: Int32Array };
 type TerminalMonitorRead = {
@@ -41,16 +60,13 @@ type TerminalBase = {
     channels: [TerminalBaseChannel, TerminalBaseChannel];
 };
 type ThreeBeatWitness = ReturnType<typeof import('./loopStationThreeBeatWitness').createThreeBeatWitness>;
-type LoopWitness = {
+type LoopWitness = Omit<LoopReplayWitness, 'captures'> & {
     shared: SharedTap | null;
     terminalMonitor?: TerminalMonitorWitness;
     terminalBase?: TerminalBase;
     snapshotThreeBeatTap?: (frame: number) => ReturnType<ThreeBeatWitness['snapshot']>;
-    blocks: Map<number, RenderBlock>;
     captures: CaptureProbe[];
-    launches: Launch[];
     stops: number[];
-    finalized: FinalizedTake | null;
     previewReports: {
         type: string;
         renderFrame?: number;
@@ -59,10 +75,6 @@ type LoopWitness = {
         frame?: number;
         publishedThrough?: number;
     }[];
-    offsetFrames: number;
-    latencySeconds: { input: number; base: number; output: number; track: number };
-    rate: number;
-    outputFrames: () => number;
 };
 
 type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
@@ -244,6 +256,8 @@ async function attachAudioWitness(
             };
             (window as WitnessWindow).__firstPassWitness = witness;
 
+            const capturesBySab =
+                useSharedTap === 'three-beat-evidence' ? new WeakMap<SharedArrayBuffer, CaptureProbe>() : null;
             const OriginalWorklet = AudioWorkletNode;
             window.AudioWorkletNode = class extends OriginalWorklet {
                 constructor(nodeContext: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
@@ -281,6 +295,27 @@ async function attachAudioWitness(
                             const message = args[0] as { type?: string; sab?: unknown } | undefined;
                             if (message?.type === 'init' && message.sab instanceof SharedArrayBuffer) {
                                 control = new Int32Array(message.sab, 0, controlInts);
+                                if (useSharedTap === 'three-beat-evidence') {
+                                    probe.ringReceipt = {
+                                        sideband: new Int32Array(
+                                            new SharedArrayBuffer(
+                                                clock.RECORDING_DIAGNOSTIC.words * Int32Array.BYTES_PER_ELEMENT
+                                            )
+                                        ),
+                                        start: null,
+                                        stop: null,
+                                        workerStop: null,
+                                        rejection: null,
+                                    };
+                                    capturesBySab?.set(message.sab, probe);
+                                    args[0] = { ...message, ringDiagnosticSab: probe.ringReceipt.sideband.buffer };
+                                }
+                            }
+                            if (probe.ringReceipt && message?.type === 'start') {
+                                probe.ringReceipt.start = message;
+                            }
+                            if (probe.ringReceipt && message?.type === 'stop') {
+                                probe.ringReceipt.stop = message;
                             }
                             Reflect.apply(post, receiver, args);
                         },
@@ -313,11 +348,23 @@ async function attachAudioWitness(
                         return;
                     }
                     let tempFile: string | undefined;
+                    let capture: CaptureProbe | undefined;
                     this.postMessage = new Proxy(this.postMessage, {
                         apply(post, receiver, args) {
-                            const message = args[0] as { type?: string; tempFile?: string } | undefined;
+                            const message = args[0] as
+                                | { type?: string; tempFile?: string; sab?: unknown; expectedFinalSampleCount?: number }
+                                | undefined;
                             if (message?.type === 'init') {
                                 tempFile = message.tempFile;
+                                if (message.sab instanceof SharedArrayBuffer) {
+                                    capture = capturesBySab?.get(message.sab);
+                                }
+                                if (capture?.ringReceipt) {
+                                    args[0] = { ...message, ringDiagnostics: true };
+                                }
+                            }
+                            if (message?.type === 'stop' && capture?.ringReceipt) {
+                                capture.ringReceipt.workerStop = message.expectedFinalSampleCount ?? null;
                             }
                             Reflect.apply(post, receiver, args);
                         },
@@ -332,7 +379,17 @@ async function attachAudioWitness(
                             sampleRate?: number;
                             frameCount?: number;
                             channelCount?: 1 | 2;
+                            message?: string;
+                            ringReceipt?: RingReceipt;
                         }>) => {
+                            if (
+                                data.type === 'error' &&
+                                data.message === 'Recording ring protocol became invalid; take abandoned' &&
+                                capture?.ringReceipt &&
+                                capture.ringReceipt.rejection === null
+                            ) {
+                                capture.ringReceipt.rejection = data.ringReceipt ?? null;
+                            }
                             if (
                                 data.type !== 'finalized' ||
                                 data.sampleZeroContextFrame === undefined ||
@@ -425,88 +482,7 @@ async function attachAudioWitness(
 
 async function observeLoop(page: Page, launchIndex: number) {
     await waitForLoopReplay(page, launchIndex);
-    return page.evaluate((index) => {
-        const witness = (window as WitnessWindow).__firstPassWitness;
-        const launch = witness?.launches[index];
-        const finalized = witness?.finalized;
-        if (!witness || !launch || !finalized) {
-            throw new Error('Missing production Web Audio or terminal recorder observation');
-        }
-        const processor = witness.captures.at(0);
-        if (!processor) {
-            throw new Error('The production recording processor was not observed');
-        }
-        const capture = processor.readFrames();
-        if (!capture || processor.stoppedSamples === null) {
-            throw new Error('The recording processor did not acknowledge a final PCM frame count');
-        }
-        const stoppedSamples = processor.stoppedSamples;
-        const expectedFrames = stoppedSamples / finalized.channels;
-        const quantum = witness.blocks.values().next().value?.output[0]?.length;
-        if (!quantum) {
-            throw new Error('Monitor worklet rendered no output');
-        }
-        const samplesAt = (frame: number, side: 'output' | 'input', channel: number) => {
-            const blockFrame = frame - (frame % quantum);
-            const sample = witness.blocks.get(blockFrame)?.[side][channel]?.[frame - blockFrame];
-            if (sample === undefined) {
-                throw new Error(`Missing ${side} channel ${channel} at frame ${frame}`);
-            }
-            return sample;
-        };
-        const windowBoundaries = [32_768, 65_536].map((frame) => frame - witness.offsetFrames);
-        const sampleRanges = [
-            { start: 512, end: 4608 },
-            ...windowBoundaries.map((frame) => ({
-                start: frame - 64,
-                end: Math.min(frame + 64, expectedFrames - witness.offsetFrames - 256),
-            })),
-        ];
-        const matchingOffset = (startFrame: number, channel: number) => {
-            // Fit a gain to the ordinary strip/master route. A wrong frame offset still fails on the nonperiodic content.
-            const candidates = [-2, -1, 0, 1, 2].map((delta) => {
-                let squares = 0;
-                let product = 0;
-                let heardSquares = 0;
-                for (const { start, end } of sampleRanges) {
-                    for (let frame = start; frame < end; frame++) {
-                        const input = samplesAt(capture.frame + witness.offsetFrames + frame, 'input', channel);
-                        const output = samplesAt(startFrame + frame + delta, 'output', channel);
-                        squares += input * input;
-                        product += input * output;
-                        heardSquares += output * output;
-                    }
-                }
-                const gain = product / squares;
-                const error = Math.max(0, heardSquares - product * gain) / heardSquares;
-                return { frame: startFrame + delta, gain, error };
-            });
-            return candidates.reduce((best, candidate) => (candidate.error < best.error ? candidate : best));
-        };
-        const capturedWhileSilent = [0, 1].map((channel) => {
-            let peak = 0;
-            for (let frame = capture.frame; frame < capture.frame + 8192; frame++) {
-                peak = Math.max(peak, Math.abs(samplesAt(frame, 'output', channel)));
-            }
-            return peak;
-        });
-        return {
-            finalized,
-            capture,
-            launch,
-            rate: witness.rate,
-            stoppedSamples,
-            expectedFrames,
-            latencySeconds: witness.latencySeconds,
-            offsetFrames: witness.offsetFrames,
-            sampleRanges,
-            passes: [launch.frame, launch.frame + expectedFrames].map((frame) => [
-                matchingOffset(frame, 0),
-                matchingOffset(frame, 1),
-            ]),
-            capturedWhileSilent,
-        };
-    }, launchIndex);
+    return page.evaluate(readLoopReplay, launchIndex);
 }
 
 async function observeStopSilence(page: Page) {
@@ -662,15 +638,56 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         return { start, end, startBeat, period, rate, markers };
     });
 
-    await record.click();
-    await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
-    await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeDisabled();
-    await expect(region.getByText('Rec', { exact: true })).toBeVisible();
-    await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(expected.startBeat + 0.8);
-    expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
-    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
-    await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
-    await expect(region.getByText('Ready', { exact: true })).toBeVisible();
+    try {
+        await record.click();
+        await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
+        await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeDisabled();
+        await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+        await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(expected.startBeat + 0.8);
+        expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
+        await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+        await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
+        await expect(region.getByText('Ready', { exact: true })).toBeVisible();
+    } catch (error) {
+        try {
+            const receipt = await page.evaluate(async () => {
+                const clock: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
+                    await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
+                const capture = (window as WitnessWindow).__firstPassWitness?.captures.find(
+                    (item) => item.ringReceipt?.rejection
+                );
+                const receipt = capture?.ringReceipt;
+                if (!capture || !receipt) {
+                    return null;
+                }
+                const rejectedRead =
+                    receipt.rejection?.diagnostic.stage === 'after-copy'
+                        ? receipt.rejection.diagnostic.after
+                        : receipt.rejection?.diagnostic.before;
+                let producer = null;
+                if (rejectedRead?.snapshot?.framePresent === -1) {
+                    producer = clock.readRecordingProducerDiagnostic(receipt.sideband);
+                }
+                return {
+                    start: receipt.start,
+                    stop: receipt.stop,
+                    stoppedSamples: capture.stoppedSamples,
+                    expectedFinalSampleCount: receipt.workerStop,
+                    rejection: receipt.rejection,
+                    producer,
+                };
+            });
+            if (receipt) {
+                await testInfo.attach('recording-ring-first-rejection', {
+                    body: JSON.stringify(receipt, null, 2),
+                    contentType: 'application/json',
+                });
+            }
+        } catch {
+            throw error;
+        }
+        throw error;
+    }
     expect(await page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.launches.length)).toBe(0);
 
     await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();

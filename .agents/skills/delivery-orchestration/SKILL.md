@@ -84,17 +84,22 @@ hear. Put a launch in the step that uses it. For internal work, show the tool's 
 A GitHub-hosted screenshot beside a written step can help the reader find a control or recognize a result.
 Only test-only changes name specs. [Titles, body rules and refusals](references/lane-publication.md#titles-and-pull-request-bodies)
 
-### e. Wait for push checks and mergeability
+### e. Start CI observation
 
-Use one observer per PR. Require the whole exact-head `Health gates` workflow to conclude
-`SUCCESS`. Check `gh pr view <pr> --json mergeable`. Wait out `UNKNOWN`, and resolve
-`CONFLICTING` in your lane and publish before waiting for a run. Back off on read failures.
+Use one observer per PR for the published head. Check `gh pr view <pr> --json headRefOid,mergeable`.
+Wait out `UNKNOWN`, and resolve `CONFLICTING` in your lane and publish before waiting for a run.
+Start [the review round](#f-review-round) while CI runs. Continue independent work in other ready
+lanes while either result is pending. Back off on read failures and follow
+[Gate recovery](#recovering-a-blocked-gate) for a failed required check.
 [Checks and conflict diagnostics](references/delivery-checks.md#watching-health-gates)
 
 ### f. Review round
 
 From the primary, run `pnpm review:prepare <pr>` and use the printed bundle path. It binds the
-head, base and merge base and includes merge-base contracts. Re-prepare when context changes.
+head, base and merge base and includes merge-base contracts. Verify that the bundle names the
+published head under observation. Keep that head fixed for the round. If the head changes, prepare
+a new bundle, observe CI for the new head and start a fresh round. Re-prepare when base context
+changes.
 
 Read `manifest.json` and use `contracts/AGENTS.md` as the root policy. When a source it references
 is absent from `contracts/`, resolve the link from the referring file's original repository path
@@ -140,7 +145,7 @@ when the broader outcome was unobserved.
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
   zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
-- Confirm the exact head still passes the applicable exact-head review in [step f](#f-review-round)
+- Confirm CI and the completed review round in [step f](#f-review-round) bind the same live head
   and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
 ### j. Publish the review

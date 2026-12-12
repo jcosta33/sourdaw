@@ -84,6 +84,40 @@ pub enum DrumEngineType {
 
 impl DrumEngineType {
     pub const COUNT: usize = 29;
+
+    pub(super) fn uses_circuit_crunch(self) -> bool {
+        match self {
+            Self::Kick808
+            | Self::Kick909
+            | Self::Snare808
+            | Self::HiHat808
+            | Self::HiHat909
+            | Self::Clap808
+            | Self::Clap909
+            | Self::Tom808Low
+            | Self::Tom808Mid
+            | Self::Tom808High
+            | Self::Cowbell808
+            | Self::Clave808
+            | Self::Rimshot808
+            | Self::Maracas808
+            | Self::Cr78Drum
+            | Self::Cr78Metallic => true,
+            Self::Kick
+            | Self::Snare
+            | Self::HiHat
+            | Self::Clap
+            | Self::Perc
+            | Self::Tom
+            | Self::Cymbal
+            | Self::Modal
+            | Self::FmPerc
+            | Self::Cowbell
+            | Self::Clave
+            | Self::Shaker
+            | Self::Rim => false,
+        }
+    }
     pub const ALL: [Self; Self::COUNT] = [
         Self::Kick,
         Self::Snare,

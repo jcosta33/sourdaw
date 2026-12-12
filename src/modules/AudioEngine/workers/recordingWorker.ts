@@ -5,6 +5,8 @@ import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/inf
 import { acquireRingChunk } from '../models/RecordingRingChunk';
 import { isRecordingSampleCount } from '../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/RecordingWavLimits';
+
+import type { RecordingAcquireDiagnostic } from '../models/RecordingRingChunk';
 /**
  * Recording OPFS Worker — drains the SAB ring buffer to an OPFS temp file
  * during capture, then reports the finalized capture metadata to the main
@@ -98,6 +100,8 @@ let headerReserved = false;
 // Set when a ring overrun abandons the take: no further drains run and no
 // finalized receipt is ever produced for the recording.
 let takeAbandoned = false;
+let ringDiagnostics = false;
+let expectedStopCount: number | null = null;
 
 let opfsWritable: FileSystemWritableFileStream | null = null;
 
@@ -111,8 +115,9 @@ async function initWorker(
     sab: SharedArrayBuffer,
     sampleRate: number,
     tempFile: string,
-    channelCount: 1 | 2
+    options: { channelCount?: 1 | 2; ringDiagnostics?: boolean }
 ): Promise<void> {
+    const channelCount = options.channelCount ?? 1;
     if (channelCount !== 1 && channelCount !== 2) {
         throw new RangeError('Recording requires mono or stereo PCM');
     }
@@ -124,6 +129,8 @@ async function initWorker(
     if (ring.length === 0 || ring.length % channelCount !== 0) {
         throw new RangeError('Recording ring must hold complete PCM frames');
     }
+    ringDiagnostics = options.ringDiagnostics === true;
+    expectedStopCount = null;
     workerChannelCount = channelCount;
     localReadHead = 0;
     totalSamplesWritten = 0;
@@ -150,7 +157,39 @@ function getPcmChunkError(chunkSamples: number, totalSamples: number, channelCou
     return null;
 }
 
-async function drain(): Promise<DrainResult> {
+function createAcquireDiagnostic(ringSize: number): RecordingAcquireDiagnostic | undefined {
+    if (!ringDiagnostics) {
+        return undefined;
+    }
+    return {
+        stage: 'preflight',
+        predicate: null,
+        before: { snapshot: null, predicate: null },
+        after: null,
+        readFrom: localReadHead,
+        ringSize,
+        beforeCount: null,
+        afterCount: null,
+    };
+}
+
+function acquireWorkerRing(
+    ring: Float32Array,
+    control: Int32Array,
+    phase: 'poll' | 'final'
+): ReturnType<typeof acquireRingChunk> {
+    const diagnostic = createAcquireDiagnostic(ring.length);
+    const acquired = acquireRingChunk(ring, control, localReadHead, diagnostic ?? ring.length);
+    if (acquired.status === 'protocol-error') {
+        abandonTake(
+            'Recording ring protocol became invalid; take abandoned',
+            diagnostic && { diagnostic, localReadHead, totalSamplesWritten, phase, stopRequested, expectedStopCount }
+        );
+    }
+    return acquired;
+}
+
+async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     if (!ring || !control || !opfsWritable || takeAbandoned) {
         return 'failed';
     }
@@ -164,7 +203,7 @@ async function drain(): Promise<DrainResult> {
     }
 
     // Acquire-read the published samples out of the ring (handles wrap-around).
-    const acquired = acquireRingChunk(ring, control, localReadHead);
+    const acquired = acquireWorkerRing(ring, control, phase);
     if (acquired.status === 'retry') {
         return 'retry';
     }
@@ -175,7 +214,6 @@ async function drain(): Promise<DrainResult> {
         return 'failed';
     }
     if (acquired.status === 'protocol-error') {
-        abandonTake('Recording ring protocol became invalid; take abandoned');
         return 'failed';
     }
     const { chunk, nextReadHead, sampleZeroContextFrame: acquiredSampleZeroContextFrame } = acquired;
@@ -207,11 +245,11 @@ async function drain(): Promise<DrainResult> {
     return 'drained';
 }
 
-async function runDrain(): Promise<DrainResult> {
+async function runDrain(phase: 'poll' | 'final'): Promise<DrainResult> {
     if (drainInFlight) {
         return drainInFlight;
     }
-    const running = drain().catch((error: unknown) => {
+    const running = drain(phase).catch((error: unknown) => {
         abandonTake(`Recording storage write failed: ${error instanceof Error ? error.message : String(error)}`);
         return 'failed' as const;
     });
@@ -231,7 +269,7 @@ async function runDrain(): Promise<DrainResult> {
  * name, and this worker is terminated on 'error' before any removal here
  * could run. Abandoned history is never finalized.
  */
-function abandonTake(message: string): void {
+function abandonTake(message: string, ringReceipt?: object): void {
     if (takeAbandoned) {
         return;
     }
@@ -241,10 +279,11 @@ function abandonTake(message: string): void {
         clearTimeout(pollTimer);
         pollTimer = null;
     }
-    self.postMessage({
-        type: 'error',
-        message,
-    });
+    if (ringReceipt) {
+        self.postMessage({ type: 'error', message, ringReceipt });
+        return;
+    }
+    self.postMessage({ type: 'error', message });
 }
 
 function startPolling(): void {
@@ -256,7 +295,7 @@ function startPolling(): void {
         if (!active) {
             return;
         }
-        await runDrain();
+        await runDrain('poll');
         // A drain can abandon the take (ring overrun); stop the poll loop then.
         if (!active) {
             return;
@@ -273,6 +312,7 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
         return;
     }
     stopRequested = true;
+    expectedStopCount = expectedFinalSampleCount;
     active = false;
     if (pollTimer !== null) {
         clearTimeout(pollTimer);
@@ -284,7 +324,7 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
     if (pendingDrain) {
         await pendingDrain;
     }
-    const finalDrain = await runDrain();
+    const finalDrain = await runDrain('final');
     if (finalDrain === 'retry') {
         abandonTake('Recording ring publication was unstable after the producer stopped; take abandoned');
     }
@@ -324,7 +364,14 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
 }
 
 type WorkerMessage =
-    | { type: 'init'; sab: SharedArrayBuffer; sampleRate: number; tempFile: string; channelCount?: 1 | 2 }
+    | {
+          type: 'init';
+          sab: SharedArrayBuffer;
+          sampleRate: number;
+          tempFile: string;
+          channelCount?: 1 | 2;
+          ringDiagnostics?: boolean;
+      }
     | { type: 'start' }
     | { type: 'stop'; expectedFinalSampleCount: number };
 
@@ -335,7 +382,7 @@ function isCaptureSampleRate(value: number, channelCount: 1 | 2): boolean {
 self.onmessage = ({ data }: MessageEvent<WorkerMessage>): void => {
     switch (data.type) {
         case 'init':
-            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile, data.channelCount ?? 1);
+            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile, data);
             void initializationPromise
                 .then(() => {
                     if (!stopRequested) {

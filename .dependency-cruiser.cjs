@@ -4,14 +4,13 @@
 
 // ----------------------------------------------------------------------------
 // `pnpm deps:validate` runs scripts/check-dependency-boundaries.mjs. The script
-// executes every cruise with --no-cache and compares current error evidence to
-// its exact baseline, rejecting both new and stale rows:
+// executes every cruise with --no-cache and rejects every error row:
 //   1) this main cruise (value + tagged type-only edges; warnings remain visible)
 //   2) .dependency-cruiser.reachability.cjs (causal component → useCases edges)
 //   3) .dependency-cruiser.types.cjs (type-only boundary edges)
 //   4) .dependency-cruiser.tests.cjs (test-inclusive barrel boundaries)
 //   5) the contract-folder re-export register (static `export … from` rows over
-//      every contract-folder file, baseline-compared like a cruise, so a private
+//      every contract-folder file, compared against its required ledger, so a private
 //      models/repositories/transformers symbol reaches a contract surface only
 //      through a registered publication — dependency edges cannot see re-exports)
 //   6) the module tier register (static module-pair edges checked against
@@ -464,7 +463,7 @@ module.exports = {
             comment:
                 'Domain models are pure module-owned data. They must not import useCases, stores, events, IO, ' +
                 'handlers, services, validators, transformers, presentation, engine, worklets, workers, or runtime ' +
-                'from any module. Existing Command catalog violations are explicit baseline debt.',
+                'from any module.',
             from: {
                 path: '^' + MODULE_ROOT.slice(1) + 'models/.+' + SOURCE_FILE_RE,
             },

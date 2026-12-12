@@ -28860,6 +28860,39 @@ mod timeline_tests {
         );
     }
 
+    #[test]
+    fn a_toaster_circuit_crunch_patch_reaches_the_native_render() {
+        let events = [toaster_hit(TOASTER_PARITY_KICK_NOTE, 0)];
+        let dry_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 0.0)];
+        let legacy_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 8.0)];
+        let patch = [
+            ("pad0_engine_type", 13.0),
+            ("pad0_drive", 8.0),
+            ("circuit_crunch", 1.0),
+        ];
+        let dry = toaster_render(
+            &mut toaster_body(&dry_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        let legacy = toaster_render(
+            &mut toaster_body(&legacy_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        let enabled = toaster_render(&mut toaster_body(&patch), TOASTER_PARITY_FRAMES, &events);
+
+        assert!(dry.0.iter().any(|sample| *sample != 0.0));
+        assert!(
+            legacy == dry,
+            "a legacy native patch must keep its original render"
+        );
+        assert!(
+            enabled != dry,
+            "the opt-in must reach the native patch's PCM"
+        );
+    }
+
     /// The body joins what it renders to whatever already stands in the pair.
     ///
     /// An instrument is a generator, and the buffers it is handed carry the

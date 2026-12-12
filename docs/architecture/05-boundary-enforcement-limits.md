@@ -14,8 +14,8 @@ boundary rule, check it against every row below.
 
 `pnpm deps:validate` (`scripts/check-dependency-boundaries.mjs`) first runs its static source
 guards, then seven gates. Each compares its rows exactly against what it accepts, so repaired debt
-cannot stay silently authorized: six against their own known-violations baselines, and module tiers
-against the reasoned allowances in its manifest ([03 §7.5](./03-typescript-module.md#75-module-tiers)):
+cannot stay silently authorized: five gates require zero rows, the contract re-export gate compares
+its required ledger, and module tiers compare the reasoned allowances in its manifest ([03 §7.5](./03-typescript-module.md#75-module-tiers)):
 
 | Gate                    | Source                                 | Sees                                                    |
 | ----------------------- | -------------------------------------- | ------------------------------------------------------- |

@@ -27,8 +27,6 @@
         "src/modules/AudioRendering/workers/vendor/opus/src/opus.wasm.js",
         "scripts/**/*.mjs",
         "scripts/**/*.cjs",
-        "scripts/download-levain-samples-direct.ts",
-        "scripts/download-levain-samples.ts",
         "scripts/__tests__/check-dependency-boundaries.spec.ts",
         "scripts/oxlintCraft/__tests__/fixtures/**"
     ],

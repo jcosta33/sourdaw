@@ -326,7 +326,7 @@ fn fm_tone_remains_audible_without_an_explicit_mod_amount() {
 
 /// One full hit (~427 ms at 48 kHz) rendered through a bare voice.
 fn voice_hit(voice: &mut DrumVoice, pad: &Pad) -> Vec<f32> {
-    voice.trigger(0, pad, 1.0, 60, 48_000.0);
+    voice.trigger(0, pad, 1.0, 60, 48_000.0, false);
     (0..160 * FRAMES).map(|_| voice.tick(48_000.0)).collect()
 }
 
@@ -373,17 +373,17 @@ fn recycled_fm_voice_does_not_inherit_another_pads_voicing() {
     voiced_pad.set_param("mod_ratio", 7.1);
     voiced_pad.set_param("mod_amount", 5.0);
     voiced_pad.set_param("feedback", 0.5);
-    reused.trigger(0, &voiced_pad, 1.0, 60, 48_000.0);
+    reused.trigger(0, &voiced_pad, 1.0, 60, 48_000.0, false);
     for _ in 0..FRAMES {
         let _ = reused.tick(48_000.0);
     }
 
     let default_pad = Pad::new(DrumEngineType::FmPerc);
-    reused.trigger(1, &default_pad, 1.0, 60, 48_000.0);
+    reused.trigger(1, &default_pad, 1.0, 60, 48_000.0, false);
     let actual: [f32; FRAMES] = std::array::from_fn(|_| reused.tick(48_000.0));
 
     let mut fresh = DrumVoice::new(48_000.0, &resources);
-    fresh.trigger(1, &default_pad, 1.0, 60, 48_000.0);
+    fresh.trigger(1, &default_pad, 1.0, 60, 48_000.0, false);
     let expected: [f32; FRAMES] = std::array::from_fn(|_| fresh.tick(48_000.0));
 
     assert_bit_identical(&actual, &expected);
