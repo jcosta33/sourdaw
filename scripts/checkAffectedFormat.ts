@@ -61,7 +61,10 @@ function changedFiles(): string[] {
     if (checkout !== process.env.GITHUB_SHA || checkout === head) {
         throw new Error('Checkout is not the tested integration merge');
     }
-    if (git(['status', '--porcelain', '--untracked-files=all']) !== '') {
+    // The hosted installer probe imports its Python helper before the formatter runs.
+    const installerBytecode = /^scripts\/__pycache__\/hostedAptInstall\.cpython-\d+\.pyc$/;
+    const untracked = git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
+    if (untracked.some((path) => !installerBytecode.test(path) || !lstatSync(resolve(root, path)).isFile())) {
         throw new Error('Checkout is dirty');
     }
     const records = parseChangedRecords(readCheckoutDiff(root, base, head).diff);
