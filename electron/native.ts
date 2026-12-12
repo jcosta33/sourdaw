@@ -87,7 +87,7 @@ export type NativeAddon = {
     readonly SourdawNative: new (onEvent: NativeEventCallback) => NativeHost;
 };
 
-/** Overrides the resolved addon path. Set by the dev shell and by packaging. */
+/** Overrides the resolved addon path when running unpackaged. Ignored in packaged builds. */
 export const NATIVE_ADDON_PATH_ENV = 'SOURDAW_NATIVE_ADDON';
 
 export type ResolveNativeAddonPathInput = {
@@ -105,11 +105,13 @@ export const NATIVE_ADDON_FILE = 'sourdaw-native.node';
 /**
  * Where the addon binary is.
  *
- * Packaged, it sits in `resources/` unpacked: a `.node` inside an asar cannot
- * be `dlopen`ed, so it has to be a real file on disk. Unpackaged, it is the
- * artifact beside its own crate. The env override exists because both of those
- * are conventions, and a developer bisecting an addon change needs to point the
- * shell at a specific build without editing this file.
+ * Packaged, it always sits in `resources/` unpacked: a `.node` inside an asar
+ * cannot be `dlopen`ed, so it has to be a real file on disk, and environment
+ * overrides are ignored so an external environment cannot redirect a signed,
+ * fuse-hardened app to untrusted native code. Unpackaged, the env override
+ * lets a developer bisecting an addon change (or the forked scan worker taking
+ * main's resolved path) point at a specific build before falling back to the
+ * artifact beside its own crate.
  */
 export const resolveNativeAddonPath = ({
     env,
@@ -117,17 +119,17 @@ export const resolveNativeAddonPath = ({
     resourcesPath,
     repoRoot,
 }: ResolveNativeAddonPathInput): string => {
+    if (isPackaged) {
+        return join(resourcesPath, NATIVE_ADDON_FILE);
+    }
     const override = env[NATIVE_ADDON_PATH_ENV];
     if (override !== undefined && override !== '') {
         return override;
     }
-    if (isPackaged) {
-        return join(resourcesPath, NATIVE_ADDON_FILE);
-    }
     return join(repoRoot, 'crates', 'sourdaw-native', NATIVE_ADDON_FILE);
 };
 
-/** Overrides the resolved plugin-scan leaf helper path. Set by the dev shell and by packaging. */
+/** Overrides the resolved plugin-scan leaf helper path when running unpackaged. Ignored in packaged builds. */
 export const NATIVE_SCAN_HELPER_PATH_ENV = 'SOURDAW_PLUGIN_SCAN_HELPER';
 
 /**
@@ -152,11 +154,11 @@ export type ResolveScanHelperPathInput = {
 /**
  * Where the plugin-scan leaf helper executable is.
  *
- * The same three branches as {@link resolveNativeAddonPath}, for the same
- * reasons: packaged, it ships unpacked in `resources/` so the Rust scan
- * policy can spawn it as a real process; unpackaged, it is the artifact
- * beside its own crate; the env override lets a developer point at a specific
- * build without editing this file.
+ * The same precedence as {@link resolveNativeAddonPath}, for the same reasons:
+ * packaged, it always ships unpacked in `resources/` and ignores environment
+ * overrides so an external environment cannot substitute the helper executable;
+ * unpackaged, the env override lets a developer point at a specific build
+ * before falling back to the artifact beside its own crate.
  */
 export const resolveScanHelperPath = ({
     env,
@@ -165,12 +167,12 @@ export const resolveScanHelperPath = ({
     repoRoot,
     platform,
 }: ResolveScanHelperPathInput): string => {
+    if (isPackaged) {
+        return join(resourcesPath, NATIVE_SCAN_HELPER_FILE(platform));
+    }
     const override = env[NATIVE_SCAN_HELPER_PATH_ENV];
     if (override !== undefined && override !== '') {
         return override;
-    }
-    if (isPackaged) {
-        return join(resourcesPath, NATIVE_SCAN_HELPER_FILE(platform));
     }
     return join(repoRoot, 'crates', 'sourdaw-native', NATIVE_SCAN_HELPER_FILE(platform));
 };

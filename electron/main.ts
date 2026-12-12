@@ -87,8 +87,16 @@ import { activateRendererWindow } from './rendererWindowActivation.js';
 import { registerCommandRouter } from './router.js';
 import { resolveRuntimeScope } from './runtimeScope.js';
 import { createScanSupervisor, type ScanSupervisor } from './scan.js';
-import { publishScanWorkerLaunch } from './scanWorker.js';
-import { applyPermissionPolicy, decideWindowOpen, isNavigationAllowed, trustedFrameGuard } from './security.js';
+import { publishScanWorkerLaunch, SCAN_WORKER_COMMAND_ENV, scanWorkerLaunchEnvironment } from './scanWorker.js';
+import {
+    applyPermissionPolicy,
+    buildScanWorkerEnv,
+    decideWindowOpen,
+    DEV_SERVER_URL_ENV,
+    isNavigationAllowed,
+    resolveDesktopShellLaunchConfig,
+    trustedFrameGuard,
+} from './security.js';
 import { createProductionShellComposition, requestApprovedWindowClose } from './shellComposition.js';
 import { runBeforeQuitCascade, type QuitPreparationOutcome, type ShutdownOutcome } from './shutdown.js';
 import { systemTimers } from './timers.js';
@@ -128,12 +136,24 @@ if (!isPrimaryApplicationInstance) {
 // (crbug 485292589). Re-add it when the engine actually requests a quantum, or
 // drop the idea entirely once Electron ships a Chromium where it is default-on.
 
-/** Set by `pnpm desktop:dev`. Turns on renderer log forwarding and the isolation probe. */
-const isDevShell = process.env.SOURDAW_DESKTOP_DEV === '1';
-/** Optional: load the Vite dev server instead of the built `dist/`. It already sends COOP/COEP. */
-const devServerUrl = isDevShell ? process.env.SOURDAW_DEV_SERVER_URL : undefined;
-/** Verification aid: quit after the isolation probe instead of waiting for a human. */
-const probeExitMs = Number.parseInt(process.env.SOURDAW_DESKTOP_PROBE_EXIT_MS ?? '', 10);
+/**
+ * Dev-shell launch configuration (`SOURDAW_DESKTOP_DEV`, loopback
+ * `SOURDAW_DEV_SERVER_URL`, `SOURDAW_DESKTOP_PROBE_EXIT_MS`). Packaged builds
+ * ignore all three unconditionally so external env vars cannot bypass fuses,
+ * ASAR integrity, `PRODUCTION_CSP`, or origin isolation.
+ */
+const { isDevShell, devServerUrl, probeExitMs } = resolveDesktopShellLaunchConfig({
+    isPackaged: app.isPackaged,
+    env: process.env,
+});
+if (
+    isDevShell &&
+    process.env[DEV_SERVER_URL_ENV] !== undefined &&
+    process.env[DEV_SERVER_URL_ENV] !== '' &&
+    devServerUrl === undefined
+) {
+    console.warn(`[shell] ignored non-loopback or invalid ${DEV_SERVER_URL_ENV}; falling back to ${APP_ENTRY_URL}`);
+}
 
 const entryUrl = devServerUrl ?? APP_ENTRY_URL;
 
@@ -671,21 +691,20 @@ shellComposition = createProductionShellComposition({
  * without an Electron process, and this is the only code that has to know what
  * Electron calls those two signals.
  */
-const createUtilityScanSupervisor = (addonPath: string): ScanSupervisor =>
+const createUtilityScanSupervisor = (addonPath: string, scanWorkerCommand: string): ScanSupervisor =>
     createScanSupervisor({
         timers: systemTimers,
         fork: () => {
-            // The fork inherits the leaf launch command through `...process.env`
-            // rather than recomputing it: `startNativeSurface` publishes it into
-            // the main process's own environment once, before this supervisor is
-            // built, and that one publish is the only place the command is
-            // computed.
+            // `startNativeSurface` computes the leaf launch command once and
+            // passes it here explicitly so the fork never re-reads colliding
+            // override keys from `process.env`.
             const child = utilityProcess.fork(join(import.meta.dirname, 'scanWorker.js'), [], {
-                env: {
-                    ...process.env,
-                    [NATIVE_ADDON_PATH_ENV]: addonPath,
-                    ...runtimeScope?.environment,
-                },
+                env: buildScanWorkerEnv({
+                    baseEnv: process.env,
+                    addonPath,
+                    scanWorkerCommand,
+                    runtimeScopeEnv: runtimeScope?.environment,
+                }),
                 stdio: 'ignore',
             });
             return {
@@ -739,7 +758,9 @@ const startNativeSurface = (): void => {
     // scanning call that can follow: the batch scan through the forked
     // supervisor and the targeted rescan `load_plugin` runs directly on this
     // host. The addon load itself does not depend on it.
-    publishScanWorkerLaunch(process.env, scanHelperPath());
+    const helperPath = scanHelperPath();
+    publishScanWorkerLaunch(process.env, helperPath);
+    const scanWorkerCommand = scanWorkerLaunchEnvironment(helperPath)[SCAN_WORKER_COMMAND_ENV];
 
     const addonPath = nativeAddonPath();
     try {
@@ -755,10 +776,15 @@ const startNativeSurface = (): void => {
         if (runtimeScope !== undefined) {
             throw error;
         }
-        console.error(
-            `[shell] the native addon at ${addonPath} did not load: ${String(error)}. ` +
-                `Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`
-        );
+        if (app.isPackaged) {
+            console.error(
+                `[shell] the native addon at ${addonPath} did not load: ${String(error)}. Native commands are unavailable.`
+            );
+        } else {
+            console.error(
+                `[shell] the native addon at ${addonPath} did not load: ${String(error)}. Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`
+            );
+        }
     }
 
     // Registration is unconditional. A known command whose backend is missing
@@ -799,7 +825,7 @@ const startNativeSurface = (): void => {
 
     registerVoiceDictation({ ipcMain, native: () => nativeHost, isTrustedFrameUrl: isAllowedFrameUrl });
 
-    scanSupervisor = createUtilityScanSupervisor(addonPath);
+    scanSupervisor = createUtilityScanSupervisor(addonPath, scanWorkerCommand);
     registerScanCommand({
         ipcMain,
         isTrustedFrameUrl: isAllowedFrameUrl,
