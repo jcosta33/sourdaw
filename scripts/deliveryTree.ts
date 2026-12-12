@@ -1,0 +1,302 @@
+import { randomUUID } from 'node:crypto';
+import {
+    closeSync,
+    existsSync,
+    fsyncSync,
+    linkSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    readdirSync,
+    unlinkSync,
+    writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+
+import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
+
+export type ExactRange = { baseSha: string; headSha: string; digest: string };
+export type Slice = {
+    id: string;
+    worker: string;
+    coder: string;
+    lead?: string;
+    lane: string;
+    branch: string;
+    priority?: string;
+    budget?: string;
+    dependencies: string[];
+    state: 'active' | 'complete';
+    pr?: number;
+    signoff?: ExactRange & { worker: string; evidence: string };
+    completion?: { decision: string; evidence: string };
+};
+export type Handoff = {
+    version: 1;
+    id: string;
+    projectId: string;
+    sliceId: string;
+    from: string;
+    to: string;
+    request: string;
+    decisions: string;
+    evidence: string;
+    risks: string;
+    files?: string;
+    symbols?: string;
+    patterns?: string;
+    invariants?: string;
+    validation?: string;
+};
+export type Dispatch = {
+    id: string;
+    sliceId: string;
+    owner: string;
+    kind: 'reserve' | 'blind';
+    status: 'pending' | 'session' | 'handoff-only';
+    handoffId?: string;
+    coder?: string;
+    baseSha?: string;
+    headSha?: string;
+    stance?: string;
+    bundle?: string;
+    session?: { id: string; headSha?: string };
+    model?: string;
+};
+export type Tree = {
+    version: 1;
+    revision: number;
+    projectId: string;
+    manager: string | null;
+    slices: Record<string, Slice>;
+    handoffs: Handoff[];
+    dispatches: Record<string, Dispatch>;
+};
+type Result = Record<string, unknown>;
+
+function record(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function strings(value: Record<string, unknown>, names: string[]): boolean {
+    return names.every((name) => Object.hasOwn(value, name) && typeof value[name] === 'string' && value[name] !== '');
+}
+function optionalStrings(value: Record<string, unknown>, names: string[]): boolean {
+    return names.every(
+        (name) => !Object.hasOwn(value, name) || (typeof value[name] === 'string' && value[name] !== '')
+    );
+}
+function range(value: unknown): value is ExactRange {
+    return record(value) && strings(value, ['baseSha', 'headSha', 'digest']);
+}
+function slice(value: unknown): value is Slice {
+    return (
+        record(value) &&
+        strings(value, ['id', 'worker', 'coder', 'lane', 'branch']) &&
+        optionalStrings(value, ['lead', 'priority', 'budget']) &&
+        Array.isArray(value.dependencies) &&
+        value.dependencies.every((item: unknown) => typeof item === 'string') &&
+        (value.state === 'active' || value.state === 'complete') &&
+        (value.pr === undefined || (typeof value.pr === 'number' && Number.isSafeInteger(value.pr) && value.pr > 0)) &&
+        (value.signoff === undefined ||
+            (record(value.signoff) && range(value.signoff) && strings(value.signoff, ['worker', 'evidence']))) &&
+        (value.completion === undefined ||
+            (record(value.completion) && strings(value.completion, ['decision', 'evidence'])))
+    );
+}
+function handoff(value: unknown): value is Handoff {
+    return (
+        record(value) &&
+        value.version === 1 &&
+        strings(value, ['id', 'projectId', 'sliceId', 'from', 'to', 'request', 'decisions', 'evidence', 'risks']) &&
+        optionalStrings(value, ['files', 'symbols', 'patterns', 'invariants', 'validation'])
+    );
+}
+function dispatch(value: unknown): value is Dispatch {
+    return (
+        record(value) &&
+        strings(value, ['id', 'sliceId', 'owner']) &&
+        (value.kind === 'reserve' || value.kind === 'blind') &&
+        (value.status === 'pending' || value.status === 'session' || value.status === 'handoff-only') &&
+        optionalStrings(value, ['handoffId', 'coder', 'baseSha', 'headSha', 'stance', 'bundle', 'model']) &&
+        (value.session === undefined ||
+            (record(value.session) && strings(value.session, ['id']) && optionalStrings(value.session, ['headSha'])))
+    );
+}
+function isTree(value: unknown): value is Tree {
+    return (
+        record(value) &&
+        value.version === 1 &&
+        typeof value.revision === 'number' &&
+        Number.isSafeInteger(value.revision) &&
+        value.revision >= 0 &&
+        strings(value, ['projectId']) &&
+        (typeof value.manager === 'string' || value.manager === null) &&
+        record(value.slices) &&
+        Object.entries(value.slices).every(([key, item]) => slice(item) && item.id === key) &&
+        Array.isArray(value.handoffs) &&
+        value.handoffs.every(handoff) &&
+        record(value.dispatches) &&
+        Object.entries(value.dispatches).every(([key, item]) => dispatch(item) && item.id === key)
+    );
+}
+
+function validate(value: unknown): void {
+    if (typeof value === 'string') {
+        assertPublicationSafeEvidence('delivery tree', [value]);
+        return;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            validate(item);
+        }
+        return;
+    }
+    if (value && typeof value === 'object') {
+        for (const [key, item] of Object.entries(value)) {
+            validate(key);
+            validate(item);
+        }
+    }
+}
+
+function file(store: string, revision: number): string {
+    return join(store, `${String(revision).padStart(12, '0')}.json`);
+}
+export function load(store: string): Tree | undefined {
+    if (!existsSync(store)) {
+        return undefined;
+    }
+    const files = readdirSync(store)
+        .filter((f) => /^\d{12}\.json$/u.test(f))
+        .sort();
+    if (files.length === 0) {
+        return undefined;
+    }
+    const tree: unknown = JSON.parse(readFileSync(join(store, files.at(-1)!), 'utf8'));
+    if (!isTree(tree) || tree.revision !== Number(files.at(-1)!.slice(0, 12))) {
+        throw new Error('invalid tree version or revision');
+    }
+    return tree;
+}
+export function update(
+    store: string,
+    fn: (old: Tree | undefined) => { tree: Tree; result: Result; changed?: boolean }
+): Result {
+    mkdirSync(store, { recursive: true, mode: 0o700 });
+    for (;;) {
+        const old = load(store);
+        const { tree, result, changed = true } = fn(old ? structuredClone(old) : undefined);
+        if (!changed) {
+            return result;
+        }
+        tree.revision = (old?.revision ?? -1) + 1;
+        validate(tree);
+        const temp = join(store, `.pending-${randomUUID()}`);
+        const fd = openSync(temp, 'wx', 0o600);
+        try {
+            writeFileSync(fd, JSON.stringify(tree));
+            fsyncSync(fd);
+        } finally {
+            closeSync(fd);
+        }
+        try {
+            linkSync(temp, file(store, tree.revision));
+            return result;
+        } catch (error: unknown) {
+            if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') {
+                throw error;
+            }
+        } finally {
+            unlinkSync(temp);
+        }
+    }
+}
+export function required(input: Record<string, unknown>, ...names: string[]): void {
+    for (const name of names) {
+        if (typeof input[name] !== 'string' || !input[name]) {
+            throw new Error(`missing ${name}`);
+        }
+    }
+}
+export function create(projectId: string, manager: string | null): Tree {
+    return { version: 1, revision: -1, projectId, manager, slices: {}, handoffs: [], dispatches: {} };
+}
+
+export function parseInput(text: string) {
+    const value: unknown = text ? JSON.parse(text) : {};
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error('input must be an object');
+    }
+    const field = (name: string): string => {
+        if (!Object.hasOwn(value, name)) {
+            return '';
+        }
+        const item: unknown = Reflect.get(value, name);
+        if (typeof item !== 'string' || !item) {
+            throw new Error(`invalid ${name}`);
+        }
+        return item;
+    };
+    const dependencies: unknown = Reflect.get(value, 'dependencies');
+    if (
+        dependencies !== undefined &&
+        (!Array.isArray(dependencies) || !dependencies.every((item: unknown) => typeof item === 'string'))
+    ) {
+        throw new Error('invalid dependencies');
+    }
+    const pr: unknown = Reflect.get(value, 'pr');
+    if (pr !== undefined && (typeof pr !== 'number' || !Number.isSafeInteger(pr) || pr <= 0)) {
+        throw new Error('invalid pr');
+    }
+    const reviewedFullDiff: unknown = Reflect.get(value, 'reviewedFullDiff');
+    if (reviewedFullDiff !== undefined && typeof reviewedFullDiff !== 'boolean') {
+        throw new Error('invalid reviewedFullDiff');
+    }
+    return {
+        projectId: field('projectId'),
+        sliceId: field('sliceId'),
+        lane: field('lane'),
+        branch: field('branch'),
+        coder: field('coder'),
+        worker: field('worker'),
+        lead: field('lead'),
+        priority: field('priority'),
+        budget: field('budget'),
+        id: field('id'),
+        to: field('to'),
+        request: field('request'),
+        decisions: field('decisions'),
+        evidence: field('evidence'),
+        risks: field('risks'),
+        files: field('files'),
+        symbols: field('symbols'),
+        patterns: field('patterns'),
+        invariants: field('invariants'),
+        validation: field('validation'),
+        digest: field('digest'),
+        baseSha: field('baseSha'),
+        headSha: field('headSha'),
+        stance: field('stance'),
+        bundle: field('bundle'),
+        handoffId: field('handoffId'),
+        outcome: field('outcome'),
+        sessionId: field('sessionId'),
+        model: field('model'),
+        decision: field('decision'),
+        dependencies: dependencies ?? [],
+        pr: pr ?? 0,
+        reviewedFullDiff: reviewedFullDiff ?? false,
+    };
+}
+
+export function assertStandaloneAssignment(input: Pick<Slice, 'lane' | 'branch' | 'coder'>, slice: Slice): void {
+    if (input.lane && input.lane !== slice.lane) {
+        throw new Error('standalone lane conflicts with existing slice');
+    }
+    if (input.branch && input.branch !== slice.branch) {
+        throw new Error('standalone branch conflicts with existing slice');
+    }
+    if (input.coder && input.coder !== slice.coder) {
+        throw new Error('standalone coder conflicts with existing slice');
+    }
+}
