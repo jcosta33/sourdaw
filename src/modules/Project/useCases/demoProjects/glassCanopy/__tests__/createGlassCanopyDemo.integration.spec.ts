@@ -24,7 +24,6 @@ import {
     replaceCrdtDocInLineage,
 } from '#/modules/CrdtDocument/useCases';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
-import { hydrateMidiProjectState, resetMidiStoreForProject } from '#/modules/MIDI/useCases';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
@@ -78,7 +77,7 @@ function cloneDurableTracks(tracks: readonly Track[]): Track[] {
 function durableSnapshot(
     tracks: readonly Track[],
     midi: DurableMidiState,
-    chordTrack: ChordTrackState | undefined,
+    chordTrack: ChordTrackState | null | undefined,
     automationLanes: readonly AutomationLane[]
 ) {
     return {
@@ -155,8 +154,6 @@ function expectColdReopenPreservesDurableState(): void {
     expect(agentProjectRepairStateStore.value, 'published repair gate before hydration').toBeNull();
 
     projectCrdtToStores({ resetProjections: true });
-    resetMidiStoreForProject();
-    hydrateMidiProjectState(Automerge.toJS(loaded).midi);
     expect(inspectCurrentAgentProjectRepairState(), 'reopened project repair inspection').toBeNull();
     expect(agentProjectRepairStateStore.value, 'published repair gate after hydration').toBeNull();
     const reopened = getCrdtDoc<RawProjectRoot>('root');
@@ -235,7 +232,44 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
 
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
     expect(playableTracks).toHaveLength(30);
+    const expectedOutputBusByTrack: Record<string, string> = {
+        'Violins I — Theme': 'Strings Bus',
+        'Violins II — Ribbon Harmony': 'Strings Bus',
+        'Violins I — High Canopy': 'Strings Bus',
+        'Violins II — Inner Motion': 'Strings Bus',
+        'Violas — Warm Sustains': 'Strings Bus',
+        'Violas — Forest Pulse': 'Strings Bus',
+        'Celli — Lyric Line': 'Strings Bus',
+        'Celli — Pulsing Roots': 'Strings Bus',
+        'Basses — Deep Foundation': 'Strings Bus',
+        'Basses — Soft Steps': 'Strings Bus',
+        'Flute — Morning Calls': 'Winds Bus',
+        'Oboe — Pastoral Answer': 'Winds Bus',
+        'Clarinet — Woven Line': 'Winds Bus',
+        'Bassoon — Woodland Bass': 'Winds Bus',
+        'Horns — Open Sky': 'Brass Bus',
+        'Trumpets — Sunlit Theme': 'Brass Bus',
+        'Trombones — Warm Swell': 'Brass Bus',
+        'Tuba — Deep Root': 'Brass Bus',
+        'Grand Boule — Piano': 'Colors Bus',
+        'Concert Harp': 'Colors Bus',
+        'Celesta — Dew': 'Colors Bus',
+        'Choir — Distant Canopy': 'Colors Bus',
+        'Glass Bells': 'Colors Bus',
+        'Pullman Organ — Halo': 'Colors Bus',
+        Timpani: 'Percussion Bus',
+        'Concert Bass Drum': 'Percussion Bus',
+        'Concert Snare': 'Percussion Bus',
+        'Suspended Cymbals': 'Percussion Bus',
+        'Glockenspiel & Triangle': 'Percussion Bus',
+        'Forest Air': 'Master',
+    };
     for (const track of playableTracks) {
+        const expectedOutputBusName = expectedOutputBusByTrack[track.name];
+        assert.isDefined(expectedOutputBusName, `${track.name}: expected output bus`);
+        const expectedOutputBus = trackByName.get(expectedOutputBusName);
+        assert.isDefined(expectedOutputBus, expectedOutputBusName);
+        expect(track.outputId, `${track.name}: direct output`).toBe(expectedOutputBus.id);
         const notes = absoluteNotes(track);
         expect(notes, `${track.name}: playable MIDI content`).not.toHaveLength(0);
         expect(track.clips.map((clip) => [clip.startBeat, clip.endBeat])).toEqual([[0, 336]]);
@@ -326,6 +360,22 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
             },
         ],
     ] as const;
+    const expectedLevainControllers = [
+        [11, 36, 0],
+        [1, 28, 0],
+        [11, 58, 32],
+        [1, 52, 32],
+        [11, 84, 96],
+        [1, 72, 96],
+        [11, 108, 160],
+        [1, 94, 160],
+        [11, 96, 224],
+        [1, 82, 224],
+        [11, 48, 272],
+        [1, 38, 272],
+        [11, 28, 332],
+        [1, 20, 332],
+    ];
     for (const [trackName, instrumentId, parameterValues] of expectedLevainSections) {
         const track = trackByName.get(trackName);
         assert.isDefined(track, trackName);
@@ -338,6 +388,13 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
             },
         });
         expect(track.devices[0]?.parameterValues, trackName).toEqual(parameterValues);
+        const clip = track.clips[0];
+        assert.isDefined(clip, `${trackName}: score clip`);
+        const controllers = midiStore.value?.ccByClipId[clip.id] ?? [];
+        expect(
+            controllers.map((event) => [event.controller, event.value, event.beat]),
+            `${trackName}: complete CC1/CC11 expression`
+        ).toEqual(expectedLevainControllers);
         const range = {
             'violin-1': [55, 103],
             'violin-2': [55, 103],
@@ -345,6 +402,7 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
             cello: [36, 84],
             'double-bass': [28, 67],
         }[instrumentId];
+        assert.isDefined(range, `${trackName}: Levain key range`);
         for (const note of absoluteNotes(track)) {
             expect(note.pitch, `${trackName}: ${note.pitch} is inside the Levain key range`).toBeGreaterThanOrEqual(
                 range[0]
@@ -669,22 +727,9 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     const themeClip = theme.clips[0];
     assert.isDefined(themeClip);
     const themeControllers = midiStore.value?.ccByClipId[themeClip.id] ?? [];
-    expect(themeControllers.map((event) => [event.controller, event.value, event.beat])).toEqual([
-        [11, 36, 0],
-        [1, 28, 0],
-        [11, 58, 32],
-        [1, 52, 32],
-        [11, 84, 96],
-        [1, 72, 96],
-        [11, 108, 160],
-        [1, 94, 160],
-        [11, 96, 224],
-        [1, 82, 224],
-        [11, 48, 272],
-        [1, 38, 272],
-        [11, 28, 332],
-        [1, 20, 332],
-    ]);
+    expect(themeControllers.map((event) => [event.controller, event.value, event.beat])).toEqual(
+        expectedLevainControllers
+    );
     expect(midiStore.value?.pitchBendByClipId[themeClip.id]?.map((event) => [event.value, event.beat])).toEqual([
         [0, 0],
         [350, 98.5],
@@ -716,13 +761,19 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     const actualAutomation = (automationStore.value?.lanes ?? []).map((lane) => [
         trackNameById.get(lane.trackId),
         lane.parameterId,
+        lane.minValue,
+        lane.maxValue,
         lane.points.map((point) => [point.beat, point.value, point.curve, point.tension]),
     ]);
-    const expectedAutomation = GLASS_CANOPY_EXPECTED_AUTOMATION.map(({ trackName, parameterId, points }) => [
-        trackName,
-        trackName === 'Master' ? `${masterWidener.id}:${parameterId}` : parameterId,
-        points,
-    ]);
+    const expectedAutomation = GLASS_CANOPY_EXPECTED_AUTOMATION.map(
+        ({ trackName, parameterId, minValue, maxValue, points }) => [
+            trackName,
+            trackName === 'Master' ? `${masterWidener.id}:${parameterId}` : parameterId,
+            minValue,
+            maxValue,
+            points,
+        ]
+    );
     expect(actualAutomation, 'all automation lanes and complete ordered points').toEqual(expectedAutomation);
 
     const arrangementState = arrangementStore.value;

@@ -2,6 +2,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Strings Bus',
         parameterId: 'gain',
+        minValue: 0,
+        maxValue: 1.2,
         points: [
             [0, 0.45, 'linear', 0],
             [32, 0.65, 'linear', 0],
@@ -15,6 +17,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Winds Bus',
         parameterId: 'gain',
+        minValue: 0,
+        maxValue: 1.2,
         points: [
             [0, 0.3, 'linear', 0],
             [32, 0.58, 'linear', 0],
@@ -27,6 +31,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Brass Bus',
         parameterId: 'gain',
+        minValue: 0,
+        maxValue: 1.2,
         points: [
             [0, 0.2, 'linear', 0],
             [96, 0.5, 'linear', 0],
@@ -38,6 +44,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Violins I — Theme',
         parameterId: 'masterGain',
+        minValue: 0,
+        maxValue: 2,
         points: [
             [0, 0.58, 'linear', 0],
             [32, 0.68, 'linear', 0],
@@ -51,6 +59,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Violins I — High Canopy',
         parameterId: 'pan',
+        minValue: -1,
+        maxValue: 1,
         points: [
             [0, -0.3, 'linear', 0],
             [96, 0.18, 'linear', 0],
@@ -62,6 +72,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Grand Boule — Piano',
         parameterId: 'masterGain',
+        minValue: 0,
+        maxValue: 1,
         points: [
             [0, 0.5, 'linear', 0],
             [96, 0.62, 'linear', 0],
@@ -73,6 +85,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Forest Air',
         parameterId: 'filterCutoff',
+        minValue: 200,
+        maxValue: 10_000,
         points: [
             [0, 700, 'linear', 0],
             [96, 1800, 'linear', 0],
@@ -84,6 +98,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Canopy Hall',
         parameterId: 'rev-decay',
+        minValue: 0.1,
+        maxValue: 12,
         points: [
             [0, 4.6, 'linear', 0],
             [96, 5.8, 'linear', 0],
@@ -94,6 +110,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Cathedral Air',
         parameterId: 'decay',
+        minValue: 0,
+        maxValue: 1,
         points: [
             [0, 0.72, 'linear', 0],
             [96, 0.86, 'linear', 0],
@@ -104,6 +122,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Dotted Echo',
         parameterId: 'feedback',
+        minValue: 0,
+        maxValue: 0.85,
         points: [
             [0, 0.24, 'linear', 0],
             [96, 0.36, 'linear', 0],
@@ -115,6 +135,8 @@ export const GLASS_CANOPY_EXPECTED_AUTOMATION = [
     {
         trackName: 'Master',
         parameterId: 'width-amount',
+        minValue: 0,
+        maxValue: 2,
         points: [
             [0, 0.85, 'linear', 0],
             [96, 1.05, 'linear', 0],

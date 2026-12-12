@@ -108,7 +108,7 @@ function keyboardAutomation(tracks: GlassCanopyTracks): AutomationLane {
         parameterId: 'masterGain',
         parameterName: 'Piano Dynamics',
         minValue: 0,
-        maxValue: 2,
+        maxValue: 1,
         points: [
             [SECTION.firstLight, 0.5],
             [SECTION.openSky, 0.62],
