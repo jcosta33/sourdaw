@@ -985,7 +985,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                         status: 'conflicted',
                         reason: describeCommandConflict(
                             prepared.action.type,
-                            prepared.handler.validationRefusalReason?.(prepared.action, validationContext) ?? null
+                            prepared.handler.validationRefusalReason?.(prepared.action, validationContext)
                         ),
                         actions: [],
                     };

@@ -208,7 +208,7 @@ export function previewVersionedCommandBatchEnvelope(envelope: VersionedCommandB
                 workspace.release();
                 return {
                     status: 'conflicted' as const,
-                    reason: describeCommandConflict(prepared.action.type, result.reason ?? null),
+                    reason: describeCommandConflict(prepared.action.type, result.reason),
                     actions: [] as [],
                 };
             }
