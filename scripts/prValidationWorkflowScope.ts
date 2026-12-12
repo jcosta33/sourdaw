@@ -280,11 +280,6 @@ function hasConcatenatedImport(path: string, contents: string): boolean {
     return visit(source);
 }
 
-function hasConcatenatedHtmlImport(contents: string): boolean {
-    const tags = contents.matchAll(/<script\b(?:[^>'"]|'[^']*'|"[^"]*")*>([\s\S]*?)<\/script\s*>/gi);
-    return [...tags].some(([, script]) => script !== undefined && hasConcatenatedImport('inline.js', script));
-}
-
 function checkoutHasNoConcatenatedImports(root: string, revision: string): boolean {
     const candidates = spawnSync(
         'git',
@@ -320,8 +315,8 @@ function checkoutHasNoConcatenatedImports(root: string, revision: string): boole
             return false;
         }
         const path = file.slice(prefix.length);
-        const contents = git(root, ['show', file]);
-        return /\.html?$/i.test(path) ? !hasConcatenatedHtmlImport(contents) : !hasConcatenatedImport(path, contents);
+        // A potential computed import in markup keeps browser coverage.
+        return !/\.html?$/i.test(path) && !hasConcatenatedImport(path, git(root, ['show', file]));
     });
 }
 

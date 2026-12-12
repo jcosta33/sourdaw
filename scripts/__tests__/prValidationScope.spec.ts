@@ -647,6 +647,15 @@ describe('required affected verification', () => {
             browser: true,
         },
         {
+            companion: 'ambiguous HTML before computed import',
+            baseFile: {
+                path: 'index.html',
+                contents:
+                    '<!-- <script>` -->\n<script type="module">\nvoid import("/scr" + "ipts/checkValidation" + "Fixture.ts");\n</script>\n',
+            },
+            browser: true,
+        },
+        {
             companion: 'script directory template in a browser helper',
             baseFile: {
                 path: 'tests/e2e/fixture.ts',
