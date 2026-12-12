@@ -17056,11 +17056,6 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/views/Inspector/layouts/__tests__/compressorCurveGestureUndo.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 18
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/Inspector/layouts/__tests__/distortionCurveGestureUndo.integration.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 12
@@ -19371,14 +19366,6 @@
     "tests/e2e/masterGainKeyboardTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
-        }
-    },
-    "tests/e2e/midiClipDeepTestId.spec.ts": {
-        "sourdaw-craft/no-conditional-playwright-admission": {
-            "count": 3
-        },
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 6
         }
     },
     "tests/e2e/midiCycleTakeAcceptance.spec.ts": {

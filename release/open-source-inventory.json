@@ -80,7 +80,6 @@
                 "tsconfig.eslint.json",
                 "tsconfig.json",
                 "tsconfig.scripts.json",
-                "tsconfig.test.json",
                 "vercel.json",
                 "vite-env.d.ts",
                 "vite.config.ts"

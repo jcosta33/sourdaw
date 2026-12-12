@@ -233,8 +233,6 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                         : 'inset 0 1px 0 rgba(255,255,255,0.03)',
                     borderTop: '1px solid rgba(255,255,255,0.04)',
                 }}
-                role="row"
-                aria-selected={isSelected}
             />
         </TrackContextMenu>
     );
@@ -474,8 +472,6 @@ function ChannelTrackHeader({
                         : 'inset 0 1px 0 rgba(255,255,255,0.03)',
                     borderTop: '1px solid rgba(255,255,255,0.04)',
                 }}
-                role="row"
-                aria-selected={isSelected}
             >
                 <Row gap={1} className={headerLayout.outerRow}>
                     <TrackIdentity

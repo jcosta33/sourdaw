@@ -156,9 +156,9 @@ export const RotaryKnob = ({
     const fineStep = fineStepProp ?? step / 10;
     const draggingRef = useRef(false);
     const activePointerIdRef = useRef<number | null>(null);
-    const startY = useRef(0);
-    const startValue = useRef(value);
-    const currentValue = useRef(value);
+    const startYRef = useRef(0);
+    const startValueRef = useRef(value);
+    const currentValueRef = useRef(value);
     const hasEmittedTransientRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const px = SIZES[size];
@@ -245,7 +245,7 @@ export const RotaryKnob = ({
             }
 
             const ownsCurrentGesture = ownsGesture();
-            const gestureValue = currentValue.current;
+            const gestureValue = currentValueRef.current;
             clearDragState();
             // Re-seed from the prop before committing. An owner that clamps the
             // requested value — linked macros hitting a group rail — stops moving
@@ -255,12 +255,12 @@ export const RotaryKnob = ({
             // rail and every later arrow keystroke is spent walking back down to
             // it. A render that does follow the commit overwrites this again
             // with the value the owner actually accepted.
-            currentValue.current = value;
+            currentValueRef.current = value;
             // The commit that closes the gesture. Emitted whenever the gesture
             // sent at least one transient sample, not when the final value differs
             // from the start: a drag that moves away and returns to its start
             // value still drove the engine through transients and must still settle
-            // project truth, even though `currentValue` lands back on the value the
+            // project truth, even though `currentValueRef` lands back on the value the
             // gesture began from. A bare click on the knob emits no transient and
             // remains silent.
             if (ownsCurrentGesture && hasEmittedTransientRef.current) {
@@ -280,7 +280,7 @@ export const RotaryKnob = ({
     // rail on every move.
     useLayoutEffect(() => {
         if (!draggingRef.current) {
-            currentValue.current = value;
+            currentValueRef.current = value;
         }
     });
 
@@ -353,9 +353,9 @@ export const RotaryKnob = ({
         draggingRef.current = true;
         hasEmittedTransientRef.current = false;
         gestureOwnerAtStartRef.current = gestureToken;
-        startY.current = event.clientY;
-        startValue.current = value;
-        currentValue.current = value;
+        startYRef.current = event.clientY;
+        startValueRef.current = value;
+        currentValueRef.current = value;
         rootRef.current?.setAttribute('data-dragging', '');
     };
 
@@ -372,12 +372,12 @@ export const RotaryKnob = ({
             cancelDragRef.current();
             return;
         }
-        const deltaY = startY.current - event.clientY;
+        const deltaY = startYRef.current - event.clientY;
         const sweepPx = 150;
 
         let raw: number;
         if (scale === 'log' && min > 0) {
-            const startNorm = (Math.log(startValue.current) - Math.log(min)) / (Math.log(max) - Math.log(min));
+            const startNorm = (Math.log(startValueRef.current) - Math.log(min)) / (Math.log(max) - Math.log(min));
             let sensitivityNorm = 1 / sweepPx;
             if (event.shiftKey) {
                 sensitivityNorm *= 0.1;
@@ -389,15 +389,15 @@ export const RotaryKnob = ({
             if (event.shiftKey) {
                 sensitivity *= 0.1;
             }
-            raw = startValue.current + deltaY * sensitivity;
+            raw = startValueRef.current + deltaY * sensitivity;
         }
 
         const currentStep = event.shiftKey ? fineStep : step;
         const clamped = quantize(raw, currentStep);
-        if (Object.is(clamped, currentValue.current)) {
+        if (Object.is(clamped, currentValueRef.current)) {
             return;
         }
-        currentValue.current = clamped;
+        currentValueRef.current = clamped;
         hasEmittedTransientRef.current = true;
         onChangeRef.current(clamped, true);
     };
@@ -417,7 +417,7 @@ export const RotaryKnob = ({
 
         event.preventDefault();
         const currentStep = Math.max(Number.EPSILON, event.shiftKey ? fineStep : step);
-        const liveValue = currentValue.current;
+        const liveValue = currentValueRef.current;
         let nextValue: number;
         if (isHome) {
             nextValue = clamp(min);
@@ -438,7 +438,7 @@ export const RotaryKnob = ({
                 return;
             }
         }
-        currentValue.current = nextValue;
+        currentValueRef.current = nextValue;
         onChangeRef.current(nextValue, false);
     };
 
