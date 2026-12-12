@@ -10,6 +10,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -34,6 +35,7 @@ import {
     judgeModuleTierRows,
     moduleTiersVerdict,
     refusesBaselineWrite,
+    gateVerdict,
 } from '../check-dependency-boundaries.mjs';
 
 const require = createRequire(import.meta.url);
@@ -2216,13 +2218,55 @@ describe('check-dependency-boundaries', () => {
         });
     });
 
+    describe('baseline admission', () => {
+        it('ignores an allowance-shaped file for zero debt and requires a valid contract ledger', () => {
+            const fixture = mkdtempSync(join(tmpdir(), 'boundary-ledger-'));
+            try {
+                const row = {
+                    type: 'worker-spawn',
+                    from: 'src/a.ts',
+                    to: 'src/b.ts',
+                    rule: { severity: 'error', name: 'worker' },
+                };
+                writeFileSync(
+                    join(fixture, '.dependency-cruiser-known-violations-worker-spawns.json'),
+                    JSON.stringify([row])
+                );
+                expect(gateVerdict('workerSpawns', [row], fixture).novel).toEqual([row]);
+                expect(() => gateVerdict('contractReexports', [], fixture)).toThrow();
+                writeFileSync(join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'), '{}');
+                expect(() => gateVerdict('contractReexports', [], fixture)).toThrow();
+                writeFileSync(join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'), '[]');
+                expect(gateVerdict('contractReexports', [], fixture)).toEqual({ current: [], novel: [], stale: [] });
+            } finally {
+                rmSync(fixture, { recursive: true, force: true });
+            }
+        });
+    });
+
     describe('baseline write refusal', () => {
+        it.each(['main', 'workerSpawns', 'reachability', 'types', 'tests', 'moduleTiers', 'unknown'])(
+            'refuses the wired CLI write before scanning for %s',
+            (name) => {
+                const result = spawnSync(
+                    process.execPath,
+                    [resolve(import.meta.dirname, '../check-dependency-boundaries.mjs'), '--write-baseline', name],
+                    { encoding: 'utf8' }
+                );
+                expect(result.status).toBe(1);
+                expect(result.stderr).toContain('Only contractReexports has a writable baseline');
+            }
+        );
+
         it('should refuse to write a baseline for the manifest-governed moduleTiers gate', () => {
             expect(refusesBaselineWrite('moduleTiers')).toBe(true);
         });
 
-        it('should accept a real baseline gate name', () => {
-            expect(refusesBaselineWrite('workerSpawns')).toBe(false);
+        it('should refuse zero-debt and unknown gates and accept only the contract ledger', () => {
+            for (const name of ['main', 'workerSpawns', 'reachability', 'types', 'tests', 'unknown', '']) {
+                expect(refusesBaselineWrite(name)).toBe(true);
+            }
+            expect(refusesBaselineWrite('contractReexports')).toBe(false);
         });
     });
 

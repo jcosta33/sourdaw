@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readLiveClosures, type ClosureIo, type GateRunIo } from '../agent-campaign/evidenceClosure';
+import { readLiveClosures, suiteClosureSeed, type ClosureIo, type GateRunIo } from '../agent-campaign/evidenceClosure';
 import {
     EVIDENCE_CAPABILITY_INVENTORY_PATH,
     EVIDENCE_MANIFEST_PATH,
@@ -19,6 +19,24 @@ import {
     type EvidenceSuite,
     type ReleaseState,
 } from '../agent-campaign/run-evidence-gate';
+
+describe('dependency boundary runtime inputs', () => {
+    it('pins the shared config and retained ledger without retired baselines', () => {
+        const seed = suiteClosureSeed(join(import.meta.dirname, '../..'), {
+            id: 'AC-SYNTHETIC',
+            task: 'TASK-SYNTHETIC',
+            kind: 'unit',
+            command: 'pnpm deps:validate',
+            fixtures: [],
+        });
+        const paths = [...seed.codeRoots, ...seed.reads];
+        expect(paths).toContain('.dependency-cruiser.shared.cjs');
+        expect(paths).toContain('.dependency-cruiser-known-violations-contract-reexports.json');
+        expect(paths.filter((path) => path.includes('known-violations'))).toEqual([
+            '.dependency-cruiser-known-violations-contract-reexports.json',
+        ]);
+    });
+});
 
 const SPEC = 'src/__tests__/subject.spec.ts';
 const SUBJECT = 'src/subject.ts';

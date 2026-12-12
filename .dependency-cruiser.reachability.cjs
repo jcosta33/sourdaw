@@ -8,7 +8,7 @@
  *
  * The architecture checker collapses the endpoint matrix to causal edges: the
  * last leaf component on a path → the first useCases node. It compares those
- * exact edges to the baseline and rejects both new and stale debt.
+ * exact edges against zero.
  */
 
 const MODULE = 'src/modules/';

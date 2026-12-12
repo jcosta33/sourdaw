@@ -29,27 +29,27 @@ const commonJsSurfaceReason = 'CommonJS module, exports, and require are not ava
 
 const gates = {
     main: {
-        baseline: '.dependency-cruiser-known-violations.json',
+        baseline: null,
     },
     contractReexports: {
         baseline: '.dependency-cruiser-known-violations-contract-reexports.json',
         static: true,
     },
     workerSpawns: {
-        baseline: '.dependency-cruiser-known-violations-worker-spawns.json',
+        baseline: null,
         static: true,
     },
     reachability: {
-        baseline: '.dependency-cruiser-known-violations-reachability.json',
+        baseline: null,
         config: '.dependency-cruiser.reachability.cjs',
         causal: true,
     },
     types: {
-        baseline: '.dependency-cruiser-known-violations-types.json',
+        baseline: null,
         config: '.dependency-cruiser.types.cjs',
     },
     tests: {
-        baseline: '.dependency-cruiser-known-violations-tests.json',
+        baseline: null,
         config: '.dependency-cruiser.tests.cjs',
     },
 };
@@ -2310,9 +2310,15 @@ function currentRows(gate, cruise) {
     return sortRows((cruise.summary?.violations ?? []).filter((entry) => entry.rule?.severity === 'error'));
 }
 
-function readBaseline(gate) {
-    const baselinePath = resolve(root, gate.baseline);
-    return existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : [];
+function readBaseline(gate, repositoryRoot = root) {
+    if (gate.baseline === null) {
+        return [];
+    }
+    const rows = JSON.parse(readFileSync(resolve(repositoryRoot, gate.baseline), 'utf8'));
+    if (!Array.isArray(rows)) {
+        throw new Error(`Invalid baseline: ${gate.baseline}`);
+    }
+    return rows;
 }
 
 function describeRow(row, rowDetails) {
@@ -2330,10 +2336,16 @@ function printRows(label, rows, rowDetails) {
     }
 }
 
-function validateGate(name, gate, cruise, rowDetails) {
+export function gateVerdict(name, cruise, repositoryRoot = root) {
+    const gate = gates[name];
+    if (!gate) throw new Error(`Unknown gate: ${name}`);
     const current = currentRows(gate, cruise);
-    const known = readBaseline(gate);
-    const { novel, stale } = compareRows({ current, known });
+    const known = readBaseline(gate, repositoryRoot);
+    return { current, ...compareRows({ current, known }) };
+}
+
+function validateGate(name, cruise, rowDetails) {
+    const { current, novel, stale } = gateVerdict(name, cruise);
     if (novel.length > 0 || stale.length > 0) {
         printRows('NEW', novel, rowDetails);
         printRows('STALE', stale, rowDetails);
@@ -2352,9 +2364,9 @@ export function moduleTiersVerdict({ rows, manifest }) {
     return { ok: novel.length === 0 && stale.length === 0, novel, stale };
 }
 
-// moduleTiers has no baseline file to rewrite: its allowances are reviewed manifest entries.
+// Only the contract re-export ledger permits an explicit baseline write.
 export function refusesBaselineWrite(name) {
-    return name === 'moduleTiers';
+    return name !== 'contractReexports';
 }
 
 function validateModuleTiers(moduleTierState, manifest, rowDetails) {
@@ -2375,6 +2387,11 @@ function writeBaseline(name, gate, cruise) {
 }
 
 function main() {
+    const writeIndex = process.argv.indexOf('--write-baseline');
+    if (writeIndex >= 0 && refusesBaselineWrite(process.argv[writeIndex + 1])) {
+        console.error('Only contractReexports has a writable baseline. Fix violations in the owning gate.');
+        process.exit(1);
+    }
     const {
         findings: guardFindings,
         contractReexportRows,
@@ -2403,33 +2420,22 @@ function main() {
         process.exit(1);
     }
 
-    const writeIndex = process.argv.indexOf('--write-baseline');
     if (writeIndex >= 0) {
         const name = process.argv[writeIndex + 1];
-        if (refusesBaselineWrite(name)) {
-            console.error(
-                `moduleTiers has no baseline: its allowances are reviewed entries in ${moduleTierManifestPath}`
-            );
-            process.exit(1);
-        }
-        const gate = gates[name];
-        if (!gate) {
-            console.error(`Choose one baseline: ${Object.keys(gates).join(', ')}`);
-            process.exit(1);
-        }
-        writeBaseline(name, gate, gate.static ? staticRows[name] : runCruise(gate));
+        writeBaseline(name, gates.contractReexports, contractReexportRows);
         return;
     }
 
     let valid = true;
     for (const [name, gate] of Object.entries(gates)) {
         const cruise = gate.static ? staticRows[name] : runCruise(gate);
-        valid = validateGate(name, gate, cruise, rowDetails) && valid;
+        valid = validateGate(name, cruise, rowDetails) && valid;
     }
     const moduleTiersValid = validateModuleTiers(moduleTierState, moduleTierManifest, rowDetails);
     if (!valid) {
-        console.error('\nRefresh only after an intentional debt decision:');
-        console.error('  node scripts/check-dependency-boundaries.mjs --write-baseline <gate>');
+        console.error(
+            '\nFix violations in the owning gate. For an intentional contract re-export ledger change, use --write-baseline contractReexports.'
+        );
     }
     if (!moduleTiersValid) {
         console.error(

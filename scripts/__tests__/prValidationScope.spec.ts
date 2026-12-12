@@ -2451,6 +2451,8 @@ describe('repository tooling selects no browser suite', () => {
         'evidence/agent-campaign/manifest.json',
         'evidence/agent-campaign/corpora/held-out.json',
         '.dependency-cruiser.cjs',
+        '.dependency-cruiser.shared.cjs',
+        '.dependency-cruiser-known-violations-contract-reexports.json',
         '.dependency-cruiser.module-tiers.cjs',
         '.dependency-cruiser-known-violations.json',
         '.prettierignore',
