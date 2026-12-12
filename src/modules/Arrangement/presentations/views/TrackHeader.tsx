@@ -140,21 +140,18 @@ type TrackHeaderProps = {
     isSelected: boolean;
 };
 
-export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactElement => {
-    const toggleMute = useTrackMuteToggle(track.id, track.muted);
-    const heightScale = useStoreSelector(preferencesStore, (preferences) =>
-        getTimelineTrackHeightScale(preferences?.trackHeight ?? 'normal')
-    );
-    const heightPreview = useStoreSelector(timelineViewStore, (view) =>
-        view?.trackHeightPreview?.trackId === track.id ? view.trackHeightPreview : null
-    );
-    const trackHeight = getTimelineTrackHeight(track, heightScale, heightPreview);
-    const headerLayout = getHeaderLayoutClasses(track, trackHeight);
-    const isFreezing = track.freezeState.status === 'freezing';
-    const isStale = track.freezeState.status === 'stale';
+type HeaderLayout = ReturnType<typeof getHeaderLayoutClasses>;
+type HeaderState = { track: Track; isSelected: boolean; trackHeight: number; freezeErrorContent: ReactElement | null };
+type ChannelHeaderState = HeaderState & {
+    heightScale: number;
+    headerLayout: HeaderLayout;
+    toggleMute: ReturnType<typeof useTrackMuteToggle>;
+};
+
+function getFreezeErrorContent(track: Track): ReactElement | null {
     const freezeErrorMessage =
         track.freezeState.status === 'error' ? track.freezeState.errorMessage || 'Freeze failed. Try again.' : null;
-    const freezeErrorContent = freezeErrorMessage ? (
+    return freezeErrorMessage ? (
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
@@ -173,82 +170,82 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
             <TooltipContent>{freezeErrorMessage}</TooltipContent>
         </Tooltip>
     ) : null;
+}
 
-    if (track.kind === 'folder') {
-        const isDrumMachine = hasPadOutputHost(track.devices);
-        const FolderIcon = isDrumMachine ? Drum : Folder;
+function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent }: HeaderState): ReactElement {
+    const isDrumMachine = hasPadOutputHost(track.devices);
+    const FolderIcon = isDrumMachine ? Drum : Folder;
 
-        return (
-            <TrackContextMenu track={track}>
-                <DawHierarchyRow
-                    as="div"
-                    active={isSelected}
-                    className={cn(
-                        'relative shrink-0 border-b border-border-soft px-1 py-0',
-                        isSelected ? 'bg-surface-overlay' : '',
-                        getHiddenTrackRowClass(track.hidden),
-                        isDrumMachine
-                            ? 'bg-surface-panel hover:bg-surface-base'
-                            : 'bg-surface-tray hover:bg-surface-base'
-                    )}
-                    title={track.name}
-                    titleClassName="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
-                    startSlot={
-                        <>
-                            <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-label={
-                                    track.collapsed ? `Expand folder ${track.name}` : `Collapse folder ${track.name}`
-                                }
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    toggleFolderCollapse(track.id);
-                                }}
-                                className="size-5 shrink-0"
-                            >
-                                {track.collapsed ? (
-                                    <ChevronRight className="size-3" aria-hidden="true" />
-                                ) : (
-                                    <ChevronDown className="size-3" aria-hidden="true" />
-                                )}
-                            </Button>
-                            <FolderIcon
-                                className={cn(
-                                    'size-3 shrink-0',
-                                    isDrumMachine
-                                        ? 'text-[var(--color-accent-blue)]/80'
-                                        : 'text-[var(--color-accent-peach)]/70'
-                                )}
-                                aria-hidden="true"
-                            />
-                        </>
-                    }
-                    endSlot={
-                        <>
-                            <HiddenTrackBadge hidden={track.hidden} />
-                            {freezeErrorContent}
-                        </>
-                    }
-                    style={{
-                        height: trackHeight,
-                        boxShadow: isSelected
-                            ? 'inset 0 1px 3px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.03)'
-                            : 'inset 0 1px 0 rgba(255,255,255,0.03)',
-                        borderTop: '1px solid rgba(255,255,255,0.04)',
-                    }}
-                    role="row"
-                    aria-selected={isSelected}
-                />
-            </TrackContextMenu>
-        );
-    }
+    return (
+        <TrackContextMenu track={track}>
+            <DawHierarchyRow
+                as="div"
+                active={isSelected}
+                className={cn(
+                    'relative shrink-0 border-b border-border-soft px-1 py-0',
+                    isSelected ? 'bg-surface-overlay' : '',
+                    getHiddenTrackRowClass(track.hidden),
+                    isDrumMachine ? 'bg-surface-panel hover:bg-surface-base' : 'bg-surface-tray hover:bg-surface-base'
+                )}
+                title={track.name}
+                titleClassName="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
+                startSlot={
+                    <>
+                        <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={
+                                track.collapsed ? `Expand folder ${track.name}` : `Collapse folder ${track.name}`
+                            }
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                toggleFolderCollapse(track.id);
+                            }}
+                            className="size-5 shrink-0"
+                        >
+                            {track.collapsed ? (
+                                <ChevronRight className="size-3" aria-hidden="true" />
+                            ) : (
+                                <ChevronDown className="size-3" aria-hidden="true" />
+                            )}
+                        </Button>
+                        <FolderIcon
+                            className={cn(
+                                'size-3 shrink-0',
+                                isDrumMachine
+                                    ? 'text-[var(--color-accent-blue)]/80'
+                                    : 'text-[var(--color-accent-peach)]/70'
+                            )}
+                            aria-hidden="true"
+                        />
+                    </>
+                }
+                endSlot={
+                    <>
+                        <HiddenTrackBadge hidden={track.hidden} />
+                        {freezeErrorContent}
+                    </>
+                }
+                style={{
+                    height: trackHeight,
+                    boxShadow: isSelected
+                        ? 'inset 0 1px 3px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.03)'
+                        : 'inset 0 1px 0 rgba(255,255,255,0.03)',
+                    borderTop: '1px solid rgba(255,255,255,0.04)',
+                }}
+                role="row"
+                aria-selected={isSelected}
+            />
+        </TrackContextMenu>
+    );
+}
 
-    const KindIcon = TRACK_KIND_ICON[track.kind];
-    const kindIconContent = KindIcon ? (
-        <KindIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-    ) : null;
-
+function FreezeStatus({
+    track,
+    freezeErrorContent,
+}: Pick<HeaderState, 'track' | 'freezeErrorContent'>): ReactElement | null {
+    const isFreezing = track.freezeState.status === 'freezing';
+    const isStale = track.freezeState.status === 'stale';
     let freezeStateContent = null;
     if (freezeErrorContent) {
         freezeStateContent = freezeErrorContent;
@@ -286,6 +283,179 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
         );
     }
 
+    return freezeStateContent;
+}
+
+function TrackIdentity({
+    track,
+    trackHeight,
+    headerLayout,
+    freezeErrorContent,
+}: Pick<ChannelHeaderState, 'track' | 'trackHeight' | 'headerLayout' | 'freezeErrorContent'>): ReactElement {
+    const KindIcon = TRACK_KIND_ICON[track.kind];
+    return (
+        <Row gap={1} grow className={headerLayout.identity}>
+            <div
+                className={cn('h-6 w-1 shrink-0 rounded-full', headerLayout.color)}
+                style={{ backgroundColor: track.color }}
+                aria-hidden="true"
+            />
+
+            <TrackLevelIndicator trackId={track.id} height={Math.min(trackHeight - 8, 24)} />
+            {KindIcon ? <KindIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
+            <LevainLoadingSpinner track={track} />
+            <div className={headerLayout.nameWrapper}>
+                <InlineTrackName track={track} />
+            </div>
+            <HiddenTrackBadge hidden={track.hidden} />
+            <FreezeStatus track={track} freezeErrorContent={freezeErrorContent} />
+        </Row>
+    );
+}
+
+function MonitorButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <LatchButton
+                    active={track.inputMonitoring === 'on'}
+                    variant="mint"
+                    size="icon-sm"
+                    aria-label={`Input monitoring for ${track.name}: ${INPUT_MONITORING_LABEL[track.inputMonitoring]}`}
+                    className="font-bold text-[10px]"
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        setInputMonitoring(track.id, INPUT_MONITORING_CYCLE[track.inputMonitoring]);
+                    }}
+                >
+                    {INPUT_MONITORING_LABEL[track.inputMonitoring][0]}
+                </LatchButton>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+                Input monitoring: {INPUT_MONITORING_LABEL[track.inputMonitoring]}
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+function ArmButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <LatchButton
+                    active={track.armed}
+                    variant="red"
+                    size="icon-sm"
+                    aria-label={track.armed ? `Disarm ${track.name}` : `Arm ${track.name}`}
+                    data-testid={`track-arm-${track.id}`}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        void executeUserAppAction({
+                            type: 'armTrack',
+                            payload: { trackId: track.id, armed: !track.armed },
+                        });
+                    }}
+                >
+                    <Circle className={cn('size-2.5', track.armed ? 'fill-state-record' : '')} aria-hidden="true" />
+                </LatchButton>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{track.armed ? 'Disarm' : 'Arm for recording'}</TooltipContent>
+        </Tooltip>
+    );
+}
+
+function MuteButton({ track, toggleMute }: Pick<ChannelHeaderState, 'track' | 'toggleMute'>): ReactElement {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <LatchButton
+                    active={track.muted}
+                    variant="amber"
+                    size="icon-sm"
+                    aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
+                    data-testid={`track-mute-${track.id}`}
+                    className="font-bold text-[9px]"
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        void toggleMute();
+                    }}
+                >
+                    M
+                </LatchButton>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{track.muted ? 'Unmute' : 'Mute'}</TooltipContent>
+        </Tooltip>
+    );
+}
+
+function SoloButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <LatchButton
+                    active={track.soloed}
+                    variant="cyan"
+                    size="icon-sm"
+                    aria-label={track.soloed ? `Unsolo ${track.name}` : `Solo ${track.name}`}
+                    data-testid={`track-solo-${track.id}`}
+                    className="font-bold text-[9px]"
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        if (event.metaKey || event.ctrlKey) {
+                            soloTrack(track.id, !track.soloed);
+                        } else {
+                            soloTrackExclusive(track.id);
+                        }
+                    }}
+                >
+                    S
+                </LatchButton>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{track.soloed ? 'Unsolo' : 'Solo (⌘+click for additive)'}</TooltipContent>
+        </Tooltip>
+    );
+}
+
+function TrackControls({
+    track,
+    headerLayout,
+    toggleMute,
+}: Pick<ChannelHeaderState, 'track' | 'headerLayout' | 'toggleMute'>): ReactElement {
+    return (
+        <Row gap={1} className={headerLayout.controlsWrapper}>
+            <VariationLanesButton
+                trackName={track.name}
+                pressed={track.showVariationLanes === true}
+                onToggle={() => toggleVariationLanes(track.id)}
+                className="@max-[175px]/track-header:col-start-2 @max-[175px]/track-header:row-start-2"
+            />
+
+            <Row
+                gap={1}
+                className={cn(
+                    '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[175px]/track-header:col-span-2 @max-[175px]/track-header:row-start-3 @max-[175px]/track-header:[&>button]:shrink-0',
+                    headerLayout.actions
+                )}
+            >
+                {track.kind === 'audio' || track.kind === 'midi' ? <MonitorButton track={track} /> : null}
+                <ArmButton track={track} />
+                <MuteButton track={track} toggleMute={toggleMute} />
+                <SoloButton track={track} />
+            </Row>
+        </Row>
+    );
+}
+
+function ChannelTrackHeader({
+    track,
+    isSelected,
+    trackHeight,
+    heightScale,
+    headerLayout,
+    toggleMute,
+    freezeErrorContent,
+}: ChannelHeaderState): ReactElement {
+    const isStale = track.freezeState.status === 'stale';
     return (
         <TrackContextMenu track={track}>
             <div
@@ -308,22 +478,12 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                 aria-selected={isSelected}
             >
                 <Row gap={1} className={headerLayout.outerRow}>
-                    <Row gap={1} grow className={headerLayout.identity}>
-                        <div
-                            className={cn('h-6 w-1 shrink-0 rounded-full', headerLayout.color)}
-                            style={{ backgroundColor: track.color }}
-                            aria-hidden="true"
-                        />
-
-                        <TrackLevelIndicator trackId={track.id} height={Math.min(trackHeight - 8, 24)} />
-                        {kindIconContent}
-                        <LevainLoadingSpinner track={track} />
-                        <div className={headerLayout.nameWrapper}>
-                            <InlineTrackName track={track} />
-                        </div>
-                        <HiddenTrackBadge hidden={track.hidden} />
-                        {freezeStateContent}
-                    </Row>
+                    <TrackIdentity
+                        track={track}
+                        trackHeight={trackHeight}
+                        headerLayout={headerLayout}
+                        freezeErrorContent={freezeErrorContent}
+                    />
 
                     <div className={headerLayout.selectorWrapper}>
                         {track.kind === 'audio' && isSelected ? (
@@ -335,121 +495,7 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                         ) : null}
                     </div>
 
-                    <Row gap={1} className={headerLayout.controlsWrapper}>
-                        <VariationLanesButton
-                            trackName={track.name}
-                            pressed={track.showVariationLanes === true}
-                            onToggle={() => toggleVariationLanes(track.id)}
-                            className="@max-[175px]/track-header:col-start-2 @max-[175px]/track-header:row-start-2"
-                        />
-
-                        <Row
-                            gap={1}
-                            className={cn(
-                                '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[175px]/track-header:col-span-2 @max-[175px]/track-header:row-start-3 @max-[175px]/track-header:[&>button]:shrink-0',
-                                headerLayout.actions
-                            )}
-                        >
-                            {track.kind === 'audio' || track.kind === 'midi' ? (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <LatchButton
-                                            active={track.inputMonitoring === 'on'}
-                                            variant="mint"
-                                            size="icon-sm"
-                                            aria-label={`Input monitoring for ${track.name}: ${INPUT_MONITORING_LABEL[track.inputMonitoring]}`}
-                                            className="font-bold text-[10px]"
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                setInputMonitoring(
-                                                    track.id,
-                                                    INPUT_MONITORING_CYCLE[track.inputMonitoring]
-                                                );
-                                            }}
-                                        >
-                                            {INPUT_MONITORING_LABEL[track.inputMonitoring][0]}
-                                        </LatchButton>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="bottom">
-                                        Input monitoring: {INPUT_MONITORING_LABEL[track.inputMonitoring]}
-                                    </TooltipContent>
-                                </Tooltip>
-                            ) : null}
-
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <LatchButton
-                                        active={track.armed}
-                                        variant="red"
-                                        size="icon-sm"
-                                        aria-label={track.armed ? `Disarm ${track.name}` : `Arm ${track.name}`}
-                                        data-testid={`track-arm-${track.id}`}
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            void executeUserAppAction({
-                                                type: 'armTrack',
-                                                payload: { trackId: track.id, armed: !track.armed },
-                                            });
-                                        }}
-                                    >
-                                        <Circle
-                                            className={cn('size-2.5', track.armed ? 'fill-state-record' : '')}
-                                            aria-hidden="true"
-                                        />
-                                    </LatchButton>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom">
-                                    {track.armed ? 'Disarm' : 'Arm for recording'}
-                                </TooltipContent>
-                            </Tooltip>
-
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <LatchButton
-                                        active={track.muted}
-                                        variant="amber"
-                                        size="icon-sm"
-                                        aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
-                                        data-testid={`track-mute-${track.id}`}
-                                        className="font-bold text-[9px]"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            void toggleMute();
-                                        }}
-                                    >
-                                        M
-                                    </LatchButton>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom">{track.muted ? 'Unmute' : 'Mute'}</TooltipContent>
-                            </Tooltip>
-
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <LatchButton
-                                        active={track.soloed}
-                                        variant="cyan"
-                                        size="icon-sm"
-                                        aria-label={track.soloed ? `Unsolo ${track.name}` : `Solo ${track.name}`}
-                                        data-testid={`track-solo-${track.id}`}
-                                        className="font-bold text-[9px]"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            if (event.metaKey || event.ctrlKey) {
-                                                soloTrack(track.id, !track.soloed);
-                                            } else {
-                                                soloTrackExclusive(track.id);
-                                            }
-                                        }}
-                                    >
-                                        S
-                                    </LatchButton>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom">
-                                    {track.soloed ? 'Unsolo' : 'Solo (⌘+click for additive)'}
-                                </TooltipContent>
-                            </Tooltip>
-                        </Row>
-                    </Row>
+                    <TrackControls track={track} headerLayout={headerLayout} toggleMute={toggleMute} />
                 </Row>
 
                 <ResizeHandle
@@ -461,5 +507,39 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                 />
             </div>
         </TrackContextMenu>
+    );
+}
+
+export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactElement => {
+    const toggleMute = useTrackMuteToggle(track.id, track.muted);
+    const heightScale = useStoreSelector(preferencesStore, (preferences) =>
+        getTimelineTrackHeightScale(preferences?.trackHeight ?? 'normal')
+    );
+    const heightPreview = useStoreSelector(timelineViewStore, (view) =>
+        view?.trackHeightPreview?.trackId === track.id ? view.trackHeightPreview : null
+    );
+    const trackHeight = getTimelineTrackHeight(track, heightScale, heightPreview);
+    const headerLayout = getHeaderLayoutClasses(track, trackHeight);
+    const freezeErrorContent = getFreezeErrorContent(track);
+    if (track.kind === 'folder') {
+        return (
+            <FolderTrackHeader
+                track={track}
+                isSelected={isSelected}
+                trackHeight={trackHeight}
+                freezeErrorContent={freezeErrorContent}
+            />
+        );
+    }
+    return (
+        <ChannelTrackHeader
+            track={track}
+            isSelected={isSelected}
+            trackHeight={trackHeight}
+            heightScale={heightScale}
+            headerLayout={headerLayout}
+            toggleMute={toggleMute}
+            freezeErrorContent={freezeErrorContent}
+        />
     );
 };
