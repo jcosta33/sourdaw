@@ -1,4 +1,4 @@
-import { type DrumPatternStyle } from '../../useCases/generateDrumPattern/algorithm';
+import { type DrumPatternStyle } from '../../models/GenerationStyles';
 import { applyDrumPatternToTrack } from '../../useCases/generateDrumPattern/applyToTrack';
 
 import { createGenerationHandler } from './createGenerationHandler';

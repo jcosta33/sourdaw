@@ -47,6 +47,8 @@ export function projectToasterKitToEngineMessages({
         { type: 'param', name: 'lofi_bits', value: kit.lofiBits },
         { type: 'param', name: 'lofi_rate', value: kit.lofiRate },
         { type: 'param', name: 'lofi_mix', value: kit.lofiMix },
+        // A legacy kit must also reset an engine that last played a new kit.
+        { type: 'param', name: 'circuit_crunch', value: kit.circuitCrunch === true ? 1 : 0 },
     ];
 
     for (let index = 0; index < kit.pads.length; index++) {

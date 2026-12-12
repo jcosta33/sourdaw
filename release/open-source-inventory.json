@@ -28,11 +28,6 @@
                 "src/**",
                 "tests/**",
                 ".dependency-cruiser-known-violations-contract-reexports.json",
-                ".dependency-cruiser-known-violations-reachability.json",
-                ".dependency-cruiser-known-violations-tests.json",
-                ".dependency-cruiser-known-violations-types.json",
-                ".dependency-cruiser-known-violations-worker-spawns.json",
-                ".dependency-cruiser-known-violations.json",
                 ".dependency-cruiser.cjs",
                 ".dependency-cruiser.module-tiers.cjs",
                 ".dependency-cruiser.reachability.cjs",
@@ -80,7 +75,6 @@
                 "tsconfig.eslint.json",
                 "tsconfig.json",
                 "tsconfig.scripts.json",
-                "tsconfig.test.json",
                 "vercel.json",
                 "vite-env.d.ts",
                 "vite.config.ts"
@@ -1401,13 +1395,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:9515dcb4d5095cb4cc39425f9614a3e0e579fd5f8c0a818a2b722b854afb5d5e",
+                "daw-dsp sha256:024643ffb2920413bd84c7e59a4b04ae7942536d2a51fca3a8b049ea55290536",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:63d85670800e33b1db5ae3cf081cc5b5ed70550ef5b318df3c9cda22132008d7"
+                "scoring sha256:9b1116797e6505f94c5c7ec9c743c09d01b5ca0c3cae07bb6e2fd769db65e2c8"
             ],
             "digests": [
-                "sha256:917a45f442991d7b7144b969f751233318520f902fb9152956c3832c8f7cf33c:public/wasm/manifest.json"
+                "sha256:980b79de9312f461cceccf514686ed58c150134098e99df8cc9ad7f58ac27c82:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1958,7 +1952,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "917a45f442991d7b7144b969f751233318520f902fb9152956c3832c8f7cf33c"
+            "sha256": "980b79de9312f461cceccf514686ed58c150134098e99df8cc9ad7f58ac27c82"
         }
     ],
     "externalReferences": [

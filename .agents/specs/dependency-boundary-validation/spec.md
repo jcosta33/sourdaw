@@ -13,15 +13,12 @@ sources:
     - ../../../.dependency-cruiser.cjs
     - ../../../.dependency-cruiser.reachability.cjs
     - ../../../scripts/check-dependency-boundaries.mjs
+    - ../../../.dependency-cruiser-known-violations-contract-reexports.json
+    - ../../../.dependency-cruiser.module-tiers.cjs
     - ../../../.dependency-cruiser.types.cjs
     - ../../../.dependency-cruiser.tests.cjs
-    - ../../../.dependency-cruiser-known-violations.json
-    - ../../../.dependency-cruiser-known-violations-reachability.json
-    - ../../../.dependency-cruiser-known-violations-types.json
-    - ../../../.dependency-cruiser-known-violations-tests.json
     - ../../../package.json
     - ../../../tsconfig.json
-    - ../../../tsconfig.test.json
 ---
 
 # Dependency boundary validation
@@ -66,8 +63,9 @@ retirement condition, not Worker presence or wiring alone.
 ### AC-001 — Exact validator baselines
 
 `pnpm deps:validate` MUST run the main, reachability, type, and test cruises with
-fresh graphs, compare current error rows against exact baselines, and reject both
-novel and stale error rows while keeping warning rows visible.
+fresh graphs and require zero error rows from those cruises and the worker-spawn
+guard while keeping warning rows visible. The contract re-export ledger MUST be
+required and compared exactly, and module tiers MUST match their manifest allowances.
 
 Verify with: `pnpm deps:validate`
 
@@ -144,13 +142,12 @@ exact-path search, and `pnpm deps:validate`
 The repository MUST describe the current static typecheck scope exactly, without
 presenting app typechecking as evidence for excluded specs.
 
-| Surface          | Current static coverage                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| App source       | `pnpm typecheck` includes `src` and `vite-env.d.ts`, excluding `src/**/*.spec.ts` and `src/**/*.spec.tsx`. |
-| Yeast processors | `pnpm typecheck:test` includes `src/modules/Yeast/workers/processors` and `vite-env.d.ts`.                 |
-| Other specs      | Outside static test typing.                                                                                |
+| Surface | Current static coverage |
+| --- | --- |
+| App source | `pnpm typecheck` includes `src` and `vite-env.d.ts`, excluding `src/**/*.spec.ts` and `src/**/*.spec.tsx`. |
+| Spec-inclusive source | `pnpm typecheck:test` includes `src` and `vite-env.d.ts`, including src specs. |
 
-Verify with: compare this table with the `include` and `exclude` entries in `tsconfig.json` and `tsconfig.test.json`, then run `pnpm typecheck` and `pnpm typecheck:test`
+Verify with: compare the project inputs in `tsconfig.app.json` and `tsconfig.json`, and check both typecheck commands in CI.
 
 ## Open questions
 

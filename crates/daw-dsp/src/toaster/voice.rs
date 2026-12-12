@@ -187,6 +187,7 @@ pub struct DrumVoice {
     pub lock_overrides: PadLockOverrides,
     engines: [DrumSynthEngine; DrumEngineType::COUNT],
     active_engine_index: usize,
+    crunch_mix: f32,
     filter: SvfFilter,
     amp_env: ExpDecayEnv,
     filter_active: bool,
@@ -206,6 +207,7 @@ impl DrumVoice {
                 DrumSynthEngine::new_with_resources(engine_type, sample_rate, resources)
             }),
             active_engine_index: DrumEngineType::Kick.index(),
+            crunch_mix: 0.0,
             filter: SvfFilter::new(),
             amp_env: ExpDecayEnv::new(),
             filter_active: false,
@@ -222,6 +224,7 @@ impl DrumVoice {
         velocity: f32,
         midi_note: u8,
         sample_rate: f32,
+        circuit_crunch: bool,
     ) {
         self.active = true;
         self.pad_index = pad_index;
@@ -231,6 +234,12 @@ impl DrumVoice {
         self.choke_decay = 1.0;
 
         self.active_engine_index = pad.engine_type.index();
+        self.crunch_mix = if circuit_crunch && pad.engine_type.uses_circuit_crunch() {
+            // Cap the wet share at 50% to keep loud transients and velocity contrast.
+            pad.drive * 0.05
+        } else {
+            0.0
+        };
         let engine = &mut self.engines[self.active_engine_index];
 
         // A voice snapshots the pad before it starts. Several engines derive their
@@ -292,6 +301,12 @@ impl DrumVoice {
 
         let engine = &mut self.engines[self.active_engine_index];
         let mut sample = engine.tick(sample_rate);
+        if self.crunch_mix > 0.0 {
+            // The softsign has unity slope near silence and bends even quiet
+            // circuit hits without increasing peak gain.
+            let saturated = sample / (1.0 + 16.0 * sample.abs());
+            sample += self.crunch_mix * (saturated - sample);
+        }
 
         // Apply choke fade out if released
         sample *= self.choke_multiplier;

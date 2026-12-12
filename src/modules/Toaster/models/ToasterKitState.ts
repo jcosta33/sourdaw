@@ -231,10 +231,11 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
     if (typeof stored.name === 'string') {
         kit.name = stored.name;
     }
-    if (isFiniteNumber(stored.version)) {
-        kit.version = stored.version;
+    if (typeof stored.circuitCrunch === 'boolean') {
+        kit.circuitCrunch = stored.circuitCrunch;
     }
     for (const key of [
+        'version',
         'swing',
         'masterGain',
         'reverbMix',
