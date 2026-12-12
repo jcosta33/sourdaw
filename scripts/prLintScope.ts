@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +10,11 @@ import { parseChangedRecords } from './prValidationScopeCheckout.ts';
 
 const RUST_SOURCE = /^crates\/[\w-]+\/(?:src|tests)\/(?:[\w-]+\/)*[\w-]+\.rs$/u;
 const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
+const PRODUCT_SOURCE = /^src\/(?:app|components|helpers|infra|modules|routes|utils)\/(?:[\w-]+\/)*[\w-]+\.ts$/u;
+const NON_PRODUCT_DIRECTORY =
+    /\/(?:__\w+__|tests?|testing|mocks?|fixtures?|generated|vendor|wasm|build|dist|node_modules|public|coverage|storybook-static)\//iu;
+const BODY_MODULE_SYNTAX = /\b(?:import|require|declare|module|exports)\b|\\|\/\/\//u;
+const PRODUCT_BODY_DECLARATION = /\b(?:export|namespace|global)\b|@ts-/u;
 const MAX_FILES = 20;
 const FULL = { mode: 'full' } as const;
 
@@ -38,14 +44,31 @@ function callbackBody(node: ts.Node): ts.Block | undefined {
     return ts.isBlock(callback.body) ? callback.body : undefined;
 }
 
-/** Keep module shape, directives, dependency edges, and all code outside test callbacks byte-identical. */
-function unchangedTestSource(path: string, source: string): string | undefined {
+function parseModule(path: string, source: string): ts.SourceFile | undefined {
     if (ts.transpileModule(source, { fileName: path, reportDiagnostics: true }).diagnostics?.length) {
         return undefined;
     }
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, false);
+    return ts.isExternalModule(file) ? file : undefined;
+}
+
+function unchangedSource(file: ts.SourceFile, bodies: ts.Block[]): string | undefined {
+    if (bodies.length === 0) {
+        return undefined;
+    }
+    const fragments: string[] = [];
+    let cursor = 0;
+    for (const body of bodies) {
+        fragments.push(file.text.slice(cursor, body.getStart(file)));
+        cursor = body.end;
+    }
+    fragments.push(file.text.slice(cursor));
+    return JSON.stringify(fragments);
+}
+
+/** Keep module shape, directives, dependency edges, and all code outside test callbacks byte-identical. */
+function unchangedTestSource(file: ts.SourceFile): string | undefined {
     if (
-        !ts.isExternalModule(file) ||
         file.statements.some(
             (statement) =>
                 ts.isExportAssignment(statement) ||
@@ -57,33 +80,75 @@ function unchangedTestSource(path: string, source: string): string | undefined {
     ) {
         return undefined;
     }
-    const fragments: string[] = [];
-    let cursor = 0;
+    const bodies: ts.Block[] = [];
     function visit(node: ts.Node): void {
         const body = callbackBody(node);
-        if (body) {
-            const start = body.getStart(file);
-            // These bodies cannot load types, declare ambient names, or publish CommonJS exports.
-            // Backslash escapes can spell an identifier without its literal name in the source.
-            if (!/\b(?:import|require|declare|module|exports)\b|\\|\/\/\//u.test(source.slice(start, body.end))) {
-                fragments.push(source.slice(cursor, start));
-                cursor = body.end;
-                return;
-            }
+        if (body && !BODY_MODULE_SYNTAX.test(body.getText(file))) {
+            bodies.push(body);
+            return;
         }
         ts.forEachChild(node, visit);
     }
     visit(file);
-    if (fragments.length === 0) {
-        return undefined;
-    }
-    fragments.push(source.slice(cursor));
-    return JSON.stringify(fragments);
+    return unchangedSource(file, bodies);
 }
 
-function isTestBodyEdit(root: string, path: string, firstParent: string, checkout: string): boolean {
-    const before = unchangedTestSource(path, git(root, ['show', `${firstParent}:${path}`]));
-    return before !== undefined && before === unchangedTestSource(path, git(root, ['show', `${checkout}:${path}`]));
+function hasExplicitSignature(declaration: ts.FunctionDeclaration): boolean {
+    return (
+        declaration.type !== undefined &&
+        declaration.parameters.every(
+            ({ name, type, initializer }) => ts.isIdentifier(name) && type !== undefined && initializer === undefined
+        )
+    );
+}
+
+function unchangedProductSource(file: ts.SourceFile): string | undefined {
+    // Git output is decoded as UTF-8. A replacement character prevents a byte comparison.
+    if (file.text.includes('\uFFFD')) {
+        return undefined;
+    }
+    const bodies: ts.Block[] = [];
+    for (const statement of file.statements) {
+        if (
+            !ts.isFunctionDeclaration(statement) ||
+            !statement.name ||
+            !statement.body ||
+            !hasExplicitSignature(statement)
+        ) {
+            continue;
+        }
+        // Imports and ambient or CommonJS declarations can affect other files even when a signature is fixed.
+        // Backslash escapes can spell an identifier without its literal name in the source.
+        const text = statement.body.getText(file);
+        if (!BODY_MODULE_SYNTAX.test(text) && !PRODUCT_BODY_DECLARATION.test(text)) {
+            bodies.push(statement.body);
+        }
+    }
+    if (bodies.length > 0) {
+        // The cross-file lint rules must be able to read the same top-level export shape in both revisions.
+        const load = createRequire(import.meta.url);
+        const { parseForESLint } = load('@typescript-eslint/parser') as typeof import('@typescript-eslint/parser');
+        parseForESLint(file.text, { filePath: file.fileName, sourceType: 'module', ecmaVersion: 'latest' });
+    }
+    return unchangedSource(file, bodies);
+}
+
+function isLintTargetPath(path: string): boolean {
+    return (
+        UNIT_SPEC.test(path) ||
+        (PRODUCT_SOURCE.test(path) && !NON_PRODUCT_DIRECTORY.test(path) && !path.endsWith('/setupTests.ts'))
+    );
+}
+
+function isIsolatedEdit(root: string, path: string, firstParent: string, checkout: string): boolean {
+    const select = UNIT_SPEC.test(path) ? unchangedTestSource : unchangedProductSource;
+    const before = parseModule(path, git(root, ['show', `${firstParent}:${path}`]));
+    const unchanged = before && select(before);
+    if (unchanged === undefined) {
+        return false;
+    }
+    const after = parseModule(path, git(root, ['show', `${checkout}:${path}`]));
+    return after !== undefined && unchanged === select(after);
 }
 
 export function planPrLint(
@@ -110,9 +175,9 @@ export function planPrLint(
             records.every(
                 ({ path, status }) =>
                     status === 'M' &&
-                    UNIT_SPEC.test(path) &&
+                    isLintTargetPath(path) &&
                     isRegularFile(root, path) &&
-                    isTestBodyEdit(root, path, firstParent, checkout)
+                    isIsolatedEdit(root, path, firstParent, checkout)
             )
         ) {
             return { mode: 'files', checkout, files: records.map(({ path }) => path).sort() };
@@ -125,7 +190,7 @@ export function planPrLint(
 
 function validTargetPaths(root: string, paths: unknown[]): paths is string[] {
     const isTarget = (path: unknown): path is string =>
-        typeof path === 'string' && UNIT_SPEC.test(path) && isRegularFile(root, path);
+        typeof path === 'string' && isLintTargetPath(path) && isRegularFile(root, path);
     return (
         paths.length > 0 && paths.length <= MAX_FILES && new Set(paths).size === paths.length && paths.every(isTarget)
     );
