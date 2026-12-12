@@ -26,7 +26,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 vi.mock('../getToasterControls', () => ({ getToasterControls: mocks.getToasterControls }));
 
-import { toToasterKitState } from '../../models/ToasterKitState';
+import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
 import { registerToasterDevice, toasterStore } from '../../stores/toasterStore';
 import { getToasterPresetKit } from '../getToasterPresetKit';
 import { loadToasterKitPreset } from '../loadToasterKit';
@@ -179,6 +179,27 @@ describe('Toaster live/offline parity', () => {
         expect(padValue(sent, 1, 'mod_amount')).toBe(3);
         expect(padValue(sent, 1, 'feedback')).toBe(0.2);
         expect(sent).toContainEqual({ type: 'param', name: 'master_gain', value: kit.masterGain });
+        expect(sent).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
+    });
+
+    it.each([0, 1] as const)('re-saves and exports a nonzero pad drive with Crunch mode %i', (enabled) => {
+        const kit = getToasterPresetKit('trap-heavy');
+        if (kit === null) {
+            throw new Error('expected the Trap Dough preset fixture');
+        }
+        if (enabled === 0) {
+            delete kit.circuitCrunch;
+        }
+
+        const saved = toToasterKitState(kit);
+        const resaved = toToasterKitState(fromToasterKitState(saved));
+        expect(resaved).toEqual(saved);
+        const { port, sent } = makeRecordingPort();
+        prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState: resaved, port });
+
+        expect(sent).toContainEqual({ type: 'param', name: 'circuit_crunch', value: enabled });
+        expect(padValue(sent, 0, 'drive')).toBe(2);
+        expect(padValue(sent, 0, 'engine_type')).toBe(TOASTER_ENGINE_MAP['kick-808']);
     });
 
     /**
@@ -220,9 +241,40 @@ describe('Toaster live/offline parity', () => {
 
         expect(reloaded).toEqual(initial);
         expect(offline).toEqual(initial);
+        expect(initial).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
         expect(padValue(initial, 1, 'mod_ratio')).toBe(2.3);
         expect(padValue(initial, 1, 'mod_amount')).toBe(3);
         expect(padValue(initial, 1, 'feedback')).toBe(0.2);
+    });
+
+    it('replays the saved tuning mode and clears it on a legacy kit replacement', () => {
+        const kit = getToasterPresetKit('dnb-roller');
+        if (!kit) {
+            throw new Error('expected the DnB Roller factory kit');
+        }
+        const authoredState = toToasterKitState(kit);
+        const oldState = { version: 1, data: { kit: { pads: [{ engineType: 'kick-808', tune: -5 }] } } };
+        registerToasterDevice(DEVICE_ID);
+        const live: Message[] = [];
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => live.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                live.push({ type: 'padParam', pad, name, value }),
+        });
+
+        for (const [deviceState, mode] of [
+            [authoredState, 1],
+            [oldState, 0],
+        ] as const) {
+            live.length = 0;
+            loadToasterKitPreset(DEVICE_ID, fromToasterKitState(deviceState));
+            const { port, sent } = makeRecordingPort();
+            prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+            expect(padValue(live, 0, 'tune')).toBe(-5);
+            expect(padValue(live, 0, 'resonator_tuning')).toBe(mode);
+            expect(sent).toEqual(live);
+            expect(captureLiveMessages()).toEqual(live);
+        }
     });
 
     it('projects the application default kit when no persisted or transient state exists', () => {
@@ -233,6 +285,7 @@ describe('Toaster live/offline parity', () => {
         prepareOfflineToaster({ deviceId: 'never-registered', port });
 
         expect(offline).toEqual(live);
+        expect(offline).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 0 });
         expect(padValue(offline, 0, 'engine_type')).toBe(TOASTER_ENGINE_MAP['kick-808']);
         expect(offline.length).toBeGreaterThan(16 * 10);
     });

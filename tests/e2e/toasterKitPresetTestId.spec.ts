@@ -63,6 +63,41 @@ async function requireToasterProject(page: Page, selection?: { trackId?: string;
     return snapshot;
 }
 
+// Older projects could persist a Toaster before it had any device-state chunk.
+async function restoreLegacyAbsentToasterState(page: Page, trackId: string, deviceId: string): Promise<void> {
+    await page.evaluate(
+        async ({ entryPath, trackId, deviceId }) => {
+            const { arrangement, command }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+            const device = track?.devices.find((candidate) => candidate.id === deviceId);
+            if (!track || !device?.deviceState) {
+                throw new Error('The legacy fixture must target a new Toaster with its authored state');
+            }
+            await command.executeAppAction(
+                {
+                    type: 'setToasterFactoryKit',
+                    payload: {
+                        trackId,
+                        deviceId,
+                        deviceIds: track.devices.map((candidate) => candidate.id),
+                        label: 'Load legacy Toaster test fixture',
+                        before: device.deviceState,
+                        after: null,
+                    },
+                },
+                { skipUndo: true }
+            );
+        },
+        { entryPath: ENTRY, trackId, deviceId }
+    );
+    await expect
+        .poll(async () => {
+            const { rawHasChunk, projectedHasChunk } = await requireToasterProject(page, { trackId });
+            return { rawHasChunk, projectedHasChunk };
+        })
+        .toEqual({ rawHasChunk: false, projectedHasChunk: false });
+}
+
 declare global {
     var toasterAudioProbe: { node: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
 }
@@ -143,6 +178,10 @@ test.describe('Toaster kit shelf and sequencer', () => {
     });
 
     test('loading Sourdough 808 selects that kit and remaps Closed HH to CH', async ({ page }) => {
+        const created = await requireToasterProject(page);
+        expect(created.raw.deviceState?.data.kit).toMatchObject({
+            pads: Array.from({ length: 16 }, () => ({ engineParams: { resonator_tuning: 1 } })),
+        });
         const closedHh = page.getByRole('button', { name: 'Trigger Closed HH', exact: true });
         const ch = page.getByRole('button', { name: 'Trigger CH', exact: true });
         const load808 = page.getByRole('button', { name: 'Load kit Sourdough 808', exact: true });
@@ -220,6 +259,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await page.getByRole('button', { name: 'Close Toaster', exact: true }).click();
         await open_browser_instrument({ page, instrument: 'Toaster' });
         const second = await requireToasterProject(page, { excludeTrackId: first.trackId });
+        await restoreLegacyAbsentToasterState(page, second.trackId, second.deviceId);
         const selection = { trackId: second.trackId };
         const readTarget = () => readToasterProject(page, selection);
         await page.getByRole('button', { name: 'Pattern', exact: true }).click();
@@ -439,6 +479,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(close).toHaveCount(0);
         await open_browser_instrument({ page, instrument: 'Toaster' });
         const toaster = await requireToasterProject(page, { excludeTrackId: first.trackId });
+        await restoreLegacyAbsentToasterState(page, toaster.trackId, toaster.deviceId);
         const selection = { trackId: toaster.trackId };
         const readTarget = () => readToasterProject(page, selection);
         await page.evaluate(

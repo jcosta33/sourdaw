@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -592,11 +592,8 @@ describe('dependency-boundary baseline crossing', () => {
     const WITH_ROW = JSON.stringify([boundaryRow(FROM, 'src/modules/Example/models/Style.ts')]);
     const WITHOUT_ROW = '[]';
 
-    it('binds the baselines the dependency-boundary gates table names', () => {
-        const source = readFileSync(repositoryFile('scripts/check-dependency-boundaries.mjs'), 'utf8');
-        const gateBaselines = Array.from(source.matchAll(/^\s+baseline: '([^']+)',$/gmu), (match) => match[1]);
-        expect(gateBaselines).toHaveLength(6);
-        expect([...DEPENDENCY_BOUNDARY_BASELINE_FILES].sort()).toEqual(gateBaselines.sort());
+    it('retains every historical baseline path for crossing checks', () => {
+        expect([...DEPENDENCY_BOUNDARY_BASELINE_FILES].sort()).toEqual([...BASELINES].sort());
     });
 
     it('reads the rows of the real contract-reexports baseline as `from` files', () => {
@@ -764,7 +761,13 @@ describe('lint ledger crossing over a real repository', () => {
         };
         const git: GitCapture = (args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' });
         git(['init', '--quiet', '--initial-branch=main']);
-        return { git, write: (path, content) => writeFileSync(join(root, path), content) };
+        return {
+            git,
+            write: (path, content) => {
+                mkdirSync(dirname(join(root, path)), { recursive: true });
+                writeFileSync(join(root, path), content);
+            },
+        };
     }
 
     function suppressions(count: number): string {
@@ -909,6 +912,24 @@ describe('lint ledger crossing over a real repository', () => {
         expect(
             lintLedgerCrossingRefusal(6740, crossing, { kind: 'dispatched', url: undefined, head: 'h', main: 'm' })
         ).toContain('PR #6740 crosses lint-ledger-bound paths p.ts;');
+    });
+
+    it('reads a retired historical baseline from Git objects when main deletes it', () => {
+        const { git, write } = scratchRepository();
+        const ledger = '.dependency-cruiser-known-violations-reachability.json';
+        write(ledger, '[]');
+        write('src/a.ts', 'base');
+        git(['add', '.']);
+        git(['commit', '--quiet', '-m', 'base']);
+        git(['switch', '--quiet', '-c', 'pr']);
+        write('src/a.ts', 'changed');
+        git(['commit', '--quiet', '-am', 'change source']);
+        git(['switch', '--quiet', 'main']);
+        git(['rm', '--quiet', ledger]);
+        git(['commit', '--quiet', '-m', 'retire ledger']);
+        const result = readLintLedgerCrossing(git, 'main', 'pr');
+        expect(result.transitiveBaselineChangedOnMain).toBe(true);
+        expect(result.paths).toContain('src/a.ts');
     });
 
     it('reads what main crossed since a measured ancestor, and refuses a measured main that is not one', () => {

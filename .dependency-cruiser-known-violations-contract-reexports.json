@@ -1,33 +1,6 @@
 [
   {
     "type": "contract-reexport",
-    "from": "src/modules/AiGeneration/useCases/generateChordProgression/algorithm.ts",
-    "to": "src/modules/AiGeneration/models/GenerationStyles.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/AiGeneration/useCases/generateDrumPattern/algorithm.ts",
-    "to": "src/modules/AiGeneration/models/GenerationStyles.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/AiGeneration/useCases/generateMelody/algorithm.ts",
-    "to": "src/modules/AiGeneration/models/GenerationStyles.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
     "from": "src/modules/AiRuntime/useCases/agentToolCatalog.ts",
     "to": "src/modules/AiRuntime/models/AgentToolCatalogNames.ts",
     "rule": {

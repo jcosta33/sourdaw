@@ -290,7 +290,7 @@ describe('writeDeviceToProject', () => {
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
     });
 
-    it('writes a Toaster to a folder without projecting a live strip', () => {
+    it.each([false, true])('writes a Toaster to a folder without projecting a live strip (authored=%s)', (authored) => {
         mocks.getTrackState.mockReturnValue({
             tracks: [
                 {
@@ -315,9 +315,20 @@ describe('writeDeviceToProject', () => {
         mocks.getPlatformPlugins.mockReturnValue([
             { id: 'toaster', name: 'Toaster', parameters: [{ id: 'swing', value: 0.2 }] },
         ]);
-        const result = addDevice('folder-1', 'Toaster');
+        let deviceState: Parameters<typeof addDevice>[6];
+        if (authored) {
+            deviceState = { version: 1, data: { kit: { pads: [{ engineParams: { resonator_tuning: 1 } }] } } };
+        }
+        const result = addDevice('folder-1', 'Toaster', undefined, 'toaster-1', undefined, undefined, deviceState);
 
-        expect(result).toMatchObject({ type: 'toaster' });
+        expect(result).toMatchObject({
+            type: 'toaster',
+            name: 'Toaster',
+            id: 'toaster-1',
+            parameterValues: { swing: 0.2 },
+        });
+        expect(result?.deviceState).toBe(deviceState);
+        expect(Object.hasOwn(result ?? {}, 'deviceState')).toBe(authored);
         expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
         expect(mocks.addDeviceToStrip).not.toHaveBeenCalled();
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();

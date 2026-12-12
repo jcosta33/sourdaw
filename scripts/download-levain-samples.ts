@@ -50,27 +50,42 @@ function shouldContinueWithPublicSampleDownload(): boolean {
 
 // ─── Note name → MIDI number ───────────────────────────────────────────────
 
-const NOTE_NAMES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const NOTE_NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
-function noteNameToMidi(name) {
+function noteNameToMidi(name: string) {
     // e.g. "A3", "C4", "Eb4", "F#5"
     const m = name.match(/^([A-G])(b|#?)(\d+)$/);
-    if (!m) return null;
+    if (!m) {
+        return null;
+    }
     const [, letter, accidental, octStr] = m;
-    const semitone = NOTE_NAMES[letter] + (accidental === '#' ? 1 : accidental === 'b' ? -1 : 0);
+    if (letter === undefined || octStr === undefined) {
+        return null;
+    }
+    const base = NOTE_NAMES[letter];
+    if (base === undefined) {
+        return null;
+    }
+    let semitone = base;
+    if (accidental === '#') {
+        semitone++;
+    }
+    if (accidental === 'b') {
+        semitone--;
+    }
     const octave = parseInt(octStr, 10);
     return (octave + 1) * 12 + semitone;
 }
 
 // ─── Parse VSCO-2-CE filename into note + velocity layer + round robin ────
 
-function parseVscoFilename(filename) {
+function parseVscoFilename(filename: string) {
     const base = filename.replace('.wav', '');
     const parts = base.split('_');
 
     // Extract round-robin position (last part if _rr{n})
     let rrPos = 0;
-    let rrLen = 1;
+    const rrLen = 1;
     const lastPart = parts[parts.length - 1];
     if (lastPart && lastPart.match(/^rr(\d+)$/i)) {
         rrPos = parseInt(lastPart.replace(/^rr/i, ''), 10) - 1; // 0-indexed
@@ -94,10 +109,14 @@ function parseVscoFilename(filename) {
 
     // Note is now the last remaining part
     const notePart = parts[parts.length - 1];
-    if (!notePart) return null;
+    if (!notePart) {
+        return null;
+    }
 
     const midi = noteNameToMidi(notePart);
-    if (midi === null) return null;
+    if (midi === null) {
+        return null;
+    }
 
     return { noteName: notePart, midi, dynamic, rrPos, rrLen, velIndex };
 }
@@ -106,7 +125,7 @@ function parseVscoFilename(filename) {
 
 const DYNAMIC_ORDER = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'];
 
-function dynamicsToVelLayers(dynamics) {
+function dynamicsToVelLayers(dynamics: string[]) {
     // Sort by dynamic order
     const sorted = [...dynamics].sort((a, b) => DYNAMIC_ORDER.indexOf(a) - DYNAMIC_ORDER.indexOf(b));
     const count = sorted.length;
@@ -119,7 +138,7 @@ function dynamicsToVelLayers(dynamics) {
 
 // ─── Build key ranges from a sorted list of MIDI root notes ──────────────
 
-function buildKeyRanges(sortedMidis, instrumentRange) {
+function buildKeyRanges(sortedMidis: number[], instrumentRange: [number, number]) {
     const [rangeMin, rangeMax] = instrumentRange;
     return sortedMidis.map((midi, i) => {
         const prev = sortedMidis[i - 1];
@@ -132,9 +151,9 @@ function buildKeyRanges(sortedMidis, instrumentRange) {
 
 // ─── Fetch file list from GitHub API ──────────────────────────────────────
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function listGitHubDir(path) {
+async function listGitHubDir(path: string) {
     await sleep(200); // avoid GitHub API rate limiting (60 req/hr unauthenticated)
     const encoded = path.split('/').map(encodeURIComponent).join('/');
     const apiUrl = `https://api.github.com/repos/sgossner/VSCO-2-CE/contents/${encoded}?ref=${VSCO_REVISION}`;
@@ -143,23 +162,43 @@ async function listGitHubDir(path) {
         const remaining = res.headers.get('x-ratelimit-remaining');
         const reset = res.headers.get('x-ratelimit-reset');
         if (res.status === 403 && remaining === '0') {
-            const resetDate = reset ? new Date(parseInt(reset) * 1000).toLocaleTimeString() : 'unknown';
+            let resetDate = 'unknown';
+            if (reset) {
+                resetDate = new Date(parseInt(reset) * 1000).toLocaleTimeString();
+            }
             throw new Error(`GitHub API rate limit exceeded. Resets at ${resetDate}. Re-run after that time.`);
         }
         throw new Error(`GitHub API error for ${path}: ${res.status}`);
     }
-    return res.json();
+    const data: unknown = await res.json();
+    if (!Array.isArray(data)) {
+        throw new TypeError(`Invalid directory listing for ${path}`);
+    }
+    const entries: unknown[] = data;
+    if (
+        !entries.every(
+            (entry): entry is { name: string } =>
+                entry !== null && typeof entry === 'object' && 'name' in entry && typeof entry.name === 'string'
+        )
+    ) {
+        throw new Error(`Invalid directory listing for ${path}`);
+    }
+    return entries;
 }
 
 // ─── Download a single WAV file ───────────────────────────────────────────
 
-async function downloadFile(remotePath, localPath) {
-    if (existsSync(localPath)) return false; // skip if already downloaded
+async function downloadFile(remotePath: string, localPath: string) {
+    if (existsSync(localPath)) {
+        return false;
+    } // skip if already downloaded
     // Properly encode each path segment (handles spaces, # etc.)
     const encodedPath = remotePath.split('/').map(encodeURIComponent).join('/');
     const url = `${BASE_URL}/${encodedPath}`;
     const res = await fetch(url);
-    if (!res.ok) throw new Error(`Download failed: ${url} (${res.status})`);
+    if (!res.ok) {
+        throw new Error(`Download failed: ${url} (${res.status})`);
+    }
     const buf = Buffer.from(await res.arrayBuffer());
     await writeFile(localPath, buf);
     return true;
@@ -167,7 +206,11 @@ async function downloadFile(remotePath, localPath) {
 
 // ─── Build a manifest for one articulation set ────────────────────────────
 
-function buildManifest(instrumentId, articulations, micPositions = ['close']) {
+function buildManifest(
+    instrumentId: string,
+    articulations: NonNullable<Awaited<ReturnType<typeof processArticulation>>>[],
+    micPositions = ['close']
+) {
     return {
         version: 1,
         instrumentId,
@@ -185,7 +228,11 @@ function buildManifest(instrumentId, articulations, micPositions = ['close']) {
  *   keyRange     - [loMidi, hiMidi]
  *   articulations - array of { type, id, vscoPath, loopMode }
  */
-const INSTRUMENTS = [
+const INSTRUMENTS: {
+    id: string;
+    keyRange: [number, number];
+    articulations: { type: string; id: number; loopMode: string; vscoPath: string }[];
+}[] = [
     {
         id: 'violin-1',
         keyRange: [55, 103], // G3–G7
@@ -316,13 +363,20 @@ const INSTRUMENTS = [
 
 // ─── Process one instrument articulation directory ────────────────────────
 
-async function processArticulation(vscoPath, artType, artId, loopMode, instrumentRange, outDir) {
+async function processArticulation(
+    vscoPath: string,
+    artType: string,
+    artId: number,
+    loopMode: string,
+    instrumentRange: [number, number],
+    outDir: string
+) {
     console.log(`  Fetching file list: ${vscoPath}`);
     let entries;
     try {
         entries = await listGitHubDir(vscoPath);
-    } catch (e) {
-        console.warn(`  ⚠️  Could not list ${vscoPath}: ${e.message}`);
+    } catch (error) {
+        console.warn(`  ⚠️  Could not list ${vscoPath}: ${error instanceof Error ? error.message : String(error)}`);
         return null;
     }
 
@@ -337,7 +391,7 @@ async function processArticulation(vscoPath, artType, artId, loopMode, instrumen
     for (const f of wavFiles) {
         const info = parseVscoFilename(f.name);
         if (info) {
-            parsed.push({ ...info, filename: f.name, downloadUrl: f.download_url });
+            parsed.push({ ...info, filename: f.name });
         }
     }
 
@@ -347,10 +401,11 @@ async function processArticulation(vscoPath, artType, artId, loopMode, instrumen
     }
 
     // Group by note midi, then by dynamic, keeping all RR positions
-    const byNote = new Map();
+    const byNote = new Map<number, typeof parsed>();
     for (const p of parsed) {
-        if (!byNote.has(p.midi)) byNote.set(p.midi, []);
-        byNote.get(p.midi).push(p);
+        const samples = byNote.get(p.midi) ?? [];
+        samples.push(p);
+        byNote.set(p.midi, samples);
     }
 
     // Get unique dynamics in this articulation
@@ -375,7 +430,9 @@ async function processArticulation(vscoPath, artType, artId, loopMode, instrumen
                 .filter((s) => s.dynamic === velLayer.dynamic)
                 .sort((a, b) => a.rrPos - b.rrPos);
 
-            if (rrSamples.length === 0) continue;
+            if (rrSamples.length === 0) {
+                continue;
+            }
 
             const rrLen = rrSamples.length;
 
@@ -383,8 +440,11 @@ async function processArticulation(vscoPath, artType, artId, loopMode, instrumen
                 const localFilename = sample.filename;
                 const localPath = join(outDir, localFilename);
                 const downloaded = await downloadFile(`${vscoPath}/${sample.filename}`, localPath);
-                if (downloaded) downloadCount++;
-                else skipCount++;
+                if (downloaded) {
+                    downloadCount++;
+                } else {
+                    skipCount++;
+                }
 
                 zones.push({
                     file: localFilename,
@@ -461,7 +521,7 @@ async function main() {
     console.log('\n✅ All done!');
 }
 
-main().catch((err) => {
-    console.error('❌ Error:', err);
+main().catch((error) => {
+    console.error('❌ Error:', error);
     process.exit(1);
 });

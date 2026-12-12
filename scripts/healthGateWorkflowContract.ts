@@ -43,6 +43,7 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'quantum-measurements.yml',
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
+    'guest-kernel-cache.yml',
     'desktop-package-smoke.yml',
     'ledger-measurement.yml',
 ] as const;
@@ -192,6 +193,9 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         'native-linux': NATIVE_LINUX_STEPS,
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
     },
+    'guest-kernel-cache.yml': {
+        seed: ['Checkout', 'Refresh signed Ubuntu package metadata', 'Seed the generic guest kernel archive cache'],
+    },
     'quantum-measurements.yml': {
         measure: [
             'Checkout source head',
@@ -277,7 +281,9 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'native-linux': [
             ...NATIVE_LINUX_STEPS,
+            'Install sequencer guest tools',
             'Fetch a generic kernel with the ALSA sequencer',
+            'Unpack the verified guest kernel',
             'Enable KVM for the sequencer guest',
             'Test the ALSA sequencer paths under the generic kernel',
         ],

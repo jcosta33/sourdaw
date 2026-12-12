@@ -1,10 +1,12 @@
 import { type Device, type Track } from '#/modules/Arrangement/stores';
-import { type MidiNote } from '#/modules/MIDI/stores';
+import { type MidiStoreState } from '#/modules/MIDI/stores';
 
 import { type Pattern } from '../models/ToasterKit';
 import { fromToasterKitState } from '../models/ToasterKitState';
 
 import { getEffectiveToasterPattern } from './getEffectiveToasterPattern';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 export type ToasterPatternOutsideArrangement = {
     trackId: string;
