@@ -1,22 +1,40 @@
+import * as Automerge from '@automerge/automerge';
 import { assert, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
 import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    inspectCurrentAgentProjectRepairState,
+    projectCrdtToStores,
+    registerCrdtStorageRuntime,
+    replaceCrdtDocInLineage,
+} from '#/modules/CrdtDocument/useCases';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
+import { hydrateMidiProjectState, resetMidiStoreForProject } from '#/modules/MIDI/useCases';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
 import { arrangementStore } from '../../../../stores/arrangementStore';
 import { projectStore } from '../../../../stores/projectStore';
+import {
+    GLASS_CANOPY_EXPECTED_AUTOMATION,
+    GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS,
+} from '../glassCanopyExpectedState';
 
 import type { Track } from '#/modules/Arrangement/stores';
+import type { ChordTrackState, MidiNote } from '#/modules/MIDI/stores';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
@@ -36,11 +54,109 @@ function absoluteNotes(track: Track) {
     });
 }
 
+type RawProjectRoot = {
+    tracks: { tracks: Track[] };
+    midi: { notesByClipId: Record<string, MidiNote[]> };
+    chordTrack: {
+        enabled: boolean;
+        events: Record<string, { deleted: boolean; value: ChordTrackState['events'][number] }>;
+    };
+};
+
+function durableSnapshot(
+    tracks: readonly Track[],
+    notesByClipId: Record<string, MidiNote[]>,
+    chordTrack: ChordTrackState | undefined
+) {
+    return {
+        midiTracks: tracks
+            .filter((track) => track.kind === 'midi')
+            .map((track) => ({
+                trackId: track.id,
+                trackName: track.name,
+                clips: track.clips.map((clip) => ({
+                    id: clip.id,
+                    name: clip.name,
+                    startBeat: clip.startBeat,
+                    endBeat: clip.endBeat,
+                })),
+            })),
+        notesByClipId: structuredClone(notesByClipId),
+        levain: tracks.flatMap((track) => {
+            const device = track.devices.find((candidate) => candidate.type === 'levain');
+            if (!device) {
+                return [];
+            }
+            return [
+                {
+                    trackId: track.id,
+                    trackName: track.name,
+                    deviceId: device.id,
+                    deviceState: structuredClone(device.deviceState),
+                    parameterValues: structuredClone(device.parameterValues),
+                },
+            ];
+        }),
+        chordTrack: {
+            enabled: chordTrack?.enabled ?? false,
+            events: structuredClone(chordTrack?.events ?? []),
+        },
+    };
+}
+
+function rawDurableSnapshot(doc: Automerge.Doc<RawProjectRoot>) {
+    const raw = Automerge.toJS(doc);
+    const activeEntities = Object.values(raw.chordTrack.events).filter((entity) => !entity.deleted);
+    const events = activeEntities.map((entity) => entity.value);
+    events.sort((left, right) => left.beat - right.beat || left.id.localeCompare(right.id));
+    return durableSnapshot(raw.tracks.tracks, raw.midi.notesByClipId, { enabled: raw.chordTrack.enabled, events });
+}
+
+function projectedDurableSnapshot() {
+    return durableSnapshot(trackStore.value?.tracks ?? [], midiStore.value?.notesByClipId ?? {}, chordTrackStore.value);
+}
+
+function expectColdReopenPreservesDurableState(): void {
+    const current = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(current, 'Glass Canopy root document');
+    const originalRaw = rawDurableSnapshot(current);
+    const originalProjection = projectedDurableSnapshot();
+    expect(originalRaw, 'initial raw CRDT truth matches its projections').toEqual(originalProjection);
+    expect(originalRaw.midiTracks).toHaveLength(30);
+    expect(Object.keys(originalRaw.notesByClipId)).toHaveLength(30);
+    expect(Object.values(originalRaw.notesByClipId).every((notes) => notes.length > 0)).toBe(true);
+    expect(originalRaw.levain).toHaveLength(10);
+    expect(originalRaw.chordTrack.events).not.toHaveLength(0);
+
+    flushAutomergeStorageWrites();
+    const loaded = Automerge.load<RawProjectRoot>(Automerge.save(current));
+    expect(rawDurableSnapshot(loaded), 'serialized raw CRDT truth survives Automerge.load').toEqual(originalRaw);
+    replaceCrdtDocInLineage({ id: 'root', doc: loaded });
+    expect(inspectCurrentAgentProjectRepairState(), 'loaded project repair inspection').toBeNull();
+    expect(agentProjectRepairStateStore.value, 'published repair gate before hydration').toBeNull();
+
+    projectCrdtToStores({ resetProjections: true });
+    resetMidiStoreForProject();
+    hydrateMidiProjectState(Automerge.toJS(loaded).midi);
+    expect(inspectCurrentAgentProjectRepairState(), 'reopened project repair inspection').toBeNull();
+    expect(agentProjectRepairStateStore.value, 'published repair gate after hydration').toBeNull();
+    const reopened = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(reopened, 'reopened Glass Canopy root document');
+    const reopenedRaw = rawDurableSnapshot(reopened);
+    const reopenedProjection = projectedDurableSnapshot();
+    expect(reopenedRaw, 'reopened raw CRDT truth').toEqual(originalRaw);
+    expect(reopenedProjection, 'freshly hydrated projections').toEqual(originalProjection);
+    expect(reopenedProjection, 'reopened projections match reopened raw CRDT truth').toEqual(reopenedRaw);
+}
+
 it('loads Glass Canopy as a complete editable orchestral performance with ten Levain sections', async () => {
+    registerCrdtStorageRuntime();
     fillActionDispatchRegisteredPorts();
     registerDeviceEnginePorts();
     registerProjectLifecycle();
+    registerProjectSlotProjections();
     registerHandlerMap({ createProjectFromTemplate: handleCreateProjectFromTemplate });
+    createCrdtDoc('root');
 
     await executeAppAction({ type: 'createProjectFromTemplate', payload: { templateId: 'demo-glass-canopy' } });
 
@@ -268,76 +384,10 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         expect(trackByName.get(trackName)?.devices[0]?.type, trackName).toBe(deviceType);
     }
 
-    const expectedFermenterPresetParameters = {
-        'Celesta — Dew': {
-            oscEngine: 2,
-            fmAlgorithm: 2,
-            fmRatio2: 3.5,
-            fmRatio3: 7.1,
-            fmRatio4: 11,
-            fmModAmount: 2,
-            filterCutoff: 16000,
-            ampDecay: 2.5,
-            ampSustain: 0,
-            ampRelease: 1.5,
-            reverbMix: 0.5,
-            reverbDecay: 0.7,
-        },
-        'Glass Bells': {
-            oscEngine: 2,
-            fmAlgorithm: 2,
-            fmRatio1: 1,
-            fmRatio2: 3.5,
-            fmRatio3: 7.1,
-            fmRatio4: 11,
-            fmLevel2: 0.6,
-            fmLevel3: 0.3,
-            fmLevel4: 0.2,
-            fmModAmount: 2,
-            ampAttack: 0.001,
-            ampDecay: 2.5,
-            ampSustain: 0,
-        },
-        'Pullman Organ — Halo': {
-            oscEngine: 2,
-            fmAlgorithm: 3,
-            fmRatio1: 1,
-            fmRatio2: 2,
-            fmRatio3: 4,
-            fmRatio4: 6,
-            fmLevel2: 0.6,
-            fmLevel3: 0.3,
-            fmLevel4: 0.15,
-            filterCutoff: 8000,
-            ampAttack: 0.003,
-            ampDecay: 0.1,
-            ampSustain: 0.85,
-            ampRelease: 0.1,
-            chorusMix: 0.2,
-            reverbMix: 0.2,
-        },
-        'Forest Air': {
-            oscWaveform: 3,
-            unisonVoices: 5,
-            unisonDetune: 20,
-            unisonSpread: 1,
-            noiseLevel: 0.04,
-            filterMode: 1,
-            filterCutoff: 300,
-            ampAttack: 1.5,
-            ampSustain: 0.8,
-            ampRelease: 3,
-            lfoRate: 0.2,
-            lfoFilterAmount: 0.2,
-            reverbMix: 0.65,
-            reverbDecay: 0.85,
-            chorusMix: 0.35,
-        },
-    } as const;
-    for (const [trackName, parameterValues] of Object.entries(expectedFermenterPresetParameters)) {
+    for (const [trackName, parameterValues] of Object.entries(GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS)) {
         const track = trackByName.get(trackName);
         assert.isDefined(track, trackName);
-        expect(track.devices[0]?.parameterValues, trackName).toMatchObject(parameterValues);
+        expect(track.devices[0]?.parameterValues, trackName).toEqual(parameterValues);
     }
 
     const expectedSynthParameters = {
@@ -629,38 +679,20 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         'lufs-target': -18,
     });
 
-    const lanePoints = (trackName: string, parameterId: string) => {
-        const lane = automationStore.value?.lanes.find(
-            (candidate) => candidate.trackId === trackByName.get(trackName)?.id && candidate.parameterId === parameterId
-        );
-        assert.isDefined(lane, `${trackName}: ${parameterId}`);
-        return lane.points.map((point) => [point.beat, point.value]);
-    };
-    expect(lanePoints('Strings Bus', 'gain')).toEqual([
-        [0, 0.45],
-        [32, 0.65],
-        [96, 0.75],
-        [160, 0.9],
-        [224, 1],
-        [272, 0.65],
-        [336, 0.35],
+    const masterWidener = master.devices.find((device) => device.type === 'builtin-stereo-widener');
+    assert.isDefined(masterWidener, 'Master stereo widener');
+    const trackNameById = new Map(tracks.map((track) => [track.id, track.name]));
+    const actualAutomation = (automationStore.value?.lanes ?? []).map((lane) => [
+        trackNameById.get(lane.trackId),
+        lane.parameterId,
+        lane.points.map((point) => [point.beat, point.value, point.curve, point.tension]),
     ]);
-    expect(lanePoints('Violins I — Theme', 'masterGain')).toEqual([
-        [0, 0.58],
-        [32, 0.68],
-        [96, 0.78],
-        [160, 0.92],
-        [224, 1],
-        [272, 0.62],
-        [336, 0.42],
+    const expectedAutomation = GLASS_CANOPY_EXPECTED_AUTOMATION.map(({ trackName, parameterId, points }) => [
+        trackName,
+        trackName === 'Master' ? `${masterWidener.id}:${parameterId}` : parameterId,
+        points,
     ]);
-    expect(lanePoints('Grand Boule — Piano', 'masterGain')).toEqual([
-        [0, 0.5],
-        [96, 0.62],
-        [160, 0.72],
-        [272, 0.58],
-        [336, 0.36],
-    ]);
+    expect(actualAutomation, 'all automation lanes and complete ordered points').toEqual(expectedAutomation);
 
     const arrangementState = arrangementStore.value;
     const arrangement = arrangementState?.arrangements.find(({ id }) => id === arrangementState.activeArrangementId);
@@ -669,4 +701,6 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     expect(arrangement.midi.notesByClipId).toEqual(midiStore.value?.notesByClipId);
     expect(arrangement.midi.ccByClipId).toEqual(midiStore.value?.ccByClipId);
     expect(arrangement.midi.pitchBendByClipId).toEqual(midiStore.value?.pitchBendByClipId);
+
+    expectColdReopenPreservesDurableState();
 });
