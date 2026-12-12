@@ -55,6 +55,19 @@ const CONTENT_TYPES = {
 };
 
 /**
+ * Vite maps `#` to `src/`. The harness serves TypeScript without a bundler, so
+ * rewrite those import specifiers to absolute paths under the served repo root.
+ *
+ * @param {string} source
+ * @returns {string}
+ */
+export function rewriteVitePathAliases(source) {
+    return source
+        .replace(/(?<=from\s+['"])#\/(?=[^'"]+)/g, '/src/')
+        .replace(/(?<=import\s*\(\s*['"])#\/(?=[^'"]+)/g, '/src/');
+}
+
+/**
  * @param {string} repoRoot absolute path served at `/`
  * @returns {Promise<StartedServer>}
  */
@@ -103,7 +116,9 @@ export function startServer(repoRoot) {
         }
 
         if (extname(filePath) === '.ts') {
-            const stripped = stripTypeScriptTypes(readFileSync(filePath, 'utf8'), { mode: 'strip' });
+            const stripped = rewriteVitePathAliases(
+                stripTypeScriptTypes(readFileSync(filePath, 'utf8'), { mode: 'strip' })
+            );
             const body = Buffer.from(stripped, 'utf8');
             response.writeHead(200, {
                 'Content-Type': 'text/javascript; charset=utf-8',
