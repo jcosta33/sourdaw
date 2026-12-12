@@ -288,6 +288,8 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
 }
 
 const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcessor {
+    clock = createWorkletFrameClock();
+    ready = false;
     found = false;
     constructor(options) {
         super();
@@ -297,9 +299,14 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
                 this.port.postMessage({ flushed: true });
             }
         };
-        this.port.postMessage({ ready: true });
     }
-    process(inputs) {
+    process(inputs, [[output]]) {
+        const frame = advanceWorkletFrameClock(this.clock, currentFrame, output.length);
+        // The live source is connected after the clock has seen a silent quantum.
+        if (!this.ready) {
+            this.ready = true;
+            this.port.postMessage({ ready: true });
+        }
         // The first sample of the source's raw output at the threshold is the frame it sounded.
         if (this.found) {
             return true;
@@ -308,7 +315,7 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
         for (let index = 0; index < samples.length; index++) {
             if (Math.abs(samples[index]) >= this.threshold) {
                 this.found = true;
-                this.port.postMessage({ onsetFrame: currentFrame + index });
+                this.port.postMessage({ onsetFrame: frame + index });
                 break;
             }
         }
@@ -316,10 +323,28 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
     }
 } registerProcessor('measured-audition-onset', AuditionOnset);`;
 
+const TAP_PROCESSOR_SOURCE = `class AuditionTap extends AudioWorkletProcessor {
+    clock = createWorkletFrameClock();
+    process(inputs, [[output]]) {
+        const frame = advanceWorkletFrameClock(this.clock, currentFrame, output.length);
+        this.port.postMessage({ frame, selected: Array.from(inputs[0]?.[0] ?? []), upstream: Array.from(inputs[1]?.[0] ?? []) });
+        return true;
+    }
+} registerProcessor('measured-audition-tap', AuditionTap);`;
+
+function auditionProcessorSource(pageUrl: string): string {
+    const clockUrl = new URL('/src/infra/audioWorklet/workletFrameClock.ts', pageUrl).href;
+    return [
+        `import { advanceWorkletFrameClock, createWorkletFrameClock } from ${JSON.stringify(clockUrl)};`,
+        ONSET_PROCESSOR_SOURCE,
+        TAP_PROCESSOR_SOURCE,
+    ].join('\n');
+}
+
 /** Actual browser software output; this deliberately makes no physical-device claim. */
 async function installOutputProbe(page: Page, confirmationId: string) {
-    const probeArguments = { id: confirmationId, onsetSource: ONSET_PROCESSOR_SOURCE };
-    await page.evaluate(async ({ id, onsetSource }) => {
+    const probeArguments = { id: confirmationId, processorSource: auditionProcessorSource(page.url()) };
+    await page.evaluate(async ({ id, processorSource }) => {
         const audio: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
         const engineRepository: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
@@ -372,18 +397,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         }
         const blocks: ProbeBlock[] = [];
         const starts: SourceStart[] = [];
-        const module = new Blob(
-            [
-                `class AuditionTap extends AudioWorkletProcessor {
-            process(inputs) {
-                this.port.postMessage({ frame: currentFrame, selected: Array.from(inputs[0]?.[0] ?? []), upstream: Array.from(inputs[1]?.[0] ?? []) });
-                return true;
-            }
-        } registerProcessor('measured-audition-tap', AuditionTap);`,
-                onsetSource,
-            ],
-            { type: 'text/javascript' }
-        );
+        const module = new Blob([processorSource], { type: 'text/javascript' });
         const url = URL.createObjectURL(module);
         try {
             await context.audioWorklet.addModule(url);
@@ -637,7 +651,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
 
 test('the audition onset tap reads a sub-sample start at its first sounding frame', async ({ page }) => {
     await page.goto('/');
-    const onsets = await page.evaluate(async (onsetSource) => {
+    const onsets = await page.evaluate(async (processorSource) => {
         const sampleRate = 48_000;
         const startFrame = 1000;
         const coefficient = 5.195439e-5;
@@ -658,7 +672,7 @@ test('the audition onset tap reads a sub-sample start at its first sounding fram
         // Every onset the tap posts, in order; a repeat after the first is a defect.
         const renderOnsets = async (data: Float32Array<ArrayBuffer>, epsilon: number, threshold: number) => {
             const context = new OfflineAudioContext(1, 4096, sampleRate);
-            const url = URL.createObjectURL(new Blob([onsetSource], { type: 'text/javascript' }));
+            const url = URL.createObjectURL(new Blob([processorSource], { type: 'text/javascript' }));
             try {
                 await context.audioWorklet.addModule(url);
             } finally {
@@ -703,7 +717,7 @@ test('the audition onset tap reads a sub-sample start at its first sounding fram
             negativeFirstSample: await renderOnsets(negativeFirst, 0, Math.abs(negativeFirst[1]) / 2),
             riseDipRise: await renderOnsets(riseDipRise, 0, riseDipRise[1] / 2),
         };
-    }, ONSET_PROCESSOR_SOURCE);
+    }, auditionProcessorSource(page.url()));
     expect(onsets.integer, 'an integer start reads its first sounding frame once').toEqual([1001]);
     expect(
         onsets.subSampleExactZero,
@@ -721,6 +735,88 @@ test('the audition onset tap reads a sub-sample start at its first sounding fram
     expect(onsets.riseDipRise, 'a signal that dips below the threshold and rises again reports one onset').toEqual([
         1001,
     ]);
+});
+
+test('audition witnesses date repeated worklet frame observations independently', async ({ page }) => {
+    await page.goto('/');
+    // Shadow the observed frame at separate quanta while Chromium renders the real PCM.
+    const injectRepeats = `
+        let currentFrame;
+        function registerProcessor(name, Processor) {
+            const repeatAt = name === 'measured-audition-onset' ? 256 : 384;
+            globalThis.registerProcessor(name, class extends Processor {
+                previousFrame;
+                process(...args) {
+                    const frame = globalThis.currentFrame;
+                    currentFrame = frame;
+                    if (frame === repeatAt) {
+                        currentFrame = this.previousFrame;
+                        this.port.postMessage({ repeat: [frame, currentFrame] });
+                    }
+                    this.previousFrame = frame;
+                    return super.process(...args);
+                }
+            });
+        }
+    `;
+    const observed = await page.evaluate(
+        async ({ injectRepeats, processorSource }) => {
+            const sampleRate = 48_000;
+            const context = new OfflineAudioContext(1, 768, sampleRate);
+            const url = URL.createObjectURL(new Blob([injectRepeats, processorSource], { type: 'text/javascript' }));
+            try {
+                await context.audioWorklet.addModule(url);
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+            const outputOptions = { numberOfOutputs: 1, outputChannelCount: [1] };
+            const onset = new AudioWorkletNode(context, 'measured-audition-onset', {
+                ...outputOptions,
+                numberOfInputs: 1,
+                processorOptions: { threshold: 0.25 },
+            });
+            const tap = new AudioWorkletNode(context, 'measured-audition-tap', { ...outputOptions, numberOfInputs: 2 });
+            const onsetFound = Promise.withResolvers<number>();
+            const tapFound = Promise.withResolvers<number>();
+            const repeats: number[][] = [];
+            onset.port.onmessage = ({ data }: MessageEvent<{ repeat?: number[]; onsetFrame?: number }>) => {
+                if (data.repeat !== undefined) {
+                    repeats.push(data.repeat);
+                }
+                if (data.onsetFrame !== undefined) {
+                    onsetFound.resolve(data.onsetFrame);
+                }
+            };
+            tap.port.onmessage = ({ data }: MessageEvent<Partial<ProbeBlock> & { repeat?: number[] }>) => {
+                if (data.repeat !== undefined) {
+                    repeats.push(data.repeat);
+                }
+                if (data.selected?.[1] === 1 && data.frame !== undefined) {
+                    tapFound.resolve(data.frame);
+                }
+            };
+            const source = context.createBufferSource();
+            source.buffer = context.createBuffer(1, 256, sampleRate);
+            const samples = source.buffer.getChannelData(0);
+            samples[1] = 0.5;
+            samples[129] = 1;
+            source.connect(onset).connect(context.destination);
+            source.connect(tap).connect(context.destination);
+            source.start(256 / sampleRate);
+            await context.startRendering();
+            const [onsetFrame, tapFrame] = await Promise.all([onsetFound.promise, tapFound.promise]);
+            return { repeats, onsetFrame, tapFrame };
+        },
+        { injectRepeats, processorSource: auditionProcessorSource(page.url()) }
+    );
+    expect(observed.repeats).toEqual(
+        expect.arrayContaining([
+            [256, 128],
+            [384, 256],
+        ])
+    );
+    expect(observed.onsetFrame).toBe(257);
+    expect(observed.tapFrame).toBe(384);
 });
 
 test('auditions one genuine retained measured request before Confirm without project or PCM mutation', async ({
