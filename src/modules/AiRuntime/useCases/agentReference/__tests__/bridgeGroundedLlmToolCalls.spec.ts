@@ -1548,6 +1548,487 @@ describe('section references beside a section whose name the other contains', ()
             ],
         });
     });
+
+    // #7948: a section request may state its beat range before its intent, or name the section after the
+    // range. Every other reading of a clause that does not open on its command stays refused.
+    describe('range-first and named-after-range section requests', () => {
+        const BACK = { id: 'section-back', name: 'Back', startBeat: 16, endBeat: 32 };
+        const BACK_TO_FRONT = { id: 'section-back-to-front', name: 'Back to Front', startBeat: 48, endBeat: 64 };
+        const INTRO = { id: 'section-intro', name: 'Intro', startBeat: 16, endBeat: 32 };
+        const CHORUS_AGAIN = { ...CHORUS, id: 'section-chorus-again', startBeat: 48, endBeat: 64 };
+        const NOT_GROUNDED = 'Provider action is not grounded in the user request';
+        const NAME_MISMATCH = 'Provider value name does not match the user request';
+        const CHORUS_FOR_KIDS = { id: 'section-chorus-for-kids', name: 'Chorus for Kids', startBeat: 48, endBeat: 64 };
+        const IN_FULL = (label: string) =>
+            `Provider value name does not match the section the request names in full: "${label}"`;
+        const NEW_NAME_MISMATCH = 'Provider value newName does not match the user request';
+
+        function removal(name: string, startBeat = 16, endBeat = 32) {
+            return { name: 'removeSection', arguments: { startBeat, endBeat, name } };
+        }
+
+        function rename(name: string, newName: string, startBeat = 16, endBeat = 32) {
+            return { name: 'renameSection', arguments: { startBeat, endBeat, name, newName } };
+        }
+
+        function removalOf(sectionId: string) {
+            return { type: 'removeSection', payload: { sectionId } };
+        }
+
+        function renameOf(sectionId: string, name: string) {
+            return { type: 'renameSection', payload: { sectionId, name } };
+        }
+
+        function refusal(call: { name: string }, reason: string) {
+            return { actions: [], rejections: [{ index: 0, name: call.name, reason }] };
+        }
+
+        it.each([
+            {
+                prompt: 'From beat 16 to beat 32 remove the section Chorus Two',
+                call: removal('Chorus Two'),
+                sections: [CHORUS, { ...CHORUS_TWO, startBeat: 16, endBeat: 32 }, VERSE],
+                action: removalOf('section-chorus-two'),
+            },
+            {
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus Two',
+                call: removal('Chorus Two'),
+                sections: [CHORUS, { ...CHORUS_TWO, startBeat: 16, endBeat: 32 }, VERSE],
+                action: removalOf('section-chorus-two'),
+            },
+            {
+                prompt: 'Remove the section "Add section" from beat 16 to beat 32',
+                call: removal('Add section'),
+                sections: [{ ...CHORUS, id: 'section-add-section', name: 'Add section' }, VERSE],
+                action: removalOf('section-add-section'),
+            },
+            {
+                prompt: 'from beat .5 to beat 8 remove the section Chorus',
+                call: removal('Chorus', 0.5, 8),
+                sections: [{ ...CHORUS, startBeat: 0.5, endBeat: 8 }, VERSE],
+                action: removalOf('section-chorus'),
+            },
+            {
+                prompt: 'from beat 16 to beat 32 remove the section Chorus',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                action: removalOf('section-chorus'),
+            },
+            {
+                prompt: 'please from beat 16 to beat 32 remove the section Chorus',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                action: removalOf('section-chorus'),
+            },
+            {
+                prompt: 'From beat 16 through beat 32 delete the section called Chorus',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                action: removalOf('section-chorus'),
+            },
+            {
+                prompt: 'remove the section from beat 48 to beat 64 called Chorus Two',
+                call: removal('Chorus Two', 48, 64),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                action: removalOf('section-chorus-two'),
+            },
+            {
+                prompt: 'remove the section from beat 16 to beat 32 named "Chorus"',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                action: removalOf('section-chorus'),
+            },
+            {
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus for Kids',
+                call: removal('Chorus for Kids'),
+                sections: [
+                    { id: 'section-chorus-for-kids', name: 'Chorus for Kids', startBeat: 16, endBeat: 32 },
+                    VERSE,
+                ],
+                action: removalOf('section-chorus-for-kids'),
+            },
+            {
+                prompt: 'remove the section from beat 48 to beat 64 named Chorus for Kids',
+                call: removal('Chorus for Kids', 48, 64),
+                sections: [CHORUS, CHORUS_FOR_KIDS],
+                action: removalOf('section-chorus-for-kids'),
+            },
+        ])('grounds "$prompt"', ({ prompt, call, sections, action }) => {
+            expect(groundSectionCall(call, prompt, sections)).toEqual({ actions: [action], rejections: [] });
+        });
+
+        it.each([
+            {
+                case: 'range-first naming a section the project lacks',
+                prompt: 'From beat 16 to beat 32 remove the section Bridge',
+                call: removal('Bridge'),
+                sections: [CHORUS, VERSE],
+                reason: IN_FULL('Bridge'),
+            },
+            {
+                case: 'named-after-range naming a section the project lacks',
+                prompt: 'remove the section from beat 16 to beat 32 named Bridge',
+                call: removal('Bridge'),
+                sections: [CHORUS, VERSE],
+                reason: IN_FULL('Bridge'),
+            },
+            {
+                case: 'range-first naming a name two sections share',
+                prompt: 'From beat 16 to beat 32 remove the section Chorus',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_AGAIN],
+                reason: IN_FULL('Chorus'),
+            },
+            {
+                case: 'a shorter name the real one contains, named after the range',
+                prompt: 'remove the section from beat 48 to beat 64 called Chorus',
+                call: removal('Chorus Two', 48, 64),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                reason: IN_FULL('Chorus'),
+            },
+            {
+                case: 'a shorter name the real one contains, range-first',
+                prompt: 'from beat 48 to beat 64 remove the section Chorus',
+                call: removal('Chorus Two', 48, 64),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                reason: IN_FULL('Chorus'),
+            },
+            {
+                case: 'a name two sections share, named after the range',
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_AGAIN],
+                reason: IN_FULL('Chorus'),
+            },
+            {
+                case: 'a label read whole that a shorter section name begins',
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus for Kids',
+                call: removal('Chorus'),
+                sections: [
+                    CHORUS,
+                    { id: 'section-chorus-for-kids', name: 'Chorus for Kids', startBeat: 48, endBeat: 64 },
+                ],
+                reason: IN_FULL('Chorus for Kids'),
+            },
+            {
+                case: 'a range-first label read whole that a shorter section name begins',
+                prompt: 'from beat 16 to beat 32 remove the section called Back to Front',
+                call: removal('Back'),
+                sections: [BACK, BACK_TO_FRONT],
+                reason: IN_FULL('Back to Front'),
+            },
+            {
+                case: 'a label longer than every section name',
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus for Kids',
+                call: removal('Chorus'),
+                sections: [CHORUS, VERSE],
+                reason: IN_FULL('Chorus for Kids'),
+            },
+            {
+                case: 'a label read whole with a reason after it',
+                prompt: 'remove the section from beat 16 to beat 32 called Chorus because it is too long',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                reason: IN_FULL('Chorus because it is too long'),
+            },
+        ])('refuses a removal $case', ({ prompt, call, sections, reason }) => {
+            expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
+        });
+
+        // A new name opening on "since" or "then" is cut before this reader runs, by the shared action scope and
+        // the clause splitter, so main's own between form refuses it. The refusal is pinned, not changed.
+        it.each([
+            { newName: 'Since When', prompt: 'rename the section Chorus from beat 16 to beat 32 to Since When' },
+            { newName: 'Then Again', prompt: 'rename the section Chorus from beat 16 to beat 32 to Then Again' },
+        ])('refuses a rename to $newName that the scope or clause splitter cuts: $prompt', ({ newName, prompt }) => {
+            const call = rename('Chorus', newName);
+            expect(groundSectionCall(call, prompt, [CHORUS, VERSE])).toEqual(refusal(call, NEW_NAME_MISMATCH));
+        });
+
+        // Only a removal takes the new forms. A rename that opens on its range, or names its section after
+        // the range, is read as main reads it, so every rename in these forms stays open under #7948.
+        it.each([
+            {
+                case: 'range-first',
+                prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook',
+                call: rename('Chorus', 'Hook'),
+                sections: [CHORUS, VERSE],
+                reason: NOT_GROUNDED,
+            },
+            {
+                case: 'named after the range',
+                prompt: 'rename the section from beat 16 to beat 32 named Chorus to Hook',
+                call: rename('Chorus', 'Hook'),
+                sections: [CHORUS, VERSE],
+                reason: NAME_MISMATCH,
+            },
+            {
+                case: 'named after the range with apostrophes in an unquoted old name',
+                prompt: "rename the section from beat 16 to beat 32 named Dad's Back to Mom's Front to Hook",
+                call: rename("Dad's Back to Mom's Front", 'Hook'),
+                sections: [
+                    { id: 'section-dads-back', name: "Dad's Back", startBeat: 48, endBeat: 64 },
+                    { id: 'section-long', name: "Dad's Back to Mom's Front", startBeat: 16, endBeat: 32 },
+                ],
+                reason: NAME_MISMATCH,
+            },
+        ])('refuses a rename $case as main does', ({ prompt, call, sections, reason }) => {
+            expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
+        });
+
+        // A refusal quotes only a label the request states, never an empty one.
+        it('refuses a removal that states no section label without quoting one', () => {
+            const call = removal('Chorus');
+
+            expect(groundSectionCall(call, 'from beat 16 to beat 32 remove the section', [CHORUS, VERSE])).toEqual(
+                refusal(call, NAME_MISMATCH)
+            );
+        });
+
+        it('grounds a removal naming an apostrophe label after the range', () => {
+            const dadsBack = { id: 'section-dads-back', name: "Dad's Back", startBeat: 16, endBeat: 32 };
+
+            expect(
+                groundSectionCall(
+                    removal("Dad's Back"),
+                    "remove the section from beat 16 to beat 32 named Dad's Back",
+                    [dadsBack, VERSE]
+                )
+            ).toEqual({ actions: [removalOf('section-dads-back')], rejections: [] });
+        });
+
+        describe('a removal label holding apostrophes and a "to"', () => {
+            const sections = [
+                { id: 'section-dads-back', name: "Dad's Back", startBeat: 16, endBeat: 32 },
+                { id: 'section-long', name: "Dad's Back to Mom's Front", startBeat: 48, endBeat: 64 },
+            ];
+
+            it('refuses the front of the label when the whole label is another section', () => {
+                const call = removal("Dad's Back");
+
+                expect(
+                    groundSectionCall(
+                        call,
+                        "remove the section from beat 16 to beat 32 named Dad's Back to Mom's Front",
+                        sections
+                    )
+                ).toEqual(refusal(call, IN_FULL("Dad's Back to Mom's Front")));
+            });
+
+            it('grounds the section whose whole name the label states', () => {
+                expect(
+                    groundSectionCall(
+                        removal("Dad's Back to Mom's Front", 48, 64),
+                        "remove the section from beat 48 to beat 64 named Dad's Back to Mom's Front",
+                        sections
+                    )
+                ).toEqual({ actions: [removalOf('section-long')], rejections: [] });
+            });
+        });
+
+        it('keeps grounding a rename that states its range between the old and new names', () => {
+            expect(
+                groundSectionCall(
+                    rename('Chorus', 'Hook'),
+                    'rename the section Chorus from beat 16 to beat 32 to Hook',
+                    [CHORUS, VERSE]
+                )
+            ).toEqual({ actions: [renameOf('section-chorus', 'Hook')], rejections: [] });
+        });
+
+        it('grounds a delete of a section named after its range', () => {
+            expect(
+                groundSectionCall(removal('Chorus'), 'delete the section from beat 16 to beat 32 named Chorus', [
+                    CHORUS,
+                    VERSE,
+                ])
+            ).toEqual({ actions: [removalOf('section-chorus')], rejections: [] });
+        });
+
+        // A range-first section command after a gain clause grounds beside it; main refused the gain.
+        it('grounds a track gain beside a range-first section removal', () => {
+            const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+            const sections = [CHORUS, VERSE];
+
+            expect(
+                bridge(
+                    [{ name: 'setTrackGain', arguments: { trackId: drums.id, gainDb: -6 } }, removal('Chorus')],
+                    'Put Drums at -6 dB, from beat 16 to beat 32 remove the section Chorus',
+                    { ...projectContext, automationLanes: [], sections, tracks: [drums, master] },
+                    [],
+                    sections.map(({ id, name, startBeat, endBeat }) => ({ sectionId: id, name, startBeat, endBeat }))
+                )
+            ).toEqual({
+                actions: [
+                    { type: 'setTrackGain', payload: { trackId: drums.id, gainDb: -6 } },
+                    removalOf('section-chorus'),
+                ],
+                rejections: [],
+            });
+        });
+
+        it.each([
+            'Before I decide whether to remove the section Chorus from beat 16 to beat 32 tell me the tempo',
+            'When I said remove the section Chorus from beat 16 to beat 32 it removed the wrong one',
+            'Before I typed remove the section Chorus from beat 16 to beat 32 it removed the wrong one',
+            'While I was saying remove the section Chorus from beat 16 to beat 32 it removed the wrong one',
+            "After we agree don't remove the section Chorus from beat 16 to beat 32 tell me the tempo",
+            "from beat 16 to beat 32 don't remove the section Chorus",
+            'from beat 16 to beat 32 do not remove the section Chorus',
+            'from bar 16 to bar 32 remove the section Chorus',
+            'between beats 16 and 32 remove the section Chorus',
+            'from the top remove the section Chorus',
+            'until the end remove the section Chorus',
+            'from beat 16 to beat 32 of the song remove the section Chorus',
+            'from beat 16 to beat 32 remove the section Chorus from beat 16 to beat 32',
+            'from beat 16 to beat 32 "remove the section Chorus"',
+            'from beat 16 to beat 32 removes the section Chorus',
+            'from beat 16 to beat 32 (remove the section Chorus)',
+            'from beat 16 to beat 32 - remove the section Chorus',
+        ])('keeps refusing "%s"', (prompt) => {
+            expect(groundSectionCall(removal('Chorus'), prompt)).toEqual(refusal(removal('Chorus'), NOT_GROUNDED));
+        });
+
+        // "make" opens a command whatever follows, so the clause reaches the name reader, which finds no
+        // name in a lead-in the start gate would not admit.
+        it.each([
+            {
+                call: removal('Chorus'),
+                prompt: 'make sure from beat 16 to beat 32 of the song you remove the section Chorus',
+            },
+            {
+                call: rename('Chorus', 'Hook'),
+                prompt: 'make sure from beat 16 to beat 32 of the song you rename the section Chorus to Hook',
+            },
+        ])('refuses the name of a lead-in the start gate does not admit: "$prompt"', ({ call, prompt }) => {
+            expect(groundSectionCall(call, prompt)).toEqual(refusal(call, NAME_MISMATCH));
+        });
+
+        it('leaves a section addition naming its range after the intent as it was', () => {
+            const call = { name: 'addSection', arguments: { startBeat: 16, endBeat: 32, name: 'Bridge' } };
+
+            expect(groundSectionCall(call, 'add a section from beat 16 to beat 32 named Bridge', [VERSE])).toEqual(
+                refusal(call, NAME_MISMATCH)
+            );
+        });
+
+        it('leaves a range-first section addition as it was, which names no existing section', () => {
+            const call = { name: 'addSection', arguments: { startBeat: 16, endBeat: 32, name: 'Bridge' } };
+
+            expect(groundSectionCall(call, 'From beat 16 to beat 32 add a section named Bridge', [VERSE])).toEqual(
+                refusal(call, NOT_GROUNDED)
+            );
+        });
+
+        describe('a name the clause splitter cuts at a bare conjunction', () => {
+            const VERSE_SECTION = { ...CHORUS, id: 'section-verse-range', name: 'Verse' };
+            const VERSE_AND_CHORUS = {
+                ...CHORUS,
+                id: 'section-verse-and-chorus',
+                name: 'Verse and Chorus',
+                startBeat: 32,
+                endBeat: 48,
+            };
+            const sections = [VERSE_SECTION, VERSE_AND_CHORUS];
+
+            it.each([
+                'From beat 16 to beat 32 remove the section Verse and Chorus',
+                'remove the section from beat 16 to beat 32 named Verse and Chorus',
+            ])('refuses the front of a longer name in "%s"', (prompt) => {
+                const call = removal('Verse');
+
+                expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, NAME_MISMATCH));
+            });
+
+            it.each([
+                'remove the section from beat 16 to beat 32 named Verse. Then mute Drums',
+                'From beat 16 to beat 32 remove the section Verse.',
+                'From beat 16 to beat 32 remove the section Verse\nmute Drums',
+            ])('grounds the name of a clause that ends its sentence in "%s"', (prompt) => {
+                expect(groundSectionCall(removal('Verse'), prompt, sections)).toEqual({
+                    actions: [removalOf('section-verse-range')],
+                    rejections: [],
+                });
+            });
+
+            // The splitter cuts at a period too, so "St. Louis" reaches the validator as "St".
+            it.each([
+                {
+                    prompt: 'remove the section from beat 16 to beat 32 named St. Louis',
+                    call: removal('St'),
+                    sections: [{ ...CHORUS, id: 'section-st', name: 'St' }],
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 remove the section St. Louis',
+                    call: removal('St'),
+                    sections: [{ ...CHORUS, id: 'section-st', name: 'St' }],
+                },
+            ])('refuses the front of a dotted name in "$prompt"', ({ prompt, call, sections }) => {
+                expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, NAME_MISMATCH));
+            });
+
+            // Only a name read to the clause end can be cut short, so a request holding a later command
+            // in the same clause is read by the clause's own intent, never by the one after it.
+            it('refuses a labeled name that runs through a later section intent when the range comes first', () => {
+                const runThrough = { ...CHORUS, id: 'section-run-through', name: 'Chorus please remove the section' };
+                const call = removal(runThrough.name);
+
+                expect(
+                    groundSectionCall(
+                        call,
+                        'make sure from beat 16 to beat 32 called Chorus please remove the section',
+                        [runThrough]
+                    )
+                ).toEqual(refusal(call, NAME_MISMATCH));
+            });
+
+            it('refuses an unlabeled name after the range as main does', () => {
+                const call = rename('Chorus', 'Hook');
+
+                expect(groundSectionCall(call, 'rename the section from beat 16 to beat 32 Chorus to Hook')).toEqual(
+                    refusal(call, NAME_MISMATCH)
+                );
+            });
+
+            // The splitter cuts at " and " whatever follows, so a name holding one is never read whole here.
+            it('still refuses a name holding a bare "and" when its sentence ends after it', () => {
+                const call = removal('Verse and Chorus', 32, 48);
+
+                expect(
+                    groundSectionCall(call, 'From beat 32 to beat 48 remove the section Verse and Chorus.', sections)
+                ).toEqual(refusal(call, IN_FULL('Verse')));
+            });
+        });
+
+        it('keeps a removal of an earlier section from reading a later one', () => {
+            expect(
+                groundSectionCall(
+                    removal('Intro'),
+                    'After I remove the section Intro from beat 16 to beat 32 remove the section Chorus Two',
+                    [INTRO, { ...CHORUS_TWO, startBeat: 48, endBeat: 64 }]
+                )
+            ).toEqual(refusal(removal('Intro'), NOT_GROUNDED));
+        });
+
+        it('grounds the section after a comma-separated opening clause, never the section that clause adds', () => {
+            const sections = [INTRO, { ...CHORUS_TWO, startBeat: 16, endBeat: 32 }];
+
+            expect(
+                groundSectionCall(
+                    removal('Chorus Two'),
+                    'After I add a section Intro, from beat 16 to beat 32 remove the section Chorus Two',
+                    sections
+                )
+            ).toEqual({ actions: [removalOf('section-chorus-two')], rejections: [] });
+            expect(
+                groundSectionCall(
+                    removal('Intro'),
+                    'After I add a section Intro, from beat 16 to beat 32 remove the section Chorus Two',
+                    sections
+                )
+            ).toEqual(refusal(removal('Intro'), IN_FULL('Chorus Two')));
+        });
+    });
 });
 
 function createClipContext(): ProjectContext {

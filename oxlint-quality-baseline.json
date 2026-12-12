@@ -3367,7 +3367,7 @@
             "count": 9
         },
         "eslint/max-lines-per-function": {
-            "count": 13
+            "count": 12
         },
         "eslint/max-params": {
             "count": 14
