@@ -62,6 +62,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import {
+    type AudioGraphAddSendCommand,
     type AudioGraphApplyResult,
     type AudioGraphCommand,
     type AudioGraphCommandBatch,
@@ -307,7 +308,8 @@ describe('live store edits on the existing writer pass', () => {
         lanes: readonly StoredAutomationLane[],
         respond: (batch: AudioGraphCommandBatch) => Promise<AudioGraphApplyResult> = async () => applied,
         strips: readonly Track[] = [trackHolding([FIRST_PLUGIN])],
-        positionSeconds = 0
+        positionSeconds = 0,
+        installedSends: readonly AudioGraphAddSendCommand[] = []
     ): Promise<AudioGraphCommandBatch[]> {
         automationStore.set({ lanes: [...lanes] });
         trackStore.set({ tracks: [...strips], selectedTrackId: null, ghostClips: [] });
@@ -325,6 +327,7 @@ describe('live store edits on the existing writer pass', () => {
         };
         armNativeLiveAutomationWriter({
             stripTracks: strips,
+            installedSends,
             sampleRate: SAMPLE_RATE,
             programmeEndSeconds: 8,
             positionSeconds,
@@ -1287,6 +1290,259 @@ describe('live store edits on the existing writer pass', () => {
             },
         ]);
         expect(nativeLiveAutomationWriter.pass?.targets).toEqual([]);
+    });
+
+    function installedBusSend(level: number) {
+        const installed: AudioGraphAddSendCommand = {
+            kind: 'add-send',
+            trackId: STRIP_ID,
+            busId: 'return',
+            tap: 'post-fader',
+            level,
+        };
+        const source: Track = {
+            ...trackHolding([]),
+            kind: 'bus',
+            sends: [{ busId: installed.busId, preFader: false, level }],
+        };
+        const destination: Track = { ...trackHolding([]), kind: 'bus', id: installed.busId };
+        return { installed, source, destination };
+    }
+
+    it('applies a committed zero, Undo and Redo to the installed bus send during the same roll', async () => {
+        const { installed, source, destination } = installedBusSend(0.50118723);
+        Container.clear();
+        fillAudioEngineToken();
+        installFreshRootDocument();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort({
+            record: recordActionHistoryEntry,
+            markReverted: markActionHistoryEntryReverted,
+            clear: clearActionHistory,
+        });
+        const webSend = vi.spyOn(readAudioEngine(), 'setSend').mockImplementation(() => undefined);
+        try {
+            const batches = await playingWith([], async () => applied, [source, destination], 0, [installed]);
+            const epoch = nativeLiveAutomationWriter.epoch;
+            const setZero = () =>
+                executeAppAction({
+                    type: 'setSend',
+                    payload: {
+                        trackId: source.id,
+                        busId: destination.id,
+                        level: 0,
+                        expectedLevel: installed.level,
+                        expectedPreFader: false,
+                    },
+                });
+            expect(batches).toEqual([]);
+            for (const [frame, level, edit] of [
+                [960, 0, setZero],
+                [1920, installed.level, undo],
+                [2880, 0, redo],
+            ] as const) {
+                await edit();
+                expect(trackStore.value?.tracks.find(({ id }) => id === source.id)?.sends).toEqual([
+                    { busId: destination.id, preFader: false, level },
+                ]);
+                const time = frame / SAMPLE_RATE;
+                await pumpNativeLiveAutomationWriter({
+                    positionSeconds: time,
+                    loopWraps: 0,
+                    batchesApplied: applied.admittedBatch ?? 0,
+                    writerEpoch: epoch,
+                });
+                expect(batches.at(-1)?.commands).toEqual([
+                    {
+                        kind: 'write-parameter',
+                        target: { kind: 'track-send-level', trackId: source.id, busId: destination.id },
+                        write: { shape: 'ramp-to', startTime: time, landTime: time, value: level },
+                    },
+                ]);
+                expect(nativeLiveAutomationWriter.epoch).toBe(epoch);
+            }
+            expect(batches).toHaveLength(3);
+        } finally {
+            webSend.mockRestore();
+            disarmNativeLiveAutomationWriter();
+            setActionHistoryMetadataPort({
+                record: () => [],
+                markReverted: () => ({ status: 'unavailable' }),
+                clear: () => undefined,
+            });
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            clearActionHistory();
+            clearHandlerRegistry();
+            configureAutomergeStoragePort(null);
+            removeCrdtDoc('root');
+            Container.clear();
+        }
+    });
+
+    it('leaves the installed send lane in charge and never stamps a new or retapped send', async () => {
+        const { installed, source, destination } = installedBusSend(0.5);
+        const returns: Track[] = [destination, { ...trackHolding([]), kind: 'bus', id: 'other-return' }];
+        const lane: StoredAutomationLane = {
+            ...hostedLane(FIRST_PLUGIN.id),
+            id: 'return-level',
+            parameterId: 'send:return',
+            minValue: 0,
+            maxValue: 1,
+            points: [
+                { beat: 0, value: 0.65, curve: 'step', tension: 0 },
+                { beat: 2, value: 0.25, curve: 'step', tension: 0 },
+            ],
+        };
+        const batches = await playingWith([lane], async () => applied, [source, ...returns], 0, [installed]);
+        const target = { kind: 'track-send-level', trackId: source.id, busId: installed.busId };
+        expect(batches[0]?.commands).toContainEqual({
+            kind: 'write-parameter',
+            target,
+            write: { shape: 'step', time: 0, value: 0.65 },
+        });
+        const edited: Track = {
+            ...source,
+            sends: [
+                { busId: installed.busId, preFader: false, level: 0 },
+                { busId: 'other-return', preFader: false, level: 0.3 },
+            ],
+        };
+        const publish = (track: Track) =>
+            trackStore.set({ tracks: [track, ...returns], selectedTrackId: null, ghostClips: [] });
+
+        publish(edited);
+        automationStore.set({ lanes: [lane, { ...lane, id: 'other-level', parameterId: 'send:other-return' }] });
+        await pump();
+        expect(batches).toHaveLength(1);
+
+        const pumpAt = (positionSeconds: number) =>
+            pumpNativeLiveAutomationWriter({
+                positionSeconds,
+                loopWraps: 0,
+                batchesApplied: 11,
+                writerEpoch: nativeLiveAutomationWriter.epoch,
+            });
+        await pumpAt(45600 / SAMPLE_RATE);
+        expect(batches.at(-1)?.commands).toContainEqual({
+            kind: 'write-parameter',
+            target,
+            write: { shape: 'step', time: 1, value: 0.25 },
+        });
+
+        automationStore.set({ lanes: [] });
+        const offTime = 48960 / SAMPLE_RATE;
+        await pumpAt(offTime);
+        expect(batches.at(-1)?.commands).toEqual([
+            {
+                kind: 'write-parameter',
+                target,
+                write: { shape: 'ramp-to', startTime: offTime, landTime: offTime, value: 0 },
+            },
+        ]);
+        const unautomated = batches.length;
+        publish({ ...source, sends: [{ busId: installed.busId, preFader: true, level: 0.4 }] });
+        rearmNativeLiveAutomationWriterInPlace({ positionSeconds: 1.1, provenAfterBatch: 11 });
+        await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+        expect(batches).toHaveLength(unautomated);
+    });
+
+    it('stamps a base send edit where it is due even if the callback wraps before admission', async () => {
+        const { installed, source, destination } = installedBusSend(0.5);
+        const loopStartFrame = 48000;
+        const loopEndFrame = 96000;
+        const loopStart = loopStartFrame / SAMPLE_RATE;
+        nativeLiveGraphSession.loopRegion = { startSeconds: loopStart, endSeconds: loopEndFrame / SAMPLE_RATE };
+        nativeLiveGraphSession.loopEnabled = true;
+        const drained = Promise.withResolvers<AudioGraphApplyResult>();
+        const batches = await playingWith([], () => drained.promise, [source, destination], loopStart, [installed]);
+        const writerEpoch = nativeLiveAutomationWriter.epoch;
+        trackStore.set({
+            tracks: [{ ...source, sends: [{ busId: installed.busId, preFader: false, level: 0 }] }, destination],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const outgoing = pumpNativeLiveAutomationWriter({
+            positionSeconds: (loopEndFrame - 64) / SAMPLE_RATE,
+            loopWraps: 0,
+            batchesApplied: 10,
+            writerEpoch,
+        });
+        try {
+            await vi.waitFor(() => expect(batches).toHaveLength(1));
+            await pumpNativeLiveAutomationWriter({
+                positionSeconds: (loopStartFrame + 64) / SAMPLE_RATE,
+                loopWraps: 1,
+                batchesApplied: 11,
+                writerEpoch,
+            });
+        } finally {
+            drained.resolve(applied);
+            await outgoing;
+        }
+        await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+        expect(batches).toHaveLength(1);
+        expect(batches[0]?.commands).toEqual([
+            {
+                kind: 'write-parameter',
+                target: { kind: 'track-send-level', trackId: source.id, busId: installed.busId },
+                write: { shape: 'ramp-to', startTime: loopStart, landTime: loopStart, value: 0 },
+            },
+        ]);
+    });
+
+    it('retries a refused send edit and reissues it when a backward locate cuts the accepted stamp', async () => {
+        const { installed, source, destination } = installedBusSend(0.5);
+        let refuse = true;
+        const batches = await playingWith(
+            [],
+            async () =>
+                refuse ? { acceptance: 'rejected', application: 'not-applied', reason: 'test refusal' } : applied,
+            [source, destination],
+            0,
+            [installed]
+        );
+        const pass = nativeLiveAutomationWriter.pass!;
+        const oldRevision = pass.inputs.acceptedRevision;
+        trackStore.set({
+            tracks: [{ ...source, sends: [{ busId: destination.id, preFader: false, level: 0 }] }, destination],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const pumpAt = (positionSeconds: number) =>
+            pumpNativeLiveAutomationWriter({
+                positionSeconds,
+                loopWraps: 0,
+                batchesApplied: 10,
+                writerEpoch: nativeLiveAutomationWriter.epoch,
+            });
+        const expected = (seconds: number) => ({
+            kind: 'write-parameter',
+            target: { kind: 'track-send-level', trackId: source.id, busId: destination.id },
+            write: { shape: 'ramp-to', startTime: seconds, landTime: seconds, value: 0 },
+        });
+        await pumpAt(960 / SAMPLE_RATE);
+        expect(batches.at(-1)?.commands).toEqual([expected(0.02)]);
+        expect(pass.inputs.acceptedRevision).toBe(oldRevision);
+        refuse = false;
+        await pumpAt(1440 / SAMPLE_RATE);
+        expect(batches.at(-1)?.commands).toEqual([expected(0.03)]);
+        expect(pass.inputs.acceptedRevision).toBe(pass.inputs.revision);
+        expect(pass.targets[0]?.queued).toContainEqual(
+            expect.objectContaining({ startFrame: 1440, admittedBatch: 11 })
+        );
+
+        const locate = 480 / SAMPLE_RATE;
+        expect(await repositionNativeLiveGraphSession({ positionSeconds: locate })).toEqual({
+            outcome: 'repositioned',
+        });
+        await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+        expect(batches).toHaveLength(4);
+        expect(batches[2]?.commands).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: locate }]);
+        expect(batches[3]?.commands).toEqual([expected(locate)]);
     });
 
     it('marks the pass for a re-read when the solo mode changes through its owner', async () => {

@@ -644,6 +644,7 @@ type Refresh = Readonly<{
     working: LiveAutomationWriterPass;
     projection: Projection | null;
     holds: readonly AudioGraphParameterTarget[];
+    manualSends: readonly AudioGraphParameterTarget[];
     controls: readonly AudioGraphCommand[];
     inheritedStripControls: NonNullable<LiveAutomationWriterPass['inputs']['inheritedStripControls']>;
 }>;
@@ -669,6 +670,7 @@ function observeProjection(pass: LiveAutomationWriterPass): void {
         reference: inputs.readTargets(inputs.referenceSpan),
         loop: inputs.loopSpan ? inputs.readTargets(inputs.loopSpan) : null,
         strips: inputs.readStrips(),
+        sendLevels: inputs.readSendLevels(),
     };
 }
 
@@ -723,11 +725,39 @@ function refreshTargets(
     return result;
 }
 
+function changedBaseSends(
+    pass: LiveAutomationWriterPass,
+    projection: Projection,
+    changed: ReadonlyMap<string, AudioGraphParameterTarget>
+) {
+    const automated = new Set(
+        [...projection.reference, ...(projection.loop ?? [])]
+            .filter((slot) => slot.target.kind === 'track-send-level' && slot.writes.length > 0)
+            .map((slot) => targetKey(slot.target))
+    );
+    const result = [];
+    for (const [send, value] of projection.sendLevels) {
+        const target = { kind: 'track-send-level', trackId: send.trackId, busId: send.busId } as const;
+        const key = targetKey(target);
+        if (!automated.has(key) && (value !== pass.inputs.sendLevels.get(send) || changed.has(key))) {
+            result.push({ target, key, value });
+        }
+    }
+    return result;
+}
+
 function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number): Refresh {
     observeProjection(pass);
     const projection = pass.inputs.pending;
     if (!projection) {
-        return { working: pass, projection: null, holds: [], controls: [], inheritedStripControls: [] };
+        return {
+            working: pass,
+            projection: null,
+            holds: [],
+            manualSends: [],
+            controls: [],
+            inheritedStripControls: [],
+        };
     }
     const changed = changedCurveTargets(pass.inputs.reference, projection.reference);
     for (const [key, target] of changedCurveTargets(pass.loopTargets ?? [], projection.loop ?? [])) {
@@ -746,8 +776,28 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
         const target = { kind: 'track-fader', trackId } as const;
         changed.set(targetKey(target), target);
     }
+    const sendLevels = changedBaseSends(pass, projection, changed);
+    for (const { key, target } of sendLevels) {
+        changed.set(key, target);
+    }
     const span = { ...pass.inputs.referenceSpan, startSeconds: positionSeconds };
     const fresh = changed.size > 0 ? pass.inputs.readTargets(span) : [];
+    const freshKeys = new Set(fresh.map(({ target }) => targetKey(target)));
+    const manualSends = new Map<string, AudioGraphParameterTarget>();
+    // A pending edit reaching the engine after a wrap must still be due.
+    // A zero-frame Replace sets the level and cancels the old tail in one slot.
+    const sendTime = Math.min(positionSeconds, pass.inputs.loopSpan?.startSeconds ?? positionSeconds);
+    for (const { target, key, value } of sendLevels) {
+        if (!freshKeys.has(key)) {
+            manualSends.set(key, target);
+            fresh.push({
+                target,
+                writes: [{ shape: 'ramp-to', startTime: sendTime, landTime: sendTime, value }],
+                queued: [],
+                cursor: 0,
+            });
+        }
+    }
     for (const target of changed.values()) {
         if (target.kind !== 'track-fader') {
             continue;
@@ -772,7 +822,8 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
         projection,
         controls,
         inheritedStripControls: submitted,
-        holds: [...changed.values()],
+        holds: [...changed].filter(([key]) => !manualSends.has(key)).map(([, target]) => target),
+        manualSends: [...manualSends.values()],
         working: {
             ...pass,
             targets: refreshTargets(pass.targets, fresh, changed),
@@ -781,7 +832,7 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     };
 }
 
-function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh): void {
+function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh, admissions: readonly Admission[]): void {
     const { projection } = refresh;
     if (!projection) {
         return;
@@ -790,8 +841,17 @@ function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh): voi
     pass.loopTargets = refresh.working.loopTargets;
     pass.inputs.reference = projection.reference;
     pass.inputs.strips = projection.strips;
-    pass.inputs.acceptedRevision = projection.revision;
-    pass.inputs.inheritedHolds = [];
+    // A removed send or a changed tap does not write to the installed edge.
+    // Keep its last base in case project truth restores that edge mid-roll.
+    pass.inputs.sendLevels = new Map([...pass.inputs.sendLevels, ...projection.sendLevels]);
+    const admitted = new Set(admissions.map(({ slot }) => targetKey(slot.target)));
+    const owedSends = refresh.manualSends.filter((target) => !admitted.has(targetKey(target)));
+    if (owedSends.length === 0) {
+        pass.inputs.acceptedRevision = projection.revision;
+    }
+    // A saturated send queue can defer a replacement. Retry from the next
+    // playhead observation, even if the window, pass or project changes.
+    pass.inputs.inheritedHolds = owedSends;
     pass.inputs.inheritedStripControls = [];
     if (pass.inputs.pending?.revision === projection.revision) {
         pass.inputs.pending = null;
@@ -869,14 +929,14 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
                 ),
             ];
             if (commands.length === 0) {
-                commitProjection(pass, refresh);
+                commitProjection(pass, refresh, admissions);
                 return null;
             }
             anchorStampsAtAdmission(refresh.working, input.loopWraps, input.batchesApplied);
             // Re-arm can replace this pass before apply answers. Its submitted
             // curve may still land, even if project truth has already reverted.
             // Keep its cancellation duties until the accepted projection commits.
-            pass.inputs.inheritedHolds = refresh.holds;
+            pass.inputs.inheritedHolds = [...refresh.holds, ...refresh.manualSends];
             // Controls own no curve slot. Carry their identities separately so
             // a successor restores current truth even after an edit reverts.
             pass.inputs.inheritedStripControls = refresh.inheritedStripControls;
@@ -917,7 +977,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             slot.queued = [...queued];
         }
         if (refresh) {
-            commitProjection(pass, refresh);
+            commitProjection(pass, refresh, admissions);
         }
     } catch (error) {
         // A thrown apply is a bridge fault, not a decision about the writes:

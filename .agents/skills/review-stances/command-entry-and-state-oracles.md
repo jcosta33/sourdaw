@@ -177,6 +177,12 @@ action: <type>`; reverting a reachable lookup's guard must fail it.
     `src/modules/Command/useCases/__tests__/decibelCommandArguments.spec.ts`; silence, range and malformed-delta
     refusals stay refused.
 
+12. **Send-level project truth must reach the same rolling engine (#5188, MIX-3772 AC-002).** Compare normal
+    Inspector Home and pointer release from a matched nonzero post-fader send level. Each must persist exact
+    zero and the original tap, then apply the native write and silence the isolated return before Stop→Play.
+    Check source activity and one advancing transport while observing the return. Restore the original level
+    and follow Undo and Redo. Project and history checks alone pass when the level is only heard after a restart.
+
 ## Relocated
 
 - Mounted reader missing a history transition (ruler fresh drawing after Insert Time Undo/Redo, #5247) →
