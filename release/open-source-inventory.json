@@ -1152,7 +1152,7 @@
                 "99432f2bf443219b3eb77e65e1a18583faad422e"
             ],
             "digests": [
-                "sha256:fc5c55a78a47850670451df87c25effe81da940bbc13fd49ffe79d2eab3bd6f3:crates/daw-dsp/src/toaster/engines/kick_808.rs",
+                "sha256:32a7cc5f5921990ad509c41ac9fc61040fbd74d9a38afd8618eff4b77a3c91ee:crates/daw-dsp/src/toaster/engines/kick_808.rs",
                 "sha256:f70f0fbaf3cfd3bd1a9f8a8577f96159fee3da00358a9572ee355186858be949:release/upstream-proofs/mi-plaits-dsp-rs-kick_808.rs",
                 "sha256:b2ec3cd241dd660bd4de9f07dd94ecce3ee9c696eaf15af7af68eae6ed4af04c:git:github.com/sourcebox/mi-plaits-dsp-rs@6d3f7a5b84b25ec45d66c9f6be7109474690d795:LICENSE.txt",
                 "sha256:b2ec3cd241dd660bd4de9f07dd94ecce3ee9c696eaf15af7af68eae6ed4af04c:release/upstream-proofs/mi-plaits-dsp-rs-LICENSE.txt",
