@@ -28,7 +28,8 @@ use crate::traits::{
 };
 use crate::vst3_bus_layout::{
     activate_audio_buses, negotiate_bus_layout, readback_matches, silent_channel_flags,
-    BusDirection, BusGeometry, BusLayout, BusLayoutError, HOST_CHANNELS,
+    validate_process_bus_widths, BusDirection, BusGeometry, BusLayout, BusLayoutError,
+    HOST_CHANNELS,
 };
 use crate::vst3_class_id::{same_class_id, ClassIdError};
 use crate::vst3_editor::{
@@ -1007,7 +1008,10 @@ impl std::fmt::Display for Vst3Error {
                 write!(f, "[VST3] '{name}' refused component deactivation")
             }
             Self::DetectorSetupRefused { name } => {
-                write!(f, "[VST3] '{name}' refused the selected detector activation or changed its layout")
+                write!(
+                    f,
+                    "[VST3] '{name}' refused the selected detector activation or changed its layout"
+                )
             }
             Self::ProcessingSetupRefused { name } => {
                 write!(f, "[VST3] '{name}' refused the host's processing setup")
@@ -1598,10 +1602,8 @@ pub struct Vst3Wrapper {
     /// `setActive(0)` does not reset per-bus activation state.
     active_input_buses: u64,
     active_output_buses: u64,
-    /// One `AudioBusBuffers` per declared bus, sized at activation because the
-    /// bus count is the plugin's and a block may not allocate.
-    input_bus_buffers: Vec<AudioBusBuffers>,
-    output_bus_buffers: Vec<AudioBusBuffers>,
+    input_bus_buffers: ProcessBusBuffers,
+    output_bus_buffers: ProcessBusBuffers,
     /// Consecutive blocks in which the plugin has refused to start processing.
     processing_start_refusals: u32,
     /// The gate's start request those refusals answered. A later one is a new
@@ -1749,8 +1751,8 @@ impl Vst3Wrapper {
             audio_ports: Err(AudioPortLayoutUnavailable::Inactive),
             active_input_buses: 0,
             active_output_buses: 0,
-            input_bus_buffers: Vec::new(),
-            output_bus_buffers: Vec::new(),
+            input_bus_buffers: ProcessBusBuffers::default(),
+            output_bus_buffers: ProcessBusBuffers::default(),
             processing_start_refusals: 0,
             refused_start_request: 0,
             process_refused: false,
@@ -1838,6 +1840,7 @@ impl Vst3Wrapper {
                 self.instance.name(),
             )
         }?;
+        validate_process_bus_widths(&bus_layout, self.instance.name())?;
         if self.accepts_midi {
             // SAFETY: as above; the component is initialised and inactive.
             unsafe { activate_first_event_bus(component) };
@@ -1864,8 +1867,8 @@ impl Vst3Wrapper {
         // path: a block reads the bus count out of these arrays rather than out
         // of the plugin, and growing them would be an allocation on the audio
         // thread.
-        self.input_bus_buffers = empty_bus_buffers(bus_layout.inputs.len());
-        self.output_bus_buffers = empty_bus_buffers(bus_layout.outputs.len());
+        self.input_bus_buffers = ProcessBusBuffers::new(&bus_layout.inputs);
+        self.output_bus_buffers = ProcessBusBuffers::new(&bus_layout.outputs);
         self.bus_layout = bus_layout;
         self.detector = None;
         self.input_programme = negotiated.input_programme;
@@ -2846,14 +2849,13 @@ impl Vst3Wrapper {
         unsafe {
             point_buses_at_scratch(
                 &mut self.input_bus_buffers,
-                &self.bus_layout.inputs,
                 self.input_programme,
                 in_ptrs.as_mut_ptr(),
             )
         };
         let mut detector_ptr = self.detector_scratch.as_mut_ptr();
         if let Some((row, identity)) = self.detector {
-            let buffer = &mut self.input_bus_buffers[row];
+            let buffer = &mut self.input_bus_buffers.descriptors[row];
             let destination = &mut self.detector_scratch[..samples];
             match detector {
                 Some((HostedDetectorBinding::Vst3(token), source))
@@ -2872,7 +2874,6 @@ impl Vst3Wrapper {
         unsafe {
             point_buses_at_scratch(
                 &mut self.output_bus_buffers,
-                &self.bus_layout.outputs,
                 self.output_programme,
                 out_ptrs.as_mut_ptr(),
             )
@@ -2885,10 +2886,10 @@ impl Vst3Wrapper {
                 processMode: self.process_mode,
                 symbolicSampleSize: SymbolicSampleSizes_::kSample32 as int32,
                 numSamples: samples as int32,
-                numInputs: self.input_bus_buffers.len() as int32,
-                numOutputs: self.output_bus_buffers.len() as int32,
-                inputs: first_bus_pointer(&mut self.input_bus_buffers),
-                outputs: first_bus_pointer(&mut self.output_bus_buffers),
+                numInputs: self.input_bus_buffers.descriptors.len() as int32,
+                numOutputs: self.output_bus_buffers.descriptors.len() as int32,
+                inputs: first_bus_pointer(&mut self.input_bus_buffers.descriptors),
+                outputs: first_bus_pointer(&mut self.output_bus_buffers.descriptors),
                 inputParameterChanges: if self.parameter_changes.is_empty() {
                     ptr::null_mut()
                 } else {
@@ -3731,39 +3732,61 @@ fn fill_input_scratch(
     }
 }
 
-/// One zeroed `AudioBusBuffers` per declared bus, allocated at activation so the
-/// audio thread only ever refills them.
-fn empty_bus_buffers(count: usize) -> Vec<AudioBusBuffers> {
-    (0..count)
-        // SAFETY: `AudioBusBuffers` is plain `repr(C)` data whose union member
-        // is a pointer; all-zero is the "no channels, no buffers" value VST3
-        // defines.
-        .map(|_| unsafe { std::mem::zeroed::<AudioBusBuffers>() })
-        .collect()
+/// One ABI row and a disjoint channel table per bus, allocated from the agreed
+/// geometry during activation. Active rows borrow their real scratch instead.
+#[derive(Default)]
+struct ProcessBusBuffers {
+    descriptors: Vec<AudioBusBuffers>,
+    inactive_tables: Vec<Box<[*mut f32]>>,
 }
 
-/// Refill the per-bus buffer descriptors in place for one block.
-///
-/// The resolved programme row receives scratch. Every other row receives a
-/// null channel array and flags all its declared channels silent.
+impl ProcessBusBuffers {
+    fn new(geometry: &[BusGeometry]) -> Self {
+        let (descriptors, inactive_tables) = geometry
+            .iter()
+            .map(|bus| {
+                // SAFETY: AudioBusBuffers is plain C data whose union member is a
+                // pointer; all-zero means no channels and no buffers.
+                let descriptor = unsafe { std::mem::zeroed::<AudioBusBuffers>() };
+                let table = vec![ptr::null_mut(); bus.channels].into_boxed_slice();
+                (descriptor, table)
+            })
+            .unzip();
+        Self {
+            descriptors,
+            inactive_tables,
+        }
+    }
+}
+
+/// Restore the descriptors in place. A declared
+/// nonempty inactive bus has a table of null sample pointers, with every
+/// channel flagged silent. The programme row receives its real scratch.
 ///
 /// # Safety
 /// `scratch` must address at least `HOST_CHANNELS` valid channel pointers that
 /// outlive the process call. `programme`, when present, must be the active ABI
 /// row for this geometry with a width at most `HOST_CHANNELS`.
 unsafe fn point_buses_at_scratch(
-    buffers: &mut [AudioBusBuffers],
-    geometry: &[BusGeometry],
+    buffers: &mut ProcessBusBuffers,
     programme: Option<ProgrammeBinding>,
     scratch: *mut *mut f32,
 ) {
-    for (buffer, bus) in buffers.iter_mut().zip(geometry) {
-        buffer.numChannels = bus.channels as int32;
-        buffer.silenceFlags = silent_channel_flags(bus.channels);
-        buffer.__field0.channelBuffers32 = ptr::null_mut();
+    for (buffer, table) in buffers
+        .descriptors
+        .iter_mut()
+        .zip(&mut buffers.inactive_tables)
+    {
+        buffer.numChannels = table.len() as int32;
+        buffer.silenceFlags = silent_channel_flags(table.len());
+        buffer.__field0.channelBuffers32 = if table.is_empty() {
+            ptr::null_mut()
+        } else {
+            table.as_mut_ptr()
+        };
     }
     if let Some(binding) = programme {
-        let buffer = &mut buffers[binding.row];
+        let buffer = &mut buffers.descriptors[binding.row];
         buffer.numChannels = binding.channels as int32;
         buffer.silenceFlags = 0;
         buffer.__field0.channelBuffers32 = scratch;

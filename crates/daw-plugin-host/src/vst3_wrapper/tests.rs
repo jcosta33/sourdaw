@@ -54,7 +54,7 @@ const SIX_CHANNELS: SpeakerArrangement = 0b111111;
 
 /// Bus observations reserved per direction, so recording one costs no
 /// allocation inside `process`.
-const OBSERVED_BUS_CAPACITY: usize = 8;
+const OBSERVED_BUS_CAPACITY: usize = 64;
 
 /// A process mode no host ever stated.
 const MODE_NEVER_STATED: int32 = -1;
@@ -388,6 +388,8 @@ impl FakeState {
 #[derive(Clone, Copy)]
 struct FakeBus {
     arrangement: SpeakerArrangement,
+    /// Override the raw width from `getBusInfo` independently of the arrangement.
+    reported_channels: Option<int32>,
     /// `BusInfo::busType` reported by `getBusInfo`.
     bus_type: int32,
     /// `BusInfo::flags` reported by `getBusInfo`.
@@ -406,6 +408,7 @@ impl FakeBus {
     fn main(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
+            reported_channels: None,
             bus_type: BusTypes_::kMain as int32,
             flags: 0,
             describe_result: kResultOk,
@@ -417,6 +420,7 @@ impl FakeBus {
     fn aux(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
+            reported_channels: None,
             bus_type: BusTypes_::kAux as int32,
             flags: 0,
             describe_result: kResultOk,
@@ -428,6 +432,7 @@ impl FakeBus {
     fn default_active_aux(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
+            reported_channels: None,
             bus_type: BusTypes_::kAux as int32,
             flags: uint32::from_ne_bytes(BusFlags_::kDefaultActive.to_ne_bytes()),
             describe_result: kResultOk,
@@ -439,6 +444,7 @@ impl FakeBus {
     fn undescribed(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
+            reported_channels: None,
             bus_type: BusTypes_::kMain as int32,
             flags: 0,
             describe_result: kResultFalse,
@@ -450,6 +456,7 @@ impl FakeBus {
     fn undescribed_and_unarranged() -> Self {
         Self {
             arrangement: SpeakerArr::kStereo,
+            reported_channels: None,
             bus_type: BusTypes_::kMain as int32,
             flags: 0,
             describe_result: kResultFalse,
@@ -461,6 +468,7 @@ impl FakeBus {
     fn unknown_type(arrangement: SpeakerArrangement, bus_type: int32) -> Self {
         Self {
             arrangement,
+            reported_channels: None,
             bus_type,
             flags: 0,
             describe_result: kResultOk,
@@ -506,7 +514,7 @@ impl FakeBuses {
 struct ObservedBus {
     channels: int32,
     silence_flags: u64,
-    has_buffers: bool,
+    nonnull_slots: Option<usize>,
 }
 
 /// A bus the host mapped its own scratch onto.
@@ -514,7 +522,7 @@ fn fed(channels: int32) -> ObservedBus {
     ObservedBus {
         channels,
         silence_flags: 0,
-        has_buffers: true,
+        nonnull_slots: Some(channels as usize),
     }
 }
 
@@ -522,8 +530,8 @@ fn fed(channels: int32) -> ObservedBus {
 fn unfed(channels: int32) -> ObservedBus {
     ObservedBus {
         channels,
-        silence_flags: (1u64 << channels) - 1,
-        has_buffers: false,
+        silence_flags: silent_channel_flags(channels as usize),
+        nonnull_slots: (channels > 0).then_some(0),
     }
 }
 
@@ -603,7 +611,9 @@ unsafe fn component_bus_info(
                 bus,
                 media,
                 direction,
-                declared.channels(),
+                declared
+                    .reported_channels
+                    .unwrap_or_else(|| declared.channels()),
                 declared.bus_type,
                 declared.flags,
             )
@@ -1045,6 +1055,9 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
         let target_slot = unsafe { out_buffers.add(channel) };
         // SAFETY: the slot is in range and holds an initialised channel pointer.
         let target = unsafe { *target_slot };
+        if source.is_null() || target.is_null() {
+            continue;
+        }
         for sample in 0..data.numSamples as usize {
             // SAFETY: each channel buffer holds `numSamples` floats per the contract.
             let source_sample = unsafe { source.add(sample) };
@@ -1087,14 +1100,22 @@ unsafe fn record_bus_shape(
         let bus_ptr = unsafe { buses.add(index) };
         // SAFETY: that element is readable and not mutated during the call.
         let bus = unsafe { &*bus_ptr };
-        // SAFETY: reading the pointer union is always initialised; the null test
-        // is all this does with it.
-        let has_buffers = !unsafe { bus.__field0.channelBuffers32 }.is_null();
-        if declared
-            .get(index)
-            .is_some_and(|declared_bus| declared_bus.active)
+        // SAFETY: the fake accepts only 32-bit samples.
+        let table = unsafe { bus.__field0.channelBuffers32 };
+        let declared_bus = declared.get(index);
+        let nonnull_slots = if !table.is_null()
             && bus.numChannels > 0
-            && !has_buffers
+            && declared_bus.is_some_and(|declared_bus| declared_bus.channels() == bus.numChannels)
+        {
+            // SAFETY: the non-null table has the checked live arrangement width.
+            let slots = unsafe { std::slice::from_raw_parts(table, bus.numChannels as usize) };
+            Some(slots.iter().filter(|slot| !slot.is_null()).count())
+        } else {
+            None
+        };
+        if declared_bus.is_some_and(|declared_bus| declared_bus.active)
+            && bus.numChannels > 0
+            && nonnull_slots != Some(bus.numChannels as usize)
         {
             state
                 .active_null_buffer_violation
@@ -1103,7 +1124,7 @@ unsafe fn record_bus_shape(
         observed.push(ObservedBus {
             channels: bus.numChannels,
             silence_flags: bus.silenceFlags,
-            has_buffers,
+            nonnull_slots,
         });
     }
 }
@@ -4124,7 +4145,7 @@ fn a_secondary_bus_failing_both_bus_info_and_arrangement_fails_closed_on_deactiv
         "component.setActive(1) must not run after bus deactivation refusal"
     );
 
-    // Succeeds when deactivation returns kResultOk.
+    // Successful deactivation still cannot supply the missing ABI width.
     let accepting = FakeState::with_buses(
         vec![FakeBus::main(SpeakerArr::kStereo)],
         vec![
@@ -4132,8 +4153,19 @@ fn a_secondary_bus_failing_both_bus_info_and_arrangement_fails_closed_on_deactiv
             FakeBus::undescribed_and_unarranged(),
         ],
     );
-    let mut wrapper = load(&accepting, COMBINED_CID);
-    render(&mut wrapper, 1.0, 8);
+    let error = try_load(&accepting, COMBINED_CID)
+        .err()
+        .expect("a deactivated row still requires a known width");
+    assert!(matches!(
+        error,
+        Vst3Error::BusLayout(BusLayoutError::UnknownAudioBusWidth {
+            direction: BusDirection::Output,
+            bus_index: 1,
+            ..
+        })
+    ));
+    assert_eq!(accepting.setup_calls.load(Ordering::Acquire), 0);
+    assert_eq!(accepting.set_active_calls.load(Ordering::Acquire), 0);
     assert_eq!(
         accepting.audio_bus_activations(),
         vec![
@@ -4161,6 +4193,101 @@ fn a_secondary_bus_failing_both_bus_info_and_arrangement_fails_closed_on_deactiv
     let mut empty_wrapper = load(&confirmed_empty, COMBINED_CID);
     render(&mut empty_wrapper, 1.0, 8);
     assert_eq!(confirmed_empty.observed_outputs(), vec![fed(2), unfed(0)]);
+}
+
+#[test]
+fn inactive_bus_width_uses_the_accepted_arrangement_or_a_bounded_raw_count() {
+    for (raw, arrangement, arrangement_result, expected) in [
+        (64, SpeakerArrangement::MAX, kResultFalse, 64),
+        (65, SIX_CHANNELS, kResultOk, 6),
+    ] {
+        let state = FakeState::with_buses(
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+            vec![
+                FakeBus::main(SpeakerArr::kStereo),
+                FakeBus {
+                    reported_channels: Some(raw),
+                    arrangement_result,
+                    ..FakeBus::aux(arrangement)
+                },
+            ],
+        );
+        state.refuses_arrangements.store(true, Ordering::Release);
+        let mut wrapper = load(&state, COMBINED_CID);
+        render(&mut wrapper, 0.25, 8);
+        let observed = state.observed_outputs();
+        assert_eq!(observed, vec![fed(2), unfed(expected)]);
+        if expected == 64 {
+            assert_eq!(observed[1].silence_flags, u64::MAX);
+        }
+    }
+
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus {
+                reported_channels: Some(65),
+                arrangement_result: kResultFalse,
+                ..FakeBus::aux(SpeakerArrangement::MAX)
+            },
+        ],
+    );
+    let error = try_load(&state, COMBINED_CID)
+        .err()
+        .expect("the host cannot describe a 65-channel inactive row");
+    assert!(matches!(
+        error,
+        Vst3Error::BusLayout(BusLayoutError::UnrepresentableAudioBusWidth {
+            direction: BusDirection::Output,
+            bus_index: 1,
+            channels: 65,
+            ..
+        })
+    ));
+    assert_eq!(state.setup_calls.load(Ordering::Acquire), 0);
+    assert_eq!(state.set_active_calls.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn an_audio_bus_count_above_64_is_refused_before_processing_setup() {
+    let outputs = |count| {
+        let mut buses = vec![FakeBus::aux(SpeakerArr::kMono); count];
+        buses[0] = FakeBus::main(SpeakerArr::kStereo);
+        buses
+    };
+    let state = FakeState::with_buses(vec![FakeBus::main(SpeakerArr::kStereo)], outputs(64));
+    let mut wrapper = load(&state, COMBINED_CID);
+    render(&mut wrapper, 0.25, 8);
+    let observed = state.observed_outputs();
+    assert_eq!(observed.len(), 64);
+    assert_eq!(observed[0], fed(2));
+    assert!(observed[1..].iter().all(|row| *row == unfed(1)));
+
+    let too_many = FakeState::with_buses(vec![FakeBus::main(SpeakerArr::kStereo)], outputs(65));
+    let changed = FakeState::with_buses(vec![FakeBus::main(SpeakerArr::kStereo)], outputs(64));
+    *changed
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex") = Some(FakeBuses {
+        inputs: vec![FakeBus::main(SpeakerArr::kStereo)],
+        outputs: outputs(65),
+    });
+    for state in [too_many, changed] {
+        let error = try_load(&state, COMBINED_CID)
+            .err()
+            .expect("the host must refuse instead of truncating to 64 rows");
+        assert!(matches!(
+            error,
+            Vst3Error::BusLayout(BusLayoutError::InvalidAudioBusCount {
+                direction: BusDirection::Output,
+                count: 65,
+                ..
+            })
+        ));
+        assert_eq!(state.setup_calls.load(Ordering::Acquire), 0);
+        assert_eq!(state.set_active_calls.load(Ordering::Acquire), 0);
+    }
 }
 
 /// A confirmed 0-channel `kMain` secondary output bus whose deactivation
@@ -4554,26 +4681,25 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
             channels_known: true,
         },
     ];
-    let mut buffers = empty_bus_buffers(dup_stereo.len());
+    let mut buffers = ProcessBusBuffers::new(&dup_stereo);
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
     unsafe {
         point_buses_at_scratch(
             &mut buffers,
-            &dup_stereo,
             permitted_programme_row(&dup_stereo).map(ProgrammeBinding::legacy),
             scratch,
         )
     };
-    assert_eq!(buffers[0].numChannels, 2);
-    assert_eq!(buffers[0].silenceFlags, 0);
+    assert_eq!(buffers.descriptors[0].numChannels, 2);
+    assert_eq!(buffers.descriptors[0].silenceFlags, 0);
     // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
-    assert_eq!(unsafe { buffers[0].__field0.channelBuffers32 }, scratch);
-    assert_eq!(buffers[1].numChannels, 2);
-    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(2));
-    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
-    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+    let programme = unsafe { buffers.descriptors[0].__field0.channelBuffers32 };
+    assert_eq!(programme, scratch);
+    assert_eq!(buffers.descriptors[1].numChannels, 2);
+    assert_eq!(buffers.descriptors[1].silenceFlags, silent_channel_flags(2));
+    assert_inactive_table(&buffers.descriptors[1]);
 
-    // 2-channel main followed by 6-channel main: bus 1 stays null and silent.
+    // 2-channel main followed by 6-channel main: bus 1 gets a six-slot inactive table.
     let stereo_then_surround = [
         BusGeometry {
             channels: 2,
@@ -4588,23 +4714,22 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
             channels_known: true,
         },
     ];
-    let mut buffers = empty_bus_buffers(stereo_then_surround.len());
+    let mut buffers = ProcessBusBuffers::new(&stereo_then_surround);
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
     unsafe {
         point_buses_at_scratch(
             &mut buffers,
-            &stereo_then_surround,
             permitted_programme_row(&stereo_then_surround).map(ProgrammeBinding::legacy),
             scratch,
         )
     };
-    assert_eq!(buffers[0].silenceFlags, 0);
+    assert_eq!(buffers.descriptors[0].silenceFlags, 0);
     // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
-    assert_eq!(unsafe { buffers[0].__field0.channelBuffers32 }, scratch);
-    assert_eq!(buffers[1].numChannels, 6);
-    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(6));
-    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
-    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+    let programme = unsafe { buffers.descriptors[0].__field0.channelBuffers32 };
+    assert_eq!(programme, scratch);
+    assert_eq!(buffers.descriptors[1].numChannels, 6);
+    assert_eq!(buffers.descriptors[1].silenceFlags, silent_channel_flags(6));
+    assert_inactive_table(&buffers.descriptors[1]);
 
     // Oversized main bus (6 channels) followed by a duplicate 2-channel main bus:
     // neither receives scratch.
@@ -4622,50 +4747,62 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
             channels_known: true,
         },
     ];
-    let mut buffers = empty_bus_buffers(oversized_then_stereo.len());
+    let mut buffers = ProcessBusBuffers::new(&oversized_then_stereo);
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
     unsafe {
         point_buses_at_scratch(
             &mut buffers,
-            &oversized_then_stereo,
             permitted_programme_row(&oversized_then_stereo).map(ProgrammeBinding::legacy),
             scratch,
         )
     };
-    assert_eq!(buffers[0].numChannels, 6);
-    assert_eq!(buffers[0].silenceFlags, silent_channel_flags(6));
-    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
-    assert!(unsafe { buffers[0].__field0.channelBuffers32 }.is_null());
-    assert_eq!(buffers[1].numChannels, 2);
-    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(2));
-    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
-    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+    assert_eq!(buffers.descriptors[0].numChannels, 6);
+    assert_eq!(buffers.descriptors[0].silenceFlags, silent_channel_flags(6));
+    assert_inactive_table(&buffers.descriptors[0]);
+    assert_eq!(buffers.descriptors[1].numChannels, 2);
+    assert_eq!(buffers.descriptors[1].silenceFlags, silent_channel_flags(2));
+    assert_inactive_table(&buffers.descriptors[1]);
+    // SAFETY: the descriptor contains an initialized 32-bit table pointer.
+    let first = unsafe { buffers.descriptors[0].__field0.channelBuffers32 };
+    // SAFETY: the second descriptor also contains an initialized 32-bit table pointer.
+    let second = unsafe { buffers.descriptors[1].__field0.channelBuffers32 };
+    assert_ne!(first, second);
 
     // Exact boundary above HOST_CHANNELS (HOST_CHANNELS + 1 = 3): refused and
-    // left null and silent rather than reading past the 2-pointer scratch array.
+    // given an inactive table without using the 2-pointer scratch array.
     let one_over_host = [BusGeometry {
         channels: HOST_CHANNELS + 1,
         is_main: true,
         default_active: true,
         channels_known: true,
     }];
-    let mut buffers = empty_bus_buffers(one_over_host.len());
+    let mut buffers = ProcessBusBuffers::new(&one_over_host);
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
     unsafe {
         point_buses_at_scratch(
             &mut buffers,
-            &one_over_host,
             permitted_programme_row(&one_over_host).map(ProgrammeBinding::legacy),
             scratch,
         )
     };
-    assert_eq!(buffers[0].numChannels, (HOST_CHANNELS + 1) as int32);
     assert_eq!(
-        buffers[0].silenceFlags,
+        buffers.descriptors[0].numChannels,
+        (HOST_CHANNELS + 1) as int32
+    );
+    assert_eq!(
+        buffers.descriptors[0].silenceFlags,
         silent_channel_flags(HOST_CHANNELS + 1)
     );
-    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
-    assert!(unsafe { buffers[0].__field0.channelBuffers32 }.is_null());
+    assert_inactive_table(&buffers.descriptors[0]);
+}
+
+fn assert_inactive_table(bus: &AudioBusBuffers) {
+    // SAFETY: these descriptors were filled by point_buses_at_scratch.
+    let table = unsafe { bus.__field0.channelBuffers32 };
+    assert!(!table.is_null());
+    // SAFETY: the non-null table was allocated for the descriptor's confirmed width.
+    let slots = unsafe { std::slice::from_raw_parts(table, bus.numChannels as usize) };
+    assert!(slots.iter().all(|slot| slot.is_null()));
 }
 
 // ── Host stream ─────────────────────────────────────────────────────────
