@@ -10,12 +10,12 @@ sources:
     - ../push-integration/spec.md
     - ../rave-timbre-transfer/spec.md
     - ../../../.dependency-cruiser.cjs
-    - ../../../.dependency-cruiser.reachability.cjs
+    - ../../../scripts/boundaries/dependency-cruiser.reachability.cjs
     - ../../../scripts/check-dependency-boundaries.mjs
     - ../../../.dependency-cruiser-known-violations-contract-reexports.json
-    - ../../../.dependency-cruiser.module-tiers.cjs
-    - ../../../.dependency-cruiser.types.cjs
-    - ../../../.dependency-cruiser.tests.cjs
+    - ../../../scripts/boundaries/dependency-cruiser.module-tiers.cjs
+    - ../../../scripts/boundaries/dependency-cruiser.types.cjs
+    - ../../../scripts/boundaries/dependency-cruiser.tests.cjs
     - ../../../package.json
     - ../../../src/modules/MIDI/workers/controllerScriptingWorker.ts
     - ../../../src/modules/AudioEngine/stores/rave.ts
@@ -34,12 +34,12 @@ Current claims in this document derive only from the checked-in sources listed i
 and the commands below. Historical counts without a checked-in command and result are omitted;
 claims not reproducible from those checked-in sources are outside this research's authority.
 
-| Evidence                                | Checked-in authority                                                                                                                |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Rule behavior and graph options         | `.dependency-cruiser.cjs`, `.dependency-cruiser.reachability.cjs`, `.dependency-cruiser.types.cjs`, `.dependency-cruiser.tests.cjs` |
-| Gate orchestration and exact error rows | `scripts/check-dependency-boundaries.mjs`, the contract re-export ledger, and the module-tier manifest                              |
-| Public commands                         | `package.json`                                                                                                                      |
-| Current warning behavior                | The five warning source paths listed in frontmatter and their owning durable specs                                                  |
+| Evidence                                | Checked-in authority                                                                                                                                                                      |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rule behavior and graph options         | `.dependency-cruiser.cjs`, `scripts/boundaries/dependency-cruiser.reachability.cjs`, `scripts/boundaries/dependency-cruiser.types.cjs`, `scripts/boundaries/dependency-cruiser.tests.cjs` |
+| Gate orchestration and exact error rows | `scripts/check-dependency-boundaries.mjs`, the contract re-export ledger, and the module-tier manifest                                                                                    |
+| Public commands                         | `package.json`                                                                                                                                                                            |
+| Current warning behavior                | The five warning source paths listed in frontmatter and their owning durable specs                                                                                                        |
 
 Reproduce the current evidence from the repository root:
 

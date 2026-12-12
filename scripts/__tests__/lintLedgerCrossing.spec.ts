@@ -669,13 +669,14 @@ describe('transitive reachability baseline crossing', () => {
         expect(lintLedgerCrossingPaths([REACH], ['src/hooks/Q.ts'], trees)).toEqual(['src/hooks/Q.ts']);
     });
 
-    it.each(['tsconfig.json', '.dependency-cruiser.reachability.cjs'])(
-        'crosses a pull request edit to the resolver input %s when main changed the baseline',
-        (input) => {
-            const trees = { base: { [REACH]: WITH_ROW }, main: { [REACH]: '[]' }, head: { [REACH]: WITH_ROW } };
-            expect(lintLedgerCrossingPaths([REACH], [input], trees)).toEqual([input]);
-        }
-    );
+    it.each([
+        'tsconfig.json',
+        '.dependency-cruiser.reachability.cjs',
+        'scripts/boundaries/dependency-cruiser.reachability.cjs',
+    ])('crosses a pull request edit to the resolver input %s when main changed the baseline', (input) => {
+        const trees = { base: { [REACH]: WITH_ROW }, main: { [REACH]: '[]' }, head: { [REACH]: WITH_ROW } };
+        expect(lintLedgerCrossingPaths([REACH], [input], trees)).toEqual([input]);
+    });
 
     it('does not count a reformat or key reorder of the same rows as a baseline change', () => {
         const reordered = `[\n  {"rule": {"name": "components-no-usecase-transitively", "severity": "error"},\n "to": "src/modules/Example/useCases/run.ts", "from": "${PANEL}", "type": "reachability-causal"}\n]\n`;
@@ -729,7 +730,7 @@ describe('transitive reachability baseline crossing', () => {
         expect(gate).toContain(`const args = ['${REACHABILITY_CRUISE_ROOT.replace('/', '')}'];`);
         const config: { options: { exclude: { path: string }; tsConfig: { fileName: string } } } = createRequire(
             import.meta.url
-        )(repositoryFile('.dependency-cruiser.reachability.cjs'));
+        )(repositoryFile('scripts/boundaries/dependency-cruiser.reachability.cjs'));
         expect(REACHABILITY_CRUISE_EXCLUDE.source).toBe(config.options.exclude.path);
         expect(REACHABILITY_RESOLVER_INPUTS).toContain(config.options.tsConfig.fileName);
         const tsconfig = readFileSync(repositoryFile(config.options.tsConfig.fileName), 'utf8');

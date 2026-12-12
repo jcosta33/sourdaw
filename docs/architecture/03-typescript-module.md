@@ -1119,7 +1119,7 @@ import { ArrangementView } from '#/modules/Arrangement/presentations/views';
 
 ## 7.5 Module tiers
 
-`.dependency-cruiser.module-tiers.cjs` is the single source for module placement. It lists the tiers in order, each with the tiers it may depend on, and gives every module under `src/modules/` a tier with a reason. A module's tier follows its role — its subdomain kind ([ADR 0011](../../.agents/decisions/0011-ddd-module-boundary-redraw.md)), its `AGENTS.md`, and the aggregate it owns — never its current imports.
+`scripts/boundaries/dependency-cruiser.module-tiers.cjs` is the single source for module placement. It lists the tiers in order, each with the tiers it may depend on, and gives every module under `src/modules/` a tier with a reason. A module's tier follows its role — its subdomain kind ([ADR 0011](../../.agents/decisions/0011-ddd-module-boundary-redraw.md)), its `AGENTS.md`, and the aggregate it owns — never its current imports.
 
 `pnpm deps:validate` enforces it. Every non-presentation cross-module edge must be allowed by the tier rules (same-tier edges always are), and every module-level cycle is reported. A module without a tier, or a tier entry without a module, fails outright.
 
