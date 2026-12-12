@@ -195,6 +195,10 @@ function readPatterns(value: unknown, fallback: ToasterKit): ToasterKit['pattern
     return patterns;
 }
 
+function readVoiceCalibration(value: unknown): Pick<ToasterKit, 'voiceCalibration'> {
+    return value === BALANCED_TOASTER_VOICES ? { voiceCalibration: value } : {};
+}
+
 /**
  * Rebuild a kit from a stored device-state chunk, degrading to the default kit
  * rather than failing.
@@ -220,11 +224,9 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
         ...fallback,
         pads: readPads(stored.pads, fallback),
         patterns: readPatterns(stored.patterns, fallback),
+        ...readVoiceCalibration(stored.voiceCalibration),
     };
 
-    if (stored.voiceCalibration === BALANCED_TOASTER_VOICES) {
-        kit.voiceCalibration = BALANCED_TOASTER_VOICES;
-    }
     if (typeof stored.name === 'string') {
         kit.name = stored.name;
     }

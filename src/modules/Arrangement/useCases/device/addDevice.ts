@@ -14,6 +14,10 @@ function nextDeviceId(): string {
     return `device-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+function cloneInitialDeviceState(initialDeviceState: DeviceSnapshotState | undefined): Pick<Device, 'deviceState'> {
+    return initialDeviceState ? { deviceState: structuredClone(initialDeviceState) } : {};
+}
+
 /** Internal project writer for registered Arrangement handlers. It has no runtime effects. */
 export function writeDeviceToProject(
     trackId: string,
@@ -56,7 +60,7 @@ export function writeDeviceToProject(
         type: plugin ? plugin.id : deviceType,
         bypassed: false,
         parameterValues,
-        ...(initialDeviceState ? { deviceState: structuredClone(initialDeviceState) } : {}),
+        ...cloneInitialDeviceState(initialDeviceState),
     };
     const afterTrack = {
         ...track,

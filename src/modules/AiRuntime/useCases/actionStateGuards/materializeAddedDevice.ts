@@ -7,6 +7,11 @@ import { type MaterializationState, type MaterializationStep } from './Materiali
 
 type Action = Extract<MaterializableRuntimeAction, { type: 'addDevice' }>;
 
+function captureInitialDeviceState(payload: Action['payload']): Pick<Action['payload'], 'initialDeviceState'> {
+    const initialDeviceState = payload.initialDeviceState ?? initialDeviceStates.create(payload.deviceType);
+    return initialDeviceState ? { initialDeviceState } : {};
+}
+
 export function materializeAddedDevice(action: Action, state: MaterializationState): MaterializationStep {
     const { context, tracksById, frozenByTrack, reservedDeviceIds, deviceIdsByTrack } = state;
     const expectedFrozen = frozenByTrack.get(action.payload.trackId);
@@ -70,8 +75,6 @@ export function materializeAddedDevice(action: Action, state: MaterializationSta
         deviceCount: projectedDevices.length,
         devices: projectedDevices,
     });
-    const initialDeviceState =
-        action.payload.initialDeviceState ?? initialDeviceStates.create(action.payload.deviceType);
     return {
         status: 'accepted',
         actions: [
@@ -82,7 +85,7 @@ export function materializeAddedDevice(action: Action, state: MaterializationSta
                     deviceId,
                     expectedDeviceIds,
                     expectedFrozen,
-                    ...(initialDeviceState ? { initialDeviceState } : {}),
+                    ...captureInitialDeviceState(action.payload),
                 },
             },
         ],
