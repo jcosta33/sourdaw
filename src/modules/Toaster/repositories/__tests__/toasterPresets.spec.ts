@@ -72,13 +72,20 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('builds Blank Flour from the default kit with the factory name and circuit Crunch opt-in', () => {
+    it('builds Blank Flour from the legacy defaults with factory Crunch and cymbal articulations', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
-        const baseline = createDefaultKit();
-        expect(initPreset).toBeDefined();
-        expect(baseline).not.toHaveProperty('circuitCrunch');
+        const legacyKit = createDefaultKit();
+        const crash = legacyKit.pads[9]!;
+        const ride = legacyKit.pads[10]!;
 
-        expect(initPreset?.kit).toEqual({ ...baseline, name: 'Blank Flour', circuitCrunch: true });
+        expect(legacyKit).not.toHaveProperty('circuitCrunch');
+        expect(crash.engineParams).not.toHaveProperty('cymbal_articulation');
+        expect(ride.engineParams).not.toHaveProperty('cymbal_articulation');
+
+        const pads = [...legacyKit.pads];
+        pads[9] = { ...crash, engineParams: { ...crash.engineParams, cymbal_articulation: 2 } };
+        pads[10] = { ...ride, engineParams: { ...ride.engineParams, cymbal_articulation: 1 } };
+        expect(initPreset?.kit).toEqual({ ...legacyKit, name: 'Blank Flour', circuitCrunch: true, pads });
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {

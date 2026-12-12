@@ -28,6 +28,7 @@ vi.mock('../getToasterControls', () => ({ getToasterControls: mocks.getToasterCo
 
 import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
 import { registerToasterDevice, toasterStore } from '../../stores/toasterStore';
+import { getToasterPresetDeviceState } from '../getToasterPresetDeviceState';
 import { getToasterPresetKit } from '../getToasterPresetKit';
 import { loadToasterKitPreset } from '../loadToasterKit';
 import { prepareOfflineToaster } from '../prepareOfflineToaster';
@@ -245,6 +246,36 @@ describe('Toaster live/offline parity', () => {
         expect(padValue(initial, 1, 'mod_ratio')).toBe(2.3);
         expect(padValue(initial, 1, 'mod_amount')).toBe(3);
         expect(padValue(initial, 1, 'feedback')).toBe(0.2);
+    });
+
+    it('posts the same factory cymbal settings on live reload and persisted offline preparation', () => {
+        const deviceState = getToasterPresetDeviceState('init');
+        const kit = getToasterPresetKit('init');
+        if (kit === null) {
+            throw new Error('expected the Blank Flour preset');
+        }
+        registerToasterDevice(DEVICE_ID, kit);
+        const live = captureLiveMessages();
+
+        toasterStore.set({});
+        const { port, sent: offline } = makeRecordingPort();
+        prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+        expect(offline).toEqual(live);
+        for (const [pad, articulation] of [
+            [9, 2],
+            [10, 1],
+        ] as const) {
+            expect(padValue(offline, pad, 'engine_type')).toBe(TOASTER_ENGINE_MAP.cymbal);
+            expect(padValue(offline, pad, 'cymbal_articulation')).toBe(articulation);
+            const typeIndex = offline.findIndex(
+                (message) => message.type === 'padParam' && message.pad === pad && message.name === 'engine_type'
+            );
+            const articulationIndex = offline.findIndex(
+                (message) =>
+                    message.type === 'padParam' && message.pad === pad && message.name === 'cymbal_articulation'
+            );
+            expect(articulationIndex).toBeGreaterThan(typeIndex);
+        }
     });
 
     it('projects the application default kit when no persisted or transient state exists', () => {

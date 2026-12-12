@@ -59,15 +59,8 @@ export function projectToasterKitToEngineMessages({
     for (let index = 0; index < kit.pads.length; index++) {
         const pad = kit.pads[index]!;
 
-        // `TOASTER_ENGINE_MAP` is `Record<DrumEngineType, number>` — total over the
-        // union — so this lookup cannot miss for data that type-checks. There is
-        // deliberately no second guard here: the previous `?? 0` silently asserted
-        // "generic kick" for a pad whose engine could not be read, and a
-        // `!== undefined` check would be a condition the type says can never fire.
-        // A project written by a different build can still carry an engine name
-        // outside the union; that lands as `undefined`, which the finite filter at
-        // the end of this function drops. One net, at the exit, rather than two.
-        messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: TOASTER_ENGINE_MAP[pad.engineType] });
+        const engineType = TOASTER_ENGINE_MAP[pad.engineType];
+        messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: engineType });
 
         // The open/closed hi-hat pair share one engine index and are distinguished
         // by this flag, so it travels with the engine type rather than being
@@ -113,7 +106,13 @@ export function projectToasterKitToEngineMessages({
         messages.push({ type: 'padParam', pad: index, name: 'send_reverb', value: pad.sendReverb });
         messages.push({ type: 'padParam', pad: index, name: 'send_delay', value: pad.sendDelay });
 
-        for (const [name, value] of Object.entries(pad.engineParams)) {
+        let engineParams = pad.engineParams;
+        if (!Number.isFinite(engineType)) {
+            // The finite filter drops an unknown engine id, so no engine-type
+            // reset will run. Clear the old cymbal articulation explicitly.
+            engineParams = { ...pad.engineParams, cymbal_articulation: 0 };
+        }
+        for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }
     }
