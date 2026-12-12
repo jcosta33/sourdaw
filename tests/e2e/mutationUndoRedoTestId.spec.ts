@@ -51,7 +51,8 @@ async function addMidiTrackFromEmptyState(page: Page): Promise<void> {
     await emptyStateMidiButton.click();
     const midiRow = trackRows(page).filter({ hasText: /MIDI/i }).first();
     await midiRow.waitFor({ state: 'visible' });
-    await midiRow.click();
+    await midiRow.getByText('MIDI 1', { exact: true }).click();
+    await expect(midiRow).toHaveAttribute('aria-selected', 'true');
     await page.waitForTimeout(300);
 }
 
@@ -62,8 +63,7 @@ function trackRows(page: Page): Locator {
         .getByRole('row');
 }
 
-// Each track nests two rows, so row counts are 2:1 with tracks; the arm
-// button is one-per-track, so mutation round-trips count these. NB: an armed
+// The arm button is one-per-track, so mutation round-trips count these. An armed
 // track relabels to "Disarm …" and drops out of /^Arm / — nothing arms tracks
 // in these tests.
 function trackArmButtons(page: Page): Locator {
