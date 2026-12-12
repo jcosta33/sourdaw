@@ -2578,7 +2578,7 @@ describe('repository tooling selects no browser suite', () => {
         const oldPath = '.dependency-cruiser.types.cjs';
         const newPath = 'scripts/boundaries/dependency-cruiser.types.cjs';
         for (const paths of [[oldPath], [newPath], parseChangedPaths(`R100\0${oldPath}\0${newPath}\0`)]) {
-            expect(selectValidationPlan(paths, INVENTORY)).toMatchObject(BROAD_WITHOUT_BROWSER);
+            expect(selectValidationPlan(paths, INVENTORY)).toMatchObject({ ...BROAD_WITHOUT_BROWSER, codeql: true });
         }
     });
 

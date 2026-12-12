@@ -281,6 +281,14 @@ describe('dependency boundary runtime inputs', () => {
             fixtures: [],
         };
         const shared = 'scripts/boundaries/dependency-cruiser.shared.cjs';
+        const configs = [
+            '.dependency-cruiser.cjs',
+            shared,
+            'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
+            'scripts/boundaries/dependency-cruiser.reachability.cjs',
+            'scripts/boundaries/dependency-cruiser.tests.cjs',
+            'scripts/boundaries/dependency-cruiser.types.cjs',
+        ];
         const ledger = '.dependency-cruiser-known-violations-contract-reexports.json';
         const retired = '.dependency-cruiser-known-violations-worker-spawns.json';
         write(
@@ -289,20 +297,15 @@ describe('dependency boundary runtime inputs', () => {
             JSON.stringify({ scripts: { 'deps:validate': 'node scripts/check-dependency-boundaries.mjs' } })
         );
         write(root, 'scripts/check-dependency-boundaries.mjs', 'export {};');
-        for (const path of [
-            '.dependency-cruiser.cjs',
-            shared,
-            'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
-            'scripts/boundaries/dependency-cruiser.reachability.cjs',
-            'scripts/boundaries/dependency-cruiser.tests.cjs',
-            'scripts/boundaries/dependency-cruiser.types.cjs',
-        ]) {
+        for (const path of configs) {
             write(root, path, 'module.exports = {};');
         }
         write(root, ledger, '[]');
         const closure = async () => (await readLiveClosures(root, [suite], io)).get(suite.id)!;
         const before = await closure();
-        expect(before.files.map(({ path }) => path)).toContain(shared);
+        for (const config of configs) {
+            expect(before.files.map(({ path }) => path)).toContain(config);
+        }
         const oldShared = '.dependency-cruiser.shared.cjs';
         const historical = {
             ...before,
