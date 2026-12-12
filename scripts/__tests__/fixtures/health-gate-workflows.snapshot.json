@@ -193,10 +193,9 @@
         "name": "Affected workflows",
         "needs": [
           "scope",
-          "validation",
           "e2e-build"
         ],
-        "if": "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && needs.validation.result == 'success' &&\n    ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') ||\n     (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}",
+        "if": "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' &&\n    ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') ||\n     (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}",
         "uses": "./.github/workflows/heavy-gates.yml",
         "with": {
           "matrix": "${{ needs.scope.outputs.matrix }}",
@@ -304,7 +303,7 @@
         },
         "timeout-minutes": 75,
         "strategy": {
-          "fail-fast": false,
+          "fail-fast": true,
           "matrix": "${{ fromJSON(inputs.matrix) }}"
         },
         "steps": [

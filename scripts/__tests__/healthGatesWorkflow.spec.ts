@@ -120,7 +120,7 @@ const PULL_REQUEST_CONCURRENCY_CANCELLATION = true;
 const GATE_CONDITION = '${{ always() }}';
 const HEAVY_GATE_CONDITION = '${{ always() }}';
 const AFFECTED_ADMISSION =
-    "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && needs.validation.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}";
+    "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}";
 const HEALTH_GATES_TRIGGERS = ['pull_request'] as const;
 const HEAVY_GATES_TRIGGERS = ['workflow_call'] as const;
 const NIGHTLY_TRIGGERS = ['schedule', 'workflow_dispatch'] as const;
@@ -2385,10 +2385,12 @@ function assertJobGraph(set: WorkflowSet): void {
     const affectedAdmission = typeof affected.if === 'string' ? affected.if.replaceAll(/\s+/gu, ' ') : '';
     if (
         affected.uses !== './.github/workflows/heavy-gates.yml' ||
-        JSON.stringify(affected.needs) !== JSON.stringify(['scope', 'validation', 'e2e-build']) ||
+        JSON.stringify(affected.needs) !== JSON.stringify(['scope', 'e2e-build']) ||
         affectedAdmission !== AFFECTED_ADMISSION
     ) {
-        throw new Error('required affected E2E must wait for successful validation and the selected shared build');
+        throw new Error(
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
+        );
     }
     if (
         recordAt(affected, 'with').matrix !== '${{ needs.scope.outputs.matrix }}' ||
@@ -4919,6 +4921,35 @@ describe('health gates workflow contract', () => {
         expect(stepNamed(shard, 'Run shard').run).toBe('node scripts/prValidationScope.ts run');
     });
 
+    it('stops affected browser matrix siblings after a failure and preserves the failed shard report', () => {
+        const shard = jobAt(heavyWorkflow, 'e2e');
+        expect(recordAt(shard, 'strategy')['fail-fast']).toBe(true);
+        expect(recordAt(jobAt(nightly, 'e2e'), 'strategy')['fail-fast']).toBe(false);
+        expect(shard['continue-on-error']).toBeUndefined();
+        const runShard = stepNamed(shard, 'Run shard');
+        expect(runShard.id).toBe('run_shard');
+        expect(runShard['continue-on-error']).toBeUndefined();
+        expect(stepNamed(shard, 'Report shard failure').if).toBe(
+            "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}"
+        );
+        expect(stepNamed(shard, 'Upload blob report')).toMatchObject({
+            if: '${{ !cancelled() }}',
+            with: { name: 'e2e-blob-${{ matrix.id }}', path: 'blob-report/', 'if-no-files-found': 'error' },
+        });
+
+        const report = jobAt(heavyWorkflow, 'e2e-report');
+        expect(report.needs).toBe('e2e');
+        expect(report.if).toBe("${{ !cancelled() && needs.e2e.result != 'skipped' }}");
+        expect(stepNamed(report, 'Download blob reports').with).toEqual({
+            pattern: 'e2e-blob-*',
+            path: 'all-blob-reports',
+            'merge-multiple': true,
+        });
+        expect(stepNamed(report, 'Merge into one report').run).toBe(
+            'pnpm exec playwright merge-reports --reporter=html all-blob-reports'
+        );
+    });
+
     // Timeout: 10 spawns x SPAWN_CEILING_MS.
     it('requires the selected shared build in the parent Gate', () => {
         const script = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
@@ -5056,13 +5087,19 @@ describe('health gates workflow contract', () => {
         const disconnectedAffected = cloneWorkflows('disconnected affected E2E');
         jobAt(disconnectedAffected.health, 'affected').needs = 'validation';
         expect(() => assertJobGraph(disconnectedAffected)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
+        );
+
+        const serializedAffected = cloneWorkflows('validation-gated affected E2E');
+        arrayAt(jobAt(serializedAffected.health, 'affected'), 'needs').push('validation');
+        expect(() => assertJobGraph(serializedAffected)).toThrow(
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
         );
 
         const permissiveAffected = cloneWorkflows('permissive affected admission');
         jobAt(permissiveAffected.health, 'affected').if = '${{ always() }}';
         expect(() => assertJobGraph(permissiveAffected)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
         );
 
         // When workflow cancellation is true while all predecessors succeeded, always() admits the
@@ -5074,7 +5111,7 @@ describe('health gates workflow contract', () => {
         }
         jobAt(cancellationAdmissionBypass.health, 'affected').if = affectedIf.replace('!cancelled()', 'always()');
         expect(() => assertJobGraph(cancellationAdmissionBypass)).toThrow(
-            'required affected E2E must wait for successful validation and the selected shared build'
+            'required affected E2E must wait for scope and the selected shared build independently of validation'
         );
 
         const validationGatedBuild = cloneWorkflows('validation-gated shared E2E build');

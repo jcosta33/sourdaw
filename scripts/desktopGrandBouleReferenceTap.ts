@@ -82,12 +82,33 @@ async function within<Result>(promise: Promise<Result>, ms: number): Promise<Res
     }
 }
 
+// Keep these pre-ready exit codes in sync with TapStartupExit in the native helper.
+const STARTUP_FAILURE_BY_EXIT: Partial<Record<number, StartupFailure>> = {
+    3: 'process-or-device-validation',
+    4: 'process-tap-creation',
+    7: 'aggregate-creation',
+    8: 'io-proc-start',
+};
+
+type StartupFailure =
+    | 'process-or-device-validation'
+    | 'process-tap-creation'
+    | 'aggregate-creation'
+    | 'io-proc-start'
+    | 'child-failure'
+    | 'timeout';
+
 type CaptureResult =
     | { state: 'measured'; pair: ReturnType<typeof compareGrandBouleReferencePair> }
-    | {
-          state: 'unavailable';
-          reason: 'process-id' | 'tap-admission' | 'tap-ended-early' | 'tap-exit' | 'capture-files';
-      };
+    | { state: 'unavailable'; reason: 'tap-admission'; startupFailure: StartupFailure }
+    | { state: 'unavailable'; reason: 'process-id' | 'tap-ended-early' | 'tap-exit' | 'capture-files' };
+
+function startupFailure(exit: { code: number | null } | null): StartupFailure {
+    if (exit === null) {
+        return 'timeout';
+    }
+    return STARTUP_FAILURE_BY_EXIT[exit.code ?? 0] ?? 'child-failure';
+}
 
 export async function captureReferencePair(
     page: Page,
@@ -105,23 +126,23 @@ export async function captureReferencePair(
     const child = spawn(helper, [String(pid), realpathSync(binary), source, input], {
         stdio: ['ignore', 'pipe', 'ignore'],
     });
-    const exited = Promise.withResolvers<{ ok: boolean }>();
-    child.once('error', () => exited.resolve({ ok: false }));
-    child.once('close', (status) => exited.resolve({ ok: status === 0 }));
-    const ready = Promise.withResolvers<boolean>();
+    const exited = Promise.withResolvers<{ code: number | null }>();
+    child.once('error', () => exited.resolve({ code: null }));
+    child.once('close', (code) => exited.resolve({ code }));
+    const ready = Promise.withResolvers<'ready'>();
     let output = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (part: string) => {
         output = (output + part).slice(0, 16);
         if (output === 'ready\n') {
-            ready.resolve(true);
+            ready.resolve('ready');
         }
     });
-    const started = await within(Promise.race([ready.promise, exited.promise.then(() => false)]), TOOL_TIMEOUT_MS);
+    const startup = await within(Promise.race([ready.promise, exited.promise]), TOOL_TIMEOUT_MS);
     let endedEarly = false;
-    let exit: { ok: boolean } | null;
+    let exit: { code: number | null } | null;
     try {
-        if (started) {
+        if (startup === 'ready') {
             await observe();
             endedEarly = child.exitCode !== null || child.signalCode !== null;
         }
@@ -133,13 +154,13 @@ export async function captureReferencePair(
             await within(exited.promise, STOP_TIMEOUT_MS);
         }
     }
-    if (!started) {
-        return { state: 'unavailable', reason: 'tap-admission' };
+    if (startup !== 'ready') {
+        return { state: 'unavailable', reason: 'tap-admission', startupFailure: startupFailure(startup) };
     }
     if (endedEarly) {
         return { state: 'unavailable', reason: 'tap-ended-early' };
     }
-    if (!exit?.ok) {
+    if (exit?.code !== 0) {
         return { state: 'unavailable', reason: 'tap-exit' };
     }
     try {

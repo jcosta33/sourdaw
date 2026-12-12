@@ -3,6 +3,7 @@ import { setMidiStoreState } from '#/modules/MIDI/useCases';
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 
+import { addConcretePulseShowcaseMidi } from './addConcretePulseShowcaseMidi';
 import {
     BEATS_PER_BAR,
     DRUM,
@@ -336,7 +337,7 @@ function addAtmosphereMidi(input: TrackMidiInput): void {
         writeNotes: () => {
             const roots = [PITCH.F2, PITCH.Db2, PITCH.F1, PITCH.F2] as const;
             const notes: MidiNote[] = [];
-            for (let index = 0; index < 10; index += 1) {
+            for (let index = 0; index < TOTAL_BEATS / 32; index += 1) {
                 const root = checkedIndex(roots, index % roots.length);
                 notes.push(note(root, index * 32, 32, 48));
                 notes.push(note(root + 19, index * 32 + 4, 28, 34));
@@ -386,5 +387,10 @@ export function addConcretePulseMidi(tracks: ConcretePulseTracks): void {
     addChordMidi({ track: tracks.dubChords, notesByClipId });
     addAtmosphereMidi({ track: tracks.atmosphere, notesByClipId });
     addMetalMidi({ track: tracks.metal, notesByClipId });
-    setMidiStoreState({ notesByClipId, ccByClipId: {}, pitchBendByClipId: {} });
+    const showcaseMidi = addConcretePulseShowcaseMidi(tracks);
+    setMidiStoreState({
+        notesByClipId: { ...notesByClipId, ...showcaseMidi.notesByClipId },
+        ccByClipId: showcaseMidi.ccByClipId,
+        pitchBendByClipId: showcaseMidi.pitchBendByClipId,
+    });
 }

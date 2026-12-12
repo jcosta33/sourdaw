@@ -232,6 +232,7 @@ export { configureOfflinePpqEndpointProjection } from './configureOfflinePpqEndp
 export { configureOfflineYeastMidiProcessing } from './configureOfflineYeastMidiProcessing';
 export { getOfflineYeastRackReader } from './getOfflineYeastRackReader';
 export { projectOfflineYeastTrackNotes } from './offlineRender/projectOfflineYeastTrackNotes';
+export { projectStripAutomationWrites } from './offlineRender/projectStripAutomationWrites';
 export { renderTrackSubgraphOffline } from './offlineRender/renderTrackSubgraphOffline';
 export { readOfflineAdjustmentRenderClass } from './offlineRender/readOfflineAdjustmentRenderClass';
 export { projectOfflineAudioClipPlaybacks } from './offlineRender/projectOfflineAudioClipPlaybacks';
