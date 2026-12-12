@@ -1603,6 +1603,11 @@ impl TimelineTrack {
     /// collection already sized, so no command that touches it can allocate on
     /// the audio callback.
     pub fn new(id: usize) -> Box<Self> {
+        Self::new_with_initial_solo_gate(id, false)
+    }
+
+    /// Build a fresh track with the solo gate settled at its requested level.
+    pub fn new_with_initial_solo_gate(id: usize, solo_gated: bool) -> Box<Self> {
         Box::new(Self {
             id,
             monitors_input: false,
@@ -1615,9 +1620,9 @@ impl TimelineTrack {
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
             muted: false,
-            solo_gated: false,
-            mute_gate: GateRamp::new(),
-            solo_gate: GateRamp::new(),
+            solo_gated,
+            mute_gate: GateRamp::new(false),
+            solo_gate: GateRamp::new(solo_gated),
             output: RouteTarget::Master,
             source_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
@@ -1738,6 +1743,11 @@ impl TimelineBus {
     /// Build a bus on the control thread, for the reason given on
     /// [`TimelineTrack::new`].
     pub fn new(id: usize) -> Box<Self> {
+        Self::new_with_initial_solo_gate(id, false)
+    }
+
+    /// Build a fresh bus with the solo gate settled at its requested level.
+    pub fn new_with_initial_solo_gate(id: usize, solo_gated: bool) -> Box<Self> {
         Box::new(Self {
             id,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
@@ -1747,9 +1757,9 @@ impl TimelineBus {
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
             muted: false,
-            solo_gated: false,
-            mute_gate: GateRamp::new(),
-            solo_gate: GateRamp::new(),
+            solo_gated,
+            mute_gate: GateRamp::new(false),
+            solo_gate: GateRamp::new(solo_gated),
             output: RouteTarget::Master,
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
         })
@@ -2090,8 +2100,10 @@ pub(crate) struct GateRamp {
 }
 
 impl GateRamp {
-    pub(crate) const fn new() -> Self {
-        Self { level: 1.0 }
+    pub(crate) const fn new(engaged: bool) -> Self {
+        Self {
+            level: if engaged { 0.0 } else { 1.0 },
+        }
     }
 
     /// Carry one block across the gate. `engaged` is the strip's mute or solo

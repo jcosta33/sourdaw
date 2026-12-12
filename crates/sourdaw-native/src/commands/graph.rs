@@ -5304,7 +5304,9 @@ fn map_command(
             let pan = pan_position(state.pan)?;
             let native_id = registry.allocate_node_id();
 
-            ops.push(GraphCommand::AddTrack(TimelineTrack::new(native_id)));
+            ops.push(GraphCommand::AddTrack(
+                TimelineTrack::new_with_initial_solo_gate(native_id, state.solo_gated),
+            ));
             push_automation(
                 AutomationTarget::TrackGain(native_id),
                 immediate_write(gain),
@@ -5321,9 +5323,6 @@ fn map_command(
             }
             if *honor_muted && state.muted {
                 ops.push(GraphCommand::SetTrackMute(native_id, true));
-            }
-            if state.solo_gated {
-                ops.push(GraphCommand::SetTrackSoloGate(native_id, true));
             }
 
             let mut built_device_ids = Vec::new();
@@ -5417,7 +5416,9 @@ fn map_command(
             let pan = pan_position(state.pan)?;
             let native_id = registry.allocate_node_id();
 
-            ops.push(GraphCommand::AddBus(TimelineBus::new(native_id)));
+            ops.push(GraphCommand::AddBus(
+                TimelineBus::new_with_initial_solo_gate(native_id, state.solo_gated),
+            ));
             push_automation(
                 AutomationTarget::BusGain(native_id),
                 immediate_write(gain),
@@ -5434,9 +5435,6 @@ fn map_command(
             }
             if *honor_muted && state.muted {
                 ops.push(GraphCommand::SetBusMute(native_id, true));
-            }
-            if state.solo_gated {
-                ops.push(GraphCommand::SetBusSoloGate(native_id, true));
             }
 
             let mut built_device_ids = Vec::new();
@@ -9606,10 +9604,14 @@ mod tests {
             .ops
             .iter()
             .any(|op| matches!(op, GraphCommand::SetBusMute(1, true))));
-        assert!(mapped
+        assert!(mapped.ops.iter().any(|op| matches!(
+            op,
+            GraphCommand::AddBus(bus) if bus.id() == 1 && bus.is_solo_gated()
+        )));
+        assert!(!mapped
             .ops
             .iter()
-            .any(|op| matches!(op, GraphCommand::SetBusSoloGate(1, true))));
+            .any(|op| matches!(op, GraphCommand::SetBusSoloGate(..))));
         assert!(mapped.ops.iter().any(|op| matches!(
             op,
             GraphCommand::AutomateParam {
