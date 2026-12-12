@@ -11,6 +11,7 @@ type Row = {
     cycle?: Step[];
     via?: Step[];
 };
+type ContractReexportRow = { type: 'contract-reexport'; from: string; to: string; rule: Rule };
 type Finding = { file: string; line: number; reason: string };
 type Cruise = {
     summary?: { violations?: Row[] };
@@ -36,7 +37,7 @@ export function findMixedTypeValueExports(sourceText: string, fileName?: string)
 export function isModuleRootIndex(filePath: string): boolean;
 export function isUseCaseBarrel(filePath: string): boolean;
 export function findModelCasingFindings(filePaths: string[]): Finding[];
-export function findContractReexportFindings(repositoryRoot?: string): (Row & { from: string; to: string })[];
+export function findContractReexportFindings(repositoryRoot?: string): ContractReexportRow[];
 export function computeModuleTierRows(input: {
     edges: { from: string; to: string; example: string }[];
     manifest: Manifest;
