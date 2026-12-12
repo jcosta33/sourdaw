@@ -8,7 +8,7 @@ import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { ScrollArea } from '#/components/ui/scroll-area';
+import { ScrollArea, ScrollBar } from '#/components/ui/scroll-area';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { timelineEditingStore } from '#/modules/Arrangement/stores';
 import {
@@ -275,6 +275,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                         </Row>
                     ) : null}
                 </Row>
+                <ScrollBar orientation="horizontal" />
             </ScrollArea>
         </DawPanelSurface>
     );
