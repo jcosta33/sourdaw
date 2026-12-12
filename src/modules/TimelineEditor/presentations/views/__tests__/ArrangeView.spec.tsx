@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { setScrollX } from '#/modules/Arrangement/stores';
@@ -980,6 +980,67 @@ describe('ArrangeView', () => {
 
         expect(setTrackListWidth).toHaveBeenLastCalledWith(MIN_TRACK_LIST_WIDTH);
         expectValueWithinAnnouncedBounds(screen.getByRole('separator', { name: 'Resize track list' }));
+    });
+
+    it('persists consecutive keyboard track-list width adjustments while updates are queued', () => {
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+            configurable: true,
+            get: () => 1600,
+        });
+        vi.mocked(useWorkspaceState).mockReturnValue({
+            ...defaultWorkspaceState,
+            trackListOpen: true,
+            trackListWidth: 220,
+        });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ clipEndBeat: 32 })],
+            selectedTrackId: 'track-1',
+        });
+
+        render(<ArrangeView />);
+        const separator = screen.getByRole('separator', { name: 'Resize track list' });
+        separator.focus();
+
+        act(() => {
+            fireEvent.keyDown(separator, { key: 'Home' });
+            expect(setTrackListWidth).toHaveBeenLastCalledWith(120);
+            vi.mocked(setTrackListWidth).mockClear();
+            fireEvent.keyDown(separator, { key: 'ArrowRight' });
+            fireEvent.keyDown(separator, { key: 'ArrowRight' });
+        });
+
+        expect(vi.mocked(setTrackListWidth).mock.calls).toEqual([[130], [140]]);
+        expect(screen.getByTestId('track-list-view')).toHaveStyle({ width: '140px' });
+        expect(separator).toHaveAttribute('aria-valuenow', '140');
+        expect(separator).toHaveFocus();
+    });
+
+    it('starts a keyboard adjustment from a newer persisted track-list width', () => {
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+            configurable: true,
+            get: () => 1600,
+        });
+        vi.mocked(useWorkspaceState).mockReturnValue({
+            ...defaultWorkspaceState,
+            trackListOpen: true,
+            trackListWidth: 220,
+        });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ clipEndBeat: 32 })],
+            selectedTrackId: 'track-1',
+        });
+
+        const { rerender } = render(<ArrangeView />);
+        vi.mocked(useWorkspaceState).mockReturnValue({
+            ...defaultWorkspaceState,
+            trackListOpen: true,
+            trackListWidth: 300,
+        });
+        rerender(<ArrangeView />);
+        fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize track list' }), { key: 'ArrowRight' });
+
+        expect(setTrackListWidth).toHaveBeenLastCalledWith(310);
+        expect(screen.getByTestId('track-list-view')).toHaveStyle({ width: '310px' });
     });
 
     it('announces the shown session width under a squeezed row and Home stores the minimum outright', () => {
