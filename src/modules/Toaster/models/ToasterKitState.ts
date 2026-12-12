@@ -228,10 +228,8 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
     if (typeof stored.circuitCrunch === 'boolean') {
         kit.circuitCrunch = stored.circuitCrunch;
     }
-    if (isFiniteNumber(stored.version)) {
-        kit.version = stored.version;
-    }
     for (const key of [
+        'version',
         'swing',
         'masterGain',
         'reverbMix',
