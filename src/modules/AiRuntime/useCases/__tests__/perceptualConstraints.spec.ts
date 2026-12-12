@@ -38,6 +38,7 @@ import {
     CLAUSE_HEAD,
     CLAUSE_JOINING_AMPERSAND,
     KEEP,
+    NOT_PERMITTED,
     PURPOSE_HEAD,
     RELEASED_GERUND,
     SCOPE_WORD,
@@ -3658,8 +3659,11 @@ describe('reading only governed protections and whole object names', () => {
         "you don't need to stop the mix from getting wider",
         'no need to prevent the vocal from getting louder',
         "there's no need to leave the width alone",
-        // a negation right before the keep permits the move too
+        // a negation right before the keep permits the move too, past comma-set stressing adverbs
         "don't keep the mix from getting wider",
+        "don't, ever, keep the mix wide",
+        "don't, ever, keep the vocal bright",
+        "don't really, keep the vocal bright",
         // the held-noun keep, the same-level keep and the low-end keep read the same guard
         "there's no need to keep the level of the vocal",
         "you don't have to keep the Keys at the same level",
@@ -3800,6 +3804,7 @@ describe('reading only governed protections and whole object names', () => {
         ["I don't care about the reverb, keep the vocal bright", [VOCAL_BRIGHT], []],
         ["don't over-compress keep the vocal bright", [VOCAL_BRIGHT], []],
         ["don't over-compress, keep the vocal bright", [VOCAL_BRIGHT], []],
+        ["don't, keep the vocal bright", [VOCAL_BRIGHT], []],
         [
             'no fx please keep the vocal bright and the mix from getting wider',
             [
@@ -4650,11 +4655,48 @@ describe('whitespace guards in the clause vocabulary', () => {
         expect(firstMatch(RELEASED_GERUND, `stop${spaces(run)}keeping`)).toEqual({ index: 4 + run, length: 7 });
     });
 
+    it('reads permission once after a whitespace-only prefix', () => {
+        const run = 300_000;
+        expect(firstMatch(`${NOT_PERMITTED}keep`, `${spaces(run)}keep`)).toEqual({ index: run, length: 4 });
+    });
+
     it('reads a whitespace run once for a clause-joining ampersand it never finds', () => {
         const run = 300_000;
         expect(firstMatch(CLAUSE_JOINING_AMPERSAND, `a${spaces(run)}stop`)).toBeNull();
         expect(firstMatch(CLAUSE_JOINING_AMPERSAND, `a${spaces(run)}&stop`)).toEqual({ index: 1, length: run + 1 });
     });
+
+    it.each([' ', '\t'])(
+        'keeps a quality through a long whitespace run (%#)',
+        (whitespace) => {
+            const prompt = `keep${whitespace.repeat(5_000)}the mix wide`;
+            expect(readOnFixture(prompt)).toEqual({
+                constraints: [measured('stereo-width-held-v1', prompt, MIX)],
+                unsupported: [],
+            });
+        },
+        5_000
+    );
+
+    it.each([' ', '\t'])(
+        'keeps separate protections through a long whitespace run (%#)',
+        (whitespace) => {
+            const prompt = `don't boost the bass,${whitespace.repeat(20_000)}keep the vocal intimate`;
+            expect(readOnFixture(prompt)).toEqual({
+                constraints: [
+                    measured('loudness-not-raised-v1', "don't boost the bass", onTracks('bass')),
+                    {
+                        constraintId: 'vocal-intimacy-v1',
+                        clause: 'keep the vocal intimate',
+                        scope: onTracks('vocal'),
+                        protection: { kind: 'exclude-dimension', dimension: 'ambience' },
+                    },
+                ],
+                unsupported: [],
+            });
+        },
+        5_000
+    );
 });
 
 describe('which built-in device types edit a perceptual dimension', () => {
