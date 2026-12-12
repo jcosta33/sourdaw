@@ -201,6 +201,50 @@ describe('Toaster real controls', () => {
             expect(toasterStore.value?.[OTHER]).toBe(other);
         }
     );
+    it.each([
+        ['fresh device', undefined, { kind: 'missing-chunk', seedModalVoicing: 'named' }, 'named'],
+        ['markerless kit', { version: 1, data: { kit: { name: 'Legacy' } } }, { kind: 'missing-gain' }, undefined],
+    ] as const)('captures and persists Master gain for a %s', async (_label, chunk, before, voicing) => {
+        const snapshot = trackStore.value;
+        if (!snapshot) {
+            throw new Error('Expected tracks');
+        }
+        trackStore.set({
+            ...snapshot,
+            tracks: snapshot.tracks.map((track) => ({
+                ...track,
+                devices: track.devices.map((device) => {
+                    if (device.id !== DEVICE) return device;
+                    const { deviceState: _deviceState, ...withoutState } = device;
+                    return chunk ? { ...withoutState, deviceState: chunk } : withoutState;
+                }),
+            })),
+        });
+        flushAutomergeStorageWrites();
+        render(<ToasterPanel deviceId={DEVICE} />);
+        const control = screen.getByRole('slider', { name: 'Master' });
+        control.focus();
+        fireEvent.keyDown(control, { key: 'ArrowUp' });
+        fireEvent.keyUp(control, { key: 'ArrowUp' });
+        await waitFor(() => {
+            expect(undoHistoryStore.value?.past).toMatchObject([
+                {
+                    action: {
+                        type: 'setToasterMasterGain',
+                        payload: { before, after: { kind: 'value', value: 1.01 } },
+                    },
+                },
+            ]);
+            expect(savedKit().masterGain).toBeCloseTo(1.01);
+            expect(savedKit().modalVoicing).toBe(voicing);
+        });
+        const action = undoHistoryStore.value?.past[0]?.action;
+        expect(JSON.parse(JSON.stringify(action))).toEqual(action);
+        const rawKit = trackStore.value?.tracks[0]?.devices[0]?.deviceState?.data.kit;
+        expect(rawKit).toEqual(
+            chunk ? { name: 'Legacy', masterGain: 1.01 } : { modalVoicing: 'named', masterGain: 1.01 }
+        );
+    });
     it('filters kits without changing the current pad or kit', () => {
         render(<ToasterPanel deviceId={DEVICE} />);
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Snare' }));
