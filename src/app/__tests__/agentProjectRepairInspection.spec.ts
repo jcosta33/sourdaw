@@ -384,6 +384,31 @@ describe('agent project repair inspection', () => {
         }
     );
 
+    it('requires repair when IDs outside the pattern lists collide across two saved Toasters', () => {
+        const state = createDefaultToasterDeviceState();
+        const kit = state.data.kit;
+        if (kit === null || typeof kit !== 'object' || Array.isArray(kit)) {
+            throw new Error('Expected a serialized Toaster kit');
+        }
+        expect(kit.patterns).toMatchObject([{ id: 'A1' }]);
+
+        const withTag = (id: string) => ({ ...state, data: { ...state.data, kit: { ...kit, fixtureTag: { id } } } });
+        const first = trackWithKit('track-a', 'toaster-a', withTag('tone-tag'));
+        const second = (tagId: string) => trackWithKit('track-b', 'toaster-b', withTag(tagId));
+        expect(
+            captureAgentProjectInspectionState({
+                projectDocument: { tracks: tracksSlot([masterBus(), first, second('other-tag')]) },
+                targetIds: [],
+            })
+        ).toMatchObject({ projectInvariantsValid: true });
+
+        seedRootDocument({ tracks: tracksSlot([masterBus(), first, second('tone-tag')]) });
+        expect(inspectCurrentAgentProjectRepairState()).toMatchObject({
+            projectInvariantsValid: false,
+            status: 'repair-required',
+        });
+    });
+
     it.each([
         {
             description: 'both patterns in one Toaster',

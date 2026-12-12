@@ -325,11 +325,7 @@ export const handleLoadPreset = createHandler<'loadPreset'>({
         return (
             preset !== null &&
             hasPresetDevices(action) &&
-            matchesMaterializedPresetDevices(
-                preset,
-                action.payload.devices,
-                context.replaysRecordedHistory === true || context.recordedRedo !== undefined
-            ) &&
+            matchesMaterializedPresetDevices(preset, action.payload.devices, context.replaysRecordedHistory) &&
             resolveReplacement(
                 {
                     trackId: action.payload.trackId,
