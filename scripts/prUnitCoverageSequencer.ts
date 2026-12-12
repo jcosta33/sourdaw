@@ -129,7 +129,7 @@ async function affectedUnitPaths(root: string, sourceHead: string): Promise<Set<
             checkout !== sourceHead ||
             firstParent === undefined ||
             candidateHead === undefined ||
-            extraParents.length !== 0 ||
+            extraParents.length > 0 ||
             !COMMIT_ID.test(firstParent) ||
             !COMMIT_ID.test(candidateHead) ||
             git(root, ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal']) !== '' ||
@@ -160,7 +160,8 @@ async function affectedUnitPaths(root: string, sourceHead: string): Promise<Set<
             return new Set(paths);
         }
     } catch {
-        // Inconclusive provenance leaves the normal full dispatch in place.
+        console.warn('PR unit coverage: unable to classify the integration delta. Using normal dispatch.');
+        return undefined;
     }
     return undefined;
 }
