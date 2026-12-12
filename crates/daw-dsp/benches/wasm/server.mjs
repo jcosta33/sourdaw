@@ -104,7 +104,12 @@ export function startServer(repoRoot) {
 
         if (extname(filePath) === '.ts') {
             const stripped = stripTypeScriptTypes(readFileSync(filePath, 'utf8'), { mode: 'strip' });
-            const body = Buffer.from(stripped, 'utf8');
+            // The browser worklet loads these modules without the app bundler's alias resolution.
+            const browserSource = stripped.replace(
+                /^([ \t]*import\s*\{[^}]*\}\s+from\s+)(['"])#\/infra\/audioWorklet\/workletFrameClock\2/gm,
+                '$1$2/src/infra/audioWorklet/workletFrameClock.ts$2'
+            );
+            const body = Buffer.from(browserSource, 'utf8');
             response.writeHead(200, {
                 'Content-Type': 'text/javascript; charset=utf-8',
                 'Content-Length': String(body.byteLength),
