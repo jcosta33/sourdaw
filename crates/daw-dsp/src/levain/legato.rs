@@ -152,6 +152,7 @@ pub struct LegatoEngine {
     /// Currently held notes for polyphonic divisi tracking.
     held_notes: [HeldNote; MAX_HELD_NOTES],
     held_count: usize,
+    last_registered_slot: usize,
 
     /// Available transition samples.
     pub transitions: LegatoTransitionStore,
@@ -179,6 +180,7 @@ impl LegatoEngine {
         Self {
             held_notes: [HeldNote::default(); MAX_HELD_NOTES],
             held_count: 0,
+            last_registered_slot: 0,
             transitions: LegatoTransitionStore::new(),
             enabled: true,
             sample_counter: 0,
@@ -280,7 +282,7 @@ impl LegatoEngine {
     /// before legato selection, so the incoming held note must follow that source.
     pub(super) fn rebind_last_held_voice(&mut self, voice_index: usize) {
         if self.held_count > 0 {
-            self.held_notes[self.held_count - 1].voice_index = voice_index;
+            self.held_notes[self.last_registered_slot].voice_index = voice_index;
         }
     }
 
@@ -329,6 +331,7 @@ impl LegatoEngine {
             active: true,
             trigger_time: self.sample_counter,
         };
+        self.last_registered_slot = slot;
     }
 
     /// Find the closest held note (in pitch) for polyphonic legato.

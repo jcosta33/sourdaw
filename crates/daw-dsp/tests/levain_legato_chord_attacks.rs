@@ -115,3 +115,22 @@ fn enabled_legato_reuses_the_prior_sounding_production_voice() {
         );
     }
 }
+
+#[test]
+fn repeated_notes_beyond_the_held_note_cap_keep_reusing_the_sounding_voice() {
+    let mut instance = instance_with_sustained_zone();
+    instance.set_param("legato_enabled", 1.0);
+
+    for attack in 0..18 {
+        instance.note_on(60, 100);
+        assert_eq!(
+            instance.active_voices(),
+            1,
+            "attack {attack} did not reuse the sounding voice"
+        );
+        assert!(
+            render_peak(&mut instance, 4) > 1e-3,
+            "the reused voice became silent after attack {attack}"
+        );
+    }
+}
