@@ -270,6 +270,52 @@ afterEach(() => {
     vi.unstubAllEnvs();
 });
 
+describe('dependency boundary runtime inputs', () => {
+    it('tracks shared config and the retained ledger but ignores a recreated retired file', async () => {
+        const { root, io } = workspace();
+        const suite: EvidenceSuite = {
+            id: 'AC-SYNTHETIC',
+            task: 'TASK-SYNTHETIC',
+            kind: 'unit',
+            command: 'pnpm deps:validate',
+            fixtures: [],
+        };
+        const shared = '.dependency-cruiser.shared.cjs';
+        const ledger = '.dependency-cruiser-known-violations-contract-reexports.json';
+        const retired = '.dependency-cruiser-known-violations-worker-spawns.json';
+        write(
+            root,
+            'package.json',
+            JSON.stringify({ scripts: { 'deps:validate': 'node scripts/check-dependency-boundaries.mjs' } })
+        );
+        write(root, 'scripts/check-dependency-boundaries.mjs', 'export {};');
+        for (const path of [
+            '.dependency-cruiser.cjs',
+            shared,
+            '.dependency-cruiser.module-tiers.cjs',
+            '.dependency-cruiser.reachability.cjs',
+            '.dependency-cruiser.tests.cjs',
+            '.dependency-cruiser.types.cjs',
+        ]) {
+            write(root, path, 'module.exports = {};');
+        }
+        write(root, ledger, '[]');
+        const closure = async () => (await readLiveClosures(root, [suite], io)).get(suite.id)!;
+        const before = await closure();
+        expect(before.files.map(({ path }) => path)).toContain(shared);
+        expect(before.files.map(({ path }) => path)).toContain(ledger);
+        write(root, retired, '[{}]');
+        expect(await closure()).toEqual(before);
+        write(root, shared, 'module.exports = { changed: true };');
+        const changedShared = await closure();
+        expect(changedShared.digest).not.toBe(before.digest);
+        write(root, ledger, '[{}]');
+        const changedLedger = await closure();
+        expect(changedLedger.digest).not.toBe(changedShared.digest);
+        expect(changedLedger.files.map(({ path }) => path)).not.toContain(retired);
+    });
+});
+
 describe('evidence closure at release', { timeout: 60_000 }, () => {
     it('refuses a record once a production file its spec imports changes, naming that file', async () => {
         const { root, io } = workspace();

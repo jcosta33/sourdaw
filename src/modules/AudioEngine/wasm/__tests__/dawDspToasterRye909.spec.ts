@@ -41,7 +41,8 @@ function ryeSnapshots() {
                 return pad;
         }
     });
-    const legacy = { ...factory, data: { kit: { ...kit, pads: legacyPads } } };
+    const savedKit = { ...kit, circuitCrunch: undefined, modalVoicing: undefined };
+    const legacy = { ...factory, data: { kit: { ...savedKit, pads: legacyPads } } };
     const outgoing = {
         ...factory,
         data: {
@@ -59,7 +60,7 @@ function ryeSnapshots() {
         ...factory,
         data: {
             kit: {
-                ...kit,
+                ...savedKit,
                 pads: kit.pads.map((pad, index) => {
                     if (index === CLOSED_HAT) return { ...pad, engineType: 'hihat-909', engineParams: { open: 0 } };
                     if (index === OPEN_HAT) return { ...pad, engineType: 'hihat-909', engineParams: { open: 1 } };

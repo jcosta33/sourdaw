@@ -1198,16 +1198,34 @@ describe('bound Grand Boule reference tap startup', () => {
         expect(observe).not.toHaveBeenCalled();
     });
 
-    it('distinguishes a living helper that never reports ready from an early child failure', async () => {
-        const { report, receipt, observe } = await startWitness('setInterval(() => {}, 1000);');
-        expect(report.build).toEqual(receipt);
-        expect(report.witness).toEqual({ state: 'unavailable', reason: 'tap-admission', startupFailure: 'timeout' });
-        expect(observe).not.toHaveBeenCalled();
-    }, 25_000);
+    it.each([
+        ['', null, '1'],
+        ['12', 'process-tap-creation', '3'],
+        ['12345', 'receiver-io-proc-start', ''],
+    ])(
+        'binds timeout before ready with the last observed stage from %j',
+        async (progress, lastStartupStage, cleanupProgress) => {
+            const { report, receipt, canonicalBytes, observe, written } = await startWitness(`
+                process.stdout.write(${JSON.stringify(progress)});
+                process.on('SIGTERM', () => {
+                    process.stdout.write(${JSON.stringify(cleanupProgress)}, () => process.exit(0));
+                });
+                setInterval(() => {}, 1000);
+            `);
+            expect(report.build).toEqual(receipt);
+            expect(JSON.parse(written)).toMatchObject({
+                build: receipt,
+                canonicalSha256: createHash('sha256').update(canonicalBytes).digest('hex'),
+                witness: { state: 'unavailable', reason: 'tap-admission', startupFailure: 'timeout', lastStartupStage },
+            });
+            expect(observe).not.toHaveBeenCalled();
+        },
+        25_000
+    );
 
     it('starts observation after ready and preserves the existing abnormal-exit result', async () => {
         const { report, receipt, observe } = await startWitness(
-            "process.stdout.write('ready\\n'); setInterval(() => {}, 1000);"
+            "process.stdout.write('12345ready\\n'); setInterval(() => {}, 1000);"
         );
         expect(report.build).toEqual(receipt);
         expect(report.witness).toEqual({ state: 'unavailable', reason: 'tap-exit' });

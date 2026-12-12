@@ -75,6 +75,7 @@ import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
 import { parkOrphanedNativeEngine } from '../parkOrphanedNativeEngine';
 import { pendingLiveHoldMasks } from '../pendingLiveHoldReleaseState';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
+import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { releaseNativeLiveHolds } from '../releaseNativeLiveHolds';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
@@ -2677,6 +2678,72 @@ describe('startNativeLiveGraphSession', () => {
             expect(isDeviceCarriedByNativeSession(master.trackId, master.deviceId, 'signal-path')).toBe(false);
         }
     );
+
+    it('parks before another queued send edit and seeds same-id edges from the replacement topology', async () => {
+        const source = createTrack({ id: 'receiving', kind: 'bus' });
+        const destination = createTrack({ id: 'return', kind: 'bus' });
+        const publishLevel = (level: number) =>
+            trackStore.set({
+                tracks: [
+                    createTrack({ id: 'audio-1', outputId: source.id }),
+                    { ...source, sends: [{ busId: destination.id, preFader: false, level }] },
+                    destination,
+                ],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+        const play = () => startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        const pumpAt = (positionSeconds: number, writerEpoch: number) =>
+            pumpNativeLiveAutomationWriter({ positionSeconds, loopWraps: 0, batchesApplied: 20, writerEpoch });
+        const sendWrites = () =>
+            appliedBatches()
+                .flatMap((batch) => batch.commands)
+                .flatMap((command) =>
+                    command.kind === 'write-parameter' && command.target.kind === 'track-send-level' ? [command] : []
+                );
+        const target = { kind: 'track-send-level', trackId: source.id, busId: destination.id };
+        const zeroAt = (seconds: number) => ({
+            kind: 'write-parameter',
+            target,
+            write: { shape: 'ramp-to', startTime: seconds, landTime: seconds, value: 0 },
+        });
+        mocks.programmeOverride = PLAYING_PROGRAMME;
+        publishLevel(0.5);
+        expect((await play()).outcome).toBe('started');
+        await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+        const outgoingEpoch = nativeLiveAutomationWriter.epoch;
+
+        const admission = Promise.withResolvers<typeof APPLIED>();
+        mocks.applyGraphCommands.mockImplementationOnce(() => admission.promise);
+        publishLevel(0);
+        const outgoing = pumpAt(960 / SAMPLE_RATE, outgoingEpoch);
+        try {
+            await vi.waitFor(() => expect(sendWrites()).toEqual([zeroAt(0.02)]));
+            const stopped = stopNativeLiveGraphSession({ positionSeconds: 0.03 });
+            publishLevel(0.4);
+            await pumpAt(1440 / SAMPLE_RATE, outgoingEpoch);
+            admission.resolve(APPLIED);
+            expect(await stopped).toEqual({ outcome: 'stopped' });
+            expect((await play()).outcome).toBe('started');
+            await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+        } finally {
+            admission.resolve(APPLIED);
+            await outgoing;
+        }
+        expect(topologyBatches()).toHaveLength(2);
+        expect(topologyBatches()[1]?.commands).toContainEqual({
+            kind: 'add-send',
+            trackId: source.id,
+            busId: destination.id,
+            tap: 'post-fader',
+            level: 0.4,
+        });
+        expect(sendWrites()).toEqual([zeroAt(0.02)]);
+        expect(nativeLiveAutomationWriter.epoch).not.toBe(outgoingEpoch);
+        publishLevel(0);
+        await pumpAt(1920 / SAMPLE_RATE, nativeLiveAutomationWriter.epoch);
+        expect(sendWrites()).toEqual([zeroAt(0.02), zeroAt(0.04)]);
+    });
 
     it('leaves Web Audio ungated until this engine has rendered the admitted native input', async () => {
         trackStore.set({

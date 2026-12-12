@@ -1,4 +1,4 @@
-import { type MidiNote } from '#/modules/MIDI/stores';
+import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { projectCommittedGroove } from '#/modules/MIDI/useCases';
 import {
     CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
@@ -27,6 +27,8 @@ import { getBarBeatAtPosition, getTimeSignatureAtBeat, type TimeSignatureChange 
 import { type TransportState } from '../../models/TransportState';
 
 import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 export type LiveYeastNote = {
     id: string;

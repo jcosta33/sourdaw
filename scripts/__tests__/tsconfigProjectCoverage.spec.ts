@@ -20,8 +20,8 @@
  * Scope is `src/` and `scripts/`, which is the whole vitest-collected set: the
  * only other specs live under `tests/e2e/`, which `vite.config.ts` excludes from
  * vitest and Playwright owns. Those two trees are also exactly what
- * `pnpm lint:full` globs and what `tsconfig.test.json` / `tsconfig.eslint.json`
- * include.
+ * `pnpm lint:full` globs. `tsconfig.json` includes src, while
+ * `tsconfig.eslint.json` includes both src and scripts.
  *
  * Falsifiable per ADR 0015: restoring
  * `Inspector/__tests__/deviceLayoutRegistry.spec.tsx` next to its `.ts` twin
@@ -84,8 +84,8 @@ describe('every collected spec is inside a tsconfig project', () => {
         expect(scriptSpecs.length).toBeGreaterThan(0);
     });
 
-    it('type-checks every src spec under tsconfig.test.json (`pnpm typecheck:test`)', () => {
-        expect(missingFrom('tsconfig.test.json', srcSpecs)).toEqual([]);
+    it('type-checks every src spec under tsconfig.json (`pnpm typecheck:test`)', () => {
+        expect(missingFrom('tsconfig.json', srcSpecs)).toEqual([]);
     });
 
     it('lints every src and scripts spec under tsconfig.eslint.json (`pnpm lint:full`)', () => {
