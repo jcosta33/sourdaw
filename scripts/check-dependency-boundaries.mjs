@@ -2354,7 +2354,8 @@ function validateGate(name, cruise, rowDetails) {
 
     const warningCount = (cruise.summary?.violations ?? []).filter((entry) => entry.rule?.severity === 'warn').length;
     const warningSuffix = warningCount > 0 ? `; ${warningCount} warning(s) remain visible` : '';
-    console.log(`✔ ${name}: ${current.length} exact baseline row(s)${warningSuffix}`);
+    const success = name === 'contractReexports' ? `${current.length} exact ledger row(s)` : 'zero violations';
+    console.log(`✔ ${name}: ${success}${warningSuffix}`);
     return true;
 }
 

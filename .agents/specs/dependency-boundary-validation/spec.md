@@ -13,12 +13,10 @@ sources:
     - ../../../.dependency-cruiser.cjs
     - ../../../.dependency-cruiser.reachability.cjs
     - ../../../scripts/check-dependency-boundaries.mjs
+    - ../../../.dependency-cruiser-known-violations-contract-reexports.json
+    - ../../../.dependency-cruiser.module-tiers.cjs
     - ../../../.dependency-cruiser.types.cjs
     - ../../../.dependency-cruiser.tests.cjs
-    - ../../../.dependency-cruiser-known-violations.json
-    - ../../../.dependency-cruiser-known-violations-reachability.json
-    - ../../../.dependency-cruiser-known-violations-types.json
-    - ../../../.dependency-cruiser-known-violations-tests.json
     - ../../../package.json
     - ../../../tsconfig.json
     - ../../../tsconfig.test.json
@@ -66,8 +64,9 @@ retirement condition, not Worker presence or wiring alone.
 ### AC-001 — Exact validator baselines
 
 `pnpm deps:validate` MUST run the main, reachability, type, and test cruises with
-fresh graphs, compare current error rows against exact baselines, and reject both
-novel and stale error rows while keeping warning rows visible.
+fresh graphs and require zero error rows from those cruises and the worker-spawn
+guard while keeping warning rows visible. The contract re-export ledger MUST be
+required and compared exactly, and module tiers MUST match their manifest allowances.
 
 Verify with: `pnpm deps:validate`
 

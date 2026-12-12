@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import {
     existsSync,
     lstatSync,
@@ -10,7 +11,6 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -23,19 +23,19 @@ import { describe, expect, it } from 'vitest';
 import {
     collectCausalEdges,
     compareRows,
+    computeModuleTierRows,
     findContractReexportFindings,
     findMixedTypeValueExports,
     findModelCasingFindings,
-    computeModuleTierRows,
     findModuleTierState,
     findStaticGuardFindings,
     findWorkerSpawnState,
+    gateVerdict,
     isModuleRootIndex,
     isUseCaseBarrel,
     judgeModuleTierRows,
     moduleTiersVerdict,
     refusesBaselineWrite,
-    gateVerdict,
 } from '../check-dependency-boundaries.mjs';
 
 const require = createRequire(import.meta.url);
@@ -2238,6 +2238,50 @@ describe('check-dependency-boundaries', () => {
                 expect(() => gateVerdict('contractReexports', [], fixture)).toThrow();
                 writeFileSync(join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'), '[]');
                 expect(gateVerdict('contractReexports', [], fixture)).toEqual({ current: [], novel: [], stale: [] });
+                const ledgerRow = {
+                    type: 'contract-reexport',
+                    from: 'src/a.ts',
+                    to: 'src/old.ts',
+                    rule: { severity: 'error', name: 'contract' },
+                };
+                const changedRow = { ...ledgerRow, to: 'src/new.ts' };
+                writeFileSync(
+                    join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'),
+                    JSON.stringify([ledgerRow])
+                );
+                expect(gateVerdict('contractReexports', [ledgerRow], fixture)).toEqual({
+                    current: [ledgerRow],
+                    novel: [],
+                    stale: [],
+                });
+                expect(gateVerdict('contractReexports', [changedRow], fixture)).toEqual({
+                    current: [changedRow],
+                    novel: [changedRow],
+                    stale: [ledgerRow],
+                });
+                for (const name of ['main', 'types', 'tests']) {
+                    expect(gateVerdict(name, { summary: { violations: [row] } }, fixture).novel).toEqual([row]);
+                }
+                const reachability = {
+                    summary: {
+                        violations: [
+                            {
+                                ...row,
+                                from: 'src/components/A.tsx',
+                                to: 'src/modules/A/useCases/run.ts',
+                                rule: { severity: 'error', name: 'components-no-usecase-transitively' },
+                            },
+                        ],
+                    },
+                };
+                expect(gateVerdict('reachability', reachability, fixture).novel).toEqual([
+                    {
+                        type: 'reachability-causal',
+                        from: 'src/components/A.tsx',
+                        to: 'src/modules/A/useCases/run.ts',
+                        rule: { severity: 'error', name: 'components-no-usecase-transitively' },
+                    },
+                ]);
             } finally {
                 rmSync(fixture, { recursive: true, force: true });
             }
