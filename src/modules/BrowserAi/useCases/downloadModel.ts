@@ -2,7 +2,7 @@
  * Use case: Download a model to OPFS.
  *
  * Orchestrates the download manager and updates the model registry store.
- * Emits progress events via ModelDownloadProgressPayload.
+ * Forwards the caller's progress callback to the download manager.
  */
 
 import { inject } from '#/infra/di/inject';
