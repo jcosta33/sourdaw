@@ -64,8 +64,13 @@ export function readLoopReplay(index: number) {
     const stoppedSamples = processor.stoppedSamples;
     const expectedFrames = stoppedSamples / finalized.channels;
     // The tap may render before the monitored route is connected.
-    const firstOutput = witness.blocks.values().find(({ output }) => output[0]?.length);
-    const quantum = firstOutput?.output[0]?.length;
+    let quantum = 0;
+    for (const { output } of witness.blocks.values()) {
+        quantum = output[0]?.length ?? 0;
+        if (quantum) {
+            break;
+        }
+    }
     if (!quantum) {
         throw new Error('Monitor worklet rendered no output');
     }
