@@ -1032,6 +1032,7 @@ impl LevainEngine {
                 // must inherit the new note's expression address.
                 self.voice_pool.voices[from_voice].channel = channel;
                 self.voice_pool.voices[from_voice].held = true;
+                self.legato.rebind_last_held_voice(from_voice);
             }
         }
         if !fresh_attack {

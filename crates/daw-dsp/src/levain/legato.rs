@@ -276,6 +276,14 @@ impl LegatoEngine {
         result
     }
 
+    /// A synthetic glide consumes its source rather than the voice allocated
+    /// before legato selection, so the incoming held note must follow that source.
+    pub(super) fn rebind_last_held_voice(&mut self, voice_index: usize) {
+        if self.held_count > 0 {
+            self.held_notes[self.held_count - 1].voice_index = voice_index;
+        }
+    }
+
     /// Process a note-off for legato tracking.
     pub fn note_off(&mut self, note: u8) {
         for i in 0..self.held_count {

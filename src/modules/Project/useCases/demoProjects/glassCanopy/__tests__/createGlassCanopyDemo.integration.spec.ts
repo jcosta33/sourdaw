@@ -396,20 +396,23 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
             controllers.map((event) => [event.controller, event.value, event.beat]),
             `${trackName}: complete CC1/CC11 expression`
         ).toEqual(expectedLevainControllers);
-        const range = {
-            'violin-1': [55, 103],
-            'violin-2': [55, 103],
-            viola: [48, 93],
-            cello: [36, 84],
-            'double-bass': [28, 67],
-        }[instrumentId];
+        const range = (
+            {
+                'violin-1': [55, 103],
+                'violin-2': [55, 103],
+                viola: [48, 93],
+                cello: [36, 84],
+                'double-bass': [28, 67],
+            } as const
+        )[instrumentId];
         assert.isDefined(range, `${trackName}: Levain key range`);
+        const [minimumPitch, maximumPitch] = range;
         for (const note of absoluteNotes(track)) {
             expect(note.pitch, `${trackName}: ${note.pitch} is inside the Levain key range`).toBeGreaterThanOrEqual(
-                range[0]
+                minimumPitch
             );
             expect(note.pitch, `${trackName}: ${note.pitch} is inside the Levain key range`).toBeLessThanOrEqual(
-                range[1]
+                maximumPitch
             );
         }
     }
