@@ -1,6 +1,7 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isDeviceSupportedOnCurrentPlatform } from '../../models/DeviceParameter';
+import { type DeviceSnapshotState } from '../../models/DeviceSnapshot';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { getTrackEligibility } from '../../stores/trackEligibility';
@@ -13,6 +14,10 @@ function nextDeviceId(): string {
     return `device-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+function cloneInitialDeviceState(initialDeviceState: DeviceSnapshotState | undefined): Pick<Device, 'deviceState'> {
+    return initialDeviceState ? { deviceState: structuredClone(initialDeviceState) } : {};
+}
+
 /** Internal project writer for registered Arrangement handlers. It has no runtime effects. */
 export function writeDeviceToProject(
     trackId: string,
@@ -20,7 +25,8 @@ export function writeDeviceToProject(
     displayName?: string,
     deviceId?: string,
     deviceIndex?: number,
-    initialInternalParameterValues?: Readonly<Record<string, number>>
+    initialInternalParameterValues?: Readonly<Record<string, number>>,
+    initialDeviceState?: DeviceSnapshotState
 ): Device | null {
     const state = getTrackState();
     if (!state) {
@@ -54,6 +60,7 @@ export function writeDeviceToProject(
         type: plugin ? plugin.id : deviceType,
         bypassed: false,
         parameterValues,
+        ...cloneInitialDeviceState(initialDeviceState),
     };
     const afterTrack = {
         ...track,

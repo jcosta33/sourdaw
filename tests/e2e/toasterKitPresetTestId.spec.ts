@@ -63,6 +63,29 @@ async function requireToasterProject(page: Page, selection?: { trackId?: string;
     return snapshot;
 }
 
+async function restoreHistoricalBareToaster(page: Page, trackId: string) {
+    await page.evaluate(
+        async ({ entryPath, trackId }) => {
+            const { arrangement, command, runtimeGraphTopology }: typeof import('./persistedHydrationEntry') =
+                await import(entryPath);
+            const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+            if (!track || !track.devices.some((device) => device.type === 'toaster')) {
+                throw new Error('A Toaster track is required for the historical device fixture');
+            }
+            await command.executeAppAction({
+                type: 'restorePresetDeviceChain',
+                payload: {
+                    trackId,
+                    expectedBefore: runtimeGraphTopology.createNode(track),
+                    expectedFrozen: track.frozen,
+                    replacementDevices: track.devices.map(({ deviceState: _deviceState, ...device }) => device),
+                },
+            });
+        },
+        { entryPath: ENTRY, trackId }
+    );
+}
+
 declare global {
     var toasterAudioProbe: { node: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
 }
@@ -150,6 +173,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(closedHh).toBeVisible();
         await expect(ch).toHaveCount(0);
         await expect(load808).toHaveAttribute('aria-pressed', 'false');
+        const fresh = await requireToasterProject(page);
+        expect(fresh.raw.deviceState?.data.kit).toMatchObject({ voiceCalibration: 'balanced' });
 
         await load808.click();
 
@@ -221,6 +246,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await open_browser_instrument({ page, instrument: 'Toaster' });
         const second = await requireToasterProject(page, { excludeTrackId: first.trackId });
         const selection = { trackId: second.trackId };
+        await restoreHistoricalBareToaster(page, second.trackId);
         const readTarget = () => readToasterProject(page, selection);
         await page.getByRole('button', { name: 'Pattern', exact: true }).click();
         const snare = page.getByRole('button', { name: 'Trigger Snare', exact: true });
@@ -440,6 +466,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await open_browser_instrument({ page, instrument: 'Toaster' });
         const toaster = await requireToasterProject(page, { excludeTrackId: first.trackId });
         const selection = { trackId: toaster.trackId };
+        await restoreHistoricalBareToaster(page, toaster.trackId);
         const readTarget = () => readToasterProject(page, selection);
         await page.evaluate(
             async ({ entryPath, trackId }) => {
@@ -468,6 +495,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect.poll(async () => (await readTarget())?.history.count).toBe(beforeHistory.count + 1);
         const selected = await requireToasterProject(page, selection);
         expect(selected.rawHasChunk).toBe(true);
+        expect(selected.raw.deviceState?.data.kit).toMatchObject({ voiceCalibration: 'balanced' });
         expect(selected.projectedHasChunk).toBe(true);
         expect(selected.raw).toEqual(selected.projected);
         expect(selected.otherRows).toEqual(before.otherRows);

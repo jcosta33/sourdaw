@@ -176,6 +176,14 @@ describe('registerDeviceEnginePorts after registration', () => {
         modules.app.registerDeviceEnginePorts();
     });
 
+    it('captures Toaster-owned voice calibration in the Sidebar preset only', () => {
+        const { arrangement, toaster } = modules;
+        const plan = arrangement.compileLoadPresetActions({ presetId: 'toaster-default' });
+        const load = plan?.actions.find((action) => action.type === 'loadPreset');
+        expect(load?.payload.devices[0]?.deviceState).toEqual(toaster.createInitialToasterDeviceState());
+        expect(arrangement.initialDeviceStates.create('builtin-compressor')).toBeUndefined();
+    });
+
     it('fills the audio engine token with one engine that registering again keeps', () => {
         const engine = modules.audioEngine.readAudioEngine();
 

@@ -1,4 +1,4 @@
-import { type ToasterKit } from '../models/ToasterKit';
+import { BALANCED_TOASTER_VOICES, type ToasterKit } from '../models/ToasterKit';
 
 import { TOASTER_ENGINE_MAP } from './toasterEngineMap';
 
@@ -43,6 +43,7 @@ export function projectToasterKitToEngineMessages({
     kit,
 }: ProjectToasterKitToEngineMessagesInput): ToasterEngineMessage[] {
     const messages: ToasterEngineMessage[] = [
+        { type: 'param', name: 'voice_calibration', value: kit.voiceCalibration === BALANCED_TOASTER_VOICES ? 1 : 0 },
         { type: 'param', name: 'master_gain', value: kit.masterGain },
         { type: 'param', name: 'reverb_mix', value: kit.reverbMix },
         { type: 'param', name: 'reverb_decay', value: kit.reverbDecay },

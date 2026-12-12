@@ -1,6 +1,7 @@
 // E2E-only input of the SAME build as index.html. Direct namespace exports keep
 // the App's stores, handlers, inspection provider and audio cache identities.
 export * as arrangement from '../../src/modules/Arrangement/stores';
+export { runtimeGraphTopology } from '../../src/modules/Arrangement/useCases';
 export * as midi from '../../src/modules/MIDI/stores';
 export * as automation from '../../src/modules/Automation/stores';
 export * as project from '../../src/modules/Project/stores';

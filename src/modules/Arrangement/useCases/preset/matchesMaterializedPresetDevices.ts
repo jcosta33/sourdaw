@@ -1,9 +1,11 @@
 import { findWithheldDeviceType } from '#/infra/release/deviceReleaseAdmission';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
 import { type SoundPreset } from '../../models/SoundPreset';
 
 import { canonicalPresetDeviceParameters } from './canonicalPresetDeviceParameters';
+import { initialSidebarPresetDeviceState } from './initialSidebarPresetDeviceState';
 
 function hasUniqueIds(values: readonly string[]): boolean {
     return new Set(values).size === values.length;
@@ -14,7 +16,11 @@ function hasBoundedId(value: string): boolean {
 }
 
 /** Rechecks a command snapshot against the authoritative catalog without trusting caller values or ids. */
-export function matchesMaterializedPresetDevices(preset: SoundPreset, devices: readonly DeviceSnapshot[]): boolean {
+export function matchesMaterializedPresetDevices(
+    preset: SoundPreset,
+    devices: readonly DeviceSnapshot[],
+    replaysCapturedDevices = false
+): boolean {
     if (
         preset.devices.length !== devices.length ||
         findWithheldDeviceType(preset.devices) !== undefined ||
@@ -26,6 +32,10 @@ export function matchesMaterializedPresetDevices(preset: SoundPreset, devices: r
         const device = devices[index];
         const parameterValues = canonicalPresetDeviceParameters(presetDevice.type, presetDevice.parameterValues);
         if (!device || !parameterValues) {
+            return false;
+        }
+        const initialState = initialSidebarPresetDeviceState(preset, presetDevice);
+        if (initialState && !replaysCapturedDevices && !valuesEqual(device.deviceState, initialState)) {
             return false;
         }
         const parameterIds = Object.keys(parameterValues);

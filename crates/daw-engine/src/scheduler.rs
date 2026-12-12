@@ -28753,8 +28753,12 @@ mod timeline_tests {
     /// A kit patch that reaches all three doors the body has: the machine's own
     /// `master_gain`, one pad's `tune`, and one pad panned hard enough off
     /// centre that the two channels of the render differ.
-    const TOASTER_KIT: &[(&str, f32)] =
-        &[("master_gain", 0.9), ("pad0_tune", 3.0), ("pad5_pan", -0.8)];
+    const TOASTER_KIT: &[(&str, f32)] = &[
+        ("master_gain", 0.9),
+        ("pad0_tune", 3.0),
+        ("pad5_pan", -0.8),
+        ("voice_calibration", 1.0),
+    ];
 
     /// The frames the two parity specs below render. 3000 lands off the run
     /// boundary, so the body must split it into twenty-three whole runs and a
@@ -28779,6 +28783,7 @@ mod timeline_tests {
             instance.set_param("master_gain", 0.9);
             instance.set_pad_param(0, "tune", 3.0);
             instance.set_pad_param(5, "pan", -0.8);
+            instance.set_param("voice_calibration", 1.0);
             instance.note_on(0, 100.0, TOASTER_REFERENCE_MIDI_NOTE);
         }
         if run == TOASTER_PARITY_RIM_RUN {

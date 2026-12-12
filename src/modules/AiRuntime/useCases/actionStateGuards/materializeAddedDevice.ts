@@ -1,9 +1,16 @@
+import { initialDeviceStates } from '#/modules/Arrangement/useCases';
+
 import { type MaterializableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { type ProjectContextDevice } from '../../models/ProjectContext';
 
 import { type MaterializationState, type MaterializationStep } from './MaterializationState';
 
 type Action = Extract<MaterializableRuntimeAction, { type: 'addDevice' }>;
+
+function captureInitialDeviceState(payload: Action['payload']): Pick<Action['payload'], 'initialDeviceState'> {
+    const initialDeviceState = payload.initialDeviceState ?? initialDeviceStates.create(payload.deviceType);
+    return initialDeviceState ? { initialDeviceState } : {};
+}
 
 export function materializeAddedDevice(action: Action, state: MaterializationState): MaterializationStep {
     const { context, tracksById, frozenByTrack, reservedDeviceIds, deviceIdsByTrack } = state;
@@ -78,6 +85,7 @@ export function materializeAddedDevice(action: Action, state: MaterializationSta
                     deviceId,
                     expectedDeviceIds,
                     expectedFrozen,
+                    ...captureInitialDeviceState(action.payload),
                 },
             },
         ],

@@ -1,4 +1,4 @@
-import { createDefaultKit, getValidMorphState, type ToasterKit } from './ToasterKit';
+import { BALANCED_TOASTER_VOICES, createDefaultKit, getValidMorphState, type ToasterKit } from './ToasterKit';
 
 /**
  * Wire version of the Toaster kit chunk. **Never renamed, never reused.** Bump this
@@ -195,6 +195,10 @@ function readPatterns(value: unknown, fallback: ToasterKit): ToasterKit['pattern
     return patterns;
 }
 
+function readVoiceCalibration(value: unknown): Pick<ToasterKit, 'voiceCalibration'> {
+    return value === BALANCED_TOASTER_VOICES ? { voiceCalibration: value } : {};
+}
+
 /**
  * Rebuild a kit from a stored device-state chunk, degrading to the default kit
  * rather than failing.
@@ -220,6 +224,7 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
         ...fallback,
         pads: readPads(stored.pads, fallback),
         patterns: readPatterns(stored.patterns, fallback),
+        ...readVoiceCalibration(stored.voiceCalibration),
     };
 
     if (typeof stored.name === 'string') {
