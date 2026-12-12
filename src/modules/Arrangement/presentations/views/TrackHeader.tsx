@@ -54,33 +54,28 @@ const TRACK_KIND_ICON: Record<string, typeof Music> = {
     master: Monitor,
 };
 
+// At 175px a top-level identity with a 16px name and its main controls can fit.
+// Above that floor, the name contributes at least 16px before the controls wrap.
 // Narrow headers use 20px bands at 70px and 24px bands from 80px,
 // with a 16px input, gaps, and room for resize and focus indicators.
 const MIN_STACKED_HEADER_HEIGHT = 70;
 const MIN_REGULAR_STACKED_HEADER_HEIGHT = 80;
 
 const COMPACT_HEADER_CLASSES = {
-    rows: '@max-[240px]/track-header:grid-rows-[16px_20px_20px]',
-    meter: '@max-[240px]/track-header:[&>canvas]:!h-5',
-    color: '@max-[240px]/track-header:h-5',
-    actions: '@max-[240px]/track-header:[&>button]:size-5',
+    rows: '@max-[175px]/track-header:grid-rows-[16px_20px_20px]',
+    meter: '@max-[271px]/track-header:[&>canvas]:!h-5',
+    color: '@max-[271px]/track-header:h-5',
+    actions: '@max-[175px]/track-header:[&>button]:size-5',
 };
 const REGULAR_HEADER_CLASSES = {
-    rows: '@max-[240px]/track-header:grid-rows-[16px_24px_24px]',
+    rows: '@max-[175px]/track-header:grid-rows-[16px_24px_24px]',
     meter: '',
     color: '',
-    actions: '@max-[240px]/track-header:[&>button]:size-6',
+    actions: '@max-[175px]/track-header:[&>button]:size-6',
 };
 
 function getHeaderLayoutClasses(trackHeight: number) {
     return trackHeight < MIN_REGULAR_STACKED_HEADER_HEIGHT ? COMPACT_HEADER_CLASSES : REGULAR_HEADER_CLASSES;
-}
-
-function getStackedHeaderContainerClass(kind: Track['kind'], trackHeight: number): string | undefined {
-    if ((kind === 'audio' || kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT) {
-        return '@container/track-header';
-    }
-    return undefined;
 }
 
 const INPUT_MONITORING_LABEL: Record<InputMonitoring, string> = {
@@ -240,12 +235,14 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
         );
     }
 
+    const canReflow = (track.kind === 'audio' || track.kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT;
+
     return (
         <TrackContextMenu track={track}>
             <div
                 className={cn(
                     'relative flex shrink-0 flex-col border-b border-border-soft cursor-pointer transition-colors duration-fast',
-                    getStackedHeaderContainerClass(track.kind, trackHeight),
+                    canReflow && '@container/track-header',
                     track.parentId ? 'border-l-2 border-l-white/5' : '',
                     isSelected ? 'bg-surface-base' : 'hover:bg-surface-panel',
                     getHiddenTrackRowClass(track.hidden),
@@ -264,7 +261,12 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                 <Row
                     gap={1}
                     className={cn(
-                        'h-full px-2 @max-[240px]/track-header:grid @max-[240px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[240px]/track-header:content-start @max-[240px]/track-header:gap-y-0.5 @max-[240px]/track-header:px-1 @max-[240px]/track-header:pt-0.5',
+                        'h-full px-2 @max-[240px]/track-header:px-1 @max-[175px]/track-header:grid @max-[175px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[175px]/track-header:content-start @max-[175px]/track-header:gap-y-0.5 @max-[175px]/track-header:pt-0.5',
+                        canReflow && 'flex-wrap content-center',
+                        canReflow &&
+                            (track.parentId
+                                ? '@min-[175px]/track-header:@max-[271px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:pb-1.5'
+                                : '@min-[175px]/track-header:@max-[251px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:pb-1.5'),
                         headerLayout.rows
                     )}
                 >
@@ -273,8 +275,9 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                         grow
                         className={cn(
                             track.parentId && 'pl-5',
+                            canReflow && 'min-w-min flex-[1_1_min-content] @max-[175px]/track-header:min-w-0',
                             headerLayout.meter,
-                            '@max-[240px]/track-header:col-start-1 @max-[240px]/track-header:row-start-2'
+                            '@max-[175px]/track-header:col-start-1 @max-[175px]/track-header:row-start-2'
                         )}
                     >
                         <div
@@ -286,128 +289,154 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                         <TrackLevelIndicator trackId={track.id} height={Math.min(trackHeight - 8, 24)} />
                         {kindIconContent}
                         <LevainLoadingSpinner track={track} />
-                        <InlineTrackName track={track} />
+                        <div
+                            className={
+                                canReflow
+                                    ? 'flex min-w-4 flex-1 [container-type:inline-size] @max-[175px]/track-header:min-w-0'
+                                    : 'contents'
+                            }
+                        >
+                            <InlineTrackName track={track} />
+                        </div>
                         <HiddenTrackBadge hidden={track.hidden} />
                         {freezeStateContent}
                     </Row>
 
-                    {track.kind === 'audio' && isSelected ? (
-                        <InputSelector
-                            trackId={track.id}
-                            inputId={track.inputId}
-                            className="@max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-1 @max-[240px]/track-header:max-w-full @max-[240px]/track-header:justify-self-start"
-                        />
-                    ) : null}
-
-                    <VariationLanesButton
-                        trackName={track.name}
-                        pressed={track.showVariationLanes === true}
-                        onToggle={() => toggleVariationLanes(track.id)}
-                        className="@max-[240px]/track-header:col-start-2 @max-[240px]/track-header:row-start-2"
-                    />
+                    <div
+                        className={cn(
+                            'contents',
+                            canReflow &&
+                                (track.parentId
+                                    ? '@min-[175px]/track-header:@max-[271px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:basis-full'
+                                    : '@min-[175px]/track-header:@max-[251px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:basis-full')
+                        )}
+                    >
+                        {track.kind === 'audio' && isSelected ? (
+                            <InputSelector
+                                trackId={track.id}
+                                inputId={track.inputId}
+                                className="@max-[175px]/track-header:col-span-2 @max-[175px]/track-header:row-start-1 @max-[175px]/track-header:max-w-full @max-[175px]/track-header:justify-self-start"
+                            />
+                        ) : null}
+                    </div>
 
                     <Row
                         gap={1}
-                        className={cn(
-                            '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-3 @max-[240px]/track-header:[&>button]:shrink-0',
-                            headerLayout.actions
-                        )}
+                        className={canReflow ? 'ml-auto shrink-0 @max-[175px]/track-header:contents' : 'contents'}
                     >
-                        {track.kind === 'audio' || track.kind === 'midi' ? (
+                        <VariationLanesButton
+                            trackName={track.name}
+                            pressed={track.showVariationLanes === true}
+                            onToggle={() => toggleVariationLanes(track.id)}
+                            className="@max-[175px]/track-header:col-start-2 @max-[175px]/track-header:row-start-2"
+                        />
+
+                        <Row
+                            gap={1}
+                            className={cn(
+                                '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[175px]/track-header:col-span-2 @max-[175px]/track-header:row-start-3 @max-[175px]/track-header:[&>button]:shrink-0',
+                                headerLayout.actions
+                            )}
+                        >
+                            {track.kind === 'audio' || track.kind === 'midi' ? (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <LatchButton
+                                            active={track.inputMonitoring === 'on'}
+                                            variant="mint"
+                                            size="icon-sm"
+                                            aria-label={`Input monitoring for ${track.name}: ${INPUT_MONITORING_LABEL[track.inputMonitoring]}`}
+                                            className="font-bold text-[10px]"
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                setInputMonitoring(
+                                                    track.id,
+                                                    INPUT_MONITORING_CYCLE[track.inputMonitoring]
+                                                );
+                                            }}
+                                        >
+                                            {INPUT_MONITORING_LABEL[track.inputMonitoring][0]}
+                                        </LatchButton>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="bottom">
+                                        Input monitoring: {INPUT_MONITORING_LABEL[track.inputMonitoring]}
+                                    </TooltipContent>
+                                </Tooltip>
+                            ) : null}
+
                             <Tooltip>
                                 <TooltipTrigger asChild>
                                     <LatchButton
-                                        active={track.inputMonitoring === 'on'}
-                                        variant="mint"
+                                        active={track.armed}
+                                        variant="red"
                                         size="icon-sm"
-                                        aria-label={`Input monitoring for ${track.name}: ${INPUT_MONITORING_LABEL[track.inputMonitoring]}`}
-                                        className="font-bold text-[10px]"
+                                        aria-label={track.armed ? `Disarm ${track.name}` : `Arm ${track.name}`}
+                                        data-testid={`track-arm-${track.id}`}
                                         onClick={(event) => {
                                             event.stopPropagation();
-                                            setInputMonitoring(track.id, INPUT_MONITORING_CYCLE[track.inputMonitoring]);
+                                            void executeUserAppAction({
+                                                type: 'armTrack',
+                                                payload: { trackId: track.id, armed: !track.armed },
+                                            });
                                         }}
                                     >
-                                        {INPUT_MONITORING_LABEL[track.inputMonitoring][0]}
+                                        <Circle
+                                            className={cn('size-2.5', track.armed ? 'fill-state-record' : '')}
+                                            aria-hidden="true"
+                                        />
                                     </LatchButton>
                                 </TooltipTrigger>
                                 <TooltipContent side="bottom">
-                                    Input monitoring: {INPUT_MONITORING_LABEL[track.inputMonitoring]}
+                                    {track.armed ? 'Disarm' : 'Arm for recording'}
                                 </TooltipContent>
                             </Tooltip>
-                        ) : null}
 
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <LatchButton
-                                    active={track.armed}
-                                    variant="red"
-                                    size="icon-sm"
-                                    aria-label={track.armed ? `Disarm ${track.name}` : `Arm ${track.name}`}
-                                    data-testid={`track-arm-${track.id}`}
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-                                        void executeUserAppAction({
-                                            type: 'armTrack',
-                                            payload: { trackId: track.id, armed: !track.armed },
-                                        });
-                                    }}
-                                >
-                                    <Circle
-                                        className={cn('size-2.5', track.armed ? 'fill-state-record' : '')}
-                                        aria-hidden="true"
-                                    />
-                                </LatchButton>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom">
-                                {track.armed ? 'Disarm' : 'Arm for recording'}
-                            </TooltipContent>
-                        </Tooltip>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <LatchButton
+                                        active={track.muted}
+                                        variant="amber"
+                                        size="icon-sm"
+                                        aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
+                                        data-testid={`track-mute-${track.id}`}
+                                        className="font-bold text-[9px]"
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            void toggleMute();
+                                        }}
+                                    >
+                                        M
+                                    </LatchButton>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">{track.muted ? 'Unmute' : 'Mute'}</TooltipContent>
+                            </Tooltip>
 
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <LatchButton
-                                    active={track.muted}
-                                    variant="amber"
-                                    size="icon-sm"
-                                    aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
-                                    data-testid={`track-mute-${track.id}`}
-                                    className="font-bold text-[9px]"
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-                                        void toggleMute();
-                                    }}
-                                >
-                                    M
-                                </LatchButton>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom">{track.muted ? 'Unmute' : 'Mute'}</TooltipContent>
-                        </Tooltip>
-
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <LatchButton
-                                    active={track.soloed}
-                                    variant="cyan"
-                                    size="icon-sm"
-                                    aria-label={track.soloed ? `Unsolo ${track.name}` : `Solo ${track.name}`}
-                                    data-testid={`track-solo-${track.id}`}
-                                    className="font-bold text-[9px]"
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-                                        if (event.metaKey || event.ctrlKey) {
-                                            soloTrack(track.id, !track.soloed);
-                                        } else {
-                                            soloTrackExclusive(track.id);
-                                        }
-                                    }}
-                                >
-                                    S
-                                </LatchButton>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom">
-                                {track.soloed ? 'Unsolo' : 'Solo (⌘+click for additive)'}
-                            </TooltipContent>
-                        </Tooltip>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <LatchButton
+                                        active={track.soloed}
+                                        variant="cyan"
+                                        size="icon-sm"
+                                        aria-label={track.soloed ? `Unsolo ${track.name}` : `Solo ${track.name}`}
+                                        data-testid={`track-solo-${track.id}`}
+                                        className="font-bold text-[9px]"
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            if (event.metaKey || event.ctrlKey) {
+                                                soloTrack(track.id, !track.soloed);
+                                            } else {
+                                                soloTrackExclusive(track.id);
+                                            }
+                                        }}
+                                    >
+                                        S
+                                    </LatchButton>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">
+                                    {track.soloed ? 'Unsolo' : 'Solo (⌘+click for additive)'}
+                                </TooltipContent>
+                            </Tooltip>
+                        </Row>
                     </Row>
                 </Row>
 

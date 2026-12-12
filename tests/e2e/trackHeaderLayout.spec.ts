@@ -89,6 +89,10 @@ async function addNestedMidi(app: FrameLocator): Promise<void> {
                 type: 'addTrack',
                 payload: { name, kind: 'midi', parentId: 'track-header-test-folder', withoutDefaultDevice: true },
             });
+            await command.executeAppAction({
+                type: 'addTrack',
+                payload: { name: 'Kick', kind: 'audio', parentId: 'track-header-test-folder' },
+            });
         },
         { entry: HYDRATION_ENTRY, name: MIDI_NAME }
     );
@@ -191,6 +195,19 @@ async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'outli
             }, affordance)
         )
         .toBe(true);
+}
+
+async function resizeTrackList(page: Page, handle: Locator, width: number, scale: number): Promise<void> {
+    const current = Number(await handle.getAttribute('aria-valuenow'));
+    const bounds = await handle.boundingBox();
+    if (!bounds) {
+        throw new Error('Track list resize handle has no bounds');
+    }
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width / 2 + (width - current) * (scale / 100), bounds.y + 20);
+    await page.mouse.up();
+    await expect(handle).toHaveAttribute('aria-valuenow', String(width));
 }
 
 async function checkControlInteractions(page: Page, app: FrameLocator, audio: Locator, midi: Locator): Promise<void> {
@@ -306,9 +323,97 @@ for (const scale of [100, 125]) {
         await audio.click({ position: { x: 6, y: 8 } });
         await expect(audio).toHaveAttribute('aria-selected', 'true');
         await expect(midi).toHaveAttribute('aria-selected', 'false');
-        await checkStackedHeader(audio, AUDIO_NAME, true);
-        await checkStackedHeader(midi, MIDI_NAME, false);
+        const initialInput = await hitArea(audio.getByRole('combobox', { name: 'Audio input device' }));
+        const audioVariation = await hitArea(trackControl(audio, 'variations'));
+        const audioMute = await hitArea(trackControl(audio, 'mute'));
+        expect(initialInput.hitTest).toBe(true);
+        expect(Math.abs(audioVariation.top - audioMute.top)).toBeLessThanOrEqual(1);
+        const selectedName = await audio
+            .getByText(AUDIO_NAME, { exact: true })
+            .evaluate((element) => element.getBoundingClientRect().toJSON());
+        expect(initialInput.bottom).toBeLessThanOrEqual(selectedName.y);
+        expect(audioMute.top).toBeLessThan(selectedName.bottom);
+        expect(audioMute.bottom).toBeGreaterThan(selectedName.top);
+        const kick = trackRow(app, 'Kick');
+        await kick.click({ position: { x: 6, y: 8 } });
+        const kickName = await kick
+            .getByText('Kick', { exact: true })
+            .evaluate((element) => element.getBoundingClientRect().toJSON());
+        const kickInput = await hitArea(kick.getByRole('combobox', { name: 'Audio input device' }));
+        const kickMute = await hitArea(trackControl(kick, 'mute'));
+        expect(kickInput.bottom).toBeLessThanOrEqual(kickName.y);
+        expect(kickMute.top).toBeLessThan(kickName.bottom);
+        expect(kickMute.bottom).toBeGreaterThan(kickName.top);
+        const kickInputControl = kick.getByRole('combobox', { name: 'Audio input device' });
+        await kickInputControl.focus();
+        await page.keyboard.press('Shift+Tab');
+        await expectKeyboardFocus(kick);
+        await page.keyboard.press('Tab');
+        await expectKeyboardFocus(kickInputControl);
+        await page.keyboard.press('Tab');
+        await expectKeyboardFocus(trackControl(kick, 'variations'));
+        const kickMuteControl = trackControl(kick, 'mute');
+        await kickMuteControl.focus();
+        await page.keyboard.press('Space');
+        await expect(kickMuteControl).toHaveAccessibleName('Unmute Kick');
+        await page.keyboard.press('Space');
+        await expect(kickMuteControl).toHaveAccessibleName('Mute Kick');
+
+        const kickResize = kick.getByRole('separator', { name: 'Resize Kick height' });
+        await kickResize.press('ArrowUp');
+        await expect(kickResize).toHaveAttribute('aria-valuenow', '70');
+        await resizeTrackList(page, widthHandle, 178, scale);
+        await kick.click({ position: { x: 6, y: 8 } });
+        await expect(kick).toHaveAttribute('aria-selected', 'true');
+        const wrappedInput = await hitArea(kickInputControl);
+        const wrappedName = await kick
+            .getByText('Kick', { exact: true })
+            .evaluate((element) => element.getBoundingClientRect().toJSON());
+        const wrappedMute = await hitArea(kickMuteControl);
+        const resizeBounds = await hitArea(kickResize);
+        const kickRowBounds = await kick.evaluate((element) => element.getBoundingClientRect().toJSON());
+        expect(wrappedInput.top).toBeGreaterThanOrEqual(kickRowBounds.top + 1);
+        expect(wrappedInput.hitTest).toBe(true);
+        await kickInputControl.focus();
+        await expectKeyboardFocus(kickInputControl);
+        expect(wrappedInput.bottom).toBeLessThanOrEqual(wrappedName.top);
+        expect(wrappedName.bottom).toBeLessThanOrEqual(wrappedMute.top);
+        expect(wrappedMute.bottom + 1).toBeLessThanOrEqual(resizeBounds.top);
+        await resizeTrackList(page, widthHandle, 220, scale);
+        await kickResize.press('ArrowDown');
+        await expect(kickResize).toHaveAttribute('aria-valuenow', '80');
+        await midi.click({ position: { x: 8, y: 8 } });
+        const nestedName = await expectName(midi, MIDI_NAME);
+        const nestedVariation = await hitArea(trackControl(midi, 'variations'));
+        const nestedMute = await hitArea(trackControl(midi, 'mute'));
+        const nameMetrics = await nestedName.evaluate((element) => ({
+            clientWidth: element.clientWidth,
+            scrollWidth: element.scrollWidth,
+            top: element.getBoundingClientRect().top,
+            bottom: element.getBoundingClientRect().bottom,
+        }));
+        expect(nameMetrics.scrollWidth).toBeGreaterThan(nameMetrics.clientWidth);
+        expect(nestedVariation.top).toBeLessThan(nameMetrics.bottom);
+        expect(nestedMute.top).toBeLessThan(nameMetrics.bottom);
+        expect(nestedMute.bottom).toBeGreaterThan(nameMetrics.top);
+        for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
+            const target = await hitArea(trackControl(midi, kind));
+            const peer = await hitArea(trackControl(audio, kind));
+            expect(target.hitTest).toBe(true);
+            expect(Math.abs(target.top - nestedVariation.top)).toBeLessThanOrEqual(1);
+            expect(target.left).toBe(peer.left);
+        }
+        await audio.click({ position: { x: 6, y: 8 } });
         const widthAt220 = await layoutWidth();
+
+        await resizeTrackList(page, widthHandle, 200, scale);
+        const constrainedName = await expectName(midi, MIDI_NAME);
+        const constrainedNameBounds = await constrainedName.evaluate((element) =>
+            element.getBoundingClientRect().toJSON()
+        );
+        const constrainedMute = await hitArea(trackControl(midi, 'mute'));
+        expect(constrainedMute.top).toBeLessThan(constrainedNameBounds.bottom);
+        expect(constrainedMute.bottom).toBeGreaterThan(constrainedNameBounds.top);
 
         await widthHandle.press('Home');
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '120');
