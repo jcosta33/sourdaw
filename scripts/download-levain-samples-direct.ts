@@ -50,25 +50,50 @@ function shouldContinueWithPublicSampleDownload(): boolean {
 
 // ─── Note name → MIDI ────────────────────────────────────────────────────
 
-const NOTE_NAMES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const NOTE_NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
-function noteNameToMidi(name) {
+function noteNameToMidi(name: string) {
     const m = name.match(/^([A-G])(b|#?)(\d+)$/);
-    if (!m) return null;
+    if (!m) {
+        return null;
+    }
     const [, letter, accidental, octStr] = m;
-    const semitone = NOTE_NAMES[letter] + (accidental === '#' ? 1 : accidental === 'b' ? -1 : 0);
+    if (letter === undefined || octStr === undefined) {
+        return null;
+    }
+    const base = NOTE_NAMES[letter];
+    if (base === undefined) {
+        return null;
+    }
+    let semitone = base;
+    if (accidental === '#') {
+        semitone++;
+    }
+    if (accidental === 'b') {
+        semitone--;
+    }
     return (parseInt(octStr, 10) + 1) * 12 + semitone;
 }
 
 // ─── Parse filename → { midi, dynamic, rrPos } ───────────────────────────
 
-function parseFilename(filename) {
+function parseFilename(filename: string) {
     // Map Timpani arbitrary index to common timpani tuning and strip "Hit"
-    if (filename.includes('Timpani1_Hit_')) filename = filename.replace('Timpani1_Hit_', 'timpani_C2_');
-    if (filename.includes('Timpani2_Hit_')) filename = filename.replace('Timpani2_Hit_', 'timpani_G2_');
-    if (filename.includes('Timpani3_Hit_')) filename = filename.replace('Timpani3_Hit_', 'timpani_C3_');
-    if (filename.includes('Timpani4_Hit_')) filename = filename.replace('Timpani4_Hit_', 'timpani_F3_');
-    if (filename.includes('Timpani5_Hit_')) filename = filename.replace('Timpani5_Hit_', 'timpani_C4_');
+    if (filename.includes('Timpani1_Hit_')) {
+        filename = filename.replace('Timpani1_Hit_', 'timpani_C2_');
+    }
+    if (filename.includes('Timpani2_Hit_')) {
+        filename = filename.replace('Timpani2_Hit_', 'timpani_G2_');
+    }
+    if (filename.includes('Timpani3_Hit_')) {
+        filename = filename.replace('Timpani3_Hit_', 'timpani_C3_');
+    }
+    if (filename.includes('Timpani4_Hit_')) {
+        filename = filename.replace('Timpani4_Hit_', 'timpani_F3_');
+    }
+    if (filename.includes('Timpani5_Hit_')) {
+        filename = filename.replace('Timpani5_Hit_', 'timpani_C4_');
+    }
 
     const base = filename.replace('.wav', '');
     const parts = base.split('_');
@@ -77,8 +102,12 @@ function parseFilename(filename) {
     // Keep popping until we hit a note, a dynamic, or rr/numeric identifier.
     while (parts.length > 0) {
         const p = parts[parts.length - 1];
-        if (!p) break;
-        if (p.match(/^(v\d+|loud|soft|medium|p+?|f+?|m[pf]|rr\d+|\d+|[A-G][b#]?\d+)$/i)) break;
+        if (!p) {
+            break;
+        }
+        if (p.match(/^(v\d+|loud|soft|medium|p+?|f+?|m[pf]|rr\d+|\d+|[A-G][b#]?\d+)$/i)) {
+            break;
+        }
         parts.pop();
     }
 
@@ -98,7 +127,7 @@ function parseFilename(filename) {
     if (velPart?.match(/^(v\d+|loud|soft|medium)$/i)) {
         dynamic = velPart.toLowerCase(); // v1, v2, v3...
         parts.pop();
-    } else if (['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'].includes(velPart)) {
+    } else if (velPart && ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'].includes(velPart)) {
         dynamic = velPart;
         parts.pop();
     } else {
@@ -106,17 +135,23 @@ function parseFilename(filename) {
     }
 
     const notePart = parts[parts.length - 1];
-    if (!notePart) return null;
+    if (!notePart) {
+        return null;
+    }
     const midi = noteNameToMidi(notePart);
-    if (midi === null) return null;
+    if (midi === null) {
+        return null;
+    }
 
     return { midi, dynamic, rrPos };
 }
 
 // ─── Download one file ───────────────────────────────────────────────────
 
-async function download(remotePath, localPath) {
-    if (existsSync(localPath)) return 'cached';
+async function download(remotePath: string, localPath: string) {
+    if (existsSync(localPath)) {
+        return 'cached';
+    }
     const encoded = remotePath.split('/').map(encodeURIComponent).join('/');
     const url = `${RAW_BASE}/${encoded}`;
     const res = await fetch(url);
@@ -130,7 +165,7 @@ async function download(remotePath, localPath) {
 
 // ─── Key range builder ──────────────────────────────────────────────────
 
-function buildKeyRanges(sortedMidis, [rangeMin, rangeMax]) {
+function buildKeyRanges(sortedMidis: number[], [rangeMin, rangeMax]: [number, number]) {
     return sortedMidis.map((midi, i) => {
         const prev = sortedMidis[i - 1];
         const next = sortedMidis[i + 1];
@@ -146,7 +181,7 @@ function buildKeyRanges(sortedMidis, [rangeMin, rangeMax]) {
 
 const DYN_ORDER = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'];
 
-function velLayers(dynamics) {
+function velLayers(dynamics: string[]) {
     const sorted = [...new Set(dynamics)].sort((a, b) => DYN_ORDER.indexOf(a) - DYN_ORDER.indexOf(b));
     const n = sorted.length;
     return sorted.map((d, i) => ({
@@ -158,11 +193,29 @@ function velLayers(dynamics) {
 
 // ─── Process one articulation from a hardcoded file list ────────────────
 
-async function processArt({ files, vscoPath, artType, artId, loopMode, keyRange, outDir }) {
+async function processArt({
+    files,
+    vscoPath,
+    artType,
+    artId,
+    loopMode,
+    keyRange,
+    outDir,
+}: {
+    files: string[];
+    vscoPath: string;
+    artType: string;
+    artId: number;
+    loopMode: string;
+    keyRange: [number, number];
+    outDir: string;
+}) {
     const parsed = [];
     for (const filename of files) {
         const info = parseFilename(filename);
-        if (info) parsed.push({ ...info, filename });
+        if (info) {
+            parsed.push({ ...info, filename });
+        }
     }
 
     if (parsed.length === 0) {
@@ -171,10 +224,11 @@ async function processArt({ files, vscoPath, artType, artId, loopMode, keyRange,
     }
 
     // Group by midi note
-    const byNote = new Map();
+    const byNote = new Map<number, typeof parsed>();
     for (const p of parsed) {
-        if (!byNote.has(p.midi)) byNote.set(p.midi, []);
-        byNote.get(p.midi).push(p);
+        const samples = byNote.get(p.midi) ?? [];
+        samples.push(p);
+        byNote.set(p.midi, samples);
     }
 
     const allDynamics = parsed.map((p) => p.dynamic);
@@ -191,19 +245,27 @@ async function processArt({ files, vscoPath, artType, artId, loopMode, keyRange,
         const noteSamples = byNote.get(midi) || [];
         for (const layer of layers) {
             const rrSamples = noteSamples.filter((s) => s.dynamic === layer.dynamic).sort((a, b) => a.rrPos - b.rrPos);
-            if (rrSamples.length === 0) continue;
+            if (rrSamples.length === 0) {
+                continue;
+            }
 
             const rrLen = rrSamples.length;
             for (const sample of rrSamples) {
                 const localPath = join(outDir, sample.filename);
+                let result;
                 try {
-                    const result = await download(`${vscoPath}/${sample.filename}`, localPath);
-                    if (result === 'downloaded') dl++;
-                    else cached++;
-                } catch (err) {
-                    console.warn(`      ✗ ${sample.filename}: ${err.message}`);
+                    result = await download(`${vscoPath}/${sample.filename}`, localPath);
+                } catch (error) {
+                    console.warn(
+                        `      ✗ ${sample.filename}: ${error instanceof Error ? error.message : String(error)}`
+                    );
                     errors++;
                     continue;
+                }
+                if (result === 'downloaded') {
+                    dl++;
+                } else {
+                    cached++;
                 }
                 zones.push({
                     file: sample.filename,
@@ -233,36 +295,51 @@ async function processArt({ files, vscoPath, artType, artId, loopMode, keyRange,
     console.log(
         `    ✓ ${zones.length} zones — ${dl} downloaded, ${cached} cached${errors > 0 ? `, ${errors} errors` : ''}`
     );
-    if (zones.length === 0) return null;
+    if (zones.length === 0) {
+        return null;
+    }
     return { type: artType, id: artId, zones };
 }
 
 // ─── Fetch file list via SFZ-free approach: built from common patterns ──
 
-async function fetchFileList(vscoPath) {
+async function fetchFileList(vscoPath: string) {
     // SFZ-free approach: scrape the directory listing HTML from github directly.
     // This avoids the restrictive 60 req/hr API limit from api.github.com.
     const url = `https://github.com/sgossner/VSCO-2-CE/tree/${VSCO_REVISION}/${vscoPath.split('/').map(encodeURIComponent).join('/')}`;
     const res = await fetch(url);
     if (!res.ok) {
-        if (res.status === 429) return null; // Extreme HTTP rate limiting
+        if (res.status === 429) {
+            return null;
+        }
         console.warn(`    ⚠️  Failed to fetch HTML tree: ${res.status}`);
         return null;
     }
     const html = await res.text();
-    const regex = new RegExp('/sgossner/VSCO-2-CE/blob/' + VSCO_REVISION + '/([^"]+\\.wav)', 'gi');
+    const regex = new RegExp(`/sgossner/VSCO-2-CE/blob/${VSCO_REVISION}/([^"]+\\.wav)`, 'gi');
     const matches = [...html.matchAll(regex)];
-    const uniqueFiles = new Set();
+    const uniqueFiles = new Set<string>();
     for (const match of matches) {
-        const fullPath = decodeURIComponent(match[1]);
-        uniqueFiles.add(fullPath.split('/').pop());
+        const captured = match[1];
+        if (captured === undefined) {
+            continue;
+        }
+        const fullPath = decodeURIComponent(captured);
+        const filename = fullPath.split('/').pop();
+        if (filename !== undefined) {
+            uniqueFiles.add(filename);
+        }
     }
     return [...uniqueFiles];
 }
 
 // ─── Instrument definitions with all expected articulations ─────────────
 
-const INSTRUMENTS = [
+const INSTRUMENTS: {
+    id: string;
+    keyRange: [number, number];
+    articulations: { artType: string; artId: number; loopMode: string; vscoPath: string }[];
+}[] = [
     {
         id: 'violin-1',
         keyRange: [55, 103],
@@ -399,6 +476,31 @@ const INSTRUMENTS = [
     },
 ];
 
+async function readExistingArticulations(manifestPath: string, id: string): Promise<{ type?: unknown }[]> {
+    if (!existsSync(manifestPath)) {
+        return [];
+    }
+    try {
+        const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+        if (
+            !manifest ||
+            typeof manifest !== 'object' ||
+            !('articulations' in manifest) ||
+            !Array.isArray(manifest.articulations)
+        ) {
+            return [];
+        }
+        const entries: unknown[] = manifest.articulations;
+        if (entries.every((entry): entry is { type?: unknown } => entry !== null && typeof entry === 'object')) {
+            return entries;
+        }
+        return [];
+    } catch {
+        console.warn(`  ⚠️  Could not read manifest for ${id}; rebuilding`);
+        return [];
+    }
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -415,26 +517,15 @@ async function main() {
 
         // Check if manifest already complete
         const manifestPath = join(outDir, 'manifest.json');
-        let existingArts = [];
-        if (existsSync(manifestPath)) {
-            try {
-                const m = JSON.parse(await readFile(manifestPath, 'utf8'));
-                existingArts = m.articulations?.map((a) => a.type) ?? [];
-            } catch {
-                /* ignore */
-            }
-        }
+        const resultArts = await readExistingArticulations(manifestPath, id);
 
-        const pending = articulations.filter((a) => !existingArts.includes(a.artType));
+        const pending = articulations.filter((a) => !resultArts.some((existing) => existing.type === a.artType));
         if (pending.length === 0) {
             console.log(`✓ ${id} — already complete, skipping`);
             continue;
         }
 
         console.log(`\n📂 ${id} (${pending.length} articulations to fetch)`);
-
-        const resultArts =
-            existingArts.length > 0 ? JSON.parse(await readFile(manifestPath, 'utf8')).articulations : [];
 
         for (const art of pending) {
             console.log(`  🎵 ${art.artType} (${art.vscoPath})`);
@@ -461,7 +552,9 @@ async function main() {
                 keyRange,
             });
 
-            if (result) resultArts.push(result);
+            if (result) {
+                resultArts.push(result);
+            }
         }
 
         if (resultArts.length > 0) {
@@ -485,7 +578,7 @@ async function main() {
     }
 }
 
-main().catch((err) => {
-    console.error('❌', err);
+main().catch((error) => {
+    console.error('❌', error);
     process.exit(1);
 });

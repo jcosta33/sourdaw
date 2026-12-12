@@ -18,8 +18,6 @@
     "extends": "./scripts/tsconfig.json",
     "include": ["scripts"],
     "exclude": [
-        "scripts/download-levain-samples-direct.ts", // 27
-        "scripts/download-levain-samples.ts", // 25
         "scripts/__tests__/check-dependency-boundaries.spec.ts" // 11
     ]
 }
