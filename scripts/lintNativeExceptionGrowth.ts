@@ -52,7 +52,7 @@ function parse(text: string): ObjectValue {
 
 function overrides(config: ObjectValue): ObjectValue[] {
     if (!Array.isArray(config.overrides)) {
-        throw new Error(`${CONFIG}: overrides must be an array.`);
+        throw new TypeError(`${CONFIG}: overrides must be an array.`);
     }
     return config.overrides.map((entry) => object(entry, 'override'));
 }
@@ -72,7 +72,7 @@ function protectedEntries(rules: unknown): [string, unknown][] {
 }
 
 function isOff(setting: unknown): boolean {
-    const severity = Array.isArray(setting) ? setting[0] : setting;
+    const severity: unknown = Array.isArray(setting) ? setting[0] : setting;
     return severity === 'off' || severity === 'allow' || severity === 0;
 }
 
@@ -130,8 +130,8 @@ function positiveScopes(
     );
 }
 
-function disabled(config: ObjectValue): Set<string> {
-    const associations = new Set<string>();
+function disabled(config: ObjectValue): Map<string, { rule: string; file: string }> {
+    const associations = new Map<string, { rule: string; file: string }>();
     for (const entry of overrides(config)) {
         if (
             entry.plugins !== undefined &&
@@ -147,7 +147,7 @@ function disabled(config: ObjectValue): Set<string> {
                 throw new Error(`${CONFIG}: ${rule} disabled override cannot use excludeFiles.`);
             }
             for (const file of strings(entry.files, 'disabled override files')) {
-                associations.add(`${rule}\0${file}`);
+                associations.set(`${rule}\0${file}`, { rule, file });
             }
         }
     }
@@ -180,9 +180,8 @@ export function findNativeExceptionGrowth(baseText: string, headText: string): s
         }
     }
     const oldDisabled = disabled(base);
-    for (const association of disabled(head)) {
+    for (const [association, { rule, file }] of disabled(head)) {
         if (!oldDisabled.has(association)) {
-            const [rule, file] = association.split('\0');
             findings.push(`${file}: new ${rule} exemption in ${CONFIG}; exemptions may only be removed.`);
         }
     }

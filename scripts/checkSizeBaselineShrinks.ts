@@ -190,12 +190,14 @@ export async function runSizeBaselineCheck(root: string): Promise<number> {
         if (!nativeAtBase && nativeAtHead) {
             throw new Error(`${NATIVE_CONFIG}: absent at merge base; cannot verify exemptions.`);
         }
-        const nativeFindings = nativeAtBase
-            ? (await import('./lintNativeExceptionGrowth.ts')).findNativeExceptionGrowth(
-                  git(root, ['show', `${mergeBase}:${NATIVE_CONFIG}`]),
-                  readFileSync(resolve(root, NATIVE_CONFIG), 'utf8')
-              )
-            : [];
+        let nativeFindings: string[] = [];
+        if (nativeAtBase) {
+            const { findNativeExceptionGrowth } = await import('./lintNativeExceptionGrowth.ts');
+            nativeFindings = findNativeExceptionGrowth(
+                git(root, ['show', `${mergeBase}:${NATIVE_CONFIG}`]),
+                readFileSync(resolve(root, NATIVE_CONFIG), 'utf8')
+            );
+        }
         const findings = [
             ...(await checkSizeBaselineShrinks(root)),
             ...(await checkQualityBudgetShrinks(root)),
