@@ -117,6 +117,14 @@ const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
 
+const getHeader = (name: string): HTMLElement => {
+    const header = screen.getByText(name).closest<HTMLElement>('.relative');
+    if (!header) {
+        throw new Error(`Expected header container for ${name}`);
+    }
+    return header;
+};
+
 describe('TrackHeader', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -132,16 +140,15 @@ describe('TrackHeader', () => {
         expect(screen.getByText('Test Track')).toBeInTheDocument();
     });
 
-    it('should have correct role and aria attributes', () => {
-        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
-        const row = screen.getByRole('row');
-        expect(row).toHaveAttribute('aria-selected', 'false');
-    });
+    it.each([
+        ['regular', mockTrack],
+        ['compact folder', mockFolderTrack],
+    ] as const)('does not expose row or selection semantics on the %s header itself', (_variant, track) => {
+        const { container } = renderWithTooltip(<TrackHeader track={track} isSelected={true} />);
 
-    it('should show aria-selected true when selected', () => {
-        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={true} />);
-        const row = screen.getByRole('row');
-        expect(row).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText(track.name)).toBeInTheDocument();
+        expect(screen.queryByRole('row')).not.toBeInTheDocument();
+        expect(container.querySelector('[aria-selected]')).toBeNull();
     });
 
     it('should render Mute button', () => {
@@ -173,12 +180,12 @@ describe('TrackHeader', () => {
     it('marks a hidden track as hidden and dims it, and marks nothing on a shown track', () => {
         const { unmount } = renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
         expect(screen.queryByTestId('track-hidden-badge')).not.toBeInTheDocument();
-        expect(screen.getByRole('row')).not.toHaveClass('opacity-50');
+        expect(getHeader('Test Track')).not.toHaveClass('opacity-50');
         unmount();
 
         renderWithTooltip(<TrackHeader track={{ ...mockTrack, hidden: true }} isSelected={false} />);
         expect(screen.getByTestId('track-hidden-badge')).toHaveTextContent('Hidden');
-        expect(screen.getByRole('row')).toHaveClass('opacity-50');
+        expect(getHeader('Test Track')).toHaveClass('opacity-50');
     });
 
     it('marks a hidden folder row as hidden', () => {
@@ -212,7 +219,8 @@ describe('TrackHeader', () => {
                     <TrackHeader track={mockFolderTrack} isSelected={false} />
                 </>
             );
-            const readHeights = () => screen.getAllByRole('row').map((row) => row.style.height);
+            const readHeights = () =>
+                ['Test Track', 'Taller Track', 'Folder Track'].map((name) => getHeader(name).style.height);
 
             expect(readHeights()).toEqual(['64px', '80px', '26px']);
             act(() => setTrackHeight('large'));
