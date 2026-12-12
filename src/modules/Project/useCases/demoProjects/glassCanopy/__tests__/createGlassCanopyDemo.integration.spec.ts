@@ -9,11 +9,17 @@ import {
     flushAutomergeStorageWrites,
     resetAutomergeStorageProjections,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { markerStore, sanitizeTrackSnapshot, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import {
+    defaultVcaGroupState,
+    markerStore,
+    sanitizeTrackSnapshot,
+    trackStore,
+    vcaGroupStore,
+} from '#/modules/Arrangement/stores';
 import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { registerHandlerMap } from '#/modules/Command/stores';
-import { executeAppAction } from '#/modules/Command/useCases';
+import { registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { executeAppAction, getUndoRedoHandlers } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
@@ -23,22 +29,33 @@ import {
     registerCrdtStorageRuntime,
     replaceCrdtDocInLineage,
 } from '#/modules/CrdtDocument/useCases';
-import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
+import { chordTrackStore, defaultGrooveTemplateState, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
+import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
-import { transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+import { getTimeSignatureAtBeat } from '#/modules/Transport/useCases';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
-import { arrangementStore } from '../../../../stores/arrangementStore';
-import { projectStore } from '../../../../stores/projectStore';
+import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
+import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 
 import {
     GLASS_CANOPY_EXPECTED_AUTOMATION,
     GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS,
 } from './glassCanopyExpectedState';
 
-import type { Track } from '#/modules/Arrangement/stores';
+import type { MarkerStoreState, Track, VcaGroupState } from '#/modules/Arrangement/stores';
 import type { AutomationLane } from '#/modules/Automation/stores';
-import type { ChordTrackState, MidiStoreState } from '#/modules/MIDI/stores';
+import type {
+    ChordTrackState,
+    GrooveTemplateAssignment,
+    GrooveTemplateState,
+    MidiStoreState,
+} from '#/modules/MIDI/stores';
+import type { TimeSignatureMapStoreState, TransportState } from '#/modules/Transport/stores';
+
+import type { ArrangementStoreState } from '../../../../stores/arrangementStore';
+import type { ProjectStoreState } from '../../../../stores/projectStore';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
@@ -60,60 +77,244 @@ function absoluteNotes(track: Track) {
 
 type DurableMidiState = Pick<MidiStoreState, 'notesByClipId' | 'ccByClipId' | 'pitchBendByClipId'>;
 
+type DurableTransportState = Omit<
+    TransportState,
+    'isPlaying' | 'isRecording' | 'overdubEnabled' | 'playheadPosition' | 'scheduleGrainMs'
+>;
+type DurableProjectState = Pick<
+    ProjectStoreState,
+    'projectId' | 'name' | 'createdAt' | 'updatedAt' | 'keyRoot' | 'scaleName' | 'tuning' | 'productionBrief'
+>;
+type RawCrdtEntity<Value> = { deleted: boolean; value: Value };
+type RawGrooveTemplateState = {
+    templates: Record<string, RawCrdtEntity<GrooveTemplateState['templates'][number]>>;
+    assignments: Record<string, RawCrdtEntity<GrooveTemplateAssignment>>;
+};
 type RawProjectRoot = {
     tracks: { tracks: Track[] };
     midi: DurableMidiState;
     automation: { lanes: AutomationLane[] };
     chordTrack: {
         enabled: boolean;
-        events: Record<string, { deleted: boolean; value: ChordTrackState['events'][number] }>;
+        events: Record<string, RawCrdtEntity<ChordTrackState['events'][number]>>;
     };
+    transport: DurableTransportState;
+    projectMeta: DurableProjectState;
+    markers: MarkerStoreState;
+    vcaGroups: VcaGroupState;
+    grooveTemplates: RawGrooveTemplateState;
+    arrangements: ArrangementStoreState;
+    timeSignatureMap?: TimeSignatureMapStoreState;
+};
+
+type DurableSnapshotInput = {
+    tracks: readonly Track[];
+    midi: DurableMidiState;
+    chordTrack: ChordTrackState | null | undefined;
+    automationLanes: readonly AutomationLane[];
+    transport: DurableTransportState;
+    projectMeta: DurableProjectState;
+    markers: MarkerStoreState;
+    vcaGroups: VcaGroupState;
+    grooveTemplates: GrooveTemplateState;
+    arrangements: ArrangementStoreState;
+    timeSignatureMap: TimeSignatureMapStoreState;
 };
 
 function cloneDurableTracks(tracks: readonly Track[]): Track[] {
     return sanitizeTrackSnapshot({ tracks: structuredClone(tracks), selectedTrackId: null }).tracks;
 }
 
-function durableSnapshot(
-    tracks: readonly Track[],
-    midi: DurableMidiState,
-    chordTrack: ChordTrackState | null | undefined,
-    automationLanes: readonly AutomationLane[]
-) {
+function durableTransportState(state: TransportState | null | undefined): DurableTransportState {
+    const {
+        tempo,
+        timeSignatureNumerator,
+        timeSignatureDenominator,
+        isLooping,
+        loopStart,
+        loopEnd,
+        metronomeEnabled,
+        metronomeVolume,
+        punchInEnabled,
+        punchInBeat,
+        punchOutBeat,
+        countInEnabled,
+        countInBars,
+        preRollEnabled,
+        preRollBars,
+        masterGain,
+    } = state ?? defaultTransportState;
     return {
-        tracks: cloneDurableTracks(tracks),
-        notesByClipId: structuredClone(midi.notesByClipId),
-        ccByClipId: structuredClone(midi.ccByClipId),
-        pitchBendByClipId: structuredClone(midi.pitchBendByClipId),
-        automationLanes: structuredClone(automationLanes),
+        tempo,
+        timeSignatureNumerator,
+        timeSignatureDenominator,
+        isLooping,
+        loopStart,
+        loopEnd,
+        metronomeEnabled,
+        metronomeVolume,
+        punchInEnabled,
+        punchInBeat,
+        punchOutBeat,
+        countInEnabled,
+        countInBars,
+        preRollEnabled,
+        preRollBars,
+        masterGain,
+    };
+}
+
+function durableProjectState(state: ProjectStoreState | null | undefined): DurableProjectState {
+    const { projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief } =
+        state ?? defaultProjectStoreState;
+    return structuredClone({ projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief });
+}
+
+function activeCrdtValues<Value>(entities: Record<string, RawCrdtEntity<Value>>): Value[] {
+    return Object.entries(entities)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .flatMap(([, entity]) => (entity.deleted ? [] : [structuredClone(entity.value)]));
+}
+
+function durableSnapshot(input: DurableSnapshotInput) {
+    const grooveTemplates = structuredClone(input.grooveTemplates);
+    grooveTemplates.templates.sort((left, right) => left.id.localeCompare(right.id));
+    grooveTemplates.assignments.sort(
+        (left, right) =>
+            left.consumerType.localeCompare(right.consumerType) || left.consumerId.localeCompare(right.consumerId)
+    );
+    return {
+        tracks: cloneDurableTracks(input.tracks),
+        notesByClipId: structuredClone(input.midi.notesByClipId),
+        ccByClipId: structuredClone(input.midi.ccByClipId),
+        pitchBendByClipId: structuredClone(input.midi.pitchBendByClipId),
+        automationLanes: structuredClone(input.automationLanes),
         chordTrack: {
-            enabled: chordTrack?.enabled ?? false,
-            events: structuredClone(chordTrack?.events ?? []),
+            enabled: input.chordTrack?.enabled ?? false,
+            events: structuredClone(input.chordTrack?.events ?? []),
         },
+        transport: structuredClone(input.transport),
+        projectMeta: structuredClone(input.projectMeta),
+        markers: structuredClone(input.markers),
+        vcaGroups: structuredClone(input.vcaGroups),
+        grooveTemplates,
+        arrangements: structuredClone(input.arrangements),
+        timeSignatureMap: structuredClone(input.timeSignatureMap),
     };
 }
 
 function rawDurableSnapshot(doc: Automerge.Doc<RawProjectRoot>) {
     const raw = Automerge.toJS(doc);
-    const activeEntities = Object.values(raw.chordTrack.events).filter((entity) => !entity.deleted);
-    const events = activeEntities.map((entity) => entity.value);
+    const events = activeCrdtValues(raw.chordTrack.events);
     events.sort((left, right) => left.beat - right.beat || left.id.localeCompare(right.id));
-    return durableSnapshot(
-        raw.tracks.tracks,
-        raw.midi,
-        { enabled: raw.chordTrack.enabled, events },
-        raw.automation.lanes
-    );
+    return durableSnapshot({
+        tracks: raw.tracks.tracks,
+        midi: raw.midi,
+        chordTrack: { enabled: raw.chordTrack.enabled, events },
+        automationLanes: raw.automation.lanes,
+        transport: raw.transport,
+        projectMeta: raw.projectMeta,
+        markers: raw.markers,
+        vcaGroups: raw.vcaGroups,
+        grooveTemplates: {
+            templates: activeCrdtValues(raw.grooveTemplates.templates),
+            assignments: activeCrdtValues(raw.grooveTemplates.assignments),
+        },
+        arrangements: raw.arrangements,
+        timeSignatureMap: raw.timeSignatureMap ?? { changes: [] },
+    });
 }
 
 function projectedDurableSnapshot() {
     const midi = midiStore.value ?? { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} };
-    return durableSnapshot(
-        trackStore.value?.tracks ?? [],
+    return durableSnapshot({
+        tracks: trackStore.value?.tracks ?? [],
         midi,
-        chordTrackStore.value,
-        automationStore.value?.lanes ?? []
+        chordTrack: chordTrackStore.value,
+        automationLanes: automationStore.value?.lanes ?? [],
+        transport: durableTransportState(transportStore.value),
+        projectMeta: durableProjectState(projectStore.value),
+        markers: markerStore.value ?? { markers: [], sections: [] },
+        vcaGroups: vcaGroupStore.value ?? defaultVcaGroupState,
+        grooveTemplates: grooveTemplateStore.value ?? defaultGrooveTemplateState,
+        arrangements: arrangementStore.value ?? defaultArrangementStoreState,
+        timeSignatureMap: timeSignatureMapStore.value ?? { changes: [] },
+    });
+}
+
+function emptyDurableProjection() {
+    return durableSnapshot({
+        tracks: [],
+        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+        chordTrack: null,
+        automationLanes: [],
+        transport: durableTransportState(null),
+        projectMeta: { ...durableProjectState(null), projectId: undefined },
+        markers: { markers: [], sections: [] },
+        vcaGroups: defaultVcaGroupState,
+        grooveTemplates: defaultGrooveTemplateState,
+        arrangements: defaultArrangementStoreState,
+        timeSignatureMap: { changes: [] },
+    });
+}
+
+function expectFourFourMeter(): void {
+    expect([transportStore.value?.timeSignatureNumerator, transportStore.value?.timeSignatureDenominator]).toEqual([
+        4, 4,
+    ]);
+    expect([0, 4, 332, 335].map((beat) => getTimeSignatureAtBeat(beat))).toEqual([
+        { numerator: 4, denominator: 4 },
+        { numerator: 4, denominator: 4 },
+        { numerator: 4, denominator: 4 },
+        { numerator: 4, denominator: 4 },
+    ]);
+}
+
+async function expectRealMidiEditCanBeUndone(clipId: string): Promise<void> {
+    const current = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(current, 'Glass Canopy document before a real edit');
+    const originalRawNotes = structuredClone(rawDurableSnapshot(current).notesByClipId[clipId]);
+    const originalProjectedNotes = structuredClone(midiStore.value?.notesByClipId[clipId]);
+    assert.isDefined(originalRawNotes, 'raw theme notes');
+    expect(originalProjectedNotes).toEqual(originalRawNotes);
+    const originalPastLength = undoStore.value?.past.length ?? 0;
+    const originalFutureLength = undoStore.value?.future.length ?? 0;
+    const addedNote = {
+        id: 'glass-canopy-editability-note',
+        pitch: 79,
+        startBeat: 3.75,
+        duration: 0.25,
+        velocity: 72,
+    };
+
+    await executeAppAction({ type: 'addNotes', payload: { clipId, notes: [addedNote] } });
+
+    const edited = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(edited, 'Glass Canopy document after a real edit');
+    const editedNotes = [
+        { source: 'raw CRDT', notes: rawDurableSnapshot(edited).notesByClipId[clipId] },
+        { source: 'MIDI projection', notes: midiStore.value?.notesByClipId[clipId] },
+    ];
+    for (const { source, notes } of editedNotes) {
+        expect(notes, `${source} contains the edit`).toHaveLength(originalRawNotes.length + 1);
+        expect(notes, `${source} contains the added note`).toContainEqual(expect.objectContaining(addedNote));
+    }
+    expect(undoStore.value?.past).toHaveLength(originalPastLength + 1);
+    expect(undoStore.value?.past.at(-1)?.label).toBe('Add 1 MIDI note');
+    expect(undoStore.value?.future).toHaveLength(originalFutureLength);
+
+    await executeAppAction({ type: 'undo' });
+
+    const undone = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(undone, 'Glass Canopy document after Undo');
+    expect(rawDurableSnapshot(undone).notesByClipId[clipId], 'Undo restores raw CRDT notes exactly').toEqual(
+        originalRawNotes
     );
+    expect(midiStore.value?.notesByClipId[clipId], 'Undo restores the MIDI projection exactly').toEqual(
+        originalProjectedNotes
+    );
+    expect(undoStore.value?.past).toHaveLength(originalPastLength);
+    expect(undoStore.value?.future).toHaveLength(originalFutureLength + 1);
 }
 
 function expectColdReopenPreservesDurableState(): void {
@@ -121,7 +322,9 @@ function expectColdReopenPreservesDurableState(): void {
     assert.isDefined(current, 'Glass Canopy root document');
     const originalRaw = rawDurableSnapshot(current);
     const originalProjection = projectedDurableSnapshot();
-    expect(originalRaw, 'initial raw CRDT truth matches its projections').toEqual(originalProjection);
+    for (const key of Object.keys(originalProjection) as Array<keyof typeof originalProjection>) {
+        expect(originalRaw[key], `initial raw CRDT ${key} matches its projection`).toEqual(originalProjection[key]);
+    }
     expect(originalRaw.tracks).toHaveLength(45);
     expect(originalRaw.tracks.filter((track) => track.kind === 'midi')).toHaveLength(30);
     expect(
@@ -141,14 +344,9 @@ function expectColdReopenPreservesDurableState(): void {
     const loaded = Automerge.load<RawProjectRoot>(Automerge.save(current));
     expect(rawDurableSnapshot(loaded), 'serialized raw CRDT truth survives Automerge.load').toEqual(originalRaw);
     resetAutomergeStorageProjections('root');
-    expect(projectedDurableSnapshot(), 'reopen starts from independently cleared projections').toEqual({
-        tracks: [],
-        notesByClipId: {},
-        ccByClipId: {},
-        pitchBendByClipId: {},
-        automationLanes: [],
-        chordTrack: { enabled: false, events: [] },
-    });
+    expect(projectedDurableSnapshot(), 'reopen starts from independently cleared projections').toEqual(
+        emptyDurableProjection()
+    );
     replaceCrdtDocInLineage({ id: 'root', doc: loaded });
     expect(inspectCurrentAgentProjectRepairState(), 'loaded project repair inspection').toBeNull();
     expect(agentProjectRepairStateStore.value, 'published repair gate before hydration').toBeNull();
@@ -163,6 +361,7 @@ function expectColdReopenPreservesDurableState(): void {
     expect(reopenedRaw, 'reopened raw CRDT truth').toEqual(originalRaw);
     expect(reopenedProjection, 'freshly hydrated projections').toEqual(originalProjection);
     expect(reopenedProjection, 'reopened projections match reopened raw CRDT truth').toEqual(reopenedRaw);
+    expectFourFourMeter();
 }
 
 it('loads Glass Canopy as a complete editable orchestral performance with ten Levain sections', async () => {
@@ -171,13 +370,18 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     registerDeviceEnginePorts();
     registerProjectLifecycle();
     registerProjectSlotProjections();
-    registerHandlerMap({ createProjectFromTemplate: handleCreateProjectFromTemplate });
+    registerHandlerMap({
+        createProjectFromTemplate: handleCreateProjectFromTemplate,
+        ...getMidiNoteTransformHandlers(),
+        ...getUndoRedoHandlers(),
+    });
     createCrdtDoc('root');
 
     await executeAppAction({ type: 'createProjectFromTemplate', payload: { templateId: 'demo-glass-canopy' } });
 
     expect(projectStore.value).toMatchObject({ name: 'Glass Canopy (Demo)', keyRoot: 2, scaleName: 'major' });
     expect(transportStore.value).toMatchObject({ tempo: 74, loopEnd: 336, isLooping: true });
+    expectFourFourMeter();
     expect(336 * (60 / 74)).toBeCloseTo(272.43, 2);
 
     const tracks = trackStore.value?.tracks ?? [];
@@ -274,6 +478,10 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         const notes = absoluteNotes(track);
         expect(notes, `${track.name}: playable MIDI content`).not.toHaveLength(0);
         expect(track.clips.map((clip) => [clip.startBeat, clip.endBeat])).toEqual([[0, 336]]);
+        expect(
+            track.clips.every((clip) => !clip.locked),
+            `${track.name}: every score clip is editable`
+        ).toBe(true);
         for (const note of notes) {
             expect(note.startBeat, `${track.name}: note starts inside its clip`).toBeGreaterThanOrEqual(0);
             expect(note.startBeat + note.duration, `${track.name}: note ends inside its clip`).toBeLessThanOrEqual(336);
@@ -789,4 +997,5 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     expect(arrangement.midi.pitchBendByClipId).toEqual(midiStore.value?.pitchBendByClipId);
 
     expectColdReopenPreservesDurableState();
-});
+    await expectRealMidiEditCanBeUndone(themeClip.id);
+}, 60_000);

@@ -921,6 +921,7 @@ impl LevainEngine {
                         // Trigger replaces this unheard attack in its own slot,
                         // cancelling its pending PCM and realism callback.
                         voice_idx = from_voice;
+                        self.legato.rebind_last_held_voice(from_voice);
                         LegatoResult::Normal
                     } else if voice.is_sounding() {
                         result
@@ -4063,15 +4064,15 @@ mod tests {
     }
 
     #[test]
-    fn seeded_humanized_queued_notes_keep_the_shipped_thirty_two_voice_workload() {
+    fn seeded_humanized_queued_notes_keep_one_continuous_legato_voice() {
         let mut engine = engine_with_sawtooth_zone_voices(64);
         engine.set_instrument("violin-1");
         for index in 0..64 {
             engine.note_on((21 + index * 87 / 64) as u8, 100);
         }
-        assert_eq!(engine.active_voice_count(), 32);
+        assert_eq!(engine.active_voice_count(), 1);
         render(&mut engine, 128);
-        assert_eq!(engine.active_voice_count(), 32);
+        assert_eq!(engine.active_voice_count(), 1);
     }
 
     #[test]

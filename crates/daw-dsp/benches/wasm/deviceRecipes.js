@@ -985,13 +985,14 @@ export function buildDevices({
     // `SyntheticGlide` for any note within `MAX_LEGATO_INTERVAL` (12 semitones,
     // `levain/types.rs:199`) of a held one, which *reuses* the held voice
     // instead of triggering the allocated one. 64 notes spread across the 88-key
-    // range are ~1.4 semitones apart, so every other one glides: the pool
-    // settles at 32 and stays there.
+    // range are ~1.4 semitones apart. Every successive note rebinds the actual
+    // sounding slot, including after a synthetic glide, so the pool settles at
+    // one continuous line and stays there.
     //
-    // The row is reported at the 32 it reaches rather than at a 64 obtained by
-    // switching off a shipped default. This is the same shape as the Fermenter
-    // finding — a constructed pool size that the device cannot actually fill —
-    // and the assertion below is what would catch it changing.
+    // The row is reported at the single voice it reaches rather than at a 64
+    // obtained by switching off a shipped default. This is the same shape as the
+    // Fermenter finding — a constructed pool size that the device cannot actually
+    // fill — and the assertion below is what would catch it changing.
     if (wanted('levain')) {
         const struck = 64;
         const frameCount = 48_000;
@@ -1028,12 +1029,12 @@ export function buildDevices({
         devices.push(
             heldInstrument({
                 id: 'levain',
-                label: 'Levain (32 sounding voices, looped zone)',
-                note: 'levainProcessor.ts:155 constructs 64 = MAX_VOICES_WASM; shipped legato collapses 64 note-ons to 32 voices',
+                label: 'Levain (1 continuous legato voice, looped zone)',
+                note: 'levainProcessor.ts:155 constructs 64 = MAX_VOICES_WASM; shipped legato rebinds 64 note-ons to one continuous voice',
                 instance,
                 module: dsp,
                 struck,
-                expectSounding: 32,
+                expectSounding: 1,
                 activeVoices: () => instance.active_voices(),
             })
         );
