@@ -207,13 +207,19 @@ fn percussion_shaping_leaves_other_percussion_engines_alone() {
 
 #[test]
 fn an_fm_tone_lock_bends_the_amount_for_one_hit() {
-    let mut engine = fm_engine(SAMPLE_RATE, 0.5, Some(2.3), 1.0);
-    engine.set_pad_param_lock_by_id(PAD, TONE_LOCK_ID, 0.9);
+    let mut engine = fm_engine(SAMPLE_RATE, 0.5, Some(2.0), 1.0);
+    engine.set_pad_param_lock_by_id(PAD, TONE_LOCK_ID, 0.75);
     let locked = strike(&mut engine, VELOCITY);
-    let bright = strike(&mut fm_engine(SAMPLE_RATE, 0.9, Some(2.3), 1.0), VELOCITY);
-    assert_same_pcm(&locked, &bright, "the FM override uses the locked Tone");
 
-    let neutral = strike(&mut fm_engine(SAMPLE_RATE, 0.5, Some(2.3), 1.0), VELOCITY);
+    // Tone 0.75 puts the depth halfway between the authored 2 and the maximum 8.
+    let explicit_bright = strike(&mut fm_engine(SAMPLE_RATE, 0.5, Some(5.0), 0.0), VELOCITY);
+    assert_same_pcm(
+        &locked,
+        &explicit_bright,
+        "the FM override uses the locked Tone",
+    );
+
+    let neutral = strike(&mut fm_engine(SAMPLE_RATE, 0.5, Some(2.0), 0.0), VELOCITY);
     assert_same_pcm(
         &strike(&mut engine, VELOCITY),
         &neutral,
