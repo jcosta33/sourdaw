@@ -1,5 +1,16 @@
 import { type SoundPreset } from '../../models/SoundPreset';
 
+import { createDeviceState } from '../device/deviceCreationState';
+
+export const TOASTER_DEFAULT_PRESET_ID = 'toaster-default';
+
+export function createSidebarPresetDeviceState(preset: SoundPreset, deviceType: string) {
+    if (preset.isFactory && preset.id === TOASTER_DEFAULT_PRESET_ID && deviceType === 'toaster') {
+        return createDeviceState(deviceType);
+    }
+    return undefined;
+}
+
 /**
  * Sidebar instrument shortcuts are catalog entries, not presentation-owned
  * device writes. Keeping them here lets the command compiler materialize and
@@ -40,7 +51,7 @@ export const SIDEBAR_INSTRUMENT_PRESETS: readonly SoundPreset[] = Object.freeze(
         isFactory: true,
     },
     {
-        id: 'toaster-default',
+        id: TOASTER_DEFAULT_PRESET_ID,
         name: 'Toaster Kit',
         category: 'drums',
         description: 'Toaster drum machine',

@@ -2,11 +2,13 @@ import { hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCas
 import { createHandler } from '#/utils/createHandler';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { type Device, type Track } from '../../stores/trackStore';
 import { writeDeviceToProject } from '../../useCases/device/addDevice';
 import { applyDeviceChainRuntimeDelta } from '../../useCases/device/applyDeviceChainRuntimeDelta';
+import { createDeviceState } from '../../useCases/device/deviceCreationState';
 import {
     getRuntimeDeviceDeltaPostCommitFailure,
     type RuntimeDeviceDeltaPostCommitError,
@@ -180,45 +182,45 @@ function isCommittedDeviceStillAuthoritative(trackId: string, committedDevice: D
     );
 }
 
+function matchesDeviceCreationState(action: AddDeviceAction, context?: HandlerValidationContext): boolean {
+    const { deviceType, initialDeviceState } = action.payload;
+    if (context?.replaysRecordedHistory) {
+        return initialDeviceState === undefined || deviceType === 'toaster';
+    }
+    return jsonValuesEqual(initialDeviceState, createDeviceState(deviceType));
+}
+
 export const handleAddDevice = createHandler<'addDevice'>({
-    validate: (action, context) => resolveDeviceIndex(action, context).status === 'resolved',
+    materializeCommandArguments: (action, context) => {
+        if (context?.undoEntryId !== undefined) {
+            return;
+        }
+        const state = createDeviceState(action.payload.deviceType);
+        if (state === undefined) {
+            delete action.payload.initialDeviceState;
+        } else {
+            action.payload.initialDeviceState = state;
+        }
+    },
+    validate: (action, context) =>
+        matchesDeviceCreationState(action, context) && resolveDeviceIndex(action, context).status === 'resolved',
     execute: (action, context) => {
         const resolution = resolveDeviceIndex(action);
-        if (resolution.status === 'conflict') {
+        if (resolution.status === 'conflict' || !matchesDeviceCreationState(action, context)) {
             return { status: 'conflict' };
         }
         const deviceId = ensureDeviceId(action);
         const beforeTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
         const before = beforeTrack ? structuredClone(beforeTrack) : null;
-        let addedDevice: Device | null;
-        if (context?.executionMode === 'isolated-preview') {
-            addedDevice = writeDeviceToProject(
-                action.payload.trackId,
-                action.payload.deviceType,
-                undefined,
-                deviceId,
-                resolution.deviceIndex,
-                undefined
-            );
-        } else if (resolution.deviceIndex !== undefined) {
-            addedDevice = writeDeviceToProject(
-                action.payload.trackId,
-                action.payload.deviceType,
-                undefined,
-                deviceId,
-                resolution.deviceIndex,
-                undefined
-            );
-        } else {
-            addedDevice = writeDeviceToProject(
-                action.payload.trackId,
-                action.payload.deviceType,
-                undefined,
-                deviceId,
-                undefined,
-                undefined
-            );
-        }
+        const addedDevice = writeDeviceToProject(
+            action.payload.trackId,
+            action.payload.deviceType,
+            undefined,
+            deviceId,
+            resolution.deviceIndex,
+            undefined,
+            action.payload.initialDeviceState
+        );
         if (addedDevice !== null) {
             finalizeBareChain(action);
         }

@@ -1,4 +1,4 @@
-import { type ToasterKit } from '../models/ToasterKit';
+import { RESONATOR_TUNING_PARAM, type ToasterKit } from '../models/ToasterKit';
 
 import { TOASTER_ENGINE_MAP } from './toasterEngineMap';
 
@@ -111,7 +111,16 @@ export function projectToasterKitToEngineMessages({
         messages.push({ type: 'padParam', pad: index, name: 'send_reverb', value: pad.sendReverb });
         messages.push({ type: 'padParam', pad: index, name: 'send_delay', value: pad.sendDelay });
 
-        for (const [name, value] of Object.entries(pad.engineParams)) {
+        // This mode is pad provenance. An older kit on the same runtime needs
+        // an explicit zero, even when the engine type and saved tune match.
+        const { [RESONATOR_TUNING_PARAM]: resonatorTuning, ...engineParams } = pad.engineParams;
+        messages.push({
+            type: 'padParam',
+            pad: index,
+            name: RESONATOR_TUNING_PARAM,
+            value: resonatorTuning === 1 ? 1 : 0,
+        });
+        for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }
     }

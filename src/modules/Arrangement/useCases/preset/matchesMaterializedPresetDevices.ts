@@ -1,9 +1,11 @@
 import { findWithheldDeviceType } from '#/infra/release/deviceReleaseAdmission';
+import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
 import { type SoundPreset } from '../../models/SoundPreset';
 
 import { canonicalPresetDeviceParameters } from './canonicalPresetDeviceParameters';
+import { createSidebarPresetDeviceState } from './sidebarInstrumentPresets';
 
 function hasUniqueIds(values: readonly string[]): boolean {
     return new Set(values).size === values.length;
@@ -14,7 +16,11 @@ function hasBoundedId(value: string): boolean {
 }
 
 /** Rechecks a command snapshot against the authoritative catalog without trusting caller values or ids. */
-export function matchesMaterializedPresetDevices(preset: SoundPreset, devices: readonly DeviceSnapshot[]): boolean {
+export function matchesMaterializedPresetDevices(
+    preset: SoundPreset,
+    devices: readonly DeviceSnapshot[],
+    replaysRecordedHistory = false
+): boolean {
     if (
         preset.devices.length !== devices.length ||
         findWithheldDeviceType(preset.devices) !== undefined ||
@@ -28,12 +34,16 @@ export function matchesMaterializedPresetDevices(preset: SoundPreset, devices: r
         if (!device || !parameterValues) {
             return false;
         }
+        const deviceState = replaysRecordedHistory
+            ? undefined
+            : createSidebarPresetDeviceState(preset, presetDevice.type);
         const parameterIds = Object.keys(parameterValues);
         return (
             hasBoundedId(device.id) &&
             device.name === presetDevice.name &&
             device.type === presetDevice.type &&
             device.bypassed === false &&
+            (deviceState === undefined || jsonValuesEqual(deviceState, device.deviceState)) &&
             Object.keys(device.parameterValues).length === parameterIds.length &&
             parameterIds.every((parameterId) => device.parameterValues[parameterId] === parameterValues[parameterId])
         );

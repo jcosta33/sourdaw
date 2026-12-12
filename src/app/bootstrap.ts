@@ -152,7 +152,7 @@ import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProje
 import { registerCommandPorts } from './registerCommandPorts';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
-import { registerDeviceStateCopiers } from './registerDeviceStateCopiers';
+import { registerDeviceStatePorts } from './registerDeviceStatePorts';
 import { registerGlobalErrorHandlers } from './registerGlobalErrorHandlers';
 import { registerKernelPorts } from './registerKernelPorts';
 import { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';
@@ -213,7 +213,7 @@ function recoverInterruptedAgentWork(): void {
 
 function wireModuleEventBuses(): void {
     setVcaRuntimeProjectionDependencies({ reconcileVcaRuntimeGain });
-    registerDeviceStateCopiers();
+    registerDeviceStatePorts();
     setToasterGrooveAssignmentExecutor({ execute: executeUserAppAction });
     setArrangementEventBus(eventBus);
     setWorkspaceEventBus(eventBus);

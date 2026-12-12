@@ -61,7 +61,7 @@ export type PadState = {
     sendReverb: number; // 0-1
     sendDelay: number; // 0-1
 
-    // Engine-specific params (vary by engine type)
+    // Engine voicing overrides and persisted compatibility choices.
     engineParams: Record<string, number>;
 };
 
@@ -274,6 +274,19 @@ export function getValidMorphState(kit: ToasterKit): MorphState {
  * across it would leave pads unreachable or steps with no pad.
  */
 export const TOASTER_PAD_COUNT = 16;
+
+export const RESONATOR_TUNING_PARAM = 'resonator_tuning';
+
+/** Mark authored pads, including those that may later select an 808 engine. */
+export function with808ResonatorTuning(kit: ToasterKit): ToasterKit {
+    return {
+        ...kit,
+        pads: kit.pads.map((pad) => ({
+            ...pad,
+            engineParams: { ...pad.engineParams, [RESONATOR_TUNING_PARAM]: 1 },
+        })),
+    };
+}
 
 export function createDefaultKit(): ToasterKit {
     const numPads = TOASTER_PAD_COUNT;

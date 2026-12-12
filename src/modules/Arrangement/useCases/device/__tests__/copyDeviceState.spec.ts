@@ -10,7 +10,7 @@ const target = { id: 'target-device', type: 'yeast' };
 describe('copyDeviceState', () => {
     it('refuses to copy while the copier port is unfilled, naming the registrar', () => {
         expect(() => copyDeviceState(source, target)).toThrow(
-            'copyDeviceState: device state copiers are not registered; call registerDeviceStateCopiers() from #/app/registerDeviceStateCopiers'
+            'copyDeviceState: device state copiers are not registered; call registerDeviceStatePorts() from #/app/registerDeviceStatePorts'
         );
     });
 

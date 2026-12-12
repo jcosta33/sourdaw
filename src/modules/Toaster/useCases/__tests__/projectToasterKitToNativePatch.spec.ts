@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createDefaultKit, type ToasterKit } from '../../models/ToasterKit';
 import { toToasterKitState } from '../../models/ToasterKitState';
+import { createDefaultToasterDeviceState } from '../createDefaultToasterDeviceState';
 import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
 
 /** `crates/sourdaw-native/src/commands/graph.rs`'s `builtin_named_parameter` shape. */
@@ -25,6 +26,20 @@ describe('projectToasterKitToNativePatch', () => {
         // Milliseconds, not seconds: the native door converts at its own door,
         // exactly as the worklet's `toEngineKitParamValue` does for the web path.
         expect(patch.delay_time).toBe(kit.delayTime);
+    });
+
+    it('projects the authored opt-in and its ordered reset when a legacy chunk replaces it', () => {
+        const authored = projectToasterKitToNativePatch({ deviceState: createDefaultToasterDeviceState() });
+        const legacy = projectToasterKitToNativePatch({
+            deviceState: { version: 1, data: { kit: { pads: [{ engineType: 'kick-808', tune: -5 }] } } },
+        });
+
+        expect(authored.pad0_resonator_tuning).toBe(1);
+        expect(legacy.pad0_engine_type).toBe(authored.pad0_engine_type);
+        expect(legacy.pad0_tune).toBe(-5);
+        expect(legacy.pad0_resonator_tuning).toBe(0);
+        const keys = Object.keys(legacy).sort();
+        expect(keys.indexOf('pad0_engine_type')).toBeLessThan(keys.indexOf('pad0_resonator_tuning'));
     });
 
     it('produces only names the wire parameter carrier admits', () => {

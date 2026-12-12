@@ -998,6 +998,69 @@ describe('captureCommandBatchPreflightState', () => {
         expect(state.projectInvariantsValid).toBe(false);
     });
 
+    describe('device-local Toaster pattern IDs', () => {
+        function projectWithTwoKits(
+            options: {
+                secondDeviceType?: string;
+                secondDeviceId?: string;
+                secondPatternIds?: readonly string[];
+                savedArrangement?: boolean;
+            } = {}
+        ) {
+            const kit = (patternIds: readonly string[]) => ({
+                version: 1,
+                data: { kit: { patterns: patternIds.map((id) => ({ id })) } },
+            });
+            const tracks = {
+                tracks: [
+                    {
+                        id: 'drums',
+                        kind: 'folder',
+                        gain: 1,
+                        pan: 0,
+                        outputId: 'master',
+                        clips: [],
+                        sends: [],
+                        devices: [
+                            { id: 'toaster-one', type: 'toaster', deviceState: kit(['A1']) },
+                            {
+                                id: options.secondDeviceId ?? 'toaster-two',
+                                type: options.secondDeviceType ?? 'toaster',
+                                deviceState: kit(options.secondPatternIds ?? ['A1']),
+                            },
+                        ],
+                    },
+                ],
+            };
+            return options.savedArrangement
+                ? { tracks: { tracks: [] }, arrangements: { arrangements: [{ id: 'snapshot', tracks }] } }
+                : { tracks };
+        }
+
+        it.each([false, true])(
+            'admits the same pattern identity in independent kits (snapshot=%s)',
+            (savedArrangement) => {
+                const state = inspectInsideDocumentChange(projectWithTwoKits({ savedArrangement }));
+                expect(state.projectInvariantsValid).toBe(true);
+            }
+        );
+
+        it('rejects a duplicate within one Toaster kit', () => {
+            const state = inspectInsideDocumentChange(projectWithTwoKits({ secondPatternIds: ['A1', 'A1'] }));
+            expect(state.projectInvariantsValid).toBe(false);
+        });
+
+        it('still checks global IDs on Toaster devices', () => {
+            const state = inspectInsideDocumentChange(projectWithTwoKits({ secondDeviceId: 'drums' }));
+            expect(state.projectInvariantsValid).toBe(false);
+        });
+
+        it('keeps other devices and their opaque kit-shaped fields in the common ID namespace', () => {
+            const project = projectWithTwoKits({ secondDeviceType: 'fermenter', secondPatternIds: ['drums'] });
+            expect(inspectInsideDocumentChange(project).projectInvariantsValid).toBe(false);
+        });
+    });
+
     it('admits frozen MIDI take sources that copy the live row ids, the exact-original-rows contract', () => {
         // A re-key (Delete Time, split) freezes the clip's original rows, ids
         // included, on every fragment's take, so those ids repeat the live rows

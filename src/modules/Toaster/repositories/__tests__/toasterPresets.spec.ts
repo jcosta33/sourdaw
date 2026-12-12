@@ -75,21 +75,37 @@ describe('TOASTER_PRESETS', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
         expect(initPreset).toBeDefined();
 
-        expect(initPreset?.kit).toEqual({ ...createDefaultKit(), name: 'Blank Flour' });
+        expect(initPreset?.kit).toEqual({
+            ...createDefaultKit(),
+            name: 'Blank Flour',
+            pads: createDefaultKit().pads.map((pad) => ({ ...pad, engineParams: { resonator_tuning: 1 } })),
+        });
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {
         const classic = TOASTER_PRESETS.find((preset) => preset.id === '808-classic');
         const punchy = TOASTER_PRESETS.find((preset) => preset.id === '909-punchy');
 
-        expect(classic?.kit.pads[0]?.engineParams).toEqual({});
-        expect(punchy?.kit.pads[0]?.engineParams).toEqual({});
+        expect(classic?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
+        expect(punchy?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
+        expect(classic?.kit.pads.slice(6, 9).map((pad) => pad.engineType)).toEqual(['tom', 'tom', 'tom']);
     });
 
     it('stores the audible FM voicing controls on metallic pads', () => {
         const metallic = TOASTER_PRESETS.find((preset) => preset.id === 'fm-metallic');
 
-        expect(metallic?.kit.pads[1]?.engineParams).toEqual({ mod_ratio: 2.3, mod_amount: 3, feedback: 0.2 });
+        expect(metallic?.kit.pads[1]?.engineParams).toEqual({
+            mod_ratio: 2.3,
+            mod_amount: 3,
+            feedback: 0.2,
+            resonator_tuning: 1,
+        });
+    });
+
+    it('marks 808 tuning on all authored pads after factory overrides', () => {
+        for (const preset of TOASTER_PRESETS) {
+            expect(preset.kit.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
+        }
     });
 
     it('overrides only the kit-level fields a preset specifies, keeping the rest at baseline', () => {
