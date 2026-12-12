@@ -82,14 +82,22 @@ describe('PR product lint scope', () => {
         expect(fixture.plan()).toEqual({ mode: 'full' });
     });
 
-    it('keeps full lint when an inferred return can cause a floating promise in an untouched caller', () => {
+    it.each([
+        [
+            'an inferred return',
+            'export function score() { return 1; }\n',
+            'export function score() { return Promise.resolve(1); }\n',
+        ],
+        [
+            'a return annotation that looks up a body-local value',
+            'export function score(): typeof result { const result = 1; return result; }\n',
+            'export function score(): typeof result { const result = Promise.resolve(1); return result; }\n',
+        ],
+    ])('keeps full lint when %s can cause a floating promise in an untouched caller', (_label, before, after) => {
         const consumer = "import { score } from './score';\n\nscore();\n";
         const fixture = integrationFixture(
-            {
-                [PRODUCT]: 'export function score() { return 1; }\n',
-                'src/helpers/consumer.ts': consumer,
-            },
-            { [PRODUCT]: 'export function score() { return Promise.resolve(1); }\n' }
+            { [PRODUCT]: before, 'src/helpers/consumer.ts': consumer },
+            { [PRODUCT]: after }
         );
 
         expect(fixture.integration().diff).toBe(`M\0${PRODUCT}\0`);
@@ -101,6 +109,21 @@ describe('PR product lint scope', () => {
         ['import change', BEFORE, `import { other } from './other';\n${AFTER}`],
         ['export change', BEFORE, AFTER.replace('export ', 'export default ')],
         ['signature change', BEFORE, AFTER.replace('value: number', 'value: 1 | 2')],
+        [
+            'computed property in a return annotation',
+            "export function score(): { [key]: number } { const key = 'before'; return { [key]: 1 }; }\n",
+            "export function score(): { [key]: number } { const key = 'after'; return { [key]: 1 }; }\n",
+        ],
+        [
+            'type query in a generic constraint',
+            'export function score<Input extends typeof limit>(value: Input): Input { const limit = 1; return value; }\n',
+            'export function score<Input extends typeof limit>(value: Input): Input { const limit = 2; return value; }\n',
+        ],
+        [
+            'type query in a parameter annotation',
+            'const limit = 5; export function score(value: typeof limit): number { return value + 1; }\n',
+            'const limit = 5; export function score(value: typeof limit): number { return value + 2; }\n',
+        ],
         ['ambient declaration', BEFORE, `declare global { interface Window { score: number } }\n${AFTER}`],
         ['script without a module', BEFORE.replace('export ', ''), AFTER.replace('export ', '')],
         [
@@ -156,7 +179,11 @@ describe('PR product lint scope', () => {
 
     it('runs the file targets on the bound checkout and propagates pnpm status', () => {
         const excluded = 'src/helpers/vendor/score.ts';
-        const fixture = integrationFixture({ [PRODUCT]: BEFORE, [excluded]: BEFORE }, { [PRODUCT]: AFTER });
+        const withNamedType = (source: string) => `type Result = number;\n${source.replace('): number', '): Result')}`;
+        const fixture = integrationFixture(
+            { [PRODUCT]: withNamedType(BEFORE), [excluded]: BEFORE },
+            { [PRODUCT]: withNamedType(AFTER) }
+        );
         fixture.write('bin/pnpm', '#!/bin/sh\nprintf "%s\\n" "$@"\nexit 7\n', 0o755);
         const run = (plan: unknown, checkout: string) =>
             spawnSync(process.execPath, [resolve('scripts/prLintScope.ts')], {

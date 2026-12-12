@@ -1023,8 +1023,9 @@ on the exact changed files when up to 20 existing regular files each qualify. In
 `src/**/__tests__/**/*.spec.ts` unit spec, only eligible test callback bodies can change. For
 ordinary `.ts` modules under `src/{app,components,helpers,infra,modules,routes,utils}`, only
 bodies of top-level named function declarations with explicit return types and typed identifier
-parameters without defaults can change. Declaration, generated, vendor and other test or mock
-paths are outside the product scope. The proof preserves imports, exports, signatures, and all
+parameters without defaults can change. Type queries and computed property names in a signature
+can resolve body-local values, so those functions' bodies are ineligible. Declaration,
+generated, vendor and other test or mock paths are outside the product scope. The proof preserves imports, exports, signatures, and all
 other source outside the edited bodies byte for byte. Body eligibility excludes syntax for
 loading modules, declaring ambient names, or publishing CommonJS exports. A change can combine
 qualifying test and product edits.

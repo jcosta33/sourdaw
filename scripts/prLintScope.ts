@@ -93,13 +93,23 @@ function unchangedTestSource(file: ts.SourceFile): string | undefined {
     return unchangedSource(file, bodies);
 }
 
-function hasExplicitSignature(declaration: ts.FunctionDeclaration): boolean {
+function hasValueLookup(node: ts.Node): boolean {
     return (
-        declaration.type !== undefined &&
-        declaration.parameters.every(
+        ts.isTypeQueryNode(node) || ts.isComputedPropertyName(node) || ts.forEachChild(node, hasValueLookup) === true
+    );
+}
+
+function hasBodyIndependentSignature(declaration: ts.FunctionDeclaration): boolean {
+    if (
+        declaration.type === undefined ||
+        !declaration.parameters.every(
             ({ name, type, initializer }) => ts.isIdentifier(name) && type !== undefined && initializer === undefined
         )
-    );
+    ) {
+        return false;
+    }
+    // TypeScript can resolve value names in a return annotation or generic constraint against the function body.
+    return !ts.forEachChild(declaration, (node) => node !== declaration.body && hasValueLookup(node));
 }
 
 function unchangedProductSource(file: ts.SourceFile): string | undefined {
@@ -113,7 +123,7 @@ function unchangedProductSource(file: ts.SourceFile): string | undefined {
             !ts.isFunctionDeclaration(statement) ||
             !statement.name ||
             !statement.body ||
-            !hasExplicitSignature(statement)
+            !hasBodyIndependentSignature(statement)
         ) {
             continue;
         }
