@@ -1032,9 +1032,10 @@ describe('captureCommandBatchPreflightState', () => {
                     },
                 ],
             };
-            return options.savedArrangement
-                ? { tracks: { tracks: [] }, arrangements: { arrangements: [{ id: 'snapshot', tracks }] } }
-                : { tracks };
+            if (options.savedArrangement) {
+                return { tracks: { tracks: [] }, arrangements: { arrangements: [{ id: 'snapshot', tracks }] } };
+            }
+            return { tracks };
         }
 
         it.each([false, true])(

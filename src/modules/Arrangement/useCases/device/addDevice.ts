@@ -30,14 +30,17 @@ function createAddedDevice({
     initialDeviceState?: DeviceStateChunk;
 }): Device {
     const parameterValues = composeAddedDeviceParameterValues(plugin, initialInternalParameterValues);
-    return {
+    const device: Device = {
         id,
         name: displayName ?? (plugin ? plugin.name : deviceType),
         type: plugin ? plugin.id : deviceType,
         bypassed: false,
         parameterValues,
-        ...(initialDeviceState === undefined ? {} : { deviceState: initialDeviceState }),
     };
+    if (initialDeviceState !== undefined) {
+        device.deviceState = initialDeviceState;
+    }
+    return device;
 }
 
 /** Internal project writer for registered Arrangement handlers. It has no runtime effects. */

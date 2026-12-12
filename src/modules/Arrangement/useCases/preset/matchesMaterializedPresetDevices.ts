@@ -34,9 +34,10 @@ export function matchesMaterializedPresetDevices(
         if (!device || !parameterValues) {
             return false;
         }
-        const deviceState = replaysRecordedHistory
-            ? undefined
-            : createSidebarPresetDeviceState(preset, presetDevice.type);
+        let deviceState: DeviceSnapshot['deviceState'];
+        if (!replaysRecordedHistory) {
+            deviceState = createSidebarPresetDeviceState(preset, presetDevice.type);
+        }
         const parameterIds = Object.keys(parameterValues);
         return (
             hasBoundedId(device.id) &&

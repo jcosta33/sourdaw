@@ -315,9 +315,10 @@ describe('writeDeviceToProject', () => {
         mocks.getPlatformPlugins.mockReturnValue([
             { id: 'toaster', name: 'Toaster', parameters: [{ id: 'swing', value: 0.2 }] },
         ]);
-        const deviceState = authored
-            ? { version: 1, data: { kit: { pads: [{ engineParams: { resonator_tuning: 1 } }] } } }
-            : undefined;
+        let deviceState: Parameters<typeof addDevice>[6];
+        if (authored) {
+            deviceState = { version: 1, data: { kit: { pads: [{ engineParams: { resonator_tuning: 1 } }] } } };
+        }
         const result = addDevice('folder-1', 'Toaster', undefined, 'toaster-1', undefined, undefined, deviceState);
 
         expect(result).toMatchObject({

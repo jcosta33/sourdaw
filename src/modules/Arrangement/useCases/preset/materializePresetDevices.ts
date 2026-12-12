@@ -37,14 +37,17 @@ export function materializePresetDevices(preset: SoundPreset): readonly DeviceSn
             return null;
         }
         const deviceState = createSidebarPresetDeviceState(preset, device.type);
-        return {
+        const snapshot: DeviceSnapshot = {
             id: nextId('preset-device'),
             name: device.name,
             type: device.type,
             bypassed: false,
             parameterValues,
-            ...(deviceState ? { deviceState } : {}),
         };
+        if (deviceState) {
+            return { ...snapshot, deviceState };
+        }
+        return snapshot;
     });
     if (devices.some((device) => device === null)) {
         return null;

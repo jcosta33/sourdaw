@@ -7314,9 +7314,6 @@
         }
     },
     "src/modules/Arrangement/useCases/device/addDevice.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
