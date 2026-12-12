@@ -1959,6 +1959,45 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
         const envelope = await recordedEnvelope(page, audio.bufferId, 0.01);
         expect(envelope.length).toBeGreaterThan(30);
         expect(bestMicTimecodeMatch(envelope, 0.01)).toBeGreaterThan(0.45);
+        expect(pcm.sampleRate).toBe(reference.recording.sampleRate);
+        const tailFrames = Math.ceil(pcm.sampleRate * 0.02);
+        const tailStart = frames - tailFrames;
+        const tailEnd = frames;
+        expect(tailStart).toBeGreaterThanOrEqual(0);
+        expect(tailEnd - tailStart).toBe(tailFrames);
+        const terminalAmplitude = await page.evaluate(
+            async ({ id, start, end }) => {
+                const { audioBufferCache } = await import('/src/modules/AudioEngine/stores/audioBufferCache.ts');
+                const buffer = id ? audioBufferCache.get(id) : undefined;
+                if (!buffer || start < 0 || end > buffer.length || end <= start) {
+                    throw new Error('The terminal captured PCM window is unavailable');
+                }
+                const samples = buffer.getChannelData(0);
+                let sine = 0;
+                let cosine = 0;
+                for (let frame = start; frame < end; frame++) {
+                    const phase = (2 * Math.PI * 440 * frame) / buffer.sampleRate;
+                    sine += samples[frame] * Math.sin(phase);
+                    cosine += samples[frame] * Math.cos(phase);
+                }
+                return (2 * Math.hypot(sine, cosine)) / (end - start);
+            },
+            { id: audio.bufferId, start: tailStart, end: tailEnd }
+        );
+        const terminalAmplitudeFloor = 0.02;
+        await testInfo.attach('automatic-punch-terminal-pcm', {
+            body: JSON.stringify({
+                tailStart,
+                tailEnd,
+                sampleRate: pcm.sampleRate,
+                terminalAmplitude,
+                terminalAmplitudeFloor,
+            }),
+            contentType: 'application/json',
+        });
+        expect(terminalAmplitude, 'terminal PCM retains the filled microphone marker').toBeGreaterThan(
+            terminalAmplitudeFloor
+        );
         await testInfo.attach('automatic-punch-independent-frontier', {
             body: JSON.stringify(
                 {
