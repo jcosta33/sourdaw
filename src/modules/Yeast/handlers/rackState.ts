@@ -1,18 +1,129 @@
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
-import { yeastStore, type YeastProcessorInfo, type YeastState } from '../stores/yeastStore';
+import { namingYeastDevice } from '../models/YeastDeviceAddress';
+import {
+    getActiveYeastDeviceId,
+    readAllYeastRacks,
+    yeastDeviceIdsInProjectOrder,
+    type YeastProcessorInfo,
+    type YeastState,
+} from '../stores/yeastStore';
+import { readYeastDeviceRack } from '../useCases/readYeastDeviceRack';
 
-/** Live rack state, or `null` when the store has not hydrated yet. */
-export function readYeastRackState(): YeastState | null {
-    return yeastStore.value;
+/** The rack an action edits and the device it belongs to; `deviceId` is `null` for the store's
+ *  rack while the project holds no Yeast device. */
+export type AddressedRack = {
+    readonly deviceId: string | null;
+    readonly state: YeastState;
+};
+
+type ProcessorAddress = {
+    readonly deviceId?: string;
+    readonly processorId: string;
+};
+
+type AddAddress = ProcessorAddress & { readonly restore?: unknown };
+
+function readRackOf(deviceId: string | null): AddressedRack | null {
+    const state = readYeastDeviceRack(deviceId);
+    return state ? { deviceId, state } : null;
 }
 
-/** The one live processor, or `undefined` when the rack has not hydrated or the
- *  id is not in it. */
-export function findLiveProcessor(processorId: string): YeastProcessorInfo | undefined {
-    const state = yeastStore.value;
-    return state ? findProcessor(state, processorId) : undefined;
+/** Every Yeast device's rack in project order; with no Yeast device in the project, the store's rack. */
+function projectRacks(): AddressedRack[] {
+    const deviceIds = yeastDeviceIdsInProjectOrder();
+    const candidates = deviceIds.length > 0 ? deviceIds : [null];
+    return candidates.map(readRackOf).filter((rack): rack is AddressedRack => rack !== null);
+}
+
+function onlyRack(racks: readonly AddressedRack[]): AddressedRack | null {
+    return racks.length === 1 ? (racks[0] ?? null) : null;
+}
+
+/**
+ * The rack a processor-addressed action edits: the device it names, else the one project rack
+ * holding the processor. An action naming no device was recorded before edits named their device,
+ * and racks duplicated before #7982 share processor ids, so an id held by no rack or by several
+ * resolves to no rack, which the handlers refuse as a conflict, rather than to the active rack.
+ */
+export function resolveProcessorRack(payload: ProcessorAddress): AddressedRack | null {
+    if (payload.deviceId !== undefined) {
+        return readRackOf(payload.deviceId);
+    }
+    return onlyRack(projectRacks().filter((rack) => findProcessor(rack.state, payload.processorId)));
+}
+
+/** A remove's restore leg, or an add replayed by undo or redo, rather than a fresh add. */
+function replaysRecordedAdd(payload: AddAddress, context: HandlerValidationContext | undefined): boolean {
+    return (
+        payload.restore !== undefined || context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined
+    );
+}
+
+/**
+ * The rack an add edits: the device it names; else, for a fresh add, the active device; else, for
+ * recorded history naming no device, the project's only rack while no rack holds the processor.
+ * With several racks such history cannot prove which one it came from, so it resolves to no rack.
+ */
+export function resolveAddRack(payload: AddAddress, context?: HandlerValidationContext): AddressedRack | null {
+    if (payload.deviceId !== undefined) {
+        return readRackOf(payload.deviceId);
+    }
+    if (!replaysRecordedAdd(payload, context)) {
+        return readRackOf(getActiveYeastDeviceId());
+    }
+    if (readAllYeastRacks().some((state) => findProcessor(state, payload.processorId))) {
+        return null;
+    }
+    return onlyRack(projectRacks());
+}
+
+/** `payload` bound to the device its rack resolved to; with no device to name it stays unbound. */
+export function withRackDevice<Payload extends object>(
+    payload: Payload,
+    rack: AddressedRack | null
+): Payload & { deviceId?: string } {
+    return namingYeastDevice(payload, rack?.deviceId ?? null);
+}
+
+type RackActionType =
+    | 'addYeastProcessor'
+    | 'removeYeastProcessor'
+    | 'reorderYeastProcessor'
+    | 'setYeastArpPattern'
+    | 'setYeastProcessorBypass'
+    | 'setYeastProcessorParam';
+
+export type YeastRackAction = Extract<AppAction, { type: RackActionType }>;
+
+/** The rack `action` edits, resolved exactly as its handler resolves it. */
+function resolveActionRack(action: YeastRackAction, context: HandlerValidationContext): AddressedRack | null {
+    if (action.type === 'addYeastProcessor') {
+        return resolveAddRack(action.payload, context);
+    }
+    return resolveProcessorRack(action.payload);
+}
+
+/**
+ * Whether two rack actions of one batch edit the same rack. Racks duplicated before #7982 share processor ids,
+ * so a processor id alone cannot tell two racks apart. An action whose rack does not resolve might edit either
+ * rack, so it counts as editing the same one.
+ */
+export function editsSameRack(
+    action: YeastRackAction,
+    other: YeastRackAction,
+    context: HandlerValidationContext
+): boolean {
+    const rack = resolveActionRack(action, context);
+    const otherRack = resolveActionRack(other, context);
+    return !rack || !otherRack || rack.deviceId === otherRack.deviceId;
+}
+
+/** The processor `processorId` in `rack`, or `undefined` when no rack resolved or the id is not in it. */
+export function findRackProcessor(rack: AddressedRack | null, processorId: string): YeastProcessorInfo | undefined {
+    return rack ? findProcessor(rack.state, processorId) : undefined;
 }
 
 export function findProcessor(state: YeastState, processorId: string): YeastProcessorInfo | undefined {

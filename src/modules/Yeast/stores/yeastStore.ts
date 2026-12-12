@@ -77,6 +77,23 @@ function activeYeastDeviceId(): string | null {
 }
 
 /**
+ * The device whose rack the store reflects: the pinned device, else the
+ * selected track's first Yeast device, else project order; `null` when the
+ * project holds no Yeast device and nothing is pinned.
+ */
+export function getActiveYeastDeviceId(): string | null {
+    return activeYeastDeviceId();
+}
+
+/**
+ * The device a rack edit addressed to `deviceId` writes when that is not the active device;
+ * `null` when the edit addresses the active rack — it names no device, or names the active one.
+ */
+export function nonActiveYeastDeviceId(deviceId: string | null): string | null {
+    return deviceId === activeYeastDeviceId() ? null : deviceId;
+}
+
+/**
  * Every Yeast device id in project order — the per-device write order the
  * flat project-file hydration uses, and the enumeration behind
  * {@link firstYeastDeviceIdInProjectOrder}.
@@ -156,6 +173,8 @@ export function setActiveYeastDevice(deviceId: string | null): void {
 /**
  * One device's rack, independent of the active device — the per-instance read
  * the audio scheduling paths use so each rack processes its own processors.
+ * Inside an action transaction it includes the racks that transaction has
+ * already written through {@link writeYeastRackForDevice}.
  */
 export function readYeastRack(deviceId: string): YeastState {
     return yeastStorageView.readRack(deviceId);
@@ -163,7 +182,8 @@ export function readYeastRack(deviceId: string): YeastState {
 
 /**
  * Put `processors` under another device's rack key as part of the open action's write, leaving the
- * active device and the visible rack where they are. The copy of a device under a new id uses it.
+ * active device and the visible rack where they are. The copy of a device under a new id and an
+ * edit addressed to a device that is not the active one use it.
  */
 export function writeYeastRackForDevice(deviceId: string, processors: readonly YeastProcessorInfo[]): void {
     const state = yeastStore.value;

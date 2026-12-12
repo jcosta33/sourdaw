@@ -8,10 +8,17 @@ import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
 import { type ProcessorType } from '../models/ProcessorCatalog';
 import { createInitialYeastProcessorParams } from '../models/YeastProcessorInitialParams';
 import { addYeastProcessor } from '../useCases/addYeastProcessor';
-import { commitYeastProjection } from '../useCases/commitYeastProjection';
+import { commitYeastDeviceRack } from '../useCases/commitYeastDeviceRack';
 import { restoreYeastGrooveAssignments } from '../useCases/restoreYeastGrooveAssignments';
 
-import { findProcessor, isSameProcessorSnapshot, readYeastRackState } from './rackState';
+import {
+    type AddressedRack,
+    findProcessor,
+    findRackProcessor,
+    isSameProcessorSnapshot,
+    resolveAddRack,
+    withRackDevice,
+} from './rackState';
 
 type AddPayload = {
     processorId: string;
@@ -67,13 +74,25 @@ function snapshotMatchesCreatedAdd(action: AddAction, snapshot: YeastProcessorSn
     );
 }
 
+/** Whether the recorded remove takes back exactly what this add appends to the end of `rack`. */
+function removeInvertsAdd(action: AddAction, inverseAction: RemoveAction, rack: AddressedRack): boolean {
+    const { payload } = inverseAction;
+    return (
+        payload.processorId === action.payload.processorId &&
+        payload.deviceId === action.payload.deviceId &&
+        snapshotMatchesCreatedAdd(action, payload.expectedProcessor) &&
+        Number.isSafeInteger(payload.expectedIndex) &&
+        payload.expectedIndex === rack.state.processors.length
+    );
+}
+
 function findRecordedAdd(action: AddAction, context: HandlerValidationContext | undefined): RecordedAdd | null {
     const recorded = context?.recordedRedo;
     const inverseAction = recorded?.inverseAction;
     if (!recorded?.isCurrent() || inverseAction?.type !== 'removeYeastProcessor') {
         return null;
     }
-    const state = readYeastRackState();
+    const rack = resolveAddRack(action.payload, context);
     const snapshot = inverseAction.payload.expectedProcessor;
     const params = snapshot?.params;
     const entry = undoHistoryStore.value?.future.find(
@@ -82,16 +101,7 @@ function findRecordedAdd(action: AddAction, context: HandlerValidationContext | 
             (candidate.redoAction ?? candidate.action) === action &&
             candidate.inverseAction === inverseAction
     );
-    if (
-        !entry ||
-        !state ||
-        !snapshot ||
-        !params ||
-        inverseAction.payload.processorId !== action.payload.processorId ||
-        !snapshotMatchesCreatedAdd(action, snapshot) ||
-        !Number.isSafeInteger(inverseAction.payload.expectedIndex) ||
-        inverseAction.payload.expectedIndex !== state.processors.length
-    ) {
+    if (!entry || !rack || !snapshot || !params || !removeInvertsAdd(action, inverseAction, rack)) {
         return null;
     }
     return {
@@ -106,7 +116,7 @@ function findRecordedAdd(action: AddAction, context: HandlerValidationContext | 
 }
 
 function recordedAddIsCurrent(capture: RecordedAdd, context?: HandlerValidationContext): boolean {
-    const state = readYeastRackState();
+    const rack = resolveAddRack(capture.action.payload, context);
     return (
         (context?.undoEntryId === undefined || context.undoEntryId === capture.entryId) &&
         capture.isCurrent() &&
@@ -117,8 +127,8 @@ function recordedAddIsCurrent(capture: RecordedAdd, context?: HandlerValidationC
                 (entry.redoAction ?? entry.action) === capture.action &&
                 entry.inverseAction === capture.inverseAction
         ) === true &&
-        state !== null &&
-        state.processors.length === capture.expectedIndex &&
+        rack !== null &&
+        rack.state.processors.length === capture.expectedIndex &&
         capture.inverseAction.payload.expectedIndex === capture.expectedIndex &&
         snapshotMatchesCreatedAdd(capture.action, capture.snapshot) &&
         isSameProcessorSnapshot(capture.inverseAction.payload.expectedProcessor, capture.snapshot)
@@ -150,22 +160,22 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
     // step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const state = readYeastRackState();
-        if (!state) {
+        const rack = resolveAddRack(action.payload, context);
+        if (!rack) {
             return false;
         }
         const capture = recordedAdds.get(action);
         if (recordedAdds.has(action) && (!capture || !recordedAddIsCurrent(capture, context))) {
             return false;
         }
-        return !findProcessor(state, action.payload.processorId);
+        return !findProcessor(rack.state, action.payload.processorId);
     },
     execute: (action, context) => {
         const hasCapture = recordedAdds.has(action);
         const capture = recordedAdds.get(action);
         recordedAdds.delete(action);
-        const state = readYeastRackState();
-        if (!state) {
+        const rack = resolveAddRack(action.payload, context);
+        if (!rack) {
             return { status: 'conflict' };
         }
         if (hasCapture && (!capture || !recordedAddIsCurrent(capture, context))) {
@@ -179,24 +189,25 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
         ) {
             return { status: 'conflict' };
         }
-        if (findProcessor(state, action.payload.processorId)) {
+        if (findProcessor(rack.state, action.payload.processorId)) {
             return { status: 'conflict' };
         }
         const restore = action.payload.restore;
         if (restore) {
             // The guarded re-insert half of removeYeastProcessor's inverse. No
             // use case restores a processor, so this goes through the single
-            // rack write path directly, preserving the runtime projection push.
+            // rack write path directly, which pushes the runtime projection
+            // when the rack is the active one.
             // The forward removal also deleted the processor's groove
             // assignments; the captured ones ride the restore payload and are
             // re-bound in the same batch (#4124) — straight store writes, never
             // a nested undoable dispatch, which would double-record the undo.
             let grooveChanged = false;
             batchStoreUpdates(() => {
-                const processors = [...state.processors];
+                const processors = [...rack.state.processors];
                 const atIndex = Math.max(0, Math.min(restore.atIndex, processors.length));
                 processors.splice(atIndex, 0, restore.processor);
-                const reconciled = commitYeastProjection(processors);
+                const reconciled = commitYeastDeviceRack(rack.deviceId, processors);
                 const restored = restoreYeastGrooveAssignments(restore.grooveAssignments ?? []);
                 grooveChanged = reconciled || restored;
             });
@@ -209,17 +220,11 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
                 afterAmbiguousCommit: markGrooveTemplateProjectWrite,
             };
         }
-        let grooveChanged: boolean;
-        if (capture) {
-            grooveChanged = addYeastProcessor(
-                action.payload.type,
-                action.payload.processorId,
-                action.payload.name,
-                capture.params
-            );
-        } else {
-            grooveChanged = addYeastProcessor(action.payload.type, action.payload.processorId, action.payload.name);
-        }
+        const grooveChanged = addYeastProcessor(rack.deviceId, action.payload.type, {
+            processorId: action.payload.processorId,
+            name: action.payload.name,
+            recordedInitialParams: capture?.params,
+        });
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -234,28 +239,30 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
         if (!restore) {
             return false;
         }
-        const state = readYeastRackState();
-        const restored = state ? findProcessor(state, action.payload.processorId) : undefined;
+        const restored = findRackProcessor(resolveAddRack(action.payload), action.payload.processorId);
         return restored !== undefined && isSameProcessorSnapshot(restored, restore.processor);
     },
     describe: (action, context) => {
         recordedAdds.delete(action);
+        const rack = resolveAddRack(action.payload, context);
         const restore = action.payload.restore;
         if (restore) {
             return {
                 label: 'Restore Yeast processor',
                 inverseAction: {
                     type: 'removeYeastProcessor',
-                    payload: {
-                        processorId: action.payload.processorId,
-                        expectedProcessor: restore.processor,
-                        expectedIndex: restore.atIndex,
-                    },
+                    payload: withRackDevice(
+                        {
+                            processorId: action.payload.processorId,
+                            expectedProcessor: restore.processor,
+                            expectedIndex: restore.atIndex,
+                        },
+                        rack
+                    ),
                 },
             };
         }
-        const state = readYeastRackState();
-        const expectedIndex = state?.processors.length ?? 0;
+        const expectedIndex = rack?.state.processors.length ?? 0;
         if (context?.recordedRedo) {
             const capture = findRecordedAdd(action, context);
             recordedAdds.set(action, capture);
@@ -268,11 +275,25 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
             label: 'Add Yeast processor',
             inverseAction: {
                 type: 'removeYeastProcessor',
-                payload: {
-                    processorId: action.payload.processorId,
-                    expectedProcessor: toCreatedSnapshot(action.payload),
-                    expectedIndex,
-                },
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        expectedProcessor: toCreatedSnapshot(action.payload),
+                        expectedIndex,
+                    },
+                    rack
+                ),
+            },
+            redoAction: {
+                type: 'addYeastProcessor',
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        type: action.payload.type,
+                        name: action.payload.name,
+                    },
+                    rack
+                ),
             },
         };
     },

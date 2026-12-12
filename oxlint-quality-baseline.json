@@ -18635,7 +18635,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 4
+            "count": 3
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
@@ -18717,11 +18717,6 @@
     },
     "src/modules/Yeast/useCases/sendYeastProcessorCommand.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Yeast/useCases/setYeastProcessorParam.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },

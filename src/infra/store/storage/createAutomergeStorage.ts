@@ -322,8 +322,16 @@ export type AutomergeStoragePreparationOptions = {
  * write to settle. The method is bound to the adapter's private commit owner;
  * callers cannot broaden it to another adapter or an open action transaction.
  */
-export type AutomergeStorageAdapter<TData> = StorageAdapter<TData> & {
+export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdapter<TData> & {
     flushPendingUnscopedWrite(): void;
+    /**
+     * The write metadata recorded so far by the pending write the current
+     * mutation context owns — the open action transaction's, else this
+     * adapter's unscoped write — or `null` when that owner has none. The
+     * journal is dropped with its pending write, so a reader never sees the
+     * metadata of a write that rolled back or already committed.
+     */
+    readOwnPendingWriteMetadata(): TWriteMetadata | null;
     prepareSet?(
         scope: object | undefined,
         value: TData,
@@ -1588,7 +1596,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     docId: AutomergeStorageDocId,
     key: string,
     options?: AutomergeStorageOptions<TData, TWriteMetadata>
-): AutomergeStorageAdapter<TData> => {
+): AutomergeStorageAdapter<TData, TWriteMetadata> => {
     const toCrdt = options?.toCrdt;
     const fromCrdt = options?.fromCrdt;
     const hydrateMissing = options?.hydrateMissing;
@@ -2791,7 +2799,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
     };
 
-    const adapter: AutomergeStorageAdapter<TData> = {
+    const adapter: AutomergeStorageAdapter<TData, TWriteMetadata> = {
         prepareSet(scope, requestedValue, stageValue, preparationOptions) {
             const captured = scope ? preparationScopes.get(scope) : undefined;
             const port = getAutomergeStoragePort();
@@ -3000,6 +3008,18 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             if (pending) {
                 flushAutomergeStorageWriteOwner(pending.write);
             }
+        },
+
+        readOwnPendingWriteMetadata(): TWriteMetadata | null {
+            // A preview records no journal: its writes land in the preview value only.
+            if (activeAutomergeStoragePreview) {
+                return null;
+            }
+            const owner = getCurrentAutomergeStorageMutationOwner() ?? unscopedCommitOwner;
+            if (!owner) {
+                return null;
+            }
+            return pendingWritesByOwner.get(owner)?.metadata ?? null;
         },
 
         registerInboundSanitizer(sanitize): void {

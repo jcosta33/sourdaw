@@ -10,10 +10,12 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { undo } from '#/modules/Command/useCases';
 
-import { setActiveYeastDevice, yeastStore } from '../../../stores/yeastStore';
+import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../../stores/yeastStore';
 import { useYeastParamActions, type YeastParamActions } from '../useYeastParamActions';
 
 const runtimeMocks = vi.hoisted(() => ({
@@ -30,6 +32,20 @@ vi.mock('../../../engine/yeastRuntime', async (importOriginal) => ({
 type RootDocument = { yeast?: unknown };
 
 const DEVICE_ID = 'device-hook';
+const OTHER_DEVICE_ID = 'device-other';
+
+function createYeastTrack(trackId: string, deviceId: string): ReturnType<typeof createTrack> {
+    return {
+        ...createTrack({
+            id: trackId,
+            initialAlternativeId: `${trackId}-alt`,
+            name: trackId,
+            kind: 'midi',
+            withoutDefaultDevice: true,
+        }),
+        devices: [{ id: deviceId, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+    };
+}
 
 function Harness({ onReady }: { onReady: (actions: YeastParamActions) => void }): ReactElement | null {
     const actions = useYeastParamActions();
@@ -80,7 +96,35 @@ describe('useYeastParamActions knob settle coalescing (#2111)', () => {
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
         clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         actions = null;
+    });
+
+    it('names the device pinned when each settle happens, even when a queued settle runs after the pin moves', async () => {
+        trackStore.set({
+            tracks: [createYeastTrack('track-hook', DEVICE_ID), createYeastTrack('track-other', OTHER_DEVICE_ID)],
+            selectedTrackId: 'track-hook',
+            ghostClips: [],
+        });
+        render(<Harness onReady={(captured) => (actions = captured)} />);
+
+        // Two settles on one knob queue behind each other; the pin moves before either dispatch runs.
+        act(() => {
+            actions!.applyParam('arp-1', 'gate', 1.0);
+            actions!.applyParam('arp-1', 'gate', 1.2);
+            setActiveYeastDevice(OTHER_DEVICE_ID);
+        });
+        await flushDispatches(2);
+
+        const payloads = (undoHistoryStore.value?.past ?? []).map((entry) =>
+            entry.kind === 'action' ? entry.action.payload : null
+        );
+        expect(payloads).toEqual([
+            expect.objectContaining({ value: 1.0, expectedValue: 0.8, deviceId: DEVICE_ID }),
+            expect.objectContaining({ value: 1.2, expectedValue: 1.0, deviceId: DEVICE_ID }),
+        ]);
+        expect(readYeastRack(DEVICE_ID).processors[0]?.params?.gate).toBe(1.2);
+        expect(readYeastRack(OTHER_DEVICE_ID).processors).toEqual([]);
     });
 
     it('coalesces two settles inside the window into one undo group that one undo reverts', async () => {

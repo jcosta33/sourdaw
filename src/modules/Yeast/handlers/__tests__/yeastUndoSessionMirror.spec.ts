@@ -109,15 +109,15 @@ describe('Yeast undo session mirror (#2111)', () => {
     });
 
     it('persists a coalesced gesture, rehydrates it in a fresh graph, and re-executes its inverses', async () => {
-        // One gesture: a drag settle plus a follow-up tweak within the window.
+        // One gesture: a drag settle plus a follow-up tweak within the window, each naming the panel's device.
         await executeAppAction({
             type: 'setYeastProcessorParam',
-            payload: { processorId: 'arp-1', paramId: 'gate', value: 1.0, expectedValue: 0.8 },
+            payload: { processorId: 'arp-1', paramId: 'gate', value: 1.0, expectedValue: 0.8, deviceId: DEVICE_ID },
         });
         await executeAppAction(
             {
                 type: 'setYeastProcessorParam',
-                payload: { processorId: 'arp-1', paramId: 'gate', value: 1.2, expectedValue: 1.0 },
+                payload: { processorId: 'arp-1', paramId: 'gate', value: 1.2, expectedValue: 1.0, deviceId: DEVICE_ID },
             },
             { coalesceWithPrevious: true }
         );
@@ -197,6 +197,9 @@ describe('Yeast undo session mirror (#2111)', () => {
         expect(new Set(rehydrated.map((entry) => entry.groupId)).size).toBe(1);
         for (const entry of rehydrated) {
             expect(entry.kind === 'action' && entry.inverseAction).toBeTruthy();
+            // The device each inverse and redo was stamped with survives the persisted round trip.
+            expect(entry.kind === 'action' && entry.inverseAction?.payload).toMatchObject({ deviceId: DEVICE_ID });
+            expect(entry.kind === 'action' && entry.redoAction?.payload).toMatchObject({ deviceId: DEVICE_ID });
         }
 
         // The registered inverses re-execute: one undo reverts the whole

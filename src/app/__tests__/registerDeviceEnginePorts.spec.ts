@@ -393,11 +393,10 @@ describe('registerDeviceEnginePorts after registration', () => {
     });
 
     it("authors a template's arpeggiator through Yeast's own rack writes and preserves its void port", async () => {
-        const { project, yeast, yeastStores } = modules;
+        const { project, yeastStores } = modules;
         const authoring = project.templateArpeggiatorAuthoring.read('spec');
 
         expect(authoring.focusRack).toBe(yeastStores.setActiveYeastDevice);
-        expect(authoring.addProcessor).toBe(yeast.addYeastProcessor);
         authoring.focusRack('template-arpeggiator-port');
         authoring.addProcessor('arpeggiator', 'template-arp', 'Template arp');
         const created = yeastStores.yeastStore.value?.processors.find((processor) => processor.id === 'template-arp');
@@ -419,8 +418,10 @@ describe('registerDeviceEnginePorts after registration', () => {
             })
         );
         const parameterWriter = authoring.setProcessorParam;
+        const processorAdder = authoring.addProcessor;
         modules.app.registerDeviceEnginePorts();
         expect(project.templateArpeggiatorAuthoring.read('spec').setProcessorParam).toBe(parameterWriter);
+        expect(project.templateArpeggiatorAuthoring.read('spec').addProcessor).toBe(processorAdder);
     });
 
     it("seeds template devices with Levain's section patches and Toaster's pad names", () => {

@@ -70,8 +70,13 @@ type DeviceEnginePorts = {
 let productionPorts: DeviceEnginePorts | null = null;
 let productionEngine: ReturnType<typeof createAudioEngine> | null = null;
 
+// A template writes the rack it pinned, which is the active rack (`null`).
+function addTemplateArpeggiator(type: 'arpeggiator', processorId: string, name: string): void {
+    addYeastProcessor(null, type, { processorId, name });
+}
+
 async function setTemplateArpeggiatorParam(processorId: string, name: string, value: number): Promise<void> {
-    await setYeastProcessorParam(processorId, name, value);
+    await setYeastProcessorParam(null, processorId, { name, value });
 }
 
 function buildProductionPorts(): DeviceEnginePorts {
@@ -123,7 +128,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         },
         templateArpeggiatorAuthoring: {
             focusRack: setActiveYeastDevice,
-            addProcessor: addYeastProcessor,
+            addProcessor: addTemplateArpeggiator,
             setProcessorParam: setTemplateArpeggiatorParam,
         },
         templateDeviceContent: {

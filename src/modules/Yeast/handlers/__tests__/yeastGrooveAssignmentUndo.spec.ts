@@ -583,7 +583,7 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
         seedAssignment('orphan');
         const revision = cleanBaseline();
         const originalDocument = document;
-        await setYeastProcessorParam('groove-1', 'amount', 0.8, true);
+        await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.8 }, true);
         expect(document).toBe(originalDocument);
         expect(grooveTemplateProjectRevisionStore.value).toBe(revision);
         hydrateYeastState({ racks: { [DEVICE_ID]: { processors: [grooveProcessor()] } } });

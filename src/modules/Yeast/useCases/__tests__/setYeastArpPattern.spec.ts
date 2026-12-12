@@ -39,7 +39,8 @@ const runtimeMocks = vi.hoisted(() => ({
     getYeastRuntimeError: vi.fn((): string | undefined => undefined),
 }));
 
-vi.mock('../../stores/yeastStore', () => ({ yeastStore: store }));
+// Every edit addresses the active rack the mocked store holds.
+vi.mock('../../stores/yeastStore', () => ({ yeastStore: store, nonActiveYeastDeviceId: () => null }));
 vi.mock('../../engine/yeastRuntime', () => ({
     applyYeastRuntimeProjection: runtimeMocks.applyYeastRuntimeProjection,
     getYeastRuntimeStatus: runtimeMocks.getYeastRuntimeStatus,
@@ -75,7 +76,7 @@ describe('setYeastArpPattern', () => {
             { ...defaultStep(), stepType: 'rest' as const },
         ];
 
-        expect(await setYeastArpPattern('arp-1', pattern)).toBe(true);
+        expect(await setYeastArpPattern(null, 'arp-1', pattern)).toBe(true);
 
         expect(decodeArpPatternParams(committedArpParams())).toEqual(pattern);
         // The runtime must see the same edit — a commit that never reaches the
@@ -87,7 +88,7 @@ describe('setYeastArpPattern', () => {
     });
 
     it('leaves the arpeggiator’s other params untouched', async () => {
-        await setYeastArpPattern('arp-1', [{ ...defaultStep(), velocity: 44, velocityOverride: true }]);
+        await setYeastArpPattern(null, 'arp-1', [{ ...defaultStep(), velocity: 44, velocityOverride: true }]);
 
         expect(committedArpParams()?.mode).toBe(7);
         expect(committedArpParams()?.rate_denom).toBe(16);
@@ -102,21 +103,21 @@ describe('setYeastArpPattern', () => {
             ])
         );
 
-        await setYeastArpPattern('arp-1', [{ ...defaultStep() }]);
+        await setYeastArpPattern(null, 'arp-1', [{ ...defaultStep() }]);
 
         expect(committedArpParams()?.pattern_2_octave).toBeUndefined();
         expect(decodeArpPatternParams(committedArpParams())).toHaveLength(1);
     });
 
     it('ignores a processor that is not an arpeggiator', async () => {
-        await setYeastArpPattern('groove-1', [{ ...defaultStep(), octaveOffset: 1 }]);
+        await setYeastArpPattern(null, 'groove-1', [{ ...defaultStep(), octaveOffset: 1 }]);
 
         expect(commit).not.toHaveBeenCalled();
         expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
     });
 
     it('ignores an unknown processor id', async () => {
-        expect(await setYeastArpPattern('missing', [{ ...defaultStep() }])).toBe(false);
+        expect(await setYeastArpPattern(null, 'missing', [{ ...defaultStep() }])).toBe(false);
 
         expect(commit).not.toHaveBeenCalled();
     });

@@ -52,6 +52,16 @@ type YeastProcessorProjectionSource = {
     params?: Record<string, number>;
 };
 
+/** The processors as the document keeps them: params without the transient chord-memory commands. */
+export function createDurableYeastProcessors<Processor extends YeastProcessorProjectionSource>(
+    processors: readonly Processor[]
+): Processor[] {
+    return processors.map((processor) => ({
+        ...processor,
+        params: createDurableYeastProcessorParams(processor.type, processor.params),
+    }));
+}
+
 export function createYeastProcessorProjection(
     processors: readonly YeastProcessorProjectionSource[]
 ): YeastProcessorProjection {
