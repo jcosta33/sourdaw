@@ -240,8 +240,11 @@ describe('Toaster real controls', () => {
             expect(savedKit().masterGain).toBeCloseTo(1.01);
             expect(savedKit().modalVoicing).toBe(voicing);
         });
-        const action = undoHistoryStore.value?.past[0]?.action;
-        expect(JSON.stringify(action)).toContain(`"before":${JSON.stringify(before)}`);
+        const entry = undoHistoryStore.value?.past[0];
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected a Master gain action in undo history');
+        }
+        expect(JSON.stringify(entry.action)).toContain(`"before":${JSON.stringify(before)}`);
         const rawKit = trackStore.value?.tracks[0]?.devices[0]?.deviceState?.data.kit;
         expect(rawKit).toEqual(
             chunk ? { name: 'Legacy', masterGain: 1.01 } : { modalVoicing: 'named', masterGain: 1.01 }
