@@ -6,7 +6,15 @@ import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { findNativeExceptionGrowth, NATIVE_BASELINE_RULES } from '../lintNativeExceptionGrowth';
+import { findNativeExceptionGrowth } from '../lintNativeExceptionGrowth';
+
+const FIXTURE_RULES = [
+    'func-style',
+    'promise/always-return',
+    'typescript/no-unnecessary-condition',
+    'typescript/prefer-promise-reject-errors',
+    'typescript/restrict-template-expressions',
+] as const;
 
 type Override = { files: string[]; excludeFiles?: string[]; rules: Record<string, unknown> };
 type Config = {
@@ -19,7 +27,9 @@ type Config = {
 
 function override(head: Config, index: number): Override {
     const result = head.overrides[index];
-    if (!result) throw new Error(`missing fixture override ${index}`);
+    if (!result) {
+        throw new Error(`missing fixture override ${index}`);
+    }
     return result;
 }
 
@@ -28,7 +38,7 @@ function config(): Config {
         plugins: ['typescript', 'promise'],
         options: { typeAware: true },
         ignorePatterns: ['generated/**'],
-        rules: Object.fromEntries(NATIVE_BASELINE_RULES.slice(1).map((rule) => [rule, 'error'])),
+        rules: Object.fromEntries(FIXTURE_RULES.slice(1).map((rule) => [rule, 'error'])),
         overrides: [
             {
                 files: ['src/useCases/**'],
@@ -47,11 +57,28 @@ function compare(head: ReturnType<typeof config>): string[] {
 
 describe('native exception growth', () => {
     it('rejects additions, path swaps, rule transfers and globs', () => {
-        for (const files of [['a.ts', 'b.ts', 'z.ts'], ['a.ts', 'z.ts'], ['a.ts', 'c.ts'], ['src/**']]) {
+        for (const files of [['a.ts', 'b.ts', 'z.ts'], ['a.ts', 'z.ts'], ['src/**']]) {
             const head = config();
             override(head, 1).files = files;
             expect(compare(head)).toContainEqual(expect.stringContaining('new func-style exemption'));
         }
+    });
+
+    it.each(FIXTURE_RULES)('rejects a new file exemption for %s', (rule) => {
+        const head = config();
+        head.overrides.push({ files: ['z.ts'], rules: { [rule]: 'off' } });
+        expect(compare(head)).toContain(
+            `z.ts: new ${rule} exemption in .oxlintrc.json; exemptions may only be removed.`
+        );
+    });
+
+    it('rejects a transfer between rules while retaining the same association count', () => {
+        const head = config();
+        override(head, 1).files = ['a.ts', 'b.ts', 'c.ts'];
+        override(head, 2).files = ['b.ts'];
+        expect(compare(head)).toContain(
+            'c.ts: new func-style exemption in .oxlintrc.json; exemptions may only be removed.'
+        );
     });
 
     it('recognizes off severities and split or multi-rule overrides', () => {
@@ -196,7 +223,9 @@ describe('native exception growth', () => {
 describe('native growth command against Git merge base', { timeout: 30000 }, () => {
     let dir = '';
     afterEach(() => {
-        if (dir) rmSync(dir, { recursive: true, force: true });
+        if (dir) {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
     it('uses the merge base rather than the moved origin tip and reports actual exit status', () => {
         dir = mkdtempSync(join(tmpdir(), 'native-exception-growth-'));
@@ -248,7 +277,8 @@ describe('native growth command against Git merge base', { timeout: 30000 }, () 
             [
                 'rule transfer',
                 (value) => {
-                    override(value, 1).files = ['a.ts', 'c.ts'];
+                    override(value, 1).files = ['a.ts', 'b.ts', 'c.ts'];
+                    override(value, 2).files = ['b.ts'];
                 },
                 'c.ts: new func-style exemption',
             ],

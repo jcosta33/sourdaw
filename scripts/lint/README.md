@@ -260,5 +260,5 @@ Typed fixture probes reset the public TypeScript parser caches after creating a 
 file, so CI's single-run program snapshot includes that file without widening its project.
 
 Native file-wide rule exemptions in `.oxlintrc.json` only shrink against the Git merge base.
-The size-baseline check also preserves their enforcement and rejects new rule/path associations;
-remove an override when its final path is fixed.
+The size-baseline check also preserves their enforcement and rejects new rule/path associations.
+Remove an override when its final path is fixed.
