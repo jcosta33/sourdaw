@@ -21,7 +21,6 @@ sources:
     - ../../../.dependency-cruiser-known-violations-tests.json
     - ../../../package.json
     - ../../../tsconfig.json
-    - ../../../tsconfig.test.json
 ---
 
 # Dependency boundary validation
@@ -144,13 +143,12 @@ exact-path search, and `pnpm deps:validate`
 The repository MUST describe the current static typecheck scope exactly, without
 presenting app typechecking as evidence for excluded specs.
 
-| Surface          | Current static coverage                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| App source       | `pnpm typecheck` includes `src` and `vite-env.d.ts`, excluding `src/**/*.spec.ts` and `src/**/*.spec.tsx`. |
-| Yeast processors | `pnpm typecheck:test` includes `src/modules/Yeast/workers/processors` and `vite-env.d.ts`.                 |
-| Other specs      | Outside static test typing.                                                                                |
+| Surface | Current static coverage |
+| --- | --- |
+| App source | `pnpm typecheck` includes `src` and `vite-env.d.ts`, excluding `src/**/*.spec.ts` and `src/**/*.spec.tsx`. |
+| Spec-inclusive source | `pnpm typecheck:test` includes `src` and `vite-env.d.ts`, including src specs. |
 
-Verify with: compare this table with the `include` and `exclude` entries in `tsconfig.json` and `tsconfig.test.json`, then run `pnpm typecheck` and `pnpm typecheck:test`
+Verify with: compare this table with `tsconfig.app.json` and `tsconfig.json`; verify both `pnpm typecheck` and `pnpm typecheck:test` in CI.
 
 ## Open questions
 

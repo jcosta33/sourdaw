@@ -232,7 +232,7 @@ function isUnsupportedSymlinkError(error: unknown): boolean {
 }
 
 describe('check-dependency-boundaries', () => {
-    it.each(['tsconfig.json', 'tsconfig.app.json', 'tsconfig.test.json', 'tsconfig.e2e.json'])(
+    it.each(['tsconfig.json', 'tsconfig.app.json', 'tsconfig.e2e.json'])(
         'resolves the real Basic Pitch loader import with %s compiler options',
         (configName) => {
             const root = resolve(import.meta.dirname, '../..');
