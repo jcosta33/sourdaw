@@ -71,11 +71,19 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('builds the init preset as an unmodified default kit renamed to "Blank Flour"', () => {
+    it('builds Blank Flour from the legacy defaults with two explicit cymbal articulations', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
-        expect(initPreset).toBeDefined();
+        const legacyKit = createDefaultKit();
+        const crash = legacyKit.pads[9]!;
+        const ride = legacyKit.pads[10]!;
 
-        expect(initPreset?.kit).toEqual({ ...createDefaultKit(), name: 'Blank Flour' });
+        expect(crash.engineParams).not.toHaveProperty('cymbal_articulation');
+        expect(ride.engineParams).not.toHaveProperty('cymbal_articulation');
+
+        const pads = [...legacyKit.pads];
+        pads[9] = { ...crash, engineParams: { ...crash.engineParams, cymbal_articulation: 2 } };
+        pads[10] = { ...ride, engineParams: { ...ride.engineParams, cymbal_articulation: 1 } };
+        expect(initPreset?.kit).toEqual({ ...legacyKit, name: 'Blank Flour', pads });
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {
