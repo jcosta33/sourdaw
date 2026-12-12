@@ -86,10 +86,10 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
             const filterPanel = page.getByRole('tabpanel', { name: 'Filter', exact: true });
             await expect(filter).toHaveAttribute('aria-selected', 'true');
             await expect(filterPanel).toBeVisible();
-            await expect(filter).toHaveAttribute('id', 'fermenter-section-filter');
-            await expect(filter).toHaveAttribute('aria-controls', 'fermenter-section-panel');
-            await expect(filterPanel).toHaveAttribute('id', 'fermenter-section-panel');
-            await expect(filterPanel).toHaveAttribute('aria-labelledby', 'fermenter-section-filter');
+            await expect(filter).toHaveAttribute('id', /.+/);
+            await expect(filter).toHaveAttribute('aria-controls', (await filterPanel.getAttribute('id')) ?? '');
+            await expect(filterPanel).toHaveAttribute('id', /.+/);
+            await expect(filterPanel).toHaveAttribute('aria-labelledby', (await filter.getAttribute('id')) ?? '');
         };
 
         await expect(oscillator).toHaveAttribute('aria-selected', 'true');
@@ -106,6 +106,16 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(filter).toBeFocused();
         await page.keyboard.press('Space');
         await expectFilterSelected();
+
+        const spectrum = tablist.getByRole('tab', { name: 'Spectrum', exact: true });
+        await page.keyboard.press('End');
+        await expect(spectrum).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(spectrum).toHaveAttribute('aria-selected', 'true');
+        await expect(spectrum).toBeInViewport({ ratio: 1 });
+        const spectrumPanel = dialog.getByRole('tabpanel', { name: 'Spectrum', exact: true });
+        await expect(spectrumPanel).toBeVisible();
+        await expect(spectrumPanel.getByRole('img', { name: 'Spectrum analyzer', exact: true })).toBeVisible();
 
         const search = dialog.getByRole('textbox', { name: 'Search presets', exact: true });
         await dialog.getByRole('button', { name: 'Presets', exact: true }).click();

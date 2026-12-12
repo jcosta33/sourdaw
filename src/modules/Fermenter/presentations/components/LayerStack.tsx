@@ -1,6 +1,6 @@
 /**
  * Layer Stack — shows active layers with selection, mute, and level controls.
- * Part of the Level 3 (Build) experience.
+ * Part of the Layers task.
  */
 import { type ReactElement } from 'react';
 
