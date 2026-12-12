@@ -74,7 +74,7 @@ export function refreshVersionedCommandBatchForApproval(input: RefreshVersionedC
                 return {
                     status: 'conflicted' as const,
                     divergence: incompatible,
-                    reason: describeCommandConflict(action.type, refusal),
+                    reason: describeCommandConflict(action.type, refusal, 'null-only'),
                     refusal,
                 };
             }

@@ -26,6 +26,7 @@ type IsolatedPreviewGainHandler = Extract<ActionHandler<SetTrackGainAction>, { p
 describe('preview same-content and compatible-divergence authority', () => {
     const BASE_REVISION = 'revision-saga-0';
     let projectDocument: Record<string, unknown>;
+    let previewProjectDocument: Record<string, unknown> | null;
     let projectRevision: string;
     let workspaceRevisions: string[];
 
@@ -84,6 +85,7 @@ describe('preview same-content and compatible-divergence authority', () => {
         fillCommandRegisteredPorts();
         clearHandlerRegistry();
         projectDocument = { trackGain: { value: 1 } };
+        previewProjectDocument = null;
         projectRevision = BASE_REVISION;
         workspaceRevisions = [];
         configureAutomergeStoragePort({
@@ -98,7 +100,9 @@ describe('preview same-content and compatible-divergence authority', () => {
         });
         commandBatchPreviewPort.setProvider((revision) => {
             workspaceRevisions.push(revision);
-            const preview = createAutomergeStoragePreview(new Map([['root', from(projectDocument)]]));
+            const preview = createAutomergeStoragePreview(
+                new Map([['root', from(previewProjectDocument ?? projectDocument)]])
+            );
             return {
                 getProjectDocument: () => preview.getDocument('root') ?? {},
                 release: preview.release,
@@ -196,9 +200,9 @@ describe('preview same-content and compatible-divergence authority', () => {
 
         it.each([
             {
-                label: 'appends the handler-specific validation refusal',
-                refusal: 'The vocal gain is above its ceiling.',
-                expected: `${GENERIC_CONFLICT}: The vocal gain is above its ceiling.`,
+                label: 'appends the handler-specific validation refusal from scoped state',
+                refusal: 'The preview gain is 0.25.',
+                expected: `${GENERIC_CONFLICT}: The preview gain is 0.25.`,
             },
             {
                 label: 'retains the generic validation conflict without a refusal',
@@ -206,8 +210,13 @@ describe('preview same-content and compatible-divergence authority', () => {
                 expected: GENERIC_CONFLICT,
             },
         ])('$label', async ({ refusal, expected }) => {
+            const gainStorage = createAutomergeStorage<{ value: number }>('root', 'trackGain');
+            gainStorage.hydrate?.();
+            previewProjectDocument = { trackGain: { value: 0.25 } };
             const execute = vi.fn(() => ({ status: 'written' }) as const);
-            const validationRefusalReason = vi.fn(() => refusal);
+            const validationRefusalReason = vi.fn(() =>
+                refusal === null ? null : `The preview gain is ${String(gainStorage.get()?.value)}.`
+            );
             registerGainHandler(execute, {
                 validate: () => false,
                 validationRefusalReason,
