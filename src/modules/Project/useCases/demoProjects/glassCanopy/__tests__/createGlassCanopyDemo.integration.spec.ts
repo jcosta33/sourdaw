@@ -204,6 +204,64 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     for (const [trackName, deviceType] of Object.entries(expectedDeviceTypes)) {
         expect(trackByName.get(trackName)?.devices[0]?.type, trackName).toBe(deviceType);
     }
+
+    const expectedSynthParameters = {
+        'Flute — Morning Calls': {
+            waveform: 0,
+            attack: 0.08,
+            release: 0.45,
+            filterCutoff: 5200,
+            vibratoRate: 4.8,
+            vibratoDepth: 8,
+            gain: 0.3,
+        },
+        'Oboe — Pastoral Answer': { waveform: 1, attack: 0.06, release: 0.4, filterCutoff: 3200, gain: 0.26 },
+        'Clarinet — Woven Line': { waveform: 1, attack: 0.05, release: 0.35, filterCutoff: 2700, gain: 0.24 },
+        'Bassoon — Woodland Bass': { waveform: 2, attack: 0.09, release: 0.5, filterCutoff: 1500, gain: 0.25 },
+        'Horns — Open Sky': { waveform: 2, attack: 0.12, release: 0.65, filterCutoff: 2800, gain: 0.26 },
+        'Trumpets — Sunlit Theme': { waveform: 2, attack: 0.04, release: 0.4, filterCutoff: 3600, gain: 0.22 },
+        'Trombones — Warm Swell': { waveform: 2, attack: 0.1, release: 0.6, filterCutoff: 2300, gain: 0.24 },
+        'Tuba — Deep Root': { waveform: 1, attack: 0.08, release: 0.6, filterCutoff: 950, gain: 0.28 },
+        'Concert Harp': {
+            waveform: 0,
+            attack: 0.004,
+            decay: 0.8,
+            sustain: 0.12,
+            release: 1.2,
+            filterCutoff: 6500,
+            gain: 0.22,
+        },
+        'Choir — Distant Canopy': {
+            waveform: 1,
+            attack: 0.4,
+            release: 1.4,
+            filterCutoff: 2200,
+            detune: 8,
+            osc2Waveform: 0,
+            osc2Mix: 0.28,
+            osc2Detune: -8,
+            gain: 0.24,
+        },
+        Timpani: { waveform: 1, attack: 0.005, release: 1.2, filterCutoff: 1500, gain: 0.38 },
+        'Suspended Cymbals': {
+            waveform: 2,
+            attack: 0.01,
+            decay: 1.4,
+            sustain: 0.08,
+            release: 1.8,
+            filterCutoff: 8000,
+            filterResonance: 2,
+            noiseLevel: 0.7,
+            gain: 0.2,
+        },
+        'Glockenspiel & Triangle': { waveform: 0, attack: 0.002, release: 1.5, filterCutoff: 8000, gain: 0.2 },
+    } as const;
+    for (const [trackName, parameterValues] of Object.entries(expectedSynthParameters)) {
+        const track = trackByName.get(trackName);
+        assert.isDefined(track, trackName);
+        expect(track.devices[0]?.parameterValues, trackName).toMatchObject(parameterValues);
+    }
+
     const expectedDrumPitches = { 'Concert Bass Drum': 36, 'Concert Snare': 38 } as const;
     for (const [trackName, expectedPitch] of Object.entries(expectedDrumPitches)) {
         const track = trackByName.get(trackName);

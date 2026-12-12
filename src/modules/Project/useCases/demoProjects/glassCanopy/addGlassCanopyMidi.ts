@@ -17,6 +17,10 @@ type MidiCC = CcByClipId[string][number];
 type MidiPitchBend = PitchBendByClipId[string][number];
 type Span = { start: number; end: number };
 type ChordVoice = 'low' | 'middle' | 'high' | 'air';
+type ExpressionOptions = { velocity: number; pressure: number };
+type PadOptions = { velocity: number; transpose?: number; duration?: number };
+type ArpeggioOptions = { step: number; duration: number; velocity: number };
+type RootOptions = { step: number; duration: number; velocity: number; transpose?: number };
 
 const SPANS = {
     all: [{ start: SECTION.firstLight, end: SECTION.end }],
@@ -68,16 +72,19 @@ function harmonyAt(beat: number) {
     return checked(HARMONY, Math.floor((beat % 16) / 4));
 }
 
-function expressiveNote(pitch: number, start: number, duration: number, velocity: number, pressure: number): MidiNote {
+function expressiveNote(
+    pitch: number,
+    start: number,
+    duration: number,
+    { velocity, pressure }: ExpressionOptions
+): MidiNote {
     return { ...note(pitch, start, duration, velocity), pressure };
 }
 
 function padNotes(
     spans: readonly Span[],
     voice: ChordVoice,
-    velocity: number,
-    transpose = 0,
-    duration = 3.94
+    { velocity, transpose = 0, duration = 3.94 }: PadOptions
 ): MidiNote[] {
     const notes: MidiNote[] = [];
     for (const span of spans) {
@@ -89,8 +96,7 @@ function padNotes(
                         pitch + transpose,
                         beat + index * 0.025,
                         Math.min(duration, span.end - beat - index * 0.025),
-                        velocity + index * 3,
-                        30 + index * 12
+                        { velocity: velocity + index * 3, pressure: 30 + index * 12 }
                     )
                 );
             }
@@ -102,9 +108,7 @@ function padNotes(
 function arpeggioNotes(
     spans: readonly Span[],
     voice: ChordVoice,
-    step: number,
-    duration: number,
-    velocity: number
+    { step, duration, velocity }: ArpeggioOptions
 ): MidiNote[] {
     const pattern = [0, 1, 2, 3, 2, 1, 3, 1] as const;
     const notes: MidiNote[] = [];
@@ -115,13 +119,10 @@ function arpeggioNotes(
             const patternIndex = checked(pattern, index % pattern.length) % pitches.length;
             const pitch = checked(pitches, patternIndex);
             notes.push(
-                expressiveNote(
-                    pitch,
-                    beat,
-                    Math.min(duration, span.end - beat),
-                    velocity + (index % 5) * 3,
-                    24 + (index % 6) * 8
-                )
+                expressiveNote(pitch, beat, Math.min(duration, span.end - beat), {
+                    velocity: velocity + (index % 5) * 3,
+                    pressure: 24 + (index % 6) * 8,
+                })
             );
             index += 1;
         }
@@ -137,8 +138,7 @@ function melodyNotes(starts: readonly number[], velocity: number, transpose = 0)
                 entry.pitch + transpose,
                 start,
                 Math.min(entry.duration + 0.08, TOTAL_BEATS - start),
-                velocity + ((noteIndex + phraseIndex) % 4) * 4,
-                38 + noteIndex * 5
+                { velocity: velocity + ((noteIndex + phraseIndex) % 4) * 4, pressure: 38 + noteIndex * 5 }
             );
         })
     );
@@ -148,13 +148,10 @@ function countermelodyNotes(starts: readonly number[]): MidiNote[] {
     return starts.flatMap((phraseStart, phraseIndex) =>
         COUNTERMELODY.map((entry, noteIndex) => {
             const start = phraseStart + entry.offset;
-            return expressiveNote(
-                entry.pitch,
-                start,
-                Math.min(entry.duration + 0.06, TOTAL_BEATS - start),
-                48 + ((noteIndex + phraseIndex) % 5) * 4,
-                34 + noteIndex * 4
-            );
+            return expressiveNote(entry.pitch, start, Math.min(entry.duration + 0.06, TOTAL_BEATS - start), {
+                velocity: 48 + ((noteIndex + phraseIndex) % 5) * 4,
+                pressure: 34 + noteIndex * 4,
+            });
         })
     );
 }
@@ -163,28 +160,24 @@ function windAnswerNotes(starts: readonly number[], transpose = 0): MidiNote[] {
     const pitches = [79, 81, 78, 76, 74, 71, 73, 76] as const;
     return starts.flatMap((phraseStart) =>
         pitches.map((pitch, index) =>
-            expressiveNote(
-                pitch + transpose,
-                phraseStart + 8 + index,
-                index === 7 ? 1.9 : 1.08,
-                50 + index * 4,
-                32 + index * 7
-            )
+            expressiveNote(pitch + transpose, phraseStart + 8 + index, index === 7 ? 1.9 : 1.08, {
+                velocity: 50 + index * 4,
+                pressure: 32 + index * 7,
+            })
         )
     );
 }
 
-function rootNotes(
-    spans: readonly Span[],
-    step: number,
-    duration: number,
-    velocity: number,
-    transpose = 0
-): MidiNote[] {
+function rootNotes(spans: readonly Span[], { step, duration, velocity, transpose = 0 }: RootOptions): MidiNote[] {
     const notes: MidiNote[] = [];
     for (const span of spans) {
         for (let beat = span.start; beat < span.end; beat += step) {
-            notes.push(expressiveNote(harmonyAt(beat).bass + transpose, beat, duration, velocity + (beat % 4), 24));
+            notes.push(
+                expressiveNote(harmonyAt(beat).bass + transpose, beat, duration, {
+                    velocity: velocity + (beat % 4),
+                    pressure: 24,
+                })
+            );
         }
     }
     return notes;
@@ -197,7 +190,7 @@ function bassStepNotes(spans: readonly Span[]): MidiNote[] {
         let index = 0;
         for (let beat = span.start; beat < span.end; beat += 1) {
             const pitch = harmonyAt(beat).bass + checked(intervals, index % intervals.length);
-            notes.push(expressiveNote(pitch, beat, 0.72, 42 + (index % 4) * 4, 18));
+            notes.push(expressiveNote(pitch, beat, 0.72, { velocity: 42 + (index % 4) * 4, pressure: 18 }));
             index += 1;
         }
     }
@@ -266,8 +259,13 @@ function glassBellNotes(): MidiNote[] {
 function forestAirNotes(): MidiNote[] {
     const notes: MidiNote[] = [];
     for (let beat = 0; beat < TOTAL_BEATS; beat += 32) {
-        notes.push(expressiveNote(38, beat, Math.min(31.5, TOTAL_BEATS - beat), 34, 22));
-        notes.push(expressiveNote(45, beat + 0.08, Math.min(31.3, TOTAL_BEATS - beat - 0.08), 28, 18));
+        notes.push(expressiveNote(38, beat, Math.min(31.5, TOTAL_BEATS - beat), { velocity: 34, pressure: 22 }));
+        notes.push(
+            expressiveNote(45, beat + 0.08, Math.min(31.3, TOTAL_BEATS - beat - 0.08), {
+                velocity: 28,
+                pressure: 18,
+            })
+        );
     }
     return notes;
 }
@@ -294,14 +292,14 @@ function addLevainPerformances(tracks: GlassCanopyTracks, notesByClipId: NotesBy
     const parts = tracks.levainParts.map(({ track }) => track);
     const performances = [
         melodyNotes(THEME_STARTS, 58),
-        padNotes(SPANS.all, 'high', 42),
-        padNotes([...SPANS.fromWoven, ...SPANS.coda], 'air', 36),
-        arpeggioNotes(SPANS.fromWoven, 'high', 0.5, 0.54, 38),
-        padNotes(SPANS.all, 'middle', 40),
-        arpeggioNotes(SPANS.fromWoven, 'middle', 0.5, 0.42, 40),
+        padNotes(SPANS.all, 'high', { velocity: 42 }),
+        padNotes([...SPANS.fromWoven, ...SPANS.coda], 'air', { velocity: 36 }),
+        arpeggioNotes(SPANS.fromWoven, 'high', { step: 0.5, duration: 0.54, velocity: 38 }),
+        padNotes(SPANS.all, 'middle', { velocity: 40 }),
+        arpeggioNotes(SPANS.fromWoven, 'middle', { step: 0.5, duration: 0.42, velocity: 40 }),
         countermelodyNotes([32, 48, 64, 80, 96, 112, 128, 144, 288, 304, 320]),
-        rootNotes(SPANS.fromWoven, 2, 1.85, 48, 12),
-        rootNotes(SPANS.all, 4, 3.92, 46),
+        rootNotes(SPANS.fromWoven, { step: 2, duration: 1.85, velocity: 48, transpose: 12 }),
+        rootNotes(SPANS.all, { step: 4, duration: 3.92, velocity: 46 }),
         bassStepNotes(SPANS.fromWoven),
     ];
     return performances.map((notes, index) => addPerformance(partAt(parts, index), notes, notesByClipId));
@@ -318,8 +316,16 @@ function addWindPerformances(tracks: GlassCanopyTracks, notesByClipId: NotesByCl
         notesByClipId
     );
     addPerformance(oboe, windAnswerNotes([48, 80, 112, 144, 176, 208, 288, 304], -5), notesByClipId);
-    addPerformance(clarinet, arpeggioNotes(SPANS.fromWoven, 'middle', 0.5, 0.48, 36), notesByClipId);
-    addPerformance(bassoon, rootNotes([...SPANS.fromWoven, ...SPANS.coda], 2, 1.7, 42, 12), notesByClipId);
+    addPerformance(
+        clarinet,
+        arpeggioNotes(SPANS.fromWoven, 'middle', { step: 0.5, duration: 0.48, velocity: 36 }),
+        notesByClipId
+    );
+    addPerformance(
+        bassoon,
+        rootNotes([...SPANS.fromWoven, ...SPANS.coda], { step: 2, duration: 1.7, velocity: 42, transpose: 12 }),
+        notesByClipId
+    );
 }
 
 function addBrassPerformances(tracks: GlassCanopyTracks, notesByClipId: NotesByClipId): void {
@@ -327,10 +333,18 @@ function addBrassPerformances(tracks: GlassCanopyTracks, notesByClipId: NotesByC
     if (horns === undefined || trumpets === undefined || trombones === undefined || tuba === undefined) {
         throw new Error('Glass Canopy requires four brass tracks');
     }
-    addPerformance(horns, padNotes(SPANS.orchestral, 'middle', 42, 0, 3.9), notesByClipId);
+    addPerformance(
+        horns,
+        padNotes(SPANS.orchestral, 'middle', { velocity: 42, transpose: 0, duration: 3.9 }),
+        notesByClipId
+    );
     addPerformance(trumpets, melodyNotes([160, 176, 192, 208, 224, 240], 54, -12), notesByClipId);
-    addPerformance(trombones, padNotes(SPANS.orchestral, 'low', 44, 0, 3.88), notesByClipId);
-    addPerformance(tuba, rootNotes(SPANS.orchestral, 4, 3.8, 50), notesByClipId);
+    addPerformance(
+        trombones,
+        padNotes(SPANS.orchestral, 'low', { velocity: 44, transpose: 0, duration: 3.88 }),
+        notesByClipId
+    );
+    addPerformance(tuba, rootNotes(SPANS.orchestral, { step: 4, duration: 3.8, velocity: 50 }), notesByClipId);
 }
 
 function addColorPerformances(tracks: GlassCanopyTracks, notesByClipId: NotesByClipId): void {
@@ -345,12 +359,24 @@ function addColorPerformances(tracks: GlassCanopyTracks, notesByClipId: NotesByC
     ) {
         throw new Error('Glass Canopy requires six keyboard and color tracks');
     }
-    addPerformance(piano, arpeggioNotes(SPANS.all, 'middle', 1, 1.08, 38), notesByClipId);
-    addPerformance(harp, arpeggioNotes([...SPANS.fromWoven, ...SPANS.coda], 'high', 0.5, 0.72, 34), notesByClipId);
+    addPerformance(piano, arpeggioNotes(SPANS.all, 'middle', { step: 1, duration: 1.08, velocity: 38 }), notesByClipId);
+    addPerformance(
+        harp,
+        arpeggioNotes([...SPANS.fromWoven, ...SPANS.coda], 'high', { step: 0.5, duration: 0.72, velocity: 34 }),
+        notesByClipId
+    );
     addPerformance(celesta, celestaNotes(), notesByClipId);
-    addPerformance(choir, padNotes([...SPANS.orchestral, ...SPANS.coda], 'middle', 32, 12), notesByClipId);
+    addPerformance(
+        choir,
+        padNotes([...SPANS.orchestral, ...SPANS.coda], 'middle', { velocity: 32, transpose: 12 }),
+        notesByClipId
+    );
     addPerformance(glass, glassBellNotes(), notesByClipId);
-    addPerformance(organ, padNotes([{ start: 64, end: SECTION.afterglow }], 'middle', 32, -12), notesByClipId);
+    addPerformance(
+        organ,
+        padNotes([{ start: 64, end: SECTION.afterglow }], 'middle', { velocity: 32, transpose: -12 }),
+        notesByClipId
+    );
 }
 
 function addPercussionPerformances(tracks: GlassCanopyTracks, notesByClipId: NotesByClipId): void {
