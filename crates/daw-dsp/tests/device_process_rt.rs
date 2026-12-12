@@ -2538,6 +2538,7 @@ fn toaster_909_cymbal_hat_allocates_nothing_when_triggered_and_rendered() {
         instance.set_pad_param(2, "engine_type", 17.0);
         instance.set_pad_param(2, "open", 0.0);
         instance.set_pad_param(2, "cymbal_source", 1.0);
+        instance.set_pad_param(2, "tone", 1.0);
         instance.note_on(2, 100.0, 60);
         for _ in 0..GUARDED_BLOCKS {
             instance.process(BLOCK as u32);

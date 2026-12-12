@@ -83,7 +83,19 @@ function ryeSnapshots() {
     return { factory, savedLegacy808, savedLegacy909, outgoing };
 }
 
-function applySnapshot(engine: ToasterInstance, deviceState: unknown): void {
+function withHatTone(snapshot: { version: number }, pad: number, tone: number, legacySource = false) {
+    const { kit } = captureOfflineToaster({ deviceId: DEVICE_ID, deviceState: snapshot });
+    const pads = kit.pads.map((state, index) => {
+        if (index !== pad) {
+            return state;
+        }
+        const engineParams = legacySource ? { ...state.engineParams, cymbal_source: 0 } : state.engineParams;
+        return { ...state, tone, engineParams };
+    });
+    return { ...snapshot, data: { kit: { ...kit, pads } } };
+}
+
+function applySnapshot(engine: ToasterInstance, deviceState: unknown, expectedMessage?: ReplayMessage): void {
     const { port1, port2 } = new MessageChannel();
     const replay = vi.spyOn(port1, 'postMessage').mockImplementation((message: ReplayMessage) => {
         if (message.type === 'param') {
@@ -94,6 +106,9 @@ function applySnapshot(engine: ToasterInstance, deviceState: unknown): void {
     });
     try {
         prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port: port1 });
+        if (expectedMessage) {
+            expect(replay).toHaveBeenCalledWith(expectedMessage);
+        }
     } finally {
         replay.mockRestore();
         port1.close();
@@ -101,7 +116,13 @@ function applySnapshot(engine: ToasterInstance, deviceState: unknown): void {
     }
 }
 
-function render(snapshots: readonly unknown[], pad: number, release?: 'choke' | 'note-off'): Float32Array {
+type RenderOptions = { release?: 'choke' | 'note-off'; expectedTone?: number };
+
+function render(
+    snapshots: readonly unknown[],
+    pad: number,
+    { release, expectedTone }: RenderOptions = {}
+): Float32Array {
     const engine = new ToasterInstance(SAMPLE_RATE, 16);
     try {
         const finalSnapshot = snapshots.at(-1);
@@ -111,7 +132,11 @@ function render(snapshots: readonly unknown[], pad: number, release?: 'choke' | 
             engine.note_off(pad);
             engine.process(OUT_CHANNEL_STRIDE);
         }
-        applySnapshot(engine, finalSnapshot);
+        const expectedToneMessage =
+            expectedTone === undefined
+                ? undefined
+                : { type: 'padParam' as const, pad, name: 'tone', value: expectedTone };
+        applySnapshot(engine, finalSnapshot, expectedToneMessage);
         // Read the pad's isolated tap so the new closed note cannot mask a
         // failed choke of the held open note in the stereo sum.
         engine.set_pad_dry_routed(pad, true);
@@ -210,12 +235,50 @@ describe('Rye 909 factory pads through offline preparation and shipped Toaster W
         }
     );
 
+    it.each([CLOSED_HAT, OPEN_HAT])('brightens Rye 909 hat pad %i as Tone rises', (pad) => {
+        const { factory, savedLegacy808 } = ryeSnapshots();
+        const renderTone = (snapshot: { version: number }, tone: number) =>
+            render([withHatTone(snapshot, pad, tone)], pad, { expectedTone: tone });
+
+        const classicDark = renderTone(savedLegacy808, 0);
+        const classicBright = renderTone(savedLegacy808, 1);
+        expect(rms(classicDark.map((sample, frame) => sample - classicBright[frame]!))).toBeGreaterThan(0.002);
+
+        const dark = renderTone(factory, 0);
+        const middle = renderTone(factory, 0.5);
+        const bright = renderTone(factory, 1);
+        for (const pcm of [dark, middle, bright]) {
+            expect(pcm.every((sample) => Number.isFinite(sample) && Math.abs(sample) <= 1)).toBe(true);
+            expect(rms(pcm)).toBeGreaterThan(0.005);
+        }
+        expect(rms(dark.map((sample, frame) => sample - bright[frame]!))).toBeGreaterThan(0.01);
+        const darkCentroid = attackSpectrum(dark).centroid;
+        const midCentroid = attackSpectrum(middle).centroid;
+        const brightCentroid = attackSpectrum(bright).centroid;
+        expect(midCentroid).toBeGreaterThan(darkCentroid + 80);
+        expect(brightCentroid).toBeGreaterThan(midCentroid + 80);
+    });
+
+    it.each([CLOSED_HAT, OPEN_HAT])('keeps saved unflagged 909 hat pad %i independent of Tone', (pad) => {
+        const { factory, savedLegacy909 } = ryeSnapshots();
+        const savedDark = withHatTone(savedLegacy909, pad, 0);
+        const savedBright = withHatTone(savedLegacy909, pad, 1);
+        const explicitLegacy = withHatTone(savedLegacy909, pad, 1, true);
+        const legacy = render([savedDark], pad, { expectedTone: 0 });
+        const brightFactory = withHatTone(factory, pad, 1);
+
+        expect(rms(legacy)).toBeGreaterThan(0.005);
+        expect(render([savedBright], pad, { expectedTone: 1 })).toEqual(legacy);
+        expect(render([brightFactory, savedDark], pad, { expectedTone: 0 })).toEqual(legacy);
+        expect(render([brightFactory, explicitLegacy], pad, { expectedTone: 1 })).toEqual(legacy);
+    });
+
     it('lets the open hat outlast the closed hat and releases it on closed-hat choke or note-off', () => {
         const { factory } = ryeSnapshots();
         const closed = render([factory], CLOSED_HAT);
         const open = render([factory], OPEN_HAT);
-        const choked = render([factory], OPEN_HAT, 'choke');
-        const released = render([factory], OPEN_HAT, 'note-off');
+        const choked = render([factory], OPEN_HAT, { release: 'choke' });
+        const released = render([factory], OPEN_HAT, { release: 'note-off' });
         const tail = (pcm: Float32Array) => rms(pcm.subarray(TAIL_START, RENDER_FRAMES));
 
         expect(tail(open)).toBeGreaterThan(tail(closed) * 2);
