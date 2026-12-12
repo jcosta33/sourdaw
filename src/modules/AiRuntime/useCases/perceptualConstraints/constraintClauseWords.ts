@@ -82,8 +82,11 @@ const EM_DASH = '—';
 export const CLAUSE_SEPARATOR = String.raw`(?:(?<!\S)[${TOKEN_SEPARATOR_MARKS}${EM_DASH}]+(?!\S)|${EM_DASH}|[\n\r])`;
 /** A character of the same clause: no clause mark and no separator. */
 export const SAME_CLAUSE_CHARACTER = String.raw`(?:(?!${CLAUSE_SEPARATOR})${NOT_CLAUSE_PUNCTUATION})`;
-/** Whitespace within one line. */
-const SAME_CLAUSE_SPACE = String.raw`(?:(?!${CLAUSE_SEPARATOR})\s)+`;
+/**
+ * Whitespace within one line, ending at the next word so a failed continued-move match cannot retry
+ * its optional words from every position of a long run.
+ */
+const SAME_CLAUSE_SPACE = String.raw`(?:(?!${CLAUSE_SEPARATOR})\s)+(?=\S)`;
 
 /** The glyph a masked track name or quotation is read as, one per character. */
 export const MASK_GLYPH = PROJECT_REFERENCE_MASK_GLYPH;
@@ -556,9 +559,12 @@ const UNRELEASED_NEGATION = String.raw`(?<!${UNREFUSED_RELEASE}(?:\s+${RELEASED_
  * negation or permission governing the release refuses it, so the keep stands as it would alone
  * ("don't stop keeping …", "you don't have to stop keeping …"), and a release governing the negation
  * gives it up ("stop trying to not keep …"). A negation governing an earlier verb
- * ("without changing the tempo keep the vocal bright") permits nothing.
+ * ("without changing the tempo keep the vocal bright") permits nothing. Every use precedes a verb, so the
+ * word boundary keeps its whitespace-consuming lookbehinds from being retried inside a whitespace run.
+ * No negation or release crosses a clause mark, which therefore needs none of those lookbehinds. The
+ * enclosing lookahead keeps a later pattern failure from backtracking into that cheap clause-mark choice.
  */
-export const NOT_PERMITTED = String.raw`(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)`;
+export const NOT_PERMITTED = String.raw`\b(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
 /**
  * The one leading words a move clause names its move through: "sound louder", "getting any wider",
  * "going brighter". The verb is never part of the object, so "sound louder" is a louder clause.
@@ -760,8 +766,12 @@ function exceptedPart(group: string, objectEnd: string = EXCEPTED_OBJECT_END): s
  * is too loud").
  */
 const SPARED_OBJECT_END = String.raw`(?=\s+(?:${EXCEPTION_PREPOSITION}|${HELD_STATE}|${LEFT_STATE})${WORD_END}|${CLAUSE_END})`;
-/** The marks an exception after a protection may stand behind: a comma, a colon, a separator or a bracket. */
-const EXCEPTION_MARK = String.raw`(?:\s*[,;:${OPENING_BRACKET_MARKS}]|\s*${CLAUSE_SEPARATOR})?\s*`;
+/**
+ * The marks an exception after a protection may stand behind: a comma, a colon, a separator or a bracket.
+ * Their trailing whitespace ends at the next word rather than backtracking through every suffix of a
+ * long run when no exception follows.
+ */
+const EXCEPTION_MARK = String.raw`(?:\s*[,;:${OPENING_BRACKET_MARKS}]|\s*${CLAUSE_SEPARATOR})?\s*(?=\S)`;
 /**
  * The rest of an exception's clause, short of a word that ends a clause ("and keep the vocal bright"),
  * so an exception never runs into the next clause.

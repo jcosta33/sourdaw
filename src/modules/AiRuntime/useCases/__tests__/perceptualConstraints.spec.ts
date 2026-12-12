@@ -4655,6 +4655,38 @@ describe('whitespace guards in the clause vocabulary', () => {
         expect(firstMatch(CLAUSE_JOINING_AMPERSAND, `a${spaces(run)}stop`)).toBeNull();
         expect(firstMatch(CLAUSE_JOINING_AMPERSAND, `a${spaces(run)}&stop`)).toEqual({ index: 1, length: run + 1 });
     });
+
+    it.each([' ', '\t'])(
+        'keeps a quality through a long whitespace run (%#)',
+        (whitespace) => {
+            const prompt = `keep${whitespace.repeat(5_000)}the mix wide`;
+            expect(readOnFixture(prompt)).toEqual({
+                constraints: [measured('stereo-width-held-v1', prompt, MIX)],
+                unsupported: [],
+            });
+        },
+        5_000
+    );
+
+    it.each([' ', '\t'])(
+        'keeps separate protections through a long whitespace run (%#)',
+        (whitespace) => {
+            const prompt = `don't boost the bass,${whitespace.repeat(20_000)}keep the vocal intimate`;
+            expect(readOnFixture(prompt)).toEqual({
+                constraints: [
+                    measured('loudness-not-raised-v1', "don't boost the bass", onTracks('bass')),
+                    {
+                        constraintId: 'vocal-intimacy-v1',
+                        clause: 'keep the vocal intimate',
+                        scope: onTracks('vocal'),
+                        protection: { kind: 'exclude-dimension', dimension: 'ambience' },
+                    },
+                ],
+                unsupported: [],
+            });
+        },
+        5_000
+    );
 });
 
 describe('which built-in device types edit a perceptual dimension', () => {
