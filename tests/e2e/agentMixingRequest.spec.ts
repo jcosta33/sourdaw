@@ -191,7 +191,9 @@ async function fixtureState(page: Page, subjects: FixtureSubjects) {
     }, subjects);
 }
 
-type ProbeBlock = { frame: number; selected: number[]; upstream: number[] };
+type ProbeClock = { ordinal: number; raw: number; native: number | null; length: number };
+type ProbeBlock = { frame: number; selected: number[]; upstream: number[]; clock: ProbeClock };
+type OnsetHistory = { rows: number[]; count: number; threshold: number };
 type SourceStart = {
     side: 'baseline' | 'preview';
     frame: number;
@@ -218,6 +220,7 @@ declare global {
               resumeFrame: () => number | null;
               gateCuts: () => { toPreviewOutput: boolean; time: number; calledAt: number; stack: string }[];
               resumeCalls: () => { time: number; frame: number; calledAt: number; stack: string }[];
+              failureReceipt: () => Promise<unknown>;
               residual: () => {
                   residual: number;
                   bestShift: number;
@@ -287,21 +290,75 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
     });
 }
 
+const PHASE_PROCESSOR_SOURCE = `
+const phaseScale = 2 ** 22;
+const phaseParameters = [{ name: 'phase', defaultValue: 0, automationRate: 'a-rate' }];
+function phaseDate(probe, phase, length, frame) {
+    const start = probe.phaseStart;
+    if (!Number.isSafeInteger(start) || phase.length !== length || length !== 128) return null;
+    const first = Math.round(phase[0] * phaseScale);
+    const last = Math.round(phase[length - 1] * phaseScale);
+    const ramp = last === first + length - 1 && phase[length - 1] < 0.5;
+    const date = ramp ? start + first : null;
+    if (!probe.phaseAdmitted && first === 128 && ramp && probe.previousPhaseFirst === 0 &&
+        probe.previousPhaseLast === 127 && probe.previousRaw === start && probe.previousFrame === start &&
+        currentFrame === start + 128 && frame === currentFrame) {
+        probe.phaseAdmitted = true;
+    }
+    if (probe.phaseAdmitted && (date === null || date % 128 !== 0 ||
+        (probe.previousNative !== null && date !== probe.previousNative + 128))) {
+        probe.phaseAdmitted = false;
+        probe.phaseBroken = true;
+    }
+    probe.previousPhaseFirst = first;
+    probe.previousPhaseLast = last;
+    probe.previousRaw = currentFrame;
+    probe.previousFrame = frame;
+    probe.previousNative = date;
+    return probe.phaseAdmitted && !probe.phaseBroken ? date : null;
+}`;
+
 const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcessor {
+    static get parameterDescriptors() { return phaseParameters; }
+    ordinal = 0;
+    previousNative = null;
+    history = new Float64Array(512 * 7);
+    historyCount = 0;
+    afterCrossing = 0;
     clock = createWorkletFrameClock();
     ready = false;
     found = false;
     constructor(options) {
         super();
         this.threshold = options.processorOptions.threshold;
+        this.phaseStart = options.processorOptions.phaseStart;
+        this.capture = options.processorOptions.capture === true;
         this.port.onmessage = (event) => {
             if (event.data.flush) {
-                this.port.postMessage({ flushed: true });
+                this.port.postMessage({ flushed: true, rows: Array.from(this.history), count: this.historyCount, threshold: this.threshold });
             }
         };
     }
-    process(inputs, [[output]]) {
+    process(inputs, [[output]], { phase }) {
         const frame = advanceWorkletFrameClock(this.clock, currentFrame, output.length);
+        const samples = inputs[0]?.[0] ?? [];
+        if (this.capture && (!this.found || this.afterCrossing++ < 2)) {
+            let first = -1;
+            let crossing = -1;
+            for (let i = 0; i < samples.length; i++) {
+                if (first < 0 && samples[i] !== 0) first = i;
+                if (crossing < 0 && Math.abs(samples[i]) >= this.threshold) crossing = i;
+            }
+            const offset = (this.historyCount++ % 512) * 7;
+            this.history[offset] = this.ordinal;
+            this.history[offset + 1] = currentFrame;
+            this.history[offset + 2] = frame;
+            this.history[offset + 3] = phaseDate(this, phase, output.length, frame) ?? -1;
+            this.history[offset + 4] = samples.length;
+            this.history[offset + 5] = first;
+            this.history[offset + 6] = crossing;
+        }
+        this.ordinal++;
         // The live source is connected after the clock has seen a silent quantum.
         if (!this.ready) {
             this.ready = true;
@@ -311,7 +368,6 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
         if (this.found) {
             return true;
         }
-        const samples = inputs[0]?.[0] ?? [];
         for (let index = 0; index < samples.length; index++) {
             if (Math.abs(samples[index]) >= this.threshold) {
                 this.found = true;
@@ -324,10 +380,18 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
 } registerProcessor('measured-audition-onset', AuditionOnset);`;
 
 const TAP_PROCESSOR_SOURCE = `class AuditionTap extends AudioWorkletProcessor {
+    static get parameterDescriptors() { return phaseParameters; }
     clock = createWorkletFrameClock();
-    process(inputs, [[output]]) {
+    ordinal = 0;
+    previousNative = null;
+    constructor(options) {
+        super();
+        this.phaseStart = options.processorOptions?.phaseStart;
+    }
+    process(inputs, [[output]], { phase }) {
         const frame = advanceWorkletFrameClock(this.clock, currentFrame, output.length);
-        this.port.postMessage({ frame, selected: Array.from(inputs[0]?.[0] ?? []), upstream: Array.from(inputs[1]?.[0] ?? []) });
+        const clock = { ordinal: this.ordinal++, raw: currentFrame, native: phaseDate(this, phase, output.length, frame), length: output.length };
+        this.port.postMessage({ frame, clock, selected: Array.from(inputs[0]?.[0] ?? []), upstream: Array.from(inputs[1]?.[0] ?? []) });
         return true;
     }
 } registerProcessor('measured-audition-tap', AuditionTap);`;
@@ -336,6 +400,7 @@ function auditionProcessorSource(pageUrl: string): string {
     const clockUrl = new URL('/src/infra/audioWorklet/workletFrameClock.ts', pageUrl).href;
     return [
         `import { advanceWorkletFrameClock, createWorkletFrameClock } from ${JSON.stringify(clockUrl)};`,
+        PHASE_PROCESSOR_SOURCE,
         ONSET_PROCESSOR_SOURCE,
         TAP_PROCESSOR_SOURCE,
     ].join('\n');
@@ -404,11 +469,20 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         } finally {
             URL.revokeObjectURL(url);
         }
+        const futurePhaseStart = () => Math.ceil((context.currentTime * context.sampleRate) / 128) * 128 + 4096;
+        const schedulePhase = (node: AudioWorkletNode, start: number) => {
+            const phase = node.parameters.get('phase');
+            phase?.setValueAtTime(0, start / context.sampleRate);
+            phase?.linearRampToValueAtTime(0.5, (start + 2 ** 21) / context.sampleRate);
+        };
+        const tapPhaseStart = futurePhaseStart();
         const tap = new AudioWorkletNode(context, 'measured-audition-tap', {
+            processorOptions: { phaseStart: tapPhaseStart },
             numberOfInputs: 2,
             numberOfOutputs: 1,
             outputChannelCount: [1],
         });
+        schedulePhase(tap, tapPhaseStart);
         const silentPull = context.createGain();
         silentPull.gain.value = 0;
         audio.readAudioEngine().audioPreviewOutput.connect(tap, 0, 0);
@@ -422,6 +496,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         };
         let onsetNode: AudioWorkletNode | null = null;
         let onsetFrame: number | null = null;
+        let onsetHistory: ((history: OnsetHistory) => void) | null = null;
+        let armCount = 0;
         const disconnectOnset = () => {
             onsetNode?.disconnect();
             onsetNode = null;
@@ -437,14 +513,27 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             // Half the first sounding sample: an exact-zero test on a tiny first sample turns any sub-sample
             // sliver into a one-frame-early onset, while an integer start reproduces the sample exactly.
             const threshold = Math.abs(sideBuffer(side).getChannelData(0)[firstSoundingIndex(side)]) / 2;
+            const phaseStart = Math.ceil((context.currentTime * context.sampleRate) / 128) * 128 + 1024;
+            const capture = armCount++ === 0;
             const node = new AudioWorkletNode(context, 'measured-audition-onset', {
                 numberOfInputs: 1,
                 numberOfOutputs: 1,
                 outputChannelCount: [1],
-                processorOptions: { threshold },
+                processorOptions: { threshold, phaseStart, capture },
             });
+            schedulePhase(node, phaseStart);
             const ready = Promise.withResolvers<void>();
-            node.port.onmessage = (event: MessageEvent<{ ready?: true; onsetFrame?: number }>) => {
+            node.port.onmessage = (
+                event: MessageEvent<{ ready?: true; onsetFrame?: number; flushed?: true } & Partial<OnsetHistory>>
+            ) => {
+                if (
+                    event.data.flushed &&
+                    event.data.rows &&
+                    event.data.count !== undefined &&
+                    event.data.threshold !== undefined
+                ) {
+                    onsetHistory?.({ rows: event.data.rows, count: event.data.count, threshold: event.data.threshold });
+                }
                 if (event.data.ready === true) {
                     ready.resolve();
                     return;
@@ -593,6 +682,157 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 tap.disconnect();
                 silentPull.disconnect();
                 tap.port.close();
+            },
+            failureReceipt: async () => {
+                const node = onsetNode;
+                const history =
+                    node === null
+                        ? null
+                        : await new Promise<OnsetHistory | null>((resolve) => {
+                              const timer = setTimeout(() => resolve(null), 500);
+                              onsetHistory = (value) => {
+                                  clearTimeout(timer);
+                                  resolve(value);
+                              };
+                              node.port.postMessage({ flush: true });
+                          });
+                onsetHistory = null;
+                const start = starts.at(-1);
+                const result = window.measuredAuditionProbe?.residual() ?? null;
+                const firstExpected = start ? firstSoundingIndex(start.side) : -1;
+                const source = start ? sideBuffer(start.side).getChannelData(0) : null;
+                const origin = onsetFrame === null || firstExpected < 0 ? null : onsetFrame - firstExpected;
+                const fitted = origin === null ? [] : blocks.filter((block) => block.frame >= origin + 512).slice(0, 8);
+                const expectedPrefix = source ? Array.from(source.subarray(0, Math.min(source.length, 4096))) : [];
+                // Only contiguous, independently dated output can establish an inferred source origin.
+                const matches: { block: number; index: number; date: number }[] = [];
+                if (source && start && firstExpected >= 0 && firstExpected + 32 <= source.length && start.gain > 0) {
+                    for (let b = 1; b + 1 < blocks.length; b++) {
+                        const previous = blocks[b - 1];
+                        const block = blocks[b];
+                        const next = blocks[b + 1];
+                        const date = block.clock.native;
+                        if (
+                            date === null ||
+                            previous.clock.native !== date - 128 ||
+                            next.clock.native !== date + 128 ||
+                            previous.clock.ordinal + 1 !== block.clock.ordinal ||
+                            block.clock.ordinal + 1 !== next.clock.ordinal ||
+                            (previous.selected.length !== 128 && previous.selected.length !== 0) ||
+                            block.selected.length !== 128 ||
+                            next.selected.length !== 128
+                        )
+                            continue;
+                        const samples = [
+                            ...(previous.selected.length === 0 ? Array(128).fill(0) : previous.selected),
+                            ...block.selected,
+                            ...next.selected,
+                        ];
+                        for (let i = 128; i < 256; i++) {
+                            const soundDate = date + i - 128;
+                            if (soundDate < start.frame || soundDate > start.frame + source.length + 4096) continue;
+                            if (samples.slice(i - 128, i).some((sample) => Math.abs(sample) > 1e-7)) continue;
+                            if (
+                                samples
+                                    .slice(i, i + 32)
+                                    .every(
+                                        (sample, j) => Math.abs(sample - source[firstExpected + j] * start.gain) < 1e-5
+                                    )
+                            ) {
+                                matches.push({ block: b, index: i - 128, date: soundDate });
+                            }
+                        }
+                    }
+                }
+                // A prefix repeated later in the retained source cannot establish its first sound.
+                let sourceMatches = 0;
+                if (source && start && firstExpected >= 0 && firstExpected + 32 <= expectedPrefix.length) {
+                    for (let i = 0; i + 32 <= source.length; i++) {
+                        let matchesPrefix = true;
+                        for (let j = 0; j < 32; j++) {
+                            if (Math.abs((source[i + j] - source[firstExpected + j]) * start.gain) >= 1e-5) {
+                                matchesPrefix = false;
+                                break;
+                            }
+                        }
+                        if (matchesPrefix) sourceMatches++;
+                    }
+                }
+                const match = matches.length === 1 && sourceMatches === 1 ? matches[0] : null;
+                const rows =
+                    history === null
+                        ? []
+                        : Array.from({ length: Math.min(history.count, 512) }, (_, i) => {
+                              const offset = ((Math.max(0, history.count - 512) + i) % 512) * 7;
+                              const [ordinal, raw, corrected, native, length, firstNonzero, firstThreshold] =
+                                  history.rows.slice(offset, offset + 7);
+                              return {
+                                  ordinal,
+                                  raw,
+                                  corrected,
+                                  native: native < 0 ? null : native,
+                                  length,
+                                  firstNonzero,
+                                  firstThreshold,
+                              };
+                          });
+                const correlated =
+                    match !== null &&
+                    rows.some(
+                        (row, i) =>
+                            row.native !== null &&
+                            row.native <= match.date &&
+                            match.date < row.native + 128 &&
+                            i > 0 &&
+                            i + 1 < rows.length &&
+                            rows[i - 1].native === row.native - 128 &&
+                            rows[i + 1].native === row.native + 128
+                    );
+                const crossingIndex = rows.findIndex((row) => row.firstThreshold >= 0);
+                const candidateIndex =
+                    match === null
+                        ? -1
+                        : rows.findIndex(
+                              (row) => row.native !== null && row.native <= match.date && match.date < row.native + 128
+                          );
+                const retainedRows = rows.filter(
+                    (_, index) =>
+                        (Math.abs(index - crossingIndex) <= 1 && crossingIndex >= 0) ||
+                        (Math.abs(index - candidateIndex) <= 1 && candidateIndex >= 0)
+                );
+                const nearbyFrame = onsetFrame ?? start?.frame ?? 0;
+                const nearbyIndex = blocks.findIndex((block) => block.frame + block.clock.length > nearbyFrame);
+                const nearbyStart = nearbyIndex < 0 ? Math.max(0, blocks.length - 3) : Math.max(0, nearbyIndex - 1);
+                const neighbors = match
+                    ? blocks.slice(match.block - 1, match.block + 2)
+                    : blocks.slice(nearbyStart, nearbyStart + 3);
+                const fitPcm = fitted.map(({ frame, clock, selected }) => ({ frame, clock, selected }));
+                const fitFrom = origin === null ? 0 : Math.max(0, (fitted[0]?.frame ?? origin) - origin - 256);
+                const fitTo =
+                    origin === null
+                        ? 0
+                        : Math.min(source?.length ?? 0, (fitted.at(-1)?.frame ?? origin) - origin + 128 + 256);
+                const expectedFit = source ? Array.from(source.subarray(fitFrom, fitTo)) : [];
+                return {
+                    observation:
+                        'selected output and onset input; source first sound inferred only by a unique PCM match',
+                    start,
+                    onsetFrame,
+                    result,
+                    firstExpected,
+                    expectedPrefix,
+                    expectedFit: { from: fitFrom, samples: expectedFit },
+                    fitted: fitPcm,
+                    neighbors,
+                    onset: { threshold: history?.threshold ?? null, correlated, rows: retainedRows },
+                    inference: {
+                        match,
+                        sourceMatches,
+                        outputMatches: matches.length,
+                        firstSound: match?.date ?? null,
+                        limitation: match ? null : 'unavailable: ambiguous, truncated, interfered, or unadmitted phase',
+                    },
+                };
             },
             residual: () => {
                 const start = starts.at(-1);
@@ -1035,6 +1275,7 @@ test('auditions one genuine retained measured request before Confirm without pro
             },
         ];
     });
+    let firstBaselineFailure = false;
     try {
         await admitLoopbackProvider(page, provider);
         await page.getByTestId('transport-metronome').click();
@@ -1097,46 +1338,66 @@ test('auditions one genuine retained measured request before Confirm without pro
         });
         try {
             for (const [passIndex, side] of (['Baseline', 'Proposal', 'Baseline'] as const).entries()) {
-                // A source the main thread starts late must still be measured from where it sounds.
-                const injectedLag = passIndex === 2 ? 1500 : 0;
-                await page.evaluate((lag) => {
-                    window.__auditionStartLagFrames = lag;
-                }, injectedLag);
-                const seamFrame = await awaitSoundingPassFirstHalf(page);
-                const armedSide: 'baseline' | 'preview' = side === 'Baseline' ? 'baseline' : 'preview';
-                await page.evaluate(async (armedSide: 'baseline' | 'preview') => {
-                    window.measuredAuditionProbe?.reset();
-                    await window.measuredAuditionProbe?.armOnset(armedSide);
-                }, armedSide);
-                await comparison.getByRole('button', { name: side, exact: true }).click();
-                await expect(comparison.getByRole('status')).toHaveText(
-                    side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
-                );
-                await expect
-                    .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual() ?? null))
-                    .not.toBeNull();
-                const observed = await page.evaluate(() => ({
-                    result: window.measuredAuditionProbe?.residual(),
-                    starts: window.measuredAuditionProbe?.starts,
-                }));
-                expect(observed.starts).toHaveLength(1);
-                expectProductStart(observed.starts?.[0], side === 'Baseline' ? 'baseline' : 'preview');
-                expect(observed.result?.outputEnergy).toBeGreaterThan(0);
-                // The programme window was read inside the pass already scheduled before the click.
-                expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
-                expect(observed.result?.upstreamEnergy).toBeGreaterThan(0);
-                expect(observed.result?.residual).toBeLessThan(0.00001);
-                expect(observed.result?.bestShift).toBe(0);
-                expect(
-                    observed.result?.startLagFrames,
-                    `the source sounded ${injectedLag} frames after the product's start call`
-                ).toBeGreaterThanOrEqual(injectedLag);
-                expect(await projectTruth(page)).toEqual(beforeAudition);
+                try {
+                    // A source the main thread starts late must still be measured from where it sounds.
+                    const injectedLag = passIndex === 2 ? 1500 : 0;
+                    await page.evaluate((lag) => {
+                        window.__auditionStartLagFrames = lag;
+                    }, injectedLag);
+                    const seamFrame = await awaitSoundingPassFirstHalf(page);
+                    const armedSide: 'baseline' | 'preview' = side === 'Baseline' ? 'baseline' : 'preview';
+                    await page.evaluate(async (armedSide: 'baseline' | 'preview') => {
+                        window.measuredAuditionProbe?.reset();
+                        await window.measuredAuditionProbe?.armOnset(armedSide);
+                    }, armedSide);
+                    await comparison.getByRole('button', { name: side, exact: true }).click();
+                    await expect(comparison.getByRole('status')).toHaveText(
+                        side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
+                    );
+                    await expect
+                        .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual() ?? null))
+                        .not.toBeNull();
+                    const observed = await page.evaluate(() => ({
+                        result: window.measuredAuditionProbe?.residual(),
+                        starts: window.measuredAuditionProbe?.starts,
+                    }));
+                    expect(observed.starts).toHaveLength(1);
+                    expectProductStart(observed.starts?.[0], side === 'Baseline' ? 'baseline' : 'preview');
+                    expect(observed.result?.outputEnergy).toBeGreaterThan(0);
+                    // The programme window was read inside the pass already scheduled before the click.
+                    expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
+                    expect(observed.result?.upstreamEnergy).toBeGreaterThan(0);
+                    expect(observed.result?.residual).toBeLessThan(0.00001);
+                    expect(observed.result?.bestShift).toBe(0);
+                    expect(
+                        observed.result?.startLagFrames,
+                        `the source sounded ${injectedLag} frames after the product's start call`
+                    ).toBeGreaterThanOrEqual(injectedLag);
+                    expect(await projectTruth(page)).toEqual(beforeAudition);
+                } catch (error) {
+                    if (passIndex === 0) {
+                        firstBaselineFailure = true;
+                        try {
+                            const receipt = await page.evaluate(() => window.measuredAuditionProbe?.failureReceipt());
+                            await test.info().attach('measured-audition-baseline-failure.json', {
+                                contentType: 'application/json',
+                                body: JSON.stringify({ receipt, error: String(error) }),
+                            });
+                        } catch {
+                            // The original verdict must survive failed diagnostic extraction or attachment.
+                        }
+                    }
+                    throw error;
+                }
             }
         } finally {
-            await page.evaluate(() => {
-                window.__auditionStartLagFrames = 0;
-            });
+            try {
+                await page.evaluate(() => {
+                    window.__auditionStartLagFrames = 0;
+                });
+            } catch (error) {
+                if (!firstBaselineFailure) throw error;
+            }
         }
         const groups = comparison.locator('..').getByRole('checkbox', { name: /^Include group / });
         await expect(groups).toHaveCount(2);
@@ -1291,10 +1552,18 @@ test('auditions one genuine retained measured request before Confirm without pro
             /channelData|baselineIntegratedLoudness|previewIntegratedLoudness/
         );
     } finally {
-        await test.info().attach('configured-provider-wire', {
-            body: JSON.stringify({ failures: provider.failures, requests: provider.requests }),
-            contentType: 'application/json',
-        });
-        await provider.close();
+        try {
+            await test.info().attach('configured-provider-wire', {
+                body: JSON.stringify({ failures: provider.failures, requests: provider.requests }),
+                contentType: 'application/json',
+            });
+        } catch (error) {
+            if (!firstBaselineFailure) throw error;
+        }
+        try {
+            await provider.close();
+        } catch (error) {
+            if (!firstBaselineFailure) throw error;
+        }
     }
 });
