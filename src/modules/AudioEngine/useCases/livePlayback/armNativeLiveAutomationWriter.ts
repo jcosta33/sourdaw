@@ -227,13 +227,13 @@ function readSpan(input: ArmNativeLiveAutomationWriterInput, span: PassSpan): Sp
         regionEndSeconds: span.endSeconds,
     });
     const delayOf = span.wrapsOverhang ? liveAutomationCompensationDelay(input.stripTracks) : () => 0;
-    const targets = entries
-        .filter(({ target }) => {
-            if (target.kind !== 'track-send-level' || input.installedSends === undefined) {
-                return true;
-            }
-            return input.installedSends.some((send) => send.trackId === target.trackId && send.busId === target.busId);
-        })
+    const admitted = entries.filter(({ target }) => {
+        if (target.kind !== 'track-send-level' || input.installedSends === undefined) {
+            return true;
+        }
+        return input.installedSends.some((send) => send.trackId === target.trackId && send.busId === target.busId);
+    });
+    const targets = admitted
         .map((entry): LiveAutomationWriterTarget => {
             return {
                 target: entry.target,
@@ -341,6 +341,53 @@ function unacceptedHolds(previous: LiveAutomationWriterPass | null): readonly Au
     ];
 }
 
+function seekCanceledSendTargets(
+    previous: LiveAutomationWriterPass | null,
+    seekFrame: number | null
+): readonly AudioGraphParameterTarget[] {
+    if (!previous || seekFrame === null) {
+        return [];
+    }
+    return previous.targets
+        .filter(
+            ({ target, queued }) =>
+                target.kind === 'track-send-level' && queued.some((stamp) => stamp.startFrame >= seekFrame)
+        )
+        .map(({ target }) => target);
+}
+
+type WriterInputs = LiveAutomationWriterPass['inputs'];
+
+function seedInputBaselines({
+    previous,
+    stripTracks,
+    installedSends = [],
+    inheritedHolds,
+    inheritedStripControls,
+}: Readonly<{
+    previous: LiveAutomationWriterPass | null;
+    stripTracks: readonly Track[];
+    installedSends?: readonly AudioGraphAddSendCommand[];
+    inheritedHolds: WriterInputs['inheritedHolds'];
+    inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
+}>): Pick<WriterInputs, 'revision' | 'strips' | 'sendLevels'> {
+    const hasPendingControls = inheritedHolds.length > 0 || inheritedStripControls.length > 0;
+    if (!previous) {
+        return {
+            revision: hasPendingControls || installedSends.length > 0 ? 1 : 0,
+            strips: readStripValues(stripTracks),
+            sendLevels: new Map(installedSends.map((send) => [send, send.level])),
+        };
+    }
+    const { inputs } = previous;
+    const refreshUnaccepted = inputs.revision !== inputs.acceptedRevision;
+    return {
+        revision: hasPendingControls || refreshUnaccepted ? 1 : 0,
+        strips: refreshUnaccepted ? inputs.strips : readStripValues(stripTracks),
+        sendLevels: inputs.sendLevels,
+    };
+}
+
 function observeInputs(pass: LiveAutomationWriterPass): void {
     const epoch = nativeLiveAutomationWriter.epoch;
     const backend = nativeLiveGraphSession.backend;
@@ -369,16 +416,7 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     const installedSends = previousPass?.installedSends ?? input.installedSends;
     const projectionInput = { ...input, installedSends };
     const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
-    const seekCanceledSends =
-        previousPass && seekFrame !== null
-            ? previousPass.targets
-                  .filter(
-                      ({ target, queued }) =>
-                          target.kind === 'track-send-level' && queued.some((stamp) => stamp.startFrame >= seekFrame)
-                  )
-                  .map(({ target }) => target)
-            : [];
-    const inheritedHolds = [...unacceptedHolds(previousPass), ...seekCanceledSends];
+    const inheritedHolds = [...unacceptedHolds(previousPass), ...seekCanceledSendTargets(previousPass, seekFrame)];
     const inheritedStripControls = previousPass?.inputs.inheritedStripControls ?? [];
     const spans = passSpans(input);
     const entry = readSpan(projectionInput, spans.entry);
@@ -394,27 +432,19 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     // the whole world, so a request still standing would make the next feed
     // reading re-arm again for a device this pass already carries.
     nativeLiveAutomationWriter.pendingRearm = null;
-    let strips: LiveAutomationWriterPass['inputs']['strips'];
-    if (previousPass && previousPass.inputs.revision !== previousPass.inputs.acceptedRevision) {
-        strips = previousPass.inputs.strips;
-    } else {
-        strips = readStripValues(input.stripTracks);
-    }
     nativeLiveAutomationWriter.pass = {
         inputs: {
-            revision:
-                inheritedHolds.length > 0 ||
-                inheritedStripControls.length > 0 ||
-                (!previousPass && (installedSends?.length ?? 0) > 0) ||
-                previousPass?.inputs.revision !== previousPass?.inputs.acceptedRevision
-                    ? 1
-                    : 0,
+            ...seedInputBaselines({
+                previous: previousPass,
+                stripTracks: input.stripTracks,
+                installedSends,
+                inheritedHolds,
+                inheritedStripControls,
+            }),
             acceptedRevision: 0,
             referenceSpan: spans.entry,
             loopSpan: spans.loop,
             reference: entry.targets,
-            strips,
-            sendLevels: previousPass?.inputs.sendLevels ?? new Map(installedSends?.map((send) => [send, send.level])),
             readTargets: (span) =>
                 readSpan({ ...projectionInput, stripTracks: currentStripTracks(input.stripTracks) }, span).targets,
             readStrips: () => readStripValues(input.stripTracks),

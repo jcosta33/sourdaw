@@ -57,6 +57,7 @@ import { automationWriteCommand } from '../offlineRender/automationWriteCommand'
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { changedStripControls } from './changedStripControls';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
+import { liveAutomationTargetKey as targetKey } from './liveAutomationTargetKey';
 import {
     AUTOMATION_QUEUE_CAPACITY,
     AUTOMATION_QUEUE_MARGIN,
@@ -70,8 +71,10 @@ import {
     type LiveAutomationWriterTarget,
 } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { planNativeLiveSendTargetRefresh } from './planNativeLiveSendTargetRefresh';
 import { readNativeChain } from './readNativeChain';
 import { recordNativeChains } from './recordNativeChains';
+import { refreshNativeLiveAutomationTargets } from './refreshNativeLiveAutomationTargets';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 
 export type PumpNativeLiveAutomationWriterInput = Readonly<{
@@ -649,16 +652,6 @@ type Refresh = Readonly<{
     inheritedStripControls: NonNullable<LiveAutomationWriterPass['inputs']['inheritedStripControls']>;
 }>;
 
-function targetKey(target: AudioGraphParameterTarget): string {
-    if (target.kind === 'device-parameter') {
-        return JSON.stringify([target.kind, target.trackId, target.deviceId, target.parameterId]);
-    }
-    if (target.kind === 'track-send-level') {
-        return JSON.stringify([target.kind, target.trackId, target.busId]);
-    }
-    return JSON.stringify([target.kind, target.trackId]);
-}
-
 /** Read over fixed reference spans, so a moving playhead is never mistaken for an edit. */
 function observeProjection(pass: LiveAutomationWriterPass): void {
     const { inputs } = pass;
@@ -695,57 +688,6 @@ function changedCurveTargets(
     );
 }
 
-function refreshTargets(
-    before: readonly LiveAutomationWriterTarget[],
-    fresh: readonly LiveAutomationWriterTarget[],
-    changed: ReadonlyMap<string, AudioGraphParameterTarget>
-): LiveAutomationWriterTarget[] {
-    const next = new Map(fresh.map((slot) => [targetKey(slot.target), slot]));
-    const result = before.map((slot) => {
-        const key = targetKey(slot.target);
-        if (!changed.has(key)) {
-            return slot;
-        }
-        return { target: slot.target, writes: next.get(key)?.writes ?? [], cursor: 0, queued: slot.queued };
-    });
-    const keys = new Set(before.map((slot) => targetKey(slot.target)));
-    for (const slot of fresh) {
-        if (changed.has(targetKey(slot.target)) && !keys.has(targetKey(slot.target))) {
-            result.push(slot);
-            keys.add(targetKey(slot.target));
-        }
-    }
-    // A pending apply may introduce a lane that is removed before re-arm.
-    // Its inherited cancellation still needs a slot even with no current curve.
-    for (const [key, target] of changed) {
-        if (!keys.has(key)) {
-            result.push({ target, writes: [], cursor: 0, queued: [] });
-        }
-    }
-    return result;
-}
-
-function changedBaseSends(
-    pass: LiveAutomationWriterPass,
-    projection: Projection,
-    changed: ReadonlyMap<string, AudioGraphParameterTarget>
-) {
-    const automated = new Set(
-        [...projection.reference, ...(projection.loop ?? [])]
-            .filter((slot) => slot.target.kind === 'track-send-level' && slot.writes.length > 0)
-            .map((slot) => targetKey(slot.target))
-    );
-    const result = [];
-    for (const [send, value] of projection.sendLevels) {
-        const target = { kind: 'track-send-level', trackId: send.trackId, busId: send.busId } as const;
-        const key = targetKey(target);
-        if (!automated.has(key) && (value !== pass.inputs.sendLevels.get(send) || changed.has(key))) {
-            result.push({ target, key, value });
-        }
-    }
-    return result;
-}
-
 function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number): Refresh {
     observeProjection(pass);
     const projection = pass.inputs.pending;
@@ -776,28 +718,7 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
         const target = { kind: 'track-fader', trackId } as const;
         changed.set(targetKey(target), target);
     }
-    const sendLevels = changedBaseSends(pass, projection, changed);
-    for (const { key, target } of sendLevels) {
-        changed.set(key, target);
-    }
-    const span = { ...pass.inputs.referenceSpan, startSeconds: positionSeconds };
-    const fresh = changed.size > 0 ? pass.inputs.readTargets(span) : [];
-    const freshKeys = new Set(fresh.map(({ target }) => targetKey(target)));
-    const manualSends = new Map<string, AudioGraphParameterTarget>();
-    // A pending edit reaching the engine after a wrap must still be due.
-    // A zero-frame Replace sets the level and cancels the old tail in one slot.
-    const sendTime = Math.min(positionSeconds, pass.inputs.loopSpan?.startSeconds ?? positionSeconds);
-    for (const { target, key, value } of sendLevels) {
-        if (!freshKeys.has(key)) {
-            manualSends.set(key, target);
-            fresh.push({
-                target,
-                writes: [{ shape: 'ramp-to', startTime: sendTime, landTime: sendTime, value }],
-                queued: [],
-                cursor: 0,
-            });
-        }
-    }
+    const { fresh, manualSends } = planNativeLiveSendTargetRefresh({ pass, projection, changed, positionSeconds });
     for (const target of changed.values()) {
         if (target.kind !== 'track-fader') {
             continue;
@@ -818,16 +739,23 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
             }
         }
     }
+    const holds = Array.from(changed.entries())
+        .filter(([key]) => !manualSends.has(key))
+        .map(([, target]) => target);
+    let loopTargets: LiveAutomationWriterTarget[] | null = null;
+    if (projection.loop) {
+        loopTargets = refreshNativeLiveAutomationTargets(pass.loopTargets ?? [], projection.loop, changed);
+    }
     return {
         projection,
         controls,
         inheritedStripControls: submitted,
-        holds: [...changed].filter(([key]) => !manualSends.has(key)).map(([, target]) => target),
+        holds,
         manualSends: [...manualSends.values()],
         working: {
             ...pass,
-            targets: refreshTargets(pass.targets, fresh, changed),
-            loopTargets: projection.loop ? refreshTargets(pass.loopTargets ?? [], projection.loop, changed) : null,
+            targets: refreshNativeLiveAutomationTargets(pass.targets, fresh, changed),
+            loopTargets,
         },
     };
 }
