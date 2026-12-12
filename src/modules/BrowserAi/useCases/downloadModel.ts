@@ -8,7 +8,7 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
-import { type ModelDownloadProgressPayload } from '../events/ModelDownloadProgressEvent';
+import { type ModelDownloadProgressPayload } from '../models/ModelDownloadProgress';
 import { getStorageStatus } from '../repositories/getStorageStatus';
 import { downloadModel as downloadModelRepo } from '../repositories/modelDownloadManager';
 import { setStorageUsed } from '../stores/modelRegistryStore';
