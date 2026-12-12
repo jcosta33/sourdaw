@@ -74,39 +74,58 @@ const REGULAR_HEADER_CLASSES = {
     actions: '@max-[175px]/track-header:[&>button]:size-6',
 };
 
+const NON_REFLOWING_HEADER = {
+    container: '',
+    row: '',
+    identity: '',
+    nameWrapper: 'contents',
+    selectorWrapper: 'contents',
+    controlsWrapper: 'contents',
+};
+const TOP_LEVEL_HEADER = {
+    container: '@container/track-header',
+    row: 'flex-wrap content-center @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:pb-1.5',
+    identity: 'min-w-min flex-[1_1_min-content] @max-[175px]/track-header:min-w-0',
+    nameWrapper: 'flex min-w-4 flex-1 [container-type:inline-size] @max-[175px]/track-header:min-w-0',
+    selectorWrapper:
+        'contents @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:basis-full',
+    controlsWrapper: 'ml-auto shrink-0 @max-[175px]/track-header:contents',
+};
+const NESTED_HEADER = {
+    ...TOP_LEVEL_HEADER,
+    row: 'flex-wrap content-center @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:pb-1.5',
+    selectorWrapper:
+        'contents @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:basis-full',
+};
+
+function getResponsiveHeaderClasses(track: Track, trackHeight: number) {
+    if ((track.kind !== 'audio' && track.kind !== 'midi') || trackHeight < MIN_STACKED_HEADER_HEIGHT) {
+        return NON_REFLOWING_HEADER;
+    }
+    return track.parentId ? NESTED_HEADER : TOP_LEVEL_HEADER;
+}
+
 function getHeaderLayoutClasses(track: Track, trackHeight: number) {
     const bands = trackHeight < MIN_REGULAR_STACKED_HEADER_HEIGHT ? COMPACT_HEADER_CLASSES : REGULAR_HEADER_CLASSES;
-    const canReflow = (track.kind === 'audio' || track.kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT;
-    const nested = Boolean(track.parentId);
+    const responsive = getResponsiveHeaderClasses(track, trackHeight);
     return {
-        ...bands,
-        container: canReflow ? '@container/track-header' : '',
+        container: responsive.container,
         outerRow: cn(
             'h-full px-2 @max-[240px]/track-header:px-1 @max-[175px]/track-header:grid @max-[175px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[175px]/track-header:content-start @max-[175px]/track-header:gap-y-0.5 @max-[175px]/track-header:pt-0.5',
-            canReflow && 'flex-wrap content-center',
-            canReflow &&
-                (nested
-                    ? '@min-[175px]/track-header:@max-[271px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:pb-1.5'
-                    : '@min-[175px]/track-header:@max-[251px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:pb-1.5'),
+            responsive.row,
             bands.rows
         ),
         identity: cn(
-            nested && 'pl-5',
-            canReflow && 'min-w-min flex-[1_1_min-content] @max-[175px]/track-header:min-w-0',
+            track.parentId && 'pl-5',
+            responsive.identity,
             bands.meter,
             '@max-[175px]/track-header:col-start-1 @max-[175px]/track-header:row-start-2'
         ),
-        nameWrapper: canReflow
-            ? 'flex min-w-4 flex-1 [container-type:inline-size] @max-[175px]/track-header:min-w-0'
-            : 'contents',
-        selectorWrapper: cn(
-            'contents',
-            canReflow &&
-                (nested
-                    ? '@min-[175px]/track-header:@max-[271px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:basis-full'
-                    : '@min-[175px]/track-header:@max-[251px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:basis-full')
-        ),
-        controlsWrapper: canReflow ? 'ml-auto shrink-0 @max-[175px]/track-header:contents' : 'contents',
+        nameWrapper: responsive.nameWrapper,
+        selectorWrapper: responsive.selectorWrapper,
+        controlsWrapper: responsive.controlsWrapper,
+        color: bands.color,
+        actions: bands.actions,
     };
 }
 
