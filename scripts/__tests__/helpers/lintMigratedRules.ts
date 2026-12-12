@@ -174,8 +174,9 @@ export function lintBaselineMigratedRules(code: string) {
         symlinkSync(resolve('scripts/lint'), join(root, 'scripts/lint'), 'dir');
         mkdirSync(dirname(join(root, fixture)), { recursive: true });
         writeFileSync(join(root, fixture), code);
-        if (!readFileSync(config).equals(readFileSync(copiedConfig)))
+        if (!readFileSync(config).equals(readFileSync(copiedConfig))) {
             throw new Error('Production config bytes changed');
+        }
         return lintOxlintFixture(fixture, '.oxlint-plugins.json', false, root);
     } finally {
         rmSync(root, { recursive: true, force: true });

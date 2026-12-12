@@ -1091,6 +1091,8 @@ describe('native size warning reader', () => {
         config([], { 'eslint/complexity': 'warn' }),
         config([{ files: ['a.ts'], rules: { 'eslint/complexity': 'warn' } }]),
         config([{ files: ['**/*.ts'], rules: warning }]),
+        config([{ files: ['src/[ab].ts'], rules: warning }]),
+        config([{ files: ['src/\\file.ts'], rules: warning }]),
         config([{ files: ['a.ts'], rules: { complexity: 'warn' } }]),
         config([{ files: ['a.ts'], excludeFiles: ['a.ts'], rules: warning }]),
         config([

@@ -17,8 +17,6 @@ import { ESLint, type Linter } from 'eslint';
 import { describe, expect, it, vi } from 'vitest';
 
 import { readNativeSizeBaseline } from '../lintSizeCeilings';
-
-const sizeBaselineFiles = readNativeSizeBaseline(process.cwd());
 import { buildEslintArgv, eslintEnvironment } from '../runLint.ts';
 
 import { configuredSourdawRules } from './helpers/configuredSourdawRules.ts';
@@ -35,6 +33,8 @@ import {
 import { lintOctalSyntax } from './helpers/lintOctalSyntax.ts';
 import { withStockLintAlternatives } from './helpers/lintStockAlternatives.ts';
 import { typeQueryLintFixtures } from './helpers/typeQueryLintFixtures.ts';
+
+const sizeBaselineFiles = readNativeSizeBaseline(process.cwd());
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);

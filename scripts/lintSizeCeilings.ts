@@ -72,7 +72,7 @@ export function parseNativeSizeBaseline(text: string): string[] {
                 (path): path is string =>
                     typeof path === 'string' &&
                     path.length > 0 &&
-                    !/[*!?{}\[\]\\]/u.test(path) &&
+                    !/[*!?{}[\]\\]/u.test(path) &&
                     !path.startsWith('/') &&
                     !path.split('/').some((segment) => segment === '.' || segment === '..' || segment === '')
             )
