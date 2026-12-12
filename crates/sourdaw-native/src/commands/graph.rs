@@ -16570,17 +16570,19 @@ mod tests {
         assert_eq!(dry, dry_frame.repeat(FRAMES), "dry-only positive control");
 
         let zero = render(true, 0.0);
-        assert_eq!(zero.len(), FRAMES * 2);
-        let is_audible = |frame: &[f32]| frame.iter().any(|sample| sample.to_bits() != 0);
-        let first_nonzero = zero.chunks_exact(2).position(is_audible);
-        let settled_silence = zero
-            .chunks_exact(2)
-            .rposition(is_audible)
+        let (zero_frames, remainder) = zero.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        assert_eq!(zero_frames.len(), FRAMES);
+        let has_nonzero_bits = |frame: &[f32; 2]| frame.iter().any(|sample| sample.to_bits() != 0);
+        let first_nonzero = zero_frames.iter().position(has_nonzero_bits);
+        let settled_silence = zero_frames
+            .iter()
+            .rposition(has_nonzero_bits)
             .map(|frame| frame + 1);
         assert!(
             first_nonzero.is_none(),
             "zero return leaked from frame {first_nonzero:?} until frame {settled_silence:?} (exclusive); first stereo frame {:?}",
-            &zero[..2]
+            zero_frames[0]
         );
 
         let restored = render(true, SEND_LEVEL);
