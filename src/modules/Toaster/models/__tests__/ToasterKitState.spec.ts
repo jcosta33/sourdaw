@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createDefaultKit } from '../ToasterKit';
 import { createDefaultToasterDeviceState } from '../../useCases/createDefaultToasterDeviceState';
+import { createDefaultKit } from '../ToasterKit';
 import { fromToasterKitState, toToasterKitState, TOASTER_KIT_STATE_VERSION } from '../ToasterKitState';
 
 /**

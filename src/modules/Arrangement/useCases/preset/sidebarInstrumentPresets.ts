@@ -1,12 +1,11 @@
 import { type SoundPreset } from '../../models/SoundPreset';
-
-import { createDeviceState } from '../device/deviceCreationState';
+import { deviceCreationState } from '../device/deviceCreationState';
 
 export const TOASTER_DEFAULT_PRESET_ID = 'toaster-default';
 
 export function createSidebarPresetDeviceState(preset: SoundPreset, deviceType: string) {
     if (preset.isFactory && preset.id === TOASTER_DEFAULT_PRESET_ID && deviceType === 'toaster') {
-        return createDeviceState(deviceType);
+        return deviceCreationState.create(deviceType);
     }
     return undefined;
 }

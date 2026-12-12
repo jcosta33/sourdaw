@@ -8,6 +8,8 @@ export function setDeviceStateFactories(registered: DeviceStateFactories): void 
 }
 
 /** Used at creation. Project hydration and restore keep the recorded state. */
-export function createDeviceState(deviceType: string): DeviceStateChunk | undefined {
-    return Object.hasOwn(factories, deviceType) ? factories[deviceType]?.() : undefined;
-}
+export const deviceCreationState = {
+    create(deviceType: string): DeviceStateChunk | undefined {
+        return Object.hasOwn(factories, deviceType) ? factories[deviceType]?.() : undefined;
+    },
+};

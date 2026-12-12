@@ -8,7 +8,7 @@ import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { type Device, type Track } from '../../stores/trackStore';
 import { writeDeviceToProject } from '../../useCases/device/addDevice';
 import { applyDeviceChainRuntimeDelta } from '../../useCases/device/applyDeviceChainRuntimeDelta';
-import { createDeviceState } from '../../useCases/device/deviceCreationState';
+import { deviceCreationState } from '../../useCases/device/deviceCreationState';
 import { findAddedDevicePlugin } from '../../useCases/device/findAddedDevicePlugin';
 import {
     getRuntimeDeviceDeltaPostCommitFailure,
@@ -193,7 +193,7 @@ function matchesDeviceCreationState(action: AddDeviceAction, context?: HandlerVa
     if (context?.replaysRecordedHistory) {
         return initialDeviceState === undefined || addedDeviceType === 'toaster';
     }
-    return jsonValuesEqual(initialDeviceState, createDeviceState(addedDeviceType));
+    return jsonValuesEqual(initialDeviceState, deviceCreationState.create(addedDeviceType));
 }
 
 export const handleAddDevice = createHandler<'addDevice'>({
@@ -201,7 +201,7 @@ export const handleAddDevice = createHandler<'addDevice'>({
         if (context?.undoEntryId !== undefined) {
             return;
         }
-        const state = createDeviceState(resolveAddedDeviceType(action.payload.deviceType));
+        const state = deviceCreationState.create(resolveAddedDeviceType(action.payload.deviceType));
         if (state === undefined) {
             delete action.payload.initialDeviceState;
         } else {
