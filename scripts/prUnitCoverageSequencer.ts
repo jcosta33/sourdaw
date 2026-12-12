@@ -2,11 +2,16 @@ import { createHash } from 'node:crypto';
 import { relative, sep } from 'node:path';
 
 import { prUnitTestDurationsMs } from './prUnitTestDurations.ts';
+import { git, parseChangedRecords } from './prValidationScopeCheckout.ts';
 import { unitCoverageShardCount } from './unitCoveragePaths.ts';
 
 import type { BaseSequencer, TestSpecification, Vitest } from 'vitest/node';
 
 export const PR_UNIT_COVERAGE_SHARD_ENV = 'SOURDAW_PR_UNIT_COVERAGE_SHARD';
+export const PR_UNIT_COVERAGE_SOURCE_HEAD_ENV = 'SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD';
+
+const COMMIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
 
 /** Reserve one shard for the long Agent acceptance corpus before allocating other specs. */
 const AGENT_ACCEPTANCE_PATH = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
@@ -59,9 +64,13 @@ function placeUnmeasuredSpecs(shards: Shard[], specs: TestSpecification[]): void
     }
 }
 
+function specPath(root: string, spec: TestSpecification): string {
+    return relative(root, spec.moduleId).replaceAll(sep, '/');
+}
+
 function partitionSpecs(root: string, files: TestSpecification[]): Shard[] {
     const candidates = files.map((spec) => {
-        const path = relative(root, spec.moduleId).replaceAll(sep, '/');
+        const path = specPath(root, spec);
         const key = [path, spec.project.name, spec.pool, spec.taskId].join('\0');
         return { spec, path, key, durationMs: prUnitTestDurationsMs.get(path) ?? 0 };
     });
@@ -102,9 +111,65 @@ function partitionSpecs(root: string, files: TestSpecification[]): Shard[] {
     return shards;
 }
 
+async function affectedUnitPaths(root: string, sourceHead: string): Promise<Set<string> | undefined> {
+    if (!COMMIT_ID.test(sourceHead)) {
+        return undefined;
+    }
+    try {
+        const [checkout, firstParent, candidateHead, ...extraParents] = git(root, [
+            'rev-list',
+            '--parents',
+            '-n',
+            '1',
+            'HEAD',
+        ])
+            .trim()
+            .split(' ');
+        if (
+            checkout !== sourceHead ||
+            firstParent === undefined ||
+            candidateHead === undefined ||
+            extraParents.length !== 0 ||
+            !COMMIT_ID.test(firstParent) ||
+            !COMMIT_ID.test(candidateHead) ||
+            git(root, ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal']) !== '' ||
+            git(root, ['replace', '--list']) !== ''
+        ) {
+            return undefined;
+        }
+        const revisions = [firstParent, checkout, '--'];
+        const diff = git(root, ['diff', '--no-ext-diff', '--name-status', '-z', '--find-renames', ...revisions]);
+        const records = parseChangedRecords(diff);
+        if (
+            records.some(({ path, status }) => status !== 'M' || !UNIT_SPEC.test(path)) ||
+            git(root, ['diff', '--no-ext-diff', '--summary', ...revisions]) !== ''
+        ) {
+            return undefined;
+        }
+
+        // The isolation bootstrap loads this sequencer before the private checkout has dependencies.
+        const { planPrLint } = await import('./prLintScope.ts');
+        const plan = planPrLint(root, candidateHead, { checkout, firstParent, diff });
+        const paths = records.map(({ path }) => path).sort();
+        if (
+            plan.mode === 'files' &&
+            plan.checkout === checkout &&
+            plan.files.length === paths.length &&
+            paths.every((path, index) => plan.files[index] === path)
+        ) {
+            return new Set(paths);
+        }
+    } catch {
+        // Inconclusive provenance leaves the normal full dispatch in place.
+    }
+    return undefined;
+}
+
 export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSequencer): typeof BaseSequencer {
     return class PrUnitCoverageSequencer extends DefaultSequencer {
         private readonly shardIndex: number;
+        private readonly sourceHead = process.env[PR_UNIT_COVERAGE_SOURCE_HEAD_ENV];
+        private affectedPaths: Set<string> | undefined;
 
         constructor(context: Vitest) {
             super(context);
@@ -119,15 +184,54 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
                 throw new Error('PR unit coverage requires one of six shards');
             }
             this.shardIndex = shard.index;
+            if (this.sourceHead !== undefined) {
+                context.config.env = { ...context.config.env, [PR_UNIT_COVERAGE_SOURCE_HEAD_ENV]: '' };
+            }
         }
 
-        override shard(files: TestSpecification[]): Promise<TestSpecification[]> {
+        override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
+            const { root, coverage, watch } = this.ctx.config;
+            const { sourceHead } = this;
+            this.affectedPaths = undefined;
+            if (sourceHead !== undefined && coverage.enabled && coverage.provider === 'istanbul' && !watch) {
+                const affected = await affectedUnitPaths(root, sourceHead);
+                if (affected !== undefined) {
+                    const collected = new Set(files.map((spec) => specPath(root, spec)));
+                    if ([...affected].every((path) => collected.has(path))) {
+                        this.affectedPaths = affected;
+                    }
+                }
+            }
             const shards = partitionSpecs(this.ctx.config.root, files);
             const shard = shards[this.shardIndex - 1];
             if (shard === undefined) {
                 throw new Error('PR unit coverage requires one of six shards');
             }
-            return Promise.resolve(shard.specs);
+            return shard.specs;
+        }
+
+        override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+            const sorted = await super.sort(files);
+            const affected = this.affectedPaths;
+            const project = sorted[0]?.project;
+            if (affected === undefined || project === undefined) {
+                return sorted;
+            }
+            if (sorted.some((spec) => spec.project !== project || spec.pool !== 'forks') || project.config.bail) {
+                return sorted;
+            }
+            const isAffected = (spec: TestSpecification): boolean => affected.has(specPath(this.ctx.config.root, spec));
+            const first = sorted.filter(isAffected);
+            if (first.length === 0) {
+                return sorted;
+            }
+
+            // Vitest serializes the project config after sorting, as each fork starts.
+            project.config.bail = 1;
+            console.info(
+                `PR unit coverage: shard ${this.shardIndex} prioritizes ${first.length} of ${sorted.length} specs with bail enabled`
+            );
+            return [...first, ...sorted.filter((spec) => !isAffected(spec))];
         }
     };
 }

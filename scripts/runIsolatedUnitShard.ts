@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { PR_UNIT_COVERAGE_SHARD_ENV } from './prUnitCoverageSequencer.ts';
+import { PR_UNIT_COVERAGE_SHARD_ENV, PR_UNIT_COVERAGE_SOURCE_HEAD_ENV } from './prUnitCoverageSequencer.ts';
 import { unitCoverageShardDirectory } from './unitCoveragePaths.ts';
 import { copyUnitCheckout } from './unitExecutionCopy.ts';
 import { ownCheckoutDirectories } from './unitShardCheckoutOwnership.ts';
@@ -267,6 +267,7 @@ export function runUnitPhase(
             `--coverage.reportsDirectory=${join(context.temp, unitCoverageShardDirectory)}`
         );
         options.env[PR_UNIT_COVERAGE_SHARD_ENV] = '1';
+        options.env[PR_UNIT_COVERAGE_SOURCE_HEAD_ENV] = context.sourceHead;
     }
     if (phase === 'install') {
         args = ['install', '--frozen-lockfile', '--store-dir', context.store];
