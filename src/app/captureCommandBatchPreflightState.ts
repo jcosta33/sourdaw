@@ -6,6 +6,7 @@ import { getAssetTransfer } from '#/modules/Collaboration/useCases';
 import { captureCommandTargetFingerprints } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { captureProjectIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 type CaptureCommandBatchPreflightStateInput = {
     assetReferences: readonly { assetHash?: string; audioBufferId?: string }[];
@@ -118,9 +119,11 @@ function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
 /** `EACH` steps into every item of an array or every value of a record. */
 const EACH = Symbol('each');
 
+type IdScopePathStep = string | typeof EACH | ((item: unknown) => boolean);
+
 type IdScopeDeclaration = {
-    /** Path to each scope root from the enclosing namespace's root: the root document, or the parent scope's root. */
-    readonly path: readonly (string | typeof EACH)[];
+    /** Path from the enclosing namespace root. A predicate matches only an array item. */
+    readonly path: readonly IdScopePathStep[];
     /** Each scope root's own `id` must also stay unique across this declaration's scopes. */
     readonly scopeIdsUniqueAcrossScopes: boolean;
     /** Scopes declared from this scope's root, scanned inside it the same way. */
@@ -135,6 +138,17 @@ const TAKE_SOURCE_SCOPE: IdScopeDeclaration = {
     reason: "A re-key freezes the clip's original MIDI rows, ids included, on every fragment's take; original-row replacement addresses those rows by id (#5051).",
 };
 
+function isToasterDevice(item: unknown): boolean {
+    return asRecord(item)?.type === DEVICE_TYPE_IDS.toaster;
+}
+
+const TOASTER_PATTERN_SCOPE: IdScopeDeclaration = {
+    path: ['tracks', 'tracks', EACH, 'devices', isToasterDevice, 'deviceState', 'data', 'kit', 'patterns'],
+    scopeIdsUniqueAcrossScopes: false,
+    nestedScopes: [],
+    reason: 'Each Toaster kit addresses its own pattern ids, including the shared default A1.',
+};
+
 /**
  * Subtrees that repeat ids by design. Each scope root is scanned in a fresh
  * namespace of its own, so a repeated id inside one scope is still reported;
@@ -146,7 +160,7 @@ const INDEPENDENT_ID_SCOPES: readonly IdScopeDeclaration[] = [
         // `duplicateArrangement` remints only the snapshot id, and
         // `syncCurrentArrangementToStore` overwrites every snapshot sharing it.
         scopeIdsUniqueAcrossScopes: true,
-        nestedScopes: [TAKE_SOURCE_SCOPE],
+        nestedScopes: [TAKE_SOURCE_SCOPE, TOASTER_PATTERN_SCOPE],
         reason: 'An arrangement snapshot copies the tracks it arranges, ids included (#3032).',
     },
     {
@@ -168,6 +182,7 @@ const INDEPENDENT_ID_SCOPES: readonly IdScopeDeclaration[] = [
         reason: 'The chord slot keeps its first-written state as its merge base, event ids included (#606).',
     },
     TAKE_SOURCE_SCOPE,
+    TOASTER_PATTERN_SCOPE,
 ];
 
 /** A declared scope part-way matched: the path steps still to take below the current node. */
@@ -188,11 +203,19 @@ type IdNamespace = {
 };
 
 /** The scopes still matching after one step down: `key` for a record value, `null` for an array item. */
-function advancePendingScopes(pending: readonly PendingScope[], key: string | null): PendingScope[] {
+function advancePendingScopes(
+    pending: readonly PendingScope[],
+    key: string | null,
+    child: unknown
+): readonly PendingScope[] {
+    if (pending.length === 0) {
+        return pending;
+    }
     const advanced: PendingScope[] = [];
     for (const scope of pending) {
         const [step, ...remainingPath] = scope.remainingPath;
-        if (step === EACH || (key !== null && step === key)) {
+        const matches = typeof step === 'function' ? key === null && step(child) : step === EACH || step === key;
+        if (matches) {
             advanced.push({ declaration: scope.declaration, remainingPath });
         }
     }
@@ -230,16 +253,15 @@ function walkIdNamespace(
     }
     namespace.visited.add(value);
     if (Array.isArray(value)) {
-        const itemScopes = advancePendingScopes(pending, null);
         for (const item of value) {
-            visitIdNamespaceChild(item, itemScopes, namespace, duplicates);
+            visitIdNamespaceChild(item, advancePendingScopes(pending, null, item), namespace, duplicates);
         }
         return;
     }
     const record = value as Record<string, unknown>;
     recordId(record.id, namespace.ids, duplicates);
     for (const [key, child] of Object.entries(record)) {
-        visitIdNamespaceChild(child, advancePendingScopes(pending, key), namespace, duplicates);
+        visitIdNamespaceChild(child, advancePendingScopes(pending, key, child), namespace, duplicates);
     }
 }
 

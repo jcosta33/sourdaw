@@ -5,7 +5,6 @@ export { runtimeGraphTopology } from '../../src/modules/Arrangement/useCases';
 export * as midi from '../../src/modules/MIDI/stores';
 export * as automation from '../../src/modules/Automation/stores';
 export * as project from '../../src/modules/Project/stores';
-export { projectDirectoryBinding } from '../../src/modules/Project/repositories/project/projectDirectoryBinding';
 export * as crdt from '../../src/modules/CrdtDocument/useCases';
 export * as inspection from '../../src/modules/CrdtDocument/useCases/agentProjectInspectionPort';
 export * as audio from '../../src/modules/AudioEngine/useCases';

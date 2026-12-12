@@ -63,17 +63,6 @@ async function requireToasterProject(page: Page, selection?: { trackId?: string;
     return snapshot;
 }
 
-async function waitForSavedProjectDirectory(page: Page, projectId: string) {
-    await expect
-        .poll(() =>
-            page.evaluate(async (entryPath) => {
-                const { projectDirectoryBinding }: typeof import('./persistedHydrationEntry') = await import(entryPath);
-                return (await projectDirectoryBinding.loadProjectDirectoryBinding('last'))?.projectId;
-            }, ENTRY)
-        )
-        .toBe(projectId);
-}
-
 async function restoreHistoricalBareToaster(page: Page, trackId: string) {
     await page.evaluate(
         async ({ entryPath, trackId }) => {
@@ -171,7 +160,7 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
 test.describe('Toaster kit shelf and sequencer', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
-        await setupWorkspace(page, { clearLocalStorage: false });
+        await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
     });
@@ -437,7 +426,6 @@ test.describe('Toaster kit shelf and sequencer', () => {
             { entryPath: ENTRY, projectId: keyboard.projectId, trackId: keyboard.trackId, deviceId: keyboard.deviceId }
         );
         expect(binaries).toContainEqual({ header: 'SDAW', device: keyboard.raw });
-        await waitForSavedProjectDirectory(page, keyboard.projectId);
 
         await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
@@ -563,7 +551,6 @@ test.describe('Toaster kit shelf and sequencer', () => {
             { entryPath: ENTRY, projectId: selected.projectId, trackId: selected.trackId, deviceId: selected.deviceId }
         );
         expect(binaries).toContainEqual({ header: 'SDAW', device: selected.raw });
-        await waitForSavedProjectDirectory(page, selected.projectId);
 
         await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });

@@ -13,6 +13,7 @@ import {
     replaceCrdtDocInLineage,
 } from '#/modules/CrdtDocument/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
+import { createInitialToasterDeviceState, getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
 
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 
@@ -62,6 +63,13 @@ function trackSharingAlternativeId(id: string, alternativeId: string): Record<st
         ...track(id),
         activeAlternativeId: alternativeId,
         alternatives: [{ clips: [], id: alternativeId, name: 'Alternative 1' }],
+    };
+}
+
+function trackWithKit(id: string, deviceId: string, deviceState: unknown, type = 'toaster'): Record<string, unknown> {
+    return {
+        ...track(id),
+        devices: [{ id: deviceId, type, deviceState, name: type, bypassed: false, parameterValues: {} }],
     };
 }
 
@@ -337,6 +345,81 @@ describe('agent project repair inspection', () => {
             // carry independently scoped point ids in the same document.
             otherEntities: [{ id: 'track-a' }],
         });
+        expect(inspectCurrentAgentProjectRepairState()).toMatchObject({
+            projectInvariantsValid: false,
+            status: 'repair-required',
+        });
+    });
+
+    it.each(['active tracks', 'arrangement snapshot'])(
+        'admits two saved Toaster kits with the same kit-local pattern id in %s',
+        (location) => {
+            const initial = trackWithKit('track-a', 'toaster-a', createInitialToasterDeviceState());
+            const factory = getToasterPresetDeviceState('909-punchy');
+            expect(factory?.data.kit).toMatchObject({ patterns: [{ id: 'A1' }] });
+            const second = trackWithKit('track-b', 'toaster-b', factory);
+            const oneKit = tracksSlot([masterBus(), initial]);
+            expect(
+                captureAgentProjectInspectionState({ projectDocument: { tracks: oneKit }, targetIds: [] })
+            ).toMatchObject({ projectInvariantsValid: true });
+
+            const twoKits = tracksSlot([masterBus(), initial, second]);
+            seedRootDocument(
+                location === 'active tracks'
+                    ? { tracks: twoKits }
+                    : {
+                          tracks: oneKit,
+                          arrangements: {
+                              activeArrangementId: 'arrangement-1',
+                              arrangements: [arrangement('arrangement-1', twoKits)],
+                          },
+                      }
+            );
+            const current = getCrdtDoc('root');
+            if (!current) {
+                throw new Error('Expected saved project');
+            }
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load(Automerge.save(current)) });
+            expect(inspectCurrentAgentProjectRepairState()).toBeNull();
+        }
+    );
+
+    it.each([
+        {
+            description: 'both patterns in one Toaster',
+            tracks: [
+                trackWithKit('track-a', 'toaster-a', {
+                    version: 1,
+                    data: { kit: { patterns: [{ id: 'A1' }, { id: 'A1' }] } },
+                }),
+            ],
+        },
+        {
+            description: 'both device ids',
+            tracks: [
+                trackWithKit('track-a', 'same-device', createInitialToasterDeviceState()),
+                trackWithKit('track-b', 'same-device', createInitialToasterDeviceState()),
+            ],
+        },
+        {
+            description: 'another device has the same structured path but no Toaster identity',
+            tracks: [
+                trackWithKit(
+                    'track-a',
+                    'other-a',
+                    { version: 1, data: { kit: { patterns: [{ id: 'a' }] } } },
+                    'fermenter'
+                ),
+                trackWithKit(
+                    'track-b',
+                    'other-b',
+                    { version: 1, data: { kit: { patterns: [{ id: 'a' }] } } },
+                    'fermenter'
+                ),
+            ],
+        },
+    ])('retains duplicate rejection when $description collide', ({ tracks }) => {
+        seedRootDocument({ tracks: tracksSlot([masterBus(), ...tracks]) });
         expect(inspectCurrentAgentProjectRepairState()).toMatchObject({
             projectInvariantsValid: false,
             status: 'repair-required',
