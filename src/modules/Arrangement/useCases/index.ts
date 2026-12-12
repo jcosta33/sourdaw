@@ -24,6 +24,7 @@ export { getAutomationDeviceDescriptor } from './getAutomationDeviceDescriptor';
 export { acceptsExternalPluginAutomationParameter } from './acceptsExternalPluginAutomationParameter';
 export { clampExternalPluginAutomationValue } from './clampExternalPluginAutomationValue';
 export { getAutomationParameterRange } from './getAutomationParameterRange';
+export { getDeviceParameterRange } from './getDeviceParameterRange';
 export { getEligibleDeviceParameterValues } from './getEligibleDeviceParameterValues';
 export { hydrateTracksForProject } from './hydrateTracksForProject';
 export { projectTrackToLiveStrip } from './projectTrackToLiveStrip';

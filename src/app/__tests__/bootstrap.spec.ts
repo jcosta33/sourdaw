@@ -56,6 +56,7 @@ const callbackWiring = vi.hoisted(() => {
         setStopPlaybackCallback: vi.fn<(callback: () => void) => void>(),
         stopPlayback: vi.fn<() => Promise<void>>(),
         getAudioContext: vi.fn<() => { currentTime: number }>(),
+        getDeviceParameterRange: vi.fn(),
         getPluginById: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
         getTransportState: vi.fn<() => { isPlaying: boolean; playheadPosition: number } | undefined>(),
@@ -482,6 +483,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     changesTrackOutsideDevicePlan: () => false,
     getPlannedDevicePatchState: () => null,
     getAutomationParameterRange: getAutomationParameterRangeMock,
+    getDeviceParameterRange: callbackWiring.getDeviceParameterRange,
     getPluginById: callbackWiring.getPluginById,
     persistDevicePatch: noop,
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
@@ -1964,12 +1966,21 @@ describe('bootstrap', () => {
             return call[0] as {
                 getTransportIsPlaying: () => boolean;
                 getTransportPlayheadPosition: () => number;
+                resolveDeviceParameterRange: (input: {
+                    deviceId: string;
+                    paramId: string;
+                    trackId?: string;
+                }) => { min: number; max: number; scaleMode?: string } | null;
+                resolveFermenterParameterRange: (
+                    paramId: string
+                ) => { min: number; max: number; scaleMode?: string } | null;
             };
         }
 
         beforeEach(() => {
             loggerMock.error.mockClear();
             callbackWiring.stopPlayback.mockReset();
+            callbackWiring.getDeviceParameterRange.mockReset();
             callbackWiring.getPluginById.mockReset();
             callbackWiring.getTransportState.mockReset();
             callbackWiring.getAudioContext.mockReset();
@@ -2043,6 +2054,72 @@ describe('bootstrap', () => {
 
             expect(getMidiLearnDependencies().getTransportIsPlaying()).toBe(false);
             expect(getMidiLearnDependencies().getTransportPlayheadPosition()).toBe(0);
+        });
+
+        it('resolves deviceParam ranges for MIDI learn through getDeviceParameterRange', () => {
+            callbackWiring.getDeviceParameterRange.mockReturnValueOnce({ min: 20, max: 20_000, scaling: 'log' });
+
+            expect(
+                getMidiLearnDependencies().resolveDeviceParameterRange({
+                    deviceId: 'dev-1',
+                    paramId: 'filterCutoff',
+                    trackId: 'track-1',
+                })
+            ).toEqual({ min: 20, max: 20_000, scaleMode: 'log' });
+            expect(callbackWiring.getDeviceParameterRange).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'dev-1',
+                paramId: 'filterCutoff',
+                trackId: 'track-1',
+            });
+
+            callbackWiring.getDeviceParameterRange.mockReturnValueOnce({ min: -60, max: 0, scaling: 'linear' });
+            expect(
+                getMidiLearnDependencies().resolveDeviceParameterRange({
+                    deviceId: 'dev-2',
+                    paramId: 'threshold',
+                    trackId: 'track-1',
+                })
+            ).toEqual({ min: -60, max: 0, scaleMode: 'linear' });
+
+            callbackWiring.getDeviceParameterRange.mockReturnValueOnce(null);
+            expect(
+                getMidiLearnDependencies().resolveDeviceParameterRange({
+                    deviceId: 'missing',
+                    paramId: 'filterCutoff',
+                })
+            ).toBeNull();
+        });
+
+        it('resolves fermenterGlobalParam ranges for MIDI learn from the fermenter descriptor', () => {
+            callbackWiring.getPluginById.mockReturnValue({
+                parameters: [
+                    { id: 'filterCutoff', minValue: 20, maxValue: 20_000, scaling: 'log' },
+                    { id: 'compThreshold', minValue: -60, maxValue: 0 },
+                    { id: 'negInf', minValue: Number.NEGATIVE_INFINITY, maxValue: 1 },
+                    { id: 'posInf', minValue: 0, maxValue: Number.POSITIVE_INFINITY },
+                    { id: 'nanMin', minValue: Number.NaN, maxValue: 1 },
+                    { id: 'equalBounds', minValue: 5, maxValue: 5 },
+                    { id: 'invertedBounds', minValue: 10, maxValue: 2 },
+                ],
+            });
+
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('filterCutoff')).toEqual({
+                min: 20,
+                max: 20_000,
+                scaleMode: 'log',
+            });
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('compThreshold')).toEqual({
+                min: -60,
+                max: 0,
+                scaleMode: 'linear',
+            });
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('negInf')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('posInf')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('nanMin')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('equalBounds')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('invertedBounds')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('unknownParam')).toBeNull();
+            expect(callbackWiring.getPluginById).toHaveBeenCalledWith('fermenter');
         });
     });
 

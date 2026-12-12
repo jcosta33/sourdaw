@@ -20,6 +20,7 @@ import {
     clampDeviceParameterValue,
     getAllTracks,
     getAutomationParameterRange,
+    getDeviceParameterRange,
     getPluginById,
     persistDevicePatch,
     quantiseDeviceParameterValue,
@@ -324,6 +325,37 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     });
 }
 
+function resolveDeviceParameterRangeForMidiLearn(input: {
+    deviceId: string;
+    paramId: string;
+    trackId?: string;
+}): { min: number; max: number; scaleMode: 'linear' | 'log' } | null {
+    const range = getDeviceParameterRange(input);
+    if (!range) {
+        return null;
+    }
+    return { min: range.min, max: range.max, scaleMode: range.scaling };
+}
+
+function resolveFermenterParameterRangeForMidiLearn(
+    paramId: string
+): { min: number; max: number; scaleMode: 'linear' | 'log' } | null {
+    const paramDef = getPluginById('fermenter')?.parameters.find((param) => param.id === paramId);
+    if (
+        !paramDef ||
+        !Number.isFinite(paramDef.minValue) ||
+        !Number.isFinite(paramDef.maxValue) ||
+        paramDef.maxValue <= paramDef.minValue
+    ) {
+        return null;
+    }
+    return {
+        min: paramDef.minValue,
+        max: paramDef.maxValue,
+        scaleMode: paramDef.scaling === 'log' ? 'log' : 'linear',
+    };
+}
+
 function configureDeviceControlDependencies(): void {
     setFermenterDependencies({
         clampDeviceParameterValue,
@@ -376,6 +408,8 @@ function configureDeviceControlDependencies(): void {
         getTransportIsPlaying: () => getTransportState()?.isPlaying ?? false,
         getTransportPlayheadPosition: () => getTransportState()?.playheadPosition ?? 0,
         getAllTracks,
+        resolveDeviceParameterRange: resolveDeviceParameterRangeForMidiLearn,
+        resolveFermenterParameterRange: resolveFermenterParameterRangeForMidiLearn,
     });
 }
 

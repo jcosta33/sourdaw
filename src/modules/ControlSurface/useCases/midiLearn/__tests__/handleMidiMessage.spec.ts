@@ -66,6 +66,8 @@ describe('handleMidiMessage', () => {
         getTransportIsPlaying: vi.fn(() => false),
         getTransportPlayheadPosition: vi.fn(() => 0),
         getAllTracks: vi.fn((): Track[] => []),
+        resolveDeviceParameterRange: vi.fn(() => null),
+        resolveFermenterParameterRange: vi.fn(() => null),
     };
 
     beforeEach(() => {
@@ -321,6 +323,36 @@ describe('scaleMidiValue', () => {
         expect(scaleMidiValue(0, -50, 50, 'linear')).toBeCloseTo(-50);
         expect(scaleMidiValue(127, -50, 50, 'linear')).toBeCloseTo(50);
         expect(scaleMidiValue(64, -50, 50, 'linear')).toBeCloseTo(-50 + (64 / 127) * 100);
+    });
+
+    it('log mode uses geometric logarithmic scaling for positive ranges (e.g. 20..20000 Hz) so 14-bit midpoint lands at sqrt(min * max)', () => {
+        expect(scaleMidiValue(0, 20, 20000, 'log')).toBe(20);
+        expect(scaleMidiValue(127, 20, 20000, 'log')).toBe(20000);
+        expect(scaleMidiValue(64, 20, 20000, 'log', 0.5)).toBeCloseTo(Math.sqrt(20 * 20000), 6);
+        expect(scaleMidiValue(64, 20, 20000, 'log')).toBeCloseTo(20 * (20000 / 20) ** (64 / 127), 6);
+    });
+
+    it('log mode applies geometric logarithmic scaling to descending positive ranges (e.g. 20000..20 Hz)', () => {
+        expect(scaleMidiValue(0, 20000, 20, 'log')).toBe(20000);
+        expect(scaleMidiValue(64, 20000, 20, 'log', 0.5)).toBeCloseTo(Math.sqrt(20000 * 20), 6);
+        expect(scaleMidiValue(127, 20000, 20, 'log')).toBe(20);
+    });
+
+    it('log mode falls back to the quadratic taper on zero-crossing and zero-touching ranges without collapsing or producing NaN', () => {
+        expect(scaleMidiValue(64, -10, 10, 'log', 0.5)).toBe(-5);
+        expect(scaleMidiValue(64, 10, -10, 'log', 0.5)).toBe(5);
+        expect(scaleMidiValue(64, 10, 0, 'log', 0.5)).toBe(7.5);
+    });
+
+    it('log mode bypasses geometric endpoint shortcuts when either bound is non-finite', () => {
+        expect(scaleMidiValue(0, 10, Number.POSITIVE_INFINITY, 'log')).toBeNaN();
+        expect(scaleMidiValue(127, Number.NaN, 10, 'log')).toBeNaN();
+        expect(scaleMidiValue(127, Number.POSITIVE_INFINITY, 10, 'log')).toBeNaN();
+    });
+
+    it('log mode returns exact min and max endpoints without floating-point drift (e.g. 0.3..0.7)', () => {
+        expect(scaleMidiValue(0, 0.3, 0.7, 'log')).toBe(0.3);
+        expect(scaleMidiValue(127, 0.3, 0.7, 'log')).toBe(0.7);
     });
 
     it('clamps out-of-spec raw values into the target range', () => {
