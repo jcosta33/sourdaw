@@ -88,7 +88,7 @@ export const ProofDynSection = ({
             />
 
             {/* Crossover frequencies */}
-            <Row gap={2} className="px-1">
+            <Row wrap gap={2} className="px-1">
                 <span className="text-[7px] text-muted-foreground">Crossovers:</span>
                 {patch.dynCrossoverFreqs.map((freq, i) => {
                     const crossoverKey = CROSSOVER_KEYS[i]!;
@@ -122,7 +122,7 @@ export const ProofDynSection = ({
             </Row>
 
             {/* Per-band controls */}
-            <div className={`flex gap-1 ${patch.dynBypassed ? 'opacity-30' : ''}`}>
+            <div className={`flex flex-wrap gap-1 ${patch.dynBypassed ? 'opacity-30' : ''}`}>
                 {BAND_LABELS.map((label, i) => {
                     const band = patch.dynBands[i]!;
                     const gr = dynGr[i] ?? 0;

@@ -1,13 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import {
+    RECORDING_RING_CONTROL_BYTES,
+    RECORDING_RING_CONTROL_INTS,
+    RECORDING_RING_SEQUENCE_INDEX,
+} from '#/infra/audioWorklet/recordingRingLayout';
+
+import { acquireRingChunk } from '../../models/RecordingRingChunk';
+import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
     publishInvalidRecordingInput,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
-    RECORDING_RING_SEQUENCE_INDEX,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../models/RecordingRingProtocol';
@@ -164,7 +168,7 @@ async function loadActualProducer(): Promise<typeof import('../../worklets/recor
     return writeRingRelease;
 }
 
-type AcquireResult = ReturnType<WorkerModule['acquireRingChunk']>;
+type AcquireResult = ReturnType<typeof acquireRingChunk>;
 type OkAcquireResult = Extract<AcquireResult, { status: 'ok' }>;
 
 /** Narrow an acquire result to its `ok` variant, failing the test otherwise. */
@@ -493,8 +497,17 @@ describe('buildWavHeader', () => {
 });
 
 describe('acquireRingChunk', () => {
-    beforeEach(async () => {
-        await loadWorker();
+    it('keeps an independent live read bounded while preserving the ordered cursor', () => {
+        const ring = new Float32Array([1, 2, 3, 4, 5, 6, 7, 8]);
+        const control = new Int32Array(RECORDING_RING_CONTROL_INTS);
+        publishCount(control, 8, 900);
+        const first = expectOkRead(acquireRingChunk(ring, control, 0, 4));
+        expect(chunkSamples(first.chunk)).toEqual([1, 2, 3, 4]);
+        expect(first.nextReadHead).toBe(4);
+        expect(first.sampleZeroContextFrame).toBe(900);
+        const second = expectOkRead(acquireRingChunk(ring, control, first.nextReadHead, 4));
+        expect(chunkSamples(second.chunk)).toEqual([5, 6, 7, 8]);
+        expect(second.nextReadHead).toBe(8);
     });
 
     it('reads published samples after an acquire load of the head, handling wrap-around', () => {
@@ -509,7 +522,7 @@ describe('acquireRingChunk', () => {
 
         // The reader already drained 0–3; the remaining interval 4–5 starts
         // inside surviving history and reads the wrapped slots 0–1.
-        const { chunk, nextReadHead, sampleZeroContextFrame } = expectOkRead(mod.acquireRingChunk(ring, control, 4));
+        const { chunk, nextReadHead, sampleZeroContextFrame } = expectOkRead(acquireRingChunk(ring, control, 4));
         expect(nextReadHead).toBe(6);
         expect(sampleZeroContextFrame).toBe(17);
         // The chunk is a byte view over a fresh ArrayBuffer; reinterpret as floats.
@@ -522,7 +535,7 @@ describe('acquireRingChunk', () => {
         ring[1] = 2;
         publishCount(control, 2);
 
-        const { chunk } = expectOkRead(mod.acquireRingChunk(ring, control, 0));
+        const { chunk } = expectOkRead(acquireRingChunk(ring, control, 0));
         // FileSystemWritableFileStream rejects SharedArrayBuffer-backed views; the
         // chunk's backing buffer must be a plain, owned ArrayBuffer.
         expect(chunk.buffer).toBeInstanceOf(ArrayBuffer);
@@ -532,7 +545,7 @@ describe('acquireRingChunk', () => {
     it('returns an empty chunk when nothing new is published', () => {
         const { control, ring } = makeRing(4);
         publishCount(control, 3);
-        const { chunk, nextReadHead, sampleZeroContextFrame } = expectOkRead(mod.acquireRingChunk(ring, control, 3));
+        const { chunk, nextReadHead, sampleZeroContextFrame } = expectOkRead(acquireRingChunk(ring, control, 3));
         expect(chunk.length).toBe(0);
         expect(nextReadHead).toBe(3);
         expect(sampleZeroContextFrame).toBe(17);
@@ -549,7 +562,7 @@ describe('acquireRingChunk', () => {
         ring[3] = 3;
         publishCount(control, 5);
 
-        const result = mod.acquireRingChunk(ring, control, 0);
+        const result = acquireRingChunk(ring, control, 0);
         expect(result.status).toBe('overrun');
         if (result.status !== 'overrun') {
             throw new Error('expected the overrun variant');
@@ -568,7 +581,7 @@ describe('acquireRingChunk', () => {
         }
         publishCount(control, capacity + 128);
 
-        const result = mod.acquireRingChunk(ring, control, 0);
+        const result = acquireRingChunk(ring, control, 0);
         // The defect returned all 524416 "samples" modulo capacity — 524288 of
         // them duplicated newer PCM, with the first sample reading `capacity`.
         expect(result.status).toBe('overrun');
@@ -584,7 +597,7 @@ describe('acquireRingChunk', () => {
 
         // writeHead - capacity = 2: the oldest surviving sample. Exactly at the
         // boundary is NOT an overrun — the full surviving history is readable.
-        const { chunk, nextReadHead } = expectOkRead(mod.acquireRingChunk(ring, control, 2));
+        const { chunk, nextReadHead } = expectOkRead(acquireRingChunk(ring, control, 2));
         expect(nextReadHead).toBe(6);
         expect(chunkSamples(chunk)).toEqual([2, 3, 4, 5]);
     });
@@ -597,7 +610,7 @@ describe('acquireRingChunk', () => {
             ring[(signedRead + index) % ring.length] = signedSamples[index]!;
         }
         publishCount(control, signedRead + signedSamples.length);
-        const signed = expectOkRead(mod.acquireRingChunk(ring, control, signedRead));
+        const signed = expectOkRead(acquireRingChunk(ring, control, signedRead));
         expect(chunkSamples(signed.chunk)).toEqual(signedSamples);
 
         const unsignedRead = 0x1_0000_0000 - 2;
@@ -606,7 +619,7 @@ describe('acquireRingChunk', () => {
             ring[(unsignedRead + index) % ring.length] = unsignedSamples[index]!;
         }
         publishCount(control, unsignedRead + unsignedSamples.length);
-        const unsigned = expectOkRead(mod.acquireRingChunk(ring, control, unsignedRead));
+        const unsigned = expectOkRead(acquireRingChunk(ring, control, unsignedRead));
         expect(unsigned.nextReadHead).toBe(0x1_0000_0000 + 2);
         expect(chunkSamples(unsigned.chunk)).toEqual(unsignedSamples);
     });
@@ -622,7 +635,7 @@ describe('acquireRingChunk', () => {
         const afterFirst = writeRingRelease(ring, control, firstHead, firstBlock, 145);
         const afterSecond = writeRingRelease(ring, control, afterFirst, secondBlock, 273);
 
-        const copied = expectOkRead(mod.acquireRingChunk(ring, control, firstHead));
+        const copied = expectOkRead(acquireRingChunk(ring, control, firstHead));
         expect(copied.nextReadHead).toBe(afterSecond);
         expect(chunkSamples(copied.chunk)).toEqual([...firstBlock, ...secondBlock]);
     });
@@ -644,13 +657,13 @@ describe('acquireRingChunk', () => {
             boundaryHead
         );
         expect(afterFirst).toBe(2_147_483_649);
-        const first = expectOkRead(mod.acquireRingChunk(ring, control, boundaryHead));
+        const first = expectOkRead(acquireRingChunk(ring, control, boundaryHead));
         expect(first.nextReadHead).toBe(afterFirst);
         expect(chunkSamples(first.chunk)).toEqual([0.125, -0.25, 0.5, -1]);
 
         // Repeated post-wrap production and acquisition keeps serving exact PCM.
         const afterSecond = writeRingRelease(ring, control, afterFirst, Float32Array.from([0.75, -0.875]), afterFirst);
-        const second = expectOkRead(mod.acquireRingChunk(ring, control, afterFirst));
+        const second = expectOkRead(acquireRingChunk(ring, control, afterFirst));
         expect(second.nextReadHead).toBe(afterSecond);
         expect(chunkSamples(second.chunk)).toEqual([0.75, -0.875]);
     });
@@ -668,7 +681,7 @@ describe('acquireRingChunk', () => {
         const after = writeRingRelease(ring, control, head, block, head);
         expect(after).toBe(head + block.length);
 
-        const copied = expectOkRead(mod.acquireRingChunk(ring, control, head));
+        const copied = expectOkRead(acquireRingChunk(ring, control, head));
         expect(copied.nextReadHead).toBe(after);
         expect(chunkSamples(copied.chunk)).toEqual(Array.from(block));
     });
@@ -677,7 +690,7 @@ describe('acquireRingChunk', () => {
         const { control, ring } = makeRing(8);
         publishCount(control, 2 * 0x1_0000_0000 + 3);
 
-        const result = mod.acquireRingChunk(ring, control, 3);
+        const result = acquireRingChunk(ring, control, 3);
 
         expect(result).toEqual({ status: 'overrun', currentWrite: 2 * 0x1_0000_0000 + 3 });
     });
@@ -703,13 +716,13 @@ describe('acquireRingChunk', () => {
             },
         });
 
-        const duringWrite = mod.acquireRingChunk(observedRing, control, 4);
+        const duringWrite = acquireRingChunk(observedRing, control, 4);
         expect(duringWrite).toEqual({ status: 'retry' });
         expect('chunk' in duringWrite).toBe(false);
 
         storeRecordingSampleCount(control, 17);
         completeRecordingRingWrite(control);
-        expect(mod.acquireRingChunk(ring, control, 4)).toEqual({ status: 'overrun', currentWrite: 17 });
+        expect(acquireRingChunk(ring, control, 4)).toEqual({ status: 'overrun', currentWrite: 17 });
     });
 
     it('compares the cumulative count when the stable sequence value is unchanged', () => {
@@ -730,7 +743,7 @@ describe('acquireRingChunk', () => {
             },
         });
 
-        expect(mod.acquireRingChunk(observedRing, control, 4)).toEqual({ status: 'retry' });
+        expect(acquireRingChunk(observedRing, control, 4)).toEqual({ status: 'retry' });
         expect(Atomics.load(control, RECORDING_RING_SEQUENCE_INDEX)).toBe(0);
     });
 
@@ -750,22 +763,22 @@ describe('acquireRingChunk', () => {
             },
         });
 
-        expect(mod.acquireRingChunk(observedRing, control, 0)).toEqual({ status: 'retry' });
+        expect(acquireRingChunk(observedRing, control, 0)).toEqual({ status: 'retry' });
     });
 
     it('rejects invalid reader and publication counts as protocol errors', () => {
         const { control, ring } = makeRing(8);
         Atomics.store(control, 2, 0x20_0000);
 
-        expect(mod.acquireRingChunk(ring, control, 0)).toEqual({ status: 'protocol-error' });
-        expect(mod.acquireRingChunk(ring, control, -1)).toEqual({ status: 'protocol-error' });
+        expect(acquireRingChunk(ring, control, 0)).toEqual({ status: 'protocol-error' });
+        expect(acquireRingChunk(ring, control, -1)).toEqual({ status: 'protocol-error' });
     });
 
     it('rejects nonempty publication without a sample-zero receipt', () => {
         const { control, ring } = makeRing(8);
         storeRecordingSampleCount(control, 1);
 
-        expect(mod.acquireRingChunk(ring, control, 0)).toEqual({ status: 'protocol-error' });
+        expect(acquireRingChunk(ring, control, 0)).toEqual({ status: 'protocol-error' });
     });
 });
 

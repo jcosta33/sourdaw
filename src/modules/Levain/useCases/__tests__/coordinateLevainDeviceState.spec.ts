@@ -77,7 +77,6 @@ beforeEach(() => {
 afterEach(() => {
     expect(mocks.projectListeners.size).toBe(0);
     expect(mocks.trackListeners.size).toBe(0);
-    configureLevainDeviceStateProjectAccess(null);
 });
 
 it('creates an idle tier action immediately and waits for its settled commit before the next choice', async () => {
@@ -177,14 +176,6 @@ it('keeps a successor project tail when the outgoing project request cleans up',
     commit(2);
     last.resolve();
     await latest;
-});
-
-it('rejects a write explicitly when committed project access has not been bound', async () => {
-    configureLevainDeviceStateProjectAccess(null);
-    await expect(coordinateLevainDeviceState('a', expert)).rejects.toThrow(
-        'Levain device-state project access is not configured'
-    );
-    expect(mocks.execute).not.toHaveBeenCalled();
 });
 
 it('retires a held tier entry and its queued choice without removing a fresh queue', async () => {

@@ -64,6 +64,8 @@ export { removeClip } from './clip/removeClip';
 export { duplicateClip } from './clip/duplicateClip';
 export { duplicateClipToNextBar } from './clip/duplicateClipToNextBar';
 export { prepareDuplicateClipTargetId } from './clip/prepareDuplicateClipTargetId';
+export { duplicateSelectedClipsForward } from './clip/duplicateSelectedClipsForward';
+export { deleteClips } from './clip/deleteClips';
 export { acceptGhostClip } from './clip/acceptGhostClip';
 export { dismissGhostClip } from './clip/dismissGhostClip';
 export { setClipAudioAssetStager } from './clip/setClipAudioAssetStager';
@@ -358,3 +360,4 @@ export { isImportedStemSetApplied } from './stemImport/isImportedStemSetApplied'
 
 export { hasAutomaticRecordingMidiCapture } from './recording/hasAutomaticRecordingMidiCapture';
 export { changesTrackOutsideDevicePlan } from './device/changesTrackOutsideDevicePlan';
+export { setDeviceStateCopiers } from './device/deviceStateCopiers';

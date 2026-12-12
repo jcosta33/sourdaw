@@ -2,9 +2,11 @@ import { deviceFactoryPresetSources } from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
+    createAudioEngine,
     engineAttachmentTracking,
     nativeBodyVocabularyRegistry,
     neuralModelContent,
+    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
@@ -66,6 +68,7 @@ type DeviceEnginePorts = {
 };
 
 let productionPorts: DeviceEnginePorts | null = null;
+let productionEngine: ReturnType<typeof createAudioEngine> | null = null;
 
 async function setTemplateArpeggiatorParam(processorId: string, name: string, value: number): Promise<void> {
     await setYeastProcessorParam(processorId, name, value);
@@ -147,9 +150,12 @@ function buildProductionPorts(): DeviceEnginePorts {
  * through ports this composition root fills. Called by `bootstrapApplication`
  * and by `main.tsx` before it first renders `App`, because `main.tsx` loads
  * the two independently and the preset browser can render before bootstrap
- * has run; registering the same ports twice is a no-op.
+ * has run; registering the same ports twice is a no-op. It also builds the
+ * audio engine, once, and registers it on `AudioEngineToken`, the engine's only holder.
  */
 export function registerDeviceEnginePorts(): void {
+    productionEngine ??= createAudioEngine();
+    registerAudioEngine(productionEngine);
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);

@@ -195,6 +195,8 @@ type ProbeBlock = { frame: number; selected: number[]; upstream: number[] };
 type SourceStart = {
     side: 'baseline' | 'preview';
     frame: number;
+    callTime: number;
+    requestedWhen: number | null;
     gain: number;
     expectedGain: number;
     offset: number;
@@ -203,10 +205,12 @@ type SourceStart = {
     expectedFrames: number;
 };
 declare global {
+    var __auditionStartLagFrames: number | undefined;
     var measuredAuditionProbe:
         | {
               blocks: ProbeBlock[];
               starts: SourceStart[];
+              armOnset: (side: 'baseline' | 'preview') => Promise<void>;
               reset: () => void;
               close: () => void;
               holdResume: () => Promise<void>;
@@ -216,6 +220,9 @@ declare global {
               resumeCalls: () => { time: number; frame: number; calledAt: number; stack: string }[];
               residual: () => {
                   residual: number;
+                  bestShift: number;
+                  audioFrame: number;
+                  startLagFrames: number;
                   outputEnergy: number;
                   upstreamEnergy: number;
                   count: number;
@@ -223,6 +230,26 @@ declare global {
               } | null;
           }
         | undefined;
+}
+
+/** What the product asked of its source start call. */
+function expectProductStart(start: SourceStart | undefined, side: 'baseline' | 'preview') {
+    expect(start, 'the product never started a source').toBeDefined();
+    if (start === undefined) {
+        return;
+    }
+    expect(
+        start.requestedWhen === null || start.requestedWhen <= start.callTime,
+        'the product asked for a delayed start'
+    ).toBe(true);
+    expect(start.side).toBe(side);
+    expect(start.gain).toBe(Math.fround(start.expectedGain));
+    expect(start.offset).toBe(0);
+    expect(start.duration).toBeNull();
+    expect(start.frames).toBe(start.expectedFrames);
+    expect(start.frames).toBeGreaterThan(0);
+    expect(start.gain).toBeGreaterThan(0);
+    expect(start.gain).toBeLessThanOrEqual(1);
 }
 
 /**
@@ -239,7 +266,7 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
             await import('/src/modules/Transport/stores/index.ts');
         const audio: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
-        const sampleRate = audio.audioEngine.context.sampleRate;
+        const sampleRate = audio.readAudioEngine().context.sampleRate;
         const deadline = performance.now() + 10_000;
         for (;;) {
             const state = transport.transportStore.value;
@@ -260,13 +287,44 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
     });
 }
 
+const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcessor {
+    found = false;
+    constructor(options) {
+        super();
+        this.threshold = options.processorOptions.threshold;
+        this.port.onmessage = (event) => {
+            if (event.data.flush) {
+                this.port.postMessage({ flushed: true });
+            }
+        };
+        this.port.postMessage({ ready: true });
+    }
+    process(inputs) {
+        // The first sample of the source's raw output at the threshold is the frame it sounded.
+        if (this.found) {
+            return true;
+        }
+        const samples = inputs[0]?.[0] ?? [];
+        for (let index = 0; index < samples.length; index++) {
+            if (Math.abs(samples[index]) >= this.threshold) {
+                this.found = true;
+                this.port.postMessage({ onsetFrame: currentFrame + index });
+                break;
+            }
+        }
+        return true;
+    }
+} registerProcessor('measured-audition-onset', AuditionOnset);`;
+
 /** Actual browser software output; this deliberately makes no physical-device claim. */
 async function installOutputProbe(page: Page, confirmationId: string) {
-    await page.evaluate(async (id) => {
+    const probeArguments = { id: confirmationId, onsetSource: ONSET_PROCESSOR_SOURCE };
+    await page.evaluate(async ({ id, onsetSource }) => {
         const audio: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
         const engineRepository: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
             await import('/src/modules/AudioEngine/repositories/createWebAudioEngine.ts');
+        const container: typeof import('../../src/infra/di/Container') = await import('/src/infra/di/Container.ts');
         const runtime: typeof import('../../src/modules/AiRuntime/stores') =
             await import('/src/modules/AiRuntime/stores/index.ts');
         const rendering: typeof import('../../src/modules/AudioRendering/useCases') =
@@ -307,7 +365,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             baseline: 10 ** ((match - baselineLufs.value) / 20),
             preview: 10 ** ((match - proposedLufs.value) / 20),
         };
-        const context = audio.audioEngine.context;
+        const context = audio.readAudioEngine().context;
         // This deterministic fixture uses one known rate; production accepts differing formats.
         if (baseline.sampleRate !== context.sampleRate || proposal.sampleRate !== context.sampleRate) {
             throw new Error('Unexpected software oracle fixture sample rate.');
@@ -322,6 +380,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 return true;
             }
         } registerProcessor('measured-audition-tap', AuditionTap);`,
+                onsetSource,
             ],
             { type: 'text/javascript' }
         );
@@ -338,13 +397,65 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         });
         const silentPull = context.createGain();
         silentPull.gain.value = 0;
-        audio.audioEngine.audioPreviewOutput.connect(tap, 0, 0);
-        audio.audioEngine.masterAnalyser.connect(tap, 0, 1);
+        audio.readAudioEngine().audioPreviewOutput.connect(tap, 0, 0);
+        audio.readAudioEngine().masterAnalyser.connect(tap, 0, 1);
         tap.connect(silentPull);
         silentPull.connect(context.destination);
         tap.port.onmessage = (event: MessageEvent<ProbeBlock>) => {
-            if (blocks.length < 256) {
+            if (blocks.length < 2048) {
                 blocks.push(event.data);
+            }
+        };
+        let onsetNode: AudioWorkletNode | null = null;
+        let onsetFrame: number | null = null;
+        const disconnectOnset = () => {
+            onsetNode?.disconnect();
+            onsetNode = null;
+            onsetFrame = null;
+        };
+        const sideBuffer = (side: 'baseline' | 'preview') => (side === 'baseline' ? baseline : proposal).buffer;
+        const firstSoundingIndex = (side: 'baseline' | 'preview') =>
+            sideBuffer(side)
+                .getChannelData(0)
+                .findIndex((sample) => sample !== 0);
+        const armOnset = async (side: 'baseline' | 'preview') => {
+            disconnectOnset();
+            // Half the first sounding sample: an exact-zero test on a tiny first sample turns any sub-sample
+            // sliver into a one-frame-early onset, while an integer start reproduces the sample exactly.
+            const threshold = Math.abs(sideBuffer(side).getChannelData(0)[firstSoundingIndex(side)]) / 2;
+            const node = new AudioWorkletNode(context, 'measured-audition-onset', {
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                outputChannelCount: [1],
+                processorOptions: { threshold },
+            });
+            const ready = Promise.withResolvers<void>();
+            node.port.onmessage = (event: MessageEvent<{ ready?: true; onsetFrame?: number }>) => {
+                if (event.data.ready === true) {
+                    ready.resolve();
+                    return;
+                }
+                if (node === onsetNode && event.data.onsetFrame !== undefined) {
+                    onsetFrame = event.data.onsetFrame;
+                }
+            };
+            node.connect(silentPull);
+            onsetNode = node;
+            await ready.promise;
+        };
+        // A real late pickup: the product's own setup has run, then the main thread stalls before the source
+        // starts. The stall is measured on the audio clock, so a starved audio thread cannot shorten it; the
+        // wall-clock cap only keeps a stopped clock from hanging the page, and the lag assertion then fails.
+        const STALL_WALL_CAP_MS = 1000;
+        const stallMainThread = (callTime: number) => {
+            const lagFrames = window.__auditionStartLagFrames ?? 0;
+            if (lagFrames <= 0) {
+                return;
+            }
+            const until = callTime + lagFrames / context.sampleRate;
+            const capped = performance.now() + STALL_WALL_CAP_MS;
+            while (context.currentTime < until && performance.now() < capped) {
+                // Busy-wait: nothing else may run on the main thread.
             }
         };
         const originalFactory = context.createBufferSource;
@@ -368,18 +479,26 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         } else if (source.buffer === proposal.buffer) {
                             side = 'preview';
                         }
-                        if (side !== null) {
-                            starts.push({
-                                side,
-                                frame: Math.round(context.currentTime * context.sampleRate),
-                                gain,
-                                expectedGain: expectedGains[side],
-                                offset: typeof startArgs[1] === 'number' ? startArgs[1] : 0,
-                                duration: typeof startArgs[2] === 'number' ? startArgs[2] : null,
-                                frames: source.buffer!.length,
-                                expectedFrames: (side === 'baseline' ? baseline : proposal).frameCount,
-                            });
+                        if (side === null) {
+                            return Reflect.apply(start, node, startArgs);
                         }
+                        const now = context.currentTime;
+                        starts.push({
+                            side,
+                            frame: Math.round(now * context.sampleRate),
+                            callTime: now,
+                            requestedWhen: typeof startArgs[0] === 'number' ? startArgs[0] : null,
+                            gain,
+                            expectedGain: expectedGains[side],
+                            offset: typeof startArgs[1] === 'number' ? startArgs[1] : 0,
+                            duration: typeof startArgs[2] === 'number' ? startArgs[2] : null,
+                            frames: source.buffer!.length,
+                            expectedFrames: (side === 'baseline' ? baseline : proposal).frameCount,
+                        });
+                        if (onsetNode !== null) {
+                            source.connect(onsetNode);
+                        }
+                        stallMainThread(now);
                         return Reflect.apply(start, node, startArgs);
                     },
                 });
@@ -394,7 +513,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         const originalResume = context.resume;
         const holdResume = async () => {
             await context.suspend();
-            const gate = engineRepository.audioEngineInternals.previewProgrammeGate;
+            const gate = container.Container.get(engineRepository.AudioEngineInternalsToken).previewProgrammeGate;
             if (!(gate instanceof GainNode)) {
                 throw new TypeError('Missing actual programme gate.');
             }
@@ -402,7 +521,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             gate.disconnect = new Proxy(originalDisconnect, {
                 apply(disconnect, receiver, args) {
                     gateCuts.push({
-                        toPreviewOutput: args[0] === audio.audioEngine.audioPreviewOutput,
+                        toPreviewOutput: args[0] === audio.readAudioEngine().audioPreviewOutput,
                         time: context.currentTime,
                         calledAt: performance.now(),
                         stack: new Error('Programme gate disconnect caller').stack ?? '',
@@ -438,12 +557,14 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         window.measuredAuditionProbe = {
             blocks,
             starts,
+            armOnset,
             holdResume,
             releaseResume: () => releaseResume(),
             resumeFrame: () => resumeFrame,
             gateCuts: () => gateCuts,
             resumeCalls: () => resumeCalls,
             reset: () => {
+                disconnectOnset();
                 blocks.length = 0;
                 starts.length = 0;
             },
@@ -452,8 +573,9 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 releaseGateObserver();
                 releaseResume();
                 context.createBufferSource = originalFactory;
-                audio.audioEngine.audioPreviewOutput.disconnect(tap);
-                audio.audioEngine.masterAnalyser.disconnect(tap);
+                disconnectOnset();
+                audio.readAudioEngine().audioPreviewOutput.disconnect(tap);
+                audio.readAudioEngine().masterAnalyser.disconnect(tap);
                 tap.disconnect();
                 silentPull.disconnect();
                 tap.port.close();
@@ -463,27 +585,39 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 if (start === undefined) {
                     return null;
                 }
-                const selectedBlocks = blocks.filter((block) => block.frame >= start.frame + 512).slice(0, 8);
+                if (onsetFrame === null) {
+                    return null;
+                }
+                const expected = sideBuffer(start.side).getChannelData(0);
+                // The onset is where the buffer's first sounding sample sounded, so the buffer starts that much earlier.
+                const audioFrame = onsetFrame - firstSoundingIndex(start.side);
+                const selectedBlocks = blocks.filter((block) => block.frame >= audioFrame + 512).slice(0, 8);
                 if (selectedBlocks.length !== 8) {
                     return null;
                 }
-                const expected = (start.side === 'baseline' ? baseline : proposal).buffer.getChannelData(0);
                 let residual = Infinity;
+                let bestShift = 0;
                 for (let shift = -256; shift <= 256; shift++) {
                     let maximum = 0;
                     for (const block of selectedBlocks) {
                         for (let index = 0; index < block.selected.length; index++) {
-                            const expectedIndex = block.frame - start.frame + index + shift;
+                            const expectedIndex = block.frame - audioFrame + index + shift;
                             maximum = Math.max(
                                 maximum,
                                 Math.abs(block.selected[index] - (expected[expectedIndex] ?? 0) * start.expectedGain)
                             );
                         }
                     }
-                    residual = Math.min(residual, maximum);
+                    if (maximum < residual || (maximum === residual && Math.abs(shift) < Math.abs(bestShift))) {
+                        residual = maximum;
+                        bestShift = shift;
+                    }
                 }
                 return {
                     residual,
+                    bestShift,
+                    audioFrame,
+                    startLagFrames: audioFrame - start.frame,
                     count: 1024,
                     // One render quantum past the last block read.
                     windowEndFrame: selectedBlocks.at(-1)!.frame + 128,
@@ -498,8 +632,96 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 };
             },
         };
-    }, confirmationId);
+    }, probeArguments);
 }
+
+test('the audition onset tap reads a sub-sample start at its first sounding frame', async ({ page }) => {
+    await page.goto('/');
+    const onsets = await page.evaluate(async (onsetSource) => {
+        const sampleRate = 48_000;
+        const startFrame = 1000;
+        const coefficient = 5.195439e-5;
+        const data = Float32Array.from({ length: 64 }, (_, index) => coefficient * index * index);
+        const half = data[1] / 2;
+        const negativeFirst = Float32Array.from({ length: 64 }, (_, index) =>
+            index < 4 ? -coefficient * index * index : coefficient * index * index
+        );
+        const riseDipRise = Float32Array.from({ length: 300 }, (_, index) => {
+            if (index >= 1 && index <= 10) {
+                return coefficient * index * index;
+            }
+            if (index >= 200 && index <= 210) {
+                return coefficient * (index - 199) * (index - 199);
+            }
+            return 0;
+        });
+        // Every onset the tap posts, in order; a repeat after the first is a defect.
+        const renderOnsets = async (data: Float32Array<ArrayBuffer>, epsilon: number, threshold: number) => {
+            const context = new OfflineAudioContext(1, 4096, sampleRate);
+            const url = URL.createObjectURL(new Blob([onsetSource], { type: 'text/javascript' }));
+            try {
+                await context.audioWorklet.addModule(url);
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+            const buffer = context.createBuffer(1, data.length, sampleRate);
+            buffer.copyToChannel(data, 0);
+            const source = context.createBufferSource();
+            source.buffer = buffer;
+            const node = new AudioWorkletNode(context, 'measured-audition-onset', {
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                outputChannelCount: [1],
+                processorOptions: { threshold },
+            });
+            const onsetFrames: number[] = [];
+            const flushed = new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('The onset tap never answered the flush.')), 10_000);
+                node.port.onmessage = (event: MessageEvent<{ ready?: true; onsetFrame?: number; flushed?: true }>) => {
+                    if (event.data.onsetFrame !== undefined) {
+                        onsetFrames.push(event.data.onsetFrame);
+                    }
+                    if (event.data.flushed) {
+                        clearTimeout(timer);
+                        resolve();
+                    }
+                };
+            });
+            source.connect(node);
+            node.connect(context.destination);
+            source.start((startFrame - epsilon) / sampleRate);
+            await context.startRendering();
+            node.port.postMessage({ flush: true });
+            await flushed;
+            return onsetFrames;
+        };
+        return {
+            integer: await renderOnsets(data, 0, half),
+            subSampleExactZero: await renderOnsets(data, 1e-6, Number.MIN_VALUE),
+            subSampleHalf: await renderOnsets(data, 1e-6, half),
+            quarterFrameHalf: await renderOnsets(data, 0.25, half),
+            negativeFirstSample: await renderOnsets(negativeFirst, 0, Math.abs(negativeFirst[1]) / 2),
+            riseDipRise: await renderOnsets(riseDipRise, 0, riseDipRise[1] / 2),
+        };
+    }, ONSET_PROCESSOR_SOURCE);
+    expect(onsets.integer, 'an integer start reads its first sounding frame once').toEqual([1001]);
+    expect(
+        onsets.subSampleExactZero,
+        'control: an exact-zero threshold reads a sub-sample sliver one frame early'
+    ).toEqual([1000]);
+    expect(
+        onsets.subSampleHalf,
+        'a sub-sample start under the half threshold reads its first sounding frame once'
+    ).toEqual([1001]);
+    expect(
+        onsets.quarterFrameHalf,
+        'a quarter-frame start under the half threshold reads its first sounding frame once'
+    ).toEqual([1001]);
+    expect(onsets.negativeFirstSample, 'a negative first sounding sample is read by magnitude').toEqual([1001]);
+    expect(onsets.riseDipRise, 'a signal that dips below the threshold and rises again reports one onset').toEqual([
+        1001,
+    ]);
+});
 
 test('auditions one genuine retained measured request before Confirm without project or PCM mutation', async ({
     page,
@@ -777,35 +999,48 @@ test('auditions one genuine retained measured request before Confirm without pro
                 await import('/src/modules/Transport/stores/index.ts');
             return { beat: transport.playheadPositionRef.current, wraps: transport.playheadWrapCountRef.current };
         });
-        for (const side of ['Baseline', 'Proposal', 'Baseline'] as const) {
-            const seamFrame = await awaitSoundingPassFirstHalf(page);
-            await page.evaluate(() => window.measuredAuditionProbe?.reset());
-            await comparison.getByRole('button', { name: side, exact: true }).click();
-            await expect(comparison.getByRole('status')).toHaveText(
-                side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
-            );
-            await expect
-                .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual() ?? null))
-                .not.toBeNull();
-            const observed = await page.evaluate(() => ({
-                result: window.measuredAuditionProbe?.residual(),
-                starts: window.measuredAuditionProbe?.starts,
-            }));
-            expect(observed.starts).toHaveLength(1);
-            expect(observed.starts?.[0]?.side).toBe(side === 'Baseline' ? 'baseline' : 'preview');
-            expect(observed.starts?.[0]?.gain).toBe(Math.fround(observed.starts?.[0]?.expectedGain ?? Number.NaN));
-            expect(observed.starts?.[0]?.offset).toBe(0);
-            expect(observed.starts?.[0]?.duration).toBeNull();
-            expect(observed.starts?.[0]?.frames).toBe(observed.starts?.[0]?.expectedFrames);
-            expect(observed.starts?.[0]?.frames).toBeGreaterThan(0);
-            expect(observed.starts?.[0]?.gain).toBeGreaterThan(0);
-            expect(observed.starts?.[0]?.gain).toBeLessThanOrEqual(1);
-            expect(observed.result?.outputEnergy).toBeGreaterThan(0);
-            // The programme window was read inside the pass already scheduled before the click.
-            expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
-            expect(observed.result?.upstreamEnergy).toBeGreaterThan(0);
-            expect(observed.result?.residual).toBeLessThan(0.00001);
-            expect(await projectTruth(page)).toEqual(beforeAudition);
+        try {
+            for (const [passIndex, side] of (['Baseline', 'Proposal', 'Baseline'] as const).entries()) {
+                // A source the main thread starts late must still be measured from where it sounds.
+                const injectedLag = passIndex === 2 ? 1500 : 0;
+                await page.evaluate((lag) => {
+                    window.__auditionStartLagFrames = lag;
+                }, injectedLag);
+                const seamFrame = await awaitSoundingPassFirstHalf(page);
+                const armedSide: 'baseline' | 'preview' = side === 'Baseline' ? 'baseline' : 'preview';
+                await page.evaluate(async (armedSide: 'baseline' | 'preview') => {
+                    window.measuredAuditionProbe?.reset();
+                    await window.measuredAuditionProbe?.armOnset(armedSide);
+                }, armedSide);
+                await comparison.getByRole('button', { name: side, exact: true }).click();
+                await expect(comparison.getByRole('status')).toHaveText(
+                    side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
+                );
+                await expect
+                    .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual() ?? null))
+                    .not.toBeNull();
+                const observed = await page.evaluate(() => ({
+                    result: window.measuredAuditionProbe?.residual(),
+                    starts: window.measuredAuditionProbe?.starts,
+                }));
+                expect(observed.starts).toHaveLength(1);
+                expectProductStart(observed.starts?.[0], side === 'Baseline' ? 'baseline' : 'preview');
+                expect(observed.result?.outputEnergy).toBeGreaterThan(0);
+                // The programme window was read inside the pass already scheduled before the click.
+                expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
+                expect(observed.result?.upstreamEnergy).toBeGreaterThan(0);
+                expect(observed.result?.residual).toBeLessThan(0.00001);
+                expect(observed.result?.bestShift).toBe(0);
+                expect(
+                    observed.result?.startLagFrames,
+                    `the source sounded ${injectedLag} frames after the product's start call`
+                ).toBeGreaterThanOrEqual(injectedLag);
+                expect(await projectTruth(page)).toEqual(beforeAudition);
+            }
+        } finally {
+            await page.evaluate(() => {
+                window.__auditionStartLagFrames = 0;
+            });
         }
         const groups = comparison.locator('..').getByRole('checkbox', { name: /^Include group / });
         await expect(groups).toHaveCount(2);

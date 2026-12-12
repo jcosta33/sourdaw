@@ -965,7 +965,7 @@ recorded cwd and receipt ownership still come from the stopped lane.
 
 Vitest config is in `vite.config.ts` (`test` and `test.coverage` blocks). Global setup is `src/setupTests.ts`, which loads `@testing-library/jest-dom`. Coverage uses `@vitest/coverage-istanbul`.
 
-CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.test.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
+CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
 
 ---
 
@@ -1014,21 +1014,45 @@ a file without a recording weighs as the median file.
 CodeQL runs for JavaScript/TypeScript and relevant workflow or security configuration changes;
 the PR secret scan and dependency review remain in required validation even when CodeQL is skipped.
 
+### Required PR lint
+
+The lint job reads the plan for the tested GitHub merge commit and checks it against its own
+checkout. For deltas confined to regular Rust files under crate source or test directories, the
+job records that it can skip the JavaScript and TypeScript lint engines. When an edit changes
+only eligible test callback bodies in existing `src/**/__tests__/**/*.spec.ts` files, the job
+runs the lint engines on exactly those files. Eligibility preserves the rest of each test
+module and excludes module loading, ambient declarations, and CommonJS exports inside the
+edited bodies.
+
+Structural edits, mixed changes, lint configuration and ledger changes, and unavailable or
+unrecognized lint plans take the full lint route. Nightly always runs full lint.
+
 ### Required PR unit coverage
 
-The four isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
+The six isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
 instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job checks all four reports belong to the
+run without coverage instrumentation. The coverage job checks all six reports belong to the
 current run attempt and tested revision, merges them into one production report and contributes
 its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
 wall-clock durations.
 
-The isolated PR coverage child computes all file assignments using Vitest's default sharder, then
-assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to shard four to spread the
-work of the Agent acceptance corpus. It requires exactly one collected copy of that file and the
-four-shard matrix. Every other file keeps its default assignment, and Vitest still orders the selected
-files for dispatch. Nightly and local runs use Vitest's default sequencer.
+The isolated PR coverage child computes all six assignments from the collected Vitest specs. It
+requires exactly one copy of `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` and
+reserves its measured cost on shard six. It places the other measured expensive specs from longest
+to shortest on the lightest shard. The remaining specs start in equal path-hash ranges. Each shard
+keeps the portion of its range that fits its estimated capacity, and the excess fills the other
+shards. Every collected project occurrence keeps its own specification. Vitest still orders the
+selected files for dispatch. Nightly and local runs use Vitest's default sequencer.
+
+Refresh `scripts/prUnitTestDurations.ts` from successful full PR coverage runs on the hosted
+Linux runners. Use per-file Vitest durations from the parallel coverage invocation in each
+`Run shard` log. Take the median across runs and retain specs present in every source run with
+at least 15 seconds of median test time, rounded to the nearest second. The sequencer also budgets
+1.8 seconds of equivalent work per file for transforms, imports, environment and setup. This
+estimate comes from the non-test share of the parallel Vitest duration per file, converted using
+the ratio of test wall time to reported test time. Keep the isolated serial preflight outside
+these estimates and compare any refresh against separate full runs.
 
 Coverage applies to production TypeScript and TSX under `src/`. It excludes declarations, test
 specs and test helpers, the test setup and the app bootstrap entry point. The coverage configuration

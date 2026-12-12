@@ -1,7 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { defaultSoloModeState, soloModeStore, type Device } from '#/modules/Arrangement/stores';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../renderOffline';
 
 import type { BuildDeviceChainContext, BuildDeviceChainOutput } from '../buildDeviceChain';
@@ -136,6 +138,10 @@ vi.mock('../offlineRender/scheduleTrackClips', () => ({
 vi.mock('../../repositories/devices/dynamics/prepareOfflineSidechainCompressor', () => ({
     prepareOfflineSidechainCompressor: offlineRenderMocks.prepareOfflineSidechainCompressor,
 }));
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('renderOffline', () => {
     beforeEach(() => {

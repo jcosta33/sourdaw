@@ -46,6 +46,8 @@ const callbackWiring = vi.hoisted(() => {
         setWebMidiRealtimeProcessor: vi.fn(() => disposeWebMidiRealtimeProcessor),
         destroyWebMidi: vi.fn<() => void>(),
         teardownYeastRuntime: vi.fn<() => void>(),
+        copyYeastRack: vi.fn<(sourceDeviceId: string, targetDeviceId: string) => () => void>(),
+        setDeviceStateCopiers: vi.fn<(copiers: Record<string, unknown>) => void>(),
         cleanupUnusedFreezeFiles: vi.fn<() => Promise<void>>(() => Promise.resolve()),
         setCommandDeviceVersionsResolver: vi.fn<(resolver: (deviceType: string) => string | undefined) => void>(),
         getDeviceContractVersionForCommand: vi.fn<(deviceType: string) => string | undefined>(),
@@ -215,6 +217,8 @@ const {
     updateTunerTelemetryMock,
     canExecuteCommandBatchMock,
     configureCollaborationAssetOwnerMock,
+    configureProjectOriginalMediaMock,
+    originalMediaMocks,
     configureDurableAssetCommitProofMock,
     getAssetTransferMock,
     getDurableProjectOwnerIdMock,
@@ -292,6 +296,8 @@ const {
         configureCommandBatchIdempotencyMock: vi.fn(),
         canExecuteCommandBatchMock: vi.fn(() => true),
         configureCollaborationAssetOwnerMock: vi.fn(),
+        configureProjectOriginalMediaMock: vi.fn(),
+        originalMediaMocks: { capture: vi.fn(), restore: vi.fn(), activate: vi.fn() },
         configureDurableAssetCommitProofMock: vi.fn<(provider: DurableAssetCommitProofProvider) => void>(),
         getAssetTransferMock: vi.fn<() => AssetTransferMock | null>(() => ({
             resumeDurableOwnerRebindsAfterProjectLoad: vi.fn(() => Promise.resolve()),
@@ -455,6 +461,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 vi.mock('#/modules/Arrangement/useCases', () => ({
     getDeviceManifestProtocolContract: noop,
     setClipAudioAssetStager: noop,
+    setDeviceStateCopiers: callbackWiring.setDeviceStateCopiers,
     stageAudioBufferAsset: noop,
     acceptsExternalPluginAutomationParameter: noop,
     clampDeviceParameterValue: noop,
@@ -563,16 +570,16 @@ vi.mock('#/modules/BrowserAi/useCases', () => ({
 }));
 
 vi.mock('#/modules/Collaboration/useCases', () => ({
-    activateProjectOriginalMedia: noop,
+    activateProjectOriginalMedia: originalMediaMocks.activate,
     canExecuteCommandBatch: canExecuteCommandBatchMock,
     canMutateBranchMetadata: () => true,
     configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
-    captureProjectOriginalMedia: noop,
+    captureProjectOriginalMedia: originalMediaMocks.capture,
     configureDurableAssetCommitProof: configureDurableAssetCommitProofMock,
     getCollaborationHandlers: sentinelHandlers('Collaboration'),
     getAssetTransfer: getAssetTransferMock,
     leaveSession: noop,
-    restoreProjectOriginalMedia: noop,
+    restoreProjectOriginalMedia: originalMediaMocks.restore,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -784,7 +791,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     subscribeToProductionBriefChanges: briefAdmissionWiring.subscribeToProductionBriefChanges,
     getProjectHandlers: sentinelHandlers('Project'),
     initGrooveTemplateDirtyTracking: noop,
-    projectOriginalMediaPort: { configure: noop },
+    projectOriginalMediaPort: { configure: configureProjectOriginalMediaMock },
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
@@ -901,6 +908,7 @@ vi.mock('#/modules/Yeast/stores', () => ({
 
 vi.mock('#/modules/Yeast/useCases', () => ({
     configureYeastRuntime: noop,
+    copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
     getYeastHandlers: sentinelHandlers('Yeast'),
     processRealtimeMidiInput: noop,
@@ -1149,6 +1157,12 @@ describe('bootstrap', () => {
         );
     });
 
+    it('registers the Yeast rack copier Arrangement cannot import for a duplicated Yeast device', () => {
+        expect(callbackWiring.setDeviceStateCopiers).toHaveBeenCalledExactlyOnceWith({
+            yeast: callbackWiring.copyYeastRack,
+        });
+    });
+
     it('configures both offline tempo directions through Transport', () => {
         expect(configureOfflinePpqProjectionMock).toHaveBeenCalledExactlyOnceWith({
             project: noop,
@@ -1216,6 +1230,14 @@ describe('bootstrap', () => {
     it('gives Collaboration only Project-owned settled identity reads', () => {
         expect(configureCollaborationAssetOwnerMock).toHaveBeenCalledExactlyOnceWith({
             captureOwnerId: getDurableProjectOwnerIdMock,
+        });
+    });
+
+    it('fills the original media port with the Collaboration media store', () => {
+        expect(configureProjectOriginalMediaMock).toHaveBeenCalledExactlyOnceWith({
+            capture: originalMediaMocks.capture,
+            restore: originalMediaMocks.restore,
+            activate: originalMediaMocks.activate,
         });
     });
 
@@ -1312,6 +1334,9 @@ describe('bootstrap', () => {
         expect(registerDeviceEnginePortsMock).toHaveBeenCalledExactlyOnceWith();
         expect(registerDeviceEnginePortsMock).toHaveBeenCalledAfter(registerProjectLifecycleMock);
         expect(registerDeviceEnginePortsMock).toHaveBeenCalledBefore(setProjectIdentityTransitionDependenciesMock);
+        // Before any command handler: a committed Grinder factory preset plays
+        // through a device port, which refuses rather than skip the engine.
+        expect(registerDeviceEnginePortsMock).toHaveBeenCalledBefore(registerProductionCommandHandlersMock);
         // Beside the device ports, before an import, a save or playback can
         // reach a supporting module through a port.
         expect(registerSupportingServicePortsMock).toHaveBeenCalledExactlyOnceWith();
@@ -1458,7 +1483,7 @@ describe('bootstrap', () => {
      * one it imports, and the composition root is the only place that can hand
      * it AudioEngine's Worker-backed `buildLevainZoneTables`. Pinned by
      * reference: dropping the registration leaves every bank load rejecting
-     * with "builder is not configured".
+     * with the builder's not-registered error.
      */
     it("wires the Levain zone table builder to AudioEngine's off-render-thread build", () => {
         expect(configureLevainZoneTableBuilderMock).toHaveBeenCalledExactlyOnceWith(buildLevainZoneTablesMock);

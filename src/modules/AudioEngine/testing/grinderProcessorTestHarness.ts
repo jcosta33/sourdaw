@@ -37,6 +37,8 @@ vi.stubGlobal('registerProcessor', (name: string, processor: GrinderProcessorCon
     registry.set(name, processor);
 });
 vi.stubGlobal('sampleRate', 48_000);
+// The AudioWorkletGlobalScope always defines the render clock.
+vi.stubGlobal('currentFrame', 0);
 
 const WASM_HEAP = new ArrayBuffer(160_000);
 const INPUT_LEFT_PTR = 1_024;

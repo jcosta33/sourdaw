@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
-import { getAudioDeviceRuntimeSink } from '../audioDeviceRuntimeSink';
+import { getAudioDeviceRuntimeSink, setAudioDeviceRuntimeSink } from '../audioDeviceRuntimeSink';
 import { createDeviceReadinessDiagnostics } from '../deviceReadinessDiagnostics';
 import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected, TrackNode, type TrackNodeDeps } from '../TrackNode';
 
@@ -40,6 +41,7 @@ describe('TrackNode', () => {
     let deps: TrackNodeDeps;
 
     beforeEach(() => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         ctx = createMockAudioContext();
 
         (global as any).AudioWorkletNode = class {

@@ -9,7 +9,7 @@ export {
     midiStore,
     sanitizeMidiStoreState,
 } from './midiStore';
-export type { MidiNote, MidiStoreState } from './midiStore';
+export type { MidiStoreState } from './midiStore';
 
 export {
     GROOVE_CONSUMER_TYPES,

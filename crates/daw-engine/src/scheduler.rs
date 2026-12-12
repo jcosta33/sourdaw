@@ -5,19 +5,22 @@
 
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
-use crate::midi::channel_message_shedding::queue_keeping_held_events;
+use crate::midi::channel_message_shedding::{
+    queue_keeping_held_events, queue_sparing_pedal_presses,
+};
 #[cfg(test)]
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
 use crate::midi::diagnostics::{ActiveMidiRtDiagnostics, ActiveMidiRtDiagnosticsSnapshot};
+use crate::midi::live_controllers::LiveControllers;
 use crate::midi::note_store::{MidiNoteStore, NoteAddressSet, TimedMidiNote};
-use crate::midi::stored_pedals::StoredPedals;
+use crate::midi::stored_pedals::{centred_bend, LiveHolds, StoredPedals, WheelRelease};
 use crate::midi_fx::{
     Arpeggiator, MidiEventBuffer, MidiFx, MidiFxChain, MidiFxParam, ProbabilityEvaluator,
     VelocityScaler,
 };
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::plugin_slot::{
-    CaptureInputBlock, ClapAuxOutput, DetectorInput, MidiChannelMessage, MidiControlEvent,
+    CaptureInputBlock, ClapAuxOutputs, DetectorInput, MidiChannelMessage, MidiControlEvent,
     MidiNoteEvent, NativePlugin, PluginAudioPorts, TransportState,
 };
 pub use crate::stock_bitcrusher::StockBitcrusherBody;
@@ -29,7 +32,7 @@ pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
     AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClapAuxReturnReadiness,
-    ClapAuxReturnRoute, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
+    ClapAuxReturnRoutes, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
     DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
     LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
     TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
@@ -152,7 +155,7 @@ pub struct TransportPositionSnapshot {
     /// publish is the only thing that makes the pairing true, whatever order a
     /// reader takes its reads in.
     pub batches_applied: u64,
-    pub clap_aux_return_readiness: Option<ClapAuxReturnReadiness>,
+    pub clap_aux_return_readiness: [Option<(usize, ClapAuxReturnReadiness)>; 2],
     /// The tempo in force at the playhead — the tempo map's answer while a map
     /// is installed, the flat scalar otherwise.
     pub tempo: f64,
@@ -641,15 +644,70 @@ pub enum GraphCommand {
     /// which is the law `ActiveEffect::enqueue_midi` states: such a note-on
     /// reaches the base member channel, and only a note-off naming that
     /// channel lifts it.
+    ///
+    /// A channel message sent this way is the player's own controller, bend or
+    /// pressure. A pedal it presses is the player's foot: noted apart from the
+    /// stored pedals, once the instrument has been handed it, so no stop,
+    /// locate or wrap lifts it; the player's lift, Reset All Controllers and
+    /// All Notes Off end the claim ([`StoredPedals::queue_live`]). A press a
+    /// bypass discarded or a full buffer shed claims nothing. A lift or Reset
+    /// All Controllers the device refuses still ends the claim, and each pedal
+    /// it covered that the instrument has down from a live press is lifted at
+    /// the head of the first block the device is next handed. A refused bend
+    /// is owed the same way as the channel's latest refused position, and a
+    /// refused Reset All Controllers owes a centred one
+    /// ([`StoredPedals::refuse_live`]). A queue a bypass or a removal discards
+    /// before the device reads it owes the same.
+    ///
+    /// A controller or channel pressure the device refuses, a discard takes
+    /// or a full buffer sheds is owed as its latest value
+    /// ([`LiveControllers`]), except the pedals, the channel mode messages and
+    /// the parameter family (6, 38, 96 to 101), which are messages to a state
+    /// machine and are never replayed as a latest value. Input that stops
+    /// reaching the device lifts nothing on its own: [`Self::ReleaseLiveHolds`]
+    /// lets the player's holds go.
     SendMidiNote(usize, MidiNoteEvent),
+    /// Let go the pedals and the wheel the player holds live on every hosted
+    /// instrument, for the MIDI channels whose bit is set in `channels` (bit
+    /// `n` is channel `n`) and the holds `holds` names.
+    ///
+    /// For each channel and pedal selected, the player's hold is their claim
+    /// on it: a standing one, or a live press still queued. It is let go as
+    /// if the player had sent that pedal's lift (CC value 0) through
+    /// [`Self::SendMidiNote`]: owed releases are paid first, then the lift is
+    /// queued, or refused and owed when the device receives no block, and
+    /// paid at the first block it is handed again. Where the player holds
+    /// nothing, nothing is sent: a stored press the player does not hold is
+    /// the store's, and a stop lifts it. Where stored playback holds the pedal
+    /// too, only the claim ends and no lift is sent, so the arrangement's own
+    /// press stays down until its lift, or the next edge, raises it.
+    ///
+    /// The wheel is let go the same way, as a centred bend, where the
+    /// latest position known (queued, owed, or the player's claim) is off
+    /// centre; an owed bend is replaced by the centred one.
+    ///
+    /// It is processed at its place in the drain, so a live press or bend sent
+    /// after it lands after it and supersedes it.
+    ///
+    /// There is no device address, deliberately. Live input reaches exactly one
+    /// target at a time, and the only channel message that sets a live claim
+    /// is the native `send-midi-channel` mapping, which has one producer in the
+    /// app, that single input target. Releasing every device's live claims
+    /// therefore releases exactly that input's holds, and a device address
+    /// could be stale after a sink move or a teardown.
+    ReleaseLiveHolds {
+        channels: u16,
+        holds: LiveHolds,
+    },
     /// Address a Grand Boule preview to the exact registered effect ID.
     /// Preview events land in graph command order at the head of the body's
     /// next rendered block, before the ordinary MIDI appended at render time.
     SendGrandBoulePreview(usize, GrandBoulePreviewEvent),
     /// Apply one live controller message to this plugin.
     ///
-    /// The live path for a pedal, and the only one: a MIDI clip carries no
-    /// controller lanes, so nothing addresses a controller to the timeline.
+    /// The live path for a pedal on a built-in body. A hosted instrument takes
+    /// its live controllers as raw channel messages over
+    /// [`Self::SendMidiNote`] instead.
     ///
     /// Nothing is queued. A controller is a state write on the instance rather
     /// than a sounded event, so it applies at the head of the block that drains
@@ -810,7 +868,7 @@ pub enum GraphCommand {
     RemoveTrack(usize),
     SetTrackOutput(usize, RouteTarget),
     SetDetectorRoute(Option<DetectorRoute>),
-    SetClapAuxReturn(Option<ClapAuxReturnRoute>),
+    SetClapAuxReturns(ClapAuxReturnRoutes),
     /// Include the native capture feed at this track's input.
     SetTrackInputMonitoring(usize, bool),
     ReleaseTrackInputCarrier(usize),
@@ -1080,6 +1138,7 @@ impl GraphCommand {
             | Self::AddModAssignment { .. }
             | Self::SetEffectLatency { .. }
             | Self::SendMidiNote(..)
+            | Self::ReleaseLiveHolds { .. }
             | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
             | Self::ScheduleMidiNotes { .. }
@@ -1098,7 +1157,7 @@ impl GraphCommand {
             | Self::RemoveTrack(..)
             | Self::SetTrackOutput(..)
             | Self::SetDetectorRoute(..)
-            | Self::SetClapAuxReturn(..)
+            | Self::SetClapAuxReturns(..)
             | Self::SetTrackInputMonitoring(..)
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
@@ -1171,7 +1230,7 @@ impl GraphCommand {
             | Self::AddBus(..)
             | Self::RemoveBus(..)
             | Self::SetBusOutput(..)
-            | Self::SetClapAuxReturn(..) => true,
+            | Self::SetClapAuxReturns(..) => true,
             // An effect leaving the table stops contributing its latency to
             // whatever chain still lists it, so its departure moves arrivals
             // exactly as taking it out of the chain would.
@@ -1189,6 +1248,7 @@ impl GraphCommand {
             | Self::ClearModAssignments(..)
             | Self::AddModAssignment { .. }
             | Self::SendMidiNote(..)
+            | Self::ReleaseLiveHolds { .. }
             | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
             | Self::ScheduleMidiNotes { .. }
@@ -5120,6 +5180,13 @@ struct ActiveEffect {
     midi_fx: MidiFxChain,
     /// Pending MIDI events for this block (drained each process_block call).
     pending_midi: MidiEventBuffer,
+    /// How many events `pending_midi` held when the drain ended: the live
+    /// messages, owed payments and edge lifts queued ahead of the render. A
+    /// transport edge decided the player's claim from them, so the render's
+    /// stored pushes never shed a pedal press among them
+    /// ([`push_sparing_pedal_presses`]). Zero once the queue is delivered or
+    /// discarded.
+    spared_midi_prefix: usize,
     /// The timeline-addressed notes this instrument plays from, or `None` for
     /// a device that is not one.
     ///
@@ -5199,6 +5266,9 @@ struct ActiveEffect {
     /// The pedals this device's store has pressed, and the lifts a stop or a
     /// locate owes them ([`StoredPedals`]).
     stored_pedals: StoredPedals,
+    /// The latest live controller and pressure values this device's
+    /// instrument is owed ([`LiveControllers`]).
+    live_controllers: LiveControllers,
     /// Frames of latency this device declares, as its host last read them.
     ///
     /// The figure the graph's compensation is computed from, kept exactly as
@@ -5846,6 +5916,7 @@ impl ActiveEffect {
             probability_evaluator: ProbabilityEvaluator,
             midi_fx: MidiFxChain::new(),
             pending_midi: MidiEventBuffer::new(),
+            spared_midi_prefix: 0,
             midi_notes: None,
             sounding: NoteAddressSet::default(),
             live_sounding: NoteAddressSet::default(),
@@ -5853,6 +5924,7 @@ impl ActiveEffect {
             owed_releases: None,
             owed_by_transport_edge: false,
             stored_pedals: StoredPedals::default(),
+            live_controllers: LiveControllers::default(),
             placement,
             home,
             pending_params: DeviceParamQueue::new(),
@@ -6039,6 +6111,99 @@ impl ActiveEffect {
         self.bypassed || self.runs_nowhere()
     }
 
+    /// Discard the queued MIDI unread. The instrument never received the live
+    /// pedal moves and bends the queue carried, so the lifts and the latest
+    /// bend it swallowed are owed as refused ones are
+    /// ([`StoredPedals::forget_queued_live`]).
+    #[inline]
+    fn discard_pending_midi(&mut self) {
+        self.pending_midi.clear();
+        self.spared_midi_prefix = 0;
+        self.stored_pedals.forget_queued_live();
+        self.live_controllers.forget_queued_live();
+    }
+
+    /// Queue the pedal lifts and bends refused live messages left owed
+    /// ([`StoredPedals::refuse_live`]), at the head of the block, once this
+    /// device is handed one again. Each stays owed until the instrument
+    /// receives it, so one the buffer refuses or sheds, or a bypass discards,
+    /// is queued again at the next payment. Answers whether any was queued.
+    #[inline]
+    fn pay_owed_live_releases(&mut self, diagnostics: &mut ActiveMidiRtDiagnostics) -> bool {
+        let owes = self.stored_pedals.owes_live_releases() || self.live_controllers.owes_unpaid();
+        if !owes || self.receives_no_block() {
+            return false;
+        }
+        let ActiveEffect {
+            stored_pedals,
+            live_controllers,
+            pending_midi,
+            ..
+        } = self;
+        let mut push = |release| queue_keeping_held_events(pending_midi, release, diagnostics);
+        let pedals_queued = stored_pedals.pay_owed_live_releases(&mut push);
+        let controllers_queued = live_controllers.pay_owed(&mut push);
+        pedals_queued || controllers_queued
+    }
+
+    /// Queue one live message the player sent, or a release sends in their
+    /// name, answering whether the device took it. What reached the queue is
+    /// noted as the player's delivery pending, and what the device refused is
+    /// owed ([`StoredPedals::queue_live`], [`StoredPedals::refuse_live`]); a
+    /// debt already owed is paid ahead of it. Answers whether anything reached
+    /// the queue, the payment included.
+    #[inline]
+    fn send_live_message(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        let paid = self.pay_owed_live_releases(diagnostics);
+        if self.enqueue_midi(event, diagnostics) {
+            self.stored_pedals.queue_live(&event);
+            self.live_controllers.queue_live(&event);
+            return true;
+        }
+        self.stored_pedals.refuse_live(&event);
+        self.live_controllers.refuse_live(&event);
+        paid
+    }
+
+    /// Let go the live holds of `holds` on the channels of `channels` (bit `n`
+    /// for channel `n`), at their place in the command drain: each is sent as
+    /// the player's own lift or centred bend
+    /// ([`StoredPedals::release_pedal`], [`StoredPedals::release_wheel`]), so
+    /// a live message sent after supersedes it. Answers whether anything was
+    /// queued.
+    fn release_live_holds(
+        &mut self,
+        channels: u16,
+        holds: LiveHolds,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        let mut queued = false;
+        for channel in 0..16i16 {
+            if channels & (1u16 << channel) == 0 {
+                continue;
+            }
+            for pedal in 0..3 {
+                if !holds.pedal(pedal) {
+                    continue;
+                }
+                if let Some(lift) = self.stored_pedals.release_pedal(channel, pedal) {
+                    queued |= self.send_live_message(lift, diagnostics);
+                }
+            }
+            if !holds.wheel {
+                continue;
+            }
+            if self.stored_pedals.release_wheel(channel) == WheelRelease::Recentre {
+                queued |= self.send_live_message(centred_bend(channel), diagnostics);
+            }
+        }
+        queued
+    }
+
     /// Where a span's first frame sits in the block this device is handed,
     /// which every event stamp for the span is measured from.
     #[inline]
@@ -6065,24 +6230,32 @@ impl ActiveEffect {
     /// [`Self::release_sounding_notes`] states the same contract the other
     /// way: a release is only ever spent on a device that will be handed the
     /// buffer it is pushed into.
+    ///
+    /// Answers whether the event was queued, so a caller tracks only what
+    /// reached the buffer.
     #[inline]
-    fn enqueue_midi(&mut self, event: MidiNoteEvent, diagnostics: &mut ActiveMidiRtDiagnostics) {
+    fn enqueue_midi(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
         if self.receives_no_block() {
-            return;
+            return false;
         }
         // A full block-local buffer sheds channel messages before any key or
         // pedal lift, and refuses the event only when nothing is sheddable.
         if !queue_keeping_held_events(&mut self.pending_midi, event, diagnostics) {
-            return;
+            return false;
         }
         if !event.is_note() {
-            return;
+            return true;
         }
         if event.is_note_on {
             self.live_sounding.hold(event.channel, event.note);
         } else {
             self.live_sounding.release(event.channel, event.note);
         }
+        true
     }
 
     /// Queue every stored note the span `block_start..block_start + frames`
@@ -6126,6 +6299,7 @@ impl ActiveEffect {
         let Self {
             midi_notes,
             pending_midi,
+            spared_midi_prefix,
             sounding,
             stored_pedals,
             placement,
@@ -6162,7 +6336,7 @@ impl ActiveEffect {
             if !event.is_note_on {
                 event.probability_cutoff = crate::midi_fx::PROBABILITY_CUTOFF_RANGE;
             }
-            if !queue_keeping_held_events(pending_midi, event, diagnostics) {
+            if !queue_sparing_pedal_presses(pending_midi, event, *spared_midi_prefix, diagnostics) {
                 continue;
             }
             // Only what reached the buffer is tracked: a note-on the overflow
@@ -6225,13 +6399,15 @@ impl ActiveEffect {
             sounding,
             live_sounding,
             pending_midi,
+            spared_midi_prefix,
             ..
         } = self;
         let mut released = false;
         let mut queue_release = |channel: i16, note: u8| {
-            if !queue_keeping_held_events(
+            if !queue_sparing_pedal_presses(
                 pending_midi,
                 release_note(channel, note, frame_offset),
+                *spared_midi_prefix,
                 diagnostics,
             ) {
                 return false;
@@ -6335,6 +6511,7 @@ impl ActiveEffect {
             sounding,
             live_sounding,
             pending_midi,
+            spared_midi_prefix,
             ..
         } = self;
         let mut delivered = false;
@@ -6346,8 +6523,12 @@ impl ActiveEffect {
                 // released a second time.
                 return true;
             }
-            if !queue_keeping_held_events(pending_midi, release_note(channel, note, 0), diagnostics)
-            {
+            if !queue_sparing_pedal_presses(
+                pending_midi,
+                release_note(channel, note, 0),
+                *spared_midi_prefix,
+                diagnostics,
+            ) {
                 refused = true;
                 return false;
             }
@@ -6448,6 +6629,7 @@ impl ActiveEffect {
         let Self {
             midi_notes,
             pending_midi,
+            spared_midi_prefix,
             sounding,
             stripped,
             ..
@@ -6462,8 +6644,12 @@ impl ActiveEffect {
             if rewritten.is_held(channel, note) || !sounding.is_held(channel, note) {
                 return true;
             }
-            if !queue_keeping_held_events(pending_midi, release_note(channel, note, 0), diagnostics)
-            {
+            if !queue_sparing_pedal_presses(
+                pending_midi,
+                release_note(channel, note, 0),
+                *spared_midi_prefix,
+                diagnostics,
+            ) {
                 return false;
             }
             sounding.release(channel, note);
@@ -6915,6 +7101,7 @@ impl AudioScheduler {
     ///   never inside one.
     #[inline]
     pub fn update_graph(&mut self) {
+        self.forget_spared_pedal_presses();
         self.drain_commands();
         // After the drain rather than inside it, and before anything renders:
         // a clear and the batch that rewrites what it took out arrive
@@ -6928,8 +7115,12 @@ impl AudioScheduler {
         // later command in the same drain — a bypass, a teardown — whose arm
         // discards `pending_midi` unread with the sounding bits already
         // spent. See [`Self::pay_owed_releases`].
+        self.pay_owed_live_releases();
         self.pay_owed_releases();
         self.pay_owed_pedal_lifts();
+        // The drain-end edges decided the player's claim from what is queued
+        // now, so what the render pushes must not shed a press among it.
+        self.spare_queued_pedal_presses();
         // After the drain rather than inside it: a batch that adds a bus, its
         // devices and every send into it passes through states no mix should
         // ever be aligned against, and re-aiming per command would also make a
@@ -7301,7 +7492,19 @@ impl AudioScheduler {
                 GraphCommand::SendMidiNote(id, event) => {
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
-                            effect.enqueue_midi(event, &mut self.midi_rt_diagnostics);
+                            // A lift or bend a refused message left owed goes
+                            // ahead of whatever the player sends next.
+                            effect.send_live_message(event, &mut self.midi_rt_diagnostics);
+                            self.pending_midi_work.insert(slot);
+                        }
+                    }
+                    None
+                }
+                GraphCommand::ReleaseLiveHolds { channels, holds } => {
+                    for slot in 0..self.effects.len() {
+                        let effect = &mut self.effects[slot];
+                        if effect.release_live_holds(channels, holds, &mut self.midi_rt_diagnostics)
+                        {
                             self.pending_midi_work.insert(slot);
                         }
                     }
@@ -7457,8 +7660,8 @@ impl AudioScheduler {
                         })
                     })
                 }
-                GraphCommand::SetClapAuxReturn(route) => {
-                    self.timeline.set_clap_aux_return(route);
+                GraphCommand::SetClapAuxReturns(routes) => {
+                    self.timeline.set_clap_aux_returns(routes);
                     None
                 }
                 GraphCommand::SetDetectorRoute(route) => {
@@ -8527,6 +8730,38 @@ impl AudioScheduler {
         self.pay_owed_pedal_lifts_at(0);
     }
 
+    /// Drop what the last drain's end spared: this drain's pushes follow the
+    /// ordinary shedding rule, so a press it sheds is no longer spared.
+    fn forget_spared_pedal_presses(&mut self) {
+        for effect in &mut self.effects {
+            effect.spared_midi_prefix = 0;
+            effect.stored_pedals.forget_spared_presses();
+        }
+    }
+
+    /// Mark everything each device has queued at the end of the drain as the
+    /// prefix the render's stored pushes spare pedal presses in
+    /// ([`ActiveEffect::spared_midi_prefix`]).
+    fn spare_queued_pedal_presses(&mut self) {
+        for effect in &mut self.effects {
+            effect.spared_midi_prefix = effect.pending_midi.len();
+            effect
+                .stored_pedals
+                .spare_queued_presses(effect.pending_midi.as_slice());
+        }
+    }
+
+    /// Pay the lifts and bends refused live messages left owed, for every
+    /// device the drain left receiving a block (an un-bypass, a placement back
+    /// on a chain), ahead of the releases and stored lifts this block owes.
+    fn pay_owed_live_releases(&mut self) {
+        for slot in 0..self.effects.len() {
+            if self.effects[slot].pay_owed_live_releases(&mut self.midi_rt_diagnostics) {
+                self.pending_midi_work.insert(slot);
+            }
+        }
+    }
+
     /// Pay owed stored-pedal lifts where `seam_offset` sits in the callback:
     /// a master insert's stamps are measured from the callback, a chain
     /// device's from the span it is handed, exactly as the note-offs before
@@ -8546,12 +8781,14 @@ impl AudioScheduler {
             let ActiveEffect {
                 stored_pedals,
                 pending_midi,
+                spared_midi_prefix,
                 ..
             } = effect;
+            let spared_prefix = *spared_midi_prefix;
             let diagnostics = &mut self.midi_rt_diagnostics;
-            let queued = stored_pedals.pay_owed(|mut lift| {
+            let queued = stored_pedals.pay_owed(pending_midi, |pending, mut lift| {
                 lift.frame_offset = frame_offset;
-                queue_keeping_held_events(pending_midi, lift, diagnostics)
+                queue_sparing_pedal_presses(pending, lift, spared_prefix, diagnostics)
             });
             if queued {
                 self.pending_midi_work.insert(slot);
@@ -9048,7 +9285,7 @@ impl AudioScheduler {
                 // Unless the discard pass below is going to hand it this very
                 // block, in which case its queue is that pass's to drain.
                 if !effect.runs_discarded() {
-                    effect.pending_midi.clear();
+                    effect.discard_pending_midi();
                 }
                 continue;
             }
@@ -9065,7 +9302,7 @@ impl AudioScheduler {
                     right,
                     frames,
                     detector: None,
-                    auxiliary: None,
+                    auxiliary: [None, None],
                 },
             );
         }
@@ -9116,7 +9353,7 @@ impl AudioScheduler {
                     right: discard_right,
                     frames,
                     detector: None,
-                    auxiliary: None,
+                    auxiliary: [None, None],
                 },
             );
         }
@@ -9135,7 +9372,7 @@ impl AudioScheduler {
             }
             let effect = &mut self.effects[slot];
             if effect.runs_nowhere() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
                 self.pending_midi_work.remove(slot);
             } else {
                 pending_index += 1;
@@ -9261,7 +9498,7 @@ struct DeviceAudioSpan<'a> {
     right: &'a mut [f32],
     frames: usize,
     detector: Option<DetectorInput<'a>>,
-    auxiliary: Option<ClapAuxOutput<'a>>,
+    auxiliary: ClapAuxOutputs<'a>,
 }
 
 /// Run a device's own pass: the MIDI it is holding, then its audio.
@@ -9300,6 +9537,13 @@ fn process_device(
             midi_rt_diagnostics,
         );
     }
+    effect
+        .stored_pedals
+        .confirm_queued_live(effect.pending_midi.as_slice());
+    effect
+        .live_controllers
+        .confirm_queued_live(effect.pending_midi.as_slice());
+    effect.spared_midi_prefix = 0;
 
     match &mut effect.instance {
         PluginCore::TransientShaper(body) => {
@@ -9450,7 +9694,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             // queue is read there rather than dropped here.
             run_dry_delay(effect, left, right, frames);
             if !effect.runs_discarded() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
             }
             return;
         }
@@ -9470,7 +9714,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
                 right,
                 frames,
                 detector,
-                auxiliary: None,
+                auxiliary: [None, None],
             },
         );
     }
@@ -9485,7 +9729,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             right,
         }: GeneratorMix<'_>,
         frames: usize,
-        auxiliary: Option<ClapAuxOutput<'_>>,
+        auxiliary: ClapAuxOutputs<'_>,
     ) {
         let Some(effect) = resolve_effect(self.effects, self.effect_index, effect_id) else {
             return;
@@ -9508,7 +9752,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             // body the callback's discard pass runs, whose queue that pass
             // reads on the block it is handed.
             if !effect.runs_discarded() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
             }
         } else {
             process_device(
@@ -11779,6 +12023,122 @@ mod tests {
                 "a bypassed strip carrying no clip is silent"
             );
             assert_eq!(right, [0.0; 8]);
+        }
+
+        /// A live channel message is queued at the block head and the pedal it
+        /// presses is noted as the player's, all on the callback: the buffer
+        /// and the pedal bits are inline, so neither the drain arm nor the
+        /// block that delivers them may take the heap. The counts say the
+        /// guarded pass really carried both messages to the body and noted the
+        /// pedal: the guarded stop that follows lifts nothing under it.
+        #[test]
+        fn a_live_channel_message_reaches_a_chained_body_without_allocating() {
+            let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let midi_events = Arc::new(AtomicUsize::new(0));
+            command_tx
+                .push(GraphCommand::AddHostedPlugin(
+                    7,
+                    Box::new(DetachedDrainProbe {
+                        calls: Arc::clone(&calls),
+                        midi_events: Arc::clone(&midi_events),
+                    }),
+                    MidiNoteStore::new(),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::InsertTrackDevice {
+                    track_id: 1,
+                    entry: ChainEntry {
+                        effect_id: 7,
+                        kind: DeviceKind::Effect,
+                    },
+                    index: 0,
+                    hold: None,
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransport(TransportState {
+                    is_playing: true,
+                    ..TransportState::default()
+                }))
+                .unwrap();
+            // A stored sustain press for the stop below to owe a lift.
+            command_tx
+                .push(GraphCommand::ScheduleMidiNotes {
+                    plugin_id: 7,
+                    notes: vec![TimedMidiNote {
+                        at_frame: 2,
+                        event: MidiNoteEvent::channel_message(
+                            0,
+                            MidiChannelMessage::ControlChange {
+                                controller: 64,
+                                value: 127,
+                            },
+                        ),
+                    }]
+                    .into(),
+                })
+                .unwrap();
+            scheduler.update_graph();
+            let mut left = [0.0; 8];
+            let mut right = [0.0; 8];
+            scheduler.process_block(&mut left, &mut right, 8);
+            let delivered_before = midi_events.load(Ordering::Relaxed);
+            assert_eq!(delivered_before, 1, "the stored press reached the body");
+
+            command_tx
+                .push(GraphCommand::SendMidiNote(
+                    7,
+                    MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 64,
+                            value: 127,
+                        },
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SendMidiNote(
+                    7,
+                    MidiNoteEvent::channel_message(
+                        1,
+                        MidiChannelMessage::PitchBend { value: 9_000 },
+                    ),
+                ))
+                .unwrap();
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 8);
+            });
+
+            assert_eq!(
+                midi_events.load(Ordering::Relaxed) - delivered_before,
+                2,
+                "the guarded pass handed the body both messages"
+            );
+
+            // The pedal the guarded pass delivered is the player's, so a stop
+            // spares the stored press under it: the guarded stop block hands
+            // the body nothing.
+            let delivered_before_stop = midi_events.load(Ordering::Relaxed);
+            command_tx
+                .push(GraphCommand::SetTransport(TransportState::default()))
+                .unwrap();
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 8);
+            });
+
+            assert_eq!(
+                midi_events.load(Ordering::Relaxed),
+                delivered_before_stop,
+                "no lift reaches a pedal the player holds"
+            );
         }
 
         #[test]
@@ -28497,6 +28857,39 @@ mod timeline_tests {
             body_left, body_right,
             "the two channels are identical, so the fixture's panned pad never moved and a body \
              that read one channel twice would pass"
+        );
+    }
+
+    #[test]
+    fn a_toaster_circuit_crunch_patch_reaches_the_native_render() {
+        let events = [toaster_hit(TOASTER_PARITY_KICK_NOTE, 0)];
+        let dry_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 0.0)];
+        let legacy_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 8.0)];
+        let patch = [
+            ("pad0_engine_type", 13.0),
+            ("pad0_drive", 8.0),
+            ("circuit_crunch", 1.0),
+        ];
+        let dry = toaster_render(
+            &mut toaster_body(&dry_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        let legacy = toaster_render(
+            &mut toaster_body(&legacy_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        let enabled = toaster_render(&mut toaster_body(&patch), TOASTER_PARITY_FRAMES, &events);
+
+        assert!(dry.0.iter().any(|sample| *sample != 0.0));
+        assert!(
+            legacy == dry,
+            "a legacy native patch must keep its original render"
+        );
+        assert!(
+            enabled != dry,
+            "the opt-in must reach the native patch's PCM"
         );
     }
 

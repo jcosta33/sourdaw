@@ -16,6 +16,10 @@ on:
         required: false
         default: broad
         type: string
+      lint:
+        description: Checkout-bound lint plan. An absent or unrecognized plan runs full lint.
+        required: false
+        type: string
     outputs:
       heavy:
         description: Whether the caller's event admits the heavy lane.
@@ -83,6 +87,9 @@ jobs:
               - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/guestKernelArchives.py'
+              - '.github/actions/guest-kernel-archives/action.yml'
+              - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
             server:
@@ -136,6 +143,12 @@ jobs:
               - '!playwright.config.ts'
               - '!tsconfig*.json'
 
+      # A retry fired at once lands inside the same upstream outage as the
+      # first attempt and fails with it (#8045), so it waits first.
+      - name: Wait before retrying the changed-paths filter
+        if: steps.filter.outcome == 'failure'
+        run: sleep 60
+
       # On a pull request the filter lists the changed files
       # through the GitHub REST API, which intermittently answers 500; that one
       # transient answer used to fail the whole job and block Gate (#3592). The
@@ -162,6 +175,9 @@ jobs:
               - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/guestKernelArchives.py'
+              - '.github/actions/guest-kernel-archives/action.yml'
+              - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
             server:
@@ -455,7 +471,8 @@ jobs:
         env:
           SOURDAW_LINT_CONCURRENCY: auto
           SOURDAW_LINT_THREADS: '0'
-        run: pnpm lint:full
+          PR_LINT_PLAN: ${{ inputs.lint }}
+        run: node scripts/prLintScope.ts
 
   boundaries:
     name: Module boundaries
@@ -998,10 +1015,13 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package daw-core --package daw-dsp --package daw-engine --all-features
 
-      - name: Test scanning canonical Windows paths
+      # The whole plugin host suite, unfiltered: the scanner's walk, link and
+      # bound rows open folders through Windows handles that refuse every
+      # spelling but the canonical one, and only a run here observes that.
+      - name: Test the plugin host crate
         env:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact
+        run: cargo test --locked --package daw-plugin-host --all-features
 
   native-linux:
     name: Native crate (Linux)
@@ -1090,34 +1110,40 @@ jobs:
       # The kernel is unpacked, never installed: the host keeps its own.
       # linux-modules carries every module of the 7.0 generic kernel, snd-seq
       # included; the archive publishes no linux-modules-extra for it.
-      - name: Fetch a generic kernel with the ALSA sequencer
+      - name: Install sequencer guest tools
         shell: bash
         timeout-minutes: 15
+        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt
+
+      - name: Fetch a generic kernel with the ALSA sequencer
+        id: guest-kernel
+        uses: ./.github/actions/guest-kernel-archives
+        timeout-minutes: 15
+
+      - name: Unpack the verified guest kernel
+        shell: bash
+        timeout-minutes: 5
+        env:
+          KERNEL_VERSION: ${{ steps.guest-kernel.outputs.kernel }}
+          KERNEL_ARCHIVES: ${{ steps.guest-kernel.outputs.directory }}
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static
-          kernel_version=$(apt-cache depends linux-image-virtual | sed -n 's/^ *Depends: linux-image-\([0-9][^ ]*-generic\)$/\1/p')
-          if [ -z "$kernel_version" ] || [ "$(printf '%s\n' "$kernel_version" | wc -l)" -ne 1 ]; then
-            echo "::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}"
-            exit 1
-          fi
           guest_root="$RUNNER_TEMP/guest-kernel"
-          mkdir -p "$guest_root/debs"
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version"
-          for package in "$guest_root"/debs/*.deb; do
+          mkdir -p "$guest_root"
+          for package in "${KERNEL_ARCHIVES:?missing kernel archives}"/*.deb; do
             dpkg-deb -x "$package" "$guest_root"
           done
           # vng reads a kernel's modules from <root>/lib/modules beside its image
           # and boots without any when that is absent; the packages ship them
           # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
           ln -s usr/lib "$guest_root/lib"
-          depmod -b "$guest_root" "$kernel_version"
-          test -r "$guest_root/boot/vmlinuz-$kernel_version"
+          depmod -b "$guest_root" "$KERNEL_VERSION"
+          test -r "$guest_root/boot/vmlinuz-$KERNEL_VERSION"
           if [ -z "$(find "$guest_root" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)" ]; then
-            echo "::error::the generic kernel $kernel_version ships no snd-seq module"
+            echo "::error::the generic kernel $KERNEL_VERSION ships no snd-seq module"
             exit 1
           fi
-          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$kernel_version" >> "$GITHUB_ENV"
+          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$KERNEL_VERSION" >> "$GITHUB_ENV"
 
       # The rule GitHub documents for hosted Linux runners. Without it QEMU
       # falls back to emulation, which is slower but runs the same tests.

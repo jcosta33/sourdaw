@@ -540,7 +540,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // the handler commits through the existing device patch action boundary.
         'src/modules/Toaster/models/ToasterMasterGainPatch.ts': 1,
         'src/modules/Toaster/handlers/handleSetToasterMasterGain.ts': 2,
-        'src/app/bootstrap.ts': 1,
+        // Count provenance: moved from bootstrap.ts with the runtime sink fill,
+        // measured 1 — the sink forwards the engine's `audioDevice.loaded`
+        // announcement to the event bus and writes no device state.
+        'src/app/configureDeviceRuntimeSink.ts': 1,
         // Count provenance: the AC-011 preflight calls the pure topology
         // compiler for the live and isolated project projections. These three
         // references are one import and two calls; the file holds no device or
@@ -1348,6 +1351,15 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: 4 lexical device keys plus 1 member assignment (#7166),
         // `track.devices = preset.devices.map(…)`.
         'src/modules/Project/useCases/demoProjects/demoUtils/applyPreset.ts': 5,
+        // Count provenance: measured 3 — device arrays passed to `createBus`,
+        // which owns their track assignment.
+        'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseTracks.ts': 3,
+        // Count provenance: measured 8 — the Proof Chamber device array plus seven
+        // template-local chain assignments before finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseShowcase.ts': 8,
+        // Count provenance: measured 1 — the Master Width chain assignment before
+        // finalizeTemplate publishes the master track.
+        'src/modules/Project/useCases/demoProjects/concretePulse/setupConcretePulseMaster.ts': 1,
         // Count provenance: measured 7 in code — the `parameterValues:` patch
         // literals. A header-comment mention of `devices: []` on the child MIDI
         // tracks no longer counts. Plus 12 member assignments (#7166): `.devices = …`

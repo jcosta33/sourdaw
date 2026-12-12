@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     countPendingAutomergeStorageWrites,
@@ -14,6 +16,7 @@ import { installTransactionalIndexedDb } from '#/infra/testing/installTransactio
 import { type DeviceStateChunkSnapshot } from '#/modules/Arrangement/events';
 import { defaultTrackState, trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     captureDurableDocumentWitness,
@@ -28,7 +31,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
-import { getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
+import { getToasterPresetDeviceState, projectToasterKitToNativePatch } from '#/modules/Toaster/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
@@ -194,6 +197,8 @@ describe('Toaster factory kit history through production Command and document st
         setNotificationEventBus(createEventBus<NotificationEvents>());
     });
     beforeEach(async () => {
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         clearUndoHistory();
@@ -251,6 +256,39 @@ describe('Toaster factory kit history through production Command and document st
         expectChunk(after);
         expect(undoStore.value?.past).toHaveLength(1);
         expect(undoStore.value?.future).toEqual([]);
+    });
+
+    it('restores the legacy Crunch mode at nonzero drive after reopening, undoing, and saving again', async () => {
+        const modern = kit('trap-heavy');
+        const legacy = structuredClone(modern);
+        if (!isRecord(legacy.data.kit)) {
+            throw new Error('Expected a complete kit fixture');
+        }
+        delete legacy.data.kit.circuitCrunch;
+        seed({ before: legacy });
+
+        const expectMode = (deviceState: Chunk, enabled: 0 | 1) => {
+            expectChunk(deviceState);
+            expect(projectToasterKitToNativePatch({ deviceState: track().devices[0]?.deviceState })).toMatchObject({
+                pad0_drive: 2,
+                pad0_engine_type: 13,
+                circuit_crunch: enabled,
+            });
+        };
+
+        expectMode(legacy, 0);
+        await expect(executeAppActionBatch([selection(legacy, modern)])).resolves.toMatchObject({
+            status: 'committed',
+        });
+        await persistAndReopen();
+        expectMode(modern, 1);
+
+        await undo();
+        expectMode(legacy, 0);
+        await persistAndReopen();
+        expectMode(legacy, 0);
+        await redo();
+        expectMode(modern, 1);
     });
 
     it('replays a real rename and two kit actions as one mixed group through their staged prefixes', async () => {

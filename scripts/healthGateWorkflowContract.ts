@@ -43,6 +43,7 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'quantum-measurements.yml',
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
+    'guest-kernel-cache.yml',
     'desktop-package-smoke.yml',
     'ledger-measurement.yml',
 ] as const;
@@ -192,6 +193,9 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         'native-linux': NATIVE_LINUX_STEPS,
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
     },
+    'guest-kernel-cache.yml': {
+        seed: ['Checkout', 'Refresh signed Ubuntu package metadata', 'Seed the generic guest kernel archive cache'],
+    },
     'quantum-measurements.yml': {
         measure: [
             'Checkout source head',
@@ -231,7 +235,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         gate: ['Require selected checks to succeed'],
     },
     'validation.yml': {
-        decide: ['Filter changed paths', 'Retry changed-paths filter after a transient API failure', 'Resolve scope'],
+        decide: [
+            'Filter changed paths',
+            'Wait before retrying the changed-paths filter',
+            'Retry changed-paths filter after a transient API failure',
+            'Resolve scope',
+        ],
         static: [...SETUP_NODE, ...VALIDATION_STATIC_SUITE_STEPS],
         lint: [...SETUP_NODE, 'Lint'],
         boundaries: [...SETUP_NODE, 'Validate the dependency graph'],
@@ -268,11 +277,13 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Cache the cargo registry index',
             'Lint the Windows audio crates',
             'Test the audio crates',
-            'Test scanning canonical Windows paths',
+            'Test the plugin host crate',
         ],
         'native-linux': [
             ...NATIVE_LINUX_STEPS,
+            'Install sequencer guest tools',
             'Fetch a generic kernel with the ALSA sequencer',
+            'Unpack the verified guest kernel',
             'Enable KVM for the sequencer guest',
             'Test the ALSA sequencer paths under the generic kernel',
         ],
@@ -440,6 +451,12 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),
     ...['Install pinned generation toolchain', 'Build and qualify complete artifact', 'Upload qualified artifact'].map(
         (step) => pin('wasm-artifacts.yml', 'build-artifacts', step, WASM_SELECT)
+    ),
+    pin(
+        'validation.yml',
+        'decide',
+        'Wait before retrying the changed-paths filter',
+        "steps.filter.outcome == 'failure'"
     ),
     pin(
         'validation.yml',

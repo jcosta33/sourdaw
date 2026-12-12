@@ -2,6 +2,7 @@
   "workflowFileInventory": [
     "cargo-dependency-seed.yml",
     "desktop-package-smoke.yml",
+    "guest-kernel-cache.yml",
     "health-gates.yml",
     "heavy-gates.yml",
     "ledger-measurement.yml",
@@ -48,7 +49,8 @@
           "matrix": "${{ steps.plan.outputs.matrix }}",
           "browser": "${{ steps.plan.outputs.browser }}",
           "browser-ai": "${{ steps.plan.outputs.browser-ai }}",
-          "codeql": "${{ steps.plan.outputs.codeql }}"
+          "codeql": "${{ steps.plan.outputs.codeql }}",
+          "lint": "${{ steps.plan.outputs.lint }}"
         },
         "steps": [
           {
@@ -122,7 +124,8 @@
         "uses": "./.github/workflows/validation.yml",
         "with": {
           "browser": "${{ needs.scope.outputs.browser == 'true' }}",
-          "profile": "${{ needs.scope.outputs.profile }}"
+          "profile": "${{ needs.scope.outputs.profile }}",
+          "lint": "${{ needs.scope.outputs.lint }}"
         }
       },
       "e2e-build": {
@@ -190,10 +193,9 @@
         "name": "Affected workflows",
         "needs": [
           "scope",
-          "validation",
           "e2e-build"
         ],
-        "if": "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && needs.validation.result == 'success' &&\n    ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') ||\n     (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}",
+        "if": "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' &&\n    ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') ||\n     (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}",
         "uses": "./.github/workflows/heavy-gates.yml",
         "with": {
           "matrix": "${{ needs.scope.outputs.matrix }}",
@@ -301,7 +303,7 @@
         },
         "timeout-minutes": 75,
         "strategy": {
-          "fail-fast": false,
+          "fail-fast": true,
           "matrix": "${{ fromJSON(inputs.matrix) }}"
         },
         "steps": [
@@ -563,6 +565,11 @@
             "required": false,
             "default": "broad",
             "type": "string"
+          },
+          "lint": {
+            "description": "Checkout-bound lint plan. An absent or unrecognized plan runs full lint.",
+            "required": false,
+            "type": "string"
           }
         },
         "outputs": {
@@ -626,8 +633,13 @@
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
               "predicate-quantifier": "some-with-excludes",
-              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n"
+              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n"
             }
+          },
+          {
+            "name": "Wait before retrying the changed-paths filter",
+            "if": "steps.filter.outcome == 'failure'",
+            "run": "sleep 60"
           },
           {
             "name": "Retry changed-paths filter after a transient API failure",
@@ -636,7 +648,7 @@
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
               "predicate-quantifier": "some-with-excludes",
-              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n"
+              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n"
             }
           },
           {
@@ -823,9 +835,10 @@
             "timeout-minutes": 20,
             "env": {
               "SOURDAW_LINT_CONCURRENCY": "auto",
-              "SOURDAW_LINT_THREADS": "0"
+              "SOURDAW_LINT_THREADS": "0",
+              "PR_LINT_PLAN": "${{ inputs.lint }}"
             },
-            "run": "pnpm lint:full"
+            "run": "node scripts/prLintScope.ts"
           }
         ]
       },
@@ -1368,11 +1381,11 @@
             "run": "cargo test --package daw-core --package daw-dsp --package daw-engine --all-features"
           },
           {
-            "name": "Test scanning canonical Windows paths",
+            "name": "Test the plugin host crate",
             "env": {
               "CARGO_NET_OFFLINE": "${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}"
             },
-            "run": "cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact"
+            "run": "cargo test --locked --package daw-plugin-host --all-features"
           }
         ]
       },
@@ -1439,10 +1452,26 @@
             "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           },
           {
-            "name": "Fetch a generic kernel with the ALSA sequencer",
+            "name": "Install sequencer guest tools",
             "shell": "bash",
             "timeout-minutes": 15,
-            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static\nkernel_version=$(apt-cache depends linux-image-virtual | sed -n 's/^ *Depends: linux-image-\\([0-9][^ ]*-generic\\)$/\\1/p')\nif [ -z \"$kernel_version\" ] || [ \"$(printf '%s\\n' \"$kernel_version\" | wc -l)\" -ne 1 ]; then\n  echo \"::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}\"\n  exit 1\nfi\nguest_root=\"$RUNNER_TEMP/guest-kernel\"\nmkdir -p \"$guest_root/debs\"\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir=\"$guest_root/debs\" apt-get download \"linux-image-$kernel_version\" \"linux-modules-$kernel_version\"\nfor package in \"$guest_root\"/debs/*.deb; do\n  dpkg-deb -x \"$package\" \"$guest_root\"\ndone\n# vng reads a kernel's modules from <root>/lib/modules beside its image\n# and boots without any when that is absent; the packages ship them\n# under usr/lib, and the guest's 9p and virtiofs drivers are modules.\nln -s usr/lib \"$guest_root/lib\"\ndepmod -b \"$guest_root\" \"$kernel_version\"\ntest -r \"$guest_root/boot/vmlinuz-$kernel_version\"\nif [ -z \"$(find \"$guest_root\" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)\" ]; then\n  echo \"::error::the generic kernel $kernel_version ships no snd-seq module\"\n  exit 1\nfi\necho \"GUEST_KERNEL=$guest_root/boot/vmlinuz-$kernel_version\" >> \"$GITHUB_ENV\"\n"
+            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt"
+          },
+          {
+            "name": "Fetch a generic kernel with the ALSA sequencer",
+            "id": "guest-kernel",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "timeout-minutes": 15
+          },
+          {
+            "name": "Unpack the verified guest kernel",
+            "shell": "bash",
+            "timeout-minutes": 5,
+            "env": {
+              "KERNEL_VERSION": "${{ steps.guest-kernel.outputs.kernel }}",
+              "KERNEL_ARCHIVES": "${{ steps.guest-kernel.outputs.directory }}"
+            },
+            "run": "set -euo pipefail\nguest_root=\"$RUNNER_TEMP/guest-kernel\"\nmkdir -p \"$guest_root\"\nfor package in \"${KERNEL_ARCHIVES:?missing kernel archives}\"/*.deb; do\n  dpkg-deb -x \"$package\" \"$guest_root\"\ndone\n# vng reads a kernel's modules from <root>/lib/modules beside its image\n# and boots without any when that is absent; the packages ship them\n# under usr/lib, and the guest's 9p and virtiofs drivers are modules.\nln -s usr/lib \"$guest_root/lib\"\ndepmod -b \"$guest_root\" \"$KERNEL_VERSION\"\ntest -r \"$guest_root/boot/vmlinuz-$KERNEL_VERSION\"\nif [ -z \"$(find \"$guest_root\" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)\" ]; then\n  echo \"::error::the generic kernel $KERNEL_VERSION ships no snd-seq module\"\n  exit 1\nfi\necho \"GUEST_KERNEL=$guest_root/boot/vmlinuz-$KERNEL_VERSION\" >> \"$GITHUB_ENV\"\n"
           },
           {
             "name": "Enable KVM for the sequencer guest",
@@ -2403,6 +2432,29 @@
             "with": {
               "name": "desktop-crumbs-sampler-${{ github.sha }}-${{ github.run_attempt }}",
               "path": "${{ runner.temp }}/sourdaw-crumbs-sampler-${{ github.run_id }}-${{ github.run_attempt }}.json",
+              "retention-days": 7,
+              "if-no-files-found": "error"
+            }
+          },
+          {
+            "name": "Diagnose the Grand Boule reference across Core Audio",
+            "id": "diagnose-grand-boule-reference",
+            "if": "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && steps.prove-grand-boule-audition.outcome == 'failure' }}",
+            "continue-on-error": true,
+            "timeout-minutes": 8,
+            "env": {
+              "FERMENTER_CAPTURE_OUTCOME": "${{ steps.capture-fermenter.outcome }}"
+            },
+            "run": "node scripts/diagnoseDesktopGrandBouleReference.ts --receipt \"$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --canonical \"$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --json \"$RUNNER_TEMP/sourdaw-grand-boule-reference-witness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\"\n"
+          },
+          {
+            "name": "Upload the Grand Boule reference witness record",
+            "if": "${{ !cancelled() && steps.diagnose-grand-boule-reference.outcome == 'success' }}",
+            "continue-on-error": true,
+            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "with": {
+              "name": "desktop-grand-boule-reference-witness-${{ github.sha }}-${{ github.run_attempt }}",
+              "path": "${{ runner.temp }}/sourdaw-grand-boule-reference-witness-${{ github.run_id }}-${{ github.run_attempt }}.json",
               "retention-days": 7,
               "if-no-files-found": "error"
             }
@@ -3651,6 +3703,61 @@
       }
     }
   },
+  "guest-kernel-cache.yml": {
+    "name": "Guest kernel cache",
+    "on": {
+      "push": {
+        "branches": [
+          "main"
+        ],
+        "paths": [
+          ".github/actions/guest-kernel-archives/action.yml",
+          ".github/workflows/guest-kernel-cache.yml",
+          "scripts/guestKernelArchives.py"
+        ]
+      },
+      "schedule": [
+        {
+          "cron": "23 4 * * *"
+        }
+      ]
+    },
+    "permissions": {
+      "contents": "read"
+    },
+    "concurrency": {
+      "group": "guest-kernel-cache",
+      "cancel-in-progress": false
+    },
+    "jobs": {
+      "seed": {
+        "if": "github.ref == 'refs/heads/main'",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 20,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Refresh signed Ubuntu package metadata",
+            "shell": "bash",
+            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y --no-install-recommends python3-apt'"
+          },
+          {
+            "name": "Seed the generic guest kernel archive cache",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "with": {
+              "seed-cache": "true"
+            }
+          }
+        ]
+      }
+    }
+  },
   "desktop-package-smoke.yml": {
     "name": "Desktop package smoke",
     "on": {
@@ -3680,6 +3787,7 @@
           "scripts/flipElectronFuses.ts",
           "scripts/installHarnessPlugin.ts",
           "scripts/packagedAppSession.ts",
+          "scripts/packagedLegalPayload.ts",
           "scripts/setupPnpm.ts",
           "scripts/smokeDesktopPackage.ts",
           "scripts/verifyPackagedNativeArtifacts.ts",

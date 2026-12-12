@@ -14,21 +14,6 @@
       "count": 1
     }
   },
-  "src/components/daw/Fader.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 4
-    }
-  },
-  "src/components/daw/RotaryKnob.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 3
-    }
-  },
-  "src/components/daw/ValueField.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    }
-  },
   "src/components/daw/visualizers/DelayTaps.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 2
@@ -445,7 +430,7 @@
   },
   "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
     "no-void": {
-      "count": 3
+      "count": 2
     }
   },
   "src/modules/Levain/presentations/components/MicBlendSlider.tsx": {
@@ -560,16 +545,6 @@
     }
   },
   "src/modules/Proof/presentations/components/ProofEqCurve.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "src/modules/Proof/presentations/views/ProofPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
-  "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1
     }

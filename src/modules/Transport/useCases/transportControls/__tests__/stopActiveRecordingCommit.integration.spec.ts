@@ -8,6 +8,7 @@ const liveInput = vi.hoisted(() => {
     return input;
 });
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
@@ -31,7 +32,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine, builtinSynthVoice } from '#/modules/AudioEngine/useCases';
+import { builtinSynthVoice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -270,6 +271,9 @@ function findClip(clipId: string): Clip | undefined {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 }
 
+fillAudioEngineToken();
+const audioEngine = readAudioEngine();
+
 function attachPendingWorker(): void {
     Object.defineProperty(audioEngine.context, 'createStereoPanner', {
         configurable: true,
@@ -331,6 +335,7 @@ async function startAudioRecordingGesture(): Promise<void> {
  */
 describe('stopActiveRecording commit ordering (issue #4439)', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('stop active recording commit ordering');
         removeCrdtDoc('root');

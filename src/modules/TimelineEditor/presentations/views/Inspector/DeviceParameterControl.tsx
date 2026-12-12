@@ -10,6 +10,7 @@ import {
 
 import { TRACK_COLOR_PRESETS } from '#/components/daw/colorPresets';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { Row, Stack } from '#/components/layout';
 import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
@@ -251,6 +252,14 @@ function formatDisplayValue(value: number, param: DeviceParameter): string {
     return value.toFixed(Math.min(3, Math.max(0, Math.ceil(-Math.log10(step)))));
 }
 
+function isDiscreteParameter(param: DeviceParameter): boolean {
+    return (
+        param.type === 'bool' ||
+        (param.type === 'choice' && !!param.choices?.length) ||
+        !!param.legalSet?.values?.length
+    );
+}
+
 export const DeviceParameterControl = ({ param, device, trackId }: DeviceParameterControlProps): ReactElement => {
     const autoState = useStore<DeviceAutomationState>(automationStore, { lanes: [] });
     const trackState = useStore(trackStore, { tracks: [], selectedTrackId: null });
@@ -335,11 +344,7 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
     const fineStep = step / 10;
     const displayValue = formatDisplayValue(value, param);
 
-    // Shared by both select branches, which put different numbers in `value`:
-    // a `choice` option carries its index, a legal-set option carries the
-    // setting itself. Either way what the option carries is what gets written.
-    const handleSelectChange = (event: ChangeEvent<HTMLSelectElement>) => {
-        const selectedValue = Number(event.target.value);
+    const commitParameterValue = (selectedValue: number) => {
         if (device.parameterValues[param.id] === selectedValue) {
             return;
         }
@@ -366,7 +371,15 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
         });
     };
 
+    // Shared by both select branches, which put different numbers in `value`:
+    // a `choice` option carries its index, a legal-set option carries the
+    // setting itself. Either way what the option carries is what gets written.
+    const handleSelectChange = (event: ChangeEvent<HTMLSelectElement>) => {
+        commitParameterValue(Number(event.target.value));
+    };
+
     const isChoice = param.type === 'choice' && param.choices && param.choices.length > 0;
+    const isBool = param.type === 'bool';
 
     // A parameter that declares a legal set is offered as that set and nothing
     // between. A knob would step by 1 over the declared span
@@ -375,11 +388,11 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
     // identical signal.
     const legalValues = param.legalSet?.values;
     const isLegalSet = !!legalValues && legalValues.length > 0;
-    const isDiscrete = isChoice || isLegalSet;
+    const isDiscrete = isDiscreteParameter(param);
 
     const isSlider = param.unit === 'dB';
     // Sliders and selects need the card's full width, so the header sits above them.
-    const isStacked = isSlider || isDiscrete;
+    const isStacked = isSlider || (isDiscrete && !isBool);
     const isLog = param.scaling === 'log';
     const canPreview =
         draggedModulatorId !== null &&
@@ -504,6 +517,21 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
     };
 
     const renderSliderOrKnob = () => {
+        if (isBool) {
+            const checked = quantiseDeviceParameterValue({ deviceType: device.type, paramId: param.id, value }) === 1;
+            return (
+                <DawPluginToggle
+                    pressed={checked}
+                    onClick={() => commitParameterValue(checked ? 0 : 1)}
+                    role="switch"
+                    aria-label={param.name}
+                    aria-checked={checked}
+                    // A switch exposes aria-checked, not toggle-button aria-pressed.
+                    aria-pressed={undefined}
+                />
+            );
+        }
+
         if (isLegalSet) {
             const memberInForce = quantiseDeviceParameterValue({
                 deviceType: device.type,

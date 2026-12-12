@@ -56,13 +56,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         gainNode: {},
         deviceNodes: [{ type: 'levain', deviceId: 'lev-1', levainControls: levain_controls }],
     };
+    const engine_double = {
+        context: audio_clock,
+        ensureTrackStrip: () => strip,
+        getTrackStrip: () => strip,
+    };
     return {
         ...actual,
-        audioEngine: {
-            context: audio_clock,
-            ensureTrackStrip: () => strip,
-            getTrackStrip: () => strip,
-        },
+        AudioEngineToken: engine_double,
+        readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,

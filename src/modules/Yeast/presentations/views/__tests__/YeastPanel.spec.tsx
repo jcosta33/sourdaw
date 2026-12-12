@@ -106,33 +106,60 @@ describe('YeastPanel', () => {
         clearHandlerRegistry();
     });
 
-    it('should render the default rack when the store has no value', () => {
+    it('keeps task navigation local for a rack restored with a legacy level', () => {
+        const restoredRack: YeastState = {
+            processors: [{ id: 'arp-1', type: 'arpeggiator', name: 'Arpeggiator', bypassed: false }],
+            uiLevel: 5,
+        };
+        storeMock.yeastState = restoredRack;
         render(<YeastPanel />);
 
-        expect(screen.getByText('Note flow')).toBeInTheDocument();
-        expect(screen.getByText('Phrase view')).toBeInTheDocument();
-        expect(screen.getByText(/No processors yet/)).toBeInTheDocument();
+        const tasks = within(screen.getByRole('group', { name: 'Rack tasks' }));
+        expect(tasks.getByRole('button', { name: 'Phrase' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('slider', { name: 'Gate' })).toBeVisible();
+        expect(screen.queryByRole('region', { name: 'Scheduled event preview' })).not.toBeInTheDocument();
+        const preview = screen.getByLabelText('Scheduled event preview');
+
+        fireEvent.click(tasks.getByRole('button', { name: 'Notes' }));
+        expect(tasks.getByRole('button', { name: 'Notes' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('region', { name: 'Scheduled event preview' })).toBe(preview);
+        expect(screen.queryByRole('slider', { name: 'Gate' })).not.toBeInTheDocument();
+
+        fireEvent.click(tasks.getByRole('button', { name: 'Rack' }));
+        const inspect = screen.getByRole('button', { name: 'Inspect Arpeggiator' });
+        expect(inspect).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(inspect);
+        expect(inspect).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('combobox', { name: 'Mode' })).toBeVisible();
+
+        fireEvent.click(tasks.getByRole('button', { name: 'Notes' }));
+        expect(screen.getByRole('region', { name: 'Scheduled event preview' })).toBe(preview);
+        expect(storeMock.setYeastState).not.toHaveBeenCalled();
+        expect(storeMock.yeastState).toBe(restoredRack);
     });
 
-    it('exposes rack controls inside the named region', () => {
+    it('shows a focusable control area while the rack frame stays outside it', () => {
         render(<YeastPanel />);
-        const panel = screen.getByRole('region', { name: 'Yeast rack panel' });
-        const arp = within(panel).getByRole('button', { name: 'Arp Off' });
-        arp.focus();
-        expect(arp).toHaveFocus();
+        const panel = within(screen.getByRole('region', { name: 'Yeast rack panel' }));
+        const controls = panel.getByRole('region', { name: 'Rack controls' });
+        const tasks = panel.getByRole('group', { name: 'Rack tasks' });
+        expect(controls).toHaveAttribute('tabindex', '0');
+        controls.focus();
+        expect(controls).toHaveFocus();
+        expect(controls).not.toContainElement(tasks);
+        expect(panel.getByRole('heading', { name: 'Rack frame' })).toBeVisible();
+        expect(panel.getByRole('button', { name: 'Arp Off' })).toHaveAttribute('aria-pressed', 'false');
+        expect(within(controls).getByRole('button', { name: 'Latch' })).toBeVisible();
+        expect(within(controls).getByRole('combobox', { name: 'Mode' })).toBeVisible();
+        expect(within(controls).getByRole('slider', { name: 'Rate' })).toBeVisible();
+
+        fireEvent.click(within(tasks).getByRole('button', { name: 'Rack' }));
+        expect(within(controls).getByText('No processors yet.')).toBeVisible();
+        expect(within(controls).getByRole('button', { name: '+ Arpeggiator' })).toBeVisible();
+        expect(within(controls).getByRole('button', { name: '+ Euclidean' })).toBeVisible();
     });
 
-    it('should expose the default panel controls', () => {
-        render(<YeastPanel />);
-
-        expect(screen.getByRole('button', { name: 'Arp Off' })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: 'Latch' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '+ Arpeggiator' })).toBeInTheDocument();
-        expect(screen.getByText('Mode')).toBeInTheDocument();
-        expect(screen.getByText('Rate')).toBeInTheDocument();
-    });
-
-    it('binds the Play deck arp controls to the stored processor params', () => {
+    it('binds the Phrase arp controls to the stored processor params', () => {
         storeMock.yeastState = {
             processors: [
                 {
@@ -155,7 +182,7 @@ describe('YeastPanel', () => {
         expect(screen.getByRole('button', { name: 'Latch' })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('binds the Shape deck knobs to the stored processor params', () => {
+    it('binds the Phrase envelope knobs to the stored processor params', () => {
         storeMock.yeastState = {
             processors: [
                 {
@@ -310,56 +337,36 @@ describe('YeastPanel', () => {
 
         render(<YeastPanel />);
 
-        expect(screen.getByText('Rack build')).toBeInTheDocument();
-        const rack_read = screen.getByText('Rack read').closest('section');
-        if (!rack_read) {
-            throw new Error('Rack read section not found');
-        }
-
-        const rack_read_scope = within(rack_read);
-        expect(rack_read_scope.getByText('Lead arp lane')).toBeInTheDocument();
-        expect(rack_read_scope.getByText('Harmony latch lane')).toBeInTheDocument();
-        expect(rack_read_scope.getByText('arpeggiator')).toBeInTheDocument();
-        expect(rack_read_scope.getByText('chord')).toBeInTheDocument();
-        expect(rack_read_scope.getByText('Bypass')).toBeInTheDocument();
-        expect(rack_read_scope.getByText('Live')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
+        const chain = within(screen.getByRole('list', { name: 'Processor chain' }));
+        expect(chain.getByRole('button', { name: 'Inspect Lead arp lane' })).toBeVisible();
+        expect(chain.getByRole('button', { name: 'Inspect Harmony latch lane' })).toBeVisible();
+        expect(chain.getByRole('button', { name: 'Lead arp lane enabled' })).toHaveAttribute('aria-pressed', 'true');
+        expect(chain.getByRole('button', { name: 'Harmony latch lane enabled' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(screen.getByText('1/2 enabled')).toBeVisible();
     });
 
     describe('processor rack reorder controls', () => {
-        const rackState = (uiLevel: 3 | 4 | 5): YeastState => ({
+        const rackState: YeastState = {
             processors: [
                 { id: 'arp-1', type: 'arpeggiator', name: 'Arpeggiator', bypassed: false, params: {} },
                 { id: 'filter-1', type: 'filter', name: 'Note Filter', bypassed: false, params: {} },
                 { id: 'transpose-1', type: 'transposer', name: 'Transposer', bypassed: false, params: {} },
             ],
-            uiLevel,
+            uiLevel: 3,
+        };
+
+        beforeEach(() => {
+            storeMock.yeastState = structuredClone(rackState);
+            render(<YeastPanel />);
+            fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
         });
 
-        it.each([
-            ['Build', 3 as const],
-            ['Route', 4 as const],
-            ['Lab', 5 as const],
-        ])('moves a processor down and commits the new order on the %s deck', async (_deck, uiLevel) => {
-            storeMock.yeastState = rackState(uiLevel);
-            render(<YeastPanel />);
-
-            fireEvent.click(screen.getByRole('button', { name: 'Move Arpeggiator down' }));
-
-            // The guarded dispatch writes one await later than the click.
-            await waitFor(() => {
-                expect(storeMock.yeastState?.processors.map((processor) => processor.id)).toEqual([
-                    'filter-1',
-                    'arp-1',
-                    'transpose-1',
-                ]);
-            });
-        });
-
-        it('moves a processor up and commits the new order', async () => {
-            storeMock.yeastState = rackState(3);
-            render(<YeastPanel />);
-
-            fireEvent.click(screen.getByRole('button', { name: 'Move Note Filter up' }));
+        it.each(['Move Arpeggiator down', 'Move Note Filter up'])('commits the new order with %s', async (name) => {
+            fireEvent.click(screen.getByRole('button', { name }));
 
             await waitFor(() => {
                 expect(storeMock.yeastState?.processors.map((processor) => processor.id)).toEqual([
@@ -371,35 +378,66 @@ describe('YeastPanel', () => {
         });
 
         it('disables Up on the first row and Down on the last row', () => {
-            storeMock.yeastState = rackState(3);
-            render(<YeastPanel />);
-
             expect(screen.getByRole('button', { name: 'Move Arpeggiator up' })).toBeDisabled();
             expect(screen.getByRole('button', { name: 'Move Transposer down' })).toBeDisabled();
             expect(screen.getByRole('button', { name: 'Move Arpeggiator down' })).toBeEnabled();
             expect(screen.getByRole('button', { name: 'Move Transposer up' })).toBeEnabled();
         });
 
-        it('does not toggle the row expansion when a reorder button is clicked', () => {
-            storeMock.yeastState = rackState(3);
-            render(<YeastPanel />);
+        it('leaves inspection closed when reordering, bypassing, or removing a processor', async () => {
+            const inspect = screen.getByRole('button', { name: 'Inspect Note Filter' });
+            fireEvent.click(screen.getByRole('button', { name: 'Move Note Filter up' }));
+            await waitFor(() => expect(storeMock.yeastState?.processors[0]?.id).toBe('filter-1'));
+            expect(inspect).toHaveAttribute('aria-expanded', 'false');
 
-            const downButton = screen.getByRole('button', { name: 'Move Note Filter down' });
-            // The reorder button itself also carries a `cursor-pointer` class
-            // (its hover affordance), so `.closest()` from the button would
-            // match the button before its Row ancestor — start from the
-            // parent instead.
-            const headerRow = downButton.parentElement?.closest('.cursor-pointer');
-            if (!headerRow) {
-                throw new Error('processor row header not found');
-            }
+            fireEvent.click(screen.getByRole('button', { name: 'Note Filter enabled' }));
+            await waitFor(() => expect(storeMock.yeastState?.processors[0]?.bypassed).toBe(true));
+            expect(inspect).toHaveAttribute('aria-expanded', 'false');
 
-            fireEvent.click(downButton);
+            fireEvent.click(screen.getByRole('button', { name: 'Remove Note Filter' }));
+            await waitFor(() =>
+                expect(storeMock.yeastState?.processors.map((processor) => processor.id)).toEqual([
+                    'arp-1',
+                    'transpose-1',
+                ])
+            );
+            expect(inspect).toHaveAttribute('aria-expanded', 'false');
+        });
+    });
 
-            // Clicking the row header (not a control) is what opens the params
-            // panel; the reorder click must not also open it via bubbling — the
-            // expand caret in this same row stays "▶", not "▼".
-            expect(within(headerRow as HTMLElement).getByText('▶')).toBeInTheDocument();
+    it('reads and edits the processor selected later in the chain', async () => {
+        storeMock.yeastState = {
+            processors: [
+                {
+                    id: 'arp-1',
+                    name: 'Lead arp',
+                    type: 'arpeggiator',
+                    bypassed: false,
+                    params: { mode: 1 },
+                },
+                { id: 'arp-2', name: 'Phrase arp', type: 'arpeggiator', bypassed: false, params: { mode: 2 } },
+            ],
+            uiLevel: 1,
+        };
+
+        render(<YeastPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
+        const chain = within(screen.getByRole('list', { name: 'Processor chain' }));
+        fireEvent.click(chain.getByRole('button', { name: 'Inspect Phrase arp' }));
+        const mode = chain.getByRole('combobox', { name: /^Mode$/ });
+        expect(mode).toHaveValue('2');
+        expect(chain.getByRole('button', { name: 'Inspect Lead arp' })).toHaveAttribute('aria-expanded', 'false');
+
+        fireEvent.change(mode, { target: { value: '3' } });
+        await waitFor(() => {
+            expect(storeMock.yeastState?.processors.map(({ id, params }) => ({ id, params }))).toEqual([
+                { id: 'arp-1', params: { mode: 1 } },
+                { id: 'arp-2', params: { mode: 3 } },
+            ]);
+            expect(runtimeMocks.applyProjection).toHaveBeenLastCalledWith([
+                { id: 'arp-1', type: 'arpeggiator', bypassed: false, params: { mode: 1 } },
+                { id: 'arp-2', type: 'arpeggiator', bypassed: false, params: { mode: 3 } },
+            ]);
         });
     });
 
@@ -441,7 +479,8 @@ describe('YeastPanel', () => {
         };
 
         render(<YeastPanel />);
-        fireEvent.click(screen.getAllByText('Groove')[0]!);
+        fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Inspect Groove' }));
         const templateSelect = screen.getByRole('combobox', { name: 'Groove template' });
         expect(templateSelect).toHaveValue('pocket-1');
 
@@ -471,7 +510,8 @@ describe('YeastPanel', () => {
         });
 
         render(<YeastPanel />);
-        fireEvent.click(screen.getAllByText('Groove')[0]!);
+        fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Inspect Groove' }));
         fireEvent.change(screen.getByRole('combobox', { name: 'Groove extraction subdivision' }), {
             target: { value: '1/32' },
         });
@@ -510,8 +550,11 @@ describe('YeastPanel', () => {
         });
         view.rerender(<YeastPanel />);
 
-        expect(screen.getByText('Error')).toBeInTheDocument();
-        expect(screen.getByText(error.message)).toHaveAttribute('data-reason-code', 'runtime-error');
+        expect(screen.getByRole('status')).toHaveTextContent('Error');
+        fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+        const preview = within(screen.getByRole('region', { name: 'Scheduled event preview' }));
+        expect(preview.getByText('Error')).toBeVisible();
+        expect(preview.getByText(error.message)).toHaveAttribute('data-reason-code', 'runtime-error');
     });
 
     it('follows a param change that arrives from another peer', async () => {
@@ -610,7 +653,7 @@ describe('YeastPanel', () => {
             expect(decodeArpPatternParams(applied?.params)).toHaveLength(8);
         });
 
-        it('names the arpeggiator the deck is bound to', () => {
+        it('names the arpeggiator the pattern is bound to', () => {
             // The deck binds the first arpeggiator; with two in the rack the
             // name is the only way to tell whose persisted pattern is shown.
             storeMock.yeastState = {
@@ -658,67 +701,13 @@ describe('YeastPanel', () => {
             expect(decodeArpPatternParams(applied?.params)[0]?.noteSelector).toEqual({ type: 'previous' });
         });
 
-        it('offers no pattern surface on the Lab deck without an arpeggiator', () => {
+        it('offers no pattern surface on Phrase without an arpeggiator', () => {
             storeMock.yeastState = { processors: [], uiLevel: 5 };
 
             render(<YeastPanel />);
 
             expect(screen.queryByText(/steps:/i)).not.toBeInTheDocument();
             expect(screen.getByText('Add an Arpeggiator to program a step pattern.')).toBeInTheDocument();
-        });
-    });
-
-    describe('overflow normalization', () => {
-        it('prevents side cards from collapsing when faceplate is compressed', () => {
-            const { container } = render(<YeastPanel />);
-            const cards = container.querySelectorAll('.yeast-window.shrink-0');
-            expect(cards.length).toBeGreaterThanOrEqual(3);
-            for (const title of ['Rack frame', 'Sprout', 'Rack read']) {
-                const heading = screen.getByText(title, { selector: 'div' });
-                const section = heading.closest('section');
-                expect(section).not.toBeNull();
-                expect(section?.className).toContain('shrink-0');
-                expect(section?.className).toContain('yeast-window');
-            }
-        });
-
-        it('keeps Level 3 Build rack scroll container from collapsing sections with [&>*]:shrink-0', () => {
-            storeMock.yeastState = {
-                processors: [{ id: 'proc-1', type: 'arpeggiator', name: 'TestProcessor', bypassed: false, params: {} }],
-                uiLevel: 3,
-            };
-            render(<YeastPanel />);
-
-            const rackButton = screen.getByRole('button', { name: 'Move TestProcessor down' });
-            const scrollContainer = rackButton.closest('.overflow-y-auto');
-            expect(scrollContainer).not.toBeNull();
-            expect(scrollContainer?.className).toContain('[&>*]:shrink-0');
-        });
-
-        it('keeps Level 4 Route rack scroll container from collapsing sections with [&>*]:shrink-0', () => {
-            storeMock.yeastState = {
-                processors: [{ id: 'proc-1', type: 'arpeggiator', name: 'TestProcessor', bypassed: false, params: {} }],
-                uiLevel: 4,
-            };
-            render(<YeastPanel />);
-
-            const rackButton = screen.getByRole('button', { name: 'Move TestProcessor down' });
-            const scrollContainer = rackButton.closest('.overflow-y-auto');
-            expect(scrollContainer).not.toBeNull();
-            expect(scrollContainer?.className).toContain('[&>*]:shrink-0');
-        });
-
-        it('keeps Level 5 Lab rack scroll container from collapsing sections with [&>*]:shrink-0', () => {
-            storeMock.yeastState = {
-                processors: [{ id: 'proc-1', type: 'arpeggiator', name: 'TestProcessor', bypassed: false, params: {} }],
-                uiLevel: 5,
-            };
-            render(<YeastPanel />);
-
-            const rackButton = screen.getByRole('button', { name: 'Move TestProcessor down' });
-            const scrollContainer = rackButton.closest('.overflow-y-auto');
-            expect(scrollContainer).not.toBeNull();
-            expect(scrollContainer?.className).toContain('[&>*]:shrink-0');
         });
     });
 });
