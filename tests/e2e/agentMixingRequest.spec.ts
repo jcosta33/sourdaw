@@ -291,13 +291,15 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
 }
 
 const PHASE_PROCESSOR_SOURCE = `
-const phaseScale = 2 ** 22;
-const phaseParameters = [{ name: 'phase', defaultValue: 0, automationRate: 'a-rate' }];
+const PHASE_SCALE = 2 ** 22;
+const PHASE_PARAMETERS = [{ name: 'phase', defaultValue: 0, automationRate: 'a-rate' }];
 function phaseDate(probe, phase, length, frame) {
     const start = probe.phaseStart;
-    if (!Number.isSafeInteger(start) || phase.length !== length || length !== 128) return null;
-    const first = Math.round(phase[0] * phaseScale);
-    const last = Math.round(phase[length - 1] * phaseScale);
+    if (!Number.isSafeInteger(start) || phase.length !== length || length !== 128) {
+        return null;
+    }
+    const first = Math.round(phase[0] * PHASE_SCALE);
+    const last = Math.round(phase[length - 1] * PHASE_SCALE);
     const ramp = last === first + length - 1 && phase[length - 1] < 0.5;
     const date = ramp ? start + first : null;
     if (!probe.phaseAdmitted && first === 128 && ramp && probe.previousPhaseFirst === 0 &&
@@ -319,7 +321,7 @@ function phaseDate(probe, phase, length, frame) {
 }`;
 
 const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcessor {
-    static get parameterDescriptors() { return phaseParameters; }
+    static get parameterDescriptors() { return PHASE_PARAMETERS; }
     ordinal = 0;
     previousNative = null;
     history = new Float64Array(512 * 7);
@@ -351,8 +353,12 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
             let first = -1;
             let crossing = -1;
             for (let i = 0; i < samples.length; i++) {
-                if (first < 0 && samples[i] !== 0) first = i;
-                if (crossing < 0 && Math.abs(samples[i]) >= this.threshold) crossing = i;
+                if (first < 0 && samples[i] !== 0) {
+                    first = i;
+                }
+                if (crossing < 0 && Math.abs(samples[i]) >= this.threshold) {
+                    crossing = i;
+                }
             }
             const offset = (this.historyCount++ % 512) * 7;
             this.history[offset] = this.ordinal;
@@ -380,7 +386,7 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
 } registerProcessor('measured-audition-onset', AuditionOnset);`;
 
 const TAP_PROCESSOR_SOURCE = `class AuditionTap extends AudioWorkletProcessor {
-    static get parameterDescriptors() { return phaseParameters; }
+    static get parameterDescriptors() { return PHASE_PARAMETERS; }
     clock = createWorkletFrameClock();
     ordinal = 0;
     previousNative = null;
@@ -698,17 +704,17 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                     return null;
                 }
                 const node = onsetNode;
-                const history =
-                    node === null
-                        ? null
-                        : await new Promise<OnsetHistory | null>((resolve) => {
-                              const timer = setTimeout(() => resolve(null), 500);
-                              onsetHistory = (value) => {
-                                  clearTimeout(timer);
-                                  resolve(value);
-                              };
-                              node.port.postMessage({ flush: true });
-                          });
+                let history: OnsetHistory | null = null;
+                if (node !== null) {
+                    history = await new Promise<OnsetHistory | null>((resolve) => {
+                        const timer = setTimeout(() => resolve(null), 500);
+                        onsetHistory = (value) => {
+                            clearTimeout(timer);
+                            resolve(value);
+                        };
+                        node.port.postMessage({ flush: true });
+                    });
+                }
                 onsetHistory = null;
                 const result = window.measuredAuditionProbe?.residual() ?? null;
                 const supportedStart =
@@ -722,9 +728,14 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 const source = sideBuffer(start.side).getChannelData(0);
                 const origin = onsetFrame === null || firstExpected < 0 ? null : onsetFrame - firstExpected;
                 const fitted = origin === null ? [] : blocks.filter((block) => block.frame >= origin + 512).slice(0, 8);
-                const expectedPrefix = firstExpected >= 0 ? Array.from(source.subarray(0, firstExpected + 32)) : [];
+                const expectedPrefix = firstExpected >= 0 ? Array.from(source.subarray(0, firstExpected + 256)) : [];
                 // Only contiguous, independently dated output can establish an inferred source origin.
-                const matches: { block: number; index: number; date: number }[] = [];
+                const matches: {
+                    block: number;
+                    index: number;
+                    date: number;
+                    continuation: 'agrees' | 'disagrees' | 'unavailable';
+                }[] = [];
                 if (
                     tapPhase === 'scheduled' &&
                     supportedStart &&
@@ -749,11 +760,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         ) {
                             continue;
                         }
-                        const samples = [
-                            ...(previous.selected.length === 0 ? Array(128).fill(0) : previous.selected),
-                            ...block.selected,
-                            ...next.selected,
-                        ];
+                        const previousSamples = previous.selected.length === 0 ? Array(128).fill(0) : previous.selected;
+                        const samples = previousSamples.concat(block.selected, next.selected);
                         for (let i = 128; i < 256; i++) {
                             const soundDate = date + i - 128;
                             if (soundDate < start.frame || soundDate > start.frame + 4096) {
@@ -769,7 +777,23 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                                         (sample, j) => Math.abs(sample - source[firstExpected + j] * start.gain) < 1e-5
                                     )
                             ) {
-                                matches.push({ block: b, index: i - 128, date: soundDate });
+                                const following = blocks[b + 2];
+                                let continuation: 'agrees' | 'disagrees' | 'unavailable' = 'unavailable';
+                                if (
+                                    b + 2 < blocks.length &&
+                                    following.clock.native === date + 256 &&
+                                    following.clock.ordinal === block.clock.ordinal + 2 &&
+                                    following.selected.length === 128 &&
+                                    firstExpected + 256 <= source.length
+                                ) {
+                                    const witness = samples.concat(following.selected).slice(i, i + 256);
+                                    continuation = witness.every(
+                                        (sample, j) => Math.abs(sample - source[firstExpected + j] * start.gain) < 1e-5
+                                    )
+                                        ? 'agrees'
+                                        : 'disagrees';
+                                }
+                                matches.push({ block: b, index: i - 128, date: soundDate, continuation });
                             }
                         }
                     }
@@ -790,24 +814,61 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         }
                     }
                 }
-                const match = matches.length === 1 && sourceMatches === 1 ? matches[0] : null;
-                const rows =
-                    history === null
-                        ? []
-                        : Array.from({ length: Math.min(history.count, 512) }, (_, i) => {
-                              const offset = ((Math.max(0, history.count - 512) + i) % 512) * 7;
-                              const [ordinal, raw, corrected, native, length, firstNonzero, firstThreshold] =
-                                  history.rows.slice(offset, offset + 7);
-                              return {
-                                  ordinal,
-                                  raw,
-                                  corrected,
-                                  native: native < 0 ? null : native,
-                                  length,
-                                  firstNonzero,
-                                  firstThreshold,
-                              };
-                          });
+                const candidate = matches.length === 1 && sourceMatches === 1 ? matches[0] : null;
+                let fitEvidence: 'not-selected' | 'unavailable' | 'disagrees' | 'agrees' = 'not-selected';
+                if (candidate !== null && fitted.length === 8) {
+                    fitEvidence = 'unavailable';
+                    const independentlyDated = fitted.every(
+                        (block, index) =>
+                            block.clock.native !== null &&
+                            block.selected.length === 128 &&
+                            (index === 0 ||
+                                (fitted[index - 1].clock.native !== null &&
+                                    block.clock.native === fitted[index - 1].clock.native! + 128 &&
+                                    block.clock.ordinal === fitted[index - 1].clock.ordinal + 1))
+                    );
+                    if (independentlyDated) {
+                        const independentOrigin = candidate.date - firstExpected;
+                        const agrees = fitted.every((block) =>
+                            block.selected.every((sample, index) => {
+                                const expectedIndex = block.clock.native! - independentOrigin + index;
+                                return Math.abs(sample - (source[expectedIndex] ?? 0) * start.gain) < 1e-5;
+                            })
+                        );
+                        fitEvidence = agrees ? 'agrees' : 'disagrees';
+                    }
+                }
+                const match =
+                    candidate !== null &&
+                    candidate.continuation === 'agrees' &&
+                    (fitEvidence === 'not-selected' || fitEvidence === 'agrees')
+                        ? candidate
+                        : null;
+                const rows: {
+                    ordinal: number;
+                    raw: number;
+                    corrected: number;
+                    native: number | null;
+                    length: number;
+                    firstNonzero: number;
+                    firstThreshold: number;
+                }[] = [];
+                if (history !== null) {
+                    for (let i = 0; i < Math.min(history.count, 512); i++) {
+                        const offset = ((Math.max(0, history.count - 512) + i) % 512) * 7;
+                        const [ordinal, raw, corrected, native, length, firstNonzero, firstThreshold] =
+                            history.rows.slice(offset, offset + 7);
+                        rows.push({
+                            ordinal,
+                            raw,
+                            corrected,
+                            native: native < 0 ? null : native,
+                            length,
+                            firstNonzero,
+                            firstThreshold,
+                        });
+                    }
+                }
                 const correlated =
                     onsetPhase === 'scheduled' &&
                     match !== null &&
@@ -822,24 +883,23 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                             rows[i + 1].native === row.native + 128
                     );
                 const crossingIndex = rows.findIndex((row) => row.firstThreshold >= 0);
-                const nativeCandidateIndex =
-                    match === null
-                        ? -1
-                        : rows.findIndex(
-                              (row) => row.native !== null && row.native <= match.date && match.date < row.native + 128
-                          );
+                let nativeCandidateIndex = -1;
+                if (match !== null) {
+                    nativeCandidateIndex = rows.findIndex(
+                        (row) => row.native !== null && row.native <= match.date && match.date < row.native + 128
+                    );
+                }
                 const tentativeFrame = match === null ? start.frame : blocks[match.block].frame;
-                const tentativeIndex =
-                    rows.length === 0
-                        ? -1
-                        : rows.reduce(
-                              (best, row, index) =>
-                                  Math.abs(row.corrected - tentativeFrame) <
-                                  Math.abs(rows[best].corrected - tentativeFrame)
-                                      ? index
-                                      : best,
-                              0
-                          );
+                let tentativeIndex = -1;
+                if (rows.length > 0) {
+                    tentativeIndex = rows.reduce(
+                        (best, row, index) =>
+                            Math.abs(row.corrected - tentativeFrame) < Math.abs(rows[best].corrected - tentativeFrame)
+                                ? index
+                                : best,
+                        0
+                    );
+                }
                 const candidateIndex = correlated ? nativeCandidateIndex : tentativeIndex;
                 const retainedRows = rows.filter(
                     (_, index) =>
@@ -849,21 +909,38 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 const nearbyFrame = onsetFrame ?? start.frame;
                 const nearbyIndex = blocks.findIndex((block) => block.frame + block.clock.length > nearbyFrame);
                 const nearbyStart = nearbyIndex < 0 ? Math.max(0, blocks.length - 3) : Math.max(0, nearbyIndex - 1);
-                const neighbors = (
-                    match ? blocks.slice(match.block - 1, match.block + 2) : blocks.slice(nearbyStart, nearbyStart + 3)
-                ).map(({ frame, clock, selected }) => ({ frame, clock, selected }));
+                let neighborBlocks = blocks.slice(nearbyStart, nearbyStart + 4);
+                if (candidate !== null) {
+                    neighborBlocks = blocks.slice(candidate.block - 1, candidate.block + 3);
+                }
+                const neighbors = neighborBlocks.map(({ frame, clock, selected }) => ({ frame, clock, selected }));
                 const fitPcm = fitted.map(({ frame, clock, selected }) => ({ frame, clock, selected }));
-                const fitFrom = origin === null ? 0 : Math.max(0, (fitted[0]?.frame ?? origin) - origin - 256);
-                const fitTo =
-                    origin === null
-                        ? 0
-                        : Math.min(source.length, (fitted.at(-1)?.frame ?? origin) - origin + 128 + 256);
+                let fitFrom = 0;
+                let fitTo = 0;
+                if (origin !== null) {
+                    fitFrom = Math.max(0, (fitted[0]?.frame ?? origin) - origin - 256);
+                    fitTo = Math.min(source.length, (fitted.at(-1)?.frame ?? origin) - origin + 128 + 256);
+                }
                 const expectedFit = Array.from(source.subarray(fitFrom, fitTo));
+                const independentOrigin = candidate === null ? null : candidate.date - firstExpected;
+                const firstFitNative = fitted[0]?.clock.native ?? null;
+                const lastFitNative = fitted.at(-1)?.clock.native ?? null;
+                let independentFitFrom = 0;
+                let independentFitTo = 0;
+                if (independentOrigin !== null && firstFitNative !== null && lastFitNative !== null) {
+                    independentFitFrom = Math.max(0, firstFitNative - independentOrigin);
+                    independentFitTo = Math.min(source.length, lastFitNative - independentOrigin + 128);
+                }
+                const independentExpectedFit = Array.from(source.subarray(independentFitFrom, independentFitTo));
                 let limitation: string | null = null;
                 if (starts.length !== 1) {
                     limitation = 'unavailable: multiple source starts';
                 } else if (!supportedStart) {
                     limitation = 'unavailable: scheduled, offset, or duration-limited source start';
+                } else if (candidate?.continuation === 'disagrees' || fitEvidence === 'disagrees') {
+                    limitation = 'unavailable: output disagrees with retained source';
+                } else if (candidate?.continuation === 'unavailable' || fitEvidence === 'unavailable') {
+                    limitation = 'unavailable: independently dated continuation or fit is incomplete';
                 } else if (match === null) {
                     limitation = 'unavailable: ambiguous, truncated, interfered, or unadmitted phase';
                 }
@@ -876,6 +953,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                     firstExpected,
                     expectedPrefix,
                     expectedFit: { from: fitFrom, samples: expectedFit },
+                    independentExpectedFit: { from: independentFitFrom, samples: independentExpectedFit },
                     fitted: fitPcm,
                     neighbors,
                     phase: { tap: tapPhase, onset: onsetPhase },
@@ -890,6 +968,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         match,
                         sourceMatches,
                         outputMatches: matches.length,
+                        continuation: candidate?.continuation ?? 'unavailable',
+                        fitEvidence,
                         firstSound: match?.date ?? null,
                         limitation,
                     },
@@ -1346,6 +1426,20 @@ test('auditions one genuine retained measured request before Confirm without pro
             }
         }
     };
+    const attachFailureReceipt = async (error: unknown): Promise<boolean> => {
+        try {
+            const receipt = await page.evaluate(() => window.measuredAuditionProbe?.failureReceipt());
+            if (receipt !== null && receipt !== undefined) {
+                await test.info().attach('measured-audition-baseline-failure.json', {
+                    contentType: 'application/json',
+                    body: JSON.stringify({ receipt, error: String(error) }),
+                });
+            }
+            return true;
+        } catch {
+            return false;
+        }
+    };
     try {
         await admitLoopbackProvider(page, provider);
         await page.getByTestId('transport-metronome').click();
@@ -1447,17 +1541,7 @@ test('auditions one genuine retained measured request before Confirm without pro
                 } catch (error) {
                     if (passIndex === 0) {
                         failureState.baselineFailure = true;
-                        try {
-                            const receipt = await page.evaluate(() => window.measuredAuditionProbe?.failureReceipt());
-                            if (receipt !== null && receipt !== undefined) {
-                                await test.info().attach('measured-audition-baseline-failure.json', {
-                                    contentType: 'application/json',
-                                    body: JSON.stringify({ receipt, error: String(error) }),
-                                });
-                            }
-                        } catch {
-                            // The original verdict must survive failed diagnostic extraction or attachment.
-                        }
+                        await attachFailureReceipt(error);
                     }
                     throw error;
                 }
