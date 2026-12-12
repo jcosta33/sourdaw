@@ -1455,7 +1455,11 @@ describe('live store edits on the existing writer pass', () => {
         const loopStartFrame = 48000;
         const loopEndFrame = 96000;
         const loopStart = loopStartFrame / SAMPLE_RATE;
-        nativeLiveGraphSession.loopRegion = { startSeconds: loopStart, endSeconds: loopEndFrame / SAMPLE_RATE };
+        nativeLiveGraphSession.loopRegion = {
+            enabled: true,
+            startSeconds: loopStart,
+            endSeconds: loopEndFrame / SAMPLE_RATE,
+        };
         nativeLiveGraphSession.loopEnabled = true;
         const drained = Promise.withResolvers<AudioGraphApplyResult>();
         const batches = await playingWith([], () => drained.promise, [source, destination], loopStart, [installed]);
