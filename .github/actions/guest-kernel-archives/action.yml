@@ -1,0 +1,50 @@
+name: Prepare Ubuntu guest kernel archives
+description: Resolve the generic image and matching modules through APT and verify the archive pair.
+inputs:
+  seed-cache:
+    description: Look up the main cache and populate it on a miss.
+    default: 'false'
+outputs:
+  kernel:
+    description: Generic guest kernel release.
+    value: ${{ steps.resolve.outputs.kernel }}
+  directory:
+    description: Directory with the two verified archives for the guest.
+    value: ${{ steps.acquire.outputs.directory }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve the guest kernel archive identity
+      id: resolve
+      shell: bash
+      run: /usr/bin/python3 scripts/guestKernelArchives.py resolve
+
+    - name: Look up the exact guest kernel archive cache
+      id: archives
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
+      with:
+        path: ${{ runner.temp }}/guest-kernel-archives
+        key: ${{ steps.resolve.outputs.key }}
+        lookup-only: ${{ inputs.seed-cache }}
+
+    - name: Verify or download the guest kernel archives
+      if: inputs.seed-cache != 'true' || steps.archives.outputs.cache-hit != 'true'
+      id: acquire
+      shell: bash
+      env:
+        SEED_CACHE: ${{ inputs.seed-cache }}
+        CACHE_HIT: ${{ steps.archives.outputs.cache-hit }}
+      run: |
+        args=()
+        if [ "$SEED_CACHE" = true ]; then args+=(--seed); fi
+        if [ "$CACHE_HIT" = true ]; then args+=(--cache-hit); fi
+        /usr/bin/python3 scripts/guestKernelArchives.py acquire "${args[@]}"
+
+    - name: Save the verified archives for other pull requests
+      if: inputs.seed-cache == 'true' && github.ref == 'refs/heads/main' && steps.archives.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/guest-kernel-archives
+        key: ${{ steps.resolve.outputs.key }}
