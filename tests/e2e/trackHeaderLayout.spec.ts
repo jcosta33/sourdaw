@@ -129,6 +129,13 @@ async function hitArea(control: Locator) {
     });
 }
 
+async function expectSelectedAudioControlsHit(row: Locator): Promise<void> {
+    await row.scrollIntoViewIfNeeded();
+    for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
+        expect((await hitArea(trackControl(row, kind))).hitTest, `${kind} accepts pointer input`).toBe(true);
+    }
+}
+
 async function expectName(row: Locator, trackName: string): Promise<Locator> {
     const name = row.getByText(trackName, { exact: true });
     await expect(name).toBeVisible();
@@ -327,6 +334,7 @@ for (const scale of [100, 125]) {
         const audioVariation = await hitArea(trackControl(audio, 'variations'));
         const audioMute = await hitArea(trackControl(audio, 'mute'));
         expect(initialInput.hitTest).toBe(true);
+        await expectSelectedAudioControlsHit(audio);
         expect(Math.abs(audioVariation.top - audioMute.top)).toBeLessThanOrEqual(1);
         const selectedName = await audio
             .getByText(AUDIO_NAME, { exact: true })
@@ -341,6 +349,7 @@ for (const scale of [100, 125]) {
             .evaluate((element) => element.getBoundingClientRect().toJSON());
         const kickInput = await hitArea(kick.getByRole('combobox', { name: 'Audio input device' }));
         const kickMute = await hitArea(trackControl(kick, 'mute'));
+        await expectSelectedAudioControlsHit(kick);
         expect(kickInput.bottom).toBeLessThanOrEqual(kickName.y);
         expect(kickMute.top).toBeLessThan(kickName.bottom);
         expect(kickMute.bottom).toBeGreaterThan(kickName.top);
