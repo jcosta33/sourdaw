@@ -204,6 +204,10 @@ export const TrackListView = ({
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+        if (event.defaultPrevented) {
+            return;
+        }
+
         // Keystrokes typed into an inline editor (track rename) bubble to
         // this container; they must edit text, not navigate or delete —
         // the same gate the global shortcut layer applies to itself.
