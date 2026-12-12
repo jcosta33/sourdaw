@@ -4,10 +4,22 @@ import { configureOfflineRenderProjections } from '../configureOfflineRenderProj
 
 import type {
     configureOfflineDeviceParameterLaw,
+    configureOfflineMidiEventProjection,
     configureOfflineYeastMidiProcessing,
 } from '#/modules/AudioEngine/useCases';
+import type { createOfflineAutomationEvaluator, getAutomationValueAtBeat } from '#/modules/Automation/useCases';
+import type {
+    createChordPitchProjector,
+    createGrooveMidiEventProjector,
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+    projectClipControllerEvents,
+    resolveMidiNoteArticulationId,
+    shouldPlayMidiEvent,
+} from '#/modules/MIDI/useCases';
 
 type DeviceParameterLaw = Parameters<typeof configureOfflineDeviceParameterLaw>[0];
+type MidiEventProjection = Parameters<typeof configureOfflineMidiEventProjection>[0];
 type YeastProcessing = Parameters<typeof configureOfflineYeastMidiProcessing>[0];
 type CreateProcessorInput = Parameters<YeastProcessing['createProcessor']>[0];
 type CaptureExternalLawSource = Parameters<NonNullable<DeviceParameterLaw['captureExternalPluginLaw']>>[0];
@@ -18,7 +30,16 @@ type ExternalLawInput = Parameters<DeviceParameterLaw['clampExternalPluginValue'
 // argument the entry received and drives the callbacks the root builds itself.
 const mocks = vi.hoisted(() => ({
     configureOfflineDeviceParameterLaw: vi.fn<(input: DeviceParameterLaw) => void>(),
-    configureOfflineMidiEventProjection: vi.fn(),
+    configureOfflineMidiEventProjection: vi.fn<(input: MidiEventProjection) => void>(),
+    createChordPitchProjector: vi.fn<typeof createChordPitchProjector>(),
+    createGrooveMidiEventProjector: vi.fn<typeof createGrooveMidiEventProjector>(),
+    createOfflineAutomationEvaluator: vi.fn<typeof createOfflineAutomationEvaluator>(),
+    getAutomationValueAtBeat: vi.fn<typeof getAutomationValueAtBeat>(),
+    projectChannelBend: vi.fn<typeof projectChannelBend>(),
+    projectChasedRegisteredParameters: vi.fn<typeof projectChasedRegisteredParameters>(),
+    projectClipControllerEvents: vi.fn<typeof projectClipControllerEvents>(),
+    resolveMidiNoteArticulationId: vi.fn<typeof resolveMidiNoteArticulationId>(),
+    shouldPlayMidiEvent: vi.fn<typeof shouldPlayMidiEvent>(),
     configureOfflinePpqEndpointProjection: vi.fn(),
     configureOfflineYeastMidiProcessing: vi.fn<(input: YeastProcessing) => void>(),
     acceptsExternalPluginAutomationParameter: vi.fn(),
@@ -47,17 +68,18 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
-    createOfflineAutomationEvaluator: vi.fn(),
-    getAutomationValueAtBeat: vi.fn(),
+    createOfflineAutomationEvaluator: mocks.createOfflineAutomationEvaluator,
+    getAutomationValueAtBeat: mocks.getAutomationValueAtBeat,
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
-    createChordPitchProjector: vi.fn(),
-    createGrooveMidiEventProjector: vi.fn(),
-    projectChannelBend: vi.fn(),
-    projectClipControllerEvents: vi.fn(),
-    resolveMidiNoteArticulationId: vi.fn(),
-    shouldPlayMidiEvent: vi.fn(),
+    createChordPitchProjector: mocks.createChordPitchProjector,
+    createGrooveMidiEventProjector: mocks.createGrooveMidiEventProjector,
+    projectChannelBend: mocks.projectChannelBend,
+    projectChasedRegisteredParameters: mocks.projectChasedRegisteredParameters,
+    projectClipControllerEvents: mocks.projectClipControllerEvents,
+    resolveMidiNoteArticulationId: mocks.resolveMidiNoteArticulationId,
+    shouldPlayMidiEvent: mocks.shouldPlayMidiEvent,
 }));
 
 vi.mock('#/modules/PluginHost/stores', () => ({
@@ -103,6 +125,20 @@ function getYeastProcessing(): YeastProcessing {
 describe('configureOfflineRenderProjections', () => {
     beforeAll(() => {
         configureOfflineRenderProjections();
+    });
+
+    it('hands the offline MIDI projection each owner’s own function in its own slot', () => {
+        expect(mocks.configureOfflineMidiEventProjection).toHaveBeenCalledExactlyOnceWith({
+            createProjector: mocks.createGrooveMidiEventProjector,
+            selectProbability: mocks.shouldPlayMidiEvent,
+            createChordPitchProjector: mocks.createChordPitchProjector,
+            evaluateAutomationValue: mocks.getAutomationValueAtBeat,
+            createAutomationValueEvaluator: mocks.createOfflineAutomationEvaluator,
+            resolveArticulationId: mocks.resolveMidiNoteArticulationId,
+            projectClipControllers: mocks.projectClipControllerEvents,
+            projectChannelBend: mocks.projectChannelBend,
+            projectChasedRegisteredParameters: mocks.projectChasedRegisteredParameters,
+        });
     });
 
     describe('offline Yeast processor creation', () => {

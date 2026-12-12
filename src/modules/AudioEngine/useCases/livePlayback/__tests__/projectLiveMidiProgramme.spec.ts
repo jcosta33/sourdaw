@@ -58,6 +58,7 @@ import {
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,
     prepareMidiTimeStateRestore,
+    projectChasedRegisteredParameters,
     resolveMidiNoteArticulationId,
     shouldPlayMidiEvent,
 } from '#/modules/MIDI/useCases';
@@ -69,7 +70,11 @@ import {
 } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { type AudioGraphMidiNoteEvent, type AudioGraphScheduledMidiEvent } from '../../../models/AudioGraphBackend';
+import {
+    type AudioGraphMidiChannelEvent,
+    type AudioGraphMidiNoteEvent,
+    type AudioGraphScheduledMidiEvent,
+} from '../../../models/AudioGraphBackend';
 import {
     type OfflineMidiEventProjector,
     type OfflineChordPitchProjector,
@@ -125,12 +130,13 @@ function notesOf(events: readonly AudioGraphScheduledMidiEvent[] | undefined): A
     return (events ?? []).filter(isMidiNoteEvent);
 }
 
-/** No stored controller reaches these notes; `projectHostedChannelMessages.spec.ts` owns that half. */
+/** No stored controller reaches these notes; `projectHostedChannelStream.spec.ts` owns that half. */
 const NO_HOSTED_CHANNEL_MESSAGES: LiveMidiProgrammeInput['hostedChannelMessages'] = {
     ccByClipId: {},
     pitchBendByClipId: {},
     projectClipControllers: null,
     projectChannelBend: null,
+    registeredParameterChase: 'none',
 };
 
 function seconds(beat: number): number {
@@ -552,6 +558,86 @@ describe('projectLiveMidiProgramme', () => {
             takeLaneStore.set(before ?? { lanes: [] });
         }
     });
+    it('folds a hosted target’s chase at the note time the engine position names, behind the strip’s compensation delay', () => {
+        const DELAY_FRAMES = 12_000;
+        const DELAY_SECONDS = DELAY_FRAMES / SAMPLE_RATE;
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const programme = projectProgramme({
+            stripTracks: [voicedTrack([clip])],
+            notesByClipId: { 'clip-1': [] },
+            hostedChannelMessages: {
+                ccByClipId: { 'clip-1': [{ id: 'press', controller: 64, value: 127, beat: 2, channel: 0 }] },
+                pitchBendByClipId: {},
+                projectClipControllers: () => [
+                    { id: 'press', beat: 2, channel: 0, controller: 64, value: 127, closesClip: false },
+                ],
+                projectChannelBend: null,
+                registeredParameterChase: 'none',
+            },
+            chaseForStrip: () => ({
+                loopStartSeconds: null,
+                compensationDelayFrames: DELAY_FRAMES,
+            }),
+        });
+        const chaseAt = programme.targets[0]?.chaseAt;
+        const pressed = [
+            { time: seconds(2), channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
+        ];
+
+        expect(chaseAt).toBeDefined();
+        const before = seconds(2) + DELAY_SECONDS - 0.01;
+        const on = seconds(2) + DELAY_SECONDS;
+        expect(chaseAt?.(before, { admittedFromSeconds: before, loopStartSeconds: null })).toEqual([]);
+        expect(chaseAt?.(on, { admittedFromSeconds: on, loopStartSeconds: null })).toEqual(
+            pressed.map((event) => ({ ...event, time: seconds(2) }))
+        );
+    });
+
+    it('folds a pass that enters at the loop start behind a delay through the frame before the loop start, not through the written frame', () => {
+        const DELAY_FRAMES = 12_000;
+        const stored = [
+            { beat: 1, value: 40 },
+            { beat: 1.75, value: 70 },
+            { beat: 2, value: 90 },
+        ];
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const programme = projectProgramme({
+            stripTracks: [voicedTrack([clip])],
+            notesByClipId: { 'clip-1': [] },
+            hostedChannelMessages: {
+                ccByClipId: {
+                    'clip-1': stored.map(({ beat, value }, index) => ({
+                        id: `cc-${index}`,
+                        controller: 1,
+                        value,
+                        beat,
+                        channel: 0,
+                    })),
+                },
+                pitchBendByClipId: {},
+                projectClipControllers: () =>
+                    stored.map(({ beat, value }, index) => ({
+                        id: `cc-${index}`,
+                        beat,
+                        channel: 0,
+                        controller: 1,
+                        value,
+                        closesClip: false,
+                    })),
+                projectChannelBend: null,
+                registeredParameterChase: 'none',
+            },
+            chaseForStrip: () => ({ loopStartSeconds: seconds(2), compensationDelayFrames: DELAY_FRAMES }),
+        });
+
+        const chase = programme.targets[0]?.chaseAt?.(seconds(2), {
+            admittedFromSeconds: seconds(2),
+            loopStartSeconds: seconds(2),
+        });
+
+        expect(chase?.map(({ message }) => message)).toEqual([{ kind: 'control-change', controller: 1, value: 70 }]);
+    });
+
     it('addresses a voiced strip’s notes to its attached instrument as on/off pairs', () => {
         const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
         const programme = projectProgramme({
@@ -795,6 +881,45 @@ describe('projectLiveMidiProgramme', () => {
         ]);
     });
 
+    it('leaves a note struck on the span end frame to the span that starts there', () => {
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const notesByClipId = {
+            'clip-1': [
+                note({ id: 'n1', pitch: 48, startBeat: 0, duration: 1 }),
+                note({ id: 'n2', pitch: 50, startBeat: 2, duration: 1 }),
+            ],
+        };
+        const programme = projectProgramme({
+            stripTracks: [voicedTrack([clip])],
+            notesByClipId,
+            span: { startSeconds: 0, endSeconds: seconds(2) },
+        });
+
+        expect(notesOf(programme.targets[0]?.events).map((event) => event.note)).toEqual([48, 48]);
+    });
+
+    it('leaves a note that ends on the frame the next same-key note begins untrimmed', () => {
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const programme = projectProgramme({
+            stripTracks: [voicedTrack([clip])],
+            notesByClipId: {
+                'clip-1': [
+                    note({ id: 'n1', pitch: 48, startBeat: 0, duration: 2 }),
+                    note({ id: 'n2', pitch: 48, startBeat: 2, duration: 2 }),
+                ],
+            },
+            span: { startSeconds: 0, endSeconds: 8 },
+        });
+
+        const events = notesOf(programme.targets[0]?.events);
+        expect(events.map((event) => [event.time, event.isNoteOn])).toEqual([
+            [seconds(0), true],
+            [seconds(2), false],
+            [seconds(2), true],
+            [seconds(4), false],
+        ]);
+    });
+
     // A note the earlier one is entirely inside has no sounding stretch left to
     // be trimmed to, and one ending at or before its own start is not a note.
     it('drops a note the following one at the same key covers entirely', () => {
@@ -812,6 +937,62 @@ describe('projectLiveMidiProgramme', () => {
         const events = notesOf(programme.targets[0]?.events);
         expect(events).toHaveLength(2);
         expect(events[0]).toEqual({ time: seconds(1), note: 48, velocity: 100, channel: 0, isNoteOn: true });
+    });
+
+    // A note shorter than half a frame rounds its off onto its on's frame, and
+    // the engine would then receive the release first (#7687): every note lasts
+    // at least one frame, and a same-key re-strike waits for the release's frame.
+    describe('a sub-frame note reaches the instrument struck before it is released', () => {
+        const SUB_FRAME_BEATS = 0.00001;
+        const SUB_FRAME_STEP_BEATS = 0.00002;
+
+        function frameEvents(notes: readonly MidiNote[]): [number, boolean][] {
+            const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+            const programme = projectProgramme({
+                stripTracks: [voicedTrack([clip])],
+                notesByClipId: { 'clip-1': [...notes] },
+            });
+            return notesOf(programme.targets[0]?.events).map((event) => [
+                Math.round(event.time * SAMPLE_RATE),
+                event.isNoteOn,
+            ]);
+        }
+        const frame = Math.round(seconds(1) * SAMPLE_RATE);
+
+        it('3. a sub-frame note alone: its on before its own off, a frame apart', () => {
+            expect(frameEvents([note({ id: 'n1', startBeat: 1, duration: SUB_FRAME_BEATS })])).toEqual([
+                [frame, true],
+                [frame + 1, false],
+            ]);
+        });
+
+        it('4. a sub-frame note then a same-key re-strike on that frame: strike, own release, re-strike', () => {
+            expect(
+                frameEvents([
+                    note({ id: 'n1', startBeat: 1, duration: SUB_FRAME_BEATS }),
+                    note({ id: 'n2', startBeat: 1 + SUB_FRAME_STEP_BEATS, duration: 1 }),
+                ])
+            ).toEqual([
+                [frame, true],
+                [frame + 1, false],
+                [frame + 1, true],
+                [frame + 24_000, false],
+            ]);
+        });
+
+        it('5. two sub-frame notes on one key in one frame: s1, o1, s2, o2', () => {
+            expect(
+                frameEvents([
+                    note({ id: 'n1', startBeat: 1, duration: SUB_FRAME_BEATS }),
+                    note({ id: 'n2', startBeat: 1 + SUB_FRAME_STEP_BEATS, duration: SUB_FRAME_BEATS }),
+                ])
+            ).toEqual([
+                [frame, true],
+                [frame + 1, false],
+                [frame + 1, true],
+                [frame + 2, false],
+            ]);
+        });
     });
 
     /**
@@ -1591,6 +1772,363 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
         const noteOns = programme.targets.flatMap((target) => target.events).filter(isMidiNoteEvent);
         expect(noteOns.filter((event) => event.isNoteOn).map((event) => [event.note, event.velocity])).toEqual([
             [60, 50],
+        ]);
+    });
+});
+
+/**
+ * The hosted chase entry table (#7685). The engine has no mirror of this table:
+ * it pins what a `chase-midi-channel` command does once banked, in
+ * `crates/daw-engine` `timeline_tests/channel_messages/chase.rs`. The batch each
+ * chase rides in is pinned in `nativeLiveGraphSession.spec.ts`, and the chase's
+ * agreement with continuous play in `hostedChaseMatchesContinuousPlay.spec.ts`.
+ *
+ * A play start and a locate fold every absolute controller through the target
+ * frame (a duplicate is idempotent) and the registered family strictly before
+ * it, because the pass replays that frame's registered bytes and a byte told
+ * twice is not neutral. The loop start's registered chase is the same state,
+ * stored ahead of that frame's own messages; its other controllers are stored
+ * after them.
+ */
+describe('the hosted chase entry table (#7685)', () => {
+    const TARGET_BEAT = 8;
+    type Control = readonly [controller: number, value: number];
+    type Row = Readonly<{
+        name: string;
+        /** Beats from the target, controller, value. */
+        stored: readonly (readonly [number, number, number])[];
+        entryChase: readonly Control[];
+        wrapDelivered: readonly Control[];
+    }>;
+
+    const SELECT_BEND_RANGE = [
+        [-3, 101, 0],
+        [-3, 100, 0],
+        [-2, 6, 2],
+    ] as const;
+    const SELECTED = [
+        [101, 0],
+        [100, 0],
+        [6, 2],
+    ] as const satisfies readonly Control[];
+
+    const SELECTED_THEN_DATA = [
+        [101, 0],
+        [100, 0],
+        [6, 12],
+    ] as const satisfies readonly Control[];
+
+    const ROWS: readonly Row[] = [
+        {
+            name: 'a sustain press before the target',
+            stored: [[-1, 64, 127]],
+            entryChase: [[64, 127]],
+            wrapDelivered: [[64, 127]],
+        },
+        {
+            name: 'a sustain press on the target',
+            stored: [[0, 64, 127]],
+            entryChase: [[64, 127]],
+            wrapDelivered: [
+                [64, 127],
+                [64, 127],
+            ],
+        },
+        {
+            name: 'a sustain press after the target',
+            stored: [[1, 64, 127]],
+            entryChase: [],
+            wrapDelivered: [[64, 127]],
+        },
+        {
+            name: 'a sustain lift on the target',
+            stored: [
+                [-1, 64, 127],
+                [0, 64, 0],
+            ],
+            entryChase: [],
+            wrapDelivered: [[64, 0]],
+        },
+        {
+            name: 'a sustain lift after the target',
+            stored: [
+                [-1, 64, 127],
+                [1, 64, 0],
+            ],
+            entryChase: [[64, 127]],
+            wrapDelivered: [
+                [64, 127],
+                [64, 0],
+            ],
+        },
+        {
+            name: 'a sustain lift before the target',
+            stored: [
+                [-2, 64, 127],
+                [-1, 64, 0],
+            ],
+            entryChase: [],
+            wrapDelivered: [],
+        },
+        {
+            name: 'a controller write before the target',
+            stored: [[-1, 1, 40]],
+            entryChase: [[1, 40]],
+            wrapDelivered: [[1, 40]],
+        },
+        {
+            name: 'a controller write on the target',
+            stored: [
+                [-1, 1, 40],
+                [0, 1, 90],
+            ],
+            entryChase: [[1, 90]],
+            wrapDelivered: [
+                [1, 90],
+                [1, 90],
+            ],
+        },
+        {
+            name: 'a controller write after the target',
+            stored: [
+                [-1, 1, 40],
+                [1, 1, 90],
+            ],
+            entryChase: [[1, 40]],
+            wrapDelivered: [
+                [1, 40],
+                [1, 90],
+            ],
+        },
+        {
+            name: 'a data entry on the target',
+            stored: [...SELECT_BEND_RANGE, [0, 6, 12]],
+            entryChase: SELECTED,
+            wrapDelivered: [...SELECTED, [6, 12]],
+        },
+        {
+            name: 'a data entry after the target',
+            stored: [...SELECT_BEND_RANGE, [1, 6, 12]],
+            entryChase: SELECTED,
+            wrapDelivered: [...SELECTED, [6, 12]],
+        },
+        {
+            name: 'a data increment before the target',
+            stored: [...SELECT_BEND_RANGE, [-1, 96, 0]],
+            entryChase: [...SELECTED, [96, 0]],
+            wrapDelivered: [...SELECTED, [96, 0]],
+        },
+        {
+            name: 'a data increment on the target',
+            stored: [...SELECT_BEND_RANGE, [0, 96, 0]],
+            entryChase: SELECTED,
+            wrapDelivered: [...SELECTED, [96, 0]],
+        },
+        {
+            name: 'a data increment after the target',
+            stored: [...SELECT_BEND_RANGE, [1, 96, 0]],
+            entryChase: SELECTED,
+            wrapDelivered: [...SELECTED, [96, 0]],
+        },
+    ];
+
+    function programmeOf(
+        row: Row,
+        positions: { loopStartSeconds: number | null } = { loopStartSeconds: seconds(TARGET_BEAT) }
+    ): ReturnType<typeof projectLiveMidiProgramme> {
+        const controllers = row.stored.map(([offset, controller, value], index) => ({
+            id: `cc-${index}`,
+            beat: TARGET_BEAT + offset,
+            channel: 0,
+            controller,
+            value,
+        }));
+        return projectProgramme({
+            stripTracks: [voicedTrack([midiClip({ id: 'clip-1', trackId: 'midi-1', startBeat: 0, endBeat: 16 })])],
+            notesByClipId: { 'clip-1': [] },
+            hostedChannelMessages: {
+                ccByClipId: { 'clip-1': controllers },
+                pitchBendByClipId: {},
+                projectClipControllers: () => controllers.map((controller) => ({ ...controller, closesClip: false })),
+                projectChannelBend: null,
+                registeredParameterChase: projectChasedRegisteredParameters,
+            },
+            chaseForStrip: () => ({
+                loopStartSeconds: positions.loopStartSeconds,
+                compensationDelayFrames: 0,
+            }),
+            span: { startSeconds: seconds(TARGET_BEAT), endSeconds: seconds(TARGET_BEAT + 4) },
+        });
+    }
+
+    function channelEventsOf(events: readonly AudioGraphScheduledMidiEvent[]): AudioGraphMidiChannelEvent[] {
+        return events.flatMap((event) => (isMidiNoteEvent(event) ? [] : [event]));
+    }
+
+    function controlsOf(events: readonly AudioGraphMidiChannelEvent[]): Control[] {
+        return events.map(({ message }): Control => {
+            if (message.kind !== 'control-change') {
+                throw new Error(`expected a controller message, got ${message.kind}`);
+            }
+            return [message.controller, message.value];
+        });
+    }
+
+    function stepsOf(events: readonly AudioGraphMidiChannelEvent[]): AudioGraphMidiChannelEvent[] {
+        return events.filter(({ message }) => message.kind === 'control-change' && message.controller === 96);
+    }
+
+    /** The pass that renders after an edge at the target: admitted from it, looping from it unless `null`. */
+    const entryAtTarget = (loopStartSeconds: number | null = seconds(TARGET_BEAT)) => ({
+        admittedFromSeconds: seconds(TARGET_BEAT),
+        loopStartSeconds,
+    });
+
+    it.each(ROWS)('$name: a play start and a locate chase only what the target frame leaves out', (row) => {
+        const target = programmeOf(row).targets[0];
+        expect(target).toBeDefined();
+
+        const chase = target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget()) ?? [];
+        expect(controlsOf(chase)).toEqual(row.entryChase);
+        expect(chase.every((event) => event.time === seconds(TARGET_BEAT))).toBe(true);
+    });
+
+    /**
+     * The far locate and the play start with nothing stored around the target:
+     * the chase alone carries every absolute controller on the frame and no
+     * registered-family message, the frame's own registered bytes being the
+     * pass's (the recorded far-locate limit).
+     */
+    it.each([
+        ['a sustain press on the target', [[0, 64, 127]], [[64, 127]]],
+        [
+            'a controller write on the target',
+            [
+                [-1, 1, 40],
+                [0, 1, 90],
+            ],
+            [[1, 90]],
+        ],
+        ['a data entry on the target', [...SELECT_BEND_RANGE, [0, 6, 12]], SELECTED],
+        ['a data increment on the target', [...SELECT_BEND_RANGE, [0, 96, 0]], SELECTED],
+    ] as const)(
+        '%s: a locate and a play start chase every absolute controller on the frame and no registered message',
+        (_name, stored, chase) => {
+            const target = programmeOf({ name: _name, stored, entryChase: chase, wrapDelivered: [] }).targets[0];
+            expect(target).toBeDefined();
+
+            expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget()) ?? [])).toEqual(chase);
+        }
+    );
+
+    it('chases the last of two writes to one controller on the target frame and the schedule replays both in order', () => {
+        const row: Row = {
+            name: 'two controller writes on the target',
+            stored: [
+                [0, 1, 10],
+                [0, 1, 100],
+            ],
+            entryChase: [[1, 100]],
+            wrapDelivered: [],
+        };
+        const target = programmeOf(row, { loopStartSeconds: null }).targets[0];
+        expect(target).toBeDefined();
+
+        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget(null)) ?? [])).toEqual([[1, 100]]);
+        expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual([
+            [1, 10],
+            [1, 100],
+        ]);
+    });
+
+    /** A beat whose stored messages the projector puts a sub-frame before the target: the same frame. */
+    const SUB_FRAME_BEFORE = -0.00001;
+
+    it('schedules a data increment a sub-frame before the loop start once, when played from exactly the loop start', () => {
+        const row: Row = {
+            name: 'a sub-frame data increment just before the loop start',
+            stored: [...SELECT_BEND_RANGE, [SUB_FRAME_BEFORE, 96, 0]],
+            entryChase: SELECTED,
+            wrapDelivered: [],
+        };
+        const sequence = programmeOf(row, { loopStartSeconds: null }).targets[0];
+        expect(sequence).toBeDefined();
+
+        expect(stepsOf(channelEventsOf(sequence?.events ?? []))).toHaveLength(1);
+        expect(stepsOf(sequence?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget(null)) ?? [])).toHaveLength(0);
+    });
+
+    it('chases a data entry stored one frame before the target, the last frame the pass does not render', () => {
+        const oneFrameBeforeInBeats = -1 / (SECONDS_PER_BEAT * SAMPLE_RATE);
+        const row: Row = {
+            name: 'a data entry one frame before the target',
+            stored: [
+                [-3, 101, 0],
+                [-3, 100, 0],
+                [oneFrameBeforeInBeats, 6, 12],
+            ],
+            entryChase: SELECTED_THEN_DATA,
+            wrapDelivered: [],
+        };
+        const target = programmeOf(row).targets[0];
+        expect(target).toBeDefined();
+
+        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget()) ?? [])).toEqual(row.entryChase);
+    });
+
+    /**
+     * The transport hands the loop start as the exact seconds its beat integrates
+     * to, while every stored message sits on a whole frame. A loop start in the
+     * upper half of its frame is a hair earlier in seconds than the message
+     * stored on that frame, and in the lower half a hair later; either way the
+     * chase is the frame's last word.
+     */
+    it.each([
+        ['upper', -0.4],
+        ['lower', 0.4],
+    ])(
+        'stores the loop start chase after a data increment on its frame, a loop start in the %s half of that frame',
+        (_half, subFrame) => {
+            const row = ROWS.find(({ name }) => name === 'a data increment on the target');
+            if (!row) {
+                throw new Error('the table lost its data increment on the target');
+            }
+            const target = programmeOf(row, {
+                loopStartSeconds: seconds(TARGET_BEAT) + subFrame / SAMPLE_RATE,
+            }).targets[0];
+            const messages = channelEventsOf(target?.events ?? []);
+
+            expect(controlsOf(messages)).toEqual(row.wrapDelivered);
+            expect(messages.map((event) => event.time)).toEqual(messages.map(() => seconds(TARGET_BEAT)));
+        }
+    );
+
+    it.each(ROWS)(
+        '$name: the loop start stores its registered chase ahead of that frame’s own messages, the rest after',
+        (row) => {
+            const target = programmeOf(row).targets[0];
+            expect(target).toBeDefined();
+
+            expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual(row.wrapDelivered);
+        }
+    );
+
+    it('delivers the loop start frame as the registered chase, then its own messages in posted order, then the other chase', () => {
+        const row: Row = {
+            name: 'every group on the loop start frame',
+            stored: [...SELECT_BEND_RANGE, [0, 1, 10], [0, 6, 12], [0, 1, 100]],
+            entryChase: [],
+            wrapDelivered: [],
+        };
+        const target = programmeOf(row).targets[0];
+        expect(target).toBeDefined();
+
+        expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual([
+            ...SELECTED,
+            [1, 10],
+            [6, 12],
+            [1, 100],
+            [1, 100],
         ]);
     });
 });

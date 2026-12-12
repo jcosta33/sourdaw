@@ -16,6 +16,7 @@ import {
     createChordPitchProjector,
     createGrooveMidiEventProjector,
     projectChannelBend,
+    projectChasedRegisteredParameters,
     projectClipControllerEvents,
     resolveMidiNoteArticulationId,
     shouldPlayMidiEvent,
@@ -65,6 +66,7 @@ export function configureOfflineRenderProjections(): void {
         resolveArticulationId: resolveMidiNoteArticulationId,
         projectClipControllers: projectClipControllerEvents,
         projectChannelBend,
+        projectChasedRegisteredParameters,
     });
     // The offline render and the native live automation producer enforce the same
     // device-parameter law the live apply path does; only the composition root sees

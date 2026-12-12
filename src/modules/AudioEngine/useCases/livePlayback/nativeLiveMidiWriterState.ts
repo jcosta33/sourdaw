@@ -44,11 +44,13 @@ import { type Track } from '#/modules/Arrangement/stores';
 import {
     type AudioGraphCommand,
     type AudioGraphDeviceTarget,
+    type AudioGraphMidiChannelEvent,
     type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
 import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
 
 import { type LoopPassScope } from './delayedLoopPassPlacement';
+import { type ChaseEntry } from './projectLiveMidiProgramme';
 
 /** How far ahead of the engine's own clock one pass keeps its notes. */
 export const MIDI_WINDOW_SECONDS = 4;
@@ -74,6 +76,12 @@ export type LiveMidiWriterTarget = {
     trackName: string;
     /** This target's events for its span, ascending by time. */
     events: readonly AudioGraphScheduledMidiEvent[];
+    /**
+     * The state in force at an engine-clock position, for a play start to send
+     * in its own roll batch once the position it rolls from is known. Absent
+     * for a built-in.
+     */
+    chaseAt?: (engineSeconds: number, entry: ChaseEntry) => readonly AudioGraphMidiChannelEvent[];
     /** Prepared once on every arm; owned and invalidated with this programme. */
     loopFrameGroups?: readonly LiveMidiFrameGroup[];
     /** Real on/off partners after the programme's same-key normalization. */
