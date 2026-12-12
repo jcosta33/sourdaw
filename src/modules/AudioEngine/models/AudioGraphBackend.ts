@@ -867,6 +867,30 @@ export type AudioGraphSendMidiChannelCommand = Readonly<{
     message: AudioGraphMidiChannelMessage;
 }>;
 
+/**
+ * The controller, pedal and bend state in force where a transport edge lands,
+ * restored to a hosted instrument (#7685).
+ *
+ * Queued at the head of the next block like {@link AudioGraphSendMidiChannelCommand},
+ * but it is stored material, not the player's hands: a pedal it presses is owed
+ * a lift by the next stop, locate or loop wrap, as one a stored message pressed
+ * is. It rides the batch that moves the transport, right after its
+ * `set-transport`: a play start's roll (`rollNativeSessionTransport`, folded at
+ * the position the roll's final admission lands on) or a locate's own batch
+ * (`repositionNativeLiveGraphSession`), both from `entryChaseCommands`. The
+ * engine banks it in the drain that moves the playhead, behind the lifts that
+ * move owes, so a stored message the store delivers from the new position
+ * afterwards is not overwritten by it; the note arm that follows chases
+ * nothing. Refused for a device that is not a hosted plugin.
+ */
+export type AudioGraphChaseMidiChannelCommand = Readonly<{
+    kind: 'chase-midi-channel';
+    target: AudioGraphDeviceTarget;
+    /** `0` through `15`. */
+    channel: number;
+    message: AudioGraphMidiChannelMessage;
+}>;
+
 /** A hold the player can have on a hosted instrument: a pedal, or the pitch wheel. */
 export type AudioGraphLiveHold = 'sustain' | 'sostenuto' | 'soft' | 'wheel';
 
@@ -1062,6 +1086,7 @@ export type AudioGraphCommand =
     | AudioGraphScheduleMidiCommand
     | AudioGraphSendMidiNoteCommand
     | AudioGraphSendMidiChannelCommand
+    | AudioGraphChaseMidiChannelCommand
     | AudioGraphReleaseLiveHoldsCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand

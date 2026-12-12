@@ -877,6 +877,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         mocks.realContext = true;
         configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector: createGrooveMidiEventProjector,
             createChordPitchProjector,
             selectProbability: shouldPlayMidiEvent,
@@ -986,6 +987,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             mocks.realContext = true;
             configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
             configureOfflineMidiEventProjection({
+                projectChasedRegisteredParameters: () => [],
                 createProjector: createGrooveMidiEventProjector,
                 createChordPitchProjector,
                 selectProbability: shouldPlayMidiEvent,

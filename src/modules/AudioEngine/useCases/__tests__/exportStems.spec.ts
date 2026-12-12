@@ -326,6 +326,7 @@ describe('exportStems', () => {
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         offlineRenderMocks.sidechainStore.value = { routes: [] };
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector:
                 () =>
                 ({ events }) =>
@@ -1399,6 +1400,7 @@ describe('exportStems — option parsing, validation & control flow', () => {
         exportCancellationState.queuedMusicianExport = null;
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector:
                 () =>
                 ({ events }) =>

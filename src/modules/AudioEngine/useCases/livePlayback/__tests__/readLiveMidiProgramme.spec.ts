@@ -21,6 +21,7 @@ import { type AudioGraphMidiNoteEvent } from '../../../models/AudioGraphBackend'
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
+import { registeredParameterChase } from '../../registeredParameterChase';
 import { readLiveMidiProgramme } from '../readLiveMidiProgramme';
 
 const SAMPLE_RATE = 48_000;
@@ -85,6 +86,7 @@ beforeEach(() => {
     });
     offlineMidiEventProjectorState.createProjector = () => (input) => input.events;
     offlineMidiEventProjectorState.selectProbability = () => true;
+    registeredParameterChase.fill(() => []);
     vi.mocked(getCompensationDelay).mockClear();
 });
 

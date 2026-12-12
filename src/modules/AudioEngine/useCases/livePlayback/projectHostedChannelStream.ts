@@ -1,35 +1,22 @@
 /**
- * The stored controllers and pitch bend a hosted instrument plays (#7297).
- *
- * A clip's controller rows (mod wheel, expression, sustain and every other CC,
- * the RPN messages that set a bend range among them) and its pitch-bend rows
- * reach a hosted CLAP or VST3 instrument as the MIDI channel messages they
- * are, in the same `schedule-midi` as the notes, so the engine hands each one
- * over on the frame it was written for.
- *
- * Every placement is the one the Web Audio carriers already use: a controller
- * through `projectClipControllers` (the live scheduler's projection, which
- * plays a clip's loop passes, offset, carry and closing-line pedal lift) and a
- * bend through `projectChannelBend` (the same passes, in posting order). Both
- * are the composition root's, taken as values for the reason the note
- * projectors are. A beat becomes a time through the clock the notes are placed
- * on, so a controller written under a note lands on that note's frame.
- *
- * The engine's built-in instrument bodies voice keys alone, so no message is
- * addressed to one; channel pressure has no stored row and so no producer.
+ * The stored channel messages of a hosted instrument's track, projected whole
+ * (#7297, #7685): controllers then bends, in the placements the Web Audio
+ * carriers already use. The span a programme plays them over is
+ * the programme's.
  */
 
 import { resolveFrozenMidiControllerPasses, type MidiStoreState } from '#/modules/MIDI/stores';
+import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
 import {
     type OfflineChannelBendProjector,
     type OfflineClipControllerProjector,
+    type OfflineRegisteredParameterChaseProjector,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
-/** The unsigned wheel position a signed 14-bit bend delta of `0` sits on. */
-const PITCH_BEND_CENTRE = 8192;
+import { secondsToFrames } from './secondsToFrames';
 
 export type HostedChannelMessageSource = Readonly<{
     ccByClipId: MidiStoreState['ccByClipId'];
@@ -38,16 +25,16 @@ export type HostedChannelMessageSource = Readonly<{
     projectClipControllers: OfflineClipControllerProjector | null;
     /** `null` when the composition root configured none: no bend is then sent. */
     projectChannelBend: OfflineChannelBendProjector | null;
+    /** The fold the chase restores RPN and NRPN state with, or `'none'` for a render that runs no entry chase. */
+    registeredParameterChase: OfflineRegisteredParameterChaseProjector | 'none';
 }>;
 
-type ProjectHostedChannelMessagesInput = Readonly<{
+export type ProjectHostedChannelStreamInput = Readonly<{
     /** The track's playing MIDI clips, comped, in the order its scheduler posts them. */
     clips: readonly ResolvedClip[];
     source: HostedChannelMessageSource;
     projectBeatToSeconds: (beat: number) => number;
     sampleRate: number;
-    /** The half-open stretch of the engine clock the programme covers. */
-    span: Readonly<{ startSeconds: number; endSeconds: number }>;
 }>;
 
 type StoredRowPass = Parameters<OfflineChannelBendProjector>[0]['clips'][number];
@@ -71,11 +58,7 @@ function storedRowPasses(clip: ResolvedClip, source: HostedChannelMessageSource)
     ];
 }
 
-function frameAt(time: number, sampleRate: number): number {
-    return Math.round(time * sampleRate);
-}
-
-function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
+function controllerMessages(input: ProjectHostedChannelStreamInput): AudioGraphMidiChannelEvent[] {
     const { projectClipControllers } = input.source;
     if (!projectClipControllers) {
         return [];
@@ -95,7 +78,7 @@ function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGrap
     // has the last word. The sort is stable, so each clip keeps its own order.
     moves.sort(
         (left, right) =>
-            frameAt(left.time, input.sampleRate) - frameAt(right.time, input.sampleRate) ||
+            secondsToFrames(left.time, input.sampleRate) - secondsToFrames(right.time, input.sampleRate) ||
             Number(right.move.closesClip) - Number(left.move.closesClip)
     );
     return moves.map(({ move, time }) => ({
@@ -105,7 +88,7 @@ function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGrap
     }));
 }
 
-function bendMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
+function bendMessages(input: ProjectHostedChannelStreamInput): AudioGraphMidiChannelEvent[] {
     const { projectChannelBend } = input.source;
     if (!projectChannelBend) {
         return [];
@@ -122,17 +105,22 @@ function bendMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiC
     }).map((point) => ({
         time: input.projectBeatToSeconds(point.beat),
         channel: point.channel,
-        message: { kind: 'pitch-bend', value: point.value + PITCH_BEND_CENTRE },
+        message: { kind: 'pitch-bend', value: point.value + PITCH_BEND_CENTER },
     }));
 }
 
 /**
- * The channel messages a hosted instrument's track plays over the span, in
- * posting order: controllers, then bends, each sorted by time within its kind.
+ * Every channel message the target's clips store, in frame order (controllers
+ * ahead of bends on one frame, each kind in posting order) and none dropped for
+ * lying outside a span. It is what the chase folds, because the state in force at
+ * a position is written by messages behind it.
  */
-export function projectHostedChannelMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
-    const { span } = input;
-    return [...controllerMessages(input), ...bendMessages(input)].filter(
-        (event) => event.time >= span.startSeconds && event.time < span.endSeconds
+export function projectHostedChannelStream(input: ProjectHostedChannelStreamInput): AudioGraphMidiChannelEvent[] {
+    const messages = [...controllerMessages(input), ...bendMessages(input)];
+    // The fold's last write is the last in this order, so a bend a Reset All
+    // Controllers follows must come after it. The sort is stable: on one frame
+    // the controllers stay ahead of the bends.
+    return messages.sort(
+        (left, right) => secondsToFrames(left.time, input.sampleRate) - secondsToFrames(right.time, input.sampleRate)
     );
 }

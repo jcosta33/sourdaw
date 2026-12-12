@@ -454,6 +454,40 @@ describe('serializeAudioGraphCommandBatch', () => {
     });
 
     /**
+     * A live channel message and a chased one are the same payload under two
+     * kinds the engine routes differently: the live one lands at the block
+     * head and is the player's, the chased one is stored material a stop owes a
+     * lift. The kind is the whole of that difference, so it is pinned per kind,
+     * with the message nested exactly as `graph.rs` reads it.
+     */
+    it.each(['send-midi-channel', 'chase-midi-channel'] as const)(
+        'flattens a %s batch onto the graph.rs spelling, keeping the kind and the whole message',
+        (kind) => {
+            const wire = serializeAudioGraphCommandBatch({
+                schemaVersion: 1,
+                commands: [
+                    {
+                        kind,
+                        target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                        channel: 5,
+                        message: { kind: 'control-change', controller: 64, value: 127 },
+                    },
+                ],
+            });
+
+            const sent = wire.commands[0];
+            expect(sent).toEqual({
+                kind,
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                channel: 5,
+                message: { kind: 'control-change', controller: 64, value: 127 },
+            });
+            expect(Object.keys(sent ?? {})).toEqual(['kind', 'trackId', 'deviceId', 'channel', 'message']);
+        }
+    );
+
+    /**
      * A live channel message reaches `graph.rs` under its own kind, which
      * routes it to the engine's live path at the block head, with the message
      * nested exactly as `graph.rs` reads it.

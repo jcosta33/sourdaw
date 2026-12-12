@@ -32,9 +32,10 @@ import {
 } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { type ResolvedClip } from '../../offlineRender/resolveTrackClipsWithComping';
+import { channelMessagesInSpan } from '../channelMessagesInSpan';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { mergeChannelMessages } from '../mergeChannelMessages';
-import { projectHostedChannelMessages } from '../projectHostedChannelMessages';
+import { projectHostedChannelStream, type ProjectHostedChannelStreamInput } from '../projectHostedChannelStream';
 import { projectLiveMidiProgramme } from '../projectLiveMidiProgramme';
 
 const SAMPLE_RATE = 48_000;
@@ -162,6 +163,7 @@ function project(strip: Track, span = { startSeconds: 0, endSeconds: 8 }): reado
             pitchBendByClipId: STORED.pitchBendByClipId,
             projectClipControllers: projectClipControllerEvents,
             projectChannelBend,
+            registeredParameterChase: 'none',
         },
         span,
     });
@@ -221,7 +223,14 @@ describe('projectLiveMidiProgramme — a hosted instrument’s stored controller
     });
 });
 
-describe('projectHostedChannelMessages — messages merged with the notes (#7685)', () => {
+/** The channel messages a target plays over the span, as the programme admits them. */
+function messagesInSpan(
+    input: ProjectHostedChannelStreamInput & Readonly<{ span: Readonly<{ startSeconds: number; endSeconds: number }> }>
+) {
+    return channelMessagesInSpan(projectHostedChannelStream(input), input.span, input.sampleRate);
+}
+
+describe('projectHostedChannelStream — messages merged with the notes (#7685)', () => {
     const PEDAL = 64;
     const identityBeatToSeconds = (beat: number): number => beat;
 
@@ -242,13 +251,14 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
     function messagesFor(movesByClip: readonly (readonly ReturnType<typeof move>[])[]) {
         const projectClipControllers: OfflineClipControllerProjector = ({ clip: playing }) =>
             movesByClip[playing.startBeat] ?? [];
-        return projectHostedChannelMessages({
+        return messagesInSpan({
             clips: movesByClip.map((_, index) => resolved(index)),
             source: {
                 ccByClipId: {},
                 pitchBendByClipId: {},
                 projectClipControllers,
                 projectChannelBend: null,
+                registeredParameterChase: 'none',
             },
             projectBeatToSeconds: identityBeatToSeconds,
             sampleRate: SAMPLE_RATE,
@@ -256,15 +266,68 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
         });
     }
 
+    it('orders controllers and bends by frame, so a Reset All Controllers after a bend is the later write', () => {
+        const playing: ResolvedClip = { ...clip(), regionStartBeat: 4, regionEndBeat: 8, sourceStartBeat: 0 };
+
+        const stream = projectHostedChannelStream({
+            clips: [playing],
+            source: {
+                ccByClipId: {
+                    'clip-a': [
+                        { id: 'reset', controller: 121, value: 0, beat: 2, channel: 0 },
+                        { id: 'wheel', controller: 1, value: 9, beat: 0.5, channel: 0 },
+                    ],
+                },
+                pitchBendByClipId: {
+                    'clip-a': [
+                        { id: 'bend-early', value: 4096, beat: 1, channel: 0 },
+                        { id: 'bend-late', value: 2000, beat: 3, channel: 0 },
+                    ],
+                },
+                projectClipControllers: projectClipControllerEvents,
+                projectChannelBend,
+                registeredParameterChase: 'none',
+            },
+            projectBeatToSeconds: (beat) => beat * SECONDS_PER_BEAT,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(
+            stream.map(({ message }) => (message.kind === 'control-change' ? message.controller : message.kind))
+        ).toEqual([1, 'pitch-bend', 121, 'pitch-bend']);
+    });
+
+    it('puts a controller ahead of a bend on one frame and keeps the bend’s own channel', () => {
+        const playing: ResolvedClip = { ...clip(), regionStartBeat: 4, regionEndBeat: 8, sourceStartBeat: 0 };
+
+        const stream = projectHostedChannelStream({
+            clips: [playing],
+            source: {
+                ccByClipId: { 'clip-a': [{ id: 'wheel', controller: 1, value: 9, beat: 2, channel: 3 }] },
+                pitchBendByClipId: { 'clip-a': [{ id: 'bend', value: 4096, beat: 2, channel: 5 }] },
+                projectClipControllers: projectClipControllerEvents,
+                projectChannelBend,
+                registeredParameterChase: 'none',
+            },
+            projectBeatToSeconds: (beat) => beat * SECONDS_PER_BEAT,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(stream.map(({ channel, message }) => `${channel}:${message.kind}`)).toEqual([
+            '3:control-change',
+            '5:pitch-bend',
+        ]);
+    });
+
     it('B4: two moves ascending by one ulp inside one frame keep their written times', () => {
         const messages = messagesFor([[move(1, 4), move(2, 4.000000000000001)]]);
 
         expect(messages.map((event) => event.time)).toEqual([4, 4.000000000000001]);
-        expect(mergeChannelMessages([], messages)).toEqual(messages);
+        expect(mergeChannelMessages([], messages, SAMPLE_RATE)).toEqual(messages);
     });
 });
 
-describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)', () => {
+describe('projectHostedChannelStream — a frozen take’s stored rows (#7685)', () => {
     type ControlRow = Readonly<{ id: string; controller: number; value: number; beat: number; channel: number }>;
     type BendRow = Readonly<{ id: string; value: number; beat: number; channel: number }>;
 
@@ -306,9 +369,14 @@ describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)
         clips: readonly ResolvedClip[],
         stored: Pick<MidiStoreState, 'ccByClipId' | 'pitchBendByClipId'> = { ccByClipId: {}, pitchBendByClipId: {} }
     ) {
-        return projectHostedChannelMessages({
+        return messagesInSpan({
             clips,
-            source: { ...stored, projectClipControllers: projectClipControllerEvents, projectChannelBend },
+            source: {
+                ...stored,
+                projectClipControllers: projectClipControllerEvents,
+                projectChannelBend,
+                registeredParameterChase: 'none',
+            },
             projectBeatToSeconds: beatToSeconds,
             sampleRate: SAMPLE_RATE,
             span: { startSeconds: 0, endSeconds: 100 },
@@ -351,12 +419,12 @@ describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)
             expected: [
                 control(2.25, 0, 1, 64),
                 control(2.5, 0, 64, 127),
+                bend(3, 4096),
                 control(3.5, 0, 64, 0),
                 control(4.25, 0, 1, 64),
                 control(4.5, 0, 64, 127),
-                control(5.5, 0, 64, 0),
-                bend(3, 4096),
                 bend(5, 4096),
+                control(5.5, 0, 64, 0),
             ],
         },
         {
@@ -389,7 +457,7 @@ describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)
             name: 'sends a clip without a take its own stored rows, unchanged',
             clips: [resolvedClip({ id: 'clip-a', startBeat: 4, endBeat: 8 })],
             stored: { ccByClipId: STORED.ccByClipId, pitchBendByClipId: STORED.pitchBendByClipId },
-            expected: [control(2.25, 2, 1, 64), control(2.5, 0, 64, 127), control(3.5, 0, 64, 0), bend(3, 4096)],
+            expected: [control(2.25, 2, 1, 64), control(2.5, 0, 64, 127), bend(3, 4096), control(3.5, 0, 64, 0)],
         },
     ];
 
@@ -486,6 +554,7 @@ describe('a clip head and the clip before it, through the live projection (#7685
                 pitchBendByClipId: {},
                 projectClipControllers: projectClipControllerEvents,
                 projectChannelBend,
+                registeredParameterChase: 'none',
             },
             span,
         });
