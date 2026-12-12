@@ -5,7 +5,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { planPrLint } from '../prLintScope.ts';
+import { planPrLint } from '../prLintPlan.ts';
 import { readCheckoutDiff } from '../prValidationScopeCheckout.ts';
 
 const PRODUCT = 'src/helpers/score.ts';

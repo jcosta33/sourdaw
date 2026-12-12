@@ -81,7 +81,7 @@
         "typecheck": "tsc --noEmit -p tsconfig.app.json",
         "typecheck:test": "tsc --noEmit -p tsconfig.json",
         "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p tsconfig.eslint-config.json",
-        "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
+        "typecheck:e2e": "tsc --noEmit -p tests/tsconfig.json",
         "typecheck:electron": "tsc --noEmit -p electron/tsconfig.json",
         "format": "prettier --write --",
         "format:full": "prettier --write \"**/*.{ts,tsx,js,mjs,cjs,json,md,css}\" && cargo fmt --all",

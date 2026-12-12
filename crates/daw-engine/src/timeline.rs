@@ -1530,6 +1530,13 @@ pub(crate) struct MonitorInput<'a> {
     pub(crate) right: &'a [f32],
 }
 
+/// Independent gate states of a newly constructed timeline strip.
+#[derive(Default)]
+pub struct InitialStripGates {
+    pub muted: bool,
+    pub solo_gated: bool,
+}
+
 /// One track: an input sum, clips, a device chain, a solo gate, sends, a fader,
 /// a mute, a panner, and an output.
 ///
@@ -1603,11 +1610,12 @@ impl TimelineTrack {
     /// collection already sized, so no command that touches it can allocate on
     /// the audio callback.
     pub fn new(id: usize) -> Box<Self> {
-        Self::new_with_initial_mute(id, false)
+        Self::new_with_initial_gates(id, InitialStripGates::default())
     }
 
-    /// Build a new track with its mute gate already at the initial level.
-    pub fn new_with_initial_mute(id: usize, muted: bool) -> Box<Self> {
+    /// Build a fresh track with its mute and solo gates at their requested levels.
+    pub fn new_with_initial_gates(id: usize, gates: InitialStripGates) -> Box<Self> {
+        let InitialStripGates { muted, solo_gated } = gates;
         Box::new(Self {
             id,
             monitors_input: false,
@@ -1620,9 +1628,9 @@ impl TimelineTrack {
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
             muted,
-            solo_gated: false,
+            solo_gated,
             mute_gate: GateRamp::settled(muted),
-            solo_gate: GateRamp::settled(false),
+            solo_gate: GateRamp::settled(solo_gated),
             output: RouteTarget::Master,
             source_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
@@ -1743,11 +1751,12 @@ impl TimelineBus {
     /// Build a bus on the control thread, for the reason given on
     /// [`TimelineTrack::new`].
     pub fn new(id: usize) -> Box<Self> {
-        Self::new_with_initial_mute(id, false)
+        Self::new_with_initial_gates(id, InitialStripGates::default())
     }
 
-    /// Build a new bus with its mute gate already at the initial level.
-    pub fn new_with_initial_mute(id: usize, muted: bool) -> Box<Self> {
+    /// Build a fresh bus with its mute and solo gates at their requested levels.
+    pub fn new_with_initial_gates(id: usize, gates: InitialStripGates) -> Box<Self> {
+        let InitialStripGates { muted, solo_gated } = gates;
         Box::new(Self {
             id,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
@@ -1757,9 +1766,9 @@ impl TimelineBus {
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
             muted,
-            solo_gated: false,
+            solo_gated,
             mute_gate: GateRamp::settled(muted),
-            solo_gate: GateRamp::settled(false),
+            solo_gate: GateRamp::settled(solo_gated),
             output: RouteTarget::Master,
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
         })
