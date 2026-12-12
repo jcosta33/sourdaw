@@ -1,11 +1,9 @@
 import { env } from 'node:process';
 
-import { stringify as superjsonStringify } from 'superjson';
-
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
     ? '/e2e/persisted-hydration.js'
@@ -13,21 +11,14 @@ const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
 
 test('keyboard height resize keeps the nested audio track selected and grid arrows navigate', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 680 });
-    await page.addInitScript((dismissed) => {
-        localStorage.setItem('wd:onboarding-completed', '1');
-        localStorage.setItem('sourdaw-alpha-notice-dismissed', dismissed);
-        localStorage.setItem('wd:first-load-hint-shown', '1');
+    await page.addInitScript(() => {
         Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', {
             value: async () => [{ kind: 'audioinput', deviceId: 'room-mic', label: 'Room Microphone', groupId: '' }],
         });
-    }, superjsonStringify(true));
-    await page.goto('/');
-    const app = page.frameLocator('iframe[title="Sourdaw"]');
-    await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({
-        timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
     });
-    await app.locator('#launch-new-project').click();
-    await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    const app = page;
     await app.getByTestId('app-shell').evaluate(async (_, entry) => {
         const { command }: typeof import('./persistedHydrationEntry') = await import(entry);
         for (const payload of [
