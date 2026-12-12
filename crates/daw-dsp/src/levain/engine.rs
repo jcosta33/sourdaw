@@ -3934,7 +3934,7 @@ mod tests {
     }
 
     #[test]
-    fn queued_legato_replacements_preserve_legacy_voicing_and_member_channel_ownership() {
+    fn queued_legato_replacements_keep_one_voice_and_member_channel_ownership() {
         for recorded_transition in [false, true] {
             let mut reference = ensemble_legato_engine(recorded_transition, LoopMode::Forward);
             reference.note_on_with_channel(64, 100, 4);
@@ -3944,20 +3944,22 @@ mod tests {
             engine.note_on_with_channel(60, 100, 2);
             engine.note_on_with_channel(62, 100, 3);
             engine.note_on_with_channel(64, 100, 4);
-            // Legato records its allocation candidate even when a slur reuses
-            // the source, so the third note retains the existing divisi voice.
-            assert_eq!(engine.active_voice_count(), 2);
+            // Each queued replacement rebinds its held slot to the active
+            // voice, so the third note replaces the second on that same voice.
+            assert_eq!(engine.active_voice_count(), 1);
             assert_eq!(active_voices_at(&engine, 60), vec![]);
-            assert_eq!(active_voices_at(&engine, 62), vec![(3, true, 0.0)]);
+            assert_eq!(active_voices_at(&engine, 62), vec![]);
             assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 0.0)]);
-            engine.note_expression(62, 2, -12.0, 0.0, 0.0);
-            engine.note_expression(62, 3, 12.0, 0.0, 0.0);
-            assert_eq!(active_voices_at(&engine, 62), vec![(3, true, 12.0)]);
             engine.note_off_on_channel(60, 2);
-            assert_eq!(engine.active_voice_count(), 2);
+            assert_eq!(engine.active_voice_count(), 1);
             engine.note_off_on_channel(62, 3);
             assert_eq!(engine.active_voice_count(), 1);
             assert_eq!(render(&mut engine, 8), expected);
+            engine.note_expression(64, 2, -12.0, 0.0, 0.0);
+            engine.note_expression(64, 3, -6.0, 0.0, 0.0);
+            assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 0.0)]);
+            engine.note_expression(64, 4, 12.0, 0.0, 0.0);
+            assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 12.0)]);
         }
     }
 
