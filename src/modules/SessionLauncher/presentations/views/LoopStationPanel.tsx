@@ -26,7 +26,7 @@ import {
 import { getLaunchableTracks } from '../../useCases/getLaunchableTracks';
 import { clearSlot } from '../../useCases/loopStation/clearSlot';
 import { createSlot } from '../../useCases/loopStation/createSlot';
-import { setFixedLoopLength } from '../../useCases/loopStation/setFixedLoopLength';
+import { MAX_FIXED_LOOP_BARS, setFixedLoopLength } from '../../useCases/loopStation/setFixedLoopLength';
 import { stopAllSlots } from '../../useCases/loopStation/stopAllSlots';
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { toggleArm } from '../../useCases/loopStation/toggleArm';
@@ -41,7 +41,7 @@ const emptyLoopState: LoopStationState = {
     armed: false,
     syncToTransport: true,
     recordQuantization: 'bar',
-    fixedLoopLength: 0,
+    fixedLoopLengthBars: 0,
 };
 
 const SLOT_STATE_VARIANT: Record<LoopSlotState, 'cyan' | 'mint' | 'amber' | 'red'> = {
@@ -431,18 +431,15 @@ export const LoopStationPanel = (): ReactElement => {
         return () => window.cancelAnimationFrame(raf);
     }, [isActive, discretePlayheadPosition]);
 
-    const fixedLoopLength = loopState.fixedLoopLength;
-    const [fixedInput, setFixedInput] = useState<string>(String(fixedLoopLength));
+    const fixedLoopLengthBars = loopState.fixedLoopLengthBars;
+    const [fixedInput, setFixedInput] = useState<string>(String(fixedLoopLengthBars));
 
     useEffect(() => {
-        setFixedInput(String(fixedLoopLength));
-    }, [fixedLoopLength]);
+        setFixedInput(String(fixedLoopLengthBars));
+    }, [fixedLoopLengthBars]);
 
-    const commitFixedLoopLength = (): void => {
-        const parsed = Number.parseFloat(fixedInput);
-        const next = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
-        setFixedLoopLength(next);
-        setFixedInput(String(next));
+    const commitFixedLoopLength = (input: HTMLInputElement): void => {
+        setFixedInput(String(setFixedLoopLength(input.valueAsNumber)));
     };
 
     const syncIndicator = loopState.syncToTransport
@@ -488,24 +485,25 @@ export const LoopStationPanel = (): ReactElement => {
                             <span className="ml-1">Arm</span>
                         </Button>
                         <Row as="label" gap={1} className="text-[10px] text-muted-foreground">
-                            <span>Length</span>
+                            <span>Length (bars)</span>
                             <Input
                                 type="number"
                                 min={0}
+                                max={MAX_FIXED_LOOP_BARS}
                                 step={1}
                                 value={fixedInput}
                                 onChange={(event) => setFixedInput(event.target.value)}
-                                onBlur={commitFixedLoopLength}
+                                onBlur={(event) => commitFixedLoopLength(event.currentTarget)}
                                 onKeyDown={(event) => {
                                     if (event.nativeEvent.isComposing) {
                                         return;
                                     }
                                     if (event.key === 'Enter') {
-                                        commitFixedLoopLength();
+                                        commitFixedLoopLength(event.currentTarget);
                                     }
                                 }}
                                 className="h-6 w-14 px-1 text-[10px]"
-                                aria-label="Fixed loop length in beats (0 = auto)"
+                                aria-label="Fixed loop length in bars (0 = manual)"
                             />
                         </Row>
                         <Button variant="ghost" size="xs" aria-label="Stop all loops" onClick={stopAllSlots}>

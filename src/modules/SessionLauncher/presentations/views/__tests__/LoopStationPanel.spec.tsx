@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
         activeScene: 0,
         armed: false,
         syncToTransport: true,
-        fixedLoopLength: 0,
+        fixedLoopLengthBars: 0,
     },
     trackState: {
         tracks: [] as Array<{ id: string; name: string; color: string | null; kind?: string; armed?: boolean }>,
@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => ({
     stopAllSlots: vi.fn(),
     toggleArm: vi.fn(),
     toggleSync: vi.fn(),
-    setFixedLoopLength: vi.fn(),
+    setFixedLoopLength: vi.fn((bars: number) => bars),
     createSlot: vi.fn(),
     triggerScene: vi.fn(),
     triggerSlot: vi.fn(),
@@ -100,6 +100,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 vi.mock('../../../useCases/loopStation/clearSlot', () => ({ clearSlot: mocks.clearSlot }));
 vi.mock('../../../useCases/loopStation/createSlot', () => ({ createSlot: mocks.createSlot }));
 vi.mock('../../../useCases/loopStation/setFixedLoopLength', () => ({
+    MAX_FIXED_LOOP_BARS: 1024,
     setFixedLoopLength: mocks.setFixedLoopLength,
 }));
 vi.mock('../../../useCases/loopStation/stopAllSlots', () => ({ stopAllSlots: mocks.stopAllSlots }));
@@ -133,7 +134,7 @@ describe('LoopStationPanel', () => {
             activeScene: 0,
             armed: false,
             syncToTransport: true,
-            fixedLoopLength: 0,
+            fixedLoopLengthBars: 0,
         };
         mocks.trackState = { tracks: [] };
         mocks.transportState = { playheadPosition: 0, timeSignatureNumerator: 4 };
@@ -141,7 +142,7 @@ describe('LoopStationPanel', () => {
 
     it('waits for composition to finish before committing the loop length with Enter', () => {
         renderPanel();
-        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in beats (0 = auto)' });
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
         fireEvent.change(input, { target: { value: '8' } });
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
         expect(mocks.setFixedLoopLength).not.toHaveBeenCalled();

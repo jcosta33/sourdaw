@@ -30,6 +30,7 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/grinderStackedLstmAdmission.spec.ts',
     'tests/e2e/kokoroNeuralPipeline.spec.ts',
     'tests/e2e/loopStationFirstPassAcceptance.spec.ts',
+    'tests/e2e/loopStationFixedFirstPassAcceptance.spec.ts',
     'tests/e2e/loopStationSlotsTestId.spec.ts',
     'tests/e2e/sessionLoopStationControlsDeep.spec.ts',
     'tests/e2e/limiterAutoMakeupRender.spec.ts',
