@@ -310,7 +310,7 @@ describe('dependency boundary runtime inputs', () => {
         };
         expect(closureDrift(historical, before)).toEqual([oldShared, shared].sort());
         rmSync(join(root, shared));
-        await expect(closure()).rejects.toThrow(`${shared}: an evidence closure path that names no tracked file`);
+        await expect(closure()).rejects.toMatchObject({ code: 'ENOENT', path: join(root, shared) });
         write(root, shared, 'module.exports = {};');
         expect(before.files.map(({ path }) => path)).toContain(ledger);
         write(root, retired, '[{}]');
