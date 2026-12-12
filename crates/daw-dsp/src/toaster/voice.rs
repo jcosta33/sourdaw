@@ -7,7 +7,7 @@
 use std::f32::consts::TAU;
 
 use super::{
-    engines::{DrumEngineResources, DrumEngineType, DrumSynthEngine},
+    engines::{hihat_909::CYMBAL_SOURCE, DrumEngineResources, DrumEngineType, DrumSynthEngine},
     pad::{Pad, PadLockOverlay},
 };
 use crate::primitives::{flush_denormal, hz_from_normalized_cutoff, q_from_normalized_resonance};
@@ -263,6 +263,9 @@ impl DrumVoice {
         }
         if let Some(value) = pad.feedback {
             engine.set_param("feedback", value);
+        }
+        if pad.use_cymbal_buffer {
+            engine.set_param(CYMBAL_SOURCE, 1.0);
         }
         engine.trigger(velocity, sample_rate);
 

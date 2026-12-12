@@ -1,6 +1,6 @@
 //! Pad configuration for a single drum pad in the Toaster drum machine.
 
-use super::engines::DrumEngineType;
+use super::engines::{hihat_909::CYMBAL_SOURCE, DrumEngineType};
 use crate::params::{DECAY, DRIVE, TONE, TUNE};
 use crate::primitives::{normalized_cutoff_from_hz, normalized_resonance_from_q};
 
@@ -89,6 +89,7 @@ pub struct Pad {
     pub mod_amount: Option<f32>,
     pub feedback: Option<f32>,
     pub is_open: bool,
+    pub use_cymbal_buffer: bool,
 }
 
 impl Pad {
@@ -121,6 +122,7 @@ impl Pad {
             mod_amount: None,
             feedback: None,
             is_open: false,
+            use_cymbal_buffer: false,
         }
     }
 
@@ -134,6 +136,7 @@ impl Pad {
         self.mod_ratio = None;
         self.mod_amount = None;
         self.feedback = None;
+        self.use_cymbal_buffer = false;
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
@@ -217,6 +220,7 @@ impl Pad {
             "mod_amount" => self.mod_amount = Some(value.clamp(0.0, 8.0)),
             "feedback" => self.feedback = Some(value.clamp(0.0, 1.0)),
             "open" => self.is_open = value > 0.5,
+            CYMBAL_SOURCE => self.use_cymbal_buffer = value == 1.0,
             _ => {}
         }
     }

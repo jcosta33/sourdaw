@@ -225,6 +225,73 @@ describe('Toaster live/offline parity', () => {
         expect(padValue(initial, 1, 'feedback')).toBe(0.2);
     });
 
+    it('sends the Rye 909 voices after switching kits, rebuilding the node and preparing export', () => {
+        const classic = getToasterPresetKit('808-classic');
+        const rye = getToasterPresetKit('909-punchy');
+        if (!classic || !rye) {
+            throw new Error('Expected the 808 and 909 factory kits');
+        }
+        registerToasterDevice(DEVICE_ID);
+
+        const sent: Message[] = [];
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => sent.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                sent.push({ type: 'padParam', pad, name, value }),
+        });
+        loadToasterKitPreset(DEVICE_ID, classic);
+        const classicMessages = sent.splice(0);
+        loadToasterKitPreset(DEVICE_ID, rye);
+        const ryeMessages = sent.splice(0);
+        const loadedKit = toasterStore.value?.[DEVICE_ID]?.kit;
+        expect(loadedKit).toEqual(rye);
+
+        const voices = ryeMessages.filter(
+            (message) =>
+                message.type === 'padParam' &&
+                message.pad >= 2 &&
+                message.pad <= 4 &&
+                ['engine_type', 'choke_group', 'open', 'cymbal_source'].includes(message.name)
+        );
+        expect(voices).toEqual([
+            { type: 'padParam', pad: 2, name: 'engine_type', value: 17 },
+            { type: 'padParam', pad: 2, name: 'choke_group', value: 1 },
+            { type: 'padParam', pad: 2, name: 'open', value: 0 },
+            { type: 'padParam', pad: 2, name: 'cymbal_source', value: 1 },
+            { type: 'padParam', pad: 3, name: 'engine_type', value: 17 },
+            { type: 'padParam', pad: 3, name: 'choke_group', value: 1 },
+            { type: 'padParam', pad: 3, name: 'open', value: 1 },
+            { type: 'padParam', pad: 3, name: 'cymbal_source', value: 1 },
+            { type: 'padParam', pad: 4, name: 'engine_type', value: 19 },
+            { type: 'padParam', pad: 4, name: 'choke_group', value: 0 },
+        ]);
+        expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith(
+            'track-1',
+            DEVICE_ID,
+            expect.objectContaining({
+                pad2_engine_type: 17,
+                pad2_open: 0,
+                pad2_cymbal_source: 1,
+                pad3_engine_type: 17,
+                pad3_open: 1,
+                pad3_cymbal_source: 1,
+                pad4_engine_type: 19,
+            })
+        );
+        expect(captureLiveMessages()).toEqual(ryeMessages);
+
+        // Export must use the saved Rye kit while the live session plays another kit.
+        const deviceState = toToasterKitState(rye);
+        loadToasterKitPreset(DEVICE_ID, classic);
+        expect(sent).toEqual(classicMessages);
+        expect(padValue(sent, 2, 'engine_type')).toBe(16);
+        expect(padValue(sent, 3, 'open')).toBe(1);
+        expect(padValue(sent, 4, 'engine_type')).toBe(18);
+        const { port, sent: offline } = makeRecordingPort();
+        prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+        expect(offline).toEqual(ryeMessages);
+    });
+
     it('projects the application default kit when no persisted or transient state exists', () => {
         const live = captureLiveMessages();
         toasterStore.set({});

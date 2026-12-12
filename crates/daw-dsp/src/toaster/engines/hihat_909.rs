@@ -2,8 +2,7 @@
 //!
 //! Three 32KB HN61256P EPROMs store cymbal samples at 6-bit resolution.
 //! Modeled as:
-//!   - At engine init: generate metallic noise buffer from 6-oscillator bank,
-//!     sum, and quantize to 6-bit resolution (64 levels).
+//!   - At engine init: generate 6-bit legacy oscillator-bank and cymbal buffers.
 //!   - Buffer length: ~1 second at 32 kHz = 32,000 samples.
 //!   - Playback at ~32 kHz base rate (tunable via "tune" parameter).
 //!   - Post-DAC lowpass filter removes clock artifacts.
@@ -12,7 +11,9 @@
 //! The tune parameter affects playback speed, not buffer content.
 //! Sample rate: 32,040 Hz (measured; the actual 909 runs at ~32 kHz).
 
+use super::lfsr::Lfsr31;
 use crate::params::{DECAY, TUNE};
+use crate::proof::biquad::{BiquadCoeffs, BiquadState};
 use std::sync::Arc;
 
 use crate::toaster::dc_block::DcBlocker;
@@ -21,14 +22,17 @@ use crate::toaster::poly_blep::PolyBlepSquare;
 const EPROM_SAMPLE_RATE: f32 = 32_040.0;
 const EPROM_LEN: usize = 32_040; // ~1 second at 32 kHz
 
+pub(crate) const CYMBAL_SOURCE: &str = "cymbal_source";
+
 pub(crate) type HiHat909Buffer = Arc<[f32; EPROM_LEN]>;
 
 // Same 6 oscillator frequencies as 808 hi-hat
 const HH_FREQS: [f32; 6] = [800.0, 540.0, 522.7, 369.6, 304.4, 205.3];
 
 pub struct HiHat909Engine {
-    // Shared immutable EPROM image, generated once when the Toaster is built.
+    // Shared immutable EPROM images, generated once when the Toaster is built.
     buffer: HiHat909Buffer,
+    cymbal_buffer: HiHat909Buffer,
 
     // Playback state
     playback_pos: f64, // sub-sample position in buffer
@@ -48,6 +52,7 @@ pub struct HiHat909Engine {
     tune: f32,  // semitones (affects playback rate)
     decay: f32, // 0..1
     is_open: bool,
+    use_cymbal_buffer: bool,
 
     active: bool,
     sample_rate: f32,
@@ -55,15 +60,24 @@ pub struct HiHat909Engine {
 
 impl HiHat909Engine {
     pub fn new(sample_rate: f32) -> Self {
-        Self::with_buffer(sample_rate, Self::generate_buffer())
+        Self::with_buffers(
+            sample_rate,
+            Self::generate_buffer(),
+            Self::generate_cymbal_buffer(),
+        )
     }
 
-    pub(crate) fn with_buffer(sample_rate: f32, buffer: HiHat909Buffer) -> Self {
+    pub(crate) fn with_buffers(
+        sample_rate: f32,
+        buffer: HiHat909Buffer,
+        cymbal_buffer: HiHat909Buffer,
+    ) -> Self {
         // Post-DAC LPF: cutoff ~8 kHz to remove clock artifacts
         let lpf_coeff = (-2.0 * core::f32::consts::PI * 8_000.0 / sample_rate).exp();
 
         Self {
             buffer,
+            cymbal_buffer,
             playback_pos: 0.0,
             lpf_state: 0.0,
             lpf_coeff,
@@ -73,6 +87,7 @@ impl HiHat909Engine {
             tune: 0.0,
             decay: 0.5,
             is_open: false,
+            use_cymbal_buffer: false,
             active: false,
             sample_rate,
         }
@@ -100,6 +115,39 @@ impl HiHat909Engine {
         }
 
         Arc::new(buf)
+    }
+
+    /// Synthesize a cymbal-like EPROM image from noise passed through
+    /// inharmonic bands. The broad bands give the hit a metallic wash without
+    /// the low oscillator fundamentals dominating the attack.
+    pub(crate) fn generate_cymbal_buffer() -> HiHat909Buffer {
+        const BAND_CENTERS_HZ: [f64; 4] = [3_200.0, 4_910.0, 6_850.0, 8_600.0];
+        const SEAM_FADE_FRAMES: usize = 32;
+
+        let bands = BAND_CENTERS_HZ
+            .map(|frequency| BiquadCoeffs::bandpass(frequency, 2.5, f64::from(EPROM_SAMPLE_RATE)));
+        let mut states = BAND_CENTERS_HZ.map(|_| BiquadState::new());
+        let mut noise = Lfsr31::new(0x125b_4ade);
+        let mut buffer = [0.0_f32; EPROM_LEN];
+
+        for (index, sample) in buffer.iter_mut().enumerate() {
+            let excitation = noise.step();
+            let metal = states
+                .iter_mut()
+                .zip(&bands)
+                .map(|(state, coeffs)| state.process(excitation, coeffs))
+                .sum::<f32>()
+                / bands.len() as f32;
+            // The open voice may wrap the image while the VCA still rings.
+            let edge = index.min(EPROM_LEN - 1 - index).min(SEAM_FADE_FRAMES);
+            let seam_gain = edge as f32 / SEAM_FADE_FRAMES as f32;
+            *sample = (metal * seam_gain * 32.0).round().clamp(-32.0, 31.0) / 32.0;
+        }
+        Arc::new(buffer)
+    }
+
+    pub(crate) fn reset_cymbal_source(&mut self) {
+        self.use_cymbal_buffer = false;
     }
 
     pub fn trigger(&mut self, velocity: f32, sample_rate: f32) {
@@ -138,7 +186,11 @@ impl HiHat909Engine {
 
         // Read from buffer (no interpolation — this is hardware-accurate ZOH behavior)
         let idx = self.playback_pos as usize % EPROM_LEN;
-        let sample = self.buffer[idx];
+        let sample = if self.use_cymbal_buffer {
+            self.cymbal_buffer[idx]
+        } else {
+            self.buffer[idx]
+        };
 
         self.playback_pos += rate as f64;
         if self.playback_pos >= EPROM_LEN as f64 {
@@ -169,6 +221,7 @@ impl HiHat909Engine {
             TUNE => self.tune = value.clamp(-24.0, 24.0),
             DECAY => self.decay = value.clamp(0.0, 1.0),
             "open" => self.is_open = value > 0.5,
+            CYMBAL_SOURCE => self.use_cymbal_buffer = value == 1.0,
             _ => {}
         }
     }
