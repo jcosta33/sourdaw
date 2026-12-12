@@ -101,6 +101,8 @@ export const DEFAULT_MORPH_STATE: MorphState = { enabled: false, targetPatternId
 export type ToasterKit = {
     version: number;
     name: string;
+    // Saved kits without this opt-in play all modal engine names as Tabla.
+    modalVoicing?: 'named';
     pads: PadState[];
     patterns: Pattern[];
     activePatternId: string;

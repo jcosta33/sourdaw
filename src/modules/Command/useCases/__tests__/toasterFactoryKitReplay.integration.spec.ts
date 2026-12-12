@@ -463,6 +463,22 @@ describe('Toaster factory kit history through production Command and document st
         [{ version: 1, data: UNOWNED }, { kind: 'missing-kit' }, {}],
         [{ version: 1, data: { ...UNOWNED, kit: {} } }, { kind: 'missing-gain' }, {}],
         [
+            { version: 1, data: { ...UNOWNED, kit: { circuitCrunch: true } } },
+            { kind: 'missing-gain' },
+            { circuitCrunch: true },
+        ],
+        [
+            { version: 1, data: { ...UNOWNED, kit: { masterGain: 0.2, modalVoicing: 'named', circuitCrunch: true } } },
+            { kind: 'value', value: 0.2 },
+            { modalVoicing: 'named', circuitCrunch: true },
+        ],
+        [{ version: 1, data: { ...UNOWNED, kit: { masterGain: 0.2 } } }, { kind: 'value', value: 0.2 }, {}],
+        [
+            { version: 1, data: { ...UNOWNED, kit: { masterGain: 0.2, modalVoicing: 'future-mode' } } },
+            { kind: 'value', value: 0.2 },
+            { modalVoicing: 'future-mode' },
+        ],
+        [
             { version: 1, data: { ...UNOWNED, kit: { masterGain: 0, swing: 0.3 } } },
             { kind: 'value', value: 0 },
             { swing: 0.3 },

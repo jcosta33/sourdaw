@@ -180,6 +180,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
     test('loading Sourdough 808 selects that kit and remaps Closed HH to CH', async ({ page }) => {
         const created = await requireToasterProject(page);
         expect(created.raw.deviceState?.data.kit).toMatchObject({
+            modalVoicing: 'named',
             pads: Array.from({ length: 16 }, () => ({ engineParams: { resonator_tuning: 1 } })),
         });
         const closedHh = page.getByRole('button', { name: 'Trigger Closed HH', exact: true });
@@ -364,6 +365,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const { masterGain: originalGain, ...originalKit } = runtimeBefore.state.kit;
         const { masterGain: committedGain, ...committedKit } = runtimeCommitted.state.kit;
         expect(originalGain).toBe(1);
+        expect(originalKit).not.toHaveProperty('modalVoicing');
         expect(committedGain).toBe(values.at(-1));
         expect(committedKit).toEqual(originalKit);
         expect(runtimeCommitted.state.selectedPadIndex).toBe(runtimeBefore.state.selectedPadIndex);
