@@ -103,6 +103,9 @@ describe.each(scripts)('%s', (script) => {
             ? `https://github.com/sgossner/VSCO-2-CE/tree/${LEVAIN_SOURCE.revision}/`
             : 'https://api.github.com/repos/sgossner/VSCO-2-CE/contents/';
         expect(requests.every((request) => request.startsWith(prefix))).toBe(true);
+        const directTree = `https://github.com/sgossner/VSCO-2-CE/tree/${LEVAIN_SOURCE.revision}/`;
+        expect(requests).not.toContain(`${directTree}Strings/Solo%20Violin/Arco%20Vib`);
+        expect(requests.includes(`${directTree}Strings/Solo%20Violin/spic`)).toBe(script.includes('-direct'));
         expect(manifest.articulations.some((entry: { extra?: string }) => entry.extra === 'untyped')).toBe(
             script.includes('-direct')
         );
