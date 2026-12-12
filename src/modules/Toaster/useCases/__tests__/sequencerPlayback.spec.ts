@@ -382,7 +382,7 @@ describe('startSequencer', () => {
     });
 
     it.each([
-        ['snare-808', false, 15],
+        ['snare-808', undefined, 15],
         ['modal-metal', 'named', 31],
         ['modal-metal', undefined, 7],
     ] as const)(
