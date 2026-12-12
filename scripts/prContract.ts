@@ -690,8 +690,21 @@ export function composeReviewCommentBody(content: ReviewCommentContent, context 
 export const GUARD_FAILURES_DIR = '.agents/guard-failures';
 export type GuardFailureReason = 'leak' | 'memory' | 'monitor' | 'pressure' | 'timeout';
 
+export type GuardOriginalEvidence = {
+    reason: GuardFailureReason;
+    phase: 'ready' | 'spawning' | 'running' | 'unavailable';
+    run: {
+        token: string;
+        supervisor: { pid: number; startedAt: string; startTicks?: number };
+        directoryIdentity: string;
+    } | null;
+    process: 'exited' | 'unknown' | 'not-started';
+    storage: 'removed' | 'held' | 'unknown' | 'unavailable';
+};
+
 export type GuardFailureReceipt = {
     version: 1;
+    original?: GuardOriginalEvidence;
     lane: string;
     branch: string;
     headSha: string;
@@ -712,6 +725,67 @@ const GUARD_FAILURE_REASONS = new Set<GuardFailureReason>(['leak', 'memory', 'mo
 
 export function isGuardFailureReason(value: unknown): value is GuardFailureReason {
     return typeof value === 'string' && GUARD_FAILURE_REASONS.has(value as GuardFailureReason);
+}
+
+function parseGuardOriginalEvidence(value: unknown, label: string): GuardOriginalEvidence {
+    const bad = (): never => fail(`${label} original evidence is invalid`);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return bad();
+    }
+    const item = value as Record<string, unknown>;
+    const only = (record: Record<string, unknown>, keys: string[]) =>
+        Object.keys(record).every((key) => keys.includes(key));
+    if (
+        !only(item, ['reason', 'phase', 'run', 'process', 'storage']) ||
+        !isGuardFailureReason(item.reason) ||
+        typeof item.phase !== 'string' ||
+        !['ready', 'spawning', 'running', 'unavailable'].includes(item.phase) ||
+        typeof item.process !== 'string' ||
+        !['exited', 'unknown', 'not-started'].includes(item.process) ||
+        typeof item.storage !== 'string' ||
+        !['removed', 'held', 'unknown', 'unavailable'].includes(item.storage)
+    ) {
+        return bad();
+    }
+    if (item.run !== null) {
+        if (typeof item.run !== 'object' || Array.isArray(item.run)) {
+            return bad();
+        }
+        const run = item.run as Record<string, unknown>;
+        if (
+            !only(run, ['token', 'supervisor', 'directoryIdentity']) ||
+            typeof run.token !== 'string' ||
+            !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(run.token) ||
+            typeof run.directoryIdentity !== 'string' ||
+            run.directoryIdentity.length > 100 ||
+            !/^\d+:\d+$/.test(run.directoryIdentity) ||
+            typeof run.supervisor !== 'object' ||
+            run.supervisor === null ||
+            Array.isArray(run.supervisor)
+        ) {
+            return bad();
+        }
+        const supervisor = run.supervisor as Record<string, unknown>;
+        if (
+            !only(supervisor, ['pid', 'startedAt', 'startTicks']) ||
+            !Number.isInteger(supervisor.pid) ||
+            (supervisor.pid as number) <= 0 ||
+            (supervisor.pid as number) > 2 ** 31 - 1 ||
+            typeof supervisor.startedAt !== 'string' ||
+            supervisor.startedAt.length === 0 ||
+            supervisor.startedAt.length > 200 ||
+            supervisor.startedAt.trim() !== supervisor.startedAt ||
+            /[\p{Cc}\p{Zl}\p{Zp}]/u.test(supervisor.startedAt) ||
+            (supervisor.startTicks !== undefined &&
+                (!Number.isSafeInteger(supervisor.startTicks) || (supervisor.startTicks as number) < 0))
+        ) {
+            return bad();
+        }
+    }
+    if (item.run === null && (item.phase !== 'unavailable' || item.storage === 'removed' || item.storage === 'held')) {
+        return bad();
+    }
+    return value as GuardOriginalEvidence;
 }
 
 export function parseGuardFailureReceipt(raw: string, label = 'guard-failure receipt'): GuardFailureReceipt {
@@ -781,6 +855,9 @@ export function parseGuardFailureReceipt(raw: string, label = 'guard-failure rec
     }
     return {
         version: 1,
+        ...(candidate.original === undefined
+            ? {}
+            : { original: parseGuardOriginalEvidence(candidate.original, label) }),
         lane: candidate.lane,
         branch: candidate.branch,
         headSha: candidate.headSha,
