@@ -5,8 +5,10 @@ import { TOASTER_KIT_STATE_VERSION, type toToasterKitState } from './ToasterKitS
 type Chunk = ReturnType<typeof toToasterKitState>;
 type Fields = Chunk['data'];
 
-export type ToasterMasterGainCapture =
-    { kind: 'missing-chunk' } | { kind: 'missing-kit' } | { kind: 'missing-gain' } | { kind: 'value'; value: number };
+type MissingMasterGain =
+    { kind: 'missing-chunk'; seedModalVoicing?: 'named' } | { kind: 'missing-kit' } | { kind: 'missing-gain' };
+
+export type ToasterMasterGainCapture = MissingMasterGain | { kind: 'value'; value: number };
 
 type CurrentMaster = {
     chunk: Chunk | null;
@@ -54,12 +56,33 @@ function matchesMasterCapture(current: ToasterMasterGainCapture, expected: Toast
         return current.kind === 'value' && current.value === expected.value;
     }
     if (expected.kind === 'missing-chunk') {
-        return current.kind !== 'value';
+        // Only a replay against real absence can own the marker it creates.
+        return expected.seedModalVoicing === 'named' ? current.kind === 'missing-chunk' : current.kind !== 'value';
     }
     if (expected.kind === 'missing-kit') {
         return current.kind === 'missing-kit' || current.kind === 'missing-gain';
     }
     return current.kind === expected.kind;
+}
+
+function withMasterGain(kit: Fields | null, before: ToasterMasterGainCapture, masterGain: number): Fields {
+    if (before.kind === 'missing-chunk' && before.seedModalVoicing === 'named') {
+        return { modalVoicing: before.seedModalVoicing, masterGain };
+    }
+    return { ...kit, masterGain };
+}
+
+function keepKitAfterRemovingGain(chunk: Chunk, withoutGain: Fields, after: MissingMasterGain): boolean {
+    if (after.kind === 'missing-chunk' && after.seedModalVoicing === 'named') {
+        // Removing our seed is safe only while the chunk still consists solely of our writes.
+        // If a peer removed the marker, keep the empty kit: absence would select named voicing again.
+        return (
+            withoutGain.modalVoicing !== after.seedModalVoicing ||
+            Object.keys(withoutGain).length !== 1 ||
+            Object.keys(chunk.data).length !== 1
+        );
+    }
+    return after.kind === 'missing-gain' || Object.keys(withoutGain).length > 0;
 }
 
 /** Preserve siblings the current project holds, even when replaying an older edit. */
@@ -75,7 +98,7 @@ export function compileToasterMasterGainPatch(
         return {
             nextChunk: {
                 version: TOASTER_KIT_STATE_VERSION,
-                data: { ...chunk?.data, kit: { ...kit, masterGain: after.value } },
+                data: { ...chunk?.data, kit: withMasterGain(kit, before, after.value) },
             },
         };
     }
@@ -84,7 +107,7 @@ export function compileToasterMasterGainPatch(
     }
 
     const { masterGain: _masterGain, ...withoutGain } = kit;
-    if (after.kind === 'missing-gain' || Object.keys(withoutGain).length > 0) {
+    if (keepKitAfterRemovingGain(chunk, withoutGain, after)) {
         return { nextChunk: { ...chunk, data: { ...chunk.data, kit: withoutGain } } };
     }
     const { kit: _kit, ...withoutKit } = chunk.data;

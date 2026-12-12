@@ -3,11 +3,29 @@ import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { type ToasterMasterGainAction } from '../events/toasterAppActions';
 import { fromToasterKitState } from '../models/ToasterKitState';
+import { type ToasterMasterGainCapture } from '../models/ToasterMasterGainPatch';
 
 import { getToasterMasterGainTarget } from './getToasterMasterGainTarget';
 
 function clampMasterGain(value: number): number {
     return clampDeviceParameterValue({ deviceType: DEVICE_TYPE_IDS.toaster, paramId: 'masterGain', value });
+}
+
+function readMasterGainEdit({
+    capture,
+    chunk,
+}: NonNullable<ReturnType<typeof getToasterMasterGainTarget>>['current']): {
+    before: ToasterMasterGainCapture;
+    value: number;
+} {
+    if (capture.kind === 'value') {
+        return { before: capture, value: capture.value };
+    }
+    const { masterGain: value, modalVoicing } = fromToasterKitState(chunk);
+    if (capture.kind === 'missing-chunk' && modalVoicing === 'named') {
+        return { before: { ...capture, seedModalVoicing: modalVoicing }, value };
+    }
+    return { before: capture, value };
 }
 
 export function captureToasterMasterGainEdit(deviceId: string) {
@@ -16,8 +34,7 @@ export function captureToasterMasterGainEdit(deviceId: string) {
         return null;
     }
     const { trackId, deviceIds, current } = target;
-    const before = current.capture;
-    const value = before.kind === 'value' ? before.value : fromToasterKitState(current.chunk).masterGain;
+    const { before, value } = readMasterGainEdit(current);
     if (clampMasterGain(value) !== value) {
         return null;
     }

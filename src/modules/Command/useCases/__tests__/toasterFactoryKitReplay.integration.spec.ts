@@ -392,43 +392,56 @@ describe('Toaster factory kit history through production Command and document st
         expect(undoStore.value?.future).toEqual([]);
     });
 
-    it('restores an absent Master chunk and replays a committed zero after opening both session stacks', async () => {
-        seed();
-        const action = masterGain({ kind: 'missing-chunk' }, 0);
-        const after = { version: 1, data: { kit: { masterGain: 0 } } };
-        macroStore.set({ macros: [], recording: true, currentRecording: [] });
-        await executeAppAction(action);
-        expectChunk(after);
-        expect(undoStore.value?.past).toMatchObject([
-            {
-                label: 'Set Toaster Master gain',
-                action,
-                inverseAction: {
-                    type: action.type,
-                    payload: { before: action.payload.after, after: action.payload.before },
+    it.each([
+        ['historical', { kind: 'missing-chunk' }, {}],
+        ['named', { kind: 'missing-chunk', seedModalVoicing: 'named' }, { modalVoicing: 'named' }],
+    ] as const)(
+        'replays a %s first Master edit after reopening both session stacks',
+        async (_mode, capture, markers) => {
+            seed();
+            const action = masterGain(capture, 0);
+            const after = { version: 1, data: { kit: { ...markers, masterGain: 0 } } };
+            macroStore.set({ macros: [], recording: true, currentRecording: [] });
+            await executeAppAction(action);
+            expectChunk(after);
+            expect(undoStore.value?.past).toMatchObject([
+                {
+                    label: 'Set Toaster Master gain',
+                    action,
+                    inverseAction: {
+                        type: action.type,
+                        payload: { before: action.payload.after, after: action.payload.before },
+                    },
+                    redoAction: action,
                 },
-                redoAction: action,
-            },
-        ]);
-        expect(macroStore.value?.currentRecording).toEqual([]);
+            ]);
+            expect(macroStore.value?.currentRecording).toEqual([]);
 
-        await persistAndReopen();
-        expect(undoStore.value?.past).toHaveLength(1);
-        await undo();
-        expectChunk(null);
-        expect(undoStore.value?.future).toHaveLength(1);
+            await persistAndReopen();
+            expectChunk(after);
+            expect(undoStore.value?.past).toHaveLength(1);
+            await undo();
+            expectChunk(null);
+            expect(undoStore.value?.future).toHaveLength(1);
 
-        await persistAndReopen();
-        expect(undoStore.value?.future).toHaveLength(1);
-        await redo();
-        expectChunk(after);
-        expect(undoStore.value?.past).toHaveLength(1);
-        expect(undoStore.value?.future).toEqual([]);
-    });
+            await persistAndReopen();
+            expect(undoStore.value?.future).toHaveLength(1);
+            await redo();
+            expectChunk(after);
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.future).toEqual([]);
+        }
+    );
 
     it.each([
         [{ version: 1, data: UNOWNED }, { kind: 'missing-kit' }, {}],
         [{ version: 1, data: { ...UNOWNED, kit: {} } }, { kind: 'missing-gain' }, {}],
+        [{ version: 1, data: { ...UNOWNED, kit: { masterGain: 0.2 } } }, { kind: 'value', value: 0.2 }, {}],
+        [
+            { version: 1, data: { ...UNOWNED, kit: { masterGain: 0.2, modalVoicing: 'future-mode' } } },
+            { kind: 'value', value: 0.2 },
+            { modalVoicing: 'future-mode' },
+        ],
         [
             { version: 1, data: { ...UNOWNED, kit: { masterGain: 0, swing: 0.3 } } },
             { kind: 'value', value: 0 },
@@ -476,6 +489,52 @@ describe('Toaster factory kit history through production Command and document st
         await redo();
         expectChunk({ version: 1, data: { ...UNOWNED, kit: { pads, masterGain: 0.3 } } });
     });
+
+    it.each([
+        ['a peer pad and data fields', { ...UNOWNED, kit: { modalVoicing: 'named', pads: [{ volume: 0.42 }] } }],
+        ['only outer metadata', { ...UNOWNED, kit: { modalVoicing: 'named' } }],
+        ['a peer marker removal', { kit: {} }],
+        ['a peer marker replacement', { kit: { modalVoicing: 'future-mode' } }],
+    ] satisfies [string, Chunk['data']][])(
+        'keeps %s when undoing a seeded Master edit and refuses to take ownership on redo',
+        async (_name, data) => {
+            seed();
+            await executeAppAction(masterGain({ kind: 'missing-chunk', seedModalVoicing: 'named' }, 0.3));
+            expectChunk({ version: 1, data: { kit: { modalVoicing: 'named', masterGain: 0.3 } } });
+            const peer = { version: 1, data: { ...data, kit: { ...data.kit, masterGain: 0.3 } } };
+            mutateCrdtDoc<Root>({
+                id: 'root',
+                changeFn: (document) => {
+                    const device = document.tracks.tracks[0]?.devices[0];
+                    if (!device) {
+                        throw new Error('Expected the Toaster after the Master edit');
+                    }
+                    device.deviceState = peer;
+                },
+            });
+            projectCrdtToStores({ resetProjections: true });
+            const afterUndo = { version: 1, data };
+
+            await undo();
+            expectChunk(afterUndo);
+            await redo();
+            expectChunk(afterUndo);
+            expect(undoStore.value?.future).toHaveLength(1);
+        }
+    );
+
+    it.each(['future-mode', null, true])(
+        'rejects a malformed seed of %j before writing Master gain',
+        async (seedModalVoicing) => {
+            seed();
+            const action = masterGain({ kind: 'missing-chunk' }, 0.3);
+            Object.assign(action.payload.before, { seedModalVoicing });
+
+            await expect(executeAppActionBatch([action])).resolves.toMatchObject({ status: 'conflicted', actions: [] });
+            expectChunk(null);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+    );
 
     it.each([
         {

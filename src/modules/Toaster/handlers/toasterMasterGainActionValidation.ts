@@ -25,10 +25,17 @@ function isMasterCapture(value: unknown): value is ToasterMasterGainCapture {
                 gain
         );
     }
-    return (
-        Object.keys(value).length === 1 &&
-        (value.kind === 'missing-chunk' || value.kind === 'missing-kit' || value.kind === 'missing-gain')
-    );
+    return isMissingMasterCapture(value);
+}
+
+function isMissingMasterCapture(value: Record<string, unknown>): boolean {
+    const keys = Object.keys(value).length;
+    if (value.kind === 'missing-chunk') {
+        return (
+            keys === 1 || (keys === 2 && Object.hasOwn(value, 'seedModalVoicing') && value.seedModalVoicing === 'named')
+        );
+    }
+    return keys === 1 && (value.kind === 'missing-kit' || value.kind === 'missing-gain');
 }
 
 function hasDistinctDeviceIds(deviceIds: unknown, deviceId: string): boolean {
