@@ -591,20 +591,17 @@ describe('production Oxlint public-plugin migration', () => {
         });
         expect(baselines.length).toBeLessThanOrEqual(1);
         const baseline = baselines[0];
-        if (baseline === undefined) {
-            expect(sizeBaselineFiles).toEqual([]);
-            return;
+        if (baseline !== undefined && (!isRecord(baseline) || !isRecord(baseline.rules))) {
+            throw new Error('The native size warning baseline is invalid');
         }
-        if (!isRecord(baseline) || !isRecord(baseline.rules)) {
-            throw new Error('The native size warning baseline is missing');
-        }
-        expect(baseline.files).toEqual(sizeBaselineFiles);
-        expect(baseline.rules).toEqual({
+        const rules = {
             'max-lines': ['warn', { max: 600, skipBlankLines: true, skipComments: true }],
             'max-lines-per-function': ['warn', { max: 100, skipBlankLines: true, skipComments: true, IIFEs: true }],
             'max-depth': ['warn', 4],
             complexity: ['warn', 20],
-        });
+        };
+        expect(baseline?.files ?? []).toEqual(sizeBaselineFiles);
+        expect(baseline?.rules).toEqual(baseline === undefined ? undefined : rules);
     });
 
     it('runs the native and cofix configurations after the last warning override is retired', () => {
