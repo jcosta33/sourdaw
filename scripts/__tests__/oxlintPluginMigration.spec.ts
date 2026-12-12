@@ -16,7 +16,9 @@ import { clearCaches } from '@typescript-eslint/parser';
 import { ESLint, type Linter } from 'eslint';
 import { describe, expect, it, vi } from 'vitest';
 
-import { sizeBaselineFiles } from '../../eslint.size-baseline.mjs';
+import { readNativeSizeBaseline } from '../lintSizeCeilings';
+
+const sizeBaselineFiles = readNativeSizeBaseline(process.cwd());
 import { buildEslintArgv, eslintEnvironment } from '../runLint.ts';
 
 import { configuredSourdawRules } from './helpers/configuredSourdawRules.ts';
@@ -25,7 +27,6 @@ import {
     createLintWorkspace,
     lintBaselineMigratedRules,
     lintLegacyCoreRule,
-    lintMigratedFile,
     lintMigratedRules,
     lintNativeCoreRule,
     runProductionLint,
@@ -588,8 +589,12 @@ describe('production Oxlint public-plugin migration', () => {
             const setting = entry.rules['max-lines'];
             return (Array.isArray(setting) ? setting[0] : setting) === 'warn';
         });
-        expect(baselines).toHaveLength(1);
+        expect(baselines.length).toBeLessThanOrEqual(1);
         const baseline = baselines[0];
+        if (baseline === undefined) {
+            expect(sizeBaselineFiles).toEqual([]);
+            return;
+        }
         if (!isRecord(baseline) || !isRecord(baseline.rules)) {
             throw new Error('The native size warning baseline is missing');
         }
@@ -602,6 +607,50 @@ describe('production Oxlint public-plugin migration', () => {
         });
     });
 
+    it('runs the native and cofix configurations after the last warning override is retired', () => {
+        const root = createLintWorkspace();
+        try {
+            const path = join(root, '.oxlint-plugins.json');
+            const config = JSON.parse(readFileSync(path, 'utf8'));
+            config.overrides = config.overrides.filter((entry: { rules?: Record<string, unknown> }) => {
+                const setting = entry.rules?.['max-lines'];
+                return (Array.isArray(setting) ? setting[0] : setting) !== 'warn';
+            });
+            writeFileSync(path, JSON.stringify(config));
+            mkdirSync(join(root, 'src/app'), { recursive: true });
+            const fixture = join(root, 'src/app/retired-size.ts');
+            writeFileSync(
+                fixture,
+                'export function f(a: boolean) { if (a) { if (a) { if (a) { if (a) { if (a) return 1; } } } } return 0; }\n'
+            );
+            const native = spawnSync(
+                resolve('node_modules/.bin/oxlint'),
+                ['--config=.oxlint-plugins.json', '--threads=2', '--format=json', fixture],
+                { cwd: root, encoding: 'utf8', timeout: 60_000 }
+            );
+            expect(native.status, native.stderr).toBe(1);
+            const result = JSON.parse(native.stdout);
+            expect(
+                result.diagnostics.some(
+                    (item: { code: string; severity: string }) =>
+                        item.code.includes('max-depth') && item.severity === 'error'
+                )
+            ).toBe(true);
+            const query =
+                "import { ESLint } from 'eslint'; const config = await new ESLint().calculateConfigForFile('src/app/retired-size.ts'); console.log(JSON.stringify(config.rules['max-depth']));";
+            const cofix = spawnSync(process.execPath, ['--input-type=module', '-e', query], {
+                cwd: root,
+                encoding: 'utf8',
+                timeout: 60_000,
+                env: eslintEnvironment(process.env, true),
+            });
+            expect(cofix.status, cofix.stderr).toBe(0);
+            expect(JSON.parse(cofix.stdout)[0]).toBe(2);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 120_000);
+
     it.each(
         coreMigrationCases
             .map((fixture, index) => ({ ...fixture, index }))
@@ -609,15 +658,15 @@ describe('production Oxlint public-plugin migration', () => {
     )(
         'preserves baseline warning boundary for $rule (frozen case $index)',
         ({ rule, invalid, valid }) => {
-            expect(sizeBaselineFiles).toContain('scripts/resourceGuard.ts');
             const rejected = lintBaselineMigratedRules(invalid);
             const warnings = rejected.messages.filter((message) => message.ruleId === `eslint/${rule}`);
+            const baselineSeverity = sizeBaselineFiles.length === 0 ? 'error' : 'warning';
             expect(warnings, rejected.output).not.toEqual([]);
             expect(
                 warnings.map((message) => message.severity),
                 rejected.output
-            ).toEqual(warnings.map(() => 'warning'));
-            expect(rejected.status, rejected.output).toBe(0);
+            ).toEqual(warnings.map(() => baselineSeverity));
+            expect(rejected.status, rejected.output).toBe(sizeBaselineFiles.length === 0 ? 1 : 0);
             const accepted = lintBaselineMigratedRules(valid);
             expect(
                 accepted.messages.filter((message) => message.ruleId === `eslint/${rule}`),
@@ -665,21 +714,6 @@ describe('production Oxlint public-plugin migration', () => {
         },
         120_000
     );
-
-    it('preserves warnings on an actual baseline file rather than disabling its checks', () => {
-        const result = lintMigratedFile('scripts/resourceGuard.ts');
-        const messages = result.messages.filter((message) =>
-            ['eslint/max-lines', 'eslint/max-lines-per-function', 'eslint/max-depth', 'eslint/complexity'].includes(
-                message.ruleId
-            )
-        );
-        expect(messages, result.output).not.toEqual([]);
-        expect(
-            messages.map((message) => message.severity),
-            result.output
-        ).toEqual(messages.map(() => 'warning'));
-        expect(result.status, result.output).toBe(0);
-    }, 60_000);
 
     it.each([
         ['preserve-caught-error', "try { JSON.parse('bad'); } catch (error) { throw new Error(String(error)); }\n"],
