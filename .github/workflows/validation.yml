@@ -1110,14 +1110,38 @@ jobs:
         run: |
           set -euo pipefail
           sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static
-          kernel_version=$(apt-cache depends linux-image-virtual | sed -n 's/^ *Depends: linux-image-\([0-9][^ ]*-generic\)$/\1/p')
-          if [ -z "$kernel_version" ] || [ "$(printf '%s\n' "$kernel_version" | wc -l)" -ne 1 ]; then
-            echo "::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}"
-            exit 1
-          fi
           guest_root="$RUNNER_TEMP/guest-kernel"
           mkdir -p "$guest_root/debs"
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version"
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -euo pipefail -c '
+            guest_root=$1
+            . /etc/os-release
+            apt_root=$(mktemp -d)
+            trap "rm -rf -- \"$apt_root\"" EXIT
+            chmod 755 "$apt_root"
+            mkdir -p "$apt_root/lists/partial"
+            for suite in "$VERSION_CODENAME" "$VERSION_CODENAME-updates" "$VERSION_CODENAME-security"; do
+              printf "deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu %s main\n" "$suite" >> "$apt_root/sources.list"
+            done
+            apt_options=(
+              -o "Dir::Etc::sourcelist=$apt_root/sources.list"
+              -o "Dir::Etc::sourceparts=-"
+              -o "Dir::State::lists=$apt_root/lists"
+              -o "Dir::Cache::pkgcache="
+              -o "Dir::Cache::srcpkgcache="
+              -o "Acquire::Languages=none"
+              -o "APT::Update::Error-Mode=any"
+            )
+            apt-get "${apt_options[@]}" update
+            kernel_version=$(apt-cache "${apt_options[@]}" depends linux-image-virtual | sed -n "s/^ *Depends: linux-image-\([0-9][^ ]*-generic\)$/\1/p")
+            if [ -z "$kernel_version" ] || [ "$(printf "%s\n" "$kernel_version" | wc -l)" -ne 1 ]; then
+              echo "::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}"
+              exit 1
+            fi
+            cd "$guest_root/debs"
+            apt-get "${apt_options[@]}" download "linux-image-$kernel_version" "linux-modules-$kernel_version"
+            printf "%s\n" "$kernel_version" > "$guest_root/kernel-version"
+          ' _ "$guest_root"
+          kernel_version=$(cat "$guest_root/kernel-version")
           for package in "$guest_root"/debs/*.deb; do
             dpkg-deb -x "$package" "$guest_root"
           done

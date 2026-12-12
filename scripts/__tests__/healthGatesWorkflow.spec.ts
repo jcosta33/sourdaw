@@ -2008,8 +2008,35 @@ function assertAptRoutesFiltered(set: WorkflowSet): void {
                 if (typeof step.run !== 'string') {
                     continue;
                 }
-                for (const line of step.run.split('\n')) {
-                    if (APT_COMMAND.test(line) && !line.includes(APT_FEED_FILTER)) {
+                const lines = step.run.split('\n');
+                let guardedStart = -1;
+                let guardedEnd = -1;
+                if (
+                    file === 'validation.yml' &&
+                    jobId === 'native-linux' &&
+                    step.name === 'Fetch a generic kernel with the ALSA sequencer'
+                ) {
+                    guardedStart = lines.findIndex(
+                        (line) =>
+                            line.trim() ===
+                            `sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -euo pipefail -c '`
+                    );
+                    if (guardedStart !== -1) {
+                        guardedEnd = lines.findIndex(
+                            (line, index) => index > guardedStart && line.trim() === `' _ "$guest_root"`
+                        );
+                        if (
+                            guardedEnd === -1 ||
+                            lines.slice(guardedStart + 1, guardedEnd).some((line) => line.includes("'"))
+                        ) {
+                            guardedStart = -1;
+                            guardedEnd = -1;
+                        }
+                    }
+                }
+                for (const [index, line] of lines.entries()) {
+                    const insideGuardedShell = index > guardedStart && index < guardedEnd;
+                    if (APT_COMMAND.test(line) && !line.includes(APT_FEED_FILTER) && !insideGuardedShell) {
                         throw new Error(
                             `${file} job ${jobId} step ${String(step.name)} must run apt through the Microsoft apt feed filter`
                         );
@@ -4757,6 +4784,37 @@ describe('health gates workflow contract', () => {
             step.run = run.replace(`${APT_FEED_FILTER} `, '');
             expect(() => assertAptRoutesFiltered(unfiltered)).toThrow(
                 `${file} job ${jobId} step ${stepName} must run apt through the Microsoft apt feed filter`
+            );
+        }
+
+        const guestStepName = 'Fetch a generic kernel with the ALSA sequencer';
+        const wrapper = `sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -euo pipefail -c '`;
+        const closing = `' _ "$guest_root"`;
+        const mutations: ReadonlyArray<readonly [string, (run: string) => string]> = [
+            ['before', (run) => run.replace(wrapper, `apt-get update\n${wrapper}`)],
+            ['after', (run) => run.replace(closing, `${closing}\napt-get update`)],
+            ['missing wrapper', (run) => run.replace(wrapper, `bash -euo pipefail -c '`)],
+            ['missing deadline', (run) => run.replace(wrapper, wrapper.replace('--deadline 8m -- ', ''))],
+            ['commented wrapper', (run) => run.replace(wrapper, `# ${wrapper}`)],
+            ['missing closing quote', (run) => run.replace(closing, `_ "$guest_root"`)],
+            [
+                'premature closing quote',
+                (run) =>
+                    run.replace(
+                        'apt-get "${apt_options[@]}" update',
+                        "echo '\n" + 'apt-get "${apt_options[@]}" update'
+                    ),
+            ],
+        ];
+        for (const [label, mutate] of mutations) {
+            const unfiltered = cloneWorkflows(`unfiltered guest kernel ${label}`);
+            const step = stepNamed(jobAt(unfiltered.validation, 'native-linux'), guestStepName);
+            const run = stringAt(step, 'run');
+            expect(run).toContain(wrapper);
+            expect(run).toContain(closing);
+            step.run = mutate(run);
+            expect(() => assertAptRoutesFiltered(unfiltered)).toThrow(
+                `validation.yml job native-linux step ${guestStepName} must run apt through the Microsoft apt feed filter`
             );
         }
 
