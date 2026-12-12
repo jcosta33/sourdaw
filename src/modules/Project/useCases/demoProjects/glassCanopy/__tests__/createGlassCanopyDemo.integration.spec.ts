@@ -265,6 +265,7 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         'Forest Air': 'Master',
     };
     for (const track of playableTracks) {
+        expect(track.muted, `${track.name}: playable track is unmuted`).toBe(false);
         const expectedOutputBusName = expectedOutputBusByTrack[track.name];
         assert.isDefined(expectedOutputBusName, `${track.name}: expected output bus`);
         const expectedOutputBus = trackByName.get(expectedOutputBusName);
