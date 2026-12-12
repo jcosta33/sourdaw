@@ -693,8 +693,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 tap.port.close();
             },
             failureReceipt: async () => {
-                const start = starts.findLast((entry) => entry.side === 'baseline');
-                if (start === undefined) {
+                const start = starts.at(-1);
+                if (start === undefined || start.side !== 'baseline') {
                     return null;
                 }
                 const node = onsetNode;
@@ -712,6 +712,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 onsetHistory = null;
                 const result = window.measuredAuditionProbe?.residual() ?? null;
                 const supportedStart =
+                    starts.length === 1 &&
                     Number.isFinite(start.callTime) &&
                     (start.requestedWhen === null ||
                         (Number.isFinite(start.requestedWhen) && start.requestedWhen <= start.callTime)) &&
@@ -859,7 +860,9 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         : Math.min(source.length, (fitted.at(-1)?.frame ?? origin) - origin + 128 + 256);
                 const expectedFit = Array.from(source.subarray(fitFrom, fitTo));
                 let limitation: string | null = null;
-                if (!supportedStart) {
+                if (starts.length !== 1) {
+                    limitation = 'unavailable: multiple source starts';
+                } else if (!supportedStart) {
                     limitation = 'unavailable: scheduled, offset, or duration-limited source start';
                 } else if (match === null) {
                     limitation = 'unavailable: ambiguous, truncated, interfered, or unadmitted phase';
@@ -1619,12 +1622,15 @@ test('auditions one genuine retained measured request before Confirm without pro
             /channelData|baselineIntegratedLoudness|previewIntegratedLoudness/
         );
     } finally {
-        await cleanupAfterFailure(() =>
-            test.info().attach('configured-provider-wire', {
-                body: JSON.stringify({ failures: provider.failures, requests: provider.requests }),
-                contentType: 'application/json',
-            })
-        );
-        await cleanupAfterFailure(() => provider.close());
+        try {
+            await cleanupAfterFailure(() =>
+                test.info().attach('configured-provider-wire', {
+                    body: JSON.stringify({ failures: provider.failures, requests: provider.requests }),
+                    contentType: 'application/json',
+                })
+            );
+        } finally {
+            await cleanupAfterFailure(() => provider.close());
+        }
     }
 });
