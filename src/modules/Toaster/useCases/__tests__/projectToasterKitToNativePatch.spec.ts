@@ -28,7 +28,7 @@ describe('projectToasterKitToNativePatch', () => {
         expect(patch.delay_time).toBe(kit.delayTime);
     });
 
-    it('projects the authored opt-in and its ordered reset when a legacy chunk replaces it', () => {
+    it('projects the authored opt-in and an explicit reset from a legacy chunk', () => {
         const authored = projectToasterKitToNativePatch({ deviceState: createDefaultToasterDeviceState() });
         const legacy = projectToasterKitToNativePatch({
             deviceState: { version: 1, data: { kit: { pads: [{ engineType: 'kick-808', tune: -5 }] } } },
@@ -38,8 +38,6 @@ describe('projectToasterKitToNativePatch', () => {
         expect(legacy.pad0_engine_type).toBe(authored.pad0_engine_type);
         expect(legacy.pad0_tune).toBe(-5);
         expect(legacy.pad0_resonator_tuning).toBe(0);
-        const keys = Object.keys(legacy).sort();
-        expect(keys.indexOf('pad0_engine_type')).toBeLessThan(keys.indexOf('pad0_resonator_tuning'));
     });
 
     it('produces only names the wire parameter carrier admits', () => {

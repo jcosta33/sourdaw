@@ -113,7 +113,7 @@ describe('handleAddDevice', () => {
         expect(result).toMatchObject({ status: 'written' });
     });
 
-    it('records application-owned Toaster creation state and replays the recorded state', () => {
+    it.each(['toaster', 'Toaster'])('records creation state and replays the recorded state for %s', (deviceType) => {
         const initialState = { version: 1, data: { kit: { pads: [{ engineParams: { resonator_tuning: 1 } }] } } };
         const olderState = { version: 1, data: { kit: { pads: [{ tune: -5 }] } } };
         setDeviceStateFactories({ toaster: () => initialState });
@@ -121,12 +121,13 @@ describe('handleAddDevice', () => {
         mocks.writeDeviceToProject.mockReturnValue({ id: 'device-1', parameterValues: {} });
         const action: Extract<AppAction, { type: 'addDevice' }> = {
             type: 'addDevice',
-            payload: { trackId: 't1', deviceId: 'device-1', deviceType: 'toaster', initialDeviceState: olderState },
+            payload: { trackId: 't1', deviceId: 'device-1', deviceType, initialDeviceState: olderState },
         };
 
         expect(handleAddDevice.execute(action)).toMatchObject({ status: 'conflict' });
         handleAddDevice.materializeCommandArguments?.(action);
         expect(action.payload.initialDeviceState).toEqual(initialState);
+        expect(handleAddDevice.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
         expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
         expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialState);
 
@@ -139,6 +140,7 @@ describe('handleAddDevice', () => {
                 replaysRecordedHistory: true,
             };
             handleAddDevice.materializeCommandArguments?.(recorded, replay);
+            expect(handleAddDevice.validate?.(recorded, replay)).toBe(true);
             expect(handleAddDevice.execute(recorded, replay)).toMatchObject({ status: 'written' });
             expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialDeviceState);
         }

@@ -9,6 +9,7 @@ import { type Device, type Track } from '../../stores/trackStore';
 import { writeDeviceToProject } from '../../useCases/device/addDevice';
 import { applyDeviceChainRuntimeDelta } from '../../useCases/device/applyDeviceChainRuntimeDelta';
 import { createDeviceState } from '../../useCases/device/deviceCreationState';
+import { findAddedDevicePlugin } from '../../useCases/device/findAddedDevicePlugin';
 import {
     getRuntimeDeviceDeltaPostCommitFailure,
     type RuntimeDeviceDeltaPostCommitError,
@@ -182,12 +183,17 @@ function isCommittedDeviceStillAuthoritative(trackId: string, committedDevice: D
     );
 }
 
+function resolveAddedDeviceType(deviceType: string): string {
+    return findAddedDevicePlugin(deviceType)?.id ?? deviceType;
+}
+
 function matchesDeviceCreationState(action: AddDeviceAction, context?: HandlerValidationContext): boolean {
     const { deviceType, initialDeviceState } = action.payload;
+    const addedDeviceType = resolveAddedDeviceType(deviceType);
     if (context?.replaysRecordedHistory) {
-        return initialDeviceState === undefined || deviceType === 'toaster';
+        return initialDeviceState === undefined || addedDeviceType === 'toaster';
     }
-    return jsonValuesEqual(initialDeviceState, createDeviceState(deviceType));
+    return jsonValuesEqual(initialDeviceState, createDeviceState(addedDeviceType));
 }
 
 export const handleAddDevice = createHandler<'addDevice'>({
@@ -195,7 +201,7 @@ export const handleAddDevice = createHandler<'addDevice'>({
         if (context?.undoEntryId !== undefined) {
             return;
         }
-        const state = createDeviceState(action.payload.deviceType);
+        const state = createDeviceState(resolveAddedDeviceType(action.payload.deviceType));
         if (state === undefined) {
             delete action.payload.initialDeviceState;
         } else {

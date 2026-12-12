@@ -8,7 +8,7 @@ let registeredCopiers: DeviceStateCopiers | null = null;
 /**
  * Some devices keep state outside the track, in their own module's document slot keyed by device id (a
  * Yeast rack). Arrangement may not import those modules, so the composition root
- * (`#/app/registerDeviceStatePorts`) fills one copier per device type once at boot, before any
+ * (`#/app/registerDeviceStateCopiers`) fills one copier per device type once at boot, before any
  * command can run.
  */
 export function setDeviceStateCopiers(copiers: DeviceStateCopiers): void {
@@ -23,7 +23,7 @@ export const deviceStateCopiers = {
     read(caller: string): DeviceStateCopiers {
         if (registeredCopiers === null) {
             throw new Error(
-                `${caller}: device state copiers are not registered; call registerDeviceStatePorts() from #/app/registerDeviceStatePorts (bootstrap does this)`
+                `${caller}: device state copiers are not registered; call registerDeviceStateCopiers() from #/app/registerDeviceStateCopiers (bootstrap does this)`
             );
         }
         return registeredCopiers;
