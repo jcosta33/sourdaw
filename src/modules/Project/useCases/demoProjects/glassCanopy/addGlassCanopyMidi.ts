@@ -56,7 +56,7 @@ const COUNTERMELODY = [
     { offset: 14, duration: 2, pitch: 64 },
 ] as const;
 
-function checked<T>(values: readonly T[], index: number): T {
+function checked<TValue>(values: readonly TValue[], index: number): TValue {
     const value = values[index];
     if (value === undefined) {
         throw new Error(`Missing Glass Canopy score entry at index ${index}`);
@@ -199,7 +199,7 @@ function bassStepNotes(spans: readonly Span[]): MidiNote[] {
 
 function timpaniNotes(): MidiNote[] {
     const notes: MidiNote[] = [];
-    for (let beat = SECTION.openSky; beat < SECTION.afterglow; beat += 8) {
+    for (let beat: number = SECTION.openSky; beat < SECTION.afterglow; beat += 8) {
         const root = harmonyAt(beat).bass + 12;
         notes.push(note(root, beat, 1.4, 66));
         notes.push(note(root, beat + 2.5, 0.8, 52));

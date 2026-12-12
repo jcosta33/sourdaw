@@ -5,7 +5,10 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    flushAutomergeStorageWrites,
+    resetAutomergeStorageProjections,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { markerStore, sanitizeTrackSnapshot, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
 import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -138,6 +141,15 @@ function expectColdReopenPreservesDurableState(): void {
     flushAutomergeStorageWrites();
     const loaded = Automerge.load<RawProjectRoot>(Automerge.save(current));
     expect(rawDurableSnapshot(loaded), 'serialized raw CRDT truth survives Automerge.load').toEqual(originalRaw);
+    resetAutomergeStorageProjections('root');
+    expect(projectedDurableSnapshot(), 'reopen starts from independently cleared projections').toEqual({
+        tracks: [],
+        notesByClipId: {},
+        ccByClipId: {},
+        pitchBendByClipId: {},
+        automationLanes: [],
+        chordTrack: { enabled: false, events: [] },
+    });
     replaceCrdtDocInLineage({ id: 'root', doc: loaded });
     expect(inspectCurrentAgentProjectRepairState(), 'loaded project repair inspection').toBeNull();
     expect(agentProjectRepairStateStore.value, 'published repair gate before hydration').toBeNull();
@@ -690,9 +702,9 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     expect(master.devices.map((device) => device.type)).toEqual([
         'builtin-eq',
         'gluten',
+        'builtin-stereo-widener',
         'proof',
         'builtin-lufs-meter',
-        'builtin-stereo-widener',
     ]);
     expect(master.devices.find((device) => device.type === 'builtin-lufs-meter')?.parameterValues).toMatchObject({
         'lufs-target': -18,

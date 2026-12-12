@@ -10,6 +10,14 @@ export function setupGlassCanopyMaster(masterTrack: Track): string {
         name: 'Canopy Width',
         params: { 'width-amount': 0.85, 'width-mono-bass-steep': 1 },
     });
-    masterTrack.devices = [...masterTrack.devices, widener];
+    const proofIndex = masterTrack.devices.findIndex((device) => device.type === 'proof');
+    if (proofIndex < 0) {
+        throw new Error('The cinematic master chain requires Proof');
+    }
+    masterTrack.devices = [
+        ...masterTrack.devices.slice(0, proofIndex),
+        widener,
+        ...masterTrack.devices.slice(proofIndex),
+    ];
     return widener.id;
 }
