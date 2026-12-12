@@ -2,6 +2,7 @@ import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+const CINEMATIC_TEMPLATE_NAME = /^Cinematic film 90 BPM D minor, /;
 
 async function add_track(page: import('@playwright/test').Page, kind: string): Promise<void> {
     await page.keyboard.press(`${MOD}+k`);
@@ -19,11 +20,11 @@ test.describe('Template Filtering and Loading', () => {
         await expect(page.getByText('Start a new project')).toBeVisible();
 
         await expect(page.getByRole('button', { name: 'EDM' })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
+        await expect(page.getByRole('button', { name: CINEMATIC_TEMPLATE_NAME })).toBeVisible();
 
         await page.getByRole('radio', { name: 'Film', exact: true }).click();
 
-        await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
+        await expect(page.getByRole('button', { name: CINEMATIC_TEMPLATE_NAME })).toBeVisible();
         await expect(page.getByRole('button', { name: 'EDM' })).toBeHidden();
     });
 
