@@ -357,6 +357,28 @@ for (const scale of [100, 125]) {
         expect(kickMute.top).toBeLessThan(kickName.bottom);
         expect(kickMute.bottom).toBeGreaterThan(kickName.top);
         const kickInputControl = kick.getByRole('combobox', { name: 'Audio input device' });
+        for (const width of [260, 280]) {
+            await resizeTrackList(page, widthHandle, width, scale);
+            await expect(kick).toHaveAttribute('aria-selected', 'true');
+            await kick.scrollIntoViewIfNeeded();
+            const name = await kick
+                .getByText('Kick', { exact: true })
+                .evaluate((element) => element.getBoundingClientRect().toJSON());
+            const input = await hitArea(kickInputControl);
+            expect(input.hitTest).toBe(true);
+            const nameCenter = (name.top + name.bottom) / 2;
+            if (width === 260) {
+                expect(input.bottom).toBeLessThanOrEqual(name.top);
+            } else {
+                expect(Math.abs((input.top + input.bottom) / 2 - nameCenter)).toBeLessThanOrEqual(1);
+            }
+            for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
+                const control = await hitArea(trackControl(kick, kind));
+                expect(control.hitTest).toBe(true);
+                expect(Math.abs((control.top + control.bottom) / 2 - nameCenter)).toBeLessThanOrEqual(1);
+            }
+        }
+        await resizeTrackList(page, widthHandle, 220, scale);
         await kickInputControl.focus();
         await page.keyboard.press('Shift+Tab');
         await expectKeyboardFocus(kick);
