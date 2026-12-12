@@ -40,13 +40,19 @@ function seedProject(): void {
 
 function seedAlternativeNameCollision(
     showVariationLanes: boolean,
-    ownerVisibility: 'visible' | 'hidden' | 'hidden-descendant' = 'visible'
+    ownerVisibility: 'visible' | 'hidden' | 'hidden-descendant' | 'collapsed-grandchild' = 'visible'
 ): void {
+    const parentIds = {
+        visible: null,
+        hidden: null,
+        'hidden-descendant': 'folder',
+        'collapsed-grandchild': 'inner-folder',
+    } as const;
     const tracks = [
         TrackDummy.create({
             id: 'open',
             name: 'Open Track',
-            parentId: ownerVisibility === 'hidden-descendant' ? 'folder' : null,
+            parentId: parentIds[ownerVisibility],
             hidden: ownerVisibility === 'hidden',
             activeAlternativeId: 'active',
             showVariationLanes,
@@ -80,6 +86,10 @@ function seedAlternativeNameCollision(
     ];
     if (ownerVisibility === 'hidden-descendant') {
         tracks.unshift(TrackDummy.create({ id: 'folder', name: 'Hidden Folder', kind: 'folder', hidden: true }));
+    }
+    if (ownerVisibility === 'collapsed-grandchild') {
+        tracks.unshift(TrackDummy.create({ id: 'inner-folder', kind: 'folder', parentId: 'outer-folder' }));
+        tracks.unshift(TrackDummy.create({ id: 'outer-folder', kind: 'folder', collapsed: true }));
     }
     trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
 }
@@ -118,6 +128,29 @@ function seedRepeatedTrackNameCollision(descendant: boolean, collapsed = false):
         })
     );
     trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+}
+
+function seedNestedTrackNameCollision(cyclic: boolean): void {
+    trackStore.set({
+        tracks: [
+            TrackDummy.create({
+                id: 'frozen',
+                name: 'Repeated Track',
+                frozen: true,
+                clips: [ClipDummy.create({ id: 'baked', name: 'Baked Clip' })],
+            }),
+            TrackDummy.create({
+                id: 'outer-folder',
+                kind: 'folder',
+                parentId: cyclic ? 'inner-folder' : null,
+                collapsed: !cyclic,
+            }),
+            TrackDummy.create({ id: 'inner-folder', kind: 'folder', parentId: 'outer-folder' }),
+            TrackDummy.create({ id: 'grandchild', name: 'Repeated Track', parentId: 'inner-folder' }),
+        ],
+        selectedTrackId: null,
+        ghostClips: [],
+    });
 }
 
 const hiddenTrackCases = [
@@ -291,6 +324,17 @@ describe('findWriteProtectionRefusal', () => {
         }
     );
 
+    it('does not qualify direct or time-operation refusals for alternatives on an outer-collapsed inner-expanded grandchild', () => {
+        seedAlternativeNameCollision(true, 'collapsed-grandchild');
+
+        expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
+            'Clip "Repeated Clip" on track "Open Track" is locked'
+        );
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
+            'Clip "Repeated Clip" on track "Open Track" is locked and this edit would move it; unlock the clip first'
+        );
+    });
+
     it('does not count the active alternative stale stored copy as a name collision', () => {
         trackStore.set({
             tracks: [
@@ -400,6 +444,24 @@ describe('findWriteProtectionRefusal', () => {
         expect(findWriteProtectionRefusal({ trackIds: ['frozen'] })).toBe('Track "Repeated Track" is frozen');
         expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 0 })).toBe(
             'Track "Repeated Track" is frozen and holds clip "Baked Clip", which this edit would move; unfreeze the track first'
+        );
+    });
+
+    it('does not qualify direct or time-operation refusals for an outer-collapsed inner-expanded grandchild', () => {
+        seedNestedTrackNameCollision(false);
+
+        expect(findWriteProtectionRefusal({ trackIds: ['frozen'] })).toBe('Track "Repeated Track" is frozen');
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 0 })).toBe(
+            'Track "Repeated Track" is frozen and holds clip "Baked Clip", which this edit would move; unfreeze the track first'
+        );
+    });
+
+    it('keeps direct and time-operation refusals qualified through an expanded ancestry cycle', () => {
+        seedNestedTrackNameCollision(true);
+
+        expect(findWriteProtectionRefusal({ trackIds: ['frozen'] })).toBe('Track "Repeated Track" (frozen) is frozen');
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 0 })).toBe(
+            'Track "Repeated Track" (frozen) is frozen and holds clip "Baked Clip", which this edit would move; unfreeze the track first'
         );
     });
 
