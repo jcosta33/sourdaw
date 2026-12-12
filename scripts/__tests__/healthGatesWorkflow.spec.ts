@@ -6331,9 +6331,7 @@ describe('health gates workflow contract', () => {
                 'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
             );
             expect(stringAt(shard, 'run')).toBe(
-                `node scripts/runIsolatedUnitShard.ts ${phase} ` +
-                    '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/' +
-                    count
+                `node scripts/runIsolatedUnitShard.ts ${phase} --context "\${{ steps.unit_isolation.outputs.context }}" --shard=\${{ matrix.shard }}/${count}`
             );
             const strategy = recordAt(unit, 'strategy');
             expect(recordAt(strategy, 'matrix').shard).toEqual(Array.from({ length: count }, (_, index) => index + 1));
