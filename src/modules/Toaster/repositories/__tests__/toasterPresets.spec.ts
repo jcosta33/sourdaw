@@ -49,10 +49,11 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('uses each factory preset’s name and enables circuit Crunch', () => {
+    it('uses each factory preset’s name and enables circuit Crunch and percussion shaping', () => {
         for (const preset of TOASTER_PRESETS) {
             expect(preset.kit.name).toBe(preset.name);
             expect(preset.kit.circuitCrunch, preset.id).toBe(true);
+            expect(preset.kit.percussionShaping, preset.id).toBe(true);
         }
     });
 
@@ -77,6 +78,7 @@ describe('TOASTER_PRESETS', () => {
         const baseline = createDefaultKit();
         expect(initPreset).toBeDefined();
         expect(baseline).not.toHaveProperty('circuitCrunch');
+        expect(baseline).not.toHaveProperty('percussionShaping');
         expect(baseline).not.toHaveProperty('modalVoicing');
 
         expect(initPreset?.kit).toEqual({
@@ -84,6 +86,7 @@ describe('TOASTER_PRESETS', () => {
             name: 'Blank Flour',
             circuitCrunch: true,
             modalVoicing: 'named',
+            percussionShaping: true,
             pads: baseline.pads.map((pad) => ({ ...pad, engineParams: { resonator_tuning: 1 } })),
         });
     });

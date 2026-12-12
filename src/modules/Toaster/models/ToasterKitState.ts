@@ -195,8 +195,11 @@ function readPatterns(value: unknown, fallback: ToasterKit): ToasterKit['pattern
     return patterns;
 }
 
-function readModalVoicing(value: unknown): Pick<ToasterKit, 'modalVoicing'> {
-    return value === 'named' ? { modalVoicing: 'named' } : {};
+function readKitVoicing(stored: Record<string, unknown>): Pick<ToasterKit, 'modalVoicing' | 'percussionShaping'> {
+    return {
+        ...(stored.modalVoicing === 'named' ? { modalVoicing: 'named' } : {}),
+        ...(stored.percussionShaping === true ? { percussionShaping: true } : {}),
+    };
 }
 
 /**
@@ -222,7 +225,7 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
     const stored = chunk.data.kit;
     const kit: ToasterKit = {
         ...fallback,
-        ...readModalVoicing(stored.modalVoicing),
+        ...readKitVoicing(stored),
         pads: readPads(stored.pads, fallback),
         patterns: readPatterns(stored.patterns, fallback),
     };

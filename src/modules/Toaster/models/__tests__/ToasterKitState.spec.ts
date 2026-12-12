@@ -17,6 +17,7 @@ describe('toasterKitState codec', () => {
         const authored = fromToasterKitState(created);
         expect(authored.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
         expect(authored.modalVoicing).toBe('named');
+        expect(authored.percussionShaping).toBe(true);
         expect(authored).not.toHaveProperty('circuitCrunch');
         expect(toToasterKitState(authored)).toEqual(created);
 
@@ -30,6 +31,7 @@ describe('toasterKitState codec', () => {
         ]) {
             const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
             expect(reopened).not.toHaveProperty('modalVoicing');
+            expect(reopened).not.toHaveProperty('percussionShaping');
             expect(reopened).not.toHaveProperty('circuitCrunch');
             expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
         }
@@ -116,6 +118,14 @@ describe('toasterKitState codec', () => {
         const chunk = toToasterKitState(createDefaultKit());
         (chunk.data.kit as Record<string, unknown>).modalVoicing = marker;
         expect(fromToasterKitState(chunk)).not.toHaveProperty('modalVoicing');
+    });
+
+    it.each([false, 1, null, 'true'])('keeps a percussion shaping marker of %j in legacy mode', (marker) => {
+        const chunk = createDefaultToasterDeviceState();
+        (chunk.data.kit as Record<string, unknown>).percussionShaping = marker;
+        const restored = fromToasterKitState(chunk);
+        expect(restored).not.toHaveProperty('percussionShaping');
+        expect(restored.modalVoicing).toBe('named');
     });
 
     it('stamps the envelope version so a later reader can identify the payload', () => {
