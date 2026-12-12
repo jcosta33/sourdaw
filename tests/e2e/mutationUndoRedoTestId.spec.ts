@@ -49,10 +49,14 @@ async function addMidiTrackFromEmptyState(page: Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
     await emptyStateMidiButton.waitFor({ state: 'visible' });
     await emptyStateMidiButton.click();
-    const midiRow = trackRows(page).filter({ hasText: /MIDI/i }).first();
+    const midiRow = trackRows(page).filter({ has: page.getByText('MIDI 1', { exact: true }) });
+    await expect(midiRow).toHaveCount(1);
     await midiRow.waitFor({ state: 'visible' });
+    const variations = midiRow.getByRole('button', { name: 'Variation lanes for MIDI 1', exact: true });
+    await expect(variations).toHaveAttribute('aria-pressed', 'false');
     await midiRow.getByText('MIDI 1', { exact: true }).click();
     await expect(midiRow).toHaveAttribute('aria-selected', 'true');
+    await expect(variations).toHaveAttribute('aria-pressed', 'false');
     await page.waitForTimeout(300);
 }
 
