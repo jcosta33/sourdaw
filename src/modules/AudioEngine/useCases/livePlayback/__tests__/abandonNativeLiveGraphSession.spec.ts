@@ -67,6 +67,8 @@ function armedAutomationPass(): LiveAutomationWriterPass {
             strips: new Map(),
             readTargets: () => [],
             readStrips: () => new Map(),
+            sendLevels: new Map(),
+            readSendLevels: () => new Map(),
             pending: null,
             inheritedHolds: [],
             observers: [],
