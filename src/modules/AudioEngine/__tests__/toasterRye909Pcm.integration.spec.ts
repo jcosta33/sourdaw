@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { captureOfflineToaster, getToasterPresetDeviceState, prepareOfflineToaster } from '#/modules/Toaster/useCases';
 
-import { shippedWasmModule } from '../../testing/shippedWasmModules';
-import { initSync, ToasterInstance } from '../daw_dsp.js';
+import { shippedWasmModule } from '../testing/shippedWasmModules';
+import { initSync, ToasterInstance } from '../wasm/daw_dsp.js';
 
 const DEVICE_ID = 'toaster-rye-test';
 const CLOSED_HAT = 2;
@@ -41,7 +41,7 @@ function ryeSnapshots() {
                 return pad;
         }
     });
-    const savedKit = { ...kit, circuitCrunch: undefined, modalVoicing: undefined };
+    const { circuitCrunch: _circuitCrunch, modalVoicing: _modalVoicing, ...savedKit } = kit;
     const legacy = { ...factory, data: { kit: { ...savedKit, pads: legacyPads } } };
     const outgoing = {
         ...factory,
@@ -49,8 +49,12 @@ function ryeSnapshots() {
             kit: {
                 ...kit,
                 pads: legacyPads.map((pad, index) => {
-                    if (index === CLOSED_HAT) return { ...pad, engineType: 'hihat-open' };
-                    if (index === OPEN_HAT) return { ...pad, engineType: 'hihat-closed' };
+                    if (index === CLOSED_HAT) {
+                        return { ...pad, engineType: 'hihat-open' };
+                    }
+                    if (index === OPEN_HAT) {
+                        return { ...pad, engineType: 'hihat-closed' };
+                    }
                     return pad;
                 }),
             },
@@ -62,17 +66,21 @@ function ryeSnapshots() {
             kit: {
                 ...savedKit,
                 pads: kit.pads.map((pad, index) => {
-                    if (index === CLOSED_HAT) return { ...pad, engineType: 'hihat-909', engineParams: { open: 0 } };
-                    if (index === OPEN_HAT) return { ...pad, engineType: 'hihat-909', engineParams: { open: 1 } };
+                    if (index === CLOSED_HAT) {
+                        return { ...pad, engineType: 'hihat-909', engineParams: { open: 0 } };
+                    }
+                    if (index === OPEN_HAT) {
+                        return { ...pad, engineType: 'hihat-909', engineParams: { open: 1 } };
+                    }
                     return pad;
                 }),
             },
         },
     };
-    // JSON round trip models the device-state payload read by a new export instance.
-    const reopenedLegacy808: unknown = JSON.parse(JSON.stringify(legacy));
-    const reopenedLegacy909: unknown = JSON.parse(JSON.stringify(legacy909));
-    return { factory, reopenedLegacy808, reopenedLegacy909, outgoing };
+    // Restore from detached copies of the legacy device-state payloads.
+    const savedLegacy808 = structuredClone(legacy);
+    const savedLegacy909 = structuredClone(legacy909);
+    return { factory, savedLegacy808, savedLegacy909, outgoing };
 }
 
 function applySnapshot(engine: ToasterInstance, deviceState: unknown): void {
@@ -111,8 +119,12 @@ function render(snapshots: readonly unknown[], pad: number, release?: 'choke' | 
         const output = new Float32Array(RENDER_FRAMES * 2);
         const channel = 2 + pad * 2;
         for (let frame = 0; frame < RENDER_FRAMES; frame += BLOCK_FRAMES) {
-            if (frame === RELEASE_FRAME && release === 'choke') engine.note_on(CLOSED_HAT, 100, 60);
-            if (frame === RELEASE_FRAME && release === 'note-off') engine.note_off(pad);
+            if (frame === RELEASE_FRAME && release === 'choke') {
+                engine.note_on(CLOSED_HAT, 100, 60);
+            }
+            if (frame === RELEASE_FRAME && release === 'note-off') {
+                engine.note_off(pad);
+            }
             const base = engine.process(BLOCK_FRAMES);
             const left = base + channel * OUT_CHANNEL_STRIDE * Float32Array.BYTES_PER_ELEMENT;
             const right = left + OUT_CHANNEL_STRIDE * Float32Array.BYTES_PER_ELEMENT;
@@ -150,8 +162,12 @@ function attackSpectrum(pcm: Float32Array) {
         const frequency = (bin * SAMPLE_RATE) / attack.length;
         total += energy;
         weighted += energy * frequency;
-        if (frequency < 1_000) below1k += energy;
-        if (frequency >= 4_000) above4k += energy;
+        if (frequency < 1_000) {
+            below1k += energy;
+        }
+        if (frequency >= 4_000) {
+            above4k += energy;
+        }
     }
     return { centroid: weighted / total, lowPower: below1k / total, highPower: above4k / total };
 }
@@ -162,24 +178,24 @@ describe('Rye 909 factory pads through offline preparation and shipped Toaster W
         ['open hat', OPEN_HAT],
         ['clap', CLAP],
     ] as const)('renders a distinct 909 %s and restores the old pad after a kit switch', (_name, pad) => {
-        const { factory, reopenedLegacy808, outgoing } = ryeSnapshots();
+        const { factory, savedLegacy808, outgoing } = ryeSnapshots();
         const current = render([factory], pad);
-        const legacy = render([reopenedLegacy808], pad);
+        const legacy = render([savedLegacy808], pad);
 
         expect(current.every((sample) => Number.isFinite(sample) && Math.abs(sample) <= 1)).toBe(true);
         expect(rms(current)).toBeGreaterThan(0.005);
         expect(rms(legacy)).toBeGreaterThan(0.005);
         expect(rms(current.map((sample, frame) => sample - legacy[frame]!))).toBeGreaterThan(0.01);
         expect(render([outgoing, factory], pad)).toEqual(current);
-        expect(render([factory, reopenedLegacy808], pad)).toEqual(legacy);
+        expect(render([factory, savedLegacy808], pad)).toEqual(legacy);
     });
 
     it.each([CLOSED_HAT, OPEN_HAT])(
         'voices pad %i with bright cymbal content and restores the saved legacy 909 hat',
         (pad) => {
-            const { factory, reopenedLegacy909 } = ryeSnapshots();
+            const { factory, savedLegacy909 } = ryeSnapshots();
             const current = render([factory], pad);
-            const legacy = render([reopenedLegacy909], pad);
+            const legacy = render([savedLegacy909], pad);
             const currentAttack = attackSpectrum(current);
             const legacyAttack = attackSpectrum(legacy);
 
@@ -189,8 +205,8 @@ describe('Rye 909 factory pads through offline preparation and shipped Toaster W
             expect(currentAttack.lowPower).toBeLessThan(0.2);
             expect(currentAttack.highPower).toBeGreaterThan(0.2);
             expect(legacyAttack.lowPower).toBeGreaterThan(0.5);
-            expect(render([reopenedLegacy909, factory], pad)).toEqual(current);
-            expect(render([factory, reopenedLegacy909], pad)).toEqual(legacy);
+            expect(render([savedLegacy909, factory], pad)).toEqual(current);
+            expect(render([factory, savedLegacy909], pad)).toEqual(legacy);
         }
     );
 
