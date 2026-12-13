@@ -62,7 +62,7 @@ Never put `AudioContext`, `AudioNode`, worklet handles, or other runtime objects
 
 ### 5. Undo/history only for intentional project writes
 
-Ephemeral UI and query-cache churn never create undo entries. Continuous gestures coalesce into one meaningful write.
+Ephemeral UI and query-cache churn never create undo entries. Cross-module relative timeline zoom uses Arrangement’s synchronous `zoomTimelineBy` view operation and stays outside project history. Continuous gestures coalesce into one meaningful write.
 
 **Why:** undo that rewinds hover state or network cache is unusable; missing undo on project edits is data loss.
 
