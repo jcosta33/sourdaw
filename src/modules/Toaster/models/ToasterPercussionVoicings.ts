@@ -11,7 +11,7 @@ export type PercussionVoicing = Pick<PadState, 'name' | 'engineType'> &
 export type PercussionPair = readonly [PercussionVoicing, PercussionVoicing];
 
 export function createAuthoredPercussionPad(index: number, voicing: PercussionVoicing): PadState {
-    return { ...createDefaultPad(index), ...voicing, engineParams: { ...voicing.engineParams } };
+    return { ...createDefaultPad(index), ...voicing, engineParams: structuredClone(voicing.engineParams ?? {}) };
 }
 
 const STARTER_PAIR: PercussionPair = [

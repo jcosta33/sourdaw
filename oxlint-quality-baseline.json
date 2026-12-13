@@ -17131,11 +17131,6 @@
             "count": 4
         }
     },
-    "src/modules/Toaster/repositories/toasterPresets.ts": {
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/Toaster/stores/toasterStore.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2

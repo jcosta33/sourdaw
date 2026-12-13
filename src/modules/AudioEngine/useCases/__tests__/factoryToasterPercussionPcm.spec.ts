@@ -106,16 +106,19 @@ it.each([...kits, { id: 'new device', deviceState: createDefaultToasterDeviceSta
     ({ id, deviceState }) => {
         expect(deviceState).not.toBeNull();
         const dryHits = Array.from({ length: 16 }, (_, pad) => capturePad(deviceState, pad, 100, true).mono);
-        for (const pad of [...DEFAULT_PAIR, ...(OTHER_AUTHORED_SLOTS[id] ?? [])]) {
+        const additionalSlots = OTHER_AUTHORED_SLOTS[id] ?? [];
+        const authoredSlots = [...DEFAULT_PAIR, ...additionalSlots];
+        for (const pad of authoredSlots) {
             const { peak } = capturePad(deviceState, pad, 127, false);
             expect(peak, `pad ${pad + 1} peak`).toBeGreaterThan(0.04);
             expect(peak, `pad ${pad + 1} peak`).toBeLessThan(0.5);
             for (const [neighbor, hit] of dryHits.entries()) {
-                if (neighbor !== pad) {
-                    expect(waveformSimilarity(dryHits[pad]!, hit), `pads ${pad + 1} and ${neighbor + 1}`).toBeLessThan(
-                        0.95
-                    );
+                if (neighbor === pad) {
+                    continue;
                 }
+                expect(waveformSimilarity(dryHits[pad]!, hit), `pads ${pad + 1} and ${neighbor + 1}`).toBeLessThan(
+                    0.95
+                );
             }
         }
     }

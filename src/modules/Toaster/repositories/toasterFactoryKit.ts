@@ -15,6 +15,115 @@ export type ToasterKitPreset = {
     kit: ToasterKit;
 };
 
+const FACTORY_KIT_METADATA = {
+    init: { name: 'Blank Flour', description: 'Playable 16-pad starter kit', tags: ['init'] },
+    '808-classic': {
+        name: 'Sourdough 808',
+        description: 'Classic TR-808 electronic kit',
+        tags: ['808', 'classic', 'electronic', 'hip-hop'],
+    },
+    '909-punchy': {
+        name: 'Rye 909',
+        description: 'Punchy TR-909 kit — house/techno staple',
+        tags: ['909', 'house', 'techno'],
+    },
+    'trap-heavy': {
+        name: 'Trap Dough',
+        description: 'Heavy trap kit — deep 808 + crispy hats',
+        tags: ['trap', 'hip-hop', 'modern'],
+    },
+    'lofi-crust': {
+        name: 'Crusty Lo-Fi',
+        description: 'Lo-fi hip-hop kit — dusty, warm, nostalgic',
+        tags: ['lofi', 'hip-hop', 'vintage'],
+    },
+    'minimal-techno': {
+        name: 'Minimal Rye',
+        description: 'Stripped-down techno kit',
+        tags: ['techno', 'minimal', 'electronic'],
+    },
+    'dnb-roller': {
+        name: 'DnB Roller',
+        description: 'Drum & bass kit — fast breaks + deep sub',
+        tags: ['dnb', 'jungle', 'breakbeat'],
+    },
+    'house-classic': {
+        name: 'House Bread',
+        description: 'Classic house kit — four-on-the-floor foundation',
+        tags: ['house', 'dance', 'classic'],
+    },
+    industrial: {
+        name: 'Iron Loaf',
+        description: 'Industrial kit — harsh, metallic, aggressive',
+        tags: ['industrial', 'noise', 'aggressive'],
+    },
+    'ambient-perc': {
+        name: 'Ambient Crumb',
+        description: 'Ambient percussion — soft, spacious, textural',
+        tags: ['ambient', 'downtempo', 'atmospheric'],
+    },
+    reggaeton: {
+        name: 'Dembow Dough',
+        description: 'Reggaeton/dembow kit — punchy with characteristic rhythm',
+        tags: ['reggaeton', 'latin', 'urban'],
+    },
+    'acoustic-bread': {
+        name: 'Sourdough Acoustic',
+        description: 'Acoustic drum kit emulation',
+        tags: ['acoustic', 'natural', 'live'],
+    },
+    'world-perc': {
+        name: 'World Grain',
+        description: 'World percussion — modal synthesis tabla, bongo, woodblock',
+        tags: ['world', 'ethnic', 'percussion'],
+    },
+    'edm-festival': {
+        name: 'Festival Loaf',
+        description: 'EDM/festival kit — big room drops',
+        tags: ['edm', 'festival', 'bigroom'],
+    },
+    'jazz-brush': {
+        name: 'Jazz Crouton',
+        description: 'Jazz brushes kit — soft, swinging, intimate',
+        tags: ['jazz', 'brush', 'acoustic'],
+    },
+    'sp1200-crunch': {
+        name: 'SP-Twelve Crust',
+        description: '12-bit SP-1200 crunch — golden era hip-hop',
+        tags: ['sp1200', 'lofi', 'hip-hop', 'vintage'],
+    },
+    'cinematic-perc': {
+        name: 'Cinematic Crumb',
+        description: 'Cinematic percussion — big, spatial, epic',
+        tags: ['cinematic', 'film', 'epic'],
+    },
+    'garage-2step': {
+        name: 'Garage Crouton',
+        description: 'UK garage / 2-step kit — skippy, shuffled',
+        tags: ['garage', '2step', 'uk'],
+    },
+    afrobeat: {
+        name: 'Afro Flour',
+        description: 'Afrobeat percussion — polyrhythmic, layered',
+        tags: ['afrobeat', 'african', 'world'],
+    },
+    'fm-metallic': {
+        name: 'Metallic Grain',
+        description: 'FM percussion — bells, clangs, metallic textures',
+        tags: ['fm', 'metallic', 'experimental'],
+    },
+    'glitch-bread': {
+        name: 'Glitch Crumb',
+        description: 'Glitch/IDM kit — broken, stuttered, experimental',
+        tags: ['glitch', 'idm', 'experimental'],
+    },
+    'latin-bread': {
+        name: 'Latin Loaf',
+        description: 'Latin percussion — salsa, bossa, samba rhythms',
+        tags: ['latin', 'salsa', 'bossa'],
+    },
+};
+
 export const ANALOG_PAIR: PercussionPair = [
     {
         name: 'Low FM Block',
@@ -148,16 +257,14 @@ export const FILTERED_RATTLE: PercussionVoicing = {
 type FactoryKitOverrides = Partial<ToasterKit> & { percussion?: PercussionPair };
 
 export function kit(
-    id: string,
-    name: string,
-    desc: string,
-    tags: string[],
+    id: keyof typeof FACTORY_KIT_METADATA,
     { pads = factoryPadsFrom(0), percussion, ...overrides }: FactoryKitOverrides
 ): ToasterKitPreset {
+    const { name, description, tags } = FACTORY_KIT_METADATA[id];
     return {
         id,
         name,
-        description: desc,
+        description,
         tags: ['toaster', ...tags],
         kit: with808ResonatorTuning({
             ...createDefaultKit(),

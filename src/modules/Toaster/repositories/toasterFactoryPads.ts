@@ -10,8 +10,9 @@ export function factoryPadsFrom(start: number, voicings: Record<number, Percussi
     return Array.from({ length: TOASTER_PAD_COUNT - 2 - start }, (_, offset) => {
         const index = start + offset;
         const voicing = voicings[index];
-        return voicing
-            ? createAuthoredPercussionPad(index, voicing)
-            : withDefaultCymbalArticulation(createDefaultPad(index));
+        if (voicing) {
+            return createAuthoredPercussionPad(index, voicing);
+        }
+        return withDefaultCymbalArticulation(createDefaultPad(index));
     });
 }
