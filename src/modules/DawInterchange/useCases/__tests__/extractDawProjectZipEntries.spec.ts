@@ -1,6 +1,6 @@
-import { ZipArchiveError } from '#/infra/archive/extractGuardedZip';
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ZipArchiveError } from '#/infra/archive/extractGuardedZip';
 
 import {
     type DawProjectZipWorkerRequest,
@@ -97,7 +97,18 @@ describe('extractDawProjectZipEntries', () => {
     });
 
     it.each(['header', 'audio'] as const)('disposes the %s worker on terminal failures', async (phase) => {
-        for (const failure of ['error', 'messageerror', 'archive'] as const) {
+        const failures: Array<{ dispatch: (worker: ControlledWorker) => void; expected: string }> = [
+            {
+                dispatch: (worker) => worker.onerror?.({ message: 'worker crash' } as ErrorEvent),
+                expected: 'worker crash',
+            },
+            { dispatch: (worker) => worker.onmessageerror?.({} as MessageEvent), expected: 'unreadable' },
+            {
+                dispatch: (worker) => worker.respond({ type: 'error', message: 'bad archive' }),
+                expected: 'bad archive',
+            },
+        ];
+        for (const failure of failures) {
             vi.useFakeTimers();
             const controller = new AbortController();
             const remove = vi.spyOn(controller.signal, 'removeEventListener');
@@ -113,12 +124,8 @@ describe('extractDawProjectZipEntries', () => {
             );
             const worker = ControlledWorker.instances.at(-1)!;
             const stale = worker.onmessage;
-            if (failure === 'error') worker.onerror?.({ message: 'worker crash' } as ErrorEvent);
-            if (failure === 'messageerror') worker.onmessageerror?.({} as MessageEvent);
-            if (failure === 'archive') worker.respond({ type: 'error', message: 'bad archive' });
-            expect(await rejected).toContain(
-                failure === 'archive' ? 'bad archive' : failure === 'error' ? 'worker crash' : 'unreadable'
-            );
+            failure.dispatch(worker);
+            expect(await rejected).toContain(failure.expected);
             stale?.({ data: { type: 'success', entries: {} } } as MessageEvent<DawProjectZipWorkerResponse>);
             controller.abort();
             await vi.advanceTimersByTimeAsync(120_000);
