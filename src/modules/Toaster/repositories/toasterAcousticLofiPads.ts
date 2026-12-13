@@ -1,7 +1,7 @@
 import { createDefaultPad, type PadState } from '../models/ToasterKit';
 
-export function createCrustyLofiPads(): PadState[] {
-    return [
+export const ACOUSTIC_LOFI_PADS = {
+    crustyLofi: [
         {
             ...createDefaultPad(0),
             name: 'Dusty Kick',
@@ -12,11 +12,8 @@ export function createCrustyLofiPads(): PadState[] {
             volume: 0.44,
         },
         { ...createDefaultPad(1), name: 'Soft Snare', engineType: 'snare-analog', tone: 0.4, volume: 0.72 },
-    ];
-}
-
-export function createSourdoughAcousticPads(): PadState[] {
-    return [
+    ],
+    sourdoughAcoustic: [
         {
             ...createDefaultPad(0),
             name: 'Kick',
@@ -56,42 +53,42 @@ export function createSourdoughAcousticPads(): PadState[] {
             decay: 0.36,
             volume: 0.56,
         },
-    ];
-}
-
-export function createJazzCroutonKick(): PadState {
-    return {
-        ...createDefaultPad(0),
-        name: 'Kick',
-        engineType: 'kick-analog',
-        decay: 0.035,
-        tone: 0.28,
-        volume: 0.5,
-        engineParams: { base_freq: 72, pitch_amount: 0.085, pitch_decay: 0.012 },
-    };
-}
-
-export function createJazzCroutonHats(): PadState[] {
-    return [
-        {
-            ...createDefaultPad(2),
-            name: 'CH',
-            engineType: 'hihat-fm-closed',
-            chokeGroup: 1,
-            tune: -1,
-            tone: 0.38,
-            decay: 0.018,
-            volume: 0.46,
+    ],
+    jazzCrouton: {
+        kick: {
+            ...createDefaultPad(0),
+            name: 'Kick',
+            engineType: 'kick-analog',
+            decay: 0.035,
+            tone: 0.28,
+            volume: 0.5,
+            engineParams: { base_freq: 72, pitch_amount: 0.085, pitch_decay: 0.012 },
         },
-        {
-            ...createDefaultPad(3),
-            name: 'OH',
-            engineType: 'hihat-fm-open',
-            chokeGroup: 1,
-            tune: -1,
-            tone: 0.43,
-            decay: 0.31,
-            volume: 0.4,
-        },
-    ];
-}
+        hats: [
+            {
+                ...createDefaultPad(2),
+                name: 'CH',
+                engineType: 'hihat-fm-closed',
+                chokeGroup: 1,
+                tune: -1,
+                tone: 0.38,
+                decay: 0.018,
+                volume: 0.46,
+            },
+            {
+                ...createDefaultPad(3),
+                name: 'OH',
+                engineType: 'hihat-fm-open',
+                chokeGroup: 1,
+                tune: -1,
+                tone: 0.43,
+                decay: 0.31,
+                volume: 0.4,
+            },
+        ],
+    },
+} satisfies {
+    crustyLofi: readonly PadState[];
+    sourdoughAcoustic: readonly PadState[];
+    jazzCrouton: { kick: PadState; hats: readonly PadState[] };
+};

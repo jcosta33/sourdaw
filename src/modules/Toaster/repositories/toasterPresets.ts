@@ -16,12 +16,7 @@ import {
     withDefaultCymbalArticulation,
 } from '../models/ToasterKit';
 
-import {
-    createCrustyLofiPads,
-    createJazzCroutonHats,
-    createJazzCroutonKick,
-    createSourdoughAcousticPads,
-} from './toasterAcousticLofiPads';
+import { ACOUSTIC_LOFI_PADS } from './toasterAcousticLofiPads';
 
 export type ToasterKitPreset = {
     id: string;
@@ -155,7 +150,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('lofi-crust', 'Crusty Lo-Fi', 'Hip-hop kit with blended lo-fi FX', ['lofi', 'hip-hop', 'vintage'], {
         pads: [
-            ...createCrustyLofiPads(),
+            ...ACOUSTIC_LOFI_PADS.crustyLofi,
             {
                 ...createDefaultPad(2),
                 name: 'Soft CH',
@@ -335,7 +330,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     ),
     kit('acoustic-bread', 'Sourdough Acoustic', 'Synthesized acoustic-style drums', ['acoustic', 'natural', 'live'], {
         pads: [
-            ...createSourdoughAcousticPads(),
+            ...ACOUSTIC_LOFI_PADS.sourdoughAcoustic,
             { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'rimshot' },
             ride(5, { decay: 0.8 }),
             { ...createDefaultPad(6), name: 'Floor Tom', engineType: 'tom', tune: -7 },
@@ -383,9 +378,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('jazz-brush', 'Jazz Crouton', 'Soft synthesized drums and FM hats', ['jazz', 'brush', 'acoustic'], {
         pads: [
-            createJazzCroutonKick(),
+            ACOUSTIC_LOFI_PADS.jazzCrouton.kick,
             { ...createDefaultPad(1), name: 'Brush', engineType: 'shaker', volume: 0.5, tone: 0.4 },
-            ...createJazzCroutonHats(),
+            ...ACOUSTIC_LOFI_PADS.jazzCrouton.hats,
             { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'rimshot', volume: 0.5 },
             ride(5, { decay: 0.7, volume: 0.5 }),
             ...factoryPadsFrom(6),
