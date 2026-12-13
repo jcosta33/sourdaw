@@ -323,7 +323,10 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         reverbDecay: 0.6,
     }),
     kit('world-perc', {
-        percussion: HAND_PAIR,
+        percussion: [
+            { ...HAND_PAIR[0], volume: 0.055 },
+            { ...HAND_PAIR[1], volume: 0.11 },
+        ],
         pads: [
             { ...createDefaultPad(0), name: 'Tabla', engineType: 'modal-tabla' },
             { ...createDefaultPad(1), name: 'Bongo Hi', engineType: 'modal-bongo', tune: 3 },
@@ -342,11 +345,11 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                     tune: -10,
                     decay: 0.29,
                     tone: 0.31,
-                    volume: 0.47,
+                    volume: 0.165,
                     engineParams: { base_freq: 240, mod_ratio: 2.64 },
                 },
-                12: { ...FM_TICK, tune: 4 },
-                13: { name: 'Rimshot', engineType: 'rimshot', volume: 0.27 },
+                12: { ...FM_TICK, tune: 4, volume: 0.115 },
+                13: { name: 'Rimshot', engineType: 'rimshot', volume: 0.45 },
             }),
         ],
         reverbMix: 0.25,
@@ -397,7 +400,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         swing: 0.2,
     }),
     kit('cinematic-perc', {
-        percussion: SOFT_PAIR,
+        percussion: [{ ...SOFT_PAIR[0], volume: 0.145 }, SOFT_PAIR[1]],
         pads: [
             {
                 ...createDefaultPad(0),

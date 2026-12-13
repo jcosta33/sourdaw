@@ -124,6 +124,16 @@ it.each([...kits, { id: 'new device', deviceState: createDefaultToasterDeviceSta
     }
 );
 
+it('keeps the balanced World Grain Rimshot audible at a quiet velocity', () => {
+    const state = getToasterPresetDeviceState('world-perc');
+    expect(state?.data.kit).toMatchObject({
+        voiceCalibration: 'balanced',
+        pads: { 13: { name: 'Rimshot', engineType: 'rimshot', midiNote: 49 } },
+    });
+    const { peak } = capturePad(state, 13, 32, false);
+    expect(peak).toBeGreaterThanOrEqual(0.008);
+});
+
 it('keeps the original duplicate pair for missing, malformed and partial legacy chunks', () => {
     const missing = capturePad(undefined, 14, 100, false);
     const invalid = { version: 99, data: { kit: {} } };
