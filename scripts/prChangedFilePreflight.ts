@@ -5,8 +5,9 @@ import { lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
-import { buildPublicPluginsArgv, expectedPluginFiles } from './runLint.ts';
+import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
@@ -72,6 +73,45 @@ function run(root: string, args: string[]): void {
     }
 }
 
+function checkQuality(root: string, targets: string[]): void {
+    const result = spawnSync(
+        'pnpm',
+        [
+            'exec',
+            'oxlint',
+            '--config=.oxlint-preflight-quality.json',
+            '--disable-nested-config',
+            '--no-error-on-unmatched-pattern',
+            `--threads=${lintThreads()}`,
+            '--format=json',
+            ...targets,
+        ],
+        { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }
+    );
+    if (result.error) {
+        throw result.error;
+    }
+    process.stderr.write(result.stderr);
+    if (result.status !== 0 && result.status !== 1) {
+        process.stderr.write(result.stdout);
+        throw new Error(`preflight quality did not complete: ${result.signal ?? String(result.status)}`);
+    }
+    let report;
+    try {
+        report = parseQualityReport(result.stdout, root);
+    } catch (error) {
+        process.stderr.write(result.stdout);
+        throw error;
+    }
+    const verdict = reconcileQualityBudget(report, readQualityBudget(root), targets, root, 'partial');
+    for (const diagnostic of verdict.diagnostics) {
+        console.error(diagnostic);
+    }
+    if (verdict.failed || (result.status !== 0 && !verdict.hadErrors)) {
+        throw new Error('preflight quality failed');
+    }
+}
+
 function preflight(root: string, base: string, head: string): void {
     if (!/^[a-f0-9]{40}$/u.test(base) || !/^[a-f0-9]{40}$/u.test(head)) {
         throw new Error('Preflight requires immutable base/head SHAs');
@@ -79,9 +119,26 @@ function preflight(root: string, base: string, head: string): void {
     const targets = changedTargets(root, readCheckoutDiff(root, base, head).diff);
     for (const batch of batches(targets)) {
         run(root, ['exec', 'prettier', '--check', '--', ...batch]);
+        const nativeTargets = expectedPluginFiles(batch, root, '.oxlintrc.json');
+        if (nativeTargets.length > 0) {
+            run(root, [
+                'exec',
+                'oxlint',
+                '--config=.oxlint-preflight-native.json',
+                '--disable-nested-config',
+                '--no-error-on-unmatched-pattern',
+                `--threads=${lintThreads()}`,
+                '--format=agent',
+                ...nativeTargets,
+            ]);
+        }
         const lintTargets = expectedPluginFiles(batch, root);
         if (lintTargets.length > 0) {
             run(root, buildPublicPluginsArgv(lintTargets));
+        }
+        const qualityTargets = expectedPluginFiles(batch, root, '.oxlint-quality.json');
+        if (qualityTargets.length > 0) {
+            checkQuality(root, qualityTargets);
         }
     }
 }

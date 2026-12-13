@@ -3463,7 +3463,7 @@ describe('health gates workflow contract', () => {
             }
 
             function readsLive(reader: LedgerReader | undefined): boolean {
-                return reader?.kind === 'step' || reader?.kind === 'helper';
+                return reader?.kind === 'step' || reader?.kind === 'partial' || reader?.kind === 'helper';
             }
 
             /**
@@ -3529,7 +3529,10 @@ describe('health gates workflow contract', () => {
                 expect([...LEDGER_CONSISTENCY_SPECS].sort()).toEqual(specs.sort());
                 const readers = Object.values(LEDGER_READERS);
                 const readerSteps = readers
-                    .filter((reader): reader is Extract<LedgerReader, { kind: 'step' }> => reader.kind === 'step')
+                    .filter(
+                        (reader): reader is Extract<LedgerReader, { kind: 'step' | 'partial' }> =>
+                            reader.kind === 'step' || reader.kind === 'partial'
+                    )
                     .map((reader) => reader.step);
                 const reasons = readers
                     .filter(

@@ -18,11 +18,21 @@ afterEach(() => {
 function fixture() {
     const root = mkdtempSync(join(tmpdir(), 'preflight-'));
     roots.push(root);
-    for (const file of ['.oxlint-plugins.json', '.prettierignore', '.prettierrc']) {
+    for (const file of [
+        '.oxlint-plugins.json',
+        '.oxlintrc.json',
+        '.oxlint-quality.json',
+        '.oxlint-preflight-native.json',
+        '.oxlint-preflight-quality.json',
+        '.prettierignore',
+        '.prettierrc',
+    ]) {
         cpSync(join(repository, file), join(root, file));
     }
     mkdirSync(join(root, 'scripts/lint'), { recursive: true });
     cpSync(join(repository, 'scripts/lint/sourdaw.mjs'), join(root, 'scripts/lint/sourdaw.mjs'));
+    cpSync(join(repository, 'scripts/oxlintCraft'), join(root, 'scripts/oxlintCraft'), { recursive: true });
+    writeFileSync(join(root, 'oxlint-quality-baseline.json'), '{}');
     symlinkSync(join(repository, 'node_modules'), join(root, 'node_modules'));
     writeFileSync(join(root, '.gitignore'), 'node_modules\n');
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -87,4 +97,55 @@ it('checks a rename destination and ignores its removed source', () => {
     const result = f.run();
     expect(result.status).not.toBe(0);
     expect(result.stdout + result.stderr).toContain('renamed.ts');
+});
+
+it.each([
+    ['curly', 'export function check(value: boolean) {\n    if (value) return 1;\n    return 0;\n}\n', 'curly'],
+    ['nested ternary', 'export const check = (a: boolean, b: boolean) => (a ? 1 : b ? 2 : 3);\n', 'no-nested-ternary'],
+    [
+        'craft',
+        'export const check = (value: number[]) => [...value].map((item) => item);\n',
+        'no-spread-clone-array-method',
+    ],
+])('rejects formatter-clean %s violations', (_name, code, rule) => {
+    const f = fixture();
+    f.write('scripts/__tests__/fixture.ts', code);
+    const result = f.run();
+    expect(result.status).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain(rule);
+});
+
+it.each([
+    [1, 1, 0],
+    [1, 2, 1],
+])('admits %i recorded craft findings only up to the observed count %i', (allowed, actual, expected) => {
+    const f = fixture();
+    f.write(
+        'oxlint-quality-baseline.json',
+        JSON.stringify({
+            'src/craft.ts': { 'sourdaw-craft/no-spread-clone-array-method': { count: allowed } },
+        })
+    );
+    f.write(
+        'src/craft.ts',
+        Array.from(
+            { length: actual },
+            (_, i) => `export const check${i} = (value: number[]) => [...value].map((item) => item);\n`
+        ).join('')
+    );
+    const result = f.run();
+    expect(result.status, result.stdout + result.stderr).toBe(expected);
+});
+
+it('admits a missing type-aware quality count in the partial observation', () => {
+    const f = fixture();
+    f.write(
+        'oxlint-quality-baseline.json',
+        JSON.stringify({
+            'src/clean.ts': { 'typescript/switch-exhaustiveness-check': { count: 1 } },
+        })
+    );
+    f.write('src/clean.ts', 'export const value = 1;\n');
+    const result = f.run();
+    expect(result.status, result.stdout + result.stderr).toBe(0);
 });
