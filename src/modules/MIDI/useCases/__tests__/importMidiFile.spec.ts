@@ -9,11 +9,13 @@ import { readMidiFile } from '../importMidiFile';
  * — a worker that answers with an error, and a worker that never answers at
  * all — directly observable.
  */
+type PostMessage = (message: { type: string; buffer: ArrayBuffer }, transfer: ArrayBuffer[]) => void;
+
 type WorkerStub = {
     onmessage: ((event: MessageEvent) => void) | null;
     onerror: ((event: { message: string }) => void) | null;
     onmessageerror: ((event: MessageEvent) => void) | null;
-    postMessage: ReturnType<typeof vi.fn>;
+    postMessage: ReturnType<typeof vi.fn<PostMessage>>;
     terminate: ReturnType<typeof vi.fn>;
 };
 
@@ -24,8 +26,10 @@ class StubWorker implements WorkerStub {
     onmessage: ((event: MessageEvent) => void) | null = null;
     onerror: ((event: { message: string }) => void) | null = null;
     onmessageerror: ((event: MessageEvent) => void) | null = null;
-    postMessage = vi.fn((_message: { type: string; buffer: ArrayBuffer }, _transfer: ArrayBuffer[]) => {
-        if (sendError) throw sendError;
+    postMessage = vi.fn<PostMessage>(() => {
+        if (sendError) {
+            throw sendError;
+        }
     });
     terminate = vi.fn();
 
@@ -96,7 +100,11 @@ describe('readMidiFile', () => {
         lateError?.({ message: 'late' });
         expect(worker.terminate).toHaveBeenCalledTimes(1);
         expect(nextWorker.terminate).not.toHaveBeenCalled();
-        const [request, transfer] = nextWorker.postMessage.mock.calls[0];
+        const call = nextWorker.postMessage.mock.calls[0];
+        if (!call) {
+            throw new TypeError('Expected the worker to receive a parse request');
+        }
+        const [request, transfer] = call;
         expect(request.type).toBe('parse');
         expect(transfer).toEqual([request.buffer]);
         const timing = { format: 0, ticksPerBeat: 96, events: [], complete: true };

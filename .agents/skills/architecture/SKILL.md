@@ -86,9 +86,9 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
 
-One-shot worker clients retire on reply, send failure, crash, unreadable message, or timeout. First settlement clears the timer and handlers and terminates once; callers own authorization to apply results to project state.
-
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
+
+One-shot worker clients retire on reply, send failure, crash, unreadable message, or a timeout or abort supplied by the caller. First settlement clears the timer and handlers and terminates once; callers own authorization to apply results to project state.
 
 ## Anti-patterns
 

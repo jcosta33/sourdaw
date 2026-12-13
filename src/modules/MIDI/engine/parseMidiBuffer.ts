@@ -25,7 +25,7 @@ type TimingEvent =
           notated32ndsPerQuarter: number;
       });
 
-export type ReadMidiFileResult = {
+type ReadMidiFileResult = {
     /** The track count the file's header declared, recovered or not. */
     declaredTrackCount: number;
     tracks: ParsedTrack[];
@@ -60,7 +60,9 @@ export function parseMidiBuffer(buffer: ArrayBuffer): Promise<ReadMidiFileResult
         }, MIDI_IMPORT_TIMEOUT_MS);
 
         function finish(settle: () => void): void {
-            if (settled) return;
+            if (settled) {
+                return;
+            }
             settled = true;
             clearTimeout(timeoutId);
             worker.onmessage = null;
