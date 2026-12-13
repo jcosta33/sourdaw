@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { scheduleAdjustmentLayers, stopAllScheduled } from '#/modules/AudioEngine/useCases';
@@ -303,7 +303,7 @@ vi.mock('../scheduling/scheduleMidiNotes', () => ({
 // and drive ticks synchronously instead of relying on a real worker thread.
 const OriginalWorker = globalThis.Worker;
 let schedulerTickSequence = 0;
-let performanceNow: ReturnType<typeof vi.spyOn>;
+let performanceNow: MockInstance<Performance['now']>;
 beforeEach(() => {
     performanceNow = vi.spyOn(performance, 'now').mockReturnValue(100);
     fillTransportRegisteredPorts();
