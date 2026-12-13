@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createTimelineRenderer } from '../createTimelineRenderer';
 import { createCanvasRenderer } from '../createCanvasRenderer';
+import { createTimelineRenderer } from '../createTimelineRenderer';
 
 vi.mock('../createCanvasRenderer', () => ({ createCanvasRenderer: vi.fn() }));
 

@@ -8,7 +8,9 @@ const modules = ['Arrangement', 'Metering', 'BrowserAi'];
 const operations = new Set(['requestAdapter', 'getPreferredCanvasFormat']);
 
 function memberName(node: ts.Node): string | undefined {
-    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+    if (ts.isPropertyAccessExpression(node)) {
+        return node.name.text;
+    }
     if (
         ts.isElementAccessExpression(node) &&
         (ts.isStringLiteral(node.argumentExpression) || ts.isNoSubstitutionTemplateLiteral(node.argumentExpression))
@@ -19,8 +21,12 @@ function memberName(node: ts.Node): string | undefined {
 }
 
 function isNavigator(node: ts.Node | undefined): boolean {
-    if (node === undefined) return false;
-    if (ts.isIdentifier(node)) return node.text === 'navigator';
+    if (node === undefined) {
+        return false;
+    }
+    if (ts.isIdentifier(node)) {
+        return node.text === 'navigator';
+    }
     return (
         (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
         ts.isIdentifier(node.expression) &&
@@ -32,13 +38,17 @@ function isNavigator(node: ts.Node | undefined): boolean {
 // This checks static access to navigator.gpu at its source. It does not resolve
 // shadowed globals, computed keys, or aliases of navigator across statements.
 function analyze(path: string, source: string): { accesses: string[]; operations: string[] } {
-    if (!source.includes('navigator') && !source.includes('\\')) return { accesses: [], operations: [] };
+    if (!source.includes('navigator') && !source.includes('\\')) {
+        return { accesses: [], operations: [] };
+    }
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
     const accesses: string[] = [];
     const foundOperations: string[] = [];
     function visit(node: ts.Node): void {
         const name = memberName(node);
-        if (name && operations.has(name)) foundOperations.push(name);
+        if (name && operations.has(name)) {
+            foundOperations.push(name);
+        }
         if (
             (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
             isNavigator(node.expression) &&
@@ -71,14 +81,16 @@ function normalizePath(path: string, separator = sep): string {
 function allowed(path: string): boolean {
     return (
         /^src\/modules\/(Arrangement|Metering)\/presentations\/renderers\//.test(path) ||
-        /^src\/modules\/BrowserAi\/workers\//.test(path)
+        path.startsWith('src/modules/BrowserAi/workers/')
     );
 }
 
 function productionFiles(dir: string): string[] {
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const path = join(dir, entry.name);
-        if (entry.isDirectory()) return entry.name === '__tests__' ? [] : productionFiles(path);
+        if (entry.isDirectory()) {
+            return entry.name === '__tests__' ? [] : productionFiles(path);
+        }
         return /\.tsx?$/.test(path) && !/\.(spec|test)\.tsx?$/.test(path) ? [path] : [];
     });
 }
