@@ -84,7 +84,7 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 ### 7. Repositories touch metal; engine does not import repositories
 
-Move owner storage behind a private repository without changing its key, wire format, validation, or failure behavior unless the change deliberately revises that contract. When a durable owner moves, update its existing persisted-state path classification with the owner.
+Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
 
 I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
 

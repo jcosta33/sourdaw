@@ -13,9 +13,9 @@ function trackedPathsLowercased(): readonly string[] {
 
 describe('SAVED_PROJECT_STATE_SURFACES', () => {
     it('classifies the version storage owner without admitting unrelated repositories', () => {
-        expect(
-            isPersistedProjectStatePath('src/modules/ProjectVersioning/repositories/createVersionControlStorage.ts')
-        ).toBe(true);
+        expect(isPersistedProjectStatePath('src/modules/ProjectVersioning/stores/createVersionControlStorage.ts')).toBe(
+            true
+        );
         expect(isPersistedProjectStatePath('src/modules/ProjectVersioning/repositories/unrelated.ts')).toBe(false);
     });
 

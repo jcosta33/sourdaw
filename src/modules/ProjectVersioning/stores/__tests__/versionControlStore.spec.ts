@@ -209,6 +209,15 @@ describe('versionControlStore persistence', () => {
         });
     });
 
+    it('does not write defaults over a missing value during store initialization', async () => {
+        const storage = createStorageMock();
+        await withLocalStorageDescriptor({ value: storage, configurable: true }, async () => {
+            expectDefaultHydratedState(await loadStoreValue());
+            expect(storage.setItem).not.toHaveBeenCalled();
+            expect(storage.removeItem).not.toHaveBeenCalled();
+        });
+    });
+
     it('should fall back to defaults when localStorage read throws', async () => {
         const storage = createStorageMock({
             getItem: vi.fn(() => {
@@ -219,7 +228,14 @@ describe('versionControlStore persistence', () => {
         await withLocalStorageDescriptor({ value: storage, configurable: true }, async () => {
             expectDefaultHydratedState(await loadStoreValue());
             expect(storage.getItem).toHaveBeenCalledWith(VC_STORAGE_KEY);
+            expect(storage.setItem).not.toHaveBeenCalled();
         });
+    });
+
+    it('does not replace malformed stored JSON during initialization', async () => {
+        window.localStorage.setItem(VC_STORAGE_KEY, '{');
+        expectDefaultHydratedState(await loadStoreValue());
+        expect(window.localStorage.getItem(VC_STORAGE_KEY)).toBe('{');
     });
 
     it('falls back to defaults for malformed JSON', async () => {

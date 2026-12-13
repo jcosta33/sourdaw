@@ -16,7 +16,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 
 ## Invariants & Traps
 
-- The version storage repository persists metadata only, with snapshot owner but empty payload and zero size. The live store retains the payload.
+- The version store composes the shared plain-JSON adapter and persists metadata only, with snapshot owner but empty payload and zero size. The live store retains the payload.
 
 - **Snapshot vs CRDT Branches**: Version control branches represent user-created snapshot milestones, distinct from Automerge collaborative branches in `CrdtDocument`.
 - **Destructive Restore Guard**: Restoring a version replaces current active project state; uncommitted modifications should be verified or versioned beforehand.

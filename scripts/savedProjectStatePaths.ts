@@ -156,7 +156,7 @@ function matchesMatcher(path: string, matcher: SavedProjectStateMatcher): boolea
  *   (`stores/index.ts`), and the composition-root handler-map registration
  *   (`src/app/getProductionCommandHandlerMaps.ts`).
  * - `projectversioning`: the ProjectVersioning module's persisted-shape and snapshot/restore owners —
- *   the `repositories/createVersionControlStorage.ts` `sourdaw-version-control` localStorage slot and its
+ *   the `stores/createVersionControlStorage.ts` `sourdaw-version-control` localStorage slot and its
  *   `stores/index.ts` barrel, `models/ProjectVersion.ts` (the version/snapshot/branch shape), the
  *   `snapshotHelpers/captureSnapshot.ts` serializer and `snapshotHelpers/restoreSnapshot.ts` hydrator
  *   (which writes the track, marker, transport, MIDI and automation stores), the version lifecycle
@@ -437,10 +437,6 @@ export const SAVED_PROJECT_STATE_SURFACES: readonly SavedProjectStateSurface[] =
             kind: 'exact',
             value: 'src/modules/project/usecases/demoprojects/nebuladrift/createnebuladriftdemo.ts',
         },
-        scopes: ['persisted-state'],
-    },
-    {
-        matcher: { kind: 'exact', value: 'src/modules/projectversioning/repositories/createversioncontrolstorage.ts' },
         scopes: ['persisted-state'],
     },
     {

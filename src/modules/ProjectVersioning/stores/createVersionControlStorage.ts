@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { createPlainJsonLocalStorage } from '#/infra/store/storage/createPlainJsonLocalStorage';
 import { type StorageAdapter } from '#/infra/store/storage/types';
 
 import { type VersionControlState, createDefaultState } from '../models/ProjectVersion';
@@ -23,18 +24,6 @@ function isStringArray(value: unknown): value is string[] {
     }
 
     return value.every((item) => typeof item === 'string');
-}
-
-function isBrowserStorage(value: unknown): value is Storage {
-    if (!isRecord(value)) {
-        return false;
-    }
-
-    return (
-        typeof value.getItem === 'function' &&
-        typeof value.setItem === 'function' &&
-        typeof value.removeItem === 'function'
-    );
 }
 
 function hasVersionFields(
@@ -174,70 +163,25 @@ function createLightweightVersionControlState(value: VersionControlState): Versi
     };
 }
 
-function getBrowserStorage(): Storage | null {
-    try {
-        const storage: unknown = Reflect.get(globalThis, 'localStorage');
-        if (!isBrowserStorage(storage)) {
-            return null;
-        }
-
-        return storage;
-    } catch {
-        return null;
-    }
-}
-
 export function createVersionControlStorage(): StorageAdapter<VersionControlState> {
-    let cachedValue: VersionControlState | null | undefined = undefined;
+    let cachedValue: VersionControlState | null | undefined;
+    const durable = createPlainJsonLocalStorage<VersionControlState>({
+        key: VC_STORAGE_KEY,
+        decode: validateStoredVersionControlState,
+    });
 
     return {
         get(): VersionControlState | null {
-            if (cachedValue !== undefined) {
-                return cachedValue;
+            if (cachedValue === undefined) {
+                cachedValue = durable.get() ?? createDefaultState();
             }
-
-            const storage = getBrowserStorage();
-            if (storage === null) {
-                cachedValue = createDefaultState();
-                return cachedValue;
-            }
-
-            let raw: string | null;
-            try {
-                raw = storage.getItem(VC_STORAGE_KEY);
-            } catch {
-                cachedValue = createDefaultState();
-                return cachedValue;
-            }
-
-            if (raw === null) {
-                cachedValue = createDefaultState();
-                return cachedValue;
-            }
-
-            try {
-                const stored: unknown = JSON.parse(raw);
-                cachedValue = validateStoredVersionControlState(stored);
-            } catch {
-                cachedValue = createDefaultState();
-            }
-
             return cachedValue;
         },
 
         set(value: VersionControlState | null): void {
             cachedValue = value;
-            const storage = getBrowserStorage();
-            if (storage === null) {
-                return;
-            }
-
             try {
-                if (value === null) {
-                    storage.removeItem(VC_STORAGE_KEY);
-                } else {
-                    storage.setItem(VC_STORAGE_KEY, JSON.stringify(createLightweightVersionControlState(value)));
-                }
+                durable.set(value === null ? null : createLightweightVersionControlState(value));
             } catch {
                 logger.debug('Version metadata storage write was refused');
             }
@@ -245,20 +189,15 @@ export function createVersionControlStorage(): StorageAdapter<VersionControlStat
 
         clear(): void {
             cachedValue = null;
-            const storage = getBrowserStorage();
-            if (storage === null) {
-                return;
-            }
-
             try {
-                storage.removeItem(VC_STORAGE_KEY);
+                durable.clear();
             } catch {
                 logger.debug('Version metadata storage removal was refused');
             }
         },
 
         isSupported(): boolean {
-            return getBrowserStorage() !== null;
+            return durable.isSupported();
         },
     };
 }

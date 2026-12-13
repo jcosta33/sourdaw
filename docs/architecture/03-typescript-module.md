@@ -594,7 +594,7 @@ A repository may access:
 - plugin host bridges
 - MIDI APIs
 
-Owner-private storage adapters preserve existing keys, wire formats, validation, and failure behavior when moving platform access into a repository unless the change deliberately revises that contract. When a durable owner moves, update its existing persisted-state path classification alongside it.
+Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve existing keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
 
 ### Good repository behavior
 
