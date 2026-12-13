@@ -612,6 +612,54 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(closedHh).toHaveCount(0);
     });
 
+    test('voices the cinematic kits and reopens the saved factory state', async ({ page }) => {
+        const toaster = await requireToasterProject(page);
+        for (const [kit, pads] of [
+            ['Trap Dough', ['Snap']],
+            ['Festival Loaf', ['Impact']],
+            ['Cinematic Crumb', ['Taiko', 'Impact', 'Snap']],
+        ] as const) {
+            await page.getByRole('button', { name: `Load kit ${kit}`, exact: true }).click();
+            for (const pad of pads) {
+                await page.getByRole('button', { name: `Trigger ${pad}`, exact: true }).click();
+            }
+        }
+        const saved = await requireToasterProject(page, { trackId: toaster.trackId });
+        expect(saved.raw.deviceState?.data.kit).toMatchObject({
+            pads: expect.arrayContaining([
+                expect.objectContaining({ id: 1, name: 'Taiko', engineType: 'tom' }),
+                expect.objectContaining({ id: 3, name: 'Impact', engineType: 'fm-perc' }),
+                expect.objectContaining({ id: 4, name: 'Snap', engineType: 'fm-perc' }),
+            ]),
+        });
+        await chooseProjectDirectory(page);
+        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByRole('menuitem', { name: /^Save/ }).click();
+        await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+        await expect
+            .poll(async () => (await readToasterProject(page, { trackId: toaster.trackId }))?.raw.deviceState, {
+                timeout: 15_000,
+            })
+            .toEqual(saved.raw.deviceState);
+        const savedKit = saved.raw.deviceState?.data.kit;
+        expect(savedKit).toBeDefined();
+        await expect
+            .poll(
+                () =>
+                    page.evaluate(
+                        async ({ entryPath, deviceId }) => {
+                            const { toaster }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                            return toaster.toasterStore.value?.[deviceId]?.kit ?? null;
+                        },
+                        { entryPath: ENTRY, deviceId: toaster.deviceId }
+                    ),
+                { timeout: 15_000 }
+            )
+            .toEqual(savedKit);
+    });
+
     const delayKits = [
         { name: 'Minimal Rye', pad: 5, sendDelay: 0.2, delayTime: 187.5, delayMix: 0.36, delayFeedback: 0 },
         { name: 'House Bread', pad: 5, sendDelay: 0.15, delayTime: 250, delayMix: 0.47, delayFeedback: 0 },
