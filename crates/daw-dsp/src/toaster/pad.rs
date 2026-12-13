@@ -207,8 +207,9 @@ impl Pad {
                     26 => DrumEngineType::Maracas808,
                     27 => DrumEngineType::Cr78Drum,
                     28 => DrumEngineType::Cr78Metallic,
-                    34 => DrumEngineType::Brush,
-                    35 => DrumEngineType::CrossStick,
+                    // These new IDs leave fractional inputs on their previous fallback.
+                    34 if value == 34.0 => DrumEngineType::Brush,
+                    35 if value == 35.0 => DrumEngineType::CrossStick,
                     _ => DrumEngineType::Kick,
                 };
                 // 7 is the original modal route. Every selection replaces

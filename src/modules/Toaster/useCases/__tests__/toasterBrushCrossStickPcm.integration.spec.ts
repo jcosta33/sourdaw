@@ -21,7 +21,7 @@ const CASES = [
     { preset: 'acoustic-bread', pad: 4, voice: 'cross-stick', legacy: 'rimshot', wireId: 35, legacyWireId: 25 },
 ] as const;
 
-function renderHit(kit: ToasterKit, pad: number, velocity: number, rate: number, dry: boolean) {
+function renderHit(kit: ToasterKit, pad: number, velocity: number, rate: number, dry: boolean, wireId?: number) {
     const engine = new ToasterInstance(rate, kit.pads.length);
     const left = new Float32Array(rate);
     const right = new Float32Array(rate);
@@ -33,6 +33,9 @@ function renderHit(kit: ToasterKit, pad: number, velocity: number, rate: number,
             } else {
                 engine.set_pad_param(message.pad, message.name, message.value);
             }
+        }
+        if (wireId !== undefined) {
+            engine.set_pad_param(pad, 'engine_type', wireId);
         }
         if (dry) {
             engine.set_pad_param(pad, 'send_reverb', 0);
@@ -92,6 +95,23 @@ describe('Toaster acoustic articulations in shipped DSP', () => {
             expect(energy(hit, 4800, rate)).toBeLessThan(total * 0.0001);
         }
     });
+
+    it.each(CASES)(
+        '$preset pad $pad requires the exact new articulation ID',
+        ({ preset, pad, wireId, legacyWireId }) => {
+            const kit = getKit(preset);
+            const firstBlock = (id: number) => renderHit(kit, pad, 100, 48_000, true, id).left.subarray(0, 128);
+            const exact = firstBlock(wireId);
+            const fallback = firstBlock(99);
+            const legacy = firstBlock(legacyWireId);
+
+            expect(peak(exact)).toBeGreaterThan(0.001);
+            expect(exact).not.toEqual(fallback);
+            expect(exact).not.toEqual(legacy);
+            expect(firstBlock(wireId + 0.5)).toEqual(fallback);
+            expect(firstBlock(legacyWireId + 0.5)).toEqual(legacy);
+        }
+    );
 
     it.each(CASES)('$preset pad $pad keeps velocity contrast and headroom', ({ preset, pad }) => {
         const kit = getKit(preset);

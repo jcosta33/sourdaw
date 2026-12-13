@@ -169,7 +169,7 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
     );
 }
 
-type PadHit = { peak: number; earlyShare: number };
+type PadHit = { peak: number; earlyShare: number; lateShare: number };
 
 declare global {
     var toasterPadPcmTap: Promise<PadHit> | undefined;
@@ -219,6 +219,7 @@ async function captureToasterPadHit(
                     peak = 0;
                     energy = 0;
                     early = 0;
+                    late = 0;
                     process(inputs) {
                         const samples = inputs[0][0];
                         if (!samples) return true;
@@ -227,9 +228,14 @@ async function captureToasterPadHit(
                             this.peak = Math.max(this.peak, Math.abs(sample));
                             this.energy += sample * sample;
                             if (this.frames < sampleRate * 0.01) this.early += sample * sample;
+                            if (this.frames >= sampleRate * 0.1) this.late += sample * sample;
                             this.frames++;
                             if (this.frames >= sampleRate * 0.35) {
-                                this.port.postMessage({ peak: this.peak, earlyShare: this.early / this.energy });
+                                this.port.postMessage({
+                                    peak: this.peak,
+                                    earlyShare: this.early / this.energy,
+                                    lateShare: this.late / this.energy,
+                                });
                                 return false;
                             }
                         }
@@ -776,16 +782,29 @@ test.describe('Toaster kit shelf and sequencer', () => {
             .poll(async () => (await readToasterRuntime(page, target.deviceId)).state.kit.pads[4]?.engineType)
             .toBe('rimshot');
         const legacyBefore = await requireToasterProject(page, { trackId: target.trackId });
+        const legacyCrossStick = await capture(4, 'Cross Stick');
+        const legacyBrush = await capture(1, 'Brush');
+        expect(legacyCrossStick.peak).toBeGreaterThan(0.01);
+        expect(legacyCrossStick.earlyShare).toBeGreaterThan(0.98);
+        expect(legacyBrush.peak).toBeGreaterThan(0.003);
+        // The saved shaker carries substantially more of its energy beyond 100 ms.
+        expect(legacyBrush.lateShare).toBeGreaterThan(brush.lateShare + 0.25);
+
         await chooseProjectDirectory(page);
         await saveAndReload();
         const legacyAfter = await requireToasterProject(page, { trackId: target.trackId });
         expect(legacyAfter.raw).toEqual(legacyBefore.raw);
         expect((await requireToasterProject(page, { trackId: missing.trackId })).rawHasChunk).toBe(false);
-        const legacyCrossStick = await capture(4, 'Cross Stick');
-        expect(legacyCrossStick.peak).toBeGreaterThan(0.01);
-        expect(legacyCrossStick.earlyShare).toBeGreaterThan(0.98);
-        const legacyBrush = await capture(1, 'Brush');
-        expect(legacyBrush.peak).toBeGreaterThan(0.003);
+        const reopenedLegacyBrush = await capture(1, 'Brush');
+        expect(reopenedLegacyBrush.lateShare).toBeGreaterThan(brush.lateShare + 0.25);
+        for (const [reopened, original] of [
+            [reopenedLegacyBrush, legacyBrush],
+            [await capture(4, 'Cross Stick'), legacyCrossStick],
+        ]) {
+            expect(Math.abs(reopened.peak / original.peak - 1)).toBeLessThan(0.2);
+            expect(Math.abs(reopened.earlyShare - original.earlyShare)).toBeLessThan(0.035);
+            expect(Math.abs(reopened.lateShare - original.lateShare)).toBeLessThan(0.12);
+        }
 
         await jazz.click();
         await expect
@@ -798,10 +817,12 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(await capture(1, 'Brush')).toEqual({
             peak: expect.closeTo(brush.peak, 2),
             earlyShare: expect.closeTo(brush.earlyShare, 2),
+            lateShare: expect.closeTo(brush.lateShare, 2),
         });
         expect(await capture(4, 'Cross Stick')).toEqual({
             peak: expect.closeTo(crossStick.peak, 2),
             earlyShare: expect.closeTo(crossStick.earlyShare, 2),
+            lateShare: expect.closeTo(crossStick.lateShare, 2),
         });
     });
 });
