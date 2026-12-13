@@ -4428,6 +4428,7 @@ describe('release inventory', () => {
     });
 
     it.each([
+        ['const broken = ;', /invalid JavaScript/],
         ["import './missing.js';", /missing\.js/],
         ["import './helper';", /helper/],
         ["import 'package';", /package/],
@@ -4441,6 +4442,19 @@ describe('release inventory', () => {
         writeFileSync(join(worklets, 'processor.js'), source);
         try {
             expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(diagnostic);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('rejects an unexpected served worklet extension', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-extension-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), 'export {};');
+        writeFileSync(join(worklets, 'additional.cjs'), "import('/src/app/escape.js');");
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/additional\.cjs/);
         } finally {
             removeTemporaryDirectory(root);
         }

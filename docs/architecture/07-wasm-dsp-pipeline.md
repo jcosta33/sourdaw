@@ -91,7 +91,7 @@ only public non-artifact control file. Every declared text artifact is scanned a
 
 ## 4. Traps
 
-- **Worklet isolation.** Worklet code may not import app/helpers/desktop IPC (`worklets-no-*` depcruise rules cover `src/modules/<M>/worklets/**`; the release inventory checks static imports and rejects dynamic imports in shipped `.js` and `.mjs` files under `public/audio/worklets/`).
+- **Worklet isolation.** Worklet code may not import app/helpers/desktop IPC (`worklets-no-*` depcruise rules cover `src/modules/<M>/worklets/**`; the dedicated `public/audio/worklets/` tree admits only portable `.js` and `.mjs` files and directories, and the release inventory checks static imports and rejects dynamic imports there).
 - **`worker.format: 'iife'`** in `vite.config.ts` exists so worklet blob URLs can load bundles. Changing it breaks worklet loading in non-obvious ways.
 - **Two Faust integration points** — AudioEngine and PluginHost both use `@grame/faustwasm` (`public/faust/`). Check both before touching Faust wiring.
 - **Allocation.** The Rust side of this pipeline is held to an alloc-free audio path, test-proven via `assert_no_alloc` in daw-dsp. The WASM target is not an exemption.
