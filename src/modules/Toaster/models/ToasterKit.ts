@@ -110,6 +110,8 @@ export type ToasterKit = {
     morph?: MorphState;
     /** Old kits omit this flag and keep the circuit voices’ original drive behavior. */
     circuitCrunch?: boolean;
+    /** Old kits omit this flag and keep the original circuit and FM voicing. */
+    percussionShaping?: true;
     swing: number; // 0-1
     masterGain: number; // 0-2
     reverbMix: number; // 0-1
@@ -204,6 +206,26 @@ export function createDefaultPad(index: number): PadState {
         sendDelay: 0,
         engineParams: {},
     };
+}
+
+const CYMBAL_ARTICULATION = { ride: 1, crash: 2 };
+
+export function withCymbalArticulation(pad: PadState, articulation: keyof typeof CYMBAL_ARTICULATION): PadState {
+    return {
+        ...pad,
+        engineParams: { ...pad.engineParams, cymbal_articulation: CYMBAL_ARTICULATION[articulation] },
+    };
+}
+
+/** Opt the two cymbals in on a newly authored default pad layout. */
+export function withDefaultCymbalArticulation(pad: PadState): PadState {
+    if (pad.id === 9) {
+        return withCymbalArticulation(pad, 'crash');
+    }
+    if (pad.id === 10) {
+        return withCymbalArticulation(pad, 'ride');
+    }
+    return pad;
 }
 
 function createDefaultStep(): Step {

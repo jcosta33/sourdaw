@@ -202,7 +202,7 @@ export default tseslint.config(
         files: ['tests/e2e/**/*.ts'],
         languageOptions: {
             globals: { ...globals.node, ...globals.browser },
-            parserOptions: { project: './tsconfig.e2e.json', tsconfigRootDir: import.meta.dirname },
+            parserOptions: { project: './tests/tsconfig.json', tsconfigRootDir: import.meta.dirname },
         },
     },
     {
@@ -423,11 +423,6 @@ export default tseslint.config(
         languageOptions: { globals: globals.node, parserOptions: { project: false } },
     },
     { files: ['eslint.config.mjs'], languageOptions: { parserOptions: { project: './tsconfig.eslint-config.json' } } },
-    {
-        files: ['eslint.size-baseline.mjs'],
-        extends: [tseslint.configs.disableTypeChecked],
-        languageOptions: { parserOptions: { project: false } },
-    },
     { files: ['**/*.d.ts'], extends: [tseslint.configs.disableTypeChecked] },
     // Keep formatting with core/import fixers so their final diagnostic pass
     // observes formatted line counts and their fixes converge together.

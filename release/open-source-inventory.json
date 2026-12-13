@@ -59,8 +59,6 @@
                 "components.json",
                 "eslint-suppressions.json",
                 "eslint.config.mjs",
-                "eslint.size-baseline.d.mts",
-                "eslint.size-baseline.mjs",
                 "index.html",
                 "knip.json",
                 "oxlint-quality-baseline.json",
@@ -70,11 +68,9 @@
                 "pnpm-workspace.yaml",
                 "rust-toolchain.toml",
                 "tsconfig.app.json",
-                "tsconfig.e2e.json",
                 "tsconfig.eslint-config.json",
                 "tsconfig.eslint.json",
                 "tsconfig.json",
-                "tsconfig.scripts.json",
                 "vercel.json",
                 "vite-env.d.ts",
                 "vite.config.ts"
@@ -1395,13 +1391,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:4773e75202a574965eeeef446f3527df441f17af0d29a32536027856f81b593b",
+                "daw-dsp sha256:ddf1a03e7b0bc291e1dfaf7591e588f9ba31dbca571c314c95c831d094c71571",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:49a0d59aed3a4b43ba402b61bc9eec60bae0a1fc193c3cb6eb8bed18f99765c1"
+                "scoring sha256:18914829f0dc7aa0772bf35924ab9bb7c2f96a6a6038d656bf5d5a63bdb8aa7a"
             ],
             "digests": [
-                "sha256:e7a741cc2530ea43f07b17b7973fafa048fceeb7b0f763f894e939d74813c8d5:public/wasm/manifest.json"
+                "sha256:8f48ea14a3ff1fca5ce9203d7ba31e948045678bedc2140cb00db2e1433d1f99:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1952,7 +1948,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "e7a741cc2530ea43f07b17b7973fafa048fceeb7b0f763f894e939d74813c8d5"
+            "sha256": "8f48ea14a3ff1fca5ce9203d7ba31e948045678bedc2140cb00db2e1433d1f99"
         }
     ],
     "externalReferences": [

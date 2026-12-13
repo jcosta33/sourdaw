@@ -144,7 +144,7 @@ a new action must join.
       narrowing to one specific action that it builds or consumes by contract.
 
 8. **Partial programs.** TypeScript programs that do not include all of `src` never see a truncated
-   union. `tsconfig.e2e.json` includes the owners' augmentation files, and `tsconfig.scripts.json`
+   union. `tests/tsconfig.json` includes the owners' augmentation files, and `scripts/tsconfig.json`
    does too if it ever names `AppAction`. The first move slice adds the include glob
    `src/modules/*/events/*AppActions.ts` to each. A program may instead avoid naming `AppAction`.
 

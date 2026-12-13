@@ -19,6 +19,20 @@ enum TapStartupExit {
     IOProcStart = 8,
     CaptureAllocation = 9,
 };
+// Keep the ordered startup markers in sync with STARTUP_STAGES in the launcher.
+enum TapStartupStage {
+    ValidatingProcessAndDevice = '1',
+    CreatingProcessTap = '2',
+    CreatingAggregate = '3',
+    StartingSourceIOProc = '4',
+    StartingReceiverIOProc = '5',
+};
+
+static void reportStartupStage(enum TapStartupStage stage) {
+    fputc(stage, stdout);
+    fflush(stdout);
+}
+
 typedef struct {
     uint64_t hostNs;
     double sampleTime;
@@ -182,6 +196,7 @@ static bool writeCapture(const char *path, const Capture *capture) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        reportStartupStage(ValidatingProcessAndDevice);
         if (argc != 5) return 2;
         char *end = NULL;
         long pid = strtol(argv[1], &end, 10);
@@ -196,6 +211,7 @@ int main(int argc, const char *argv[]) {
             ![stringProperty(inputId, kAudioObjectPropertyName) isEqualToString:@"BlackHole 2ch"] ||
             !stereo48k(inputId)) return ProcessOrDeviceValidation;
 
+        reportStartupStage(CreatingProcessTap);
         CATapDescription *description = [[CATapDescription alloc] initWithProcesses:@[@(target)]
                                                                        andDeviceUID:uid
                                                                          withStream:0];
@@ -210,6 +226,7 @@ int main(int argc, const char *argv[]) {
         NSString *tapUID = stringProperty(tap, kAudioTapPropertyUID);
         int result = tapUID ? CaptureAllocation : ProcessTapCreation;
         if (tapUID && sourceCapture && inputCapture) {
+            reportStartupStage(CreatingAggregate);
             result = AggregateCreation;
             NSDictionary *settings = @{
                 @kAudioAggregateDeviceNameKey: @"Sourdaw Grand Boule observer",
@@ -221,9 +238,12 @@ int main(int argc, const char *argv[]) {
             if (AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef)settings, &aggregate) == noErr &&
                 stereo48k(aggregate)) {
                 result = IOProcStart;
-                if (startInput(&source, aggregate, sourceCapture, false) == noErr &&
-                    startInput(&receiver, inputId, inputCapture, true) == noErr) {
-                    result = 0;
+                reportStartupStage(StartingSourceIOProc);
+                if (startInput(&source, aggregate, sourceCapture, false) == noErr) {
+                    reportStartupStage(StartingReceiverIOProc);
+                    if (startInput(&receiver, inputId, inputCapture, true) == noErr) {
+                        result = 0;
+                    }
                 }
             }
         }

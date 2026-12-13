@@ -49,6 +49,7 @@ export function projectToasterKitToEngineMessages({
         { type: 'param', name: 'lofi_mix', value: kit.lofiMix },
         // A legacy kit must also reset an engine that last played a new kit.
         { type: 'param', name: 'circuit_crunch', value: kit.circuitCrunch === true ? 1 : 0 },
+        { type: 'param', name: 'percussion_shaping', value: kit.percussionShaping === true ? 1 : 0 },
     ];
 
     for (let index = 0; index < kit.pads.length; index++) {
@@ -112,6 +113,10 @@ export function projectToasterKitToEngineMessages({
             name: RESONATOR_TUNING_PARAM,
             value: resonatorTuning === 1 ? 1 : 0,
         });
+        if (engineId === undefined) {
+            // No engine-type write will reset a previously loaded cymbal mode.
+            engineParams.cymbal_articulation = 0;
+        }
         for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }

@@ -91,24 +91,28 @@ const STARTUP_FAILURE_BY_EXIT: Partial<Record<number, StartupFailure>> = {
 };
 
 type StartupFailure =
-    | 'process-or-device-validation'
-    | 'process-tap-creation'
-    | 'aggregate-creation'
-    | 'io-proc-start'
-    | 'child-failure'
-    | 'timeout';
+    'process-or-device-validation' | 'process-tap-creation' | 'aggregate-creation' | 'io-proc-start' | 'child-failure';
+
+// The native helper emits ASCII 1–5 in order before its existing ready line.
+const STARTUP_STAGES = [
+    'process-or-device-validation',
+    'process-tap-creation',
+    'aggregate-creation',
+    'source-io-proc-start',
+    'receiver-io-proc-start',
+] as const;
+type StartupStage = (typeof STARTUP_STAGES)[number];
 
 type CaptureResult =
     | { state: 'measured'; pair: ReturnType<typeof compareGrandBouleReferencePair> }
     | { state: 'unavailable'; reason: 'tap-admission'; startupFailure: StartupFailure }
+    | {
+          state: 'unavailable';
+          reason: 'tap-admission';
+          startupFailure: 'timeout';
+          lastStartupStage: StartupStage | null;
+      }
     | { state: 'unavailable'; reason: 'process-id' | 'tap-ended-early' | 'tap-exit' | 'capture-files' };
-
-function startupFailure(exit: { code: number | null } | null): StartupFailure {
-    if (exit === null) {
-        return 'timeout';
-    }
-    return STARTUP_FAILURE_BY_EXIT[exit.code ?? 0] ?? 'child-failure';
-}
 
 export async function captureReferencePair(
     page: Page,
@@ -131,14 +135,19 @@ export async function captureReferencePair(
     child.once('close', (code) => exited.resolve({ code }));
     const ready = Promise.withResolvers<'ready'>();
     let output = '';
+    let stageCount = 0;
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (part: string) => {
         output = (output + part).slice(0, 16);
-        if (output === 'ready\n') {
+        while (stageCount < STARTUP_STAGES.length && output[stageCount] === String(stageCount + 1)) {
+            stageCount += 1;
+        }
+        if (output.slice(stageCount) === 'ready\n') {
             ready.resolve('ready');
         }
     });
     const startup = await within(Promise.race([ready.promise, exited.promise]), TOOL_TIMEOUT_MS);
+    const lastStartupStage = STARTUP_STAGES[stageCount - 1] ?? null;
     let endedEarly = false;
     let exit: { code: number | null } | null;
     try {
@@ -154,8 +163,12 @@ export async function captureReferencePair(
             await within(exited.promise, STOP_TIMEOUT_MS);
         }
     }
+    if (startup === null) {
+        return { state: 'unavailable', reason: 'tap-admission', startupFailure: 'timeout', lastStartupStage };
+    }
     if (startup !== 'ready') {
-        return { state: 'unavailable', reason: 'tap-admission', startupFailure: startupFailure(startup) };
+        const failure = STARTUP_FAILURE_BY_EXIT[startup.code ?? 0] ?? 'child-failure';
+        return { state: 'unavailable', reason: 'tap-admission', startupFailure: failure };
     }
     if (endedEarly) {
         return { state: 'unavailable', reason: 'tap-ended-early' };

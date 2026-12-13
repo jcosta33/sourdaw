@@ -174,6 +174,7 @@ describe('repository E2E suite ownership', () => {
         ['collabPreferences', ['Collaboration', 'Preferences']],
         ['crumbsCompactLayout', ['Crumbs']],
         ['crustParameterUndo', ['Crust']],
+        ['deviceKnobKeyboardTestId', ['Gluten']],
         ['exportFilePickerCapture', ['AudioRendering']],
         ['grinderStackedLstmAdmission', ['Grinder']],
         ['instrumentPanelsTestId', ['Fermenter', 'Levain']],
@@ -184,6 +185,8 @@ describe('repository E2E suite ownership', () => {
         ['routingGraphTestId', ['Routing']],
         ['setlistLoopStationTestId', ['SessionLauncher', 'Setlist']],
         ['toasterKneadPanelsTestId', ['Fermenter', 'Toaster']],
+        ['yeast', ['Yeast']],
+        ['yeastParamMatrix', ['Yeast']],
     ] as const)('selects %s for each feature it exercises and omits it for a Tuner edit', (name, owners) => {
         const spec = `tests/e2e/${name}.spec.ts`;
         for (const owner of owners) {
@@ -203,6 +206,9 @@ describe('repository E2E suite ownership', () => {
                 'tests/e2e/fullWorkflowTestId.spec.ts',
                 'tests/e2e/audioEnginePickersTestId.spec.ts',
                 'tests/e2e/audioOwnership.native.spec.ts',
+                'tests/e2e/librarySyncPlacement.spec.ts',
+                'tests/e2e/timelineClipAccessibility.spec.ts',
+                'tests/e2e/yeastProcessorFirstParameterUndo.spec.ts',
             ])
         );
         expect(selected).not.toContain(SMOKE_SPEC);

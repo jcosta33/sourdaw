@@ -83,7 +83,7 @@ export const EQCurve = ({
     onParamChange,
 }: EQCurveProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const dragBand = useRef<BandId | null>(null);
+    const dragBandRef = useRef<BandId | null>(null);
     const isInteractive = !!onParamChange;
 
     const bands: Array<{ id: BandId; freq: number; gain: number; q: number }> = [
@@ -298,13 +298,13 @@ export const EQCurve = ({
         if (!band) {
             return;
         }
-        dragBand.current = band;
+        dragBandRef.current = band;
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = 'grabbing';
     };
 
     const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-        if (!dragBand.current || !onParamChange) {
+        if (!dragBandRef.current || !onParamChange) {
             return;
         }
         const canvas = canvasRef.current;
@@ -314,7 +314,7 @@ export const EQCurve = ({
         const rect = canvas.getBoundingClientRect();
         const xPos = event.clientX - rect.left;
         const yPos = event.clientY - rect.top;
-        const band = dragBand.current;
+        const band = dragBandRef.current;
 
         // Horizontal → frequency (clamped to band range)
         const [minF, maxF] = BAND_FREQ_RANGES[band];
@@ -329,7 +329,7 @@ export const EQCurve = ({
     };
 
     const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
-        dragBand.current = null;
+        dragBandRef.current = null;
         const canvas = canvasRef.current;
         if (canvas) {
             canvas.releasePointerCapture(event.pointerId);

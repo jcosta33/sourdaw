@@ -334,6 +334,7 @@
           },
           {
             "name": "Restore Kokoro fixtures",
+            "if": "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}",
             "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
             "with": {
               "path": "${{ runner.temp }}/kokoro-fixtures",
@@ -342,6 +343,7 @@
           },
           {
             "name": "Prefetch Kokoro fixtures",
+            "if": "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}",
             "timeout-minutes": 15,
             "env": {
               "SOURDAW_KOKORO_FIXTURE_DIR": "${{ runner.temp }}/kokoro-fixtures"
@@ -881,7 +883,7 @@
         ]
       },
       "unit": {
-        "name": "Unit suite ${{ matrix.shard }}/6",
+        "name": "Unit suite ${{ matrix.shard }}/8",
         "needs": "decide",
         "if": "(needs.decide.outputs.web == 'true')",
         "runs-on": "ubuntu-latest",
@@ -895,7 +897,9 @@
               3,
               4,
               5,
-              6
+              6,
+              7,
+              8
             ]
           }
         },
@@ -952,7 +956,7 @@
             "env": {
               "VITEST_MAX_WORKERS": 2
             },
-            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/6"
+            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/8"
           },
           {
             "name": "Report shard failure",
