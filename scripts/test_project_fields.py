@@ -147,6 +147,25 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.writes[-2:], [("Status", "Tracking"), ("Status", "In progress")])
         self.assert_no_writes_on_repeat()
 
+    def test_only_project_item_id_changes(self):
+        self.apply()
+        self.live["milestone"]["title"] = "Reliability & security"
+        original = deepcopy(self.live)
+        self.live["projectItems"]["nodes"][0]["id"] = "successor"
+        before = list(self.writes)
+        with self.assertRaisesRegex(ValueError, "concurrent change before write"):
+            r.reconcile(original, self.options, lambda n: deepcopy(self.live), self.save)
+        self.assertEqual(self.writes, before)
+
+        def replace(*args):
+            self.save(*args)
+            self.live["projectItems"]["nodes"][0]["id"] = "next"
+
+        with self.assertRaisesRegex(ValueError, "readback mismatch"):
+            r.reconcile(deepcopy(self.live), self.options, lambda n: deepcopy(self.live), replace)
+        self.assertEqual(self.writes, before + [("Area", "Reliability & security")])
+        self.assert_no_writes_on_repeat()
+
     def test_changed_membership_after_write(self):
         self.apply()
         self.live["labels"]["nodes"][0]["name"] = "status:tracking"
