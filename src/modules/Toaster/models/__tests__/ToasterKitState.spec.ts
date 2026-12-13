@@ -128,6 +128,24 @@ describe('toasterKitState codec', () => {
         expect(restored.modalVoicing).toBe('named');
     });
 
+    it('writes detached JSON wire values while retaining extra kit fields', () => {
+        const extension = {
+            omitted: undefined,
+            nested: { kept: 3, nonFinite: Number.NaN },
+            samples: [Number.POSITIVE_INFINITY, undefined, -0],
+        };
+        const kit = { ...createDefaultKit(), extension };
+        const encoded = toToasterKitState(kit).data.kit;
+
+        extension.nested.kept = 5;
+
+        expect(encoded).toHaveProperty('extension', {
+            nested: { kept: 3, nonFinite: null },
+            samples: [null, null, 0],
+        });
+        expect(encoded).not.toHaveProperty('extension.omitted');
+    });
+
     it('stamps the envelope version so a later reader can identify the payload', () => {
         expect(toToasterKitState(createDefaultKit()).version).toBe(TOASTER_KIT_STATE_VERSION);
     });

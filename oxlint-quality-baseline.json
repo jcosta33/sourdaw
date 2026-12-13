@@ -17103,20 +17103,6 @@
             "count": 1
         }
     },
-    "src/modules/Toaster/models/ToasterKitState.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "sourdaw-craft/no-json-parse-stringify": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
-        }
-    },
     "src/modules/Toaster/presentations/components/PadGrid.tsx": {
         "eslint/complexity": {
             "count": 1
