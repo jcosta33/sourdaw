@@ -13,6 +13,11 @@ import { handleResetClipGainEnvelope } from '../handlers/clipGainEnvelope/handle
 import { handleSetClipGainEnvelope } from '../handlers/clipGainEnvelope/handleSetClipGainEnvelope';
 import { handleToggleClipGainEnvelope } from '../handlers/clipGainEnvelope/handleToggleClipGainEnvelope';
 import { handleEnableWarping } from '../handlers/clipStretch/handleEnableWarping';
+import {
+    handleElasticAddMarker,
+    handleElasticRemoveMarker,
+    handleElasticToggleMarkerLock,
+} from '../handlers/clipStretch/handleElasticMarkerEdits';
 import { handleFitClipToBeats } from '../handlers/clipStretch/handleFitClipToBeats';
 import { handleRestoreClipStretchState } from '../handlers/clipStretch/handleRestoreClipStretchState';
 import { handleSetClipStretchMode } from '../handlers/clipStretch/handleSetClipStretchMode';
@@ -237,6 +242,9 @@ export function getArrangementHandlers() {
         restoreLegacyVcaState: handleRestoreLegacyVcaState,
         enableWarping: handleEnableWarping,
         setClipWarpState: handleSetClipWarpState,
+        elasticAddMarker: handleElasticAddMarker,
+        elasticRemoveMarker: handleElasticRemoveMarker,
+        elasticToggleMarkerLock: handleElasticToggleMarkerLock,
         setClipStretchMode: handleSetClipStretchMode,
         setClipStretchRatio: handleSetClipStretchRatio,
         restoreClipStretchState: handleRestoreClipStretchState,

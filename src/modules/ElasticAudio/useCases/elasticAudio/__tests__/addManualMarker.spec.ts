@@ -1,98 +1,34 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-    pushUndoEntry: vi.fn(),
-    warpStates: new Map<
-        string,
-        {
-            enabled: boolean;
-            markers: Array<{ id: string; originalBeat: number; warpedBeat: number; origin?: string; locked?: boolean }>;
-            stretchMode: 'repitch' | 'phase-vocoder' | 'wsola';
-            originalTempo: number | null;
-        }
-    >(),
-}));
+import { getWarpState } from '#/modules/Arrangement/stores';
+import { undoHistoryStore } from '#/modules/Command/stores';
+import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
 
-vi.mock('#/modules/Command/useCases', () => ({
-    executeUserAppAction: vi.fn(),
-    pushUndoEntry: (...args: unknown[]) => mocks.pushUndoEntry(...args),
-}));
+import {
+    closeWarpActionProject,
+    openWarpActionProject,
+    WARP_AUDIO_CLIP_ID,
+} from '../../../../Arrangement/__tests__/warpActionProject';
 
-vi.mock('#/modules/Arrangement/stores', () => ({
-    addWarpMarker: (clipId: string, originalBeat: number, warpedBeat: number, options?: { origin?: string }) => {
-        const state = mocks.warpStates.get(clipId) ?? {
-            enabled: false,
-            markers: [],
-            stretchMode: 'phase-vocoder' as const,
-            originalTempo: null,
-        };
-        const nextMarkers = [
-            ...state.markers,
-            {
-                id: `m-${state.markers.length}`,
-                originalBeat,
-                warpedBeat,
-                origin: options?.origin ?? 'user',
-                locked: false,
-            },
-        ];
-        mocks.warpStates.set(clipId, { ...state, markers: nextMarkers });
-    },
-    warpStates: mocks.warpStates,
-    getWarpState: (clipId: string) =>
-        mocks.warpStates.get(clipId) ?? {
-            enabled: false,
-            markers: [],
-            stretchMode: 'phase-vocoder',
-            originalTempo: null,
-        },
-    setWarpState: (
-        clipId: string,
-        state: {
-            enabled: boolean;
-            markers: Array<{ id: string; originalBeat: number; warpedBeat: number; origin?: string; locked?: boolean }>;
-            stretchMode: 'repitch' | 'phase-vocoder' | 'wsola';
-            originalTempo: number | null;
-        }
-    ) => {
-        mocks.warpStates.set(clipId, state);
-    },
-}));
+beforeEach(openWarpActionProject);
+afterEach(closeWarpActionProject);
 
-import { addManualMarker } from '../addManualMarker';
-
-describe('addManualMarker', () => {
-    beforeEach(() => {
-        mocks.warpStates.clear();
-        mocks.pushUndoEntry.mockReset();
+describe('registered manual marker', () => {
+    it('writes a user marker and records one undo entry', async () => {
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId: WARP_AUDIO_CLIP_ID, localBeat: 2.5 } });
+        expect(getWarpState(WARP_AUDIO_CLIP_ID).markers).toEqual([
+            { id: expect.any(String), originalBeat: 2.5, warpedBeat: 2.5, origin: 'user', locked: false },
+        ]);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
-
-    it('writes a marker with origin user and pushes an undo entry', () => {
-        addManualMarker('clip-1', 2.5);
-        const state = mocks.warpStates.get('clip-1');
-        expect(state?.markers.length).toBe(1);
-        expect(state?.markers[0]!.originalBeat).toBe(2.5);
-        expect(state?.markers[0]!.origin).toBe('user');
-        expect(mocks.pushUndoEntry).toHaveBeenCalledTimes(1);
-    });
-
-    it('undo restores the previous marker list', () => {
-        addManualMarker('clip-1', 1.0);
-        addManualMarker('clip-1', 2.0);
-        expect(mocks.warpStates.get('clip-1')?.markers.length).toBe(2);
-
-        const secondCall = mocks.pushUndoEntry.mock.calls[1];
-        const undoFn = secondCall![1] as () => void;
-        undoFn();
-        expect(mocks.warpStates.get('clip-1')?.markers.length).toBe(1);
-    });
-
-    it('redo reinstates the added marker', () => {
-        addManualMarker('clip-1', 1.0);
-        const [, undoFn, redoFn] = mocks.pushUndoEntry.mock.calls[0]!;
-        (undoFn as () => void)();
-        expect(mocks.warpStates.get('clip-1')?.markers.length).toBe(0);
-        (redoFn as () => void)();
-        expect(mocks.warpStates.get('clip-1')?.markers.length).toBe(1);
+    it('undo preserves earlier markers and redo reinstates the same marker', async () => {
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId: WARP_AUDIO_CLIP_ID, localBeat: 1 } });
+        const before = structuredClone(getWarpState(WARP_AUDIO_CLIP_ID));
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId: WARP_AUDIO_CLIP_ID, localBeat: 2 } });
+        const after = structuredClone(getWarpState(WARP_AUDIO_CLIP_ID));
+        await undo();
+        expect(getWarpState(WARP_AUDIO_CLIP_ID)).toEqual(before);
+        await redo();
+        expect(getWarpState(WARP_AUDIO_CLIP_ID)).toEqual(after);
     });
 });

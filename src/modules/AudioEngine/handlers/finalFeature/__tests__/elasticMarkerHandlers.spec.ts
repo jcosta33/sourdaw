@@ -1,54 +1,49 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { elasticAudioStore, defaultElasticAudioState } from '#/modules/ElasticAudio/stores';
+import { getWarpState, setWarpState } from '#/modules/Arrangement/stores';
+import { undoHistoryStore } from '#/modules/Command/stores';
+import { executeAppAction } from '#/modules/Command/useCases';
+import { defaultElasticAudioState, elasticAudioStore } from '#/modules/ElasticAudio/stores';
 
-import { handleElasticRemoveMarker } from '../handleElasticRemoveMarker';
-import { handleElasticToggleMarkerLock } from '../handleElasticToggleMarkerLock';
+import {
+    closeWarpActionProject,
+    openWarpActionProject,
+    WARP_AUDIO_CLIP_ID,
+} from '../../../../Arrangement/__tests__/warpActionProject';
 
-const mocks = vi.hoisted(() => ({
-    removeMarker: vi.fn(),
-    toggleMarkerLock: vi.fn(),
-}));
+const clipId = WARP_AUDIO_CLIP_ID;
+const marker = { id: 'm-1', originalBeat: 1, warpedBeat: 1, locked: false };
+beforeEach(() => {
+    openWarpActionProject();
+    elasticAudioStore.set(defaultElasticAudioState);
+});
+afterEach(() => {
+    elasticAudioStore.set(defaultElasticAudioState);
+    closeWarpActionProject();
+});
 
-vi.mock('#/modules/ElasticAudio/useCases', () => ({
-    removeMarker: mocks.removeMarker,
-    toggleMarkerLock: mocks.toggleMarkerLock,
-}));
-
-// #5570 — warp-marker identity is clip-local, so the typed routes target the
-// clip open in the elastic editor rather than scanning for the first matching
-// marker id across the store.
-describe('Elastic marker handlers', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        elasticAudioStore.set(defaultElasticAudioState);
+describe('Elastic marker registered handlers', () => {
+    it('removes the marker from the open clip only', async () => {
+        const state = { ...getWarpState(clipId), markers: [marker] };
+        setWarpState(clipId, state);
+        setWarpState('other-clip', state);
+        elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: clipId });
+        await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: marker.id } });
+        expect(getWarpState(clipId).markers).toEqual([]);
+        expect(getWarpState('other-clip')).toEqual(state);
     });
-
-    afterEach(() => {
-        elasticAudioStore.set(defaultElasticAudioState);
+    it('toggles the marker on the open clip only', async () => {
+        const state = { ...getWarpState(clipId), markers: [marker] };
+        setWarpState(clipId, state);
+        setWarpState('other-clip', state);
+        elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: clipId });
+        await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: marker.id } });
+        expect(getWarpState(clipId).markers[0]?.locked).toBe(true);
+        expect(getWarpState('other-clip')).toEqual(state);
     });
-
-    it('handleElasticRemoveMarker delegates to the open clip as owner', () => {
-        elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: 'clip-b' });
-
-        void handleElasticRemoveMarker.execute({ type: 'elasticRemoveMarker', payload: { markerId: 'm-1' } });
-
-        expect(mocks.removeMarker).toHaveBeenCalledWith('clip-b', 'm-1');
-    });
-
-    it('handleElasticToggleMarkerLock delegates to the open clip as owner', () => {
-        elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: 'clip-b' });
-
-        void handleElasticToggleMarkerLock.execute({ type: 'elasticToggleMarkerLock', payload: { markerId: 'm-1' } });
-
-        expect(mocks.toggleMarkerLock).toHaveBeenCalledWith('clip-b', 'm-1');
-    });
-
-    it('neither handler edits anything with no clip open', () => {
-        void handleElasticRemoveMarker.execute({ type: 'elasticRemoveMarker', payload: { markerId: 'm-1' } });
-        void handleElasticToggleMarkerLock.execute({ type: 'elasticToggleMarkerLock', payload: { markerId: 'm-1' } });
-
-        expect(mocks.removeMarker).not.toHaveBeenCalled();
-        expect(mocks.toggleMarkerLock).not.toHaveBeenCalled();
+    it('does nothing without an open clip', async () => {
+        await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: marker.id } });
+        await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: marker.id } });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
     });
 });
