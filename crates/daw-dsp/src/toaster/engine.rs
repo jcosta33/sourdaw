@@ -471,7 +471,7 @@ impl ToasterEngine {
         voice.trigger(
             pad,
             pad_cfg,
-            vel_norm * pad_cfg.volume,
+            vel_norm,
             midi_note,
             self.sample_rate,
             self.circuit_crunch,

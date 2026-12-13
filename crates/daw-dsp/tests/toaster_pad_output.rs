@@ -345,7 +345,8 @@ fn modal_wire_ids_render_their_existing_models() {
             modal.set_param("decay", pad.decay);
             modal.set_param("tone", pad.tone);
             modal.set_param("drive", pad.drive);
-            modal.trigger(1.0, 48_000.0);
+            // The bare voice receives full strike velocity and applies the pad level.
+            modal.trigger(pad.volume, 48_000.0);
             let expected: Vec<_> = (0..actual.len()).map(|_| modal.tick(48_000.0)).collect();
 
             assert!(actual.iter().all(|sample| sample.is_finite()));

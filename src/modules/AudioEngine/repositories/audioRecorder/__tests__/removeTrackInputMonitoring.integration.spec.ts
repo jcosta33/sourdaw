@@ -2091,14 +2091,14 @@ describe('track deletion releases the input monitor at Command commit', () => {
                 .mockReturnValue(successor.request);
             failAfterPublication = ambiguous;
             const restore = undo();
-            let completion: Promise<unknown>;
             if (ambiguous) {
-                completion = expect(restore).rejects.toThrow();
+                await Promise.all([
+                    requestStarted,
+                    expect(restore).rejects.toMatchObject({ name: 'AppActionCommittedError' }),
+                ]);
             } else {
-                completion = expect(restore).resolves.toEqual({ headConsumed: true });
+                await Promise.all([requestStarted, expect(restore).resolves.toEqual({ headConsumed: true })]);
             }
-            await requestStarted;
-            await completion;
             failAfterPublication = false;
             expect(monitorOwners()).toEqual(['a']);
             mutateCrdtDoc({

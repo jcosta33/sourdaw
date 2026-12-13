@@ -182,6 +182,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(created.raw.deviceState?.data.kit).toMatchObject({
             modalVoicing: 'named',
             voiceCalibration: 'balanced',
+            patterns: [{ id: 'A1' }],
             pads: Array.from({ length: 16 }, () => ({ engineParams: { resonator_tuning: 1 } })),
         });
         const closedHh = page.getByRole('button', { name: 'Trigger Closed HH', exact: true });
@@ -516,6 +517,12 @@ test.describe('Toaster kit shelf and sequencer', () => {
             voiceCalibration: 'balanced',
             circuitCrunch: true,
             modalVoicing: 'named',
+            patterns: [{ id: 'A1' }],
+            pads: expect.arrayContaining([
+                expect.objectContaining({ id: 5, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+                expect.objectContaining({ id: 9, engineParams: { resonator_tuning: 1, cymbal_articulation: 2 } }),
+                expect.objectContaining({ id: 10, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+            ]),
         });
         expect(selected.projectedHasChunk).toBe(true);
         expect(selected.raw).toEqual(selected.projected);

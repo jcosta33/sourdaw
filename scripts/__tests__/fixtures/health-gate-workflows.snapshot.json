@@ -334,6 +334,7 @@
           },
           {
             "name": "Restore Kokoro fixtures",
+            "if": "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}",
             "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
             "with": {
               "path": "${{ runner.temp }}/kokoro-fixtures",
@@ -342,6 +343,7 @@
           },
           {
             "name": "Prefetch Kokoro fixtures",
+            "if": "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}",
             "timeout-minutes": 15,
             "env": {
               "SOURDAW_KOKORO_FIXTURE_DIR": "${{ runner.temp }}/kokoro-fixtures"

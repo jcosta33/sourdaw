@@ -234,13 +234,14 @@ function isUnsupportedSymlinkError(error: unknown): boolean {
 }
 
 describe('check-dependency-boundaries', () => {
-    it.each(['tsconfig.json', 'tsconfig.app.json', 'tsconfig.e2e.json'])(
+    it.each(['tsconfig.json', 'tsconfig.app.json', 'tests/tsconfig.json'])(
         'resolves the real Basic Pitch loader import with %s compiler options',
         (configName) => {
             const root = resolve(import.meta.dirname, '../..');
-            const config = readConfigFile(join(root, configName), sys.readFile);
+            const configPath = join(root, configName);
+            const config = readConfigFile(configPath, sys.readFile);
             expect(config.error).toBeUndefined();
-            const parsed = parseJsonConfigFileContent(config.config, sys, root);
+            const parsed = parseJsonConfigFileContent(config.config, sys, dirname(configPath), undefined, configPath);
             expect(parsed.errors).toEqual([]);
             const loader = join(root, 'src/modules/AudioAnalysis/repositories/loadBasicPitchModel.ts');
             const result = resolveModuleName('virtual:sourdaw-basic-pitch-model', loader, parsed.options, sys);
@@ -252,6 +253,42 @@ describe('check-dependency-boundaries', () => {
             ).toBeUndefined();
         }
     );
+
+    it('resolves browser aliases from both suites while keeping the fixture project isolated', () => {
+        const root = resolve(import.meta.dirname, '../..');
+        const configPath = join(root, 'tests/tsconfig.json');
+        const config = readConfigFile(configPath, sys.readFile);
+        expect(config.error).toBeUndefined();
+        const parsed = parseJsonConfigFileContent(config.config, sys, dirname(configPath), undefined, configPath);
+        expect(parsed.errors).toEqual([]);
+        for (const suite of ['e2e', 'production-e2e']) {
+            const importer = join(root, 'tests', suite, 'browser.spec.ts');
+            for (const alias of ['#/utils/base64', '/src/utils/base64']) {
+                expect(resolveModuleName(alias, importer, parsed.options, sys).resolvedModule?.resolvedFileName).toBe(
+                    join(root, 'src/utils/base64.ts')
+                );
+            }
+            for (const alias of ['#/utils/missing-8197', '/src/utils/missing-8197', '/@vite/client']) {
+                expect(resolveModuleName(alias, importer, parsed.options, sys).resolvedModule).toBeUndefined();
+            }
+        }
+        const fixturePath = join(root, 'tests/e2e/fixtures/hmrDisconnect/tsconfig.json');
+        const fixtureConfig = readConfigFile(fixturePath, sys.readFile);
+        expect(fixtureConfig.error).toBeUndefined();
+        const fixture = parseJsonConfigFileContent(
+            fixtureConfig.config,
+            sys,
+            dirname(fixturePath),
+            undefined,
+            fixturePath
+        );
+        expect(fixture.errors).toEqual([]);
+        const importer = join(dirname(fixturePath), 'fixture.js');
+        expect(
+            resolveModuleName('/@vite/client', importer, fixture.options, sys).resolvedModule?.resolvedFileName
+        ).toBe(join(dirname(fixturePath), 'viteClient.d.ts'));
+        expect(resolveModuleName('#/utils/base64', importer, fixture.options, sys).resolvedModule).toBeUndefined();
+    });
 
     it.each([
         ['main', mainConfig, 'src/modules/AudioAnalysis/repositories/loadBasicPitchModel.ts', false],
