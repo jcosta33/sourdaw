@@ -100,8 +100,12 @@ export type MorphState = {
 
 export const DEFAULT_MORPH_STATE: MorphState = { enabled: false, targetPatternId: null, position: 0 };
 
+export const BALANCED_TOASTER_VOICES = 'balanced';
+
 export type ToasterKit = {
     version: number;
+    /** Legacy source levels apply when this choice is absent. */
+    voiceCalibration?: typeof BALANCED_TOASTER_VOICES;
     name: string;
     // Saved kits without this opt-in play all modal engine names as Tabla.
     modalVoicing?: 'named';
@@ -253,6 +257,14 @@ export function withDefaultPadArticulation(pad: PadState): PadState {
     return pad;
 }
 
+export function withAuthoredDefaultPadVoicing(pad: PadState): PadState {
+    if (pad.id === 0) {
+        // Leave headroom for the kick and crash landing together.
+        return { ...pad, volume: 0.74 };
+    }
+    return withDefaultPadArticulation(pad);
+}
+
 function createDefaultStep(): Step {
     return {
         active: false,
@@ -327,6 +339,7 @@ export function getValidMorphState(kit: ToasterKit): MorphState {
 export const TOASTER_PAD_COUNT = 16;
 
 export const RESONATOR_TUNING_PARAM = 'resonator_tuning';
+export const CALIBRATED_TOM_ENGINE_PARAM = 'calibrated_tom_engine';
 
 /** Mark authored pads, including those that may later select an 808 engine. */
 export function with808ResonatorTuning(kit: ToasterKit): ToasterKit {

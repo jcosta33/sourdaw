@@ -327,8 +327,9 @@ describe('writeDeviceToProject', () => {
             id: 'toaster-1',
             parameterValues: { swing: 0.2 },
         });
-        expect(result?.deviceState).toBe(deviceState);
+        expect(result?.deviceState).toStrictEqual(deviceState);
         expect(Object.hasOwn(result ?? {}, 'deviceState')).toBe(authored);
+        expect(result?.deviceState === deviceState).toBe(!authored);
         expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
         expect(mocks.addDeviceToStrip).not.toHaveBeenCalled();
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();

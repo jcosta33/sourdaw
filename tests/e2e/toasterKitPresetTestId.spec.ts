@@ -331,6 +331,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const created = await requireToasterProject(page);
         expect(created.raw.deviceState?.data.kit).toMatchObject({
             modalVoicing: 'named',
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            patterns: [{ id: 'A1' }],
             pads: Array.from({ length: 16 }, () => ({ engineParams: { resonator_tuning: 1 } })),
         });
         const closedHh = page.getByRole('button', { name: 'Trigger Closed HH', exact: true });
@@ -777,11 +780,38 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(latin).toHaveAttribute('aria-pressed', 'false');
         expect(beforeHistory.latestType).toBe('renameTrack');
 
+        const rye = page.getByRole('button', { name: 'Load kit Rye 909', exact: true });
+        await rye.click();
+        await expect(rye).toHaveAttribute('aria-pressed', 'true');
+        await expect.poll(async () => (await readTarget())?.history.count).toBe(beforeHistory.count + 1);
+        const ryeSelected = await requireToasterProject(page, selection);
+        expect(ryeSelected.raw.deviceState?.data.kit).toMatchObject({
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            circuitCrunch: true,
+            modalVoicing: 'named',
+            patterns: [{ id: 'A1' }],
+            pads: expect.arrayContaining([
+                expect.objectContaining({ id: 5, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+                expect.objectContaining({ id: 9, engineParams: { resonator_tuning: 1, cymbal_articulation: 2 } }),
+                expect.objectContaining({ id: 10, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+            ]),
+        });
+        await undo.click();
+        await expect.poll(() => readTarget()).toEqual(before);
+
         await latin.click();
         await expect(latin).toHaveAttribute('aria-pressed', 'true');
         await expect.poll(async () => (await readTarget())?.history.count).toBe(beforeHistory.count + 1);
         const selected = await requireToasterProject(page, selection);
         expect(selected.rawHasChunk).toBe(true);
+        expect(selected.raw.deviceState?.data.kit).toMatchObject({
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            circuitCrunch: true,
+            modalVoicing: 'named',
+            patterns: [{ id: 'A1' }],
+        });
         expect(selected.projectedHasChunk).toBe(true);
         expect(selected.raw).toEqual(selected.projected);
         const handPercussion = [

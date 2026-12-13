@@ -104,6 +104,28 @@ describe('toasterKitState codec', () => {
         expect(restored.patterns[0]?.tracks[3]?.steps[4]?.active).toBe(false);
     });
 
+    it('preserves the explicit fresh-insert choice and keeps an absent or unknown value legacy on re-save', () => {
+        const fresh = createDefaultToasterDeviceState();
+        expect(fresh.version).toBe(TOASTER_KIT_STATE_VERSION);
+        expect(fromToasterKitState(fresh).voiceCalibration).toBe('balanced');
+        const old = toToasterKitState(createDefaultKit());
+        expect(toToasterKitState(fromToasterKitState(old)).data.kit).not.toHaveProperty('voiceCalibration');
+        expect(fromToasterKitState(undefined)).not.toHaveProperty('voiceCalibration');
+        const unknown = { version: old.version, data: { kit: { voiceCalibration: 'another-mode' } } };
+        expect(toToasterKitState(fromToasterKitState(unknown)).data.kit).not.toHaveProperty('voiceCalibration');
+    });
+
+    it('gives a fresh Plain Bread kick its authored level while preserving saved and fallback levels', () => {
+        const fresh = fromToasterKitState(createDefaultToasterDeviceState());
+        expect(fresh.pads[0]?.volume).toBe(0.74);
+        expect(fromToasterKitState(undefined).pads[0]?.volume).toBe(0.8);
+
+        const old = createDefaultKit();
+        old.pads[0]!.volume = 0.9;
+        const restored = fromToasterKitState(toToasterKitState(old));
+        expect(restored.pads[0]?.volume).toBe(0.9);
+    });
+
     it('round-trips named modal voicing and preserves its absence on re-save for legacy pads and locks', () => {
         const kit = fromToasterKitState(createDefaultToasterDeviceState());
         kit.pads[0]!.engineType = 'modal-bongo';

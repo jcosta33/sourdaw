@@ -17,6 +17,7 @@ use crate::primitives::{flush_denormal, hz_from_normalized_cutoff, q_from_normal
 pub(super) struct KitVoiceOptions {
     pub(super) circuit_crunch: bool,
     pub(super) percussion_shaping: bool,
+    pub(super) balanced_voices: bool,
 }
 
 /// The render-time reads a parameter-locked hit must carry on its own voice
@@ -195,6 +196,7 @@ pub struct DrumVoice {
     engines: [DrumSynthEngine; DrumEngineType::COUNT],
     active_engine_index: usize,
     crunch_mix: f32,
+    source_gain: f32,
     filter: SvfFilter,
     amp_env: ExpDecayEnv,
     filter_active: bool,
@@ -215,6 +217,7 @@ impl DrumVoice {
             }),
             active_engine_index: DrumEngineType::Kick.index(),
             crunch_mix: 0.0,
+            source_gain: 1.0,
             filter: SvfFilter::new(),
             amp_env: ExpDecayEnv::new(),
             filter_active: false,
@@ -264,6 +267,12 @@ impl DrumVoice {
         self.choke_decay = 1.0;
 
         self.active_engine_index = pad.engine_type.index();
+        self.source_gain =
+            if kit_options.balanced_voices && pad.calibrated_tom_engine != Some(pad.engine_type) {
+                pad.engine_type.balanced_source_gain()
+            } else {
+                1.0
+            };
         self.crunch_mix = if kit_options.circuit_crunch && pad.engine_type.uses_circuit_crunch() {
             // Cap the wet share at 50% to keep loud transients and velocity contrast.
             pad.drive * 0.05
@@ -360,6 +369,9 @@ impl DrumVoice {
             // circuit hits without increasing peak gain.
             let saturated = sample / (1.0 + 16.0 * sample.abs());
             sample += self.crunch_mix * (saturated - sample);
+        }
+        if self.source_gain != 1.0 {
+            sample *= self.source_gain;
         }
 
         // Apply choke fade out if released

@@ -164,6 +164,7 @@ describe('Toaster live/offline parity', () => {
         expect(padValue(sent, 0, 'engine_type')).not.toBe(RUST_DEFAULT_ENGINE_INDEX_BY_PAD[0]);
         expect(padValue(sent, 1, 'engine_type')).toBe(TOASTER_ENGINE_MAP['snare-808']);
         expect(padValue(sent, 1, 'engine_type')).not.toBe(RUST_DEFAULT_ENGINE_INDEX_BY_PAD[1]);
+        expect(sent).toContainEqual({ type: 'param', name: 'voice_calibration', value: 0 });
     });
 
     it('projects persisted kit state when the transient session store is empty', () => {
@@ -181,6 +182,7 @@ describe('Toaster live/offline parity', () => {
         expect(padValue(sent, 1, 'mod_amount')).toBe(3);
         expect(padValue(sent, 1, 'feedback')).toBe(0.2);
         expect(sent).toContainEqual({ type: 'param', name: 'master_gain', value: kit.masterGain });
+        expect(sent).toContainEqual({ type: 'param', name: 'voice_calibration', value: 1 });
         expect(sent).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
     });
 
@@ -316,12 +318,17 @@ describe('Toaster live/offline parity', () => {
         }
     });
 
-    it('replays saved percussion shaping across live reload, offline and native, then clears it for a legacy kit', () => {
+    it('replays and resets percussion shaping and calibration independently across live, offline and native', () => {
         const kit = getToasterPresetKit('trap-heavy');
         if (!kit) {
             throw new Error('expected the Trap Dough factory kit');
         }
         const authored = toToasterKitState(kit);
+        delete kit.percussionShaping;
+        const calibrationOnly = toToasterKitState(kit);
+        kit.percussionShaping = true;
+        delete kit.voiceCalibration;
+        const shapingOnly = toToasterKitState(kit);
         delete kit.percussionShaping;
         const legacy = toToasterKitState(kit);
         registerToasterDevice(DEVICE_ID);
@@ -333,9 +340,11 @@ describe('Toaster live/offline parity', () => {
                 live.push({ type: 'padParam', pad, name, value }),
         });
 
-        for (const [deviceState, mode] of [
-            [authored, 1],
-            [legacy, 0],
+        for (const [deviceState, calibration, shaping] of [
+            [authored, 1, 1],
+            [calibrationOnly, 1, 0],
+            [shapingOnly, 0, 1],
+            [legacy, 0, 0],
         ] as const) {
             live.length = 0;
             const restored = fromToasterKitState(deviceState);
@@ -346,10 +355,12 @@ describe('Toaster live/offline parity', () => {
             const patch = projectToasterKitToNativePatch({ deviceState });
 
             expect(live).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
-            expect(live).toContainEqual({ type: 'param', name: 'percussion_shaping', value: mode });
+            expect(live).toContainEqual({ type: 'param', name: 'voice_calibration', value: calibration });
+            expect(live).toContainEqual({ type: 'param', name: 'percussion_shaping', value: shaping });
             expect(padValue(live, 5, 'engine_type')).toBe(25);
             expect(padValue(live, 5, 'tone')).toBe(0.9);
-            expect(patch.percussion_shaping).toBe(mode);
+            expect(patch.voice_calibration).toBe(calibration);
+            expect(patch.percussion_shaping).toBe(shaping);
             expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, patch);
             expect(captureLiveMessages()).toEqual(live);
             expect(sent).toEqual(live);
