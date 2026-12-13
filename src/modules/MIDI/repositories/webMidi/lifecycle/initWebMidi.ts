@@ -61,6 +61,18 @@ function isCurrentInit(generation: number): boolean {
     return webMidiRuntime.initGeneration === generation;
 }
 
+function readSupportedInitState(generation: number): ReturnType<typeof getState> | null {
+    if (!isCurrentInit(generation)) {
+        return null;
+    }
+    const state = getState();
+    if (!state.isSupported) {
+        logger.warn('[MIDI] MIDI not supported');
+        return null;
+    }
+    return state;
+}
+
 function enumerateInputs(): MidiInputInfo[] {
     const access = getMidiAccess();
     if (!access) {
@@ -310,16 +322,11 @@ type InitWebMidiInput = {
 export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<boolean> {
     const initGeneration = claimInitGeneration();
     connectStoreProjection();
-    if (!isCurrentInit(initGeneration)) {
+    const state = readSupportedInitState(initGeneration);
+    if (state === null) {
         return false;
     }
     const capabilities = getPlatformCapabilities();
-    const state = getState();
-
-    if (!state.isSupported) {
-        logger.warn('[MIDI] MIDI not supported');
-        return false;
-    }
 
     let webMidiFailure: string | null = null;
     let webMidiDenied = false;
