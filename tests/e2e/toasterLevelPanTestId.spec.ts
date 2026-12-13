@@ -10,17 +10,19 @@ test.describe('Toaster Level and Pan knobs', () => {
         await page.getByRole('button', { name: 'Pad', exact: true }).click();
     });
 
-    test('ArrowUp steps Kick Level and Pan by 0.01', async ({ page }) => {
+    test('ArrowUp aligns Kick Level and steps Level and Pan by 0.01', async ({ page }) => {
         await expect(page.getByRole('button', { name: 'Trigger Kick', exact: true })).toHaveAttribute(
             'aria-pressed',
             'true'
         );
 
         const level = page.getByRole('slider', { name: 'Level', exact: true });
-        await expect(level).toHaveAttribute('aria-valuenow', '0.74');
+        await expect(level).toHaveAttribute('aria-valuenow', '0.475');
         await level.scrollIntoViewIfNeeded();
         await level.press('ArrowUp');
-        await expect(level).toHaveAttribute('aria-valuenow', '0.75');
+        await expect(level).toHaveAttribute('aria-valuenow', '0.49');
+        await level.press('ArrowUp');
+        await expect(level).toHaveAttribute('aria-valuenow', '0.5');
 
         const pan = page.getByRole('slider', { name: 'Pan', exact: true });
         await expect(pan).toHaveAttribute('aria-valuenow', '0');
