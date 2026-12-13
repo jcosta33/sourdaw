@@ -234,10 +234,13 @@ export function withDefaultCymbalArticulation(pad: PadState): PadState {
     return pad;
 }
 
+// Trim the simultaneous accent at the pad source so the crash and ride keep their levels.
+const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.518, 0.56, 0.56, 0.56, 0.56, 0.56];
+
 export function withAuthoredDefaultPadVoicing(pad: PadState): PadState {
-    if (pad.id === 0) {
-        // Leave headroom for the kick and crash landing together.
-        return { ...pad, volume: 0.74 };
+    const volume = AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES[pad.id];
+    if (volume !== undefined) {
+        return { ...pad, volume };
     }
     return withDefaultCymbalArticulation(pad);
 }

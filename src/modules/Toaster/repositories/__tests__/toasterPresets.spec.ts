@@ -92,7 +92,9 @@ describe('TOASTER_PRESETS', () => {
             ...pad,
             engineParams: { ...pad.engineParams, resonator_tuning: 1 },
         }));
-        pads[0] = { ...pads[0]!, volume: 0.74 };
+        for (const [index, volume] of [0.518, 0.56, 0.56, 0.56, 0.56, 0.56].entries()) {
+            pads[index] = { ...pads[index]!, volume };
+        }
         pads[9] = { ...crash, engineParams: { ...crash.engineParams, resonator_tuning: 1, cymbal_articulation: 2 } };
         pads[10] = { ...ride, engineParams: { ...ride.engineParams, resonator_tuning: 1, cymbal_articulation: 1 } };
         expect(initPreset?.kit).toEqual({
