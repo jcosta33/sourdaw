@@ -1,9 +1,9 @@
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { controlRoomStore } from '#/modules/ControlRoom/stores';
 import { getControlRoomHandlers, syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { dbToGain } from '#/utils/audioLevelLaw';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import { composeWebAudioEngine } from '../createWebAudioEngine';
 

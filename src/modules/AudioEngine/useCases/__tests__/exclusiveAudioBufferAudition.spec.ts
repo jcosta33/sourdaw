@@ -1,4 +1,3 @@
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { setImmediate as drainEventLoop } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
 import { stoppedEngineTransportPosition } from '../../models/EngineTransportPosition';

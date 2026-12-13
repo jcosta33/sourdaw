@@ -1,5 +1,3 @@
-import { createEngineDeviceCollaborators } from '../../../repositories/webAudioEngine/createEngineDeviceCollaborators';
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  Live / offline null test — SPEC-render-parity-instrumentation AC-1
@@ -172,11 +170,14 @@ import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCas
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
+
 import {
     type AudioGraphCommand,
     type AudioGraphParameterWrite,
     type AudioGraphStripReport,
 } from '../../../models/AudioGraphBackend';
+import { createEngineDeviceCollaborators } from '../../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { type Device } from '../../../models/TrackViewTypes';
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';

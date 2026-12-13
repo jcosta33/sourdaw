@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { type Device } from '../../models/TrackViewTypes';
 import { buildDeviceChain } from '../buildDeviceChain';
+import { engineDeviceCollaborators } from '../engineDeviceCollaborators';
 
 const { mocks } = vi.hoisted(() => ({
     mocks: {
@@ -66,6 +67,10 @@ describe('buildDeviceChain', () => {
         mocks.isUnrenderableCatalogDeviceType.mockReturnValue(false);
         mocks.readLoadedExternalInstanceIds.mockReturnValue(new Set());
         mocks.isDesktopRuntime.mockReturnValue(true);
+    });
+
+    it('loads device collaborators with the partial PluginHost mock', () => {
+        expect(engineDeviceCollaborators.createBuiltinDeviceNode).toBeTypeOf('function');
     });
 
     it('should connect input to output when there are no active devices', async () => {

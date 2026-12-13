@@ -1,9 +1,13 @@
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
-import { getFaustModuleLatencyMs, setPluginBypass, setPluginParameter } from '#/modules/PluginHost/useCases';
+import {
+    getFaustModuleLatencyMs,
+    isFaustModule as matchesFaustModule,
+    setPluginBypass,
+    setPluginParameter,
+} from '#/modules/PluginHost/useCases';
 
 import { composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
 import { captureDeviceParameterRuntimeWriteReceipt } from '../deviceControls/captureDeviceParameterRuntimeWriteReceipt';
@@ -15,6 +19,13 @@ import { engineDeviceCollaborators } from '../engineDeviceCollaborators';
 import { initEngineDeviceCollaborators } from '../initEngineDeviceCollaborators';
 import { clearReportedLatency } from '../latencyCompensation/compensation/clearReportedLatency';
 import { reportLatency } from '../latencyCompensation/compensation/reportLatency';
+
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
+    getFaustModuleLatencyMs: vi.fn(() => 12),
+    setPluginParameter: vi.fn(() => Promise.resolve()),
+    setPluginBypass: vi.fn(() => Promise.resolve()),
+}));
 
 function engineWithOneControlledDevice() {
     const engine = composeWebAudioEngine(
@@ -49,12 +60,23 @@ describe('engine device collaborators', () => {
             applyParams,
             captureParameterWriteReceipt: captureDeviceParameterRuntimeWriteReceipt,
             createFaustDeviceNode,
-            getFaustModuleLatencyMs,
-            setHostedPluginParameter: setPluginParameter,
-            setHostedPluginBypass: setPluginBypass,
+            getFaustModuleLatencyMs: expect.any(Function),
+            setHostedPluginParameter: expect.any(Function),
+            setHostedPluginBypass: expect.any(Function),
             reportLatency,
             clearReportedLatency,
         });
+    });
+
+    it('delegates Faust latency and hosted controls to PluginHost', async () => {
+        expect(engineDeviceCollaborators.getFaustModuleLatencyMs('faust-test')).toBe(12);
+        expect(getFaustModuleLatencyMs).toHaveBeenCalledWith('faust-test');
+        const parameter = { instanceId: 'inst-1', paramId: 3, value: 0.5 };
+        const bypass = { instanceId: 'inst-1', bypassed: true };
+        await engineDeviceCollaborators.setHostedPluginParameter(parameter);
+        await engineDeviceCollaborators.setHostedPluginBypass(bypass);
+        expect(setPluginParameter).toHaveBeenCalledWith(parameter);
+        expect(setPluginBypass).toHaveBeenCalledWith(bypass);
     });
 
     it('wires the registered engine with that bundle', () => {

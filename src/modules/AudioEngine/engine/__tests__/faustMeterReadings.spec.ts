@@ -1,4 +1,3 @@
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { readFileSync } from 'node:fs';
 
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -18,7 +17,7 @@ vi.mock('../../useCases/deviceResolvers/createFaustDeviceNode', () => ({
 }));
 
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
-import { registerBuiltinFaustDSP } from '#/modules/PluginHost/useCases';
+import { isFaustModule as matchesFaustModule, registerBuiltinFaustDSP } from '#/modules/PluginHost/useCases';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
 import { getFaustMeterReading } from '../../useCases/engineAccess/getFaustMeterReading';

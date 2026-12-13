@@ -1,5 +1,6 @@
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { describe, expect, it } from 'vitest';
+
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import { findReleasedWasmDescriptor } from '../../engine/wasmDeviceRegistry';
 import { getBuiltinDeviceRuntimeVersion } from '../../models/BuiltinDeviceRuntime';

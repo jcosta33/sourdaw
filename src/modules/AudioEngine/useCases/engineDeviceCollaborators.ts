@@ -15,9 +15,9 @@ export const engineDeviceCollaborators: BuiltinDeviceNodeFactory & EngineUseCase
     applyParams,
     captureParameterWriteReceipt: captureDeviceParameterRuntimeWriteReceipt,
     createFaustDeviceNode,
-    getFaustModuleLatencyMs,
-    setHostedPluginParameter: setPluginParameter,
-    setHostedPluginBypass: setPluginBypass,
+    getFaustModuleLatencyMs: (deviceType) => getFaustModuleLatencyMs(deviceType),
+    setHostedPluginParameter: (input) => setPluginParameter(input),
+    setHostedPluginBypass: (input) => setPluginBypass(input),
     reportLatency,
     clearReportedLatency,
 };

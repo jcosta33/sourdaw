@@ -1,5 +1,3 @@
-import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,7 +14,9 @@ import { CrumbsPanel } from '#/modules/Crumbs/presentations/views';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { createHandler } from '#/utils/createHandler';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
 import { createAudioEngine } from '../../useCases/engineAccess/createAudioEngine';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';

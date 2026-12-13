@@ -1,8 +1,8 @@
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import {
     NO_IMMEDIATE_FRAME,

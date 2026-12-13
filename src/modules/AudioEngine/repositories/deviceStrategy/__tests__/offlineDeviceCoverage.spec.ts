@@ -1,4 +1,3 @@
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
@@ -221,7 +220,7 @@ describe('offline device coverage', () => {
         const offlineFactory = NATIVE_DSP_DEVICE_FACTORIES.find((factory) => factory.matches(deviceType));
 
         expect(offlineFactory?.create).toBeTypeOf('function');
-        expect(findWasmDescriptor(deviceType, matchesFaustModule)).toBeDefined();
+        expect(findWasmDescriptor(deviceType, isFaustModule)).toBeDefined();
     });
 
     // The reverse edge: a device the live engine can build must not be missing
@@ -229,7 +228,7 @@ describe('offline device coverage', () => {
     // silent in a render while sounding correct in playback.
     it('claims offline every catalog device the live wasm registry can build', () => {
         const liveOnly = CATALOG_IDS.filter((id) => {
-            if (findWasmDescriptor(id, matchesFaustModule) === undefined) {
+            if (findWasmDescriptor(id, isFaustModule) === undefined) {
                 return false;
             }
             // The live registry also carries a Faust descriptor, which is the

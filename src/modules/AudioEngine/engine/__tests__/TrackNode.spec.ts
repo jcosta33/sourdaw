@@ -1,11 +1,11 @@
-import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { getAudioDeviceRuntimeSink, setAudioDeviceRuntimeSink } from '../audioDeviceRuntimeSink';

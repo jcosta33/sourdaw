@@ -1,4 +1,3 @@
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { readFileSync } from 'node:fs';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,7 +18,11 @@ vi.mock('../../useCases/deviceResolvers/createFaustDeviceNode', () => ({
 
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { getFaustModuleLatencyMs, registerBuiltinFaustDSP } from '#/modules/PluginHost/useCases';
+import {
+    getFaustModuleLatencyMs,
+    isFaustModule as matchesFaustModule,
+    registerBuiltinFaustDSP,
+} from '#/modules/PluginHost/useCases';
 
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { externalLatencyRegistry } from '../../useCases/latencyCompensation/compensation/externalLatencyRegistry';
