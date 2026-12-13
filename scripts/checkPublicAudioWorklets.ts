@@ -53,7 +53,7 @@ export function checkPublicAudioWorklets(root: string): string[] {
         const file: ts.SourceFile = sourceFile;
         const [diagnostic] = program.getSyntacticDiagnostics(file);
         if (diagnostic) {
-            const line = file.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1;
+            const line = file.getLineAndCharacterOfPosition(diagnostic.start).line + 1;
             throw new Error(
                 `${path}:${line}: invalid JavaScript: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`
             );
