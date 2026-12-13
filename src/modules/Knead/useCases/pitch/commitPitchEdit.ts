@@ -2,8 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { updateClipInStore } from '#/modules/Arrangement/stores';
 import { commitPitchEdit as renderPitchEdit } from '#/modules/AudioEngine/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
+import { digest } from '#/utils/canonicalDigest';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { basename_from_path } from '#/utils/path-basename';
 
 import { type PitchContourSnapshot, type PitchEditSegmentSnapshot } from '../../events/kneadAppActions';
 import { clearClipPitchAnalysis } from '../clearClipPitchAnalysis';
@@ -34,18 +35,6 @@ export type CommitPitchEditInput = {
 const PITCH_EDIT_OUTPUT_ROOT = 'pitch-edits';
 
 /**
- * The native output path for one commit. The clip id disambiguates sources
- * that share a file name, so two clips' renders never overwrite each other,
- * and the `_pitch` suffix accumulates one segment per commit so successive
- * commits get distinct paths and an undone commit's render is never
- * overwritten by the next one.
- */
-function pitchEditOutputAudioPath(clipId: string, sourceFileId: string): string {
-    const sourceStem = basename_from_path(sourceFileId).replace(/\.wav$/i, '');
-    return `${PITCH_EDIT_OUTPUT_ROOT}/${clipId}/${sourceStem}_pitch.wav`;
-}
-
-/**
  * Implementation behind the `commitPitchEdit` AppAction handler. Renders the manual
  * pitch shift through the AudioEngine render and swaps the clip's file
  * pointer to the rendered output.
@@ -69,12 +58,31 @@ export async function commitPitchEdit({
         return;
     }
 
+    const projectId = getSettledProjectId();
+    if (!projectId) {
+        const error = new Error('Cannot commit pitch edit without a settled project identity');
+        logger.error(error);
+        notifyUser('Failed to commit pitch edit', 'error');
+        throw error;
+    }
+
     const originalFileId = targetClip.fileId;
-    const outputAudioPath = pitchEditOutputAudioPath(clipId, originalFileId);
-    // Derived from the output path rather than randomly generated: this runs inside
-    // a replicated action, where a fresh uuid would differ per peer. The path is a
-    // pure function of the clip and its current file, so every peer replaying the
-    // action derives the same id.
+    const identity = digest({
+        projectId,
+        clipId,
+        sourceFileId: originalFileId,
+        sourceAudioBufferId: targetClip.audioBufferId ?? null,
+        segments,
+        contour: {
+            points: contour.points,
+            sample_rate: contour.sample_rate,
+            hop_size: contour.hop_size,
+            algorithm: contour.algorithm ?? null,
+        },
+        retuneSpeedMs,
+        formantPreserve,
+    });
+    const outputAudioPath = `${PITCH_EDIT_OUTPUT_ROOT}/v2/${identity}.wav`;
     const outputAudioBufferId = `audio-pitch:${outputAudioPath}`;
 
     // Audit CC-10 — both writes below happen after `await renderPitchEdit`, by
