@@ -23,7 +23,7 @@ export function useClipboardFeedback(text: string) {
         };
     }, [text]);
 
-    const copy = (): void => {
+    const copyAsync = async (): Promise<void> => {
         const id = ++attempt.current;
         if (timer.current !== null) {
             clearTimeout(timer.current);
@@ -37,23 +37,22 @@ export function useClipboardFeedback(text: string) {
             }
         };
         try {
-            if (!navigator.clipboard?.writeText) {
-                failed();
-                return;
-            }
-            void navigator.clipboard.writeText(text).then(() => {
-                if (!isCurrent()) {
-                    return;
-                }
-                setFeedback({ text, copied: true });
-                timer.current = setTimeout(() => {
-                    setFeedback({ text, copied: false });
-                    timer.current = null;
-                }, 2000);
-            }, failed);
+            await navigator.clipboard.writeText(text);
         } catch {
             failed();
+            return;
         }
+        if (!isCurrent()) {
+            return;
+        }
+        setFeedback({ text, copied: true });
+        timer.current = setTimeout(() => {
+            setFeedback({ text, copied: false });
+            timer.current = null;
+        }, 2000);
+    };
+    const copy = (): void => {
+        void copyAsync();
     };
     return { copied: feedback.text === text && feedback.copied, copy };
 }

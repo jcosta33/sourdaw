@@ -390,6 +390,21 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         return payload;
     }
 
+    function readBlob(blob: Blob): Promise<string> {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                if (typeof reader.result !== 'string') {
+                    reject(new Error('Expected text from clipboard blob'));
+                    return;
+                }
+                resolve(reader.result);
+            };
+            reader.onerror = () => reject(new Error('Could not read clipboard blob', { cause: reader.error }));
+            reader.readAsText(blob);
+        });
+    }
+
     function deferredWrite(writeText: (text: string) => Promise<void>) {
         vi.stubGlobal(
             'ClipboardItem',
@@ -397,19 +412,11 @@ describe('MasterChannelStrip gain clipboard admission', () => {
                 constructor(public data: Record<string, Promise<Blob>>) {}
             }
         );
-        return vi.fn((items: { data: Record<string, Promise<Blob>> }[]) =>
-            textPayload(items).then(
-                (blob) =>
-                    new Promise<void>((resolve, reject) => {
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                            void writeText(String(reader.result)).then(resolve, reject);
-                        };
-                        reader.onerror = () => reject(reader.error);
-                        reader.readAsText(blob);
-                    })
-            )
-        );
+        return vi.fn(async (items: { data: Record<string, Promise<Blob>> }[]) => {
+            const blob = await textPayload(items);
+            const text = await readBlob(blob);
+            await writeText(text);
+        });
     }
 
     beforeEach(async () => {
