@@ -11,18 +11,33 @@ import { buildPublicPluginsArgv, expectedPluginFiles } from './runLint.ts';
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
 const SUPPORTED_PATH = /^(?:src\/.+\.tsx?|(?:scripts|electron)\/.+\.ts)$/u;
-const UNSAFE_TARGET = /[\u0000-\u001f\u007f\ufffd*?\[\]{}!\\:]/u;
+const UNSAFE_CHARACTERS = '*?[]{}!\\:';
+
+function unsafeTarget(path: string): boolean {
+    return [...path].some((character) => {
+        const code = character.codePointAt(0)!;
+        return code < 32 || code === 127 || code === 0xfffd || UNSAFE_CHARACTERS.includes(character);
+    });
+}
 const MAX_BATCH_BYTES = 16_000;
 
 function changedTargets(root: string, diff: string): string[] {
-    if (diff === '') return [];
+    if (diff === '') {
+        return [];
+    }
     const records = parseChangedRecords(diff);
     const targets: string[] = [];
     for (let index = 0; index < records.length; index++) {
         let record = records[index]!;
-        if (/^[RC]/u.test(record.status)) record = records[++index]!;
-        if (record.status === 'D' || !SUPPORTED_PATH.test(record.path) || UNSAFE_TARGET.test(record.path)) continue;
-        if (lstatSync(resolve(root, record.path), { throwIfNoEntry: false })?.isFile()) targets.push(record.path);
+        if (/^[RC]/u.test(record.status)) {
+            record = records[++index]!;
+        }
+        if (record.status === 'D' || !SUPPORTED_PATH.test(record.path) || unsafeTarget(record.path)) {
+            continue;
+        }
+        if (lstatSync(resolve(root, record.path), { throwIfNoEntry: false })?.isFile()) {
+            targets.push(record.path);
+        }
     }
     return [...new Set(targets)].sort();
 }
@@ -41,14 +56,20 @@ function batches(targets: string[]): string[][] {
         batch.push(target);
         bytes += size;
     }
-    if (batch.length > 0) result.push(batch);
+    if (batch.length > 0) {
+        result.push(batch);
+    }
     return result;
 }
 
 function run(root: string, args: string[]): void {
     const result = spawnSync('pnpm', args, { cwd: root, stdio: 'inherit' });
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`preflight command failed: ${args[1]}`);
+    if (result.error) {
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        throw new Error(`preflight command failed: ${args[1] ?? 'unknown'}`);
+    }
 }
 
 function preflight(root: string, base: string, head: string): void {
@@ -59,7 +80,9 @@ function preflight(root: string, base: string, head: string): void {
     for (const batch of batches(targets)) {
         run(root, ['exec', 'prettier', '--check', '--', ...batch]);
         const lintTargets = expectedPluginFiles(batch, root);
-        if (lintTargets.length > 0) run(root, buildPublicPluginsArgv(lintTargets));
+        if (lintTargets.length > 0) {
+            run(root, buildPublicPluginsArgv(lintTargets));
+        }
     }
 }
 
