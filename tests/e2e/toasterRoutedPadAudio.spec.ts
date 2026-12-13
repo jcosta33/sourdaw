@@ -6,9 +6,24 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
+import { launch_new_project_via_ui, open_browser_instrument, setupWorkspace } from './e2eUtils';
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
+
+async function readMasterStrip(page: Page) {
+    return page.evaluate(async (entryPath) => {
+        const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+        const master = arrangement.trackStore.value?.tracks.find((track) => track.kind === 'master');
+        return (
+            master && {
+                id: master.id,
+                outputId: master.outputId,
+                savedGain: master.gain,
+                liveGain: audio.getTrackStrip(master.id)?.faderNode.gain.value ?? null,
+            }
+        );
+    }, ENTRY);
+}
 
 async function readPadRoute(page: Page, toasterIndex: number, padIndex: number) {
     return page.evaluate(
@@ -220,6 +235,15 @@ async function expectDryMute(page: Page, route: PadRoute) {
     return muted;
 }
 
+async function playAndStop(page: Page) {
+    const play = page.getByTestId('transport-play');
+    await expect(play).toHaveAttribute('aria-label', 'Play');
+    await play.click();
+    await expect(play).toHaveAttribute('aria-label', 'Pause');
+    await page.getByTestId('transport-stop').click();
+    await expect(play).toHaveAttribute('aria-label', 'Play');
+}
+
 async function saveAndReload(page: Page, projectId: string) {
     await chooseProjectDirectory(page);
     await page.getByRole('button', { name: 'Project menu', exact: true }).click();
@@ -286,7 +310,18 @@ for (const { toasterIndex, kit, padIndex } of [
     }, testInfo) => {
         test.setTimeout(120_000);
         await setupWorkspace(page);
-        await launch_new_project(page);
+        await launch_new_project_via_ui(page);
+        const master = await readMasterStrip(page);
+        await testInfo.attach('Workspace-ready Master', {
+            body: JSON.stringify(master),
+            contentType: 'application/json',
+        });
+        expect(master).toMatchObject({ id: 'master', outputId: 'hw_out', savedGain: 0.8 });
+        expect(
+            master?.liveGain,
+            'The workspace must expose its saved Master strip before Instruments or Play'
+        ).not.toBeNull();
+        expect(master?.liveGain).toBeCloseTo(0.8, 3);
         await open_browser_instrument({ page, instrument: 'Toaster' });
         if (toasterIndex === 0) {
             await redoInsertion(page, toasterIndex, padIndex);
@@ -309,6 +344,22 @@ for (const { toasterIndex, kit, padIndex } of [
         const mutedBefore = await expectDryMute(page, fresh);
         expect((await requirePadRoute(page, toasterIndex, padIndex)).storedDevice).toEqual(fresh.storedDevice);
 
+        await playAndStop(page);
+        const afterPlay = await requirePadRoute(page, toasterIndex, padIndex);
+        expect(afterPlay).toMatchObject({
+            projectId: fresh.projectId,
+            parentId: fresh.parentId,
+            deviceId: fresh.deviceId,
+            childId: fresh.childId,
+            parentGain: fresh.parentGain,
+            childGain: fresh.childGain,
+            masterTrackGain: fresh.masterTrackGain,
+            mainGain: fresh.mainGain,
+        });
+        const afterFirstPlay = await captureAudition(page, afterPlay);
+        expect(afterFirstPlay.sampleRate).toBe(before.sampleRate);
+        expectDryTransfer(afterPlay, afterFirstPlay);
+
         await saveAndReload(page, fresh.projectId);
         const restored = await requirePadRoute(page, toasterIndex, padIndex);
         expect(restored).toMatchObject({
@@ -318,6 +369,8 @@ for (const { toasterIndex, kit, padIndex } of [
             childId: fresh.childId,
             parentGain: fresh.parentGain,
             childGain: fresh.childGain,
+            masterTrackGain: fresh.masterTrackGain,
+            mainGain: fresh.mainGain,
             midiNote: fresh.midiNote,
         });
         expect(restored.storedDevice).toEqual(fresh.storedDevice);
@@ -341,6 +394,7 @@ for (const { toasterIndex, kit, padIndex } of [
             masterTrackGain,
             mainGain,
             before,
+            afterFirstPlay,
             after,
             mutedBefore,
             mutedAfter,

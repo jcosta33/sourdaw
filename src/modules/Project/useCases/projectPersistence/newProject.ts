@@ -1,7 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { addTrack, rearmInputMonitoring } from '#/modules/Arrangement/useCases';
+import { addTrack, projectTrackToLiveStrip, rearmInputMonitoring } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
     forgetProjectLatchedPedals,
@@ -242,12 +242,13 @@ async function commitNewProject({
     rootIdentity,
 }: { name: string } & NewProjectAuthority): Promise<true> {
     let degraded = false;
-    function runCommittedStep(step: string, operation: () => void): void {
+    function runCommittedStep<Result>(step: string, operation: () => Result): Result | undefined {
         try {
-            operation();
+            return operation();
         } catch (error) {
             degraded = true;
             logger.warn(`[newProject] Committed project activation failed during ${step}:`, error);
+            return undefined;
         }
     }
 
@@ -261,11 +262,26 @@ async function commitNewProject({
     runCommittedStep('action history projection', projectActionHistoryToStore);
     runCommittedStep('module store reset', () => resetModuleStoresToDefault({ createNewMidiProbabilitySeed: true }));
     runCommittedStep('arrangement reset', () => arrangementStore.set(structuredClone(defaultArrangementStoreState)));
-    runCommittedStep('master track creation', () => addTrack({ name: 'Master', kind: 'master', select: false }));
+    const master = runCommittedStep('master track creation', () =>
+        addTrack({ name: 'Master', kind: 'master', select: false })
+    );
     // The reset and master creation enqueue CRDT-backed store writes. Commit them
     // while loading is still true so their terminal projection cannot mark a
     // freshly created project dirty after clean metadata is published.
-    runCommittedStep('initial Automerge storage write drain', flushAutomergeStorageWrites);
+    const initialWritesDrained = runCommittedStep('initial Automerge storage write drain', () => {
+        flushAutomergeStorageWrites();
+        return true;
+    });
+    if (master && initialWritesDrained && rootIdentity !== undefined && rootIdentity === captureProjectRootIdentity()) {
+        runCommittedStep('master strip projection', () => {
+            // A strip routed to Master before the first Play must resolve the
+            // same destination as the rebuilt graph after Play or reopen.
+            const outcome = projectTrackToLiveStrip({ trackId: master.id });
+            if (outcome?.acceptance !== 'accepted' || outcome.application !== 'applied') {
+                throw new Error(outcome?.reason ?? `No runtime projection outcome for new Master track ${master.id}`);
+            }
+        });
+    }
     let publishedProjectId: string | undefined;
     runCommittedStep('project metadata publication', () => {
         const metadata = createFreshProjectMetadata({
