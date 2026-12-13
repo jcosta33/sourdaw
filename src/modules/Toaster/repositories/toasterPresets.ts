@@ -150,6 +150,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(5), name: 'Perc', engineType: 'perc-generic', sendDelay: 0.2 },
             ...factoryPadsFrom(6),
         ],
+        delayTime: 187.5,
+        delayMix: 0.36,
+        delayFeedback: 0,
     }),
     kit('dnb-roller', 'DnB Roller', 'Drum & bass kit — fast breaks + deep sub', ['dnb', 'jungle', 'breakbeat'], {
         pads: [
@@ -193,6 +196,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 ...factoryPadsFrom(6),
             ],
             swing: 0.15,
+            delayTime: 250,
+            delayMix: 0.47,
+            delayFeedback: 0,
         }
     ),
     kit(
@@ -388,6 +394,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             ],
             reverbMix: 0.4,
             reverbDecay: 0.8,
+            delayTime: 625,
+            delayMix: 0.36,
+            delayFeedback: 0.25,
         }
     ),
     kit('garage-2step', 'Garage Crouton', 'UK garage / 2-step kit — skippy, shuffled', ['garage', '2step', 'uk'], {
@@ -402,6 +411,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         ],
         swing: 0.3,
         reverbMix: 0.2,
+        delayTime: 125,
+        delayMix: 0.38,
+        delayFeedback: 0,
     }),
     kit('afrobeat', 'Afro Flour', 'Afrobeat percussion — polyrhythmic, layered', ['afrobeat', 'african', 'world'], {
         pads: [
