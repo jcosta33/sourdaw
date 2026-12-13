@@ -13,6 +13,8 @@ const DRIVE_LOCK_ID: u32 = 8;
 const SOUND_LOCK_ID: u32 = 16;
 const KICK_WIRE_ID: f32 = 0.0;
 const KICK_808_WIRE_ID: f32 = 13.0;
+const LOW_CONGA_WIRE_ID: f32 = 32.0;
+const HIGH_CONGA_WIRE_ID: f32 = 33.0;
 
 // IDs accepted by the pad parameter, with each voice grouped by its Drive contract.
 const DIRECT_DRIVE_VOICES: [(f32, &str); 15] = [
@@ -32,7 +34,7 @@ const DIRECT_DRIVE_VOICES: [(f32, &str); 15] = [
     (34.0, "Brush"),
     (35.0, "CrossStick"),
 ];
-const CIRCUIT_VOICES: [(f32, &str); 16] = [
+const CIRCUIT_VOICES: [(f32, &str); 18] = [
     (KICK_808_WIRE_ID, "Kick808"),
     (14.0, "Kick909"),
     (15.0, "Snare808"),
@@ -49,6 +51,8 @@ const CIRCUIT_VOICES: [(f32, &str); 16] = [
     (26.0, "Maracas808"),
     (27.0, "Cr78Drum"),
     (28.0, "Cr78Metallic"),
+    (LOW_CONGA_WIRE_ID, "Conga808Low"),
+    (HIGH_CONGA_WIRE_ID, "Conga808High"),
 ];
 
 fn engine_for(sample_rate: f32, wire_id: f32, drive: f32, enabled: bool) -> ToasterEngine {
@@ -169,6 +173,26 @@ fn circuit_crunch_preserves_legacy_zero_and_existing_drive_curves_bit_for_bit() 
             }
         }
     }
+}
+
+#[test]
+fn conga_sound_lock_uses_the_wire_variant_for_one_hit() {
+    let mut locked = engine_for(SAMPLE_RATE, LOW_CONGA_WIRE_ID, 0.0, true);
+    let mut reference = engine_for(SAMPLE_RATE, HIGH_CONGA_WIRE_ID, 0.0, true);
+
+    locked.set_pad_param_lock_by_id(PAD, SOUND_LOCK_ID, HIGH_CONGA_WIRE_ID);
+    assert_same_pcm(
+        &hit(&mut locked, 112.0),
+        &hit(&mut reference, 112.0),
+        "a high conga lock on a low conga must sound like an authored high conga",
+    );
+
+    reference.set_pad_param(PAD, "engine_type", LOW_CONGA_WIRE_ID);
+    assert_same_pcm(
+        &hit(&mut locked, 112.0),
+        &hit(&mut reference, 112.0),
+        "the next hit must return to the low conga",
+    );
 }
 
 #[test]

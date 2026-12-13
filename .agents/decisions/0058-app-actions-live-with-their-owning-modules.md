@@ -8,7 +8,7 @@ owner: The Sourdaw team
 sources:
     - src/utils/handlerContract.ts
     - src/app/getProductionCommandHandlerMaps.ts
-    - .dependency-cruiser.module-tiers.cjs
+    - scripts/boundaries/dependency-cruiser.module-tiers.cjs
     - .dependency-cruiser.cjs
     - scripts/generateVersionedCommandArgumentSchemas.mjs
 ---
@@ -101,7 +101,7 @@ a new action must join.
    type referenced by an action of a lower-tier module, or of a module the tier manifest would put in
    an unaccepted cycle. Then it lives in the lowest-tier referencing module, as that module's own
    structural snapshot. No placement may add an upward edge or a cycle outside `allowedCycles` in
-   `.dependency-cruiser.module-tiers.cjs`. If a type cannot be placed under this rule, the slice
+   `scripts/boundaries/dependency-cruiser.module-tiers.cjs`. If a type cannot be placed under this rule, the slice
    stops, and this ADR is amended in its own pull request before the slice continues.
 
 5. **`src/utils` holds no domain types.** After the last slice, `handlerContract.ts` holds only the

@@ -7,6 +7,7 @@ import { type DrumEngineType, type ToasterKit } from '../models/ToasterKit';
  * IDs 0-12: generic/legacy engines
  * IDs 13-28: circuit-faithful engines (808/909/CR-78)
  * IDs 29-31: named modal voicings
+ * IDs 32-33: 808 congas
  * IDs 34-35: brush and cross-stick
  *
  * Lives in its own file rather than beside the preset loader because the loader
@@ -14,7 +15,7 @@ import { type DrumEngineType, type ToasterKit } from '../models/ToasterKit';
  * map — keeping the map in the loader would close an import cycle between them.
  */
 export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
-    // Circuit-faithful 808 (indices 13-26)
+    // 808 voices
     'kick-808': 13,
     'snare-808': 15,
     'hihat-closed': 16,
@@ -27,6 +28,8 @@ export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
     'tom-808-low': 20,
     'tom-808-mid': 21,
     'tom-808-high': 22,
+    'conga-808-low': 32,
+    'conga-808-high': 33,
     // Circuit-faithful 909 (indices 14, 17, 19)
     'kick-909': 14,
     'clap-909': 19,

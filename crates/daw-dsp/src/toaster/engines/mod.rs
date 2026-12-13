@@ -6,6 +6,7 @@ mod acoustic_perc;
 pub mod clap;
 pub mod clap_808;
 pub mod clap_909;
+mod conga_808;
 pub mod cr78;
 pub mod cymbal;
 pub mod fm_perc;
@@ -28,6 +29,7 @@ use acoustic_perc::{BrushEngine, CrossStickEngine};
 use clap::ClapEngine;
 use clap_808::Clap808Engine;
 use clap_909::Clap909Engine;
+use conga_808::{Conga808Engine, CongaVariant};
 use cr78::Cr78Engine;
 use cymbal::CymbalEngine;
 use fm_perc::FmPercEngine;
@@ -82,12 +84,14 @@ pub enum DrumEngineType {
     Maracas808,
     Cr78Drum,
     Cr78Metallic,
+    Conga808Low,
+    Conga808High,
     Brush,
     CrossStick,
 }
 
 impl DrumEngineType {
-    pub const COUNT: usize = 31;
+    pub const COUNT: usize = 33;
 
     pub(super) fn uses_circuit_crunch(self) -> bool {
         match self {
@@ -106,7 +110,9 @@ impl DrumEngineType {
             | Self::Rimshot808
             | Self::Maracas808
             | Self::Cr78Drum
-            | Self::Cr78Metallic => true,
+            | Self::Cr78Metallic
+            | Self::Conga808Low
+            | Self::Conga808High => true,
             Self::Kick
             | Self::Snare
             | Self::HiHat
@@ -154,6 +160,8 @@ impl DrumEngineType {
         Self::Maracas808,
         Self::Cr78Drum,
         Self::Cr78Metallic,
+        Self::Conga808Low,
+        Self::Conga808High,
         Self::Brush,
         Self::CrossStick,
     ];
@@ -196,6 +204,7 @@ pub enum DrumSynthEngine {
     Maracas808(Perc808Engine),
     Cr78Drum(Cr78Engine),
     Cr78Metallic(Cr78Engine),
+    Conga808(Conga808Engine),
     Brush(BrushEngine),
     CrossStick(CrossStickEngine),
 }
@@ -284,6 +293,8 @@ impl DrumSynthEngine {
             DrumEngineType::Cr78Metallic => {
                 Self::Cr78Metallic(Cr78Engine::new_metallic(sample_rate))
             }
+            DrumEngineType::Conga808Low => Self::Conga808(Conga808Engine::new(CongaVariant::Low)),
+            DrumEngineType::Conga808High => Self::Conga808(Conga808Engine::new(CongaVariant::High)),
             DrumEngineType::Brush => Self::Brush(BrushEngine::new()),
             DrumEngineType::CrossStick => Self::CrossStick(CrossStickEngine::new()),
         }
@@ -334,6 +345,7 @@ impl DrumSynthEngine {
             }
             Self::Cr78Drum(e) => e.trigger(velocity, sample_rate),
             Self::Cr78Metallic(e) => e.trigger(velocity, sample_rate),
+            Self::Conga808(e) => e.trigger(velocity, sample_rate),
             Self::Brush(e) => e.trigger(velocity, velocity, sample_rate),
             Self::CrossStick(e) => e.trigger(velocity, velocity, sample_rate),
         }
@@ -391,7 +403,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.release(),
             Self::Cr78Drum(e) => e.release(),
             Self::Cr78Metallic(e) => e.release(),
-            Self::Brush(_) | Self::CrossStick(_) => {}
+            Self::Conga808(_) | Self::Brush(_) | Self::CrossStick(_) => {}
         }
     }
 
@@ -426,6 +438,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.tick(sample_rate),
             Self::Cr78Drum(e) => e.tick(sample_rate),
             Self::Cr78Metallic(e) => e.tick(sample_rate),
+            Self::Conga808(e) => e.tick(),
             Self::Brush(e) => e.tick(),
             Self::CrossStick(e) => e.tick(),
         }
@@ -462,6 +475,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.is_active(),
             Self::Cr78Drum(e) => e.is_active(),
             Self::Cr78Metallic(e) => e.is_active(),
+            Self::Conga808(e) => e.is_active(),
             Self::Brush(e) => e.is_active(),
             Self::CrossStick(e) => e.is_active(),
         }
@@ -498,6 +512,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.set_param(name, value),
             Self::Cr78Drum(e) => e.set_param(name, value),
             Self::Cr78Metallic(e) => e.set_param(name, value),
+            Self::Conga808(e) => e.set_param(name, value),
             Self::Brush(e) => e.set_param(name, value),
             Self::CrossStick(e) => e.set_param(name, value),
         }
@@ -534,6 +549,10 @@ impl DrumSynthEngine {
             Self::Maracas808(_) => DrumEngineType::Maracas808,
             Self::Cr78Drum(_) => DrumEngineType::Cr78Drum,
             Self::Cr78Metallic(_) => DrumEngineType::Cr78Metallic,
+            Self::Conga808(e) => match e.variant() {
+                CongaVariant::Low => DrumEngineType::Conga808Low,
+                CongaVariant::High => DrumEngineType::Conga808High,
+            },
             Self::Brush(_) => DrumEngineType::Brush,
             Self::CrossStick(_) => DrumEngineType::CrossStick,
         }

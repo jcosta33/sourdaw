@@ -207,6 +207,8 @@ impl Pad {
                     26 => DrumEngineType::Maracas808,
                     27 => DrumEngineType::Cr78Drum,
                     28 => DrumEngineType::Cr78Metallic,
+                    32 => DrumEngineType::Conga808Low,
+                    33 => DrumEngineType::Conga808High,
                     // These new IDs leave fractional inputs on their previous fallback.
                     34 if value == 34.0 => DrumEngineType::Brush,
                     35 if value == 35.0 => DrumEngineType::CrossStick,
