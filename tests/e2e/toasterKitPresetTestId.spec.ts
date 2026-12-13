@@ -169,6 +169,122 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
     );
 }
 
+// A silent monitor captures the mounted device's actual stereo output on the render clock.
+const toasterDelayMonitorSource = `
+class ToasterDelayMonitor extends AudioWorkletProcessor {
+    constructor({ processorOptions: { start, length } }) {
+        super();
+        this.start = start;
+        this.left = new Float32Array(length);
+        this.right = new Float32Array(length);
+    }
+
+    process([[left, right]]) {
+        if (!left || !right) return true;
+        const offset = currentFrame - this.start;
+        for (let i = Math.max(0, -offset); i < left.length && offset + i < this.left.length; i++) {
+            this.left[offset + i] = left[i];
+            this.right[offset + i] = right[i];
+        }
+        if (offset + left.length < this.left.length) return true;
+        this.port.postMessage([this.left, this.right], [this.left.buffer, this.right.buffer]);
+        return false;
+    }
+}
+registerProcessor('toaster-delay-monitor', ToasterDelayMonitor);
+`;
+
+async function captureReopenedToasterDelay(
+    page: Page,
+    target: { trackId: string; deviceId: string; pad: number; delayTime: number }
+) {
+    return page.evaluate(
+        async ({ entryPath, trackId, deviceId, pad, delayTime, source }) => {
+            const { audio, toaster }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const device = audio
+                .getTrackStrip(trackId)
+                ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
+            const controls = device?.toasterControls;
+            const savedPad = toaster.toasterStore.value?.[deviceId]?.kit.pads[pad];
+            if (!device || !controls?.ready || !savedPad) {
+                throw new Error('The reopened Toaster pad and live worklet must be present for PCM capture');
+            }
+            const { outputNode } = device;
+            const context = outputNode.context;
+            if (!(context instanceof AudioContext)) {
+                throw new TypeError('Expected the reopened Toaster to use a live AudioContext');
+            }
+            await context.resume();
+            const moduleUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+            try {
+                await context.audioWorklet.addModule(moduleUrl);
+            } finally {
+                URL.revokeObjectURL(moduleUrl);
+            }
+
+            const hitFrame = Math.ceil((context.currentTime + 0.35) * context.sampleRate);
+            const leadFrames = 512;
+            const delayFrames = Math.round((delayTime / 1000) * context.sampleRate);
+            const start = hitFrame - leadFrames;
+            const tap = leadFrames + delayFrames;
+            const tolerance = 128;
+            const monitor = new AudioWorkletNode(context, 'toaster-delay-monitor', {
+                outputChannelCount: [2],
+                channelCount: 2,
+                channelCountMode: 'explicit',
+                processorOptions: { start, length: tap + 2048 },
+            });
+            const capture = Promise.withResolvers<[Float32Array, Float32Array]>();
+            const deadline = window.setTimeout(() => capture.reject(new Error('Toaster PCM monitor timed out')), 8000);
+            monitor.port.onmessage = ({ data }: MessageEvent<[Float32Array, Float32Array]>) => capture.resolve(data);
+            monitor.onprocessorerror = () => capture.reject(new Error('Toaster PCM monitor failed'));
+            outputNode.connect(monitor);
+            monitor.connect(context.destination);
+
+            // The parent output now carries only the delay return. Neither write changes the saved delay settings.
+            controls.setPadDryRouted(pad, true);
+            controls.setPadParam(pad, 'send_reverb', 0);
+            try {
+                controls.noteOn(pad, 100, 60, hitFrame);
+                const channels = await capture.promise;
+                return {
+                    sampleRate: context.sampleRate,
+                    delayFrames,
+                    tolerance,
+                    channels: channels.map((pcm) => {
+                        let earlyPeak = 0;
+                        let echoPeak = 0;
+                        for (let frame = 0; frame < pcm.length; frame++) {
+                            const magnitude = Math.abs(pcm[frame]!);
+                            if (frame < tap - tolerance) {
+                                earlyPeak = Math.max(earlyPeak, magnitude);
+                            } else {
+                                echoPeak = Math.max(echoPeak, magnitude);
+                            }
+                        }
+                        const first = pcm.findIndex((sample) => Math.abs(sample) > 0.00005);
+                        return {
+                            finite: pcm.every(Number.isFinite),
+                            earlyPeak,
+                            echoPeak,
+                            firstEchoFrame: first === -1 ? null : first - leadFrames,
+                        };
+                    }),
+                };
+            } finally {
+                window.clearTimeout(deadline);
+                controls.noteOff(pad);
+                controls.setPadParam(pad, 'send_reverb', savedPad.sendReverb);
+                controls.setPadDryRouted(pad, false);
+                outputNode.disconnect(monitor);
+                monitor.disconnect();
+                monitor.port.close();
+            }
+        },
+        { ...target, entryPath: ENTRY, source: toasterDelayMonitorSource }
+    );
+}
+
 test.describe('Toaster kit shelf and sequencer', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -295,6 +411,25 @@ test.describe('Toaster kit shelf and sequencer', () => {
                     { timeout: 15_000 }
                 )
                 .toEqual({ name, ...delay, sendDelay });
+
+            const pcm = await captureReopenedToasterDelay(page, {
+                trackId: saved.trackId,
+                deviceId: saved.deviceId,
+                pad,
+                delayTime: delay.delayTime,
+            });
+            await test.info().attach('reopened Toaster delay PCM', {
+                body: JSON.stringify(pcm, null, 2),
+                contentType: 'application/json',
+            });
+            expect(pcm.channels).toHaveLength(2);
+            for (const channel of pcm.channels) {
+                expect(channel.finite).toBe(true);
+                expect(channel.earlyPeak, 'silence before the reopened delay tap').toBeLessThan(0.000001);
+                expect(channel.echoPeak, 'audible PCM at the reopened delay tap').toBeGreaterThan(0.00005);
+                expect(channel.firstEchoFrame).not.toBeNull();
+                expect(Math.abs((channel.firstEchoFrame ?? -1) - pcm.delayFrames)).toBeLessThanOrEqual(pcm.tolerance);
+            }
         });
     }
 
