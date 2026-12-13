@@ -13,14 +13,13 @@ const RATE: u32 = 44_100;
 struct WavFixture(PathBuf);
 
 impl WavFixture {
-    fn new(left: &[f32], right: Option<&[f32]>) -> Self {
+    fn new(left: &[f32], right: Option<&[f32]>) -> Result<Self, Box<dyn std::error::Error>> {
         if let Some(right) = right {
             assert_eq!(left.len(), right.len());
         }
-        let root = RuntimeScope::path("native/ipc")
-            .unwrap()
+        let root = RuntimeScope::path("native/ipc")?
             .unwrap_or_else(|| std::env::temp_dir().join("sourdaw_ipc"));
-        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&root)?;
         let path = root.join(format!("pitch-parity-{}.wav", uuid::Uuid::new_v4()));
         let fixture = Self(path);
         let spec = hound::WavSpec {
@@ -29,15 +28,15 @@ impl WavFixture {
             bits_per_sample: 32,
             sample_format: hound::SampleFormat::Float,
         };
-        let mut writer = hound::WavWriter::create(&fixture.0, spec).unwrap();
+        let mut writer = hound::WavWriter::create(&fixture.0, spec)?;
         for (index, sample) in left.iter().enumerate() {
-            writer.write_sample(*sample).unwrap();
+            writer.write_sample(*sample)?;
             if let Some(right) = right {
-                writer.write_sample(right[index]).unwrap();
+                writer.write_sample(right[index])?;
             }
         }
-        writer.finalize().unwrap();
-        fixture
+        writer.finalize()?;
+        Ok(fixture)
     }
 }
 
@@ -53,18 +52,23 @@ fn tone(length: usize) -> Vec<f32> {
         .collect()
 }
 
-async fn contours(left: &[f32], right: Option<&[f32]>) -> (PitchContour, PitchContour) {
-    let wav = WavFixture::new(left, right);
+async fn contours(
+    left: &[f32],
+    right: Option<&[f32]>,
+) -> Result<(PitchContour, PitchContour), Box<dyn std::error::Error>> {
+    let wav = WavFixture::new(left, right)?;
     let native = analyze_pitch(
         Arc::new(NoopEventSink),
         "parity".to_string(),
-        wav.0.to_str().unwrap().to_string(),
+        wav.0
+            .to_str()
+            .ok_or("pitch fixture path is not UTF-8")?
+            .to_string(),
     )
-    .await
-    .unwrap();
+    .await?;
     let json = analyze_pitch_wasm(left, RATE as f32);
-    let dsp: PitchContour = serde_json::from_str(&json).unwrap();
-    (native, dsp)
+    let dsp: PitchContour = serde_json::from_str(&json)?;
+    Ok((native, dsp))
 }
 
 fn assert_parity(native: &PitchContour, dsp: &PitchContour, expected_count: usize) {
@@ -91,7 +95,8 @@ fn assert_parity(native: &PitchContour, dsp: &PitchContour, expected_count: usiz
 }
 
 #[tokio::test]
-async fn frame_boundaries_and_timestamps_match_the_current_terminal_policy() {
+async fn frame_boundaries_and_timestamps_match_the_current_terminal_policy(
+) -> Result<(), Box<dyn std::error::Error>> {
     // Literal counts independently pin the current policy, including its
     // omitted last complete window; equality alone would miss common drift.
     for (length, expected_count) in [
@@ -103,30 +108,32 @@ async fn frame_boundaries_and_timestamps_match_the_current_terminal_policy() {
         (2305, 1),
         (2816, 3),
     ] {
-        let (native, dsp) = contours(&tone(length), None).await;
+        let (native, dsp) = contours(&tone(length), None).await?;
         assert_parity(&native, &dsp, expected_count);
         for point in &native.points {
             assert!(point.voiced);
             assert!((215.0..225.0).contains(&point.frequency_hz));
         }
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn stereo_selects_left_and_silence_is_unvoiced() {
+async fn stereo_selects_left_and_silence_is_unvoiced() -> Result<(), Box<dyn std::error::Error>> {
     let pitched = tone(2816);
     let silent = vec![0.0; pitched.len()];
-    let (left_tone, dsp_tone) = contours(&pitched, Some(&silent)).await;
+    let (left_tone, dsp_tone) = contours(&pitched, Some(&silent)).await?;
     assert_parity(&left_tone, &dsp_tone, 3);
     for point in &left_tone.points {
         assert!(point.voiced);
         assert!((215.0..225.0).contains(&point.frequency_hz));
     }
-    let (left_silence, dsp_silence) = contours(&silent, Some(&pitched)).await;
+    let (left_silence, dsp_silence) = contours(&silent, Some(&pitched)).await?;
     assert_parity(&left_silence, &dsp_silence, 3);
     for point in &left_silence.points {
         assert!(!point.voiced);
         assert_eq!(point.frequency_hz, 0.0);
         assert_eq!(point.confidence, 0.0);
     }
+    Ok(())
 }
