@@ -34,7 +34,7 @@ async function readPadRoute(page: Page, toasterIndex: number, padIndex: number) 
             const master = tracks.find((track) => track.kind === 'master');
             const masterStrip = master && audio.getTrackStrip(master.id);
             const parents = tracks.filter((track) => track.devices.some((device) => device.type === 'toaster'));
-            const parent = parents[toasterIndex];
+            const parent = parents.at(toasterIndex);
             const device = parent?.devices.find((candidate) => candidate.type === 'toaster');
             const child =
                 parent &&
@@ -147,7 +147,7 @@ declare global {
 }
 
 async function captureAudition(page: Page, route: PadRoute) {
-    const button = page.getByRole('button', { name: 'Trigger ' + route.padName, exact: true });
+    const button = page.getByRole('button', { name: `Trigger ${route.padName}`, exact: true });
     await expect(button).toBeVisible();
     await button.evaluate(
         async (element, { entryPath, childId, parentId, deviceId }) => {
@@ -353,7 +353,7 @@ async function openToaster(page: Page, route: { parentId: string; deviceId: stri
     if ((await inspector.getAttribute('aria-pressed')) !== 'true') {
         await inspector.click();
     }
-    await page.getByTestId('device-card-' + route.deviceId).click();
+    await page.getByTestId(`device-card-${route.deviceId}`).click();
     await expect(close).toBeVisible();
 }
 
@@ -401,7 +401,7 @@ for (const { toasterIndex, kit, padIndex } of [
             await page.getByRole('button', { name: 'Close Toaster', exact: true }).click();
             await open_browser_instrument({ page, instrument: 'Toaster' });
         }
-        const kitPreset = page.getByRole('button', { name: 'Load kit ' + kit, exact: true });
+        const kitPreset = page.getByRole('button', { name: `Load kit ${kit}`, exact: true });
         await kitPreset.click();
         await expect(kitPreset).toHaveAttribute('aria-pressed', 'true');
 

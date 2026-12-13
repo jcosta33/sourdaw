@@ -247,7 +247,7 @@ function projectFreshMasterStrip(trackId: string, rootIdentity: string | undefin
     }
 }
 
-function publishFreshProjectMetadata(name: string): string {
+function publishFreshProjectMetadata(name: string): ProjectStoreState['projectId'] {
     const metadata = createFreshProjectMetadata({ name, loading: false, initialized: true });
     projectStore.set({
         ...metadata,
