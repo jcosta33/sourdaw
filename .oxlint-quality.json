@@ -27,7 +27,6 @@
         "src/modules/AudioRendering/workers/vendor/opus/src/opus.wasm.js",
         "scripts/**/*.mjs",
         "scripts/**/*.cjs",
-        "scripts/__tests__/check-dependency-boundaries.spec.ts",
         "scripts/oxlintCraft/__tests__/fixtures/**"
     ],
     "rules": {
