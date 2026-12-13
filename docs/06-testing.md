@@ -885,8 +885,7 @@ file-use proof: unrelated concurrent process transitions can make a later cleanu
 Each command must finish successfully before the next starts. Failed or unavailable guard verification
 blocks the remaining commands and parallel shard with the original failure status. After success,
 the shard excludes exactly those three already-run files and keeps its normal worker setting.
-All other selected specs still run once across the four shards. The global shard exclusions stay
-unchanged.
+Each other selected specification runs in exactly one shard.
 
 No hosted Linux route runs those three files as the runner account. That account holds same-UID
 processes the guard cannot fully inspect, so the guard correctly retains the storage it creates
@@ -1036,17 +1035,17 @@ or unrecognized lint plans take the full lint route. Nightly always runs full li
 
 ### Required PR unit coverage
 
-The six isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
+The isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
 instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job checks all six reports belong to the
-current run attempt and tested revision, merges them into one production report and contributes
-its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
+run without coverage instrumentation. The coverage job requires exactly one report from each shard
+for the current run attempt and tested revision, merges them into one production report and
+contributes its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
 wall-clock durations.
 
-The isolated PR coverage child computes all six assignments from the collected Vitest specs. It
+The isolated PR coverage child computes shard assignments from the collected Vitest specs. It
 requires exactly one copy of `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` and
-reserves its measured cost on shard six. It places the other measured expensive specs from longest
+reserves its measured cost on the final shard. It places the other measured expensive specs from longest
 to shortest on the lightest shard. The remaining specs start in equal path-hash ranges. Each shard
 keeps the portion of its range that fits its estimated capacity, and the excess fills the other
 shards. Every collected project occurrence keeps its own specification. Vitest still orders the
