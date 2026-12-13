@@ -420,7 +420,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         swing: 0.2,
     }),
     kit('cinematic-perc', {
-        percussion: [{ ...SOFT_PAIR[0], volume: 0.145 }, SOFT_PAIR[1]],
+        percussion: [{ ...SOFT_PAIR[0], volume: 0.085 }, SOFT_PAIR[1]],
         pads: [
             {
                 ...createDefaultPad(0),
