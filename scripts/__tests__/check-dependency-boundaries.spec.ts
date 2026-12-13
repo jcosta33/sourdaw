@@ -40,9 +40,9 @@ import {
 
 const [mainConfig, reachabilityConfig, testConfig, typeConfig] = await Promise.all([
     extractDepcruiseConfig(resolve(import.meta.dirname, '../../.dependency-cruiser.cjs')),
-    extractDepcruiseConfig(resolve(import.meta.dirname, '../../.dependency-cruiser.reachability.cjs')),
-    extractDepcruiseConfig(resolve(import.meta.dirname, '../../.dependency-cruiser.tests.cjs')),
-    extractDepcruiseConfig(resolve(import.meta.dirname, '../../.dependency-cruiser.types.cjs')),
+    extractDepcruiseConfig(resolve(import.meta.dirname, '../boundaries/dependency-cruiser.reachability.cjs')),
+    extractDepcruiseConfig(resolve(import.meta.dirname, '../boundaries/dependency-cruiser.tests.cjs')),
+    extractDepcruiseConfig(resolve(import.meta.dirname, '../boundaries/dependency-cruiser.types.cjs')),
 ]);
 
 function forbiddenRules(config: IConfiguration) {
@@ -2114,11 +2114,15 @@ describe('check-dependency-boundaries', () => {
 
             expect(findModuleTierState(repositoryRoot, moduleTierManifest).findings).toEqual([
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'module Peer has a tier but no src/modules/Peer directory',
                 },
-                { file: '.dependency-cruiser.module-tiers.cjs', line: 1, reason: 'module Orphan has no tier' },
+                {
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
+                    line: 1,
+                    reason: 'module Orphan has no tier',
+                },
             ]);
         });
     });
@@ -2132,7 +2136,7 @@ describe('check-dependency-boundaries', () => {
 
             expect(findModuleTierState(repositoryRoot, manifest).findings).toEqual([
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'module Peer names unknown tier "platform"',
                 },
@@ -2152,7 +2156,7 @@ describe('check-dependency-boundaries', () => {
 
             expect(findModuleTierState(repositoryRoot, manifest).findings).toEqual([
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'tier "core domain" may depend on unknown tier "platform"',
                 },
@@ -2413,14 +2417,18 @@ describe('check-dependency-boundaries', () => {
                 acceptedTierEdges: [{ from: 'Kernel', to: 'Core' }],
             };
             expect(findModuleTierState(repositoryRoot, unreasoned).findings).toEqual([
-                { file: '.dependency-cruiser.module-tiers.cjs', line: 1, reason: 'allowed cycle "pair" has no reason' },
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
+                    line: 1,
+                    reason: 'allowed cycle "pair" has no reason',
+                },
+                {
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'allowed cycle "pair" names no decision that would retire it',
                 },
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'accepted tier edge Kernel → Core has no reason',
                 },

@@ -17,6 +17,8 @@ export type DrumEngineType =
     | 'tom-808-low'
     | 'tom-808-mid'
     | 'tom-808-high'
+    | 'conga-808-low'
+    | 'conga-808-high'
     // Circuit-faithful 909
     | 'kick-909'
     | 'clap-909'
