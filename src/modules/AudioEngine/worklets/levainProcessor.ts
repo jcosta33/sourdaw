@@ -89,7 +89,7 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, LevainInstance } from '../wasm/daw_dsp.js';
 
-import { WasmView } from './wasmView';
+import { LevainRenderOutput } from './levainRenderOutput';
 
 const PARAM_MAP: Record<string, string> = {
     masterGain: 'master_gain',
@@ -297,11 +297,7 @@ class LevainProcessor extends AudioWorkletProcessor {
     // Load token of the commit whose displaced bank still waits in the engine's
     // retired slot; a `releaseRetiredBank` for any other token frees nothing.
     _retiredBankToken: number | null = null;
-    // Cached WASM linear-memory views — reused across render quanta so process()
-    // performs no per-block Float32Array allocation (audit RT-1); each revalidates
-    // on a memory.grow() buffer-identity change (audit RT-7). See wasmView.ts.
-    _outLeftView = new WasmView();
-    _outRightView = new WasmView();
+    private readonly _renderOutput = new LevainRenderOutput();
     // One view over all of linear memory for chunk uploads, rebuilt when
     // `memory.grow()` swaps the buffer so a chunk never writes through a
     // detached one.
@@ -1070,42 +1066,13 @@ class LevainProcessor extends AudioWorkletProcessor {
                 break;
             }
             if (offset > cursor) {
-                this._writeRenderSpan(inst, memory, outLeft, outRight, frames, cursor, offset);
+                this._renderOutput.writeSpan(inst, memory, outLeft, outRight, frames, cursor, offset);
                 cursor = offset;
             }
             this._dispatch(queued);
             this._queueHead++;
         }
-        this._writeRenderSpan(inst, memory, outLeft, outRight, frames, cursor, frames);
-    }
-
-    _writeRenderSpan(
-        inst: LevainInstance,
-        memory: WebAssembly.Memory,
-        outLeft: Float32Array,
-        outRight: Float32Array | undefined,
-        quantumFrames: number,
-        start: number,
-        end: number
-    ): void {
-        const leftPtr = inst.process_render_span(end - start);
-        if (leftPtr === 0) {
-            throw new Error('Levain DSP refused a render span');
-        }
-        const rightPtr = inst.get_right_ptr();
-        // Every span writes the prefix of the same WASM buffers. Keep the
-        // cached view length at the quantum size so spans don't allocate views.
-        const buffer = memory.buffer;
-        const left = this._outLeftView.get(buffer, leftPtr, quantumFrames);
-        for (let frame = start; frame < end; frame++) {
-            outLeft[frame] = left[frame - start]!;
-        }
-        if (outRight) {
-            const right = this._outRightView.get(buffer, rightPtr, quantumFrames);
-            for (let frame = start; frame < end; frame++) {
-                outRight[frame] = right[frame - start]!;
-            }
-        }
+        this._renderOutput.writeSpan(inst, memory, outLeft, outRight, frames, cursor, frames);
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -1149,15 +1116,7 @@ class LevainProcessor extends AudioWorkletProcessor {
             if (processFrames > 0 && next && Math.ceil(next.sampleFrame - blockStart) < processFrames) {
                 this._renderSpans(inst, memory, out0, out1, blockStart, processFrames);
             } else {
-                const leftPtr = inst.process(processFrames);
-                const rightPtr = inst.get_right_ptr();
-                // A process call can grow linear memory and detach its old
-                // buffer (audit RT-7). Map the output after the call.
-                const buffer = memory.buffer;
-                out0.set(this._outLeftView.get(buffer, leftPtr, processFrames));
-                if (out1) {
-                    out1.set(this._outRightView.get(buffer, rightPtr, processFrames));
-                }
+                this._renderOutput.writeQuantum(inst, memory, out0, out1, processFrames);
             }
             this._drainQueue(blockEnd);
         } catch (error) {
