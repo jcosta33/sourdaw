@@ -11,12 +11,12 @@ sources:
     - ../push-integration/spec.md
     - ../rave-timbre-transfer/spec.md
     - ../../../.dependency-cruiser.cjs
-    - ../../../.dependency-cruiser.reachability.cjs
+    - ../../../scripts/boundaries/dependency-cruiser.reachability.cjs
     - ../../../scripts/check-dependency-boundaries.mjs
     - ../../../.dependency-cruiser-known-violations-contract-reexports.json
-    - ../../../.dependency-cruiser.module-tiers.cjs
-    - ../../../.dependency-cruiser.types.cjs
-    - ../../../.dependency-cruiser.tests.cjs
+    - ../../../scripts/boundaries/dependency-cruiser.module-tiers.cjs
+    - ../../../scripts/boundaries/dependency-cruiser.types.cjs
+    - ../../../scripts/boundaries/dependency-cruiser.tests.cjs
     - ../../../package.json
     - ../../../tsconfig.json
 ---
@@ -142,10 +142,10 @@ exact-path search, and `pnpm deps:validate`
 The repository MUST describe the current static typecheck scope exactly, without
 presenting app typechecking as evidence for excluded specs.
 
-| Surface | Current static coverage |
-| --- | --- |
-| App source | `pnpm typecheck` includes `src` and `vite-env.d.ts`, excluding `src/**/*.spec.ts` and `src/**/*.spec.tsx`. |
-| Spec-inclusive source | `pnpm typecheck:test` includes `src` and `vite-env.d.ts`, including src specs. |
+| Surface               | Current static coverage                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| App source            | `pnpm typecheck` includes `src` and `vite-env.d.ts`, excluding `src/**/*.spec.ts` and `src/**/*.spec.tsx`. |
+| Spec-inclusive source | `pnpm typecheck:test` includes `src` and `vite-env.d.ts`, including src specs.                             |
 
 Verify with: compare the project inputs in `tsconfig.app.json` and `tsconfig.json`, and check both typecheck commands in CI.
 

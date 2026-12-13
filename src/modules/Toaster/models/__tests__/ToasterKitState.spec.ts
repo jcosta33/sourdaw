@@ -33,11 +33,13 @@ describe('toasterKitState codec', () => {
         for (const chunk of [
             undefined,
             { version: 1, data: { kit: {} } },
+            { version: 1, data: { kit: { name: 'Plain Bread', masterGain: 1 } } },
             { version: 1, data: { kit: { pads: [null] } } },
             { version: 1, data: { kit: { pads: [legacyPad] } } },
             { version: 1, data: { kit: { pads: [{ ...legacyPad, engineParams: { resonator_tuning: '1' } }] } } },
         ]) {
             const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
+            expect(reopened.masterGain).toBe(1);
             expect(reopened).not.toHaveProperty('modalVoicing');
             expect(reopened).not.toHaveProperty('percussionShaping');
             expect(reopened).not.toHaveProperty('circuitCrunch');
@@ -46,7 +48,9 @@ describe('toasterKitState codec', () => {
         }
         const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
         expect(legacy.pads[0]?.tune).toBe(-5);
-        expect(fromToasterKitState(toToasterKitState(legacy)).pads[0]?.tune).toBe(-5);
+        const reopened = fromToasterKitState(toToasterKitState(legacy));
+        expect(reopened.pads[0]?.tune).toBe(-5);
+        expect(reopened.pads[0]?.volume).toBe(0.8);
     });
 
     it('restores the B pattern and morph controls while accepting older payloads without morph', () => {
@@ -98,6 +102,32 @@ describe('toasterKitState codec', () => {
         expect(restored.patterns[0]?.tracks[3]?.steps[5]?.active).toBe(true);
         expect(restored.patterns[0]?.tracks[3]?.steps[5]?.condition).toBe('fill');
         expect(restored.patterns[0]?.tracks[3]?.steps[4]?.active).toBe(false);
+    });
+
+    it('preserves the explicit fresh-insert choice and keeps an absent or unknown value legacy on re-save', () => {
+        const fresh = createDefaultToasterDeviceState();
+        expect(fresh.version).toBe(TOASTER_KIT_STATE_VERSION);
+        expect(fromToasterKitState(fresh).voiceCalibration).toBe('balanced');
+        const old = toToasterKitState(createDefaultKit());
+        expect(toToasterKitState(fromToasterKitState(old)).data.kit).not.toHaveProperty('voiceCalibration');
+        expect(fromToasterKitState(undefined)).not.toHaveProperty('voiceCalibration');
+        const unknown = { version: old.version, data: { kit: { voiceCalibration: 'another-mode' } } };
+        expect(toToasterKitState(fromToasterKitState(unknown)).data.kit).not.toHaveProperty('voiceCalibration');
+    });
+
+    it('calibrates the first six Plain Bread pads only when authoring a new kit', () => {
+        const fresh = fromToasterKitState(createDefaultToasterDeviceState());
+        expect(fresh.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.475, 0.641, 0.514, 0.514, 0.589, 0.641]);
+        expect(fresh.pads.slice(6).map((pad) => pad.volume)).toEqual(Array(10).fill(0.8));
+        expect(fromToasterKitState(undefined).pads[0]?.volume).toBe(0.8);
+
+        const old = fromToasterKitState({
+            version: 1,
+            data: { kit: { name: 'Plain Bread', masterGain: 1, pads: [{ volume: 0.74 }] } },
+        });
+        const restored = fromToasterKitState(toToasterKitState(old));
+        expect(restored.masterGain).toBe(1);
+        expect(restored.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.74, 0.8, 0.8, 0.8, 0.8, 0.8]);
     });
 
     it('round-trips named modal voicing and preserves its absence on re-save for legacy pads and locks', () => {

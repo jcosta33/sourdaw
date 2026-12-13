@@ -331,6 +331,7 @@ describe('captureOfflineDeviceSetup explicit project source', () => {
     it('uses the application kit for a chunkless explicit project while the same live device has another kit', async () => {
         const live = structuredClone(defaultToasterState);
         live.kit.masterGain = 0.19;
+        live.kit.voiceCalibration = 'balanced';
         toasterStore.set({ 'same-id': live });
         const supplied = device('toaster');
         const captured = captureOfflineDeviceSetup(supplied, { projectOnly: true, calibration: null });
@@ -341,7 +342,11 @@ describe('captureOfflineDeviceSetup explicit project source', () => {
         expect(parameterMessages(postMessage, 'master_gain')).toEqual([
             { type: 'param', name: 'master_gain', value: defaultToasterState.kit.masterGain },
         ]);
+        expect(parameterMessages(postMessage, 'voice_calibration')).toEqual([
+            { type: 'param', name: 'voice_calibration', value: 0 },
+        ]);
         expect(toasterStore.value?.['same-id']?.kit.masterGain).toBe(0.19);
+        expect(toasterStore.value?.['same-id']?.kit.voiceCalibration).toBe('balanced');
     });
 
     it('retains the live kit fallback when no explicit project source is supplied', async () => {
