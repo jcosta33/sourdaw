@@ -18,7 +18,7 @@ afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function fixture(change?: (directory: string) => void, verify = true) {
+async function fixture(change?: (directory: string) => void, verify = true, mode = 'production') {
     const root = mkdtempSync(resolve('.decoder-fixture-'));
     roots.push(root);
     const publicDir = join(root, 'public');
@@ -29,6 +29,7 @@ async function fixture(change?: (directory: string) => void, verify = true) {
     writeFileSync(entry, 'export default 1;');
     await build({
         configFile: false,
+        mode,
         root: process.cwd(),
         publicDir,
         plugins: verify ? [packagedDecoderAssets()] : [],
@@ -54,6 +55,13 @@ describe('packaged decoder assets', () => {
 
     it('accepts the copied production pair', async () => {
         await expect(fixture()).resolves.toBeUndefined();
+    });
+
+    it('verifies public assets in a normal E2E mode build', async () => {
+        await expect(fixture(undefined, true, 'e2e')).resolves.toBeUndefined();
+        await expect(fixture((directory) => rmSync(join(directory, pair[0])), true, 'e2e')).rejects.toThrow(
+            'Cannot read packaged decoder asset:'
+        );
     });
 
     it('demonstrates Vite alone accepts a missing copied binary', async () => {
