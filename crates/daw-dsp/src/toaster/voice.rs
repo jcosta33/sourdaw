@@ -289,6 +289,8 @@ impl DrumVoice {
             DrumSynthEngine::Cymbal(engine) => {
                 engine.trigger_pad(pad.cymbal_articulation, velocity, level, sample_rate);
             }
+            DrumSynthEngine::Brush(engine) => engine.trigger(velocity, level, sample_rate),
+            DrumSynthEngine::CrossStick(engine) => engine.trigger(velocity, level, sample_rate),
             _ => engine.trigger(level, sample_rate),
         }
 

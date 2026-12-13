@@ -110,7 +110,7 @@ const FIXED_DECAY_ENGINES: [usize; 3] = [
     DrumEngineType::Rimshot808 as usize,
 ];
 
-/// Names for the `engine_type` ids `Pad::set_param` accepts, indexed by id.
+/// Names indexed by the synth storage slot, independently of the wire ID.
 /// Typed against `DrumEngineType::COUNT` so adding an engine without naming
 /// it here is a compile error, not a silent gap in the sweep below.
 const ENGINE_NAMES: [&str; DrumEngineType::COUNT] = [
@@ -143,12 +143,19 @@ const ENGINE_NAMES: [&str; DrumEngineType::COUNT] = [
     "Maracas 808",
     "CR-78 Drum",
     "CR-78 Metallic",
+    "Brush",
+    "Cross Stick",
 ];
 
 /// One full hit (~427 ms at 48 kHz) on pad 0, concatenated L,R.
 fn render_hit(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> Vec<f32> {
     let mut engine = ToasterEngine::new(sample_rate, PADS);
-    engine.set_pad_param(0, "engine_type", engine_type as f32);
+    let wire_id = match DrumEngineType::ALL[engine_type] {
+        DrumEngineType::Brush => 34,
+        DrumEngineType::CrossStick => 35,
+        _ => engine_type,
+    };
+    engine.set_pad_param(0, "engine_type", wire_id as f32);
     if open {
         engine.set_pad_param(0, "open", 1.0);
     }
