@@ -184,7 +184,9 @@ describe('polyphonicAudioToMidi', () => {
                     return source;
                 }
                 startRendering() {
-                    if (contexts.length === 1) return Promise.reject(new Error('resample failed'));
+                    if (contexts.length === 1) {
+                        return Promise.reject(new Error('resample failed'));
+                    }
                     return Promise.resolve({ sampleRate: 22_050, length: 3, duration: 3 / 22_050 } as AudioBuffer);
                 }
             }

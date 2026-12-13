@@ -31,7 +31,9 @@ describe('createOfflineTrackStrip', () => {
         nodes[1]!.connect.mockImplementationOnce(() => {
             throw new Error('mixer connection failed');
         });
-        for (const node of nodes) createGain.mockReturnValueOnce(node as unknown as GainNode);
+        for (const node of nodes) {
+            createGain.mockReturnValueOnce(node as unknown as GainNode);
+        }
 
         await expect(createOfflineTrackStrip(failedContext, track)).rejects.toThrow('mixer connection failed');
         expect(mocks.buildDeviceChain).not.toHaveBeenCalled();

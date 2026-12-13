@@ -783,8 +783,10 @@ describe('renderTrackSubgraphOffline', () => {
                 _output: unknown,
                 options: { cancellationSignal?: AbortSignal }
             ) => {
-                const signal = options?.cancellationSignal;
-                if (!signal) return Promise.reject(new Error('setup received no cancellation signal'));
+                const signal = options.cancellationSignal;
+                if (!signal) {
+                    return Promise.reject(new Error('setup received no cancellation signal'));
+                }
                 enterSetup();
                 return new Promise((_resolve, reject) => {
                     signal.addEventListener('abort', () => reject(new Error('Export cancelled')), { once: true });
