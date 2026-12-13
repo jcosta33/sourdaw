@@ -8,14 +8,12 @@ import { wasmArtifacts } from './wasm-artifacts.ts';
 
 /** Check the public decoder pair after Vite copies it into the renderer output. */
 export function packagedDecoderAssets(): Plugin {
-    let root: string;
     let outDir: string;
     return {
         name: 'sourdaw-packaged-decoder-assets',
         apply: 'build',
         configResolved(config) {
-            root = config.root;
-            outDir = resolve(root, config.build.outDir);
+            outDir = resolve(config.root, config.build.outDir);
         },
         writeBundle() {
             const decoder = wasmArtifacts.packages.find((item) => item.id === 'daw-wasm-decoder');
@@ -28,8 +26,8 @@ export function packagedDecoderAssets(): Plugin {
                 let actual: Buffer;
                 try {
                     actual = readFileSync(output);
-                } catch {
-                    throw new Error(`Missing packaged decoder asset: ${output}`);
+                } catch (cause) {
+                    throw new Error(`Cannot read packaged decoder asset: ${output}`, { cause });
                 }
                 const digest = `sha256:${createHash('sha256').update(actual).digest('hex')}`;
                 if (digest !== expected) {

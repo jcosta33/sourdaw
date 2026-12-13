@@ -46,13 +46,15 @@ describe('packaged decoder assets', () => {
         await expect(fixture()).resolves.toBeUndefined();
     });
 
-    it('demonstrates Vite alone accepts a corrupted copied binary', async () => {
+    it('demonstrates Vite alone accepts a missing copied binary', async () => {
         await expect(fixture((directory) => rmSync(join(directory, pair[1])), false)).resolves.toBeUndefined();
     });
 
     for (const name of pair) {
         it(`rejects a missing ${name}`, async () => {
-            await expect(fixture((directory) => rmSync(join(directory, name)))).rejects.toThrow(name);
+            await expect(fixture((directory) => rmSync(join(directory, name)))).rejects.toThrow(
+                new RegExp(`Cannot read packaged decoder asset: .*${name.replaceAll('.', '\\.')}`)
+            );
         });
         it(`rejects a changed ${name}`, async () => {
             await expect(

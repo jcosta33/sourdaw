@@ -23,7 +23,7 @@ Establish the architecture so the code flows through the right boundary. Never: 
 
 For cycles and upward tier edges, follow [architecture rule 4](../architecture/SKILL.md#core-rules) for gate scope, tier ownership, and reasoned manifest allowances. Check the presentation-inclusive module graph when the dependency can close through a view or other presentation code. That cycle can escape both the file-level `no-circular` check and the `moduleTiers` gate.
 
-Computed runtime imports require an output boundary, not just a source import check.
+Runtime-computed imports of bundled or public assets require an output boundary, not just a source import check.
 The decoder Vite build verifies the copied glue and its WASM sibling; desktop
 release proof compares the packaged renderer to that same build output.
 

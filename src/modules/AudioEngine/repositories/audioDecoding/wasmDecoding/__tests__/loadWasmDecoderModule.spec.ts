@@ -45,9 +45,8 @@ describe('packaged decoder runtime', () => {
             const directory = join(nested, 'wasm/daw-wasm-decoder');
             cpSync(resolve('public/wasm/daw-wasm-decoder'), directory, { recursive: true });
             const loader = join(root, 'loader.ts');
-            const run = (source: string) => {
-                writeFileSync(loader, source);
-                const program = `
+            writeFileSync(loader, loaderSource);
+            const program = `
                     import { readFile } from 'node:fs/promises';
                     import { fileURLToPath } from 'node:url';
                     globalThis.location = { href: ${JSON.stringify(pathToFileURL(join(nested, 'index.html')).href)} };
@@ -59,23 +58,23 @@ describe('packaged decoder runtime', () => {
                     const module = await loadWasmDecoderModule();
                     await module.default();
                     if (typeof module.decode_audio_bytes !== 'function') throw new Error('decoder export missing');
-                `;
-                return spawnSync(process.execPath, ['--input-type=module', '-e', program], {
+            `;
+            const run = () =>
+                spawnSync(process.execPath, ['--input-type=module', '-e', program], {
                     encoding: 'utf8',
                     timeout: 5000,
                 });
-            };
-            const valid = run(loaderSource);
+            const valid = run();
             expect(valid.error).toBeUndefined();
             expect(valid.status, valid.stderr).toBe(0);
             rmSync(join(directory, 'daw_wasm_decoder.js'));
-            const missingGlue = run(loaderSource);
+            const missingGlue = run();
             expect(missingGlue.error).toBeUndefined();
             expect(missingGlue.status).not.toBe(0);
             expect(missingGlue.stderr).toContain('daw_wasm_decoder.js');
             cpSync(resolve('public/wasm/daw-wasm-decoder/daw_wasm_decoder.js'), join(directory, 'daw_wasm_decoder.js'));
             rmSync(join(directory, 'daw_wasm_decoder_bg.wasm'));
-            const missingBinary = run(loaderSource);
+            const missingBinary = run();
             expect(missingBinary.error).toBeUndefined();
             expect(missingBinary.status).not.toBe(0);
             expect(missingBinary.stderr).toContain('daw_wasm_decoder_bg.wasm');
