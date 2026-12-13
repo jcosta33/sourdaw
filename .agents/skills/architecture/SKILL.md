@@ -63,6 +63,7 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 
 - Business/IO never imports `presentations/` (`business-no-presentations`).
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
+- One-shot file read or extraction workers acting as I/O adapters belong to a repository, with cancellation, deadline and teardown; the use case supplies business authority ([worker ownership](../../../docs/architecture/03-typescript-module.md#workers)).
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
 - Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`).
 

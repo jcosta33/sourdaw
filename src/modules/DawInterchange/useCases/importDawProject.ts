@@ -66,19 +66,35 @@ export async function importDawProject(input: ImportDawProjectInput): ImportDawP
     const { shouldProceed = () => true } = input;
     const transaction = runProjectLoadTransaction();
     const shouldContinue = (): boolean => transaction.canActivate() && shouldProceed();
+    const controller = new AbortController();
+    const checkAuthority = (): void => {
+        if (!shouldContinue()) {
+            controller.abort();
+        }
+    };
+    checkAuthority();
+    // Before preparation the replacement authority is a predicate with no revocation event.
+    const authorityTimer = setInterval(checkAuthority, 200);
     let parsed;
     try {
-        parsed = await parseDawProject(input.buffer);
+        parsed = await parseDawProject(input.buffer, controller.signal);
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
         if (shouldContinue()) {
             notifyUser(`Failed to read DAWproject file: ${message}`, 'error');
         }
-        logger.warn('[importDawProject] parse failure', error);
+        if (!(controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError')) {
+            logger.warn('[importDawProject] parse failure', error);
+        }
         return { ok: false, warnings: [] };
+    } finally {
+        clearInterval(authorityTimer);
     }
 
     const warnings = parsed.warnings?.slice() ?? [];
+    if (!shouldContinue()) {
+        return { ok: false, warnings };
+    }
 
     const { audioBuffers, bufferIdsByPath, failedPaths } = await decodeDawProjectAssets({
         audioAssets: parsed.audioAssets,

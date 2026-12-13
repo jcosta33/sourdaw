@@ -1,10 +1,6 @@
 import { ZipArchiveError, type ZipExtractionLimits } from '#/infra/archive/extractGuardedZip';
 
-import {
-    type DawProjectZipWorkerPhase,
-    type DawProjectZipWorkerRequest,
-    type DawProjectZipWorkerResponse,
-} from '../models/DawProjectZipWorkerProtocol';
+import { type DawProjectZipWorkerPhase, type DawProjectZipWorkerRequest } from '../models/DawProjectZipWorkerProtocol';
 
 type ExtractDawProjectZipEntriesInput = {
     bytes: Uint8Array;
@@ -17,12 +13,9 @@ type ExtractDawProjectZipEntriesOutput = Promise<{
     entries: Record<string, Uint8Array<ArrayBuffer>>;
 }>;
 
-/**
- * Runs guarded DAWproject ZIP extraction on a dedicated Worker so the
- * inflate/CRC loop never blocks the main thread (issue #3317). Mirrors the
- * shared `extractSingleGuardedZipEntry` worker-request pattern in
- * `#/infra/archive`, specialised for DAWproject's two extraction phases.
- */
+const EXTRACTION_TIMEOUT_MS = 120_000;
+
+/** Runs guarded extraction off the main thread, with one worker per phase. */
 export function extractDawProjectZipEntries({
     bytes,
     phase,
@@ -35,14 +28,27 @@ export function extractDawProjectZipEntries({
             return;
         }
 
+        const transferableBytes =
+            bytes.buffer instanceof ArrayBuffer &&
+            bytes.byteOffset === 0 &&
+            bytes.byteLength === bytes.buffer.byteLength
+                ? bytes.buffer
+                : new Uint8Array(bytes).buffer;
         const worker = new Worker(new URL('../workers/dawProjectZipWorker.ts', import.meta.url), { type: 'module' });
         let settled = false;
+        const timeout = setTimeout(() => {
+            finish(() => reject(new Error('DAWproject ZIP extraction worker timed out')));
+        }, EXTRACTION_TIMEOUT_MS);
 
         function finish(callback: () => void): void {
             if (settled) {
                 return;
             }
             settled = true;
+            clearTimeout(timeout);
+            worker.onmessage = null;
+            worker.onerror = null;
+            worker.onmessageerror = null;
             signal?.removeEventListener('abort', onAbort);
             worker.terminate();
             callback();
@@ -52,14 +58,33 @@ export function extractDawProjectZipEntries({
             finish(() => reject(new DOMException('Aborted', 'AbortError')));
         }
 
-        worker.onmessage = (event: MessageEvent<DawProjectZipWorkerResponse>) => {
+        worker.onmessage = (event: MessageEvent<unknown>) => {
             const response = event.data;
-            if (response.type === 'error') {
+            if (typeof response !== 'object' || response === null || !('type' in response)) {
+                finish(() => reject(new Error('Invalid DAWproject ZIP extraction worker response')));
+                return;
+            }
+            if (response.type === 'error' && 'message' in response && typeof response.message === 'string') {
                 finish(() => reject(new ZipArchiveError(response.message)));
+                return;
+            }
+            if (
+                response.type !== 'success' ||
+                !('entries' in response) ||
+                typeof response.entries !== 'object' ||
+                response.entries === null ||
+                Array.isArray(response.entries) ||
+                Object.getPrototypeOf(response.entries) !== Object.prototype
+            ) {
+                finish(() => reject(new Error('Invalid DAWproject ZIP extraction worker response')));
                 return;
             }
             const entries: Record<string, Uint8Array<ArrayBuffer>> = {};
             for (const [path, buffer] of Object.entries(response.entries)) {
+                if (!(buffer instanceof ArrayBuffer)) {
+                    finish(() => reject(new Error('Invalid DAWproject ZIP extraction worker response')));
+                    return;
+                }
                 entries[path] = new Uint8Array(buffer);
             }
             finish(() => resolve({ entries }));
@@ -72,12 +97,6 @@ export function extractDawProjectZipEntries({
         };
         signal?.addEventListener('abort', onAbort, { once: true });
 
-        const transferableBytes =
-            bytes.buffer instanceof ArrayBuffer &&
-            bytes.byteOffset === 0 &&
-            bytes.byteLength === bytes.buffer.byteLength
-                ? bytes.buffer
-                : bytes.slice().buffer;
         const request: DawProjectZipWorkerRequest = { bytes: transferableBytes, phase, restrictLimits };
         try {
             worker.postMessage(request, [transferableBytes]);
