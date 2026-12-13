@@ -541,6 +541,44 @@ describe('ToasterProcessor dispatch paths & process guards', () => {
         expect(noteOnCalls).toEqual([]);
     });
 
+    it('refuses an offline plan before initialization without an admission receipt or dispatch', async () => {
+        const proc = await loadProcessor();
+        send(proc, {
+            type: 'admit-offline-toaster-notes',
+            notes: [{ type: 'noteOn', pad: 5, velocity: 100, note: 60, sampleFrame: 0 }],
+        });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'error',
+            message: 'Toaster offline processor is unavailable',
+        });
+        const output = [new Float32Array(128), new Float32Array(128)];
+        expect(proc.process([], [output])).toBe(false);
+        expect(noteOnCalls).toEqual([]);
+        expect(processCalls).toEqual([]);
+    });
+
+    it('refuses a second offline plan before rendering without another receipt or dispatch', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        send(proc, { type: 'admit-offline-toaster-notes', notes: [] });
+        send(proc, {
+            type: 'admit-offline-toaster-notes',
+            notes: [{ type: 'noteOn', pad: 5, velocity: 100, note: 60, sampleFrame: 0 }],
+        });
+
+        expect(proc.port.postMessage).toHaveBeenCalledTimes(3);
+        expect(proc.port.postMessage).toHaveBeenNthCalledWith(2, { type: 'offline-toaster-notes-admitted' });
+        expect(proc.port.postMessage).toHaveBeenNthCalledWith(3, {
+            type: 'error',
+            message: 'Toaster offline notes were already queued',
+        });
+        const output = [new Float32Array(128), new Float32Array(128)];
+        expect(proc.process([], [output])).toBe(false);
+        expect(noteOnCalls).toEqual([]);
+        expect(processCalls).toEqual([0]);
+    });
+
     it('refuses offline notes after the first quantum even if the browser frame clock still reads zero', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init' });
