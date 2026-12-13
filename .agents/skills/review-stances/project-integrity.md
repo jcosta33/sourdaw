@@ -185,6 +185,16 @@ Split out (a stance matching one carries that file, not this one): replay agains
     `syncCrumbsNativeInstances.spec.ts`. The recorded #4306 acceptance covered graph attachment and
     playback presence. It left the saved mode's effect on the native output untested.
 
+    A saved custom 909 hat with empty `engineParams` inherited the previous kit's named open articulation (#8204).
+    Circuit-engine admission traces to `b2d0f61177e82dc5964753149386ff8207c8b103`, and #917 retained the missing
+    write in the shared projection. Historical review draws are unknown. On each of pad indices 2 and 3 at 48 kHz,
+    compare note 60 at velocity 100 on a fresh processor and on a processor that received the other kit on that
+    pad. Check both switch directions and control for explicit `open=0`, `open=1` and release. Keep the saved
+    omission through binary reopen. Check for one live and offline articulation write after the engine type,
+    the matching value in the native patch, and an unchanged base pad after a one-hit sound lock.
+    Removing the default write must fail the reused-pad PCM comparison in
+    `toasterProcessorShipped909Hat.spec.ts`.
+
 12. **A cold reopen reopens the project's own original before any library or peer (#5778).** Failure: resolving a
     missing asset reads an authorized mapped library or asks a peer although the project already durably owns the
     verified original, so revoking the grant or ending the session takes the source with it. Probe: save a mapped

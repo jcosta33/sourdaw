@@ -29,11 +29,6 @@
                 "tests/**",
                 ".dependency-cruiser-known-violations-contract-reexports.json",
                 ".dependency-cruiser.cjs",
-                ".dependency-cruiser.module-tiers.cjs",
-                ".dependency-cruiser.reachability.cjs",
-                ".dependency-cruiser.shared.cjs",
-                ".dependency-cruiser.tests.cjs",
-                ".dependency-cruiser.types.cjs",
                 ".editorconfig",
                 ".gitignore",
                 ".gitleaksignore",
@@ -1391,13 +1386,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:b6f4b004b7f108bb3ca4e2a878ac7c8951e756b9f5ed37ec5883f5a2cd023c0c",
+                "daw-dsp sha256:16ecf22f5730e30e761a50489c63e3bba474ad243c53acc6fe62ca7a0e4dbc97",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:9d58b310c58b55253c04f85ce26b39bdf5fbc9cab8dfc350784341b24c2fff3f"
+                "scoring sha256:515f6e6d8556116de44b7cb8a754494edbf02e38e09e0c75672f0100cebe43de"
             ],
             "digests": [
-                "sha256:30ad0040000b0e7c44c64d3036a6519bf0ef0d4281894bd9c01a2a99bd692423:public/wasm/manifest.json"
+                "sha256:4c1d8038b3333ea2bb9f3f8dad4b56d35c1d5eb184f556e8fa2cdff1ad83e913:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1948,7 +1943,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "30ad0040000b0e7c44c64d3036a6519bf0ef0d4281894bd9c01a2a99bd692423"
+            "sha256": "4c1d8038b3333ea2bb9f3f8dad4b56d35c1d5eb184f556e8fa2cdff1ad83e913"
         }
     ],
     "externalReferences": [
