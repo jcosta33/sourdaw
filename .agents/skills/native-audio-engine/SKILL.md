@@ -39,7 +39,7 @@ Every owning payload — instance, delay line, clip buffer, note batch, tempo ma
 
 **Why:** a free is as unbounded as an allocation, and a plugin destructor runs third-party code.
 
-**Enforced by:** the `apply_alloc_guards` module in `scheduler.rs` (the interceptor aborts on dealloc too), `a_removed_clip_and_a_removed_bus_are_retired_rather_than_dropped_on_the_callback` (`scheduler.rs`), `taking_released_runtimes_keeps_one_the_scheduler_still_references` (`sourdaw-native/src/state.rs`); both classifiers are exhaustive matches, so an unclassified variant fails to compile.
+**Enforced by:** `a_batch_larger_than_the_command_ring_applies_whole_against_an_idle_engine` (`lib.rs`) guards adoption of a grown command ring and retirement of its old consumer; the `apply_alloc_guards` module in `scheduler.rs` (the interceptor aborts on dealloc too), `a_removed_clip_and_a_removed_bus_are_retired_rather_than_dropped_on_the_callback` (`scheduler.rs`), `taking_released_runtimes_keeps_one_the_scheduler_still_references` (`sourdaw-native/src/state.rs`); both classifiers are exhaustive matches, so an unclassified variant fails to compile.
 
 ### 4. Fixed capacity: refuse and count, never grow
 
