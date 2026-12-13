@@ -86,6 +86,14 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
 
+Renderers may acquire WebGPU adapters and canvas formats in the realm owning their
+canvas, reporting admission failure to their caller for fallback. Dedicated workers
+may acquire their own adapters; BrowserAi hardware admission stays in its worker
+and rejects unavailable, fallback, or unverified adapters and unavailable devices.
+The Metering WebGPU spectrum factory returns null on admission failure; Analysis
+Panel uses the normal Canvas spectrum separately. Durable and platform services
+remain at their existing boundaries.
+
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 
 ## Anti-patterns
