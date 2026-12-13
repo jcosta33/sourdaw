@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 
 import { getToasterPresetDeviceState, prepareOfflineToaster } from '#/modules/Toaster/useCases';
 
-import { initSync, ToasterInstance } from '../daw_dsp.js';
+import { initSync, ToasterInstance } from '../../wasm/daw_dsp.js';
 
 const wasm = initSync({ module: new WebAssembly.Module(readFileSync(resolve('public/wasm/daw-dsp/daw_dsp_bg.wasm'))) });
 const frames = 128;
