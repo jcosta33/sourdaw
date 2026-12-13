@@ -932,13 +932,19 @@ describe('renderOffline — native/web export parity (#2225)', () => {
         };
         setMaster(1);
         const reference = (await runLeg(leg)).buffer;
-        if (leg === 'native') expect(reference).toBeInstanceOf(StubAudioBuffer);
-        else expect(reference).not.toBeInstanceOf(StubAudioBuffer);
+        if (leg === 'native') {
+            expect(reference).toBeInstanceOf(StubAudioBuffer);
+        } else {
+            expect(reference).not.toBeInstanceOf(StubAudioBuffer);
+        }
         for (const [name, { input, target }] of Object.entries(faderParity.cases)) {
             setMaster(input);
             const rendered = (await runLeg(leg)).buffer;
-            if (leg === 'native') expect(rendered).toBeInstanceOf(StubAudioBuffer);
-            else expect(rendered).not.toBeInstanceOf(StubAudioBuffer);
+            if (leg === 'native') {
+                expect(rendered).toBeInstanceOf(StubAudioBuffer);
+            } else {
+                expect(rendered).not.toBeInstanceOf(StubAudioBuffer);
+            }
             for (let channel = 0; channel < 2; channel++) {
                 const samples = reference.getChannelData(channel);
                 const actual = rendered.getChannelData(channel);
