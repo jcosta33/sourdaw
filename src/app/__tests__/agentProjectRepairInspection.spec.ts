@@ -364,17 +364,17 @@ describe('agent project repair inspection', () => {
             ).toMatchObject({ projectInvariantsValid: true });
 
             const twoKits = tracksSlot([masterBus(), initial, second]);
-            seedRootDocument(
-                location === 'active tracks'
-                    ? { tracks: twoKits }
-                    : {
-                          tracks: oneKit,
-                          arrangements: {
-                              activeArrangementId: 'arrangement-1',
-                              arrangements: [arrangement('arrangement-1', twoKits)],
-                          },
-                      }
-            );
+            if (location === 'active tracks') {
+                seedRootDocument({ tracks: twoKits });
+            } else {
+                seedRootDocument({
+                    tracks: oneKit,
+                    arrangements: {
+                        activeArrangementId: 'arrangement-1',
+                        arrangements: [arrangement('arrangement-1', twoKits)],
+                    },
+                });
+            }
             const current = getCrdtDoc('root');
             if (!current) {
                 throw new Error('Expected saved project');

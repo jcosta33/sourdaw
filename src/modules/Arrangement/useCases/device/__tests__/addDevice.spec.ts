@@ -329,9 +329,7 @@ describe('writeDeviceToProject', () => {
         });
         expect(result?.deviceState).toStrictEqual(deviceState);
         expect(Object.hasOwn(result ?? {}, 'deviceState')).toBe(authored);
-        if (authored) {
-            expect(result?.deviceState).not.toBe(deviceState);
-        }
+        expect(result?.deviceState === deviceState).toBe(!authored);
         expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
         expect(mocks.addDeviceToStrip).not.toHaveBeenCalled();
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();

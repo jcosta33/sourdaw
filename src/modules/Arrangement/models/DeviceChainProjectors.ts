@@ -8,36 +8,46 @@ import { type PluginDescriptor } from './DeviceParameterTypes';
 import { type DevicePatchState } from './DevicePatchState';
 import { type Device } from './Track';
 
-export function projectAddedDevice(
-    chain: Device[],
-    action: Extract<AppAction, { type: 'addDevice' }>,
+type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
+
+function createProjectedDevice(
+    deviceId: string,
+    { deviceType, initialDeviceState }: AddDeviceAction['payload'],
     plugins: readonly PluginDescriptor[]
-): Device[] {
-    if (!action.payload.deviceId) {
-        return chain;
-    }
+): Device {
     const plugin = plugins.find(
-        (candidate) =>
-            candidate.id === action.payload.deviceType ||
-            candidate.name.toLowerCase() === action.payload.deviceType.toLowerCase()
+        (candidate) => candidate.id === deviceType || candidate.name.toLowerCase() === deviceType.toLowerCase()
     );
     const parameterValues = Object.fromEntries<number>(Object.entries(plugin?.internalParameterValues ?? {}));
     for (const parameter of plugin?.parameters ?? []) {
         parameterValues[parameter.id] = parameter.value;
     }
     const device: Device = {
-        id: action.payload.deviceId,
-        name: plugin?.name ?? action.payload.deviceType,
-        type: plugin?.id ?? action.payload.deviceType,
+        id: deviceId,
+        name: plugin?.name ?? deviceType,
+        type: plugin?.id ?? deviceType,
         bypassed: false,
         parameterValues,
-        ...(action.payload.initialDeviceState
-            ? { deviceState: structuredClone(action.payload.initialDeviceState) }
-            : {}),
     };
+    if (initialDeviceState !== undefined) {
+        device.deviceState = structuredClone(initialDeviceState);
+    }
+    return device;
+}
+
+export function projectAddedDevice(
+    chain: Device[],
+    action: AddDeviceAction,
+    plugins: readonly PluginDescriptor[]
+): Device[] {
+    const { deviceId, afterDeviceId } = action.payload;
+    if (!deviceId) {
+        return chain;
+    }
+    const device = createProjectedDevice(deviceId, action.payload, plugins);
     let anchor = chain.length - 1;
-    if (action.payload.afterDeviceId) {
-        anchor = chain.findIndex((candidate) => candidate.id === action.payload.afterDeviceId);
+    if (afterDeviceId) {
+        anchor = chain.findIndex((candidate) => candidate.id === afterDeviceId);
     }
     chain.splice(anchor + 1, 0, device);
     return chain;
