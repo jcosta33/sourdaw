@@ -1,6 +1,3 @@
-import { createStore } from '#/infra/store/createStore';
-import { createPlainJsonLocalStorage } from '#/infra/store/storage/createPlainJsonLocalStorage';
-import { type Store } from '#/infra/store/types';
 import { R128_CEILING_DB_TP, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
 
 export { R128_CEILING_DB_TP, R128_TARGET_LUFS };
@@ -55,7 +52,6 @@ export const MAX_EXPORT_TARGET_LUFS = -1;
  */
 export const EXPORT_SAMPLE_RATES = [44100, 48000, 88200, 96000] as const;
 
-const EXPORT_SETTINGS_KEY = 'sourdaw:export-settings';
 const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
     formats: ['wav'],
     sampleRate: 44100,
@@ -75,7 +71,7 @@ type ReadNumberInput = {
     fallback: number;
 };
 
-function createDefaultExportSettings(): ExportSettings {
+export function createDefaultExportSettings(): ExportSettings {
     return { ...DEFAULT_EXPORT_SETTINGS, formats: [...DEFAULT_EXPORT_SETTINGS.formats] };
 }
 
@@ -123,7 +119,7 @@ function readFormats(parsed: Record<string, unknown>): ExportFormat[] {
     return createDefaultExportSettings().formats;
 }
 
-function sanitizeExportSettings(value: unknown): ExportSettings {
+export function sanitizeExportSettings(value: unknown): ExportSettings {
     if (!isRecord(value)) {
         return createDefaultExportSettings();
     }
@@ -163,31 +159,4 @@ function sanitizeExportSettings(value: unknown): ExportSettings {
             ? value.targetLufs
             : R128_TARGET_LUFS;
     return settings;
-}
-
-type CreateExportSettingsStoreOutput = Store<ExportSettings>;
-
-function createExportSettingsStore(): CreateExportSettingsStoreOutput {
-    return createStore<ExportSettings>({
-        storage: createPlainJsonLocalStorage({
-            key: EXPORT_SETTINGS_KEY,
-            decode: sanitizeExportSettings,
-        }),
-    });
-}
-
-export function loadExportSettings(): ExportSettings {
-    try {
-        return sanitizeExportSettings(createExportSettingsStore().value);
-    } catch {
-        return createDefaultExportSettings();
-    }
-}
-
-export function saveExportSettings(settings: ExportSettings): void {
-    try {
-        createExportSettingsStore().set(settings);
-    } catch {
-        /* ignore */
-    }
 }

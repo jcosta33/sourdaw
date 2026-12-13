@@ -593,6 +593,19 @@ describe('check-dependency-boundaries', () => {
             .map((rule) => requiredString(rule.name));
     };
 
+    it('allows an owning use case to read preferences while blocking a direct view-to-repository edge', () => {
+        const rule = 'presentation-no-direct-repositories';
+        const repository = 'src/modules/AudioRendering/repositories/loadExportSettings.ts';
+        const view = 'src/modules/AudioRendering/presentations/views/ExportDialog.tsx';
+        const useCase = 'src/modules/AudioRendering/useCases/loadExportSettings.ts';
+        const edge = (from: string, to: string) =>
+            rulesReportingEdge(mainConfig, { from, to, dependencyTypes: ['local'] });
+
+        expect(edge(view, repository)).toContain(rule);
+        expect(edge(view, useCase)).not.toContain(rule);
+        expect(edge(useCase, repository)).not.toContain(rule);
+    });
+
     const ALIASED_VALUE_EDGE = ['local', 'aliased', 'aliased-tsconfig'];
     const ALIASED_TYPE_EDGE = [...ALIASED_VALUE_EDGE, 'type-only'];
 

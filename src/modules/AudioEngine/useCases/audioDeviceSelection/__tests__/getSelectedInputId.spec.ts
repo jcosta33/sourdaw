@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 
 import { getSelectedInputId } from '../getSelectedInputId';
-import { audioDeviceStore } from '../helpers';
+import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 
 describe('getSelectedInputId', () => {
     beforeEach(() => {

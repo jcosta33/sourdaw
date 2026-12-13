@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { type ExportFormat } from '../exportSettings';
+import { type ExportFormat } from '../../../models/exportSettings';
 import { resolveExportBitDepths } from '../resolveExportBitDepths';
 
 function formatsOf(...formats: ExportFormat[]): ReadonlySet<ExportFormat> {

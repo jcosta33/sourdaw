@@ -5,7 +5,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 import { isNativeProgrammeOutputOwned } from '../livePlayback/isNativeProgrammeOutputOwned';
 
-import { audioDeviceStore } from './helpers';
+import { audioDeviceStore } from '../../stores/audioDeviceStore';
 
 type AudioContextWithSinkId = AudioContext & {
     setSinkId?: (deviceId: string) => Promise<void>;

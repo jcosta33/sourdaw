@@ -20,7 +20,7 @@ import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 
 import { ExportDialog } from '../ExportDialog';
-import { loadExportSettings } from '../exportSettings';
+import { loadExportSettings } from '../../../useCases/loadExportSettings';
 
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
@@ -741,11 +741,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     isNativeProjectRuntimeAvailable: vi.fn(() => false),
 }));
 
-// Partial mock: only the load/save pair is stubbed. The module also exports the
-// export-format constants the dialog renders, and replacing it wholesale meant
-// every new constant silently arrived as undefined.
-vi.mock('../exportSettings', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../exportSettings')>()),
+vi.mock('../../../useCases/loadExportSettings', () => ({
     loadExportSettings: vi.fn(() => ({
         formats: ['wav'],
         sampleRate: 44100,
@@ -754,6 +750,9 @@ vi.mock('../exportSettings', async (importOriginal) => ({
         dither: 'random',
         normalization: 'off',
     })),
+}));
+
+vi.mock('../../../useCases/saveExportSettings', () => ({
     saveExportSettings: vi.fn(),
 }));
 
