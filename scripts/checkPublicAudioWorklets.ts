@@ -43,16 +43,15 @@ export function checkPublicAudioWorklets(root: string): string[] {
 
     const program = ts.createProgram(
         paths.map((path) => resolve(root, path)),
-        { allowJs: true, noLib: true, noResolve: true, target: ts.ScriptTarget.Latest }
+        { allowJs: true, noLib: true, noResolve: true, target: ts.ScriptTarget.Latest, types: [] }
     );
     for (const path of paths) {
         const file = program.getSourceFile(resolve(root, path));
         if (!file) {
             throw new Error(`cannot read public audio worklet source: ${path}`);
         }
-        const parseDiagnostics = program.getSyntacticDiagnostics(file);
-        if (parseDiagnostics.length) {
-            const diagnostic = parseDiagnostics[0];
+        const [diagnostic] = program.getSyntacticDiagnostics(file);
+        if (diagnostic) {
             const line = file.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1;
             throw new Error(
                 `${path}:${line}: invalid JavaScript: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`
