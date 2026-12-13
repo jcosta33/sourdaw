@@ -1019,14 +1019,20 @@ the PR secret scan and dependency review remain in required validation even when
 
 The lint job reads the plan for the tested GitHub merge commit and checks it against its own
 checkout. For deltas confined to regular Rust files under crate source or test directories, the
-job records that it can skip the JavaScript and TypeScript lint engines. When an edit changes
-only eligible test callback bodies in existing `src/**/__tests__/**/*.spec.ts` files, the job
-runs the lint engines on exactly those files. Eligibility preserves the rest of each test
-module and excludes module loading, ambient declarations, and CommonJS exports inside the
-edited bodies.
+job records that it can skip the JavaScript and TypeScript lint engines. The job runs all lint engines
+on the exact changed files when up to 20 existing regular files each qualify. In a
+`src/**/__tests__/**/*.spec.ts` unit spec, only eligible test callback bodies can change. For
+ordinary `.ts` modules under `src/{app,components,helpers,infra,modules,routes,utils}`, only
+bodies of top-level named function declarations with explicit return types and typed identifier
+parameters without defaults can change. Type queries and computed property names in a signature
+can resolve body-local values, so those functions' bodies are ineligible. Declaration,
+generated, vendor and other test or mock paths are outside the product scope. The proof preserves
+imports, exports, signatures, and all other source outside the edited bodies byte for byte. Body
+eligibility excludes syntax for loading modules, declaring ambient names, or publishing CommonJS
+exports. A change can combine qualifying test and product edits.
 
-Structural edits, mixed changes, lint configuration and ledger changes, and unavailable or
-unrecognized lint plans take the full lint route. Nightly always runs full lint.
+Structural edits, unrecognized file paths, lint configuration and ledger changes, and unavailable
+or unrecognized lint plans take the full lint route. Nightly always runs full lint.
 
 ### Required PR unit coverage
 
