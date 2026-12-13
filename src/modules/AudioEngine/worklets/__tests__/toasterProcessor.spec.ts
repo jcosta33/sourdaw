@@ -400,6 +400,8 @@ describe('ToasterProcessor allNotesOff', () => {
     it('silences partial output and stops after a late render fault', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const postMessage = vi.mocked(proc.port.postMessage);
+        postMessage.mockClear();
         const lifecycle = vi
             .spyOn(ToasterInstanceMock.prototype, 'lifecycle_state')
             .mockReturnValueOnce(0)
@@ -414,7 +416,12 @@ describe('ToasterProcessor allNotesOff', () => {
         expect(padOutput[0]).toEqual(new Float32Array(128));
         expect(padOutput[1]).toEqual(new Float32Array(128));
         expect(proc.process([[]], [output, padOutput])).toBe(false);
-        expect(vi.mocked(proc.port.postMessage).mock.calls.filter((call) => call[0]?.type === 'error')).toHaveLength(1);
+        expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
         lifecycle.mockRestore();
     });
 
