@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getToasterPresetDeviceState, projectToasterKitToNativePatch } from '#/modules/Toaster/useCases';
 
-import { initSync, ToasterInstance } from '../daw_dsp.js';
+import { initSync, ToasterInstance } from '../../wasm/daw_dsp.js';
 
 const BLOCK = 128;
 const CHANNEL_STRIDE = 4096;
