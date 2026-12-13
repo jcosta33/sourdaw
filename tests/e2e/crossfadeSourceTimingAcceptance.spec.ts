@@ -79,7 +79,7 @@ test('stretched loop keeps source timing through crossfade, history and reopen',
         const before = await capture();
         await executeAppAction({
             type: 'crossfadeClips',
-            payload: { clipAId: clipAId, clipBId: clipBId, durationBeats: 1 },
+            payload: { clipAId, clipBId, durationBeats: 1 },
         });
         const after = await capture();
         const undone = await undo();
@@ -150,7 +150,7 @@ test('reversed audio retains its markers when a crossfade reaches beat zero', as
         const reversedFrames = [148800, 163200, 172800];
         const values = [0.3, 0.6, 0.9];
         for (let i = 0; i < reversedFrames.length; i++) {
-            source.getChannelData(0)[source.length - 1 - reversedFrames[i]!] = values[i]!;
+            source.getChannelData(0)[source.length - 1 - reversedFrames[i]] = values[i];
         }
         const silentId = cacheAudioBuffer({ buffer: silent });
         const sourceId = cacheAudioBuffer({ buffer: source });
@@ -181,7 +181,7 @@ test('reversed audio retains its markers when a crossfade reaches beat zero', as
         });
         await executeAppAction({ type: 'reverseClip', payload: { clipId: clipBId } });
         const clips = () => structuredClone(trackStore.value!.tracks.find((track) => track.id === trackId)!.clips);
-        const reversed = clips()[1]!;
+        const reversed = clips()[1];
         const reversedBuffer = audioBufferCache.get(reversed.audioBufferId!);
         if (!reversedBuffer) {
             throw new Error('Reversed buffer missing');
@@ -199,8 +199,8 @@ test('reversed audio retains its markers when a crossfade reaches beat zero', as
             const data = audio.getChannelData(0);
             const markers: { frame: number; value: number }[] = [];
             for (let i = 18001; i < data.length; i++) {
-                if (Math.abs(data[i]!) > 0.1 && Math.abs(data[i - 1]!) <= 0.1) {
-                    markers.push({ frame: i, value: data[i]! });
+                if (Math.abs(data[i]) > 0.1 && Math.abs(data[i - 1]) <= 0.1) {
+                    markers.push({ frame: i, value: data[i] });
                 }
             }
             return { clips: state, markers, warnings };
@@ -208,7 +208,7 @@ test('reversed audio retains its markers when a crossfade reaches beat zero', as
         const before = await capture();
         await executeAppAction({
             type: 'crossfadeClips',
-            payload: { clipAId: clipAId, clipBId: clipBId, durationBeats: 1 },
+            payload: { clipAId, clipBId, durationBeats: 1 },
         });
         const after = await capture();
         const undone = await undo();
@@ -292,15 +292,15 @@ test('a sustained stretched crossfade retains its drawn attack', async ({ page }
             onWarning: (message: string) => warnings.push(message),
         });
         const data = audio.getChannelData(0);
-        return { clip, samples: [3.875, 4.125, 4.375, 5].map((beat) => data[Math.round(beat * 24000)]!), warnings };
+        return { clip, samples: [3.875, 4.125, 4.375, 5].map((beat) => data[Math.round(beat * 24000)]), warnings };
     });
     expect(result.clip).toMatchObject({ startBeat: 3.75, fadeInBeats: 0.75 });
     expect(result.warnings).toEqual([]);
-    const plateau = result.samples[3]!;
+    const plateau = result.samples[3];
     expect(plateau).toBeGreaterThan(0.1);
-    expect(result.samples[0]! / plateau).toBeCloseTo(1 / 6, 3);
-    expect(result.samples[1]! / plateau).toBeCloseTo(1 / 2, 3);
-    expect(result.samples[2]! / plateau).toBeCloseTo(5 / 6, 3);
+    expect(result.samples[0] / plateau).toBeCloseTo(1 / 6, 3);
+    expect(result.samples[1] / plateau).toBeCloseTo(1 / 2, 3);
+    expect(result.samples[2] / plateau).toBeCloseTo(5 / 6, 3);
 });
 
 test('a genuine source reset remains audible across the first attack', async ({ page }) => {
@@ -309,6 +309,8 @@ test('a genuine source reset remains audible across the first attack', async ({ 
     await launch_new_project(page);
     const result = await page.evaluate(async () => {
         const { executeAppAction } = await import('/src/modules/Command/useCases/index.ts');
+        const { addClip } = await import('/src/modules/Arrangement/useCases/index.ts');
+        const { trackStore } = await import('/src/modules/Arrangement/stores/index.ts');
         const { cacheAudioBuffer, renderOffline } = await import('/src/modules/AudioEngine/useCases/index.ts');
         const trackId = crypto.randomUUID();
         const clipId = crypto.randomUUID();
@@ -318,28 +320,37 @@ test('a genuine source reset remains audible across the first attack', async ({ 
         source.getChannelData(0).fill(0.25, 0, 24000);
         source.getChannelData(0).fill(0.75, 24000);
         const sourceId = cacheAudioBuffer({ buffer: source });
-        await executeAppAction({
-            type: 'addClip',
-            payload: {
-                id: clipId,
-                trackId,
-                name: 'Reset',
-                startBeat: 3.75,
-                endBeat: 8,
-                type: 'audio',
-                audioBufferId: sourceId,
-                stretchMode: 'repitch',
-                stretchRatio: 2,
-                loopEnabled: true,
-                loopLength: 4,
-                loopOriginBeat: 4,
-                audioOffsetSeconds: 0,
-                audioLoopStartSeconds: 0.25,
-                audioLoopPassEntrySeconds: 1,
-                audioLoopPassOriginBeat: 4,
-                fadeInBeats: 0.75,
-            },
+        const admitted = addClip({
+            id: clipId,
+            trackId,
+            name: 'Reset',
+            startBeat: 3.75,
+            endBeat: 8,
+            type: 'audio',
+            audioBufferId: sourceId,
+            stretchMode: 'repitch',
+            stretchRatio: 2,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 4,
+            audioOffsetSeconds: 0,
+            audioLoopStartSeconds: 0.25,
+            audioLoopPassEntrySeconds: 1,
+            audioLoopPassOriginBeat: 4,
+            fadeInBeats: 0.75,
         });
+        const actual = trackStore.value?.tracks
+            .find((track) => track.id === trackId)
+            ?.clips.find((clip) => clip.id === clipId);
+        if (
+            !admitted ||
+            !actual ||
+            actual.audioLoopPassEntrySeconds !== 1 ||
+            actual.audioLoopPassOriginBeat !== 4 ||
+            actual.audioOffsetSeconds !== 0
+        ) {
+            throw new Error('Canonical reset fixture was not admitted');
+        }
         const warnings: string[] = [];
         const audio = await renderOffline({
             durationBeats: 8,
@@ -348,9 +359,15 @@ test('a genuine source reset remains audible across the first attack', async ({ 
             onWarning: (message: string) => warnings.push(message),
         });
         const data = audio.getChannelData(0);
-        return { samples: [3.95, 4.05].map((beat) => data[Math.round(beat * 24000)]!), warnings };
+        return { admitted: actual, samples: [3.95, 4.05].map((beat) => data[Math.round(beat * 24000)]), warnings };
+    });
+    expect(result.admitted).toMatchObject({
+        audioOffsetSeconds: 0,
+        audioLoopStartSeconds: 0.25,
+        audioLoopPassEntrySeconds: 1,
+        audioLoopPassOriginBeat: 4,
     });
     expect(result.warnings).toEqual([]);
     expect(result.samples[0]).toBeGreaterThan(0.05);
-    expect(result.samples[1]! / result.samples[0]!).toBeCloseTo(3, 3);
+    expect(result.samples[1] / result.samples[0]).toBeCloseTo(3, 3);
 });

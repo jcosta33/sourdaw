@@ -505,7 +505,9 @@ function emitAudioPart(
             outputNode = envGainNode;
         }
 
-        const secondsAtBeat = (beat: number) => secondsBetweenBeats(changes, 0, beat, transport.tempo);
+        function secondsAtBeat(beat: number) {
+            return secondsBetweenBeats(changes, 0, beat, transport.tempo);
+        }
         const passSegments = projectAudioPlaybackPassSegments({
             clip,
             loopLengthBeats: loopLen,
