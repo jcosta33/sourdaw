@@ -52,13 +52,13 @@ mutation that must fail the case.
    Also attack deterministic pitch bounces with two independent transitions: switch between distinct project
    owners with the same clip and source references, then branch after Undo with a different edit. Render distinct
    real PCM in each case, evict runtime cache, and restore both durable records to compare the actual samples.
-   An equivalent serialized replay must retain the same identity. Restore the clip-and-basename-only output path:
-   the identity or restored PCM comparison in
-   `src/modules/AudioEngine/useCases/audioAnalysis/__tests__/committedKneadAudioAuthority.integration.spec.ts`
-   must fail. This integration replaces the CRDT root and seeds project metadata; it is not a full cold project
-   reopen. For the latter cross-check, see `project-integrity.md` probe 2. PR #2054 established cache repoint,
-   decode and rollback, while #4292 established app-owned writable output; neither review compared competing
-   project or Undo-branch renders.
+   An equivalent serialized replay must retain the same identity. Remove only `projectId` from the digest and
+   require the cross-root identity or durable PCM assertion to fail. Independently remove only `segments` and
+   require the Undo-branch identity or durable PCM assertion to fail. These mutations preserve the output path shape.
+   Run `src/modules/AudioEngine/useCases/audioAnalysis/__tests__/committedKneadAudioAuthority.integration.spec.ts`.
+   This integration covers real CRDT root replacement with seeded project metadata. For full cold project reopen,
+   see `project-integrity.md` probe 2. PR #2054 established cache repoint, decode and rollback. PR #4292 established
+   app-owned writable output. Neither review compared competing project or Undo-branch renders.
 8. **Decoded imports stay resident until their clip owner commits (#6038, #4962).** Scoped holds for decoded
    buffers awaiting placement protect nothing on a caller that decodes without one. Drive manual import under
    competing cache writes while original-asset staging or the actual snapshot transaction queue holds placement.

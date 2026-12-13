@@ -91,7 +91,7 @@ Hover a blob for handles. Drag:
 Playback uses the live blobs. The edit is not baked into the file until **Bounce & Commit**.
 
 **Bounce & Commit** renders the current correction and replaces the clip’s audio with that render.
-Undo restores the earlier audio and pitch edits; you can change the correction and commit again.
+Undo restores the earlier audio and pitch edits. You can change the correction and commit again.
 Save the project to keep its own committed render for later use.
 
 <!-- ac: SPEC-clip-pitch-editing/AC-008 -->
