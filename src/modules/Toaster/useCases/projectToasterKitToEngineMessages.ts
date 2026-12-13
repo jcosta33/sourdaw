@@ -18,6 +18,21 @@ export type ProjectToasterKitToEngineMessagesInput = {
     kit: ToasterKit;
 };
 
+function normalizePadArticulations(
+    engineParams: ToasterKit['pads'][number]['engineParams'],
+    engineId: number | undefined
+): void {
+    const handPercussion = engineParams[HAND_PERCUSSION_ARTICULATION_PARAM];
+    if (engineId === undefined) {
+        // Without an engine-type write the previous articulation would persist.
+        engineParams.cymbal_articulation = 0;
+        engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
+    } else if (handPercussion !== undefined && !isHandPercussionArticulation(handPercussion)) {
+        // Reject fractional values before conversion to the engine's f32 rounds them.
+        engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
+    }
+}
+
 /**
  * Project a kit into the control writes an engine needs to *be* that kit.
  *
@@ -118,15 +133,7 @@ export function projectToasterKitToEngineMessages({
             name: RESONATOR_TUNING_PARAM,
             value: resonatorTuning === 1 ? 1 : 0,
         });
-        const handPercussion = engineParams[HAND_PERCUSSION_ARTICULATION_PARAM];
-        if (engineId === undefined) {
-            // Without an engine-type write the previous articulation would persist.
-            engineParams.cymbal_articulation = 0;
-            engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
-        } else if (handPercussion !== undefined && !isHandPercussionArticulation(handPercussion)) {
-            // Reject fractional values before conversion to the engine's f32 rounds them.
-            engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
-        }
+        normalizePadArticulations(engineParams, engineId);
         for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }
