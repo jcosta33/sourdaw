@@ -526,6 +526,7 @@ const { parsed: guestKernelCache } = loadWorkflow('guest-kernel-cache.yml');
 const { parsed: heavyWorkflow } = loadWorkflow('heavy-gates.yml');
 const { document: nightlyDocument, parsed: nightly } = loadWorkflow('nightly.yml');
 const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-report.yml');
+const { parsed: projectFields } = loadWorkflow('project-fields.yml');
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
 const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
@@ -1923,6 +1924,7 @@ type WorkflowSet = {
     heavy: UnknownRecord;
     nightly: UnknownRecord;
     nightlyEvidenceReporter: UnknownRecord;
+    projectFields: UnknownRecord;
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
@@ -1938,6 +1940,7 @@ function workflowSet(): WorkflowSet {
         heavy: heavyWorkflow,
         nightly,
         nightlyEvidenceReporter,
+        projectFields,
         hostedQuantumMeasurement,
         hostedWasm,
         desktopPackageSmoke,
@@ -1955,6 +1958,7 @@ function cloneWorkflows(label: string): WorkflowSet {
         heavy: asRecord(clone.heavy, `${label} heavy`),
         nightly: asRecord(clone.nightly, `${label} nightly`),
         nightlyEvidenceReporter: asRecord(clone.nightlyEvidenceReporter, `${label} nightly evidence reporter`),
+        projectFields: asRecord(clone.projectFields, `${label} project fields`),
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
@@ -1988,6 +1992,7 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['heavy-gates.yml', set.heavy],
         ['nightly.yml', set.nightly],
         ['nightly-evidence-report.yml', set.nightlyEvidenceReporter],
+        ['project-fields.yml', set.projectFields],
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
         ['desktop-package-smoke.yml', set.desktopPackageSmoke],
