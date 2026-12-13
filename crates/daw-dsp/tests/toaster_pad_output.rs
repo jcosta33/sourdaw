@@ -1110,6 +1110,38 @@ fn voice_calibration_trims_the_circuit_output_after_crunch() {
 }
 
 #[test]
+fn voice_calibration_scales_crunched_clave_with_or_without_percussion_shaping() {
+    const RATE: f32 = 48_000.0;
+    fn clave(calibration: f32, shaping: f32) -> Vec<f32> {
+        let mut engine = ToasterEngine::new(RATE, PADS);
+        engine.set_param("master_gain", 1.0);
+        engine.set_param("voice_calibration", calibration);
+        engine.set_param("percussion_shaping", shaping);
+        engine.set_param("circuit_crunch", 1.0);
+        engine.set_pad_param(0, "engine_type", DrumEngineType::Clave808 as u8 as f32);
+        engine.set_pad_param(0, "tone", 0.9);
+        engine.set_pad_param(0, "decay", 0.86);
+        engine.set_pad_param(0, "drive", 5.0);
+        engine.set_pad_param(0, "send_reverb", 0.0);
+        engine.set_pad_param(0, "send_delay", 0.0);
+        engine.note_on(0, 112.0, 60);
+        render_calibration_window(&mut engine, (RATE * 0.3) as usize)
+    }
+
+    let unshaped = clave(0.0, 0.0);
+    let shaped = clave(0.0, 1.0);
+    assert!(peak(&unshaped) > 0.1);
+    assert!(peak(&shaped) > 0.1);
+    assert_ne!(shaped, unshaped);
+    for (mode, unscaled) in [(0.0, unshaped), (1.0, shaped)] {
+        let scaled = clave(1.0, mode);
+        for (actual, original) in scaled.iter().zip(unscaled) {
+            assert!((actual - original * 0.06).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
 fn voice_calibration_restores_headroom_and_modal_level_without_flattening_velocity() {
     for sample_rate in [44_100.0, 48_000.0, 96_000.0] {
         for voice in [

@@ -425,6 +425,7 @@ describe('typed created-device binding Command workflow', () => {
             throw new Error('Expected an addDevice action');
         }
         const deviceState = createDefaultToasterDeviceState();
+        expect(deviceState.data.kit).toMatchObject({ voiceCalibration: 'balanced', percussionShaping: true });
         const device = { id: action.payload.deviceId, type: 'toaster', deviceState };
         expect(action.payload).not.toHaveProperty('initialDeviceState');
 

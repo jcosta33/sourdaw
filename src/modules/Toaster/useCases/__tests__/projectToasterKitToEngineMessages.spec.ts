@@ -52,7 +52,7 @@ function makeKit(pads: ToasterKit['pads'][number][], overrides: Partial<ToasterK
 }
 
 describe('projectToasterKitToEngineMessages — kit-level params', () => {
-    it('includes calibration in the kit-level message contract', () => {
+    it('includes calibration and percussion shaping in the kit-level message contract', () => {
         const kit = makeKit([makePad(0)]);
         const messages = projectToasterKitToEngineMessages({ kit });
         const params = messages.filter((m) => m.type === 'param');
@@ -68,6 +68,7 @@ describe('projectToasterKitToEngineMessages — kit-level params', () => {
             'lofi_rate',
             'lofi_mix',
             'circuit_crunch',
+            'percussion_shaping',
         ]);
     });
 
@@ -80,12 +81,13 @@ describe('projectToasterKitToEngineMessages — kit-level params', () => {
         expect(crunch).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
     });
 
-    it('also sends a reset for a kit with no saved Crunch flag', () => {
+    it('also sends resets for a kit with no saved Crunch or percussion shaping flags', () => {
         const kit = makeKit([makePad(0)]);
         const messages = projectToasterKitToEngineMessages({ kit });
         const params = messages.filter((m) => m.type === 'param');
-        expect(params).toHaveLength(11);
+        expect(params).toHaveLength(12);
         expect(params).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 0 });
+        expect(params).toContainEqual({ type: 'param', name: 'percussion_shaping', value: 0 });
         const names = params.map((m) => m.name);
         expect(names).toContain('master_gain');
         expect(names).toContain('reverb_mix');

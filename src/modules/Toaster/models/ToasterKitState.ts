@@ -35,12 +35,13 @@ type ToasterKitStateChunk = {
  * surface and is unaffected.
  */
 export function toToasterKitState(kit: ToasterKit): ToasterKitStateChunk {
-    return {
-        version: TOASTER_KIT_STATE_VERSION,
-        // Structured, not stringified: the document merges the subtree field by
-        // field, so two peers editing different pads do not collide on the kit.
-        data: { kit: JSON.parse(JSON.stringify(kit)) as { [key: string]: ToasterKitStateValue } },
-    };
+    // Use project JSON semantics, then store a detached object the document can merge field by field.
+    const serialized = JSON.stringify(kit);
+    const state: unknown = JSON.parse(serialized);
+    if (!isKitStateValue(state)) {
+        throw new TypeError('Serialized Toaster kit must be a JSON value');
+    }
+    return { version: TOASTER_KIT_STATE_VERSION, data: { kit: state } };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,6 +50,43 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isFiniteNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isKitStateValue(value: unknown): value is ToasterKitStateValue {
+    const pending: unknown[] = [value];
+    while (pending.length > 0) {
+        const entry = pending.pop();
+        if (entry === null || typeof entry === 'string' || typeof entry === 'boolean' || isFiniteNumber(entry)) {
+            continue;
+        }
+        if (Array.isArray(entry)) {
+            for (const item of entry) {
+                pending.push(item);
+            }
+            continue;
+        }
+        if (!isRecord(entry)) {
+            return false;
+        }
+        for (const item of Object.values(entry)) {
+            pending.push(item);
+        }
+    }
+    return true;
+}
+
+function readNumberOverrides(value: unknown, fallback: Record<string, number>): Record<string, number> {
+    if (!isRecord(value)) {
+        return fallback;
+    }
+
+    const overrides: Record<string, number> = {};
+    for (const [key, entry] of Object.entries(value)) {
+        if (isFiniteNumber(entry)) {
+            overrides[key] = entry;
+        }
+    }
+    return overrides;
 }
 
 function readPads(value: unknown, fallback: ToasterKit): ToasterKit['pads'] {
@@ -60,13 +98,11 @@ function readPads(value: unknown, fallback: ToasterKit): ToasterKit['pads'] {
         if (!isRecord(stored)) {
             return defaultPad;
         }
-        const pad = { ...defaultPad };
-        if (typeof stored.name === 'string') {
-            pad.name = stored.name;
-        }
-        if (typeof stored.color === 'string') {
-            pad.color = stored.color;
-        }
+        const pad = {
+            ...defaultPad,
+            name: typeof stored.name === 'string' ? stored.name : defaultPad.name,
+            color: typeof stored.color === 'string' ? stored.color : defaultPad.color,
+        };
         if (typeof stored.engineType === 'string') {
             // The engine union is validated downstream by the engine map, which falls
             // back for an unknown id. Keeping the string here lets a kit written by a
@@ -98,31 +134,25 @@ function readPads(value: unknown, fallback: ToasterKit): ToasterKit['pads'] {
                 pad[key] = stored_value;
             }
         }
-        if (isRecord(stored.engineParams)) {
-            const engineParams: Record<string, number> = {};
-            for (const [key, entry] of Object.entries(stored.engineParams)) {
-                if (isFiniteNumber(entry)) {
-                    engineParams[key] = entry;
-                }
-            }
-            pad.engineParams = engineParams;
-        }
+        pad.engineParams = readNumberOverrides(stored.engineParams, defaultPad.engineParams);
         return pad;
     });
 }
 
 function readSteps(value: unknown, fallback: ToasterKit['patterns'][number]['tracks'][number]['steps']) {
-    if (!Array.isArray(value)) {
+    const firstStep = fallback[0];
+    if (!Array.isArray(value) || !firstStep) {
         return fallback;
     }
-    return value.map((stored: unknown, index: number) => {
-        const defaultStep = fallback[index] ?? fallback[0];
-        const step = { ...defaultStep } as ToasterKit['patterns'][number]['tracks'][number]['steps'][number];
-        if (!isRecord(stored)) {
+    return value.map((entry: unknown, index: number) => {
+        const defaultStep = fallback[index] ?? firstStep;
+        const stored = isRecord(entry) ? entry : undefined;
+        const step = {
+            ...defaultStep,
+            active: typeof stored?.active === 'boolean' ? stored.active : defaultStep.active,
+        };
+        if (!stored) {
             return step;
-        }
-        if (typeof stored.active === 'boolean') {
-            step.active = stored.active;
         }
         if (typeof stored.condition === 'string') {
             step.condition = stored.condition as typeof step.condition;
@@ -136,15 +166,7 @@ function readSteps(value: unknown, fallback: ToasterKit['patterns'][number]['tra
                 step[key] = stored_value;
             }
         }
-        if (isRecord(stored.paramLocks)) {
-            const paramLocks: Record<string, number> = {};
-            for (const [key, entry] of Object.entries(stored.paramLocks)) {
-                if (isFiniteNumber(entry)) {
-                    paramLocks[key] = entry;
-                }
-            }
-            step.paramLocks = paramLocks;
-        }
+        step.paramLocks = readNumberOverrides(stored.paramLocks, defaultStep.paramLocks);
         return step;
     });
 }
@@ -159,19 +181,13 @@ function readPatterns(value: unknown, fallback: ToasterKit): ToasterKit['pattern
     }
 
     const patterns = value.filter(isRecord).map((stored) => {
-        const pattern = { ...defaultPattern };
-        if (typeof stored.id === 'string') {
-            pattern.id = stored.id;
-        }
-        if (typeof stored.name === 'string') {
-            pattern.name = stored.name;
-        }
-        if (isFiniteNumber(stored.stepsPerBar)) {
-            pattern.stepsPerBar = stored.stepsPerBar;
-        }
-        if (isFiniteNumber(stored.bars)) {
-            pattern.bars = stored.bars;
-        }
+        const pattern = {
+            ...defaultPattern,
+            id: typeof stored.id === 'string' ? stored.id : defaultPattern.id,
+            name: typeof stored.name === 'string' ? stored.name : defaultPattern.name,
+            stepsPerBar: isFiniteNumber(stored.stepsPerBar) ? stored.stepsPerBar : defaultPattern.stepsPerBar,
+            bars: isFiniteNumber(stored.bars) ? stored.bars : defaultPattern.bars,
+        };
         const storedTracks = stored.tracks;
         if (Array.isArray(storedTracks)) {
             pattern.tracks = defaultPattern.tracks.map((defaultTrack, index) => {
@@ -195,43 +211,33 @@ function readPatterns(value: unknown, fallback: ToasterKit): ToasterKit['pattern
     return patterns;
 }
 
-function readModalVoicing(value: unknown): Pick<ToasterKit, 'modalVoicing'> {
-    return value === 'named' ? { modalVoicing: 'named' } : {};
+type KitVoicing = Pick<ToasterKit, 'modalVoicing' | 'percussionShaping' | 'voiceCalibration'>;
+
+function readKitVoicing(stored: Record<string, unknown>): KitVoicing {
+    const voicing: KitVoicing = {};
+    if (stored.modalVoicing === 'named') {
+        voicing.modalVoicing = 'named';
+    }
+    if (stored.percussionShaping === true) {
+        voicing.percussionShaping = true;
+    }
+    if (stored.voiceCalibration === BALANCED_TOASTER_VOICES) {
+        voicing.voiceCalibration = BALANCED_TOASTER_VOICES;
+    }
+    return voicing;
 }
 
-function readVoiceCalibration(value: unknown): Pick<ToasterKit, 'voiceCalibration'> {
-    return value === BALANCED_TOASTER_VOICES ? { voiceCalibration: value } : {};
-}
-
-/**
- * Rebuild a kit from a stored device-state chunk, degrading to the default kit
- * rather than failing.
- *
- * Every level falls back independently: an unrecognised version yields the whole
- * default kit, a malformed `pads` entry yields that one default pad, a malformed
- * step yields that one default step. Nothing here throws and nothing returns a
- * partial kit — the caller always gets a structurally complete `ToasterKit`, because
- * the sequencer, the engine projection and the panel all index into it directly and
- * a missing pad or pattern would be a crash rather than a degraded sound.
- */
-export function fromToasterKitState(chunk: unknown): ToasterKit {
-    const fallback = createDefaultKit();
+function readStoredKit(chunk: unknown): Record<string, unknown> | null {
     if (!isRecord(chunk) || chunk.version !== TOASTER_KIT_STATE_VERSION) {
-        return fallback;
+        return null;
     }
     if (!isRecord(chunk.data) || !isRecord(chunk.data.kit)) {
-        return fallback;
+        return null;
     }
+    return chunk.data.kit;
+}
 
-    const stored = chunk.data.kit;
-    const kit: ToasterKit = {
-        ...fallback,
-        ...readModalVoicing(stored.modalVoicing),
-        pads: readPads(stored.pads, fallback),
-        patterns: readPatterns(stored.patterns, fallback),
-        ...readVoiceCalibration(stored.voiceCalibration),
-    };
-
+function applyStoredKitValues(kit: ToasterKit, stored: Record<string, unknown>): void {
     if (typeof stored.name === 'string') {
         kit.name = stored.name;
     }
@@ -260,6 +266,33 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
         const macros = stored.macros.map((entry, index) => (isFiniteNumber(entry) ? entry : kit.macros[index]));
         kit.macros = macros as ToasterKit['macros'];
     }
+}
+
+/**
+ * Rebuild a kit from a stored device-state chunk, degrading to the default kit
+ * rather than failing.
+ *
+ * Every level falls back independently: an unrecognised version yields the whole
+ * default kit, a malformed `pads` entry yields that one default pad, a malformed
+ * step yields that one default step. Nothing here throws and nothing returns a
+ * partial kit — the caller always gets a structurally complete `ToasterKit`, because
+ * the sequencer, the engine projection and the panel all index into it directly and
+ * a missing pad or pattern would be a crash rather than a degraded sound.
+ */
+export function fromToasterKitState(chunk: unknown): ToasterKit {
+    const fallback = createDefaultKit();
+    const stored = readStoredKit(chunk);
+    if (!stored) {
+        return fallback;
+    }
+
+    const kit: ToasterKit = {
+        ...fallback,
+        ...readKitVoicing(stored),
+        pads: readPads(stored.pads, fallback),
+        patterns: readPatterns(stored.patterns, fallback),
+    };
+    applyStoredKitValues(kit, stored);
 
     // Resolved last, and only against patterns that actually survived: a stored id
     // pointing at a pattern the fallback rebuilt would leave the sequencer and the

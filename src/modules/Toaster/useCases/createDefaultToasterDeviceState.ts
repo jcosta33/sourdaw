@@ -14,6 +14,7 @@ export function createDefaultToasterDeviceState(): ReturnType<typeof toToasterKi
             ...kit,
             modalVoicing: 'named',
             voiceCalibration: BALANCED_TOASTER_VOICES,
+            percussionShaping: true,
             pads: kit.pads.map(withAuthoredDefaultPadVoicing),
         })
     );

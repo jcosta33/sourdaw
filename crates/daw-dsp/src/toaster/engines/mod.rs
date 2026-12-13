@@ -309,7 +309,7 @@ impl DrumSynthEngine {
         Self::new(engine_type, sample_rate)
     }
 
-    pub fn trigger(&mut self, velocity: f32, sample_rate: f32) {
+    pub fn trigger(&mut self, velocity: f32, sample_rate: f32, percussion_tone: Option<f32>) {
         match self {
             Self::Kick(e) => e.trigger(velocity, sample_rate),
             Self::Snare(e) => e.trigger(velocity, sample_rate),
@@ -334,12 +334,17 @@ impl DrumSynthEngine {
             Self::Tom808Low(e) => e.trigger(velocity, sample_rate),
             Self::Tom808Mid(e) => e.trigger(velocity, sample_rate),
             Self::Tom808High(e) => e.trigger(velocity, sample_rate),
-            Self::Cowbell808(e) => e.trigger(velocity, sample_rate),
-            Self::Clave808(e) => e.trigger(velocity, sample_rate),
-            Self::Rimshot808(e) => e.trigger(velocity, sample_rate),
-            Self::Maracas808(e) => e.trigger(velocity, sample_rate),
+            Self::Cowbell808(e) | Self::Clave808(e) | Self::Rimshot808(e) | Self::Maracas808(e) => {
+                e.trigger(velocity, sample_rate, percussion_tone)
+            }
             Self::Cr78Drum(e) => e.trigger(velocity, sample_rate),
             Self::Cr78Metallic(e) => e.trigger(velocity, sample_rate),
+        }
+    }
+
+    pub(super) fn set_authored_fm_amount(&mut self, amount: f32, percussion_tone: Option<f32>) {
+        if let Self::FmPerc(engine) = self {
+            engine.set_authored_mod_amount(amount, percussion_tone);
         }
     }
 

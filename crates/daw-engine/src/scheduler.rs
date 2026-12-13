@@ -28866,6 +28866,31 @@ mod timeline_tests {
     }
 
     #[test]
+    fn a_toaster_percussion_shaping_patch_reaches_the_native_render_and_resets_in_place() {
+        let events = [toaster_hit(TOASTER_PARITY_RIM_NOTE, 0)];
+        let legacy_patch = [("pad5_engine_type", 25.0), ("pad5_tone", 0.9)];
+        let legacy = toaster_render(
+            &mut toaster_body(&legacy_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        assert!(legacy.0.iter().any(|sample| *sample != 0.0));
+
+        let mut body = toaster_body(&legacy_patch);
+        body.load_patch(&toaster_patch(&[("percussion_shaping", 1.0)]));
+        let shaped = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events);
+        assert!(shaped.0.iter().any(|sample| *sample != 0.0));
+        assert_ne!(shaped, legacy);
+
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[("percussion_shaping", 0.0)]));
+        assert_eq!(
+            toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events),
+            legacy
+        );
+    }
+
+    #[test]
     fn a_toaster_circuit_crunch_patch_reaches_the_native_render() {
         let events = [toaster_hit(TOASTER_PARITY_KICK_NOTE, 0)];
         let dry_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 0.0)];

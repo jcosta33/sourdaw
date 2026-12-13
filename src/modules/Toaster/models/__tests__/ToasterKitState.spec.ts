@@ -25,6 +25,7 @@ describe('toasterKitState codec', () => {
             [10, 1],
         ]);
         expect(authored.modalVoicing).toBe('named');
+        expect(authored.percussionShaping).toBe(true);
         expect(authored).not.toHaveProperty('circuitCrunch');
         expect(toToasterKitState(authored)).toEqual(created);
 
@@ -38,6 +39,7 @@ describe('toasterKitState codec', () => {
         ]) {
             const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
             expect(reopened).not.toHaveProperty('modalVoicing');
+            expect(reopened).not.toHaveProperty('percussionShaping');
             expect(reopened).not.toHaveProperty('circuitCrunch');
             expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
             expect(reopened.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
@@ -147,6 +149,32 @@ describe('toasterKitState codec', () => {
         const chunk = toToasterKitState(createDefaultKit());
         (chunk.data.kit as Record<string, unknown>).modalVoicing = marker;
         expect(fromToasterKitState(chunk)).not.toHaveProperty('modalVoicing');
+    });
+
+    it.each([false, 1, null, 'true'])('keeps a percussion shaping marker of %j in legacy mode', (marker) => {
+        const chunk = createDefaultToasterDeviceState();
+        (chunk.data.kit as Record<string, unknown>).percussionShaping = marker;
+        const restored = fromToasterKitState(chunk);
+        expect(restored).not.toHaveProperty('percussionShaping');
+        expect(restored.modalVoicing).toBe('named');
+    });
+
+    it('writes detached JSON wire values while retaining extra kit fields', () => {
+        const extension = {
+            omitted: undefined,
+            nested: { kept: 3, nonFinite: Number.NaN },
+            samples: [Number.POSITIVE_INFINITY, undefined, -0],
+        };
+        const kit = { ...createDefaultKit(), extension };
+        const encoded = toToasterKitState(kit).data.kit;
+
+        extension.nested.kept = 5;
+
+        expect(encoded).toHaveProperty('extension', {
+            nested: { kept: 3, nonFinite: null },
+            samples: [null, null, 0],
+        });
+        expect(encoded).not.toHaveProperty('extension.omitted');
     });
 
     it('stamps the envelope version so a later reader can identify the payload', () => {

@@ -57,6 +57,7 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
             circuitCrunch: true,
             modalVoicing: 'named',
             voiceCalibration: BALANCED_TOASTER_VOICES,
+            percussionShaping: true,
             pads: overrides.pads ?? defaults.pads.map(withAuthoredDefaultPadVoicing),
         }),
     };

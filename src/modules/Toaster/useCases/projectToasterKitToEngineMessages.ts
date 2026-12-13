@@ -13,6 +13,24 @@ export type ProjectToasterKitToEngineMessagesInput = {
     kit: ToasterKit;
 };
 
+function projectKitParameterMessages(kit: ToasterKit): ToasterEngineMessage[] {
+    return [
+        { type: 'param', name: 'voice_calibration', value: kit.voiceCalibration === BALANCED_TOASTER_VOICES ? 1 : 0 },
+        { type: 'param', name: 'master_gain', value: kit.masterGain },
+        { type: 'param', name: 'reverb_mix', value: kit.reverbMix },
+        { type: 'param', name: 'reverb_decay', value: kit.reverbDecay },
+        { type: 'param', name: 'delay_time', value: kit.delayTime },
+        { type: 'param', name: 'delay_feedback', value: kit.delayFeedback },
+        { type: 'param', name: 'delay_mix', value: kit.delayMix },
+        { type: 'param', name: 'lofi_bits', value: kit.lofiBits },
+        { type: 'param', name: 'lofi_rate', value: kit.lofiRate },
+        { type: 'param', name: 'lofi_mix', value: kit.lofiMix },
+        // A legacy kit must also reset an engine that last played a new kit.
+        { type: 'param', name: 'circuit_crunch', value: kit.circuitCrunch === true ? 1 : 0 },
+        { type: 'param', name: 'percussion_shaping', value: kit.percussionShaping === true ? 1 : 0 },
+    ];
+}
+
 /**
  * Project a kit into the control writes an engine needs to *be* that kit.
  *
@@ -37,20 +55,7 @@ export type ProjectToasterKitToEngineMessagesInput = {
 export function projectToasterKitToEngineMessages({
     kit,
 }: ProjectToasterKitToEngineMessagesInput): ToasterEngineMessage[] {
-    const messages: ToasterEngineMessage[] = [
-        { type: 'param', name: 'voice_calibration', value: kit.voiceCalibration === BALANCED_TOASTER_VOICES ? 1 : 0 },
-        { type: 'param', name: 'master_gain', value: kit.masterGain },
-        { type: 'param', name: 'reverb_mix', value: kit.reverbMix },
-        { type: 'param', name: 'reverb_decay', value: kit.reverbDecay },
-        { type: 'param', name: 'delay_time', value: kit.delayTime },
-        { type: 'param', name: 'delay_feedback', value: kit.delayFeedback },
-        { type: 'param', name: 'delay_mix', value: kit.delayMix },
-        { type: 'param', name: 'lofi_bits', value: kit.lofiBits },
-        { type: 'param', name: 'lofi_rate', value: kit.lofiRate },
-        { type: 'param', name: 'lofi_mix', value: kit.lofiMix },
-        // A legacy kit must also reset an engine that last played a new kit.
-        { type: 'param', name: 'circuit_crunch', value: kit.circuitCrunch === true ? 1 : 0 },
-    ];
+    const messages = projectKitParameterMessages(kit);
 
     for (let index = 0; index < kit.pads.length; index++) {
         const pad = kit.pads[index]!;

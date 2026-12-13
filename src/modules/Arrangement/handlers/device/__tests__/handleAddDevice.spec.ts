@@ -132,7 +132,8 @@ describe('handleAddDevice', () => {
         expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialState);
 
         const calibrationOnlyState = { version: 1, data: { kit: { voiceCalibration: 'balanced' } } };
-        for (const initialDeviceState of [undefined, olderState, calibrationOnlyState]) {
+        const shapingOnlyState = { version: 1, data: { kit: { percussionShaping: true } } };
+        for (const initialDeviceState of [undefined, olderState, calibrationOnlyState, shapingOnlyState]) {
             const recorded = { ...action, payload: { ...action.payload, initialDeviceState } };
             const replay = {
                 actions: [recorded],

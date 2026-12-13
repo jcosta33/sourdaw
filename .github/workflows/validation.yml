@@ -508,7 +508,7 @@ jobs:
         run: pnpm deps:validate
 
   unit:
-    name: Unit suite ${{ matrix.shard }}/6
+    name: Unit suite ${{ matrix.shard }}/8
     needs: decide
     if: (needs.decide.outputs.web == 'true')
     runs-on: ubuntu-latest
@@ -516,7 +516,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -569,13 +569,11 @@ jobs:
         id: run_shard
         env:
           VITEST_MAX_WORKERS: 2
-        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6
+        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8
 
-      # The shard failure is already fatal above; this only names which of the
-      # six it was, in the annotation list and the run summary, so a reader
-      # does not open six logs to find the one that failed. `!cancelled()`
-      # replaces the implicit `success()` that a failed shard would otherwise
-      # skip this step on.
+      # The shard failure is already fatal above. The annotation and summary
+      # point to the failed shard's log. `!cancelled()` lets this step run after
+      # the shard fails.
       - name: Report shard failure
         if: ${{ !cancelled() && steps.run_shard.outcome == 'failure' }}
         env:

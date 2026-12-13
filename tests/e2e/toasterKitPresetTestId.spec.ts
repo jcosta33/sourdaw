@@ -182,6 +182,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(created.raw.deviceState?.data.kit).toMatchObject({
             modalVoicing: 'named',
             voiceCalibration: 'balanced',
+            percussionShaping: true,
             patterns: [{ id: 'A1' }],
             pads: Array.from({ length: 16 }, () => ({ engineParams: { resonator_tuning: 1 } })),
         });
@@ -515,6 +516,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(selected.rawHasChunk).toBe(true);
         expect(selected.raw.deviceState?.data.kit).toMatchObject({
             voiceCalibration: 'balanced',
+            percussionShaping: true,
             circuitCrunch: true,
             modalVoicing: 'named',
             patterns: [{ id: 'A1' }],
