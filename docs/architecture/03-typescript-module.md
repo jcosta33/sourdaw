@@ -841,15 +841,15 @@ These are not a public cross-module contract by default.
 ### `presentations/renderers/`
 
 Renderers are presentation-layer I/O. A renderer may acquire a WebGPU adapter and
-preferred canvas format in the realm that owns its canvas. If admission fails, it
-reports failure to its caller so the caller can choose a fallback. The Metering
-WebGPU spectrum factory returns null on failed admission; the Analysis Panel uses
-its normal Canvas spectrum renderer independently.
+preferred canvas format in the realm that owns its canvas. If device admission fails before the canvas context is acquired, the renderer
+reports failure so its caller can choose a fallback. The Metering WebGPU spectrum
+factory returns null on failed admission. The Analysis Panel uses its normal Canvas
+spectrum renderer independently.
 
 Dedicated workers may acquire their own realm-local GPU adapter. BrowserAi hardware
 admission stays in its worker and rejects unavailable, fallback, or unverified
 adapters and unavailable devices. Durable storage and platform services remain at
-their existing repository boundaries; this exception does not move them into views.
+their existing repository boundaries. This exception does not move them into views.
 
 Use them for:
 

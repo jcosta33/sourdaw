@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -15,7 +15,7 @@ function propertyName(node: ts.Node): string | undefined {
     ) {
         return node.argumentExpression.text;
     }
-    if (ts.isBindingElement(node)) {
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
         const name = node.propertyName ?? node.name;
         if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
     }
@@ -33,6 +33,10 @@ function accesses(path: string, source: string): string[] {
     }
     visit(file);
     return found;
+}
+
+function normalizePath(path: string, separator = sep): string {
+    return path.split(separator).join('/');
 }
 
 function allowed(path: string): boolean {
@@ -56,7 +60,7 @@ describe('realm-local GPU adapter access', () => {
             .flatMap((module) => productionFiles(`src/modules/${module}`))
             .flatMap((path) =>
                 accesses(path, readFileSync(path, 'utf8')).map((operation) => ({
-                    path: relative('.', path),
+                    path: normalizePath(relative('.', path)),
                     operation,
                 }))
             );
@@ -92,6 +96,16 @@ describe('realm-local GPU adapter access', () => {
         ['navigator.gpu["getPreferredCanvasFormat"]()', 'getPreferredCanvasFormat'],
     ])('recognizes %s', (source, operation) => {
         expect(accesses('fixture.ts', source)).toContain(operation);
+    });
+
+    it('normalizes platform path separators before classification', () => {
+        expect(normalizePath('src\\modules\\Arrangement\\models\\example.ts', '\\')).toBe(
+            'src/modules/Arrangement/models/example.ts'
+        );
+    });
+
+    it('does not treat an array binding name as a property', () => {
+        expect(accesses('fixture.ts', 'const [requestAdapter] = unrelatedTuple')).toEqual([]);
     });
 
     it('allows a surface availability check without adapter acquisition', () => {
