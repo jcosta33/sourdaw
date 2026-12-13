@@ -5,6 +5,7 @@ import { createGrowableMemory, installWorkletGlobals, type GrowableMemory } from
 
 type CrustProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
+    process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
 const { registry } = installWorkletGlobals<CrustProcessorLike>();
@@ -105,6 +106,24 @@ function control(
 }
 
 describe('CrustProcessor latency report', () => {
+    it('reports a bounded process fault once and copies the first dry block', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        proc.port.postMessage.mockClear();
+        const input = [new Float32Array(128).fill(0.5), new Float32Array(128).fill(0.25)];
+        const output = [new Float32Array(128), new Float32Array(128)];
+
+        proc.process([input], [output]);
+        expect(output).toEqual(input);
+        proc.process([input], [output]);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
+    });
+
     it('answers null before an engine exists', async () => {
         const proc = await loadProcessor();
 

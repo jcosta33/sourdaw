@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import {
     RealFloat32Array,
@@ -45,7 +45,11 @@ class ScoringInstanceMock {
     process(frames: number): number {
         processCalls.push(frames);
         if (processShouldThrow) {
-            throw new Error('wasm trap');
+            const error = new Error('WASM trap');
+            error.toString = () => {
+                throw new Error('coercion must not run');
+            };
+            throw error;
         }
         // passthrough: copy left input into both output windows.
         const left = new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, frames);
@@ -137,6 +141,9 @@ function resetRecording(): void {
 }
 
 describe('ScoringProcessor message handling', () => {
+    afterEach(() => {
+        vi.stubGlobal('currentFrame', 0);
+    });
     beforeEach(() => {
         resetGrowableMemory(memory, HEAP_BYTES);
         resetRecording();
@@ -253,12 +260,20 @@ describe('ScoringProcessor process & telemetry', () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         resetRecording();
+        vi.stubGlobal('currentFrame', 256);
+        proc.process([stereo(FRAMES, 0.4)], [stereo(FRAMES, 0)]);
         processShouldThrow = true;
 
         const output = stereo(FRAMES, 0);
         proc.process([stereo(FRAMES, 0.4)], [output]);
         const errors = proc.port.postMessage.mock.calls.filter((c) => (c[0] as { type?: string }).type === 'error');
         expect(errors).toHaveLength(1);
+        expect(errors[0]?.[0]).toEqual({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 384,
+        });
         for (const sample of output[0]!) {
             expect(sample).toBeCloseTo(0.4, 6);
         }
@@ -267,6 +282,15 @@ describe('ScoringProcessor process & telemetry', () => {
         processShouldThrow = false;
         proc.process([stereo(FRAMES, 0.4)], [stereo(FRAMES, 0)]);
         expect(processCalls).toEqual([]);
+        expect(proc.port.postMessage.mock.calls.filter((call) => call[0]?.type === 'error')).toHaveLength(1);
+
+        const neighbor = await loadProcessor();
+        send(neighbor, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const recovered = stereo(FRAMES, 0);
+        neighbor.process([stereo(FRAMES, 0.75)], [recovered]);
+        expect(processCalls).toEqual([FRAMES]);
+        expect(recovered[0]?.[0]).toBe(0.75);
+        vi.stubGlobal('currentFrame', 0);
     });
 
     it('copies mono input into both preallocated channels', async () => {
@@ -344,7 +368,9 @@ describe('ScoringProcessor process & telemetry', () => {
             expectedRight.set(input[1]!.subarray(0, outputFrames));
             expect(output[0]).toEqual(expectedLeft);
             expect(output[1]).toEqual(expectedRight);
-            expect(proc.port.postMessage.mock.calls.filter((call) => call[0]?.type === 'error')).toHaveLength(1);
+            expect(proc.port.postMessage.mock.calls.filter((call) => call[0]?.type === 'error')).toEqual([
+                [expect.objectContaining({ code: 'invalid-span', message: 'Audio processor failed' })],
+            ]);
 
             proc.process([stereo(FRAMES, 0.5)], [stereo(FRAMES, 0)]);
             expect(processCalls).toEqual([]);

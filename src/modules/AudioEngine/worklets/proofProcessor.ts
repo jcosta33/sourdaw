@@ -9,6 +9,12 @@
  * Writes metering data (LUFS, GR, correlation, tap levels) into a shared telemetry slot.
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import {
     applyProofParam,
@@ -22,6 +28,7 @@ import { initSync, ProofInstance } from '../wasm/daw_dsp.js';
 
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminants, restated from the app-side owner
@@ -139,7 +146,9 @@ class ProofProcessor extends AudioWorkletProcessor {
     _instance: ProofInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
     _sabSeqView: Int32Array | null = null;
@@ -405,6 +414,7 @@ class ProofProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (!this._ready || this._faulted) {
             return true;
         }
@@ -491,9 +501,9 @@ class ProofProcessor extends AudioWorkletProcessor {
                     endTelemetryPublish(this._sabSeqView);
                 }
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

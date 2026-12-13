@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../../models/ToasterAutomationParams';
 import { TOASTER_PAD_PARAM_IDS } from '../../models/ToasterPadParamIds';
@@ -158,6 +158,11 @@ describe('ToasterProcessor allNotesOff', () => {
         advanceSilenceCalls.length = 0;
         lifecycleState = 0;
         noteOnShouldThrow = false;
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
         vi.stubGlobal('currentFrame', 0);
     });
 
@@ -382,9 +387,32 @@ describe('ToasterProcessor allNotesOff', () => {
         const postMessage = vi.mocked(proc.port.postMessage);
 
         expect(proc.process([[]], [[new Float32Array(128), new Float32Array(128)]])).toBe(false);
-        expect(postMessage).toHaveBeenCalledWith({ type: 'error', message: 'Error: scheduled note trap' });
+        expect(postMessage).toHaveBeenCalledWith({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
         expect(processCalls).toEqual([]);
         expect(proc.process([[]], [[new Float32Array(128), new Float32Array(128)]])).toBe(false);
+    });
+
+    it('silences partial output and stops after a late render fault', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const lifecycle = vi
+            .spyOn(ToasterInstanceMock.prototype, 'lifecycle_state')
+            .mockReturnValueOnce(0)
+            .mockImplementationOnce(() => {
+                throw new Error('late trap');
+            });
+        const output = [new Float32Array(128).fill(9), new Float32Array(128).fill(9)];
+        expect(proc.process([[]], [output])).toBe(false);
+        expect(output[0]).toEqual(new Float32Array(128));
+        expect(output[1]).toEqual(new Float32Array(128));
+        expect(proc.process([[]], [output])).toBe(false);
+        expect(vi.mocked(proc.port.postMessage).mock.calls.filter((call) => call[0]?.type === 'error')).toHaveLength(1);
+        lifecycle.mockRestore();
     });
 
     it('publishes lifecycle transitions through the shared telemetry slot', async () => {

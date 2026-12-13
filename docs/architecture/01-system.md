@@ -37,6 +37,10 @@ It is a system design for evolving a large DAW safely.
 
 ---
 
+The Bacteria, Crumbs, Crust, Gluten, Grinder, Knead, Proof Chamber, Proof, Scoring and Toaster worklets' terminal render fault latches the affected processor and posts one bounded, preallocated fault record with the corrected quantum frame. Browser message serialization is the one bounded fault notification; the callback does not format the thrown value or allocate a new record per quantum. Effects use their existing dry fallback on the faulting quantum and instruments silence partial output. Offline scheduling failures retain their explicit exceptions.
+
+---
+
 ## 2. The system in one picture
 
 ```text
