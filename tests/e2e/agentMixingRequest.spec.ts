@@ -326,17 +326,27 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
 const PHASE_PROCESSOR_SOURCE = `
 const PHASE_SCALE = 2 ** 22;
 const PHASE_PARAMETERS = [{ name: 'phase', defaultValue: 0, automationRate: 'a-rate' }];
-function phaseDate(probe, phase, length, frame) {
-    const start = probe.phaseStart;
-    if (!Number.isSafeInteger(start) || phase.length !== length || length !== 128) {
+function phaseOffset(phase, length) {
+    if (phase.length !== length || length !== 128 || phase[length - 1] >= 0.5) {
         return null;
     }
     const first = Math.round(phase[0] * PHASE_SCALE);
-    const last = Math.round(phase[length - 1] * PHASE_SCALE);
-    const ramp = last === first + length - 1 && phase[length - 1] < 0.5;
-    const date = ramp ? start + first : null;
-    if (!probe.phaseAdmitted && first === 128 && ramp && probe.previousPhaseFirst === 0 &&
-        probe.previousPhaseLast === 127 && probe.previousRaw === start && probe.previousFrame === start &&
+    for (let i = 0; i < length; i++) {
+        if (Math.round(phase[i] * PHASE_SCALE) !== first + i) {
+            return null;
+        }
+    }
+    return first;
+}
+function phaseDate(probe, phase, length, frame) {
+    const start = probe.phaseStart;
+    if (!Number.isSafeInteger(start) || probe.phaseBroken) {
+        return null;
+    }
+    const offset = phaseOffset(phase, length);
+    const date = offset === null ? null : start + offset;
+    if (!probe.phaseAdmitted && offset === 128 && probe.previousNative === start &&
+        probe.previousRaw === start && probe.previousFrame === start &&
         currentFrame === start + 128 && frame === currentFrame) {
         probe.phaseAdmitted = true;
     }
@@ -345,12 +355,10 @@ function phaseDate(probe, phase, length, frame) {
         probe.phaseAdmitted = false;
         probe.phaseBroken = true;
     }
-    probe.previousPhaseFirst = first;
-    probe.previousPhaseLast = last;
     probe.previousRaw = currentFrame;
     probe.previousFrame = frame;
     probe.previousNative = date;
-    return probe.phaseAdmitted && !probe.phaseBroken ? date : null;
+    return probe.phaseAdmitted ? date : null;
 }`;
 
 const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcessor {
@@ -800,17 +808,11 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             return true;
         }
 
-        function outputPrefixDates(
-            samples: number[],
-            windowStart: number,
-            first: number,
-            last: number,
-            prefix: number[]
-        ) {
+        function outputPrefixDates(samples: number[], windowStart: number, prefix: number[]) {
             const dates: number[] = [];
-            for (let date = first; date <= last; date++) {
-                if (matchingPrefix(samples, date - windowStart, prefix, 1)) {
-                    dates.push(date);
+            for (let i = 0; i + prefix.length <= samples.length; i++) {
+                if (matchingPrefix(samples, i, prefix, 1)) {
+                    dates.push(windowStart + i);
                 }
             }
             return dates;
@@ -925,8 +927,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 return refused('the retained source has no complete early sounding prefix');
             }
 
-            // currentTime brackets the native call. The following quantum allows the render thread to see the start.
-            // Every candidate frame in that interval is searched, including non-quantum matches that must be rejected.
+            // currentTime bounds plausible origins around the native call and its next render quantum.
+            // The whole independently dated search window must have exactly one complete match.
             const searchStart = before - QUANTUM;
             const lastOrigin = Math.max(before + QUANTUM, after);
             const searchEnd = Math.ceil((lastOrigin + first + PREFIX) / QUANTUM) * QUANTUM;
@@ -951,7 +953,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             const samples = window.flatMap(({ selected }) =>
                 selected.length === 0 ? Array<number>(QUANTUM).fill(0) : selected
             );
-            const dates = outputPrefixDates(samples, searchStart, before + first, lastOrigin + first, known);
+            const dates = outputPrefixDates(samples, searchStart, known);
             evidence.matches = dates.slice(0, 4);
             if (dates.length !== 1) {
                 return refused(dates.length === 0 ? 'the known gained prefix is absent' : 'competing gained prefixes');
@@ -960,8 +962,11 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             const origin = sound - first;
             evidence.firstSound = sound;
             evidence.prefix = [sound, sound + PREFIX];
-            if (origin % QUANTUM !== 0 || searchEnd > origin + FIT_DELAY) {
-                return refused('the dated prefix conflicts with the immediate start or overlaps the fit window');
+            if (origin < before || origin > lastOrigin || origin % QUANTUM !== 0) {
+                return refused('the dated prefix conflicts with the immediate start');
+            }
+            if (searchEnd > origin + FIT_DELAY) {
+                return refused('the prefix search overlaps the fit window');
             }
             const sounded = window.filter(
                 ({ clock }) => clock.native < sound + PREFIX && clock.native + QUANTUM > sound
