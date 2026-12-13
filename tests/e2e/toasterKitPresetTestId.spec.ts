@@ -99,7 +99,8 @@ async function restoreLegacyAbsentToasterState(page: Page, trackId: string, devi
 }
 
 declare global {
-    var toasterAudioProbe: { node: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
+    var toasterAudioProbe:
+        { node: AudioNode; input: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
     var toasterPadAudition:
         | {
               result: Promise<{
@@ -133,7 +134,7 @@ async function readToasterRuntime(page: Page, deviceId: string) {
 async function sampleToasterAudio(page: Page, trackId: string, deviceId: string) {
     return page.evaluate(
         async ({ entryPath, trackId, deviceId }) => {
-            const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
             const device = audio
                 .getTrackStrip(trackId)
                 ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
@@ -144,19 +145,31 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
             if (!worklet) {
                 throw new Error('Mounted Toaster worklet is unavailable');
             }
-            if (!window.toasterAudioProbe) {
-                const analyser = device.outputNode.context.createAnalyser();
-                analyser.fftSize = 2048;
-                device.outputNode.connect(analyser);
-                window.toasterAudioProbe = { node: device.outputNode, worklet, analyser };
-            }
-            const probe = window.toasterAudioProbe;
-            if (probe.node !== device.outputNode || probe.worklet !== worklet) {
-                throw new Error('The mounted Toaster runtime changed');
+            const padIndex = 1;
+            const tracks = arrangement.trackStore.value?.tracks ?? [];
+            const child = tracks.find((track) => {
+                const binding = audio.resolveToasterPadBinding(tracks, track.id);
+                return binding?.toasterParentTrackId === trackId && binding.padIndex === padIndex;
+            });
+            const input = child && audio.getTrackStrip(child.id)?.preFaderTap;
+            if (!input) {
+                throw new Error(`Routed Toaster pad ${padIndex} input is unavailable for track ${trackId}`);
             }
             const context = device.outputNode.context;
-            if (!(context instanceof AudioContext)) {
-                throw new TypeError('Toaster is not using a live AudioContext');
+            if (!(context instanceof AudioContext) || input.context !== context) {
+                throw new TypeError('Toaster and its routed pad input must share a live AudioContext');
+            }
+            if (!window.toasterAudioProbe) {
+                // The bound child receives the pad dry signal after Toaster's
+                // Master. The generator's main outlet retains the wet return.
+                const analyser = context.createAnalyser();
+                analyser.fftSize = 2048;
+                input.connect(analyser);
+                window.toasterAudioProbe = { node: device.outputNode, input, worklet, analyser };
+            }
+            const probe = window.toasterAudioProbe;
+            if (probe.node !== device.outputNode || probe.input !== input || probe.worklet !== worklet) {
+                throw new Error('The mounted Toaster runtime changed');
             }
             if (context.state !== 'running') {
                 await context.resume();
@@ -165,7 +178,7 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
             while (context.currentTime < settled) {
                 await new Promise(requestAnimationFrame);
             }
-            device.toasterControls.noteOn(1, 1);
+            device.toasterControls.noteOn(padIndex, 1);
             const samples = new Float32Array(probe.analyser.fftSize);
             const end = context.currentTime + 0.5;
             let peak = 0;
@@ -176,7 +189,7 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
                     peak = Math.max(peak, Math.abs(sample));
                 }
             }
-            device.toasterControls.noteOff(1);
+            device.toasterControls.noteOff(padIndex);
             return peak;
         },
         { entryPath: ENTRY, trackId, deviceId }

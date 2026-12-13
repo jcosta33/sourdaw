@@ -5,9 +5,10 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { addTrack } from '#/modules/Arrangement/useCases';
+import { addTrack, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
+    ensureAudioEngineInitialized,
     forgetProjectLatchedPedals,
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
@@ -69,6 +70,24 @@ const arrangementMocks = vi.hoisted(() => ({
     trackStoreValue: null as { tracks: MonitoredTrack[]; selectedTrackId: null } | null,
 }));
 
+const masterProjection = {
+    acceptance: 'accepted',
+    application: 'applied',
+    correlation: { appRevision: 1, projectRevision: 'fixture-revision' },
+    runtimeRevision: 2,
+} as const;
+
+function mockCreatedMaster() {
+    const master = { id: 'fresh-master', name: 'Master', kind: 'master', outputId: 'hw_out' } as const;
+    vi.mocked(addTrack, { partial: true }).mockReturnValueOnce(master);
+    return master;
+}
+
+vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/infra/store/storage/createAutomergeStorage')>();
+    return { ...actual, flushAutomergeStorageWrites: vi.fn(actual.flushAutomergeStorageWrites) };
+});
+
 function createDeferred<T>(): Deferred<T> {
     let resolveDeferred!: (value: T) => void;
     const promise = new Promise<T>((resolve) => {
@@ -90,11 +109,11 @@ vi.mock('#/modules/Transport/useCases', () => ({
 // The reset helper saves the outgoing project when a take closed into it.
 vi.mock('../saveProject/saveProject', () => ({ saveProject: takeMocks.saveProject }));
 
-// newProject imports clearRuntimeCachedAudioBuffers, forgetProjectLatchedPedals and resetAudioGraph.
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cancelPendingAudioBufferImport: vi.fn(),
     clearRuntimeCachedAudioBuffers:
         vi.fn<typeof import('#/modules/AudioEngine/useCases').clearRuntimeCachedAudioBuffers>(),
+    ensureAudioEngineInitialized: vi.fn<() => Promise<void>>(),
     forgetProjectLatchedPedals: vi.fn(),
     resetAudioGraph: vi.fn(),
 }));
@@ -162,10 +181,11 @@ vi.mock('../helpers/runProjectLoadTransaction', async () => {
     };
 });
 
-// newProject imports addTrack and rearmInputMonitoring; getDurableProjectOwnerId pulls getPluginById via semanticProjectIndex.
+// getDurableProjectOwnerId pulls getPluginById via semanticProjectIndex.
 vi.mock('#/modules/Arrangement/useCases', () => ({
     addTrack: vi.fn(),
     getPluginById: vi.fn(),
+    projectTrackToLiveStrip: vi.fn(),
     rearmInputMonitoring: arrangementMocks.rearmInputMonitoring,
 }));
 
@@ -206,6 +226,9 @@ describe('newProject injectable', () => {
         takeMocks.saveProject.mockResolvedValue(true);
         pluginHostMocks.unloadPluginsBeforeProjectSwitch.mockResolvedValue(undefined);
         vi.mocked(clearRuntimeCachedAudioBuffers).mockReset().mockResolvedValue(undefined);
+        vi.mocked(ensureAudioEngineInitialized).mockReset().mockResolvedValue(undefined);
+        vi.mocked(addTrack).mockReset();
+        vi.mocked(projectTrackToLiveStrip).mockReset().mockReturnValue(masterProjection);
         resetMocks.finalize.mockReset();
         resetMocks.finalize.mockResolvedValue('finalized');
         resetMocks.resetCrdtProject.mockReset();
@@ -228,6 +251,12 @@ describe('newProject injectable', () => {
     });
 
     it('should forward to injected collaborators in fresh-project order', async () => {
+        const master = mockCreatedMaster();
+        const projectAtProjection = vi.fn(() => projectStore.value);
+        vi.mocked(projectTrackToLiveStrip).mockImplementationOnce(() => {
+            projectAtProjection();
+            return masterProjection;
+        });
         const activated = await newProject('Test');
 
         expect(activated).toBe(true);
@@ -252,6 +281,14 @@ describe('newProject injectable', () => {
         expect(createCrdtProject).not.toHaveBeenCalled();
         expect(projectActionHistoryToStore).toHaveBeenCalledTimes(1);
         expect(addTrack).toHaveBeenCalledWith({ name: 'Master', kind: 'master', select: false });
+        expect(projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: master.id });
+        expect(projectAtProjection).toHaveReturnedWith(expect.objectContaining({ initialized: false, loading: true }));
+        const creation = vi.mocked(addTrack).mock.invocationCallOrder[0]!;
+        const drain = vi.mocked(flushAutomergeStorageWrites).mock.invocationCallOrder[0]!;
+        const projection = vi.mocked(projectTrackToLiveStrip).mock.invocationCallOrder[0]!;
+        expect(creation).toBeLessThan(drain);
+        expect(drain).toBeLessThan(projection);
+        expect(ensureTrackStrips).not.toHaveBeenCalled();
         expect(removeProjectJson).toHaveBeenCalledTimes(1);
         expect(clearRuntimeCachedAudioBuffers).toHaveBeenCalledTimes(1);
         expect(clearUndoHistory).toHaveBeenCalledTimes(1);
@@ -281,6 +318,135 @@ describe('newProject injectable', () => {
         expect(clear_audio_buffers_order).toBeLessThan(remove_project_json_order);
         expect(clear_audio_buffers_order).toBeLessThan(clear_undo_history_order);
     });
+
+    it('waits for audio readiness before activating, replacing authority or exposing the fresh Master', async () => {
+        const master = mockCreatedMaster();
+        const enrollment = createDeferred<void>();
+        const prepare = vi.fn().mockResolvedValue(true);
+        const activate = vi.fn(() => true);
+        vi.mocked(runProjectLoadTransaction).mockReturnValueOnce({
+            prepare,
+            activate,
+            abandon: vi.fn(),
+            canActivate: () => true,
+            isCurrent: () => true,
+            signal: new AbortController().signal,
+        });
+        vi.mocked(ensureAudioEngineInitialized).mockReturnValueOnce(enrollment.promise);
+
+        const activation = newProject('Awaiting Audio Project');
+        try {
+            await vi.waitFor(() => expect(ensureAudioEngineInitialized).toHaveBeenCalledOnce());
+            expect(prepare).toHaveBeenCalledOnce();
+            expect(activate).not.toHaveBeenCalled();
+            expect(stopPlayback).not.toHaveBeenCalled();
+            expect(resetAudioGraph).not.toHaveBeenCalled();
+            expect(pluginHostMocks.unloadPluginsBeforeProjectSwitch).not.toHaveBeenCalled();
+            expect(resetCrdtProject).not.toHaveBeenCalled();
+            expect(projectTrackToLiveStrip).not.toHaveBeenCalled();
+            expect(projectStore.value).toMatchObject({ name: 'Existing Project', initialized: false, loading: true });
+        } finally {
+            enrollment.resolve(undefined);
+        }
+
+        await expect(activation).resolves.toBe(true);
+        expect(activate).toHaveBeenCalledOnce();
+        expect(projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: master.id });
+        expect(projectStore.value).toMatchObject({ name: 'Awaiting Audio Project', initialized: true, loading: false });
+    });
+
+    it('preserves the project and undo ownership when initializing audio rejects', async () => {
+        mockCreatedMaster();
+        vi.mocked(ensureAudioEngineInitialized).mockRejectedValueOnce(new Error('Metering worklet unavailable'));
+
+        await expect(newProject('Project without initial audio')).resolves.toBe(true);
+
+        expect(projectTrackToLiveStrip).not.toHaveBeenCalled();
+        expect(reconcileSessionUndoForProject).toHaveBeenCalledExactlyOnceWith({
+            projectId: projectStore.value?.projectId,
+            captureWitness: captureDurableDocumentWitness,
+        });
+        expect(compactProject).toHaveBeenCalledOnce();
+        expect(resetMocks.finalize).toHaveBeenCalledOnce();
+        expect(projectStore.value).toMatchObject({
+            name: 'Project without initial audio',
+            loading: false,
+            initialized: true,
+            identityPersistencePending: false,
+        });
+    });
+
+    it('leaves a newer project in place when superseded while waiting for audio', async () => {
+        const enrollment = createDeferred<void>();
+        const owner = new AbortController();
+        const olderAbandon = vi.fn();
+        vi.mocked(runProjectLoadTransaction).mockReturnValueOnce({
+            prepare: vi.fn().mockResolvedValue(true),
+            activate: () => !owner.signal.aborted,
+            abandon: olderAbandon,
+            canActivate: () => !owner.signal.aborted,
+            isCurrent: () => !owner.signal.aborted,
+            signal: owner.signal,
+        });
+        vi.mocked(ensureAudioEngineInitialized).mockReturnValueOnce(enrollment.promise);
+
+        const older = newProject('Waiting older project');
+        try {
+            await vi.waitFor(() => expect(ensureAudioEngineInitialized).toHaveBeenCalledOnce());
+            owner.abort();
+            await expect(newProject('Newer project')).resolves.toBe(true);
+        } finally {
+            enrollment.resolve(undefined);
+        }
+        await expect(older).resolves.toBe(false);
+
+        expect(olderAbandon).toHaveBeenCalledOnce();
+        expect(resetCrdtProject).toHaveBeenCalledExactlyOnceWith(
+            'Newer project',
+            expect.any(Function),
+            expect.any(Function)
+        );
+        expect(projectStore.value).toMatchObject({ name: 'Newer project', initialized: true, loading: false });
+    });
+
+    it('skips the Master projection when the initial project writes fail to drain', async () => {
+        mockCreatedMaster();
+        vi.mocked(flushAutomergeStorageWrites).mockImplementationOnce(() => {
+            throw new Error('Initial writes were refused');
+        });
+
+        await expect(newProject('Degraded project')).resolves.toBe(true);
+
+        expect(projectTrackToLiveStrip).not.toHaveBeenCalled();
+        expect(reconcileSessionUndoForProject).not.toHaveBeenCalled();
+        expect(projectStore.value).toMatchObject({ initialized: true, loading: false });
+    });
+
+    it.each([
+        { acceptance: 'rejected', application: 'not-applied', reason: 'Master revision was refused' },
+        {
+            ...masterProjection,
+            application: 'needs-reconcile',
+            compensation: 'failed',
+            reason: 'Master output needs repair',
+        },
+    ] as const)(
+        'keeps workspace readiness and undo ownership with a $application Master projection',
+        async (outcome) => {
+            mockCreatedMaster();
+            vi.mocked(projectTrackToLiveStrip).mockReturnValueOnce(outcome);
+
+            await expect(newProject('Degraded project')).resolves.toBe(true);
+
+            expect(projectTrackToLiveStrip).toHaveBeenCalledOnce();
+            expect(reconcileSessionUndoForProject).toHaveBeenCalledExactlyOnceWith({
+                projectId: projectStore.value?.projectId,
+                captureWitness: captureDurableDocumentWitness,
+            });
+            expect(resetMocks.finalize).toHaveBeenCalledOnce();
+            expect(projectStore.value).toMatchObject({ initialized: true, loading: false });
+        }
+    );
 
     it('awaits material retirement before durable identity removal and history transition', async () => {
         const retirement = createDeferred<void>();
@@ -388,13 +554,15 @@ describe('newProject injectable', () => {
         }
     });
 
-    it('does not bind history if a different root was installed during material retirement', async () => {
+    it('does not project the Master or bind history if a different root was installed during material retirement', async () => {
+        mockCreatedMaster();
         vi.mocked(clearRuntimeCachedAudioBuffers).mockImplementationOnce(async () => {
             vi.mocked(captureProjectRootIdentity).mockReturnValue('replacement-root');
         });
 
         await expect(newProject('Superseded committed project')).resolves.toBe(true);
 
+        expect(projectTrackToLiveStrip).not.toHaveBeenCalled();
         expect(reconcileSessionUndoForProject).not.toHaveBeenCalled();
     });
 

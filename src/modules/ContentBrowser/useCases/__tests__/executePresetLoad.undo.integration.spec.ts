@@ -58,6 +58,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
         correlation: { appRevision: 1, projectRevision: 'project' },
         runtimeRevision: 1,
     }),
+    setTrackMute: () => undefined,
+    setTrackSoloGate: () => undefined,
     updateDeviceParam: () => undefined,
 }));
 
