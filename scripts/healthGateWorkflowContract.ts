@@ -167,6 +167,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Build the desktop packages',
             'Launch the macOS DMG or installed Windows package and scan the fixture',
             'Launch the extracted macOS ZIP and scan the fixture',
+            'Verify AppImage legal export under Xvfb',
             'Launch the AppImage payload under Xvfb and scan the fixture',
             'Upload package smoke receipts',
         ],
@@ -422,10 +423,21 @@ function pin(workflow: string, job: string, step: string, condition: string): Co
 }
 
 export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
-    ...[
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
         'Install Linux audio and display prerequisites',
-        'Launch the AppImage payload under Xvfb and scan the fixture',
-    ].map((step) => pin('desktop-package-smoke.yml', 'packages', step, "runner.os == 'Linux'")),
+        "runner.os == 'Linux'"
+    ),
+    ...['Verify AppImage legal export under Xvfb', 'Launch the AppImage payload under Xvfb and scan the fixture'].map(
+        (step) =>
+            pin(
+                'desktop-package-smoke.yml',
+                'packages',
+                step,
+                "${{ !cancelled() && runner.os == 'Linux' && steps.build-packages.outcome == 'success' }}"
+            )
+    ),
     pin(
         'desktop-package-smoke.yml',
         'packages',
