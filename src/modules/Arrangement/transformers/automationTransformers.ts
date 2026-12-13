@@ -3,6 +3,7 @@
  * No I/O — mathematical functions for interpolating and shaping automation curves.
  */
 
+import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 import { evaluateAutomationCurve } from '#/utils/automationCurve';
 
 import { type AutomationPoint } from '../models/AutomationViewTypes';
@@ -86,9 +87,10 @@ export function generateShapePoints(
         case 'random': {
             // 8 random points
             const count = 8;
+            const rng = createSeededRandom(Math.round(startBeat * 1000));
             const pts: AutomationPoint[] = [];
             for (let index = 0; index <= count; index++) {
-                pts.push(pt(startBeat + (index / count) * duration, Math.random()));
+                pts.push(pt(startBeat + (index / count) * duration, rng()));
             }
             return pts;
         }

@@ -99,6 +99,54 @@ function writeFixtureFiles(directory: string, fixtures: Record<string, FixtureCo
     }
 }
 
+describe('deterministic transformer guard', () => {
+    it('rejects direct ambient inputs in production transformers while admitting explicit inputs and creation', () => {
+        const { repositoryRoot, repositoryDirectory } = createCommonJsStaticGuardFixture('deterministic-transformers-');
+        const transformers = join(repositoryRoot, 'src/modules/Foo/transformers');
+        const tests = join(transformers, '__tests__');
+        mkdirSync(tests, { recursive: true });
+        try {
+            writeFixtureFiles(transformers, {
+                'bad.ts': [
+                    'export const a = Math.random;',
+                    "export const b = globalThis['crypto']['randomUUID'];",
+                    'export const c = window.crypto.getRandomValues;',
+                    "export const d = globalThis.Date['now'];",
+                    'export const e = performance.now;',
+                    'export const f = new Date();',
+                    'export const g = Date(123);',
+                    'export const h = self.performance.now();',
+                    "export const i = globalThis['Date']();",
+                    "export const j = new globalThis['Date']();",
+                    'export const k = Math[`random`];',
+                ],
+                'good.ts': [
+                    'export function project(Math: { random: () => number }, Date: { now: () => number }, seed: number) {',
+                    '  return [Math.random(), Date.now(), new globalThis.Date(seed)];',
+                    '}',
+                    'export function local(globalThis: { crypto: { randomUUID: () => string } }) {',
+                    '  return globalThis.crypto.randomUUID();',
+                    '}',
+                ],
+            });
+            writeFixtureFiles(tests, { 'clock.spec.ts': ['export const value = Math.random();'] });
+            writeFixtureFiles(repositoryDirectory, { 'factory.ts': ['export const id = crypto.randomUUID();'] });
+            const findings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+                reason.includes('ambient input in transformer')
+            );
+            expect(findings).toEqual(
+                Array.from({ length: 11 }, (_, index) => ({
+                    file: 'src/modules/Foo/transformers/bad.ts',
+                    line: index + 1,
+                    reason: 'ambient input in transformer; pass a recorded value or seed',
+                }))
+            );
+        } finally {
+            rmSync(repositoryRoot, { force: true, recursive: true });
+        }
+    });
+});
+
 function vendorFinding(file: string, line: number, moduleSpecifier = '@tauri-apps/api/core') {
     return {
         file,
