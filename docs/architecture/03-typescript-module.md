@@ -768,7 +768,7 @@ This is the public UI composition surface.
 
 Views are the module’s composable UI entry points.
 
-Clipboard operations that require user activation begin synchronously in the initiating view event. If authoritative data must settle first, use a promised clipboard item where supported; report unavailable or denied writes and acknowledge success only after fulfillment. Reject stale data rather than copying it.
+Clipboard operations that require user activation begin synchronously in the initiating view event. If authoritative data must settle first, use a promised clipboard item where supported. Report unavailable or denied writes and acknowledge success only after fulfillment. Reject stale payloads.
 
 Good examples:
 

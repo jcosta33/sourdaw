@@ -501,11 +501,57 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
         expect(writeText).not.toHaveBeenCalled();
-        expect(external.notification).toHaveBeenCalled();
+        expect(external.notification).toHaveBeenCalledWith('ui.notify', {
+            message: 'Could not copy master gain to the clipboard.',
+            level: 'error',
+            action: undefined,
+        });
         await act(async () => {
             release.resolve();
             await release.promise;
         });
+    });
+
+    it('handles native write denial before the predecessor settles without a fallback', async () => {
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        installProjectPort(() => {
+            entered.resolve();
+            return release.promise;
+        });
+        const writeText = vi.fn(() => Promise.resolve());
+        deferredWrite(writeText);
+        let payload: Promise<Blob> | undefined;
+        const write = vi.fn((items: { data: Record<string, Promise<Blob>> }[]) => {
+            payload = items[0].data['text/plain'];
+            return Promise.reject(new Error('denied'));
+        });
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write, writeText } });
+        render(<MasterChannelStrip widthClass="w-36" />);
+        const slider = screen.getByRole('slider', { name: 'Master gain' });
+        fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        await entered.promise;
+        fireEvent.contextMenu(slider);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(write).toHaveBeenCalledTimes(1);
+        await waitFor(() =>
+            expect(external.notification).toHaveBeenCalledWith('ui.notify', {
+                message: 'Could not copy master gain to the clipboard.',
+                level: 'error',
+                action: undefined,
+            })
+        );
+        expect(external.notification).toHaveBeenCalledTimes(1);
+        expect(writeText).not.toHaveBeenCalled();
+        await act(async () => activateProject());
+        await act(async () => {
+            release.resolve();
+            await release.promise;
+        });
+        expect(payload).toBeDefined();
+        await expect(payload).rejects.toThrow('Copy observation is stale');
+        expect(writeText).not.toHaveBeenCalled();
+        expect(external.notification).toHaveBeenCalledTimes(1);
     });
 
     it('copies the accepted settled gain after its held Command snapshot wait', async () => {
@@ -656,6 +702,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             release.resolve();
             await release.promise;
         });
+        await expect(write.mock.results[0].value).rejects.toThrow('Copy observation is stale');
         expect(writeText).not.toHaveBeenCalled();
         expect(project.read().transport.masterGain).toBe(80);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
@@ -731,6 +778,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             await release.promise;
         });
         await waitFor(() => expect(project.read().transport.masterGain).toBeCloseTo(82));
+        await expect(write.mock.results[0].value).rejects.toThrow('Copy observation is stale');
         expect(writeText).not.toHaveBeenCalled();
     });
 

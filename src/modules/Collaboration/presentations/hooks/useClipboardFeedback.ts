@@ -32,7 +32,9 @@ export function useClipboardFeedback(text: string) {
         setFeedback({ text, copied: false });
         const isCurrent = (): boolean => active.current && attempt.current === id;
         const failed = (): void => {
-            if (isCurrent()) notifyUser('Could not copy to the clipboard.', 'error');
+            if (isCurrent()) {
+                notifyUser('Could not copy to the clipboard.', 'error');
+            }
         };
         try {
             if (!navigator.clipboard?.writeText) {
@@ -40,7 +42,9 @@ export function useClipboardFeedback(text: string) {
                 return;
             }
             void navigator.clipboard.writeText(text).then(() => {
-                if (!isCurrent()) return;
+                if (!isCurrent()) {
+                    return;
+                }
                 setFeedback({ text, copied: true });
                 timer.current = setTimeout(() => {
                     setFeedback({ text, copied: false });
