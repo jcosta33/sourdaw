@@ -85,6 +85,8 @@ UI displays summaries and requests changes via commands. It never owns playback 
 
 **Enforced by:** dependency-cruiser `presentation-no-engine-runtime-imports` and `react-only-in-presentation`.
 
+The playhead scheduler owns its timer worker and its generation. Restart retires earlier messages and in-flight work even when it reuses the worker; stop and disposal stop and terminate that worker. A retired tick must not release a successor's in-flight latch or schedule after an await. `src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts` exercises the scheduler through a worker double; `src/modules/Transport/workers/__tests__/schedulerWorker.spec.ts` exercises the timer entry point and its generation protocol.
+
 ### 9. Recording rings publish a cumulative, versioned position
 
 A recording worklet must never publish a signed 32-bit cursor as the history contract. Publish an odd sequence before overwriting ring data, then the full nonnegative cumulative sample count, then an even sequence. A worker copies only an interval bracketed by the same stable sequence and cumulative count; it retries an in-progress or changed copy and abandons a lapped interval rather than writing substituted PCM.
