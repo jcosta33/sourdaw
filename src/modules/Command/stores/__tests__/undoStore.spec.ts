@@ -99,7 +99,7 @@ describe('deferred boot session restore', () => {
         try {
             const subject = await import('../undoStore');
             subject.hydrateUndoStoreFromSession([], true);
-            subject.undoStore.set({ past: [], future: [] });
+            subject.reconcileUndoStoreForProject('live-project', () => 'live-root');
             const entry = {
                 id: 'live',
                 kind: 'callback' as const,
@@ -111,6 +111,9 @@ describe('deferred boot session restore', () => {
             };
             subject.pushUndo(entry);
             await flushPersistence();
+            expect(get).toHaveBeenCalledWith(UNDO_SESSION_KEY);
+            expect(set).toHaveBeenCalledWith(UNDO_SESSION_KEY, expect.any(String));
+            expect(remove).toHaveBeenCalledWith(UNDO_SESSION_KEY);
             expect(subject.undoStore.value?.past).toEqual([entry]);
         } finally {
             get.mockRestore();

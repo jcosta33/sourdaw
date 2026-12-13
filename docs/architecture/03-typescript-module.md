@@ -577,11 +577,11 @@ Services are not generic “helpers.”
 
 ---
 
-Domain-free adapters under `src/infra/store/storage/` may provide storage mechanics to stores. The store retains ownership of its key, data scope, validation and failure policy; the adapter must not encode domain policy. This does not permit a store to import a same-module repository, which remains behind the use-case boundary.
-
 ## 4.9 `repositories/`
 
 Repositories are the **I/O layer**.
+
+Domain-free adapters under `src/infra/store/storage/` may provide storage mechanics to stores. The store retains ownership of its key, data scope, validation and failure policy; the adapter must not encode domain policy. This does not permit a store to import a same-module repository, which remains behind the use-case boundary.
 
 They are thin adapters between business logic and the outside world.
 

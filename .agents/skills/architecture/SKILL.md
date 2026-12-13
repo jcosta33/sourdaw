@@ -62,7 +62,7 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 ```
 
 - Business/IO never imports `presentations/` (`business-no-presentations`).
-- Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`). Domain-free `src/infra/store/storage/` adapters can provide storage mechanics to stores; the caller owns key scope, validation and failure policy. A store still may not import its module repository.
+- Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
 - Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`).
 
@@ -84,7 +84,7 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 ### 7. Repositories touch metal; engine does not import repositories
 
-I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
+I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Domain-free `src/infra/store/storage/` adapters can provide storage mechanics to stores; the caller owns key scope, validation and failure policy. A store still may not import its module repository. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 

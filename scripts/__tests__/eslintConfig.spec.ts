@@ -77,7 +77,7 @@ describe('ESLint configuration', () => {
         expect(selectors.selectors).not.toContain(REACT_DEFAULT_IMPORT_SELECTOR);
     });
 
-    it('permits session storage only in its domain-free slot', async () => {
+    it('permits session storage in the slot and rejects direct Command store access', async () => {
         const eslint = new ESLint();
         const linter = new Linter();
         const lint = async (filePath: string, code: string) => {
