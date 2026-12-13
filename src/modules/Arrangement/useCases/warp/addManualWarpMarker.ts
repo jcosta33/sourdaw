@@ -1,7 +1,7 @@
+import { addManualMarkerToState } from '../../models/WarpMarkerEdits';
 import { getWarpState } from '../../stores/warpStates';
 
 import { commitClipWarpState } from './commitClipWarpState';
-import { addManualMarkerToState } from '../../models/WarpMarkerEdits';
 
 type AddManualWarpMarkerInput = { clipId: string; beat: number };
 

@@ -27,6 +27,7 @@ import { defaultElasticAudioState, elasticAudioStore } from '#/modules/ElasticAu
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type ConfirmPayload, type NotifyPayload, type PromptPayload } from '#/utils/Notification/notificationEventBus';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
 import {
     closeWarpActionProject,
     openWarpActionProject,
@@ -154,30 +155,55 @@ describe('registered elastic marker operations', () => {
         await undo();
         expect(getWarpState(clipId)).toEqual(divergent);
     });
-    it('targets only the open clip when marker IDs coincide', async () => {
+    it('isolates same-ID markers and restores exact state across lock and removal', async () => {
+        const trackState = trackStore.value;
+        if (!trackState) {
+            throw new Error('Missing track state');
+        }
+        const otherClip = ClipDummy.create({ id: 'other-clip', startBeat: 0, endBeat: 8 });
+        trackStore.set({
+            ...trackState,
+            tracks: trackState.tracks.map((track) => ({ ...track, clips: [...track.clips, otherClip] })),
+        });
         const marker = { id: 'shared', originalBeat: 1, warpedBeat: 1, origin: 'user' as const, locked: false };
-        const before = { ...getWarpState(clipId), markers: [marker] };
+        const second = { id: 'second', originalBeat: 2, warpedBeat: 2.5, origin: 'user' as const, locked: true };
+        const before = { ...getWarpState(clipId), enabled: true, originalTempo: 120, markers: [marker, second] };
+        const other = { ...before, markers: [marker] };
         setWarpState(clipId, before);
-        setWarpState('other-clip', before);
+        setWarpState('other-clip', other);
         await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: 'shared' } });
-        expect(getWarpState(clipId).markers[0]?.locked).toBe(true);
-        expect(getWarpState('other-clip')).toEqual(before);
+        const locked = { ...before, markers: [{ ...marker, locked: true }, second] };
+        expect(getWarpState(clipId)).toEqual(locked);
+        expect(getWarpState('other-clip')).toEqual(other);
         await undo();
         expect(getWarpState(clipId)).toEqual(before);
         await redo();
-        expect(getWarpState(clipId).markers[0]?.locked).toBe(true);
-        await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: 'shared' } });
-        expect(getWarpState(clipId).markers).toEqual([]);
-        expect(getWarpState('other-clip')).toEqual(before);
+        expect(getWarpState(clipId)).toEqual(locked);
+        await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: 'second' } });
+        expect(getWarpState(clipId)).toEqual({ ...locked, markers: [locked.markers[0], { ...second, locked: false }] });
         await undo();
-        expect(getWarpState(clipId).markers[0]?.locked).toBe(true);
+        expect(getWarpState(clipId)).toEqual(locked);
+        await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: 'shared' } });
+        expect(getWarpState(clipId)).toEqual({ ...locked, markers: [second] });
+        expect(getWarpState('other-clip')).toEqual(other);
+        await undo();
+        expect(getWarpState(clipId)).toEqual(locked);
+        expect(getWarpState('other-clip')).toEqual(other);
     });
-    it('does nothing for a missing marker or an editor without an open clip', async () => {
+    it('does nothing for missing markers or an editor without an open clip', async () => {
         await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: 'missing' } });
-        elasticAudioStore.set(defaultElasticAudioState);
         await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: 'missing' } });
-        expect(undoHistoryStore.value?.past).toHaveLength(0);
         expect(getStoredWarpState(clipId)).toBeUndefined();
+        const existing = {
+            ...getWarpState(clipId),
+            markers: [{ id: 'present', originalBeat: 1, warpedBeat: 1, locked: false }],
+        };
+        setWarpState(clipId, existing);
+        elasticAudioStore.set(defaultElasticAudioState);
+        await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: 'present' } });
+        await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: 'present' } });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(getWarpState(clipId)).toEqual(existing);
     });
     it('refuses an add after the clip is deleted', async () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
