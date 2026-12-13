@@ -10,6 +10,8 @@ const FAMILIES: Record<DrumEngineType, Family | null> = {
     'kick-analog': 'kick',
     'snare-808': 'snare',
     'snare-analog': 'snare',
+    brush: 'snare',
+    'cross-stick': 'snare',
     'hihat-closed': 'hi-hat',
     'hihat-open': 'hi-hat',
     'hihat-909': 'hi-hat',
