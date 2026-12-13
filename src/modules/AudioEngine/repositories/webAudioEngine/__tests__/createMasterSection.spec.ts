@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import fixture from '../../../../../../crates/sourdaw-native/tests/fixtures/fader_parity.json';
-
 import { createMasterSection } from '../createMasterSection';
 
 /**

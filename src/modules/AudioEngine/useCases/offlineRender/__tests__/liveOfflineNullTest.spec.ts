@@ -168,10 +168,9 @@
  * which is what makes a native backend a drop-in for the same slot.
  */
 
-import faderParity from '../../../../../../crates/sourdaw-native/tests/fixtures/fader_parity.json';
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import faderParity from '../../../../../../crates/sourdaw-native/tests/fixtures/fader_parity.json';
 import {
     type AudioGraphCommand,
     type AudioGraphParameterWrite,
