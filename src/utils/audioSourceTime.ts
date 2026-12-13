@@ -473,6 +473,42 @@ export function projectAudioLoopPassSegments(input: AudioLoopPassInput): AudioLo
     );
 }
 
+/** Join only the initial run that reads one continuous source clock. */
+export function coalesceInitialAudioPassSegments(
+    segments: AudioLoopPassSegment[],
+    iterationStartBeat: number,
+    stretchRatio: number,
+    secondsAtBeat: (beat: number) => number
+): AudioLoopPassSegment[] {
+    const first = segments[0];
+    if (!first || segments.length < 2) {
+        return segments;
+    }
+    let endOffsetBeats = first.endOffsetBeats;
+    let nextIndex = 1;
+    while (nextIndex < segments.length) {
+        const next = segments[nextIndex]!;
+        const elapsed =
+            secondsAtBeat(iterationStartBeat + endOffsetBeats) -
+            secondsAtBeat(iterationStartBeat + first.startOffsetBeats);
+        const expectedSource = getAudioSourcePositionSeconds(first.sourceStartSeconds, elapsed, stretchRatio);
+        if (
+            next.startOffsetBeats !== endOffsetBeats ||
+            !Number.isFinite(expectedSource) ||
+            !Number.isFinite(next.sourceStartSeconds) ||
+            Math.abs(next.sourceStartSeconds - expectedSource) > 1e-9
+        ) {
+            break;
+        }
+        endOffsetBeats = next.endOffsetBeats;
+        nextIndex++;
+    }
+    if (nextIndex === 1) {
+        return segments;
+    }
+    return [{ ...first, endOffsetBeats }, ...segments.slice(nextIndex)];
+}
+
 /**
  * Partition one bounded scheduling window on the original pass and wrap grid.
  * A cut window can contain head, wrap, then the next head. The first visible

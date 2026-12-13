@@ -233,3 +233,124 @@ test('reversed audio retains its markers when a crossfade reaches beat zero', as
         expect(stage.warnings).toEqual([]);
     }
 });
+
+test('a sustained stretched crossfade retains its drawn attack', async ({ page }) => {
+    test.setTimeout(150000);
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    const result = await page.evaluate(async () => {
+        const { executeAppAction } = await import('/src/modules/Command/useCases/index.ts');
+        const { cacheAudioBuffer, renderOffline } = await import('/src/modules/AudioEngine/useCases/index.ts');
+        const { trackStore } = await import('/src/modules/Arrangement/stores/index.ts');
+        const trackId = crypto.randomUUID();
+        const clipAId = crypto.randomUUID();
+        const clipBId = crypto.randomUUID();
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
+        await executeAppAction({ type: 'addTrack', payload: { id: trackId, name: 'Sustained fade', kind: 'audio' } });
+        const silence = new AudioBuffer({ length: 192000, numberOfChannels: 1, sampleRate: 48000 });
+        const sustained = new AudioBuffer({ length: 192000, numberOfChannels: 1, sampleRate: 48000 });
+        sustained.getChannelData(0).fill(0.5);
+        const silentId = cacheAudioBuffer({ buffer: silence });
+        const sourceId = cacheAudioBuffer({ buffer: sustained });
+        await executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: clipAId,
+                trackId,
+                name: 'A',
+                startBeat: 0,
+                endBeat: 4,
+                type: 'audio',
+                audioBufferId: silentId,
+            },
+        });
+        await executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: clipBId,
+                trackId,
+                name: 'B',
+                startBeat: 4,
+                endBeat: 12,
+                type: 'audio',
+                audioBufferId: sourceId,
+                audioOffsetBeats: 0.5,
+            },
+        });
+        await executeAppAction({ type: 'setClipStretchMode', payload: { clipId: clipBId, mode: 'repitch' } });
+        await executeAppAction({ type: 'setClipStretchRatio', payload: { clipId: clipBId, ratio: 2 } });
+        await executeAppAction({ type: 'setClipLoop', payload: { clipId: clipBId, enabled: true } });
+        await executeAppAction({ type: 'setClipLoopLength', payload: { clipId: clipBId, loopLength: 4 } });
+        await executeAppAction({ type: 'trimClipEnd', payload: { clipId: clipBId, newEndBeat: 12 } });
+        await executeAppAction({ type: 'crossfadeClips', payload: { clipAId, clipBId, durationBeats: 1 } });
+        const clip = structuredClone(trackStore.value!.tracks.find((track) => track.id === trackId)!.clips[1]);
+        const warnings: string[] = [];
+        const audio = await renderOffline({
+            durationBeats: 12,
+            sampleRate: 48000,
+            tailSeconds: 0,
+            onWarning: (message: string) => warnings.push(message),
+        });
+        const data = audio.getChannelData(0);
+        return { clip, samples: [3.875, 4.125, 4.375, 5].map((beat) => data[Math.round(beat * 24000)]!), warnings };
+    });
+    expect(result.clip).toMatchObject({ startBeat: 3.75, fadeInBeats: 0.75 });
+    expect(result.warnings).toEqual([]);
+    const plateau = result.samples[3]!;
+    expect(plateau).toBeGreaterThan(0.1);
+    expect(result.samples[0]! / plateau).toBeCloseTo(1 / 6, 3);
+    expect(result.samples[1]! / plateau).toBeCloseTo(1 / 2, 3);
+    expect(result.samples[2]! / plateau).toBeCloseTo(5 / 6, 3);
+});
+
+test('a genuine source reset remains audible across the first attack', async ({ page }) => {
+    test.setTimeout(150000);
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    const result = await page.evaluate(async () => {
+        const { executeAppAction } = await import('/src/modules/Command/useCases/index.ts');
+        const { cacheAudioBuffer, renderOffline } = await import('/src/modules/AudioEngine/useCases/index.ts');
+        const trackId = crypto.randomUUID();
+        const clipId = crypto.randomUUID();
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
+        await executeAppAction({ type: 'addTrack', payload: { id: trackId, name: 'Reset', kind: 'audio' } });
+        const source = new AudioBuffer({ length: 192000, numberOfChannels: 1, sampleRate: 48000 });
+        source.getChannelData(0).fill(0.25, 0, 24000);
+        source.getChannelData(0).fill(0.75, 24000);
+        const sourceId = cacheAudioBuffer({ buffer: source });
+        await executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: clipId,
+                trackId,
+                name: 'Reset',
+                startBeat: 3.75,
+                endBeat: 8,
+                type: 'audio',
+                audioBufferId: sourceId,
+                stretchMode: 'repitch',
+                stretchRatio: 2,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 4,
+                audioOffsetSeconds: 0,
+                audioLoopStartSeconds: 0.25,
+                audioLoopPassEntrySeconds: 1,
+                audioLoopPassOriginBeat: 4,
+                fadeInBeats: 0.75,
+            },
+        });
+        const warnings: string[] = [];
+        const audio = await renderOffline({
+            durationBeats: 8,
+            sampleRate: 48000,
+            tailSeconds: 0,
+            onWarning: (message: string) => warnings.push(message),
+        });
+        const data = audio.getChannelData(0);
+        return { samples: [3.95, 4.05].map((beat) => data[Math.round(beat * 24000)]!), warnings };
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.samples[0]).toBeGreaterThan(0.05);
+    expect(result.samples[1]! / result.samples[0]!).toBeCloseTo(3, 3);
+});

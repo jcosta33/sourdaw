@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    coalesceInitialAudioPassSegments,
     getAudioSourcePositionSeconds,
     getAudioTimelineElapsedSeconds,
     resolveAudioSourceOffsetSeconds,
@@ -352,5 +353,28 @@ describe('canonical loop source boundary', () => {
                 secondsAtBeat: (beat) => beat,
             })
         ).toEqual([{ startOffsetBeats: 0, endOffsetBeats: 4, sourceStartSeconds: -1 }]);
+    });
+});
+
+describe('initial audio pass continuity', () => {
+    it('joins only a source-contiguous head using integrated timeline seconds', () => {
+        const segments = [
+            { startOffsetBeats: 0, endOffsetBeats: 0.25, sourceStartSeconds: 0 },
+            { startOffsetBeats: 0.25, endOffsetBeats: 1, sourceStartSeconds: 0.25 },
+            { startOffsetBeats: 1, endOffsetBeats: 2, sourceStartSeconds: 0.1 },
+        ];
+        const seconds = (beat: number) => (beat <= 4 ? beat * 0.5 : 2 + beat - 4);
+        expect(coalesceInitialAudioPassSegments(segments, 3.75, 2, seconds)).toEqual([
+            { startOffsetBeats: 0, endOffsetBeats: 1, sourceStartSeconds: 0 },
+            segments[2],
+        ]);
+        expect(
+            coalesceInitialAudioPassSegments(
+                [{ ...segments[0]! }, { ...segments[1]!, sourceStartSeconds: 0.2 }],
+                3.75,
+                2,
+                seconds
+            )
+        ).toHaveLength(2);
     });
 });

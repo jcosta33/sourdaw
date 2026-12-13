@@ -1,5 +1,5 @@
 import { type GainEnvelopeSeriesPoint, type Track } from '#/modules/Arrangement/stores';
-import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import { coalesceInitialAudioPassSegments, projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 // Not `#/modules/Arrangement/useCases` — same cycle law as `scheduleTrackClips`.
 import { envelopeGainDbToLinear } from '#/utils/clipGainEnvelopeSchedule';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
@@ -173,7 +173,7 @@ export function projectOfflineAudioClipPlaybacks(
 
         const isFirstIter = iter === 0;
         const isLastIter = iter === maxIterations - 1 || iterStartBeat + loopLen >= clip.endBeat;
-        const passSegments = projectAudioLoopPassSegments({
+        const projectedSegments = projectAudioLoopPassSegments({
             clip,
             loopLengthBeats: loopLen,
             iterationStartBeat: iterStartBeat,
@@ -182,6 +182,15 @@ export function projectOfflineAudioClipPlaybacks(
             tempoAtClipStart: clipTempo,
             secondsAtBeat: projectBeatToSeconds,
         });
+        const passSegments =
+            isFirstIter && clip.fadeInBeats > 0
+                ? coalesceInitialAudioPassSegments(
+                      projectedSegments,
+                      iterStartBeat,
+                      safeStretchRatio,
+                      projectBeatToSeconds
+                  )
+                : projectedSegments;
         // Where this pass's playbacks begin in the array: the fade-out is
         // stamped on the pass's last emitted playback after the segment loop,
         // so the index range must be known before it runs.
