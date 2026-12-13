@@ -61,10 +61,10 @@ const CONTENT_TYPES = {
  * @param {string} source
  * @returns {string}
  */
-export function rewriteVitePathAliases(source) {
+function rewriteVitePathAliases(source) {
     return source
-        .replace(/(?<=from\s+['"])#\/(?=[^'"]+)/g, '/src/')
-        .replace(/(?<=import\s*\(\s*['"])#\/(?=[^'"]+)/g, '/src/');
+        .replaceAll(/(?<=from\s+['"])#\/(?=[^'"]+)/g, '/src/')
+        .replaceAll(/(?<=import\s*\(\s*['"])#\/(?=[^'"]+)/g, '/src/');
 }
 
 /**

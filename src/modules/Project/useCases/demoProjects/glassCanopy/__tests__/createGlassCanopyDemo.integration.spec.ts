@@ -15,9 +15,12 @@ import {
     sanitizeTrackSnapshot,
     trackStore,
     vcaGroupStore,
+    type MarkerStoreState,
+    type Track,
+    type VcaGroupState,
 } from '#/modules/Arrangement/stores';
 import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { executeAppAction, getUndoRedoHandlers } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
@@ -29,33 +32,39 @@ import {
     registerCrdtStorageRuntime,
     replaceCrdtDocInLineage,
 } from '#/modules/CrdtDocument/useCases';
-import { chordTrackStore, defaultGrooveTemplateState, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
+import {
+    chordTrackStore,
+    defaultGrooveTemplateState,
+    grooveTemplateStore,
+    midiStore,
+    type ChordTrackState,
+    type GrooveTemplateAssignment,
+    type GrooveTemplateState,
+    type MidiStoreState,
+} from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
-import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+import {
+    defaultTransportState,
+    timeSignatureMapStore,
+    transportStore,
+    type TimeSignatureMapStoreState,
+    type TransportState,
+} from '#/modules/Transport/stores';
 import { getTimeSignatureAtBeat } from '#/modules/Transport/useCases';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
-import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
-import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
+import {
+    arrangementStore,
+    defaultArrangementStoreState,
+    type ArrangementStoreState,
+} from '../../../../stores/arrangementStore';
+import { defaultProjectStoreState, projectStore, type ProjectStoreState } from '../../../../stores/projectStore';
 
 import {
     GLASS_CANOPY_EXPECTED_AUTOMATION,
     GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS,
 } from './glassCanopyExpectedState';
-
-import type { MarkerStoreState, Track, VcaGroupState } from '#/modules/Arrangement/stores';
-import type { AutomationLane } from '#/modules/Automation/stores';
-import type {
-    ChordTrackState,
-    GrooveTemplateAssignment,
-    GrooveTemplateState,
-    MidiStoreState,
-} from '#/modules/MIDI/stores';
-import type { TimeSignatureMapStoreState, TransportState } from '#/modules/Transport/stores';
-
-import type { ArrangementStoreState } from '../../../../stores/arrangementStore';
-import type { ProjectStoreState } from '../../../../stores/projectStore';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
