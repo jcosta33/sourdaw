@@ -31,7 +31,7 @@ findings without a concrete break ("I'd prefer if") are discarded.
    primitive's documented `className` escape is not a pile.
 5. **Nesting that a guard would flatten.** Input, by mechanism: a nested ternary must turn the `Lint` job
    red through `no-nested-ternary` (error in `.oxlintrc.json`); a block nested five deep must turn it red
-   through `max-depth` 4 in `eslint.config.mjs`, except in files listed in `eslint.size-baseline.mjs`, where
+   through `max-depth` 4 in `.oxlint-plugins.json`, except in its size warning list, where
    the rule only warns and the reviewer is the check. A shallower nested `if` whose outer branch ends the
    function is a finding against `docs/07-conventions.md` ("Use guard clauses for early returns"): quote it
    and show the flattened guard. Do not invent style beyond those sentences.

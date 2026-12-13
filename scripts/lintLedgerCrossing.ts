@@ -54,12 +54,12 @@ export const LINT_LEDGER_FILES = [
     // oxlint burn-down baselines in override `files` lists: a removal on one side and a new violation
     // measured while the file was still baselined on the other.
     '.oxlintrc.json',
-    // The native oxlint plugin config: its size-warning override must list exactly the size baseline.
+    // The native oxlint plugin config binds size-warning paths to their measurements.
     '.oxlint-plugins.json',
     // Historical ancestry still binds whole-file craft exemptions during the migration.
     'oxlint.craft-baseline.mjs',
     'oxlint-quality-baseline.json',
-    // Files downgraded to warn for the size ceilings.
+    // Historical size-warning membership remains readable across older trees.
     'eslint.size-baseline.mjs',
     // Per-file line ceilings: two growths each within the ceiling can exceed it together.
     'scripts/lintSizeCeilings.json',

@@ -4,6 +4,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
+const PRODUCT_SOURCE = /^src\/(?:app|components|helpers|infra|modules|routes|utils)\/(?:[\w-]+\/)*[\w-]+\.ts$/u;
+const NON_PRODUCT_DIRECTORY =
+    /\/(?:__\w+__|tests?|testing|mocks?|fixtures?|generated|vendor|wasm|build|dist|node_modules|public|coverage|storybook-static)\//iu;
 export const MAX_FILES = 20;
 export const FULL = { mode: 'full' } as const;
 
@@ -18,9 +21,16 @@ export function isRegularFile(root: string, path: string): boolean {
     return lstatSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true;
 }
 
+export function isLintTargetPath(path: string): boolean {
+    return (
+        UNIT_SPEC.test(path) ||
+        (PRODUCT_SOURCE.test(path) && !NON_PRODUCT_DIRECTORY.test(path) && !path.endsWith('/setupTests.ts'))
+    );
+}
+
 function validTargetPaths(root: string, paths: unknown[]): paths is string[] {
     const isTarget = (path: unknown): path is string =>
-        typeof path === 'string' && UNIT_SPEC.test(path) && isRegularFile(root, path);
+        typeof path === 'string' && isLintTargetPath(path) && isRegularFile(root, path);
     return (
         paths.length > 0 && paths.length <= MAX_FILES && new Set(paths).size === paths.length && paths.every(isTarget)
     );

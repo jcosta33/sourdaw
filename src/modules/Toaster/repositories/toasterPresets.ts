@@ -201,6 +201,7 @@ function kit(
             ...overrides,
             circuitCrunch: true,
             modalVoicing: 'named',
+            percussionShaping: true,
             pads: [...pads, ...createAuthoredPercussionPair(percussion)],
         }),
     };
