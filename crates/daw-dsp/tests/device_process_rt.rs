@@ -2488,7 +2488,7 @@ fn proof_process_does_not_allocate_across_the_full_mastering_chain() {
 fn toaster_process_does_not_allocate_with_pads_triggered() {
     use daw_dsp::toaster::ToasterInstance;
 
-    let mut instance = ToasterInstance::new(SAMPLE_RATE, 8);
+    let mut instance = ToasterInstance::new(SAMPLE_RATE, 11);
     instance.note_on(0, 1.0, 36);
     instance.note_on(1, 0.8, 38);
     instance.set_pad_param(2, "engine_type", 13.0);
@@ -2503,6 +2503,10 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
     instance.set_pad_param(5, "cymbal_articulation", 1.0);
     instance.set_pad_param(6, "engine_type", 6.0);
     instance.set_pad_param(6, "cymbal_articulation", 2.0);
+    for (pad, articulation) in [(7, 1.0), (8, 2.0), (9, 3.0), (10, 4.0)] {
+        instance.set_pad_param(pad, "engine_type", 11.0);
+        instance.set_pad_param(pad, "hand_percussion_articulation", articulation);
+    }
 
     // SAFETY: `process` returns the start of `output_buf`, allocated at
     // `(2 + num_pads * 2) * MAX_BLOCK_SIZE` samples in `ToasterInstance::new`
@@ -2517,6 +2521,9 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
         instance.note_on(3, 80.0, 60);
         instance.note_on(5, 100.0, 60);
         instance.note_on(6, 100.0, 60);
+        for pad in 7..11 {
+            instance.note_on(pad, 100.0, 60);
+        }
         for _ in 0..GUARDED_BLOCKS {
             instance.process(BLOCK as u32);
         }

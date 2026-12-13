@@ -215,13 +215,36 @@ export function withCymbalArticulation(pad: PadState, articulation: keyof typeof
     };
 }
 
-/** Opt the two cymbals in on a newly authored default pad layout. */
-export function withDefaultCymbalArticulation(pad: PadState): PadState {
+export const HAND_PERCUSSION_ARTICULATION_PARAM = 'hand_percussion_articulation';
+const HAND_PERCUSSION_ARTICULATION = { guiro: 1, shekere: 2, cabasa: 3, shaker: 4 };
+
+export function isHandPercussionArticulation(value: number): boolean {
+    return Object.values(HAND_PERCUSSION_ARTICULATION).includes(value);
+}
+
+export function withHandPercussionArticulation(
+    pad: PadState,
+    articulation: keyof typeof HAND_PERCUSSION_ARTICULATION
+): PadState {
+    return {
+        ...pad,
+        engineParams: {
+            ...pad.engineParams,
+            [HAND_PERCUSSION_ARTICULATION_PARAM]: HAND_PERCUSSION_ARTICULATION[articulation],
+        },
+    };
+}
+
+/** Opt pads in on a newly authored default layout. */
+export function withDefaultPadArticulation(pad: PadState): PadState {
     if (pad.id === 9) {
         return withCymbalArticulation(pad, 'crash');
     }
     if (pad.id === 10) {
         return withCymbalArticulation(pad, 'ride');
+    }
+    if (pad.id === 13) {
+        return withHandPercussionArticulation(pad, 'shaker');
     }
     return pad;
 }

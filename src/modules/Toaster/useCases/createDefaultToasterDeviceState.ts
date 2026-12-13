@@ -1,4 +1,4 @@
-import { createDefaultKit, with808ResonatorTuning, withDefaultCymbalArticulation } from '../models/ToasterKit';
+import { createDefaultKit, with808ResonatorTuning, withDefaultPadArticulation } from '../models/ToasterKit';
 import { toToasterKitState } from '../models/ToasterKitState';
 
 /** State for an explicit device creation. Existing devices can have no chunk. */
@@ -8,7 +8,7 @@ export function createDefaultToasterDeviceState(): ReturnType<typeof toToasterKi
         with808ResonatorTuning({
             ...kit,
             modalVoicing: 'named',
-            pads: kit.pads.map(withDefaultCymbalArticulation),
+            pads: kit.pads.map(withDefaultPadArticulation),
         })
     );
 }

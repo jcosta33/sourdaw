@@ -77,11 +77,13 @@ describe('TOASTER_PRESETS', () => {
         const legacyKit = createDefaultKit();
         const crash = legacyKit.pads[9]!;
         const ride = legacyKit.pads[10]!;
+        const shaker = legacyKit.pads[13]!;
 
         expect(legacyKit).not.toHaveProperty('circuitCrunch');
         expect(legacyKit).not.toHaveProperty('modalVoicing');
         expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'resonator_tuning'))).toBe(true);
         expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
+        expect(shaker.engineParams.hand_percussion_articulation).toBeUndefined();
 
         const pads = legacyKit.pads.map<PadState>((pad) => ({
             ...pad,
@@ -89,6 +91,10 @@ describe('TOASTER_PRESETS', () => {
         }));
         pads[9] = { ...crash, engineParams: { ...crash.engineParams, resonator_tuning: 1, cymbal_articulation: 2 } };
         pads[10] = { ...ride, engineParams: { ...ride.engineParams, resonator_tuning: 1, cymbal_articulation: 1 } };
+        pads[13] = {
+            ...shaker,
+            engineParams: { ...shaker.engineParams, resonator_tuning: 1, hand_percussion_articulation: 4 },
+        };
         expect(initPreset?.kit).toEqual({
             ...legacyKit,
             name: 'Blank Flour',
@@ -96,6 +102,27 @@ describe('TOASTER_PRESETS', () => {
             modalVoicing: 'named',
             pads,
         });
+    });
+
+    it('opts in named hand percussion on both custom and inherited pads without changing aliases', () => {
+        const namedArticulations = new Map([
+            ['Guiro', 1],
+            ['Shekere', 2],
+            ['Cabasa', 3],
+            ['Shaker', 4],
+        ]);
+        const observed = new Set<string>();
+        for (const { kit } of TOASTER_PRESETS) {
+            for (const pad of kit.pads) {
+                const expected = namedArticulations.get(pad.name);
+                expect(pad.engineParams.hand_percussion_articulation, kit.name + ' / ' + pad.name).toBe(expected);
+                if (expected !== undefined) {
+                    expect(pad.engineType).toBe('shaker');
+                    observed.add(pad.name);
+                }
+            }
+        }
+        expect(observed).toEqual(new Set(namedArticulations.keys()));
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {

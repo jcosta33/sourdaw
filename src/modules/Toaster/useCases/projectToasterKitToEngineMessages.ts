@@ -1,4 +1,9 @@
-import { RESONATOR_TUNING_PARAM, type ToasterKit } from '../models/ToasterKit';
+import {
+    HAND_PERCUSSION_ARTICULATION_PARAM,
+    isHandPercussionArticulation,
+    RESONATOR_TUNING_PARAM,
+    type ToasterKit,
+} from '../models/ToasterKit';
 
 import { getToasterEngineId } from './toasterEngineMap';
 
@@ -112,9 +117,14 @@ export function projectToasterKitToEngineMessages({
             name: RESONATOR_TUNING_PARAM,
             value: resonatorTuning === 1 ? 1 : 0,
         });
+        const handPercussion = engineParams[HAND_PERCUSSION_ARTICULATION_PARAM];
         if (engineId === undefined) {
-            // No engine-type write will reset a previously loaded cymbal mode.
+            // Without an engine-type write the previous articulation would persist.
             engineParams.cymbal_articulation = 0;
+            engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
+        } else if (handPercussion !== undefined && !isHandPercussionArticulation(handPercussion)) {
+            // Reject fractional values before conversion to the engine's f32 rounds them.
+            engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
         }
         for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });
