@@ -192,6 +192,7 @@ export { commitSendEdit } from './device/sendManagement/commitSendEdit';
 export { commitSendLevel } from './device/sendManagement/commitSendLevel';
 export { createDeviceParameterControl } from './device/setDeviceParameter/createDeviceParameterControl';
 export { setDeviceParameter } from './device/setDeviceParameter/setDeviceParameter';
+export { persistBridgedDeviceParameter } from './device/setDeviceParameter/persistBridgedDeviceParameter';
 export { persistDevicePatch } from './device/setDeviceParameter/persistDevicePatch';
 
 export { deleteTime } from './timeOperations/deleteTime';

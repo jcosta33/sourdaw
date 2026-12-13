@@ -33,6 +33,8 @@ import {
     isFunctionDeclaration,
     isFunctionExpression,
     isIdentifier,
+    isImportDeclaration,
+    isNamedImports,
     isNoSubstitutionTemplateLiteral,
     isNonNullExpression,
     isObjectLiteralExpression,
@@ -137,6 +139,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // file holds no write at all.
         // 'src/modules/Arrangement/stores/clampDeviceParamWrite.ts': removed (0),
         'src/modules/Arrangement/stores/persistDeviceParam.ts': 1,
+        // The owner operation names the writer in the import, module path and call.
+        'src/modules/Arrangement/useCases/device/setDeviceParameter/persistBridgedDeviceParameter.ts': 3,
         // Count provenance: measured 2 — import + one afterCommit loop pushing
         // committed parameterValues through AudioEngine `updateDeviceParam`.
         // Project truth is written first via `writeDeviceToProject`; this is the
@@ -210,14 +214,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Automation/useCases/modulation/applyModulationToEngine.ts': 1,
         'src/modules/Automation/useCases/modulation/modulationDependencies.ts': 1,
         'src/modules/Automation/useCases/modulation/revertMappingsToBase.ts': 1,
-        'src/modules/Bacteria/useCases/bacteriaParamBridge/bacteriaParamBridgeDependencies.ts': 6,
+        'src/modules/Bacteria/useCases/bacteriaParamBridge/bacteriaParamBridgeDependencies.ts': 5,
         // Count provenance: measured 2 — the `updateDeviceParam` and
         // `persistDeviceParam` bridges the morph flush shares with the other
         // panel param paths. Each interpolated scalar is one ordinary
         // device-param write through the shared rAF batcher; the morph never
         // touches a store directly.
         'src/modules/Bacteria/useCases/bacteriaParamBridge/applyBacteriaMorph.ts': 2,
-        'src/modules/Bacteria/useCases/bacteriaParamBridge/helpers.ts': 6,
+        'src/modules/Bacteria/useCases/bacteriaParamBridge/helpers.ts': 4,
         // The committed factory reconcile sends one patch batch to the runtime.
         'src/modules/Bacteria/useCases/bacteriaParamBridge/reconcileBacteriaFactoryPatch.ts': 2,
         'src/modules/Bacteria/useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio.ts': 2,
@@ -253,7 +257,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // The frame flush persists the algorithm derived from style. Presets
         // replay through the separate sink after the owning command commits.
         'src/modules/Crust/useCases/crustParamBridge/createFlushHandlers.ts': 3,
-        'src/modules/Crust/useCases/crustParamBridge/helpers.ts': 8,
+        'src/modules/Crust/useCases/crustParamBridge/helpers.ts': 6,
         // The batch import and its single call replay the committed preset.
         'src/modules/Crust/useCases/crustParamBridge/syncCrustPresetRuntime.ts': 2,
         // Count provenance: new file entry, measured 2 — the `updateDeviceParam`
@@ -291,7 +295,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // `grep -o` over the four sink identifiers: updateDeviceParam 3,
         // persistDeviceParam 2, persistDevicePatch 0, updateDevicePatch 0.
         'src/modules/Gluten/useCases/glutenParamBridge/createFlushHandlers.ts': 5,
-        'src/modules/Gluten/useCases/glutenParamBridge/helpers.ts': 8,
+        'src/modules/Gluten/useCases/glutenParamBridge/helpers.ts': 6,
         // The factory preset handler calls this runtime sink after the guarded project commit.
         'src/modules/Gluten/useCases/glutenParamBridge/syncGlutenPresetRuntime.ts': 1,
         // Count provenance: 0 in code, was 2 lexical — both matches were
@@ -308,8 +312,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // writes the engine through `GrandBouleEngineHandle.setParam`, which is
         // the `direct-built-in` family, not this one.
         // 'src/modules/GrandBoule/useCases/grandBouleParamBridge/helpers.ts': removed (0),
-        'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 6,
-        'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 4,
+        'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 5,
+        'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 3,
         'src/modules/Grinder/useCases/grinderParamBridge/moveGrinderPedalInChainWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/recallGrinderSnapshotWithAudio.ts': 3,
@@ -323,11 +327,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // codec carries instead. The write itself is `commitLevainDeviceState`,
         // which goes through `executeAppAction`.
         // 'src/modules/Levain/models/LevainDeviceState.ts': removed (0),
-        // Count provenance: measured 4 in code — the `persistDeviceParam`
-        // import, the DI type field and its `typeof` twin, and the one
-        // committing call in `flushParam`.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 4,
-        'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts': 2,
+        // The remaining two references are the DI field and the flush call;
+        // its callable type now comes from Levain's local port.
+        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts': 1,
         // Count provenance: measured 2 in code — the `updateDeviceParam` import
         // and its single call in `sendProofParam`, the door every live Proof
         // parameter write now reaches the DSP through instead of the worklet
@@ -2763,5 +2766,52 @@ describe('device write boundary closure', () => {
     ])('rejects $name through the production closure assertion', ({ path, source }) => {
         const files = readProductionSources(process.cwd());
         expect(() => assertProductionClosure([...files, productionSource(path, source)])).toThrow(path);
+    });
+});
+
+function importsStoreWriter(source: string): boolean {
+    const file = createSourceFile('bridge.ts', source, ScriptTarget.Latest, true);
+    return file.statements.some((statement) => {
+        if (
+            !isImportDeclaration(statement) ||
+            !isStringLiteral(statement.moduleSpecifier) ||
+            statement.moduleSpecifier.text !== '#/modules/Arrangement/stores'
+        ) {
+            return false;
+        }
+        const clause = statement.importClause;
+        if (!clause || clause.isTypeOnly || !clause.namedBindings || !isNamedImports(clause.namedBindings)) {
+            return false;
+        }
+        return clause.namedBindings.elements.some(
+            (element) => !element.isTypeOnly && (element.propertyName ?? element.name).text === 'persistDeviceParam'
+        );
+    });
+}
+
+describe('device bridge persistence ownership', () => {
+    it('does not import the Arrangement store writer by name in migrated bindings', () => {
+        const paths = [
+            'src/modules/Bacteria/useCases/bacteriaParamBridge/bacteriaParamBridgeDependencies.ts',
+            'src/modules/Crust/useCases/crustParamBridge/helpers.ts',
+            'src/modules/Gluten/useCases/glutenParamBridge/helpers.ts',
+            'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts',
+            'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts',
+        ];
+        for (const path of paths) {
+            expect(importsStoreWriter(readFileSync(path, 'utf8')), path).toBe(false);
+        }
+    });
+
+    it('distinguishes writer imports from legal read and type imports', () => {
+        expect(importsStoreWriter("import { persistDeviceParam as write } from '#/modules/Arrangement/stores';")).toBe(
+            true
+        );
+        expect(
+            importsStoreWriter("import { trackStore, type persistDeviceParam } from '#/modules/Arrangement/stores';")
+        ).toBe(false);
+        expect(importsStoreWriter("import type { persistDeviceParam } from '#/modules/Arrangement/stores';")).toBe(
+            false
+        );
     });
 });

@@ -1,17 +1,18 @@
 import { logger } from '#/infra/logger/appLogger';
-import { type persistDeviceParam, type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { type updateDeviceParam, type updateDevicePatch } from '#/modules/AudioEngine/useCases';
 import { createFindDeviceRef, type DeviceRef, type GetAllTracksFn } from '#/utils/createFindDeviceRef';
 import { createRafBatcher, type RafBatcher } from '#/utils/DOM/createRafBatcher';
 
 import { encodeBacteriaBody } from '../../models/BacteriaBodyIndex';
 import { type BacteriaBand, type BacteriaPatch } from '../../models/BacteriaPatch';
+import { bacteriaParameterPersistencePort } from '../bacteriaParameterPersistencePort';
 
 export { createFindDeviceRef };
 export type { DeviceRef, GetAllTracksFn };
 export type UpdateDeviceParamFn = typeof updateDeviceParam;
 export type UpdateDevicePatchFn = typeof updateDevicePatch;
-export type PersistDeviceParamFn = typeof persistDeviceParam;
+export type PersistDeviceParamFn = typeof bacteriaParameterPersistencePort.write;
 export type ResolveEligibleDeviceWriteTargetFn = typeof resolveEligibleDeviceWriteTarget;
 
 // §33.2 — Shared rAF-batch primitive; replaces the per-bridge

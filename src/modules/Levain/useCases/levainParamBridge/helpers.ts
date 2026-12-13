@@ -1,5 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
-import { type persistDeviceParam, type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { type sendNativeLiveMidiControl, type writeNativeBuiltinParameters } from '#/modules/AudioEngine/useCases';
 import { createRafBatcher } from '#/utils/DOM/createRafBatcher';
 
@@ -23,6 +23,7 @@ import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject'
 import { projectLevainPatchToEngineParameters } from '../projectLevainPatchToEngineParameters';
 
 import { camelToSnake } from './camelToSnake';
+import { levainParameterPersistencePort } from '../levainParameterPersistencePort';
 
 export type LevainDevice = {
     setParam: (name: string, value: number) => void;
@@ -43,7 +44,7 @@ type CommittedBank = {
 };
 
 export type LevainBridgeDeps = {
-    persistDeviceParam: typeof persistDeviceParam;
+    persistDeviceParam: typeof levainParameterPersistencePort.write;
     autoLoadLevainSamples: typeof autoLoadLevainSamples;
     /**
      * The panel's loaded-bank readout. `loadSamplesForInstrument` is the only
