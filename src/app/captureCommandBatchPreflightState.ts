@@ -148,6 +148,7 @@ const TOASTER_KIT_SCOPE: IdScopeDeclaration = {
         { key: 'deviceState', ownerType: DEVICE_TYPE_IDS.toaster },
         'data',
         'kit',
+        'patterns',
     ],
     scopeIdsUniqueAcrossScopes: false,
     nestedScopes: [],
