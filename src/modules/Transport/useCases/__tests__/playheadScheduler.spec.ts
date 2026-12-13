@@ -962,9 +962,12 @@ describe('playhead scheduler tick', () => {
         expect(loggedError.cause).toBe(recordingError);
     });
 
-    it.each(['stop', 'dispose'] as const)(
+    it.each([
+        ['stop', stopPlayheadScheduler, 0],
+        ['dispose', disposePlayheadScheduler, 1],
+    ] as const)(
         '%s retires the captured worker and a fresh worker advances after restart',
-        async (teardown) => {
+        async (_label, teardown, expectedDisposals) => {
             startPlayheadScheduler();
             const worker = lastWorker();
             const handler = worker.onmessage;
@@ -975,17 +978,12 @@ describe('playhead scheduler tick', () => {
             await fireTick();
             const oldTick = schedulerTick(worker);
             const beforeEpoch = vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7]?.discontinuityEpoch;
-            if (teardown === 'stop') {
-                stopPlayheadScheduler();
-            } else {
-                disposePlayheadScheduler();
-            }
+            const disposalCalls = vi.mocked(disposeAudioClipScheduling).mock.calls.length;
+            teardown();
             expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'stop' });
             expect(worker.terminate).toHaveBeenCalledOnce();
             expect(schedulerSession.worker).toBeNull();
-            if (teardown === 'dispose') {
-                expect(disposeAudioClipScheduling).toHaveBeenCalled();
-            }
+            expect(disposeAudioClipScheduling).toHaveBeenCalledTimes(disposalCalls + expectedDisposals);
             const calls = vi.mocked(scheduleMidiNotes).mock.calls.length;
             const position = playheadPositionRef.current;
             harness.clock = 0.1;
