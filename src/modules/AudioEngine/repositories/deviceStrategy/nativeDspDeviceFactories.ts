@@ -17,6 +17,7 @@ import { isToasterDevice, createToasterNode } from '../../engine/ToasterNode';
 import { createTransientShaperNode, isTransientShaperDevice } from '../../engine/TransientShaperNode';
 import { type DeviceRuntimeOfflineFacts } from '../../models/BuiltinDeviceRuntime';
 import { type RuntimeDeviceControlTarget } from '../../models/RuntimeDeviceControl';
+import { isOfflineAudioContext } from '../../transformers/isOfflineAudioContext';
 import { registerOfflineWorkletPlan } from '../offlineScheduler/offlineWorkletPlans';
 
 import {
@@ -186,10 +187,10 @@ async function createToasterOfflineNode(ctx: BaseAudioContext): Promise<NativeDs
         node.destroy();
         throw error;
     }
-    const unregister =
-        node.admitOfflineNotes && ctx instanceof OfflineAudioContext
-            ? registerOfflineWorkletPlan(ctx, node.workletNode, node.admitOfflineNotes)
-            : undefined;
+    let unregister: (() => void) | undefined;
+    if (node.admitOfflineNotes && isOfflineAudioContext(ctx)) {
+        unregister = registerOfflineWorkletPlan(ctx, node.workletNode, node.admitOfflineNotes);
+    }
     return {
         ...bindPadNotes(node),
         runtimeFailure: runtimeFailure.promise,

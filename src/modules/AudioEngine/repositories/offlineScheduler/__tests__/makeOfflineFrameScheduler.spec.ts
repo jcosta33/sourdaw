@@ -4,7 +4,7 @@ import { markOfflineFaustNoteTarget } from '#/infra/audioWorklet/offlineFaustNot
 
 import { createFaustDevice } from '../../faustDeviceFactory';
 import { makeOfflineFrameScheduler } from '../makeOfflineFrameScheduler';
-import { prepareOfflineWorkletPlans } from '../offlineWorkletPlans';
+import { prepareOfflineWorkletPlans } from '../prepareOfflineWorkletPlans';
 
 const SAMPLE_RATE = 48_000;
 // Far below half a sample frame (1 / 96_000 s), so the two times stay in one frame.

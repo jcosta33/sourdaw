@@ -36,6 +36,7 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ToasterInstance } from '../wasm/daw_dsp.js';
 
+import { assertToasterOfflineNoteOrder } from './assertToasterOfflineNoteOrder';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 
 /**
@@ -205,10 +206,6 @@ type ToasterQueued =
           fillCondition?: 'fill' | 'not-fill';
       };
 
-function isOfflineNoteType(type: unknown): boolean {
-    return type === 'noteOn' || type === 'noteOff';
-}
-
 class ToasterProcessor extends AudioWorkletProcessor {
     _instance: ToasterInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
@@ -281,17 +278,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
         if (this._offlineNotesAdmitted || this._queue.length > 0) {
             throw new Error('Toaster offline notes were already queued');
         }
-        let previousFrame = 0;
-        for (const note of notes) {
-            if (
-                !isOfflineNoteType(note.type) ||
-                !Number.isSafeInteger(note.sampleFrame) ||
-                note.sampleFrame < previousFrame
-            ) {
-                throw new Error('Invalid Toaster offline note plan');
-            }
-            previousFrame = note.sampleFrame;
-        }
+        assertToasterOfflineNoteOrder(notes);
         // The port owns this structured clone. Adopt its ordered queue before
         // acknowledging; processing retains the same render-quantum dispatch.
         this._queue = notes;

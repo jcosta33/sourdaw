@@ -27,7 +27,7 @@ export function createOfflineFaustNotePlan(ctx: OfflineAudioContext, node: Audio
         notes = [];
         const stopped = AbortSignal.any([signal, lifetime.signal]);
         await Promise.race([
-            requestWorkletReady(node, request, 'Faust offline note admission', stopped),
+            requestWorkletReady(node, request, 'Faust offline note admission', { signal: stopped }),
             runtimeFailure,
         ]);
     }

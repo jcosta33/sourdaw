@@ -20,6 +20,7 @@ import {
     type ToasterOfflineNote,
 } from '../models/ToasterOfflineNotes';
 import { TOASTER_PAD_PARAM_IDS } from '../models/ToasterPadParamIds';
+import { isOfflineAudioContext } from '../transformers/isOfflineAudioContext';
 import toasterProcessorUrl from '../worklets/toasterProcessor.ts?worker&url';
 
 import {
@@ -198,7 +199,7 @@ export async function createToasterNode(
         return gainNode;
     });
 
-    const offline = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;
+    const offline = isOfflineAudioContext(ctx);
     const offlineLifetime = offline ? new AbortController() : null;
     let offlineNotes: ToasterOfflineNote[] | null = offline ? [] : null;
 
@@ -222,13 +223,10 @@ export async function createToasterNode(
             notes: offlineNotes.sort((left, right) => left.sampleFrame - right.sampleFrame),
         };
         offlineNotes = null;
-        await requestWorkletReady(
-            node,
-            request,
-            'Toaster offline note admission',
-            AbortSignal.any([signal, offlineLifetime.signal]),
-            TOASTER_OFFLINE_NOTES_ADMITTED
-        );
+        await requestWorkletReady(node, request, 'Toaster offline note admission', {
+            signal: AbortSignal.any([signal, offlineLifetime.signal]),
+            readyMessageType: TOASTER_OFFLINE_NOTES_ADMITTED,
+        });
     }
 
     let bypassed = false;

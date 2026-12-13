@@ -1,5 +1,5 @@
 import { createExportError } from '../../errors/ExportError';
-import { prepareOfflineWorkletPlans } from '../../repositories/offlineScheduler/offlineWorkletPlans';
+import { prepareOfflineWorkletPlans } from '../../repositories/offlineScheduler/prepareOfflineWorkletPlans';
 
 import {
     NO_PROGRESS_POLL_MS,
