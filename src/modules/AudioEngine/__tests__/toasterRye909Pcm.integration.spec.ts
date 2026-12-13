@@ -132,10 +132,10 @@ function render(
             engine.note_off(pad);
             engine.process(OUT_CHANNEL_STRIDE);
         }
-        const expectedToneMessage =
-            expectedTone === undefined
-                ? undefined
-                : { type: 'padParam' as const, pad, name: 'tone', value: expectedTone };
+        let expectedToneMessage: ReplayMessage | undefined;
+        if (expectedTone !== undefined) {
+            expectedToneMessage = { type: 'padParam', pad, name: 'tone', value: expectedTone };
+        }
         applySnapshot(engine, finalSnapshot, expectedToneMessage);
         // Read the pad's isolated tap so the new closed note cannot mask a
         // failed choke of the held open note in the stereo sum.
