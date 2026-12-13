@@ -246,6 +246,13 @@ export function withHandPercussionArticulation(
     };
 }
 
+export function createFactoryShakerPad(index: number, volume = 0.8): PadState {
+    return withHandPercussionArticulation(
+        { ...createDefaultPad(index), name: 'Shaker', engineType: 'shaker', volume },
+        'shaker'
+    );
+}
+
 /** Opt pads in on a newly authored default layout. */
 export function withDefaultPadArticulation(pad: PadState): PadState {
     if (pad.id === 9) {
