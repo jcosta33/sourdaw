@@ -403,7 +403,7 @@ export const moveClip = (input: MoveClipInput): void => {
 
 ### One function per file
 
-Each use case file should export exactly **one** public operation.
+Each operation file exports one public operation. A private type-only companion may instead contain declarations for related operations, with no runtime exports. Use type-only imports and exports for its type-system dependencies and consume it through same-module relative imports, subject to the existing layer direction. Name and group companions by responsibility; a suffix, singleton grouping, or absence of exported functions does not admit startup, shared state, or another role.
 
 Good:
 
@@ -424,7 +424,7 @@ useCases/
 
 ### Use cases are a behavioral contract, not a shared type surface
 
-A use case file must export its own typed function — never a pure re-export of a repository function. A file that only does `export { getX } from '../repositories/Y'` creates no real boundary; it launders private access through a fake public path. The **runtime behavior and function entry point** are what other modules may import; **types defined in `useCases/` stay inside the module** (including DTOs and aliases used to implement the function). Other modules do not `import type` from another module’s `useCases/` or from `useCases/index.ts` re-exports of those types — they keep **local types** or derive shapes with `ReturnType<typeof fn>` / `Parameters<typeof fn>` when calling an imported function.
+An operation-bearing use case file must export its own typed function — never a pure re-export of a repository function. A file that only does `export { getX } from '../repositories/Y'` creates no real boundary; it launders private access through a fake public path. The **runtime behavior and function entry point** are what other modules may import; **types defined in `useCases/` stay inside the module** (including DTOs and aliases used to implement the function). Other modules do not `import type` from another module’s `useCases/` or from `useCases/index.ts` re-exports of those types — they keep **local types** or derive shapes with `ReturnType<typeof fn>` / `Parameters<typeof fn>` when calling an imported function.
 
 When a repository returns something that is not a pure model, the use case still defines internal types for mapping — those types are not part of the cross-module export surface.
 
@@ -434,7 +434,7 @@ See rule 6 of the `architecture-violations` skill, "A use case is a typed functi
 
 ### What a use case file may and may not export
 
-A use case file is a behavioural contract. It exports a single function (rule: **one function per file**), and it may export the **local types** that describe that function's surface (e.g. its `Input` / `Output` aliases, an internal DTO it produces). Those local types are intra-module by default.
+An operation-bearing use case file is a behavioural contract. It exports a single function (rule: **one function per file**), and it may export the **local types** that describe that function's surface (e.g. its `Input` / `Output` aliases, an internal DTO it produces). Those local types are intra-module by default.
 
 What a use case file **must never** export, under any circumstance:
 
@@ -451,7 +451,7 @@ Acceptable type exports from a module's public surface:
 | `useCases/` local types                                                                                    | **Intra-module only.** The `useCases/index.ts` barrel re-exports functions and constants only — never `export type` (`no-usecase-type-exports-on-index`). Other modules use `ReturnType<typeof fn>` / `Parameters<typeof fn>`, define a local shape, or derive a type reachable from `AppAction` with `Extract<AppAction, …>` (ADR 0058). If a use-case input/output type genuinely must be shared cross-module, model it as a typed payload in `events/` (exported via `events/index.ts`) — never a deep import of `#/modules/<X>/useCases/...`. |
 | `models/`, `repositories/`, `services/`, `validators/`, `transformers/`, `engine/`, `errors/`, `handlers/` | **Never.** Not from any contract barrel, not from a use case file, not from anywhere. The one route is deriving a type reachable from `AppAction` (the argument type of `executeAppAction`) with `Extract<AppAction, …>` (ADR 0058).                                                                                                                                                                                                                                                                                                              |
 
-The hard rule: **cross-module type consumption goes through `events/index.ts` (typed payloads), through `ReturnType` / `Parameters` / a local shape on the consumer, or through `Extract<AppAction, …>` for types reachable from `AppAction` (ADR 0058) — or it does not happen.** A use case file is allowed to declare and export types that describe its own contract, but it is never a back door for promoting model, repository, or other private types to a cross-module surface, and `useCases/index.ts` never re-exports them.
+The hard rule: **cross-module type consumption goes through `events/index.ts` (typed payloads), through `ReturnType` / `Parameters` / a local shape on the consumer, or through `Extract<AppAction, …>` for types reachable from `AppAction` (ADR 0058) — or it does not happen.** An operation-bearing use case file may declare and export types that describe its own contract, and a private companion may declare types for related operations, but it is never a back door for promoting model, repository, or other private types to a cross-module surface, and `useCases/index.ts` never re-exports them.
 
 ---
 
@@ -619,7 +619,9 @@ export const saveProjectToStorage = (data: ProjectState): void => {
 
 ### One function per file
 
-Each repository file should export exactly one function.
+Each I/O adapter file exports one function. A private type-only companion may instead contain declarations for related adapters, with no runtime exports. Use type-only imports and exports for its type-system dependencies and consume it through same-module relative imports, subject to the existing layer direction. Name and group companions by responsibility; a suffix, singleton grouping, or absence of exported functions does not admit startup, shared state, or another role.
+
+The configured `sourdaw/no-multiple-function-exports` check limits function exports; it does not classify zero-function files. The type-only and responsibility constraints are reviewed. Existing boundary checks still apply to type edges.
 
 ---
 

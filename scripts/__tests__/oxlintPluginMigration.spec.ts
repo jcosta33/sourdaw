@@ -1574,6 +1574,21 @@ describe('production Oxlint public-plugin migration', () => {
         ).toEqual([messages.noAsNever]);
     }, 180_000);
 
+    it('admits private type companions and retains the function export limit', () => {
+        for (const folder of ['useCases', 'repositories']) {
+            const filename = `src/modules/Example/${folder}/companion.ts`;
+            const diagnostics = (source: string) =>
+                lintMigratedRules(source, filename).messages.filter(
+                    (message) => message.ruleId === 'sourdaw/no-multiple-function-exports'
+                );
+            expect(diagnostics('export type Shape = { id: string };')).toEqual([]);
+            expect(diagnostics('export function run() {}')).toEqual([]);
+            expect(
+                diagnostics('export function run() {} export function other() {}').map((message) => message.severity)
+            ).toEqual(['error']);
+        }
+    }, 180_000);
+
     it('preserves custom rule diagnostics through the loaded plugin', async () => {
         const rules = await configuredSourdawRules();
         const cases = [
