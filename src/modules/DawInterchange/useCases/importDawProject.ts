@@ -62,10 +62,10 @@ function combineMissingAudioWithPartialWarnings(warnings: DawProjectImportWarnin
     }
 }
 
-export async function importDawProject(input: ImportDawProjectInput): ImportDawProjectOutput {
-    const { shouldProceed = () => true } = input;
-    const transaction = runProjectLoadTransaction();
-    const shouldContinue = (): boolean => transaction.canActivate() && shouldProceed();
+async function parseWhileAuthorized(
+    buffer: ArrayBuffer,
+    shouldContinue: () => boolean
+): Promise<Awaited<ReturnType<typeof parseDawProject>> | null> {
     const controller = new AbortController();
     const checkAuthority = (): void => {
         if (!shouldContinue()) {
@@ -75,9 +75,8 @@ export async function importDawProject(input: ImportDawProjectInput): ImportDawP
     checkAuthority();
     // Before preparation the replacement authority is a predicate with no revocation event.
     const authorityTimer = setInterval(checkAuthority, 200);
-    let parsed;
     try {
-        parsed = await parseDawProject(input.buffer, controller.signal);
+        return await parseDawProject(buffer, controller.signal);
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
         if (shouldContinue()) {
@@ -86,9 +85,19 @@ export async function importDawProject(input: ImportDawProjectInput): ImportDawP
         if (!(controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError')) {
             logger.warn('[importDawProject] parse failure', error);
         }
-        return { ok: false, warnings: [] };
+        return null;
     } finally {
         clearInterval(authorityTimer);
+    }
+}
+
+export async function importDawProject(input: ImportDawProjectInput): ImportDawProjectOutput {
+    const { shouldProceed = () => true } = input;
+    const transaction = runProjectLoadTransaction();
+    const shouldContinue = (): boolean => transaction.canActivate() && shouldProceed();
+    const parsed = await parseWhileAuthorized(input.buffer, shouldContinue);
+    if (!parsed) {
+        return { ok: false, warnings: [] };
     }
 
     const warnings = parsed.warnings?.slice() ?? [];

@@ -15,6 +15,56 @@ type ExtractDawProjectZipEntriesOutput = Promise<{
 
 const EXTRACTION_TIMEOUT_MS = 120_000;
 
+function prepareTransferableBytes(bytes: Uint8Array): ArrayBuffer {
+    if (bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+        return bytes.buffer;
+    }
+    return new Uint8Array(bytes).buffer;
+}
+
+function toError(error: unknown): Error {
+    if (error instanceof Error) {
+        return error;
+    }
+    return new Error(String(error));
+}
+
+function invalidResponse(): Error {
+    return new Error('Invalid DAWproject ZIP extraction worker response');
+}
+
+function decodeEntries(value: unknown): Record<string, Uint8Array<ArrayBuffer>> {
+    if (
+        typeof value !== 'object' ||
+        value === null ||
+        Array.isArray(value) ||
+        Object.getPrototypeOf(value) !== Object.prototype
+    ) {
+        throw invalidResponse();
+    }
+    const entries: Record<string, Uint8Array<ArrayBuffer>> = {};
+    for (const [path, buffer] of Object.entries(value)) {
+        if (!(buffer instanceof ArrayBuffer)) {
+            throw invalidResponse();
+        }
+        entries[path] = new Uint8Array(buffer);
+    }
+    return entries;
+}
+
+function decodeResponse(response: unknown): Record<string, Uint8Array<ArrayBuffer>> {
+    if (typeof response !== 'object' || response === null || !('type' in response)) {
+        throw invalidResponse();
+    }
+    if (response.type === 'error' && 'message' in response && typeof response.message === 'string') {
+        throw new ZipArchiveError(response.message);
+    }
+    if (response.type !== 'success' || !('entries' in response)) {
+        throw invalidResponse();
+    }
+    return decodeEntries(response.entries);
+}
+
 /** Runs guarded extraction off the main thread, with one worker per phase. */
 export function extractDawProjectZipEntries({
     bytes,
@@ -28,12 +78,7 @@ export function extractDawProjectZipEntries({
             return;
         }
 
-        const transferableBytes =
-            bytes.buffer instanceof ArrayBuffer &&
-            bytes.byteOffset === 0 &&
-            bytes.byteLength === bytes.buffer.byteLength
-                ? bytes.buffer
-                : new Uint8Array(bytes).buffer;
+        const transferableBytes = prepareTransferableBytes(bytes);
         const worker = new Worker(new URL('../workers/dawProjectZipWorker.ts', import.meta.url), { type: 'module' });
         let settled = false;
         const timeout = setTimeout(() => {
@@ -59,35 +104,12 @@ export function extractDawProjectZipEntries({
         }
 
         worker.onmessage = (event: MessageEvent<unknown>) => {
-            const response = event.data;
-            if (typeof response !== 'object' || response === null || !('type' in response)) {
-                finish(() => reject(new Error('Invalid DAWproject ZIP extraction worker response')));
-                return;
+            try {
+                const entries = decodeResponse(event.data);
+                finish(() => resolve({ entries }));
+            } catch (error) {
+                finish(() => reject(toError(error)));
             }
-            if (response.type === 'error' && 'message' in response && typeof response.message === 'string') {
-                finish(() => reject(new ZipArchiveError(response.message)));
-                return;
-            }
-            if (
-                response.type !== 'success' ||
-                !('entries' in response) ||
-                typeof response.entries !== 'object' ||
-                response.entries === null ||
-                Array.isArray(response.entries) ||
-                Object.getPrototypeOf(response.entries) !== Object.prototype
-            ) {
-                finish(() => reject(new Error('Invalid DAWproject ZIP extraction worker response')));
-                return;
-            }
-            const entries: Record<string, Uint8Array<ArrayBuffer>> = {};
-            for (const [path, buffer] of Object.entries(response.entries)) {
-                if (!(buffer instanceof ArrayBuffer)) {
-                    finish(() => reject(new Error('Invalid DAWproject ZIP extraction worker response')));
-                    return;
-                }
-                entries[path] = new Uint8Array(buffer);
-            }
-            finish(() => resolve({ entries }));
         };
         worker.onerror = (event) => {
             finish(() => reject(new Error(event.message || 'DAWproject ZIP extraction worker failed')));
@@ -101,7 +123,7 @@ export function extractDawProjectZipEntries({
         try {
             worker.postMessage(request, [transferableBytes]);
         } catch (error) {
-            finish(() => reject(error instanceof Error ? error : new Error(String(error))));
+            finish(() => reject(toError(error)));
         }
     });
 }
