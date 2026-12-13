@@ -7,7 +7,7 @@ type ProcessFault = {
     frame: number;
 };
 
-/** Create once per processor; postMessage performs the browser's bounded serialization. */
+/** Create once per processor. postMessage performs the browser's bounded serialization. */
 export function createProcessFault(): ProcessFault {
     return { type: 'error', message: 'Audio processor failed', code: 'process-failed', frame: 0 };
 }
