@@ -64,7 +64,7 @@ describe('projectToasterKitToNativePatch', () => {
 
         const longest = Object.keys(patch).reduce((a, b) => (b.length > a.length ? b : a), '');
 
-        expect(longest).toBe('pad10_filter_resonance');
+        expect(longest).toBe('pad10_calibrated_tom_engine');
         expect(longest.length).toBeLessThanOrEqual(40);
     });
 });

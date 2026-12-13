@@ -1,4 +1,10 @@
-import { BALANCED_TOASTER_VOICES, RESONATOR_TUNING_PARAM, type ToasterKit } from '../models/ToasterKit';
+import {
+    BALANCED_TOASTER_VOICES,
+    CALIBRATED_TOM_ENGINE_PARAM,
+    type PadState,
+    RESONATOR_TUNING_PARAM,
+    type ToasterKit,
+} from '../models/ToasterKit';
 
 import { getToasterEngineId } from './toasterEngineMap';
 
@@ -109,20 +115,7 @@ export function projectToasterKitToEngineMessages({
         messages.push({ type: 'padParam', pad: index, name: 'send_reverb', value: pad.sendReverb });
         messages.push({ type: 'padParam', pad: index, name: 'send_delay', value: pad.sendDelay });
 
-        // This mode is pad provenance. An older kit on the same runtime needs
-        // an explicit zero, even when the engine type and saved tune match.
-        const { [RESONATOR_TUNING_PARAM]: resonatorTuning, ...engineParams } = pad.engineParams;
-        messages.push({
-            type: 'padParam',
-            pad: index,
-            name: RESONATOR_TUNING_PARAM,
-            value: resonatorTuning === 1 ? 1 : 0,
-        });
-        if (engineId === undefined) {
-            // No engine-type write will reset a previously loaded cymbal mode.
-            engineParams.cymbal_articulation = 0;
-        }
-        for (const [name, value] of Object.entries(engineParams)) {
+        for (const [name, value] of projectPadEngineParams(pad, engineId)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }
     }
@@ -134,4 +127,28 @@ export function projectToasterKitToEngineMessages({
     // without it, a NaN a live session silently swallows would reach the DSP on
     // export only, and the export would stop matching the session.
     return messages.filter((message) => Number.isFinite(message.value));
+}
+
+function projectPadEngineParams(pad: PadState, engineId: number | undefined): [string, number][] {
+    const {
+        [RESONATOR_TUNING_PARAM]: resonatorTuning,
+        [CALIBRATED_TOM_ENGINE_PARAM]: calibratedTomEngine = 0,
+        ...engineParams
+    } = pad.engineParams;
+    if (engineId === undefined) {
+        // No engine-type write will reset a previously loaded cymbal mode.
+        engineParams.cymbal_articulation = 0;
+    }
+    // The engine type write leaves articulation in place. A 909 without
+    // an override must sound closed even on a pad that last played open.
+    if (pad.engineType === 'hihat-909' && engineParams.open === undefined) {
+        engineParams.open = 0;
+    }
+
+    // Reset each pad's authored choices even when the next kit has the same engine.
+    return [
+        [RESONATOR_TUNING_PARAM, resonatorTuning === 1 ? 1 : 0],
+        [CALIBRATED_TOM_ENGINE_PARAM, Number.isFinite(calibratedTomEngine) ? calibratedTomEngine : 0],
+        ...Object.entries(engineParams),
+    ];
 }

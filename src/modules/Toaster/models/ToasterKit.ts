@@ -316,6 +316,7 @@ export function getValidMorphState(kit: ToasterKit): MorphState {
 export const TOASTER_PAD_COUNT = 16;
 
 export const RESONATOR_TUNING_PARAM = 'resonator_tuning';
+export const CALIBRATED_TOM_ENGINE_PARAM = 'calibrated_tom_engine';
 
 /** Mark authored pads, including those that may later select an 808 engine. */
 export function with808ResonatorTuning(kit: ToasterKit): ToasterKit {

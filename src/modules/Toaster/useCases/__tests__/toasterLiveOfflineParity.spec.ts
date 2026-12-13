@@ -397,6 +397,57 @@ describe('Toaster live/offline parity', () => {
         }
     });
 
+    it('writes one articulation per 909 pad after its engine selection, even when the saved control is absent', () => {
+        const live: Message[] = [];
+        registerToasterDevice(DEVICE_ID);
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => live.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                live.push({ type: 'padParam', pad, name, value }),
+        });
+
+        const cases = [
+            { engineType: 'hihat-open', engineId: 16, engineParams: {}, open: 1 },
+            { engineType: 'hihat-909', engineId: 17, engineParams: {}, open: 0 },
+            { engineType: 'hihat-909', engineId: 17, engineParams: { open: 1 }, open: 1 },
+            { engineType: 'hihat-909', engineId: 17, engineParams: { open: 0 }, open: 0 },
+            { engineType: 'hihat-909', engineId: 17, open: 0 },
+            { engineType: 'hihat-open', engineId: 16, engineParams: {}, open: 1 },
+        ] as const;
+
+        for (const entry of cases) {
+            const { engineType, engineId, open } = entry;
+            const hat = 'engineParams' in entry ? { engineType, engineParams: entry.engineParams } : { engineType };
+            const deviceState = { version: 1, data: { kit: { pads: [null, null, hat, hat] } } };
+            live.length = 0;
+            loadToasterKitPreset(DEVICE_ID, fromToasterKitState(deviceState));
+
+            expect(captureLiveMessages()).toEqual(live);
+            const { port, sent } = makeRecordingPort();
+            prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+            expect(sent).toEqual(live);
+
+            const nativePatch = projectToasterKitToNativePatch({ deviceState });
+            expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, nativePatch);
+
+            for (const pad of [2, 3]) {
+                expect(
+                    live.filter(
+                        (message) =>
+                            message.type === 'padParam' &&
+                            message.pad === pad &&
+                            (message.name === 'engine_type' || message.name === 'open')
+                    )
+                ).toEqual([
+                    { type: 'padParam', pad, name: 'engine_type', value: engineId },
+                    { type: 'padParam', pad, name: 'open', value: open },
+                ]);
+                expect(nativePatch[`pad${pad}_engine_type`]).toBe(engineId);
+                expect(nativePatch[`pad${pad}_open`]).toBe(open);
+            }
+        }
+    });
+
     it('projects the application default kit when no persisted or transient state exists', () => {
         const live = captureLiveMessages();
         toasterStore.set({});

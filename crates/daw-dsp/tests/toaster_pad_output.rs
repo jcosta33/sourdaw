@@ -1222,6 +1222,53 @@ fn voice_calibration_restores_headroom_and_modal_level_without_flattening_veloci
 }
 
 #[test]
+fn authored_tom_level_is_used_only_for_the_matching_played_voice() {
+    const RATE: f32 = 48_000.0;
+    const ENGINE_TYPE_ID: u32 = 16;
+    fn hit(engine_type: f32, marker: f32, lock: Option<f32>, calibration: f32) -> Vec<f32> {
+        let mut engine = ToasterEngine::new(RATE, PADS);
+        engine.set_param("master_gain", 1.0);
+        engine.set_param("voice_calibration", calibration);
+        engine.set_pad_param(0, "engine_type", engine_type);
+        engine.set_pad_param(0, "calibrated_tom_engine", marker);
+        engine.set_pad_param(0, "volume", 0.115);
+        engine.set_pad_param(0, "resonator_tuning", 1.0);
+        if let Some(engine_id) = lock {
+            engine.set_pad_param_lock_by_id(0, ENGINE_TYPE_ID, engine_id);
+        }
+        assert_no_alloc(|| engine.note_on(0, 127.0, 60));
+        render_calibration_window(&mut engine, (RATE * 0.3) as usize)
+    }
+
+    const LOW_TOM: f32 = 20.0;
+    const MID_TOM: f32 = 21.0;
+    const CLAVE: f32 = 24.0;
+    let low = hit(LOW_TOM, 0.0, None, 0.0);
+    assert!(peak(&low) > 0.1);
+    assert_bit_identical(&hit(LOW_TOM, LOW_TOM, None, 1.0), &low);
+    assert_bit_identical(&hit(LOW_TOM, LOW_TOM, Some(LOW_TOM), 1.0), &low);
+    assert_bit_identical(
+        &hit(LOW_TOM, LOW_TOM, Some(MID_TOM), 0.0),
+        &hit(MID_TOM, 0.0, None, 0.0),
+    );
+
+    for (marker, lock, expected, gain) in [
+        (0.0, None, LOW_TOM, 0.24),
+        (LOW_TOM + 0.5, None, LOW_TOM, 0.24),
+        (MID_TOM, None, LOW_TOM, 0.24),
+        (LOW_TOM, Some(MID_TOM), MID_TOM, 0.18),
+        (LOW_TOM, Some(CLAVE), CLAVE, 0.06),
+        (CLAVE, Some(CLAVE), CLAVE, 0.06),
+    ] {
+        let actual = hit(LOW_TOM, marker, lock, 1.0);
+        let original = hit(expected, 0.0, None, 0.0);
+        for (scaled, source) in actual.iter().zip(original) {
+            assert!((scaled - source * gain).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
 fn voice_calibration_follows_sound_lock_and_clears_for_the_next_legacy_hit() {
     const RATE: f32 = 48_000.0;
     const ENGINE_TYPE_ID: u32 = 16;

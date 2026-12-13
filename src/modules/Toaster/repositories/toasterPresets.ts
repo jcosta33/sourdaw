@@ -4,6 +4,7 @@
 
 import {
     BALANCED_TOASTER_VOICES,
+    CALIBRATED_TOM_ENGINE_PARAM,
     type PadState,
     type ToasterKit,
     createDefaultKit,
@@ -78,9 +79,30 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(4), name: 'Clap', engineType: 'clap' },
             { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot' },
             // The resonators need individual pitch and level calibration to balance with the other percussion.
-            { ...createDefaultPad(6), name: 'Lo Tom', engineType: 'tom-808-low', tune: -1, volume: 0.115 },
-            { ...createDefaultPad(7), name: 'Mid Tom', engineType: 'tom-808-mid', tune: -3, volume: 0.075 },
-            { ...createDefaultPad(8), name: 'Hi Tom', engineType: 'tom-808-high', tune: -7, volume: 0.05 },
+            {
+                ...createDefaultPad(6),
+                name: 'Lo Tom',
+                engineType: 'tom-808-low',
+                tune: -1,
+                volume: 0.115,
+                engineParams: { [CALIBRATED_TOM_ENGINE_PARAM]: 20 },
+            },
+            {
+                ...createDefaultPad(7),
+                name: 'Mid Tom',
+                engineType: 'tom-808-mid',
+                tune: -3,
+                volume: 0.075,
+                engineParams: { [CALIBRATED_TOM_ENGINE_PARAM]: 21 },
+            },
+            {
+                ...createDefaultPad(8),
+                name: 'Hi Tom',
+                engineType: 'tom-808-high',
+                tune: -7,
+                volume: 0.05,
+                engineParams: { [CALIBRATED_TOM_ENGINE_PARAM]: 22 },
+            },
             { ...createDefaultPad(9), name: 'Cowbell', engineType: 'cowbell' },
             { ...createDefaultPad(10), name: 'Clave', engineType: 'clave' },
             { ...createDefaultPad(11), name: 'Maracas', engineType: 'maracas', volume: 0.29 },

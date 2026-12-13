@@ -131,6 +131,7 @@ describe('projectToasterKitToEngineMessages — per-pad messages', () => {
             'send_reverb',
             'send_delay',
             'resonator_tuning',
+            'calibrated_tom_engine',
         ]);
     });
 
@@ -145,6 +146,18 @@ describe('projectToasterKitToEngineMessages — per-pad messages', () => {
         expect(projectToasterKitToEngineMessages({ kit }).filter(({ name }) => name === 'resonator_tuning')).toEqual(
             [1, 0, 0, 0].map((value, pad) => ({ type: 'padParam', pad, name: 'resonator_tuning', value }))
         );
+    });
+
+    it('writes a stored tom identity and explicitly clears absent or non-finite provenance', () => {
+        const kit = makeKit([
+            makePad(0, { engineType: 'tom-808-low', engineParams: { calibrated_tom_engine: 20 } }),
+            makePad(1, { engineType: 'tom-808-low' }),
+            makePad(2, { engineType: 'tom-808-high', engineParams: { calibrated_tom_engine: NaN } }),
+        ]);
+
+        expect(
+            projectToasterKitToEngineMessages({ kit }).filter(({ name }) => name === 'calibrated_tom_engine')
+        ).toEqual([20, 0, 0].map((value, pad) => ({ type: 'padParam', pad, name: 'calibrated_tom_engine', value })));
     });
 
     it('emits messages with correct pad index for each pad', () => {

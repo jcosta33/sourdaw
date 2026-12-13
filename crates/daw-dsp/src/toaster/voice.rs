@@ -267,11 +267,12 @@ impl DrumVoice {
         self.choke_decay = 1.0;
 
         self.active_engine_index = pad.engine_type.index();
-        self.source_gain = if kit_options.balanced_voices {
-            pad.engine_type.balanced_source_gain()
-        } else {
-            1.0
-        };
+        self.source_gain =
+            if kit_options.balanced_voices && pad.calibrated_tom_engine != Some(pad.engine_type) {
+                pad.engine_type.balanced_source_gain()
+            } else {
+                1.0
+            };
         self.crunch_mix = if kit_options.circuit_crunch && pad.engine_type.uses_circuit_crunch() {
             // Cap the wet share at 50% to keep loud transients and velocity contrast.
             pad.drive * 0.05
