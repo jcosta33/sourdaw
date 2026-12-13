@@ -463,9 +463,26 @@ describe('required unit account isolation', () => {
                     '--coverage.reporter=json',
                     `--coverage.reportsDirectory=${context.temp}/unit-coverage-shard`,
                 ],
-                { ...standardOptions, env: { ...ports.env, SOURDAW_PR_UNIT_COVERAGE_SHARD: '1' } },
+                {
+                    ...standardOptions,
+                    env: {
+                        ...ports.env,
+                        SOURDAW_PR_UNIT_COVERAGE_SHARD: '1',
+                        SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD: sourceHead,
+                    },
+                },
             ],
         ]);
+    });
+
+    it('leaves PR coverage markers out of the ordinary shard and its preflight', () => {
+        const { ports, run } = runtimePorts();
+        expect(runUnitPhase(context, 'shard', '2/6', ports)).toBe(0);
+        expect(run.mock.calls).toHaveLength(sequentialGuardSpecs.length + 1);
+        for (const [, , options] of run.mock.calls) {
+            expect(options?.env).not.toHaveProperty('SOURDAW_PR_UNIT_COVERAGE_SHARD');
+            expect(options?.env).not.toHaveProperty('SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD');
+        }
     });
 
     it('rejects a coverage placement marker supplied before runtime identity admission', () => {

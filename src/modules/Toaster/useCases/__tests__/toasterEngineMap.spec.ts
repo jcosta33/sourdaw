@@ -10,11 +10,12 @@ describe('TOASTER_ENGINE_MAP', () => {
         const allEngines = Object.keys(TOASTER_ENGINE_MAP) as DrumEngineType[];
         expect(allEngines.length).toBeGreaterThanOrEqual(25);
 
-        // Generic and circuit voices use 0–28. FM Kick has a distinct wire ID.
+        // The default map includes generic and circuit IDs. Named modal IDs are separate.
         for (const engine of allEngines) {
             const index = TOASTER_ENGINE_MAP[engine];
             expect(index).toBeGreaterThanOrEqual(0);
-            expect(index <= 28 || engine === 'fm-kick').toBe(true);
+            expect(index <= 33 || engine === 'fm-kick').toBe(true);
+            expect(index < 29 || index > 31).toBe(true);
             expect(Number.isInteger(index)).toBe(true);
         }
     });
@@ -61,6 +62,14 @@ describe('TOASTER_ENGINE_MAP', () => {
     ] as const)('selects %s only for kits with named modal voicing', (engine, namedId) => {
         expect(getToasterEngineId(engine, 'named')).toBe(namedId);
         expect(getToasterEngineId(engine, undefined)).toBe(7);
+    });
+
+    it.each([
+        ['conga-808-low', 32],
+        ['conga-808-high', 33],
+    ] as const)('maps %s independently of the kit modal setting', (engine, id) => {
+        expect(getToasterEngineId(engine, 'named')).toBe(id);
+        expect(getToasterEngineId(engine, undefined)).toBe(id);
     });
 
     it('maps hihat-closed and hihat-open to the same 808 hihat index (16)', () => {

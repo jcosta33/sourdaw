@@ -210,6 +210,8 @@ impl Pad {
                     26 => DrumEngineType::Maracas808,
                     27 => DrumEngineType::Cr78Drum,
                     28 => DrumEngineType::Cr78Metallic,
+                    32 => DrumEngineType::Conga808Low,
+                    33 => DrumEngineType::Conga808High,
                     FM_KICK_WIRE_ID => DrumEngineType::FmKick,
                     _ => DrumEngineType::Kick,
                 };

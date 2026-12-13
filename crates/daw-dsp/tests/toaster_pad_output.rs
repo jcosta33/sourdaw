@@ -144,18 +144,15 @@ const ENGINE_NAMES: [&str; DrumEngineType::COUNT] = [
     "Maracas 808",
     "CR-78 Drum",
     "CR-78 Metallic",
+    "Conga 808 Low",
+    "Conga 808 High",
     "FM Kick",
 ];
 
 /// One full hit (~427 ms at 48 kHz) on pad 0, concatenated L,R.
 fn render_hit(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> Vec<f32> {
     let mut engine = ToasterEngine::new(sample_rate, PADS);
-    let wire_id = if engine_type == DrumEngineType::FmKick.index() {
-        FM_KICK_WIRE_ID
-    } else {
-        engine_type as u32
-    };
-    engine.set_pad_param(0, "engine_type", wire_id as f32);
+    engine.set_pad_param(0, "engine_type", engine_type as f32);
     if open {
         engine.set_pad_param(0, "open", 1.0);
     }
@@ -193,9 +190,15 @@ fn every_engine_renders_a_longer_tail_at_maximum_decay_than_at_minimum() {
             continue; // circuit-fixed decay, pinned in its own test below
         }
         let open = OPEN_HAT_ENGINES.contains(&engine_type);
+        let wire_id = match DrumEngineType::ALL[engine_type] {
+            DrumEngineType::Conga808Low => 32,
+            DrumEngineType::Conga808High => 33,
+            DrumEngineType::FmKick => FM_KICK_WIRE_ID as usize,
+            _ => engine_type,
+        };
         for sample_rate in [44_100.0, 48_000.0] {
-            let short = hit_energy(engine_type, 0.0, sample_rate, open);
-            let long = hit_energy(engine_type, 1.0, sample_rate, open);
+            let short = hit_energy(wire_id, 0.0, sample_rate, open);
+            let long = hit_energy(wire_id, 1.0, sample_rate, open);
             assert!(
                 long > short * 1.2,
                 "{}{} at {sample_rate} Hz must ring longer at decay 1.0 than at 0.0: \
@@ -442,6 +445,29 @@ fn recycled_fm_voice_does_not_inherit_another_pads_voicing() {
     let expected: [f32; FRAMES] = std::array::from_fn(|_| fresh.tick(48_000.0));
 
     assert_bit_identical(&actual, &expected);
+}
+
+#[test]
+fn recycled_808_congas_restart_both_modes_from_the_current_pad() {
+    let resources = DrumEngineResources::new();
+    let mut reused = DrumVoice::new(48_000.0, &resources);
+    for kind in [DrumEngineType::Conga808Low, DrumEngineType::Conga808High] {
+        let mut previous = Pad::new(kind);
+        previous.set_param("tune", 7.0);
+        previous.set_param("decay", 0.9);
+        previous.set_param("tone", 1.0);
+        assert_no_alloc(|| {
+            reused.trigger(0, &previous, 1.0, 60, 48_000.0, true);
+            for _ in 0..FRAMES {
+                let _ = reused.tick(48_000.0);
+            }
+        });
+
+        let pad = Pad::new(kind);
+        let control = voice_hit(&mut DrumVoice::new(48_000.0, &resources), &pad);
+        assert!(energy(&control) > 0.0);
+        assert_bit_identical(&voice_hit(&mut reused, &pad), &control);
+    }
 }
 
 #[test]
