@@ -43,9 +43,8 @@ function crash(index: number, controls: Partial<Pick<PadState, 'decay' | 'sendRe
 }
 
 function factoryPadsFrom(start: number): PadState[] {
-    return Array.from({ length: TOASTER_PAD_COUNT - start }, (_, offset) =>
-        withDefaultPadArticulation(createDefaultPad(start + offset))
-    );
+    const length = TOASTER_PAD_COUNT - start;
+    return Array.from({ length }, (_, offset) => withDefaultPadArticulation(createDefaultPad(start + offset)));
 }
 
 function kit(id: string, name: string, desc: string, tags: string[], overrides: Partial<ToasterKit>): ToasterKitPreset {
@@ -504,7 +503,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         ['fm', 'metallic', 'experimental'],
         {
             pads: [
-                { ...createDefaultPad(0), name: 'FM Kick', engineType: 'kick-808', drive: 2 },
+                { ...createDefaultPad(0), name: 'FM Kick', engineType: 'fm-kick', decay: 0.36, tone: 0.6, drive: 2 },
                 {
                     ...createDefaultPad(1),
                     name: 'FM Snare',
@@ -545,6 +544,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 },
                 ...factoryPadsFrom(6),
             ],
+            masterGain: 0.39,
             reverbMix: 0.3,
             delayMix: 0.15,
             delayTime: 300,

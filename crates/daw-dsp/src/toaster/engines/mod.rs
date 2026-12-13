@@ -9,6 +9,7 @@ pub mod clap_909;
 mod conga_808;
 pub mod cr78;
 pub mod cymbal;
+pub mod fm_kick;
 pub mod fm_perc;
 pub mod hand_percussion;
 pub mod hihat;
@@ -33,6 +34,7 @@ use clap_909::Clap909Engine;
 use conga_808::{Conga808Engine, CongaVariant};
 use cr78::Cr78Engine;
 use cymbal::CymbalEngine;
+use fm_kick::FmKickEngine;
 use fm_perc::FmPercEngine;
 use hand_percussion::ShakerEngine;
 use hihat::HiHatEngine;
@@ -49,7 +51,7 @@ use snare_808::Snare808Engine;
 use tom::TomEngine;
 use tom_808::{Tom808Engine, TomVariant};
 
-/// Which synthesis algorithm a pad uses.
+/// Which synthesis algorithm a pad uses, ordered by its dense voice-storage index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 #[derive(Default)]
@@ -90,10 +92,11 @@ pub enum DrumEngineType {
     Conga808High,
     Brush,
     CrossStick,
+    FmKick,
 }
 
 impl DrumEngineType {
-    pub const COUNT: usize = 33;
+    pub const COUNT: usize = 34;
 
     pub(super) fn uses_circuit_crunch(self) -> bool {
         match self {
@@ -114,7 +117,8 @@ impl DrumEngineType {
             | Self::Cr78Drum
             | Self::Cr78Metallic
             | Self::Conga808Low
-            | Self::Conga808High => true,
+            | Self::Conga808High
+            | Self::FmKick => true,
             Self::Kick
             | Self::Snare
             | Self::HiHat
@@ -166,6 +170,7 @@ impl DrumEngineType {
         Self::Conga808High,
         Self::Brush,
         Self::CrossStick,
+        Self::FmKick,
     ];
 
     pub const fn index(self) -> usize {
@@ -226,6 +231,7 @@ pub enum DrumSynthEngine {
     Conga808(Conga808Engine),
     Brush(BrushEngine),
     CrossStick(CrossStickEngine),
+    FmKick(FmKickEngine),
 }
 
 pub struct DrumEngineResources {
@@ -312,6 +318,7 @@ impl DrumSynthEngine {
             DrumEngineType::Conga808High => Self::Conga808(Conga808Engine::new(CongaVariant::High)),
             DrumEngineType::Brush => Self::Brush(BrushEngine::new()),
             DrumEngineType::CrossStick => Self::CrossStick(CrossStickEngine::new()),
+            DrumEngineType::FmKick => Self::FmKick(FmKickEngine::default()),
         }
     }
 
@@ -363,12 +370,15 @@ impl DrumSynthEngine {
             Self::Conga808(e) => e.trigger(velocity, sample_rate),
             Self::Brush(e) => e.trigger(velocity, velocity, sample_rate),
             Self::CrossStick(e) => e.trigger(velocity, velocity, sample_rate),
+            Self::FmKick(e) => e.trigger(velocity, sample_rate),
         }
     }
 
     pub(super) fn set_authored_fm_amount(&mut self, amount: f32, percussion_tone: Option<f32>) {
-        if let Self::FmPerc(engine) = self {
-            engine.set_authored_mod_amount(amount, percussion_tone);
+        match self {
+            Self::FmPerc(engine) => engine.set_authored_mod_amount(amount, percussion_tone),
+            Self::FmKick(engine) => engine.set_authored_mod_amount(amount, percussion_tone),
+            _ => {}
         }
     }
 
@@ -419,6 +429,7 @@ impl DrumSynthEngine {
             Self::Cr78Drum(e) => e.release(),
             Self::Cr78Metallic(e) => e.release(),
             Self::Conga808(_) | Self::Brush(_) | Self::CrossStick(_) => {}
+            Self::FmKick(e) => e.release(),
         }
     }
 
@@ -456,6 +467,7 @@ impl DrumSynthEngine {
             Self::Conga808(e) => e.tick(),
             Self::Brush(e) => e.tick(),
             Self::CrossStick(e) => e.tick(),
+            Self::FmKick(e) => e.tick(),
         }
     }
 
@@ -493,6 +505,7 @@ impl DrumSynthEngine {
             Self::Conga808(e) => e.is_active(),
             Self::Brush(e) => e.is_active(),
             Self::CrossStick(e) => e.is_active(),
+            Self::FmKick(e) => e.is_active(),
         }
     }
 
@@ -530,6 +543,7 @@ impl DrumSynthEngine {
             Self::Conga808(e) => e.set_param(name, value),
             Self::Brush(e) => e.set_param(name, value),
             Self::CrossStick(e) => e.set_param(name, value),
+            Self::FmKick(e) => e.set_param(name, value),
         }
     }
 
@@ -570,6 +584,7 @@ impl DrumSynthEngine {
             },
             Self::Brush(_) => DrumEngineType::Brush,
             Self::CrossStick(_) => DrumEngineType::CrossStick,
+            Self::FmKick(_) => DrumEngineType::FmKick,
         }
     }
 }

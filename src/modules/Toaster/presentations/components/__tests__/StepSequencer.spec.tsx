@@ -250,36 +250,39 @@ describe('StepSequencer — sound locks', () => {
         expect(badge).toHaveTextContent('kick');
     });
 
-    it('opens sound lock menu on contextmenu / right-click and calls onSetSoundLock when an engine is selected', () => {
-        const onSetSoundLock = vi.fn();
-        const onToggleStep = vi.fn();
-        const pads = [makePad(0)];
-        const pattern = makePattern(1, 4);
+    it.each(['hihat-closed', 'fm-kick'])(
+        'opens the sound lock menu on right-click and sets %s when selected',
+        (engine) => {
+            const onSetSoundLock = vi.fn();
+            const onToggleStep = vi.fn();
+            const pads = [makePad(0)];
+            const pattern = makePattern(1, 4);
 
-        render(
-            <StepSequencer
-                pattern={pattern}
-                pads={pads}
-                currentStep={0}
-                isPlaying={false}
-                onToggleStep={onToggleStep}
-                onSetVelocity={vi.fn()}
-                onSetSoundLock={onSetSoundLock}
-            />
-        );
+            render(
+                <StepSequencer
+                    pattern={pattern}
+                    pads={pads}
+                    currentStep={0}
+                    isPlaying={false}
+                    onToggleStep={onToggleStep}
+                    onSetVelocity={vi.fn()}
+                    onSetSoundLock={onSetSoundLock}
+                />
+            );
 
-        const cell = screen.getAllByRole('checkbox')[1]!;
-        fireEvent.pointerDown(cell, { button: 2 });
-        fireEvent.contextMenu(cell, { clientX: 120, clientY: 240 });
+            const cell = screen.getAllByRole('checkbox')[1]!;
+            fireEvent.pointerDown(cell, { button: 2 });
+            fireEvent.contextMenu(cell, { clientX: 120, clientY: 240 });
 
-        expect(onToggleStep).not.toHaveBeenCalled();
-        expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
-        const engineButton = screen.getByRole('menuitem', { name: 'hihat-closed' });
-        fireEvent.click(engineButton);
+            expect(onToggleStep).not.toHaveBeenCalled();
+            expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
+            const engineButton = screen.getByRole('menuitem', { name: engine });
+            fireEvent.click(engineButton);
 
-        expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, 'hihat-closed');
-        expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
-    });
+            expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, engine);
+            expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
+        }
+    );
 
     it('offers all four modal locks when the kit opts into named modal voicing', () => {
         const onSetSoundLock = vi.fn();

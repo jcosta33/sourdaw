@@ -29086,6 +29086,34 @@ mod timeline_tests {
     }
 
     #[test]
+    fn a_toaster_patch_routes_fm_kick_at_neutral_pitch_in_both_midi_banks() {
+        let patch = &[
+            ("pad0_engine_type", 36.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.36),
+            ("pad0_tone", 0.6),
+        ];
+        let reference = render_toaster_reference(TOASTER_PARITY_FRAMES, |run, instance| {
+            if run == 0 {
+                instance.set_pad_param(0, "engine_type", 36.0);
+                instance.set_pad_param(0, "tune", 12.0);
+                instance.set_pad_param(0, "decay", 0.36);
+                instance.set_pad_param(0, "tone", 0.6);
+                instance.note_on(0, f32::from(TOASTER_VELOCITY), 60);
+            }
+        });
+        assert!(reference.0.iter().any(|sample| sample.abs() > 0.15));
+        for note in [36, 60] {
+            let mut body = toaster_body(patch);
+            let actual = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &[toaster_hit(note, 0)]);
+            assert!(
+                actual == reference,
+                "MIDI pad address {note} must preserve the authored FM kick pitch"
+            );
+        }
+    }
+
+    #[test]
     fn a_toaster_patch_renders_the_selected_modal_model() {
         let mut renders = Vec::new();
         for engine_id in [7.0, 29.0, 30.0, 31.0] {
