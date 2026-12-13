@@ -58,7 +58,8 @@ type MasterGainEntry = {
 
 type MasterGainCopyObservation = {
     authority: ProjectTransitionAuthority;
-    predecessorsSettled: Promise<void>;
+    predecessorsSettled: Promise<void> | null;
+    percent: number;
 };
 
 function useMasterGainCommitQueue() {
@@ -90,7 +91,8 @@ function useMasterGainCommitQueue() {
         };
     };
     const captureCopyObservation = (): MasterGainCopyObservation | null => {
-        if (transportStore.value?.masterGain === undefined) {
+        const percent = transportStore.value?.masterGain;
+        if (percent === undefined) {
             return null;
         }
         const authority = captureProjectTransitionAuthority();
@@ -100,7 +102,8 @@ function useMasterGainCommitQueue() {
                 ...authority,
                 isCurrent: () => mounted.current && latestIntent.current === intent && authority.isCurrent(),
             },
-            predecessorsSettled: queue.current,
+            predecessorsSettled: pending.current.length > 0 ? queue.current : null,
+            percent,
         };
     };
     const enqueue = (value: number, commit: (record: PendingMasterGainCommit) => Promise<void>): void => {
@@ -351,30 +354,41 @@ function createMasterGainClipboardActions(
 ) {
     const copyMasterGain = (): void => {
         const observation = commitQueue.captureCopyObservation();
-        if (!observation) {
+        if (!observation || !observation.authority.isCurrent()) {
             return;
         }
-        void (async () => {
-            try {
-                if (!navigator.clipboard?.writeText) {
-                    throw new Error('Clipboard unavailable');
-                }
-                await observation.predecessorsSettled;
-                if (!observation.authority.isCurrent()) {
-                    return;
-                }
-                const masterGain = transportStore.value?.masterGain;
-                if (masterGain === undefined) {
-                    return;
-                }
-                const encoded = `gain:${String(masterGain / 100)}`;
-                await navigator.clipboard.writeText(encoded);
-            } catch {
-                if (observation.authority.isCurrent()) {
-                    notifyUser('Could not copy master gain to the clipboard.', 'error');
-                }
+        const fail = (): void => {
+            if (observation.authority.isCurrent()) {
+                notifyUser('Could not copy master gain to the clipboard.', 'error');
             }
-        })();
+        };
+        try {
+            if (!observation.predecessorsSettled) {
+                if (!navigator.clipboard?.writeText) {
+                    fail();
+                    return;
+                }
+                void navigator.clipboard.writeText(`gain:${String(observation.percent / 100)}`).catch(fail);
+                return;
+            }
+            if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+                fail();
+                return;
+            }
+            const payload = observation.predecessorsSettled.then(() => {
+                const percent = transportStore.value?.masterGain;
+                if (!observation.authority.isCurrent() || percent === undefined) {
+                    throw new Error('Copy observation is stale');
+                }
+                return new Blob([`gain:${String(percent / 100)}`], { type: 'text/plain' });
+            });
+            // A platform rejection can occur before it consumes the promised data.
+            void payload.catch(() => undefined);
+            const item = new ClipboardItem({ 'text/plain': payload });
+            void navigator.clipboard.write([item]).catch(fail);
+        } catch {
+            fail();
+        }
     };
     const pasteMasterGain = (): void => {
         const entry = commitQueue.captureEntry();

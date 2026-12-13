@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { QrInvite } from '../QrInvite';
 
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
 // Mock QRCode library
 vi.mock('qrcode', () => ({
     default: {
@@ -54,11 +56,77 @@ describe('QrInvite', () => {
         expect(navigator.clipboard.writeText).toHaveBeenCalledWith(mockInviteString);
     });
 
-    it('should show "Copied" text after clicking copy', () => {
+    it('waits for clipboard fulfillment before showing copied', () => {
+        vi.mocked(navigator.clipboard.writeText).mockImplementationOnce(() => new Promise(() => {}));
+        render(<QrInvite inviteString={mockInviteString} />);
+        fireEvent.click(screen.getByRole('button', { name: /Copy Invite/i }));
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith(mockInviteString);
+        expect(screen.queryByText(/Copied/i)).not.toBeInTheDocument();
+    });
+
+    it('should show "Copied" text after clicking copy', async () => {
         render(<QrInvite inviteString={mockInviteString} />);
         const copyButton = screen.getByText(/Copy Invite/i);
         fireEvent.click(copyButton);
+        await waitFor(() => expect(screen.getByText(/Copied/i)).toBeInTheDocument());
+    });
+
+    it('reports a denied or unavailable clipboard without claiming success', async () => {
+        vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('private invite'));
+        render(<QrInvite inviteString={mockInviteString} />);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Copy Invite/i }));
+        });
+        expect(screen.queryByText(/Copied/i)).not.toBeInTheDocument();
+        const { notifyUser } = await import('#/utils/Notification/notifyUser');
+        expect(notifyUser).toHaveBeenCalledWith('Could not copy to the clipboard.', 'error');
+    });
+
+    it('reports a missing clipboard capability', async () => {
+        const write = navigator.clipboard.writeText;
+        Object.assign(navigator.clipboard, { writeText: undefined });
+        try {
+            render(<QrInvite inviteString={mockInviteString} />);
+            fireEvent.click(screen.getByRole('button', { name: /Copy Invite/i }));
+            const { notifyUser } = await import('#/utils/Notification/notifyUser');
+            expect(notifyUser).toHaveBeenCalledWith('Could not copy to the clipboard.', 'error');
+            expect(screen.queryByText(/Copied/i)).not.toBeInTheDocument();
+        } finally {
+            Object.assign(navigator.clipboard, { writeText: write });
+        }
+    });
+
+    it('ignores older attempts that settle after a newer success', async () => {
+        const old = Promise.withResolvers<void>();
+        vi.mocked(navigator.clipboard.writeText).mockReturnValueOnce(old.promise);
+        render(<QrInvite inviteString={mockInviteString} />);
+        const button = screen.getByRole('button', { name: /Copy Invite/i });
+        fireEvent.click(button);
+        await act(async () => {
+            fireEvent.click(button);
+        });
         expect(screen.getByText(/Copied/i)).toBeInTheDocument();
+        await act(async () => {
+            old.reject(new Error('private'));
+            await old.promise.catch(() => undefined);
+        });
+        expect(screen.getByText(/Copied/i)).toBeInTheDocument();
+        const { notifyUser } = await import('#/utils/Notification/notifyUser');
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('ignores a completed copy after the invite changes', async () => {
+        const pending = Promise.withResolvers<void>();
+        vi.mocked(navigator.clipboard.writeText).mockReturnValueOnce(pending.promise);
+        const { rerender } = render(<QrInvite inviteString={mockInviteString} />);
+        fireEvent.click(screen.getByRole('button', { name: /Copy Invite/i }));
+        rerender(<QrInvite inviteString="new-invite" />);
+        rerender(<QrInvite inviteString={mockInviteString} />);
+        await act(async () => {
+            pending.resolve();
+            await pending.promise;
+        });
+        expect(screen.queryByText(/Copied/i)).not.toBeInTheDocument();
     });
 
     it('should render with correct container structure', () => {
@@ -91,18 +159,22 @@ describe('QrInvite', () => {
         fireEvent.click(screen.getByRole('button', { name: /Copy Invite/i }));
 
         expect(navigator.clipboard.writeText).toHaveBeenCalledWith(mockInviteString);
-        expect(screen.getByText(/Copied/i)).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText(/Copied/i)).toBeInTheDocument());
     });
 
-    it('reverts the copied indicator after the timeout, clearing any prior timer on rapid re-clicks', () => {
+    it('reverts the copied indicator after the timeout, clearing any prior timer on rapid re-clicks', async () => {
         vi.useFakeTimers();
         try {
             render(<QrInvite inviteString={mockInviteString} />);
             const copyButton = screen.getByText(/Copy Invite/i);
 
-            fireEvent.click(copyButton);
+            await act(async () => {
+                fireEvent.click(copyButton);
+            });
             // Clicking again before the timeout clears the pending reset timer.
-            fireEvent.click(copyButton);
+            await act(async () => {
+                fireEvent.click(copyButton);
+            });
             expect(screen.getByText(/Copied/i)).toBeInTheDocument();
 
             act(() => {

@@ -375,6 +375,28 @@ describe('MasterChannelStrip queued typed value guard', () => {
 });
 
 describe('MasterChannelStrip gain clipboard admission', () => {
+    function deferredWrite(writeText: (text: string) => Promise<void>) {
+        vi.stubGlobal(
+            'ClipboardItem',
+            class {
+                constructor(public data: Record<string, Promise<Blob>>) {}
+            }
+        );
+        return vi.fn((items: { data: Record<string, Promise<Blob>> }[]) =>
+            items[0].data['text/plain'].then(
+                (blob) =>
+                    new Promise<void>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                            void writeText(String(reader.result)).then(resolve, reject);
+                        };
+                        reader.onerror = () => reject(reader.error);
+                        reader.readAsText(blob);
+                    })
+            )
+        );
+    }
+
     beforeEach(async () => {
         vi.clearAllMocks();
         vi.spyOn(logger, 'error');
@@ -399,6 +421,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         });
         expect(logger.error).not.toHaveBeenCalled();
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     it.each([0, 1e-7, 0.8123456789])('commits exact canonical gain %s through Command and replays it', async (gain) => {
@@ -442,11 +465,47 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
 
-        await waitFor(() => expect(writeText).toHaveBeenCalledWith(`gain:${String(masterGainPercent / 100)}`));
+        expect(writeText).toHaveBeenCalledWith(`gain:${String(masterGainPercent / 100)}`);
         expect(project.read().transport.masterGain).toBe(masterGainPercent);
         expect(transportStore.value?.masterGain).toBe(masterGainPercent);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
         expect(external.setMasterGainValue).not.toHaveBeenCalled();
+    });
+
+    it('does not request clipboard access while project replacement is prepared', async () => {
+        installProjectPort(() => Promise.resolve());
+        const writeText = vi.fn(() => Promise.resolve());
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+        render(<MasterChannelStrip widthClass="w-36" />);
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        fireEvent.contextMenu(screen.getByRole('slider', { name: 'Master gain' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(writeText).not.toHaveBeenCalled();
+        expect(transition.activate()).toBe(true);
+    });
+
+    it('reports unavailable deferred clipboard access without writing speculative gain', async () => {
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        installProjectPort(() => {
+            entered.resolve();
+            return release.promise;
+        });
+        const writeText = vi.fn(() => Promise.resolve());
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+        render(<MasterChannelStrip widthClass="w-36" />);
+        const slider = screen.getByRole('slider', { name: 'Master gain' });
+        fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        await entered.promise;
+        fireEvent.contextMenu(slider);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(writeText).not.toHaveBeenCalled();
+        expect(external.notification).toHaveBeenCalled();
+        await act(async () => {
+            release.resolve();
+            await release.promise;
+        });
     });
 
     it('copies the accepted settled gain after its held Command snapshot wait', async () => {
@@ -461,9 +520,10 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             return Promise.resolve();
         });
         const writeText = vi.fn(() => Promise.resolve());
+        const write = deferredWrite(writeText);
         Object.defineProperty(navigator, 'clipboard', {
             configurable: true,
-            value: { writeText },
+            value: { writeText, write },
         });
         render(<MasterChannelStrip widthClass="w-36" />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
@@ -480,6 +540,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
 
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(write).toHaveBeenCalledTimes(1);
         expect(writeText).not.toHaveBeenCalled();
 
         await act(async () => {
@@ -505,9 +566,10 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             return Promise.resolve();
         });
         const writeText = vi.fn(() => Promise.resolve());
+        const write = deferredWrite(writeText);
         Object.defineProperty(navigator, 'clipboard', {
             configurable: true,
-            value: { readText: () => Promise.resolve('gain:0.25'), writeText },
+            value: { readText: () => Promise.resolve('gain:0.25'), writeText, write },
         });
         render(<MasterChannelStrip widthClass="w-36" />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
@@ -517,6 +579,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         await act(async () => entered.promise);
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(write).toHaveBeenCalledTimes(1);
         expect(writeText).not.toHaveBeenCalled();
 
         await act(async () => {
@@ -540,9 +603,10 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             return Promise.resolve();
         });
         const writeText = vi.fn(() => Promise.resolve());
+        const write = deferredWrite(writeText);
         Object.defineProperty(navigator, 'clipboard', {
             configurable: true,
-            value: { writeText },
+            value: { writeText, write },
         });
         render(<MasterChannelStrip widthClass="w-36" />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
@@ -550,6 +614,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         await entered.promise;
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(write).toHaveBeenCalledTimes(1);
         expect(writeText).not.toHaveBeenCalled();
 
         await act(async () => {
@@ -573,9 +638,10 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             return Promise.resolve();
         });
         const writeText = vi.fn(() => Promise.resolve());
+        const write = deferredWrite(writeText);
         Object.defineProperty(navigator, 'clipboard', {
             configurable: true,
-            value: { writeText },
+            value: { writeText, write },
         });
         render(<MasterChannelStrip widthClass="w-36" />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
@@ -583,6 +649,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         await entered.promise;
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(write).toHaveBeenCalledTimes(1);
         expect(writeText).not.toHaveBeenCalled();
         await act(async () => activateProject());
         await act(async () => {
@@ -606,9 +673,10 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             return Promise.resolve();
         });
         const writeText = vi.fn(() => Promise.resolve());
+        const write = deferredWrite(writeText);
         Object.defineProperty(navigator, 'clipboard', {
             configurable: true,
-            value: { writeText },
+            value: { writeText, write },
         });
         render(<MasterChannelStrip widthClass="w-36" />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
@@ -617,6 +685,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         await entered.promise;
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(write).toHaveBeenCalledTimes(1);
         expect(writeText).not.toHaveBeenCalled();
 
         await act(async () => {
@@ -644,9 +713,10 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             return Promise.resolve();
         });
         const writeText = vi.fn(() => Promise.resolve());
+        const write = deferredWrite(writeText);
         Object.defineProperty(navigator, 'clipboard', {
             configurable: true,
-            value: { writeText },
+            value: { writeText, write },
         });
         render(<MasterChannelStrip widthClass="w-36" />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
@@ -654,6 +724,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         await entered.promise;
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
+        expect(write).toHaveBeenCalledTimes(1);
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
         await act(async () => {
             release.resolve();
