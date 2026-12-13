@@ -114,7 +114,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 decay: 0,
                 tone: 1,
                 volume: 0.35,
-                engineParams: { base_freq: 1200, mod_ratio: 6.7, feedback: 0.5 },
+                engineParams: { base_freq: 1200, mod_ratio: 6.7, mod_amount: 3, feedback: 0.5 },
             },
             ...factoryPadsFrom(6),
         ],
