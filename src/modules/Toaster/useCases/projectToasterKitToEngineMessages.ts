@@ -116,6 +116,11 @@ export function projectToasterKitToEngineMessages({
             // No engine-type write will reset a previously loaded cymbal mode.
             engineParams.cymbal_articulation = 0;
         }
+        // The engine type write leaves articulation in place. A 909 without
+        // an override must sound closed even on a pad that last played open.
+        if (pad.engineType === 'hihat-909' && engineParams.open === undefined) {
+            engineParams.open = 0;
+        }
         for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }

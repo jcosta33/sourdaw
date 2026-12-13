@@ -225,6 +225,17 @@ Split out (a stance matching one carries that file, not this one): replay agains
     entries in order and exact state after each Undo and Redo; removing the new contract must fail the case.
     Reviewing a new command, list its inverse types and check each against `getInternalUndoSessionReplayContracts`.
 
+16. **An omitted Toaster 909 hat control resolves identically after cold restore and kit replacement (#8204).**
+    Circuit-engine admission traces to `b2d0f61177e82dc5964753149386ff8207c8b103`, and the shared projection
+    in #917 retained the omitted articulation write. Historical review draws are unknown. Probe: on pad indices
+    2 and 3 at 48 kHz, project the same saved custom 909 pad with empty `engineParams` into a fresh processor
+    and into a processor that already received a named open hat on that pad. Compare the note 60, velocity 100
+    PCM in both directions, with separate explicit `open=0`, `open=1` and release controls. Keep the saved
+    omission through binary reopen. Check for one live and offline articulation write after the engine type,
+    the matching value in the native patch, and an unchanged base pad after a one-hit sound lock.
+    Removing the default write must fail the reused-pad PCM comparison in
+    `toasterProcessorShipped909Hat.spec.ts`.
+
 ## Retired lessons
 
 - Chord migration base copies locked chorded projects (#1857) → enforced by
