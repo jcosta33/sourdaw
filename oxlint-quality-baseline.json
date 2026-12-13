@@ -16103,11 +16103,6 @@
             "count": 1
         }
     },
-    "src/modules/Proof/useCases/proofParamBridge/setProofParam.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts": {
         "eslint/complexity": {
             "count": 3

@@ -2272,11 +2272,12 @@ describe('device write boundary closure', () => {
         if (!source) {
             throw new Error(`missing production source: ${path}`);
         }
-        const files = productionFiles.map((file) =>
-            file === source
-                ? productionSource(path, `${source.source}\npersistDeviceParam('device', 'ab_bypass', 1);`)
-                : file
-        );
+        const files = productionFiles.map((file) => {
+            if (file !== source) {
+                return file;
+            }
+            return productionSource(path, `${source.source}\npersistDeviceParam('device', 'ab_bypass', 1);`);
+        });
         expect(() => assertProductionClosure(files)).toThrow(
             `persistence-runtime sink census changed: ${path}: expected 0, received 1`
         );
