@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ZipArchiveError } from '#/infra/archive/extractGuardedZip';
 
@@ -122,7 +122,8 @@ describe('extractDawProjectZipEntries', () => {
                 () => 'resolved',
                 (error: Error) => error.message
             );
-            const worker = ControlledWorker.instances.at(-1)!;
+            const worker = ControlledWorker.instances.at(-1);
+            assert(worker);
             const stale = worker.onmessage;
             failure.dispatch(worker);
             expect(await rejected).toContain(failure.expected);
@@ -155,12 +156,15 @@ describe('extractDawProjectZipEntries', () => {
             restrictLimits: {},
         });
         const worker = ControlledWorker.instances[0];
-        worker?.respond({ type: 'success', entries: {} });
+        assert(worker);
+        const received = worker.received;
+        assert(received);
+        worker.respond({ type: 'success', entries: {} });
         await promise;
         expect([...backing]).toEqual([1, 2, 3, 4]);
-        expect([...new Uint8Array(worker!.received!.bytes)]).toEqual([2, 3]);
-        expect(worker?.received?.phase).toBe('audio');
-        expect(worker?.postMessage.mock.calls[0]?.[0].bytes.byteLength).toBe(0);
+        expect([...new Uint8Array(received.bytes)]).toEqual([2, 3]);
+        expect(received.phase).toBe('audio');
+        expect(worker.postMessage.mock.calls[0]?.[0].bytes.byteLength).toBe(0);
     });
 
     it('transfers bytes and the phase/limits to the worker and terminates after success', async () => {
