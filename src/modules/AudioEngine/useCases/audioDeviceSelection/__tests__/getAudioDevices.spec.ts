@@ -81,6 +81,17 @@ describe('getAudioDevices', () => {
         expect(devices.map((device) => device.label)).toEqual(['Scarlett 2i2', 'Studio Monitors']);
     });
 
+    it('logs and returns no devices when enumeration after permission fails', async () => {
+        mocks.enumerateDevices.mockResolvedValueOnce([{ deviceId: 'in1', kind: 'audioinput', label: '' }]);
+        mocks.enumerateDevices.mockRejectedValueOnce(new Error('device unavailable'));
+        mocks.requestMicPermission.mockResolvedValue(true);
+
+        await expect(getAudioDevices()).resolves.toEqual([]);
+        expect(mocks.enumerateDevices).toHaveBeenCalledTimes(2);
+        expect(mocks.enumerateDevices.mock.contexts).toEqual([navigator.mediaDevices, navigator.mediaDevices]);
+        expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('device unavailable'));
+    });
+
     it('does not prompt when labels are already readable', async () => {
         mocks.enumerateDevices.mockResolvedValue([
             { deviceId: 'in1', kind: 'audioinput', label: 'Mic 1' },
