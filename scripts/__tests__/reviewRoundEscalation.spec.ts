@@ -9,11 +9,12 @@ import {
 } from '../reconstructReviewRounds.ts';
 import {
     REVIEW_ROUND_FREEZE_THRESHOLD,
-    assertReviewRoundsBelowFreeze,
     countReviewerRequestChangesRounds,
     countReviewerRequestChangesRoundsInHistory,
     logReviewRoundFreezeAtThreshold,
+    reviewRoundEscalationWarning,
     reviewRoundFreezeFlag,
+    warnReviewRoundsAtThreshold,
 } from '../reviewRoundEscalation.ts';
 
 const HEAD = 'a'.repeat(40);
@@ -83,10 +84,11 @@ describe('countReviewerRequestChangesRoundsInHistory', () => {
 
     it('counts a dismissed reviewer review that owns an inline comment as a request-changes round', () => {
         const dismissed = reviewerReview(50, HEAD, 'DISMISSED');
-        expect(count([...requested, dismissed], [findingComment(500, 50)])).toBe(REVIEW_ROUND_FREEZE_THRESHOLD);
-        expect(() =>
-            assertReviewRoundsBelowFreeze(PR, count([...requested, dismissed], [findingComment(500, 50)]))
-        ).toThrow(/review round freeze/u);
+        const observed = count([...requested, dismissed], [findingComment(500, 50)]);
+        expect(observed).toBe(REVIEW_ROUND_FREEZE_THRESHOLD);
+        const messages: string[] = [];
+        warnReviewRoundsAtThreshold(PR, observed, (message) => messages.push(message));
+        expect(messages).toEqual([reviewRoundFreezeFlag(PR, observed), reviewRoundEscalationWarning(PR, observed)]);
     });
 
     it('leaves a dismissed comment-less reviewer review, a stale approval, uncounted', () => {
@@ -111,23 +113,37 @@ describe('countReviewerRequestChangesRoundsInHistory', () => {
     });
 });
 
-describe('assertReviewRoundsBelowFreeze', () => {
-    it('pins the freeze at ten reviewer request-changes rounds', () => {
+describe('reviewRoundEscalationWarning', () => {
+    it('pins the threshold at ten reviewer request-changes rounds', () => {
         expect(REVIEW_ROUND_FREEZE_THRESHOLD).toBe(10);
     });
 
-    it.each([0, REVIEW_ROUND_FREEZE_THRESHOLD - 1])('admits a fresh publication after %s rounds', (rounds) => {
-        expect(() => assertReviewRoundsBelowFreeze(PR, rounds)).not.toThrow();
+    it('names the pull request, the observed count, and the threshold on one line', () => {
+        const observed = REVIEW_ROUND_FREEZE_THRESHOLD + 3;
+        const warning = reviewRoundEscalationWarning(PR, observed);
+        expect(warning).not.toContain('\n');
+        expect(warning).toContain(`PR #${PR}`);
+        expect(warning).toContain(String(observed));
+        expect(warning).toContain(String(REVIEW_ROUND_FREEZE_THRESHOLD));
+        expect(warning).toContain('Do not silently open a replacement pull request to bypass this limit.');
+        expect(warning).toContain('Tell the user what is going wrong on the pull request');
+        expect(warning).toContain('ask the user to decide whether further review rounds are allowed');
+    });
+});
+
+describe('warnReviewRoundsAtThreshold', () => {
+    it.each([0, REVIEW_ROUND_FREEZE_THRESHOLD - 1])('logs nothing after %s rounds', (rounds) => {
+        const messages: string[] = [];
+        warnReviewRoundsAtThreshold(PR, rounds, (message) => messages.push(message));
+        expect(messages).toEqual([]);
     });
 
     it.each([REVIEW_ROUND_FREEZE_THRESHOLD, REVIEW_ROUND_FREEZE_THRESHOLD + 3])(
-        'refuses after %s rounds, telling the operator to respin and supersede',
+        'warns after %s rounds and never throws',
         (rounds) => {
-            expect(() => assertReviewRoundsBelowFreeze(PR, rounds)).toThrow(
-                `review round freeze: PR #${PR} has taken ${rounds} reviewer request-changes rounds, at or above the freeze threshold ${REVIEW_ROUND_FREEZE_THRESHOLD}; ` +
-                    'no further reviewer publication is admitted. Respin the change as one consolidated fresh pull request, ' +
-                    `then close this one with pnpm pr:supersede ${PR} once the replacement merges`
-            );
+            const messages: string[] = [];
+            warnReviewRoundsAtThreshold(PR, rounds, (message) => messages.push(message));
+            expect(messages).toEqual([reviewRoundFreezeFlag(PR, rounds), reviewRoundEscalationWarning(PR, rounds)]);
         }
     );
 });
@@ -149,17 +165,17 @@ describe('logReviewRoundFreezeAtThreshold', () => {
         return messages;
     }
 
-    it('logs nothing below the freeze', () => {
+    it('logs nothing below the threshold', () => {
         expect(messagesFor(REVIEW_ROUND_FREEZE_THRESHOLD - 1)).toEqual([]);
     });
 
-    it.each([REVIEW_ROUND_FREEZE_THRESHOLD, REVIEW_ROUND_FREEZE_THRESHOLD + 1])(
-        'flags the freeze at %s rounds',
-        (rounds) => {
-            expect(messagesFor(rounds)).toEqual([reviewRoundFreezeFlag(PR, rounds)]);
-            expect(messagesFor(rounds)[0]).toBe(`review-round-freeze:${PR}:request-changes=${rounds}:threshold=10`);
-        }
-    );
+    it.each([REVIEW_ROUND_FREEZE_THRESHOLD, REVIEW_ROUND_FREEZE_THRESHOLD + 1])('warns at %s rounds', (rounds) => {
+        expect(messagesFor(rounds)).toEqual([
+            reviewRoundFreezeFlag(PR, rounds),
+            reviewRoundEscalationWarning(PR, rounds),
+        ]);
+        expect(messagesFor(rounds)[0]).toBe(`review-round-freeze:${PR}:request-changes=${rounds}:threshold=10`);
+    });
 
     it('swallows an unreadable history instead of refusing the repair', () => {
         const messages: string[] = [];

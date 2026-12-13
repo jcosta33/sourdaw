@@ -81,7 +81,11 @@ import {
     type RemotePublishedReview,
 } from '../reviewPublicationRemoteInspection.ts';
 import { planReviewRisk } from '../reviewRiskPolicy.ts';
-import { REVIEW_ROUND_FREEZE_THRESHOLD } from '../reviewRoundEscalation.ts';
+import {
+    REVIEW_ROUND_FREEZE_THRESHOLD,
+    reviewRoundEscalationWarning,
+    reviewRoundFreezeFlag,
+} from '../reviewRoundEscalation.ts';
 
 import type { PublicReview, PublicReviewComment } from '../reconstructReviewRounds.ts';
 import type { LiveReviewComparison } from '../reviewApprovalContext.ts';
@@ -5405,14 +5409,6 @@ describe('fresh reviewer dossier publication', () => {
         }));
     }
 
-    function expectedFreezeRefusal(observed: number): string {
-        return (
-            `review round freeze: PR #${number} has taken ${observed} reviewer request-changes rounds, at or above the freeze threshold ${REVIEW_ROUND_FREEZE_THRESHOLD}; ` +
-            'no further reviewer publication is admitted. Respin the change as one consolidated fresh pull request, ' +
-            `then close this one with pnpm pr:supersede ${number} once the replacement merges`
-        );
-    }
-
     function readJsonFile(path: string): unknown {
         const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
         return parsed;
@@ -6254,41 +6250,79 @@ describe('fresh reviewer dossier publication', () => {
         });
     });
 
-    describe('review round freeze (ADR 0054)', () => {
-        it('publishes a fresh review below the freeze', () => {
+    describe('review round escalation (ADR 0070)', () => {
+        function expectNoEscalationWarning(logs: readonly string[]): void {
+            expect(logs.some((line) => line.startsWith('review-round-escalation:'))).toBe(false);
+        }
+
+        function expectEscalationWarning(logs: readonly string[], observed: number): void {
+            expect(logs).toContain(reviewRoundFreezeFlag(number, observed));
+            expect(logs).toContain(reviewRoundEscalationWarning(number, observed));
+        }
+
+        function changesFixture(rounds: number) {
+            return dossierFixture({
+                plan: toolingRiskPlan(),
+                diff: targetDiff,
+                document: {
+                    ...changesDocument(),
+                    draws: [
+                        ...findingDraws,
+                        {
+                            stance: 'module-boundaries',
+                            reviewerModel: 'gpt-6-luna',
+                            tier: 'standard',
+                            outcome: 'clean',
+                        },
+                    ],
+                },
+                reviewComments: [
+                    { id: 2329000042, path: 'scripts/target.ts', line: 5, side: 'RIGHT', body: 'rendered' },
+                ],
+                publicReviews: requestChangesRounds(rounds),
+            });
+        }
+
+        it('publishes a fresh review below the threshold without the escalation warning', () => {
             const fixture = dossierFixture({
                 plan: riskPlan(),
                 publicReviews: requestChangesRounds(REVIEW_ROUND_FREEZE_THRESHOLD - 1),
             });
             try {
                 expect(publishReview(number, fixture.port)).toBe(99);
+                expect(fixture.calls).toContain('post');
+                expectNoEscalationWarning(fixture.logs);
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
         });
 
         it.each([
-            ['an APPROVE', reviewDocument],
-            ['a REQUEST_CHANGES', changesDocument()],
-        ])('refuses %s at the freeze before approval context or any write', (_label, document) => {
-            const fixture = dossierFixture({
-                plan: riskPlan(),
-                document,
-                diff: targetDiff,
-                // An unusable manifest proves the freeze is decided before the approval context reads it.
-                manifest: { pr: number, baseRefName: 'main', headSha: head },
-                approvalContextReadsManifest: true,
-                publicReviews: requestChangesRounds(REVIEW_ROUND_FREEZE_THRESHOLD),
-            });
+            ['APPROVE', REVIEW_ROUND_FREEZE_THRESHOLD],
+            ['REQUEST_CHANGES', REVIEW_ROUND_FREEZE_THRESHOLD],
+            ['APPROVE', REVIEW_ROUND_FREEZE_THRESHOLD + 2],
+            ['REQUEST_CHANGES', REVIEW_ROUND_FREEZE_THRESHOLD + 2],
+        ] as const)('admits and posts a fresh %s after %i reviewer request-changes rounds', (event, rounds) => {
+            let fixture: ReturnType<typeof dossierFixture>;
+            if (event === 'APPROVE') {
+                fixture = dossierFixture({
+                    plan: riskPlan(),
+                    publicReviews: requestChangesRounds(rounds),
+                });
+            } else {
+                fixture = changesFixture(rounds);
+            }
             try {
-                expect(refusedBeforeSideEffects(fixture)).toBe(expectedFreezeRefusal(REVIEW_ROUND_FREEZE_THRESHOLD));
-                expect(fixture.calls).not.toContain('approvalContext');
+                expect(publishReview(number, fixture.port)).toBe(99);
+                expect(fixture.calls).toContain('post');
+                expect(fixture.posted.review?.event).toBe(event);
+                expectEscalationWarning(fixture.logs, rounds);
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
         });
 
-        it('counts a dismissed reviewer request for changes that owns a comment toward the freeze', () => {
+        it('counts a dismissed reviewer request for changes that owns a comment and still publishes', () => {
             const dismissedId = REVIEW_ROUND_FREEZE_THRESHOLD;
             const fixture = dossierFixture({
                 plan: riskPlan(),
@@ -6315,24 +6349,27 @@ describe('fresh reviewer dossier publication', () => {
                 ],
             });
             try {
-                expect(refusedBeforeSideEffects(fixture)).toBe(expectedFreezeRefusal(REVIEW_ROUND_FREEZE_THRESHOLD));
+                expect(publishReview(number, fixture.port)).toBe(99);
+                expect(fixture.calls).toContain('post');
+                expectEscalationWarning(fixture.logs, REVIEW_ROUND_FREEZE_THRESHOLD);
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
         });
 
-        it('freezes a plan-less legacy bundle too, naming the observed count', () => {
-            const fixture = dossierFixture({ publicReviews: requestChangesRounds(REVIEW_ROUND_FREEZE_THRESHOLD + 2) });
+        it('logs the warning for a plan-less legacy bundle and still publishes', () => {
+            const observed = REVIEW_ROUND_FREEZE_THRESHOLD + 2;
+            const fixture = dossierFixture({ publicReviews: requestChangesRounds(observed) });
             try {
-                expect(refusedBeforeSideEffects(fixture)).toBe(
-                    expectedFreezeRefusal(REVIEW_ROUND_FREEZE_THRESHOLD + 2)
-                );
+                expect(publishReview(number, fixture.port)).toBe(99);
+                expect(fixture.calls).toContain('post');
+                expectEscalationWarning(fixture.logs, observed);
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
         });
 
-        it('counts only reviewer request-changes rounds toward the freeze', () => {
+        it('does not warn when only non-reviewer and approval reviews sit beside fewer request-changes rounds', () => {
             const fixture = dossierFixture({
                 plan: riskPlan(),
                 publicReviews: [
@@ -6356,12 +6393,14 @@ describe('fresh reviewer dossier publication', () => {
             });
             try {
                 expect(publishReview(number, fixture.port)).toBe(99);
+                expect(fixture.calls).toContain('post');
+                expectNoEscalationWarning(fixture.logs);
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
         });
 
-        it('replays a recorded publication at the freeze without posting again', () => {
+        it('replays a recorded publication at the threshold without posting again or warning', () => {
             const remoteReviews: Record<number, RemotePublishedReview | undefined> = {};
             const fixture = dossierFixture({ plan: riskPlan(), remoteReviews });
             try {
@@ -6381,10 +6420,55 @@ describe('fresh reviewer dossier publication', () => {
                 fixture.port.publicReviews = () => requestChangesRounds(REVIEW_ROUND_FREEZE_THRESHOLD);
                 expect(publishReview(number, fixture.port)).toBe(99);
                 expect(fixture.calls.filter((call) => call === 'post')).toHaveLength(1);
+                expectNoEscalationWarning(fixture.logs);
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
         });
+
+        it.each(['publicReviews', 'publicReviewComments'] as const)(
+            'publishes when %s is missing and logs an unreadable round history',
+            (reader) => {
+                const fixture = dossierFixture({ plan: riskPlan() });
+                if (reader === 'publicReviews') {
+                    fixture.port.publicReviews = undefined;
+                } else {
+                    fixture.port.publicReviewComments = undefined;
+                }
+                try {
+                    expect(publishReview(number, fixture.port)).toBe(99);
+                    expect(fixture.calls).toContain('post');
+                    expect(fixture.logs).toContain(reviewRoundFreezeFlag(number, 'unreadable'));
+                    expectNoEscalationWarning(fixture.logs);
+                } finally {
+                    removeTemporaryDirectory(fixture.root);
+                }
+            }
+        );
+
+        it.each(['publicReviews', 'publicReviewComments'] as const)(
+            'publishes when %s throws and logs an unreadable round history',
+            (reader) => {
+                const fixture = dossierFixture({ plan: riskPlan() });
+                if (reader === 'publicReviews') {
+                    fixture.port.publicReviews = () => {
+                        throw new Error('unreadable');
+                    };
+                } else {
+                    fixture.port.publicReviewComments = () => {
+                        throw new Error('unreadable');
+                    };
+                }
+                try {
+                    expect(publishReview(number, fixture.port)).toBe(99);
+                    expect(fixture.calls).toContain('post');
+                    expect(fixture.logs).toContain(reviewRoundFreezeFlag(number, 'unreadable'));
+                    expectNoEscalationWarning(fixture.logs);
+                } finally {
+                    removeTemporaryDirectory(fixture.root);
+                }
+            }
+        );
     });
 
     it.each([
@@ -7210,12 +7294,13 @@ describe('fresh reviewer dossier publication', () => {
         });
         try {
             const before = readFileSync(join(fixture.bundle, 'dossier.json'), 'utf8');
-            // The replay posts nothing, so neither the freeze nor the diversity rule that admitted
-            // the original post re-runs against it.
+            // The replay posts nothing, so neither the escalation warning nor the diversity rule
+            // that admitted the original post re-runs against it.
             expect(publishReview(number, fixture.port)).toBe(99);
             expect(fixture.writes).toEqual([]);
             expect(readFileSync(join(fixture.bundle, 'dossier.json'), 'utf8')).toBe(before);
             expect(fixture.calls).not.toContain('post');
+            expect(fixture.logs.some((line) => line.startsWith('review-round-escalation:'))).toBe(false);
 
             const deliverPort = deliverShellPort(
                 'jcosta33/sourdaw',
