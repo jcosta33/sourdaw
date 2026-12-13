@@ -215,10 +215,10 @@ async function auditionPad(
     };
     await expect
         .poll(() =>
-            page.evaluate(async ({ entryPath, trackId, deviceId }) => {
+            page.evaluate(async ({ entryPath, trackId, deviceId, padTrackId }) => {
                 const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
                 const device = audio.getTrackStrip(trackId)?.deviceNodes.find((node) => node.deviceId === deviceId);
-                return device?.toasterControls?.ready === true;
+                return device?.toasterControls?.ready === true && audio.getTrackStrip(padTrackId) !== undefined;
             }, probeTarget)
         )
         .toBe(true);
@@ -228,6 +228,7 @@ async function auditionPad(
     expect(witness?.forwardedSlots, `${pad.label} forwarded slots at Main peak ${String(witness?.peak)}`).toEqual([
         pad.index,
     ]);
+    expect(witness?.childStripAvailable, `${pad.label} routed child at Main capture`).toBe(true);
     expect(witness?.baselinePeak, pad.label).toBeLessThan(0.001);
     expect(witness?.peak, pad.label).toBeGreaterThan(0.005);
     expect(witness?.peak, pad.label).toBeLessThan(0.5);
@@ -257,8 +258,7 @@ async function captureToasterPadAudition(
             const device = audio
                 .getTrackStrip(trackId)
                 ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
-            // Main receives the hit whether the active graph routes dry audio
-            // through the parent or through the pad's own strip.
+            // Main is the final mix of the settled child dry route and the kit returns.
             const output = audio.getMasterAnalyser();
             if (
                 !device?.toasterControls?.ready ||
