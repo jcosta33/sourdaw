@@ -82,4 +82,4 @@ Multiple features casually mutating shared state destroy undo semantics. Each au
 - [docs/architecture/05-boundary-enforcement-limits.md](../../../docs/architecture/05-boundary-enforcement-limits.md) — laundering patterns and their closures.
 - [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — contract-folder barrels and public surface.
 - `.dependency-cruiser.cjs` + `scripts/check-dependency-boundaries.mjs` — main rules and exact main/reachability/type/test debt ratchet.
-- `.dependency-cruiser.module-tiers.cjs` — module tier manifest for the baseline-free `moduleTiers` gate ([docs/architecture/03-typescript-module.md §7.5](../../../docs/architecture/03-typescript-module.md#75-module-tiers)).
+- `scripts/boundaries/dependency-cruiser.module-tiers.cjs` — module tier manifest for the baseline-free `moduleTiers` gate ([docs/architecture/03-typescript-module.md §7.5](../../../docs/architecture/03-typescript-module.md#75-module-tiers)).

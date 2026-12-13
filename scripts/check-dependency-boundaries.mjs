@@ -14,7 +14,7 @@ const {
     MODEL_TEST_SUPPORT_PATH,
     SOURCE_FILE_RE,
     SPEC_FILE_RE,
-} = require('../.dependency-cruiser.shared.cjs');
+} = require('./boundaries/dependency-cruiser.shared.cjs');
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ruleName = 'components-no-usecase-transitively';
@@ -41,16 +41,16 @@ const gates = {
     },
     reachability: {
         baseline: null,
-        config: '.dependency-cruiser.reachability.cjs',
+        config: 'scripts/boundaries/dependency-cruiser.reachability.cjs',
         causal: true,
     },
     types: {
         baseline: null,
-        config: '.dependency-cruiser.types.cjs',
+        config: 'scripts/boundaries/dependency-cruiser.types.cjs',
     },
     tests: {
         baseline: null,
-        config: '.dependency-cruiser.tests.cjs',
+        config: 'scripts/boundaries/dependency-cruiser.tests.cjs',
     },
 };
 
@@ -1733,7 +1733,7 @@ export function findContractReexportFindings(repositoryRoot = root) {
     );
 }
 
-// Module tiers: `.dependency-cruiser.module-tiers.cjs` places every module in a tier and says which
+// Module tiers: `scripts/boundaries/dependency-cruiser.module-tiers.cjs` places every module in a tier and says which
 // tiers it may depend on. File-level `no-circular` cannot see a cycle that runs through many modules,
 // so this gate aggregates imports to module pairs and checks the pairs, not the files.
 //
@@ -1746,7 +1746,7 @@ export function findContractReexportFindings(repositoryRoot = root) {
 // The gate has no baseline file. Its only known rows are the manifest's `allowedCycles` and
 // `acceptedTierEdges`, each carrying its reason, so an allowance is a reviewed manifest change and
 // `--write-baseline` cannot bless a new cycle or edge.
-const moduleTierManifestPath = '.dependency-cruiser.module-tiers.cjs';
+const moduleTierManifestPath = 'scripts/boundaries/dependency-cruiser.module-tiers.cjs';
 const moduleFilePath = /^src\/modules\/([^/]+)(?:\/(.*))?$/;
 const specFilePath = new RegExp(SPEC_FILE_RE, 'i');
 const nonProductionModuleSegment = /(?:^|\/)(?:__tests__|testing|presentations)\//;

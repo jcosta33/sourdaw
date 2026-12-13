@@ -1,18 +1,20 @@
 import { type DrumEngineType, type ToasterKit } from '../models/ToasterKit';
 
 /**
- * Legacy engine_type wire IDs. Must match Pad::set_param in
+ * Stable engine_type wire IDs. Must match Pad::set_param in
  * crates/daw-dsp/src/toaster/pad.rs.
  *
  * Indices 0-12: generic/legacy engines
- * Indices 13-28: circuit-faithful engines (808/909/CR-78)
+ * Indices 13-28: circuit voices (808/909/CR-78)
+ * Indices 29-31: named modal voicings
+ * Indices 32-33: 808 congas
  *
  * Lives in its own file rather than beside the preset loader because the loader
  * now consumes `projectToasterKitToEngineMessages`, and the projection needs this
  * map — keeping the map in the loader would close an import cycle between them.
  */
 export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
-    // Circuit-faithful 808 (indices 13-26)
+    // 808 voices
     'kick-808': 13,
     'snare-808': 15,
     'hihat-closed': 16,
@@ -25,6 +27,8 @@ export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
     'tom-808-low': 20,
     'tom-808-mid': 21,
     'tom-808-high': 22,
+    'conga-808-low': 32,
+    'conga-808-high': 33,
     // Circuit-faithful 909 (indices 14, 17, 19)
     'kick-909': 14,
     'clap-909': 19,

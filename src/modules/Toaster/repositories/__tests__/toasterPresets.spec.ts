@@ -49,10 +49,11 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('uses each factory preset’s name and enables circuit Crunch', () => {
+    it('uses each factory preset’s name and enables circuit Crunch and percussion shaping', () => {
         for (const preset of TOASTER_PRESETS) {
             expect(preset.kit.name).toBe(preset.name);
             expect(preset.kit.circuitCrunch, preset.id).toBe(true);
+            expect(preset.kit.percussionShaping, preset.id).toBe(true);
         }
     });
 
@@ -78,6 +79,9 @@ describe('TOASTER_PRESETS', () => {
         const crash = legacyKit.pads[9]!;
         const ride = legacyKit.pads[10]!;
 
+        expect(initPreset).toBeDefined();
+        expect(legacyKit).not.toHaveProperty('percussionShaping');
+
         expect(legacyKit).not.toHaveProperty('circuitCrunch');
         expect(legacyKit).not.toHaveProperty('modalVoicing');
         expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'resonator_tuning'))).toBe(true);
@@ -94,6 +98,7 @@ describe('TOASTER_PRESETS', () => {
             name: 'Blank Flour',
             circuitCrunch: true,
             modalVoicing: 'named',
+            percussionShaping: true,
             pads,
         });
     });
@@ -104,7 +109,24 @@ describe('TOASTER_PRESETS', () => {
 
         expect(classic?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
         expect(punchy?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
-        expect(classic?.kit.pads.slice(6, 9).map((pad) => pad.engineType)).toEqual(['tom', 'tom', 'tom']);
+        expect(punchy?.kit.pads.slice(6, 9).map((pad) => pad.engineType)).toEqual(['tom', 'tom', 'tom']);
+    });
+
+    it('loads the 808 toms, maracas and two congas on their named factory pads', () => {
+        const classic = TOASTER_PRESETS.find((preset) => preset.id === '808-classic');
+        const pads = classic?.kit.pads;
+
+        expect(pads?.slice(6, 9).map(({ engineType }) => engineType)).toEqual([
+            'tom-808-low',
+            'tom-808-mid',
+            'tom-808-high',
+        ]);
+        expect(pads?.slice(11, 14).map(({ engineType }) => engineType)).toEqual([
+            'maracas',
+            'conga-808-low',
+            'conga-808-high',
+        ]);
+        expect(pads?.slice(14, 16).map(({ engineType }) => engineType)).toEqual(['perc-generic', 'perc-generic']);
     });
 
     it('stores the audible FM voicing controls on metallic pads', () => {

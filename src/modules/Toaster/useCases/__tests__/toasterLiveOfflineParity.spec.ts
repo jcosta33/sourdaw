@@ -316,6 +316,46 @@ describe('Toaster live/offline parity', () => {
         }
     });
 
+    it('replays saved percussion shaping across live reload, offline and native, then clears it for a legacy kit', () => {
+        const kit = getToasterPresetKit('trap-heavy');
+        if (!kit) {
+            throw new Error('expected the Trap Dough factory kit');
+        }
+        const authored = toToasterKitState(kit);
+        delete kit.percussionShaping;
+        const legacy = toToasterKitState(kit);
+        registerToasterDevice(DEVICE_ID);
+
+        const live: Message[] = [];
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => live.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                live.push({ type: 'padParam', pad, name, value }),
+        });
+
+        for (const [deviceState, mode] of [
+            [authored, 1],
+            [legacy, 0],
+        ] as const) {
+            live.length = 0;
+            const restored = fromToasterKitState(deviceState);
+            expect(toToasterKitState(restored)).toEqual(deviceState);
+            loadToasterKitPreset(DEVICE_ID, restored);
+            const { port, sent } = makeRecordingPort();
+            prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+            const patch = projectToasterKitToNativePatch({ deviceState });
+
+            expect(live).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
+            expect(live).toContainEqual({ type: 'param', name: 'percussion_shaping', value: mode });
+            expect(padValue(live, 5, 'engine_type')).toBe(25);
+            expect(padValue(live, 5, 'tone')).toBe(0.9);
+            expect(patch.percussion_shaping).toBe(mode);
+            expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, patch);
+            expect(captureLiveMessages()).toEqual(live);
+            expect(sent).toEqual(live);
+        }
+    });
+
     it('replays the saved tuning mode and clears it on a legacy kit replacement', () => {
         const kit = getToasterPresetKit('dnb-roller');
         if (!kit) {
@@ -343,6 +383,57 @@ describe('Toaster live/offline parity', () => {
             expect(padValue(live, 0, 'resonator_tuning')).toBe(mode);
             expect(sent).toEqual(live);
             expect(captureLiveMessages()).toEqual(live);
+        }
+    });
+
+    it('writes one articulation per 909 pad after its engine selection, even when the saved control is absent', () => {
+        const live: Message[] = [];
+        registerToasterDevice(DEVICE_ID);
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => live.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                live.push({ type: 'padParam', pad, name, value }),
+        });
+
+        const cases = [
+            { engineType: 'hihat-open', engineId: 16, engineParams: {}, open: 1 },
+            { engineType: 'hihat-909', engineId: 17, engineParams: {}, open: 0 },
+            { engineType: 'hihat-909', engineId: 17, engineParams: { open: 1 }, open: 1 },
+            { engineType: 'hihat-909', engineId: 17, engineParams: { open: 0 }, open: 0 },
+            { engineType: 'hihat-909', engineId: 17, open: 0 },
+            { engineType: 'hihat-open', engineId: 16, engineParams: {}, open: 1 },
+        ] as const;
+
+        for (const entry of cases) {
+            const { engineType, engineId, open } = entry;
+            const hat = 'engineParams' in entry ? { engineType, engineParams: entry.engineParams } : { engineType };
+            const deviceState = { version: 1, data: { kit: { pads: [null, null, hat, hat] } } };
+            live.length = 0;
+            loadToasterKitPreset(DEVICE_ID, fromToasterKitState(deviceState));
+
+            expect(captureLiveMessages()).toEqual(live);
+            const { port, sent } = makeRecordingPort();
+            prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+            expect(sent).toEqual(live);
+
+            const nativePatch = projectToasterKitToNativePatch({ deviceState });
+            expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, nativePatch);
+
+            for (const pad of [2, 3]) {
+                expect(
+                    live.filter(
+                        (message) =>
+                            message.type === 'padParam' &&
+                            message.pad === pad &&
+                            (message.name === 'engine_type' || message.name === 'open')
+                    )
+                ).toEqual([
+                    { type: 'padParam', pad, name: 'engine_type', value: engineId },
+                    { type: 'padParam', pad, name: 'open', value: open },
+                ]);
+                expect(nativePatch[`pad${pad}_engine_type`]).toBe(engineId);
+                expect(nativePatch[`pad${pad}_open`]).toBe(open);
+            }
         }
     });
 

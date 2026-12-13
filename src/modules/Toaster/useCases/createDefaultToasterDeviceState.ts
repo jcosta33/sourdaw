@@ -8,6 +8,7 @@ export function createDefaultToasterDeviceState(): ReturnType<typeof toToasterKi
         with808ResonatorTuning({
             ...kit,
             modalVoicing: 'named',
+            percussionShaping: true,
             pads: kit.pads.map(withDefaultCymbalArticulation),
         })
     );
