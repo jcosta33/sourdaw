@@ -217,15 +217,15 @@ async function auditionPad(
         analyser.fftSize = 4096;
         output.connect(analyser);
         const samples = new Float32Array(analyser.fftSize);
-        const readPeak = () => {
-            analyser.getFloatTimeDomainData(samples);
+        const readPeak = (node: AnalyserNode) => {
+            node.getFloatTimeDomainData(samples);
             let peak = 0;
             for (const sample of samples) {
                 peak = Math.max(peak, Math.abs(sample));
             }
             return peak;
         };
-        const baselinePeak = readPeak();
+        const baselinePeak = readPeak(output);
         window.toasterPadAudition = new Promise((collect) => {
             button.addEventListener(
                 'click',
@@ -233,7 +233,7 @@ async function auditionPad(
                     const end = context.currentTime + 0.75;
                     let peak = 0;
                     const measure = () => {
-                        peak = Math.max(peak, readPeak());
+                        peak = Math.max(peak, readPeak(analyser));
                         if (context.currentTime < end) {
                             requestAnimationFrame(measure);
                         } else {
