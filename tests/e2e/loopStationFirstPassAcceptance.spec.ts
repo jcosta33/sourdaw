@@ -28,9 +28,11 @@ type RingReceipt = {
     stopRequested: boolean;
     expectedStopCount: number | null;
 };
+type CaptureFrames = { frame: number; count: number };
 type CaptureProbe = {
     node: AudioWorkletNode;
-    readFrames: () => { frame: number; count: number } | null;
+    readFrames: () => CaptureFrames | null;
+    holdPublicationInFlight: (capture: CaptureFrames) => void;
     stoppedSamples: number | null;
     ringReceipt?: {
         sideband: Int32Array;
@@ -279,6 +281,26 @@ async function attachAudioWitness(
                                 return null;
                             }
                             return { frame: publication.sampleZeroContextFrame, count: publication.sampleCount };
+                        },
+                        holdPublicationInFlight: ({ frame, count }) => {
+                            const fixtureControl = new Int32Array(
+                                new SharedArrayBuffer(controlInts * Int32Array.BYTES_PER_ELEMENT)
+                            );
+                            clock.beginRecordingRingWrite(fixtureControl);
+                            clock.storeRecordingSampleZeroContextFrame(fixtureControl, frame);
+                            clock.storeRecordingSampleCount(fixtureControl, count);
+                            clock.completeRecordingRingWrite(fixtureControl);
+                            clock.beginRecordingRingWrite(fixtureControl);
+                            // Redirect only this test probe so the live recorder can keep publishing.
+                            control = fixtureControl;
+                            if (
+                                clock.readRecordingPublication(fixtureControl).status !== 'retry' ||
+                                probe.readFrames() !== null
+                            ) {
+                                throw new Error(
+                                    'The in-flight stereo publication must make the capture probe return null'
+                                );
+                            }
                         },
                     };
                     witness.captures.push(probe);
@@ -917,6 +939,22 @@ async function waitForWitnessFrame(page: Page, frame: number): Promise<void> {
         .toBeGreaterThanOrEqual(frame);
 }
 
+async function waitForAdmittedStereoOverdub(page: Page): Promise<CaptureFrames> {
+    let capture: CaptureFrames | null | undefined;
+    await expect
+        .poll(async () => {
+            capture = await page.evaluate(() =>
+                (window as WitnessWindow).__firstPassWitness?.captures[1]?.readFrames()
+            );
+            return capture;
+        })
+        .toBeTruthy();
+    if (!capture) {
+        throw new Error('The overdub did not admit the independent stereo input');
+    }
+    return capture;
+}
+
 async function readWitnessLaunch(page: Page, index: number): Promise<Launch> {
     const read = () => page.evaluate((i) => (window as WitnessWindow).__firstPassWitness?.launches.at(i), index);
     await expect.poll(read).toBeDefined();
@@ -1075,15 +1113,19 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     await waitForWitnessFrame(page, startGestureFrame);
     await record.click();
     await expect(region.getByText('Dub', { exact: true })).toBeVisible();
-    await expect
-        .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[1]?.readFrames()))
-        .toBeTruthy();
+    const admittedCapture = await waitForAdmittedStereoOverdub(page);
+    const markerAdmission = { ...base, admittedCapture };
 
-    const program = await page.evaluate(({ frame, frames }) => {
+    const program = await page.evaluate(({ frame, frames, admittedCapture }) => {
         const witness = (window as WitnessWindow).__firstPassWitness;
         const input = (window as MarkerInputWindow).__loopStationMarkerInput;
-        const capture = witness?.captures[1]?.readFrames();
-        if (!witness || !input || !capture) {
+        const overdub = witness?.captures[1];
+        if (!witness || !input || !overdub) {
+            throw new Error('Missing browser stereo overdub fixture');
+        }
+        overdub.holdPublicationInFlight(admittedCapture);
+        const capture = overdub.readFrames();
+        if (!capture) {
             throw new Error('The overdub did not admit the independent stereo input');
         }
         const alignedStart = capture.frame - witness.offsetFrames;
@@ -1096,7 +1138,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
         ];
         input.schedule(markers);
         return { firstWrap, alignedStart, markers };
-    }, base);
+    }, markerAdmission);
 
     await waitForWitnessFrame(page, program.firstWrap + 2 * base.frames + Math.round(0.5 * base.frames));
     await finish.click();
@@ -1312,15 +1354,19 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
     await waitForWitnessFrame(page, start);
     await record.click();
     await expect(region.getByText('Dub', { exact: true })).toBeVisible();
-    await expect
-        .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[1]?.readFrames()))
-        .toBeTruthy();
+    const admittedCapture = await waitForAdmittedStereoOverdub(page);
+    const markerAdmission = { ...base, admittedCapture };
 
-    const program = await page.evaluate(({ frame, frames }) => {
+    const program = await page.evaluate(({ frame, frames, admittedCapture }) => {
         const witness = (window as WitnessWindow).__firstPassWitness;
         const input = (window as MarkerInputWindow).__loopStationMarkerInput;
-        const capture = witness?.captures[1]?.readFrames();
-        if (!witness || !input || !capture) {
+        const overdub = witness?.captures[1];
+        if (!witness || !input || !overdub) {
+            throw new Error('Missing browser stereo overdub fixture');
+        }
+        overdub.holdPublicationInFlight(admittedCapture);
+        const capture = overdub.readFrames();
+        if (!capture) {
             throw new Error('The overdub did not admit the independent stereo input');
         }
         const compensation = witness.offsetFrames;
@@ -1333,7 +1379,7 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
         ];
         input.schedule(markers);
         return { compensation, firstFull, markers };
-    }, base);
+    }, markerAdmission);
     await waitForWitnessFrame(page, program.firstFull + 4 * base.frames);
     await expect(region.getByText('Dub', { exact: true })).toBeVisible();
     await expect(region.getByText('1L', { exact: true })).toBeVisible();
