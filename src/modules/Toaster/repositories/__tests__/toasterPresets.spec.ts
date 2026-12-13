@@ -169,6 +169,16 @@ describe('TOASTER_PRESETS', () => {
         expect(pads?.slice(14, 16).map(({ engineType }) => engineType)).toEqual(['perc-generic', 'perc-generic']);
     });
 
+    it('uses the 909 models and gives each Rye 909 hat an explicit articulation in choke group 1', () => {
+        const rye = TOASTER_PRESETS.find((preset) => preset.id === '909-punchy');
+
+        expect(rye?.kit.pads.slice(2, 5)).toMatchObject([
+            { id: 2, name: 'CH', engineType: 'hihat-909', engineParams: { open: 0, cymbal_source: 1 }, chokeGroup: 1 },
+            { id: 3, name: 'OH', engineType: 'hihat-909', engineParams: { open: 1, cymbal_source: 1 }, chokeGroup: 1 },
+            { id: 4, name: 'Clap', engineType: 'clap-909', engineParams: {} },
+        ]);
+    });
+
     it('stores the audible FM voicing controls on metallic pads', () => {
         const metallic = TOASTER_PRESETS.find((preset) => preset.id === 'fm-metallic');
 

@@ -1,8 +1,8 @@
 //! Pad configuration for a single drum pad in the Toaster drum machine.
 
 use super::engines::{
-    cymbal::CymbalArticulation, hand_percussion::HandPercussionArticulation, modal::ModalPreset,
-    DrumEngineType,
+    cymbal::CymbalArticulation, hand_percussion::HandPercussionArticulation,
+    hihat_909::CYMBAL_SOURCE, modal::ModalPreset, DrumEngineType,
 };
 use crate::params::{DECAY, DRIVE, TONE, TUNE};
 use crate::primitives::{normalized_cutoff_from_hz, normalized_resonance_from_q};
@@ -103,6 +103,7 @@ pub struct Pad {
     pub cymbal_articulation: CymbalArticulation,
     pub hand_percussion_articulation: HandPercussionArticulation,
     pub is_open: bool,
+    pub use_cymbal_buffer: bool,
 }
 
 impl Pad {
@@ -140,6 +141,7 @@ impl Pad {
             cymbal_articulation: CymbalArticulation::Legacy,
             hand_percussion_articulation: HandPercussionArticulation::Legacy,
             is_open: false,
+            use_cymbal_buffer: false,
         }
     }
 
@@ -155,6 +157,7 @@ impl Pad {
         self.feedback = None;
         self.cymbal_articulation = CymbalArticulation::Legacy;
         self.hand_percussion_articulation = HandPercussionArticulation::Legacy;
+        self.use_cymbal_buffer = false;
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
@@ -269,6 +272,7 @@ impl Pad {
                     HandPercussionArticulation::from_pad_value(value)
             }
             "open" => self.is_open = value > 0.5,
+            CYMBAL_SOURCE => self.use_cymbal_buffer = value == 1.0,
             _ => {}
         }
     }

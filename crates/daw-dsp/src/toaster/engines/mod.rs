@@ -236,12 +236,14 @@ pub enum DrumSynthEngine {
 
 pub struct DrumEngineResources {
     hihat_909_buffer: HiHat909Buffer,
+    hihat_909_cymbal_buffer: HiHat909Buffer,
 }
 
 impl DrumEngineResources {
     pub fn new() -> Self {
         Self {
             hihat_909_buffer: HiHat909Engine::generate_buffer(),
+            hihat_909_cymbal_buffer: HiHat909Engine::generate_cymbal_buffer(),
         }
     }
 }
@@ -328,9 +330,10 @@ impl DrumSynthEngine {
         resources: &DrumEngineResources,
     ) -> Self {
         if engine_type == DrumEngineType::HiHat909 {
-            return Self::HiHat909(HiHat909Engine::with_buffer(
+            return Self::HiHat909(HiHat909Engine::with_buffers(
                 sample_rate,
                 resources.hihat_909_buffer.clone(),
+                resources.hihat_909_cymbal_buffer.clone(),
             ));
         }
 
@@ -387,6 +390,7 @@ impl DrumSynthEngine {
             Self::Kick(engine) => engine.reset_base_freq(),
             Self::Tom(engine) => engine.reset_base_freq(),
             Self::FmPerc(engine) => engine.reset_engine_params(),
+            Self::HiHat909(engine) => engine.reset_cymbal_source(),
             Self::Modal(engine) => engine.reset_engine_params(modal_preset),
             Self::Perc(engine)
             | Self::Cowbell(engine)
