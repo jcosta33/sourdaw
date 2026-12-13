@@ -59,8 +59,6 @@
                 "components.json",
                 "eslint-suppressions.json",
                 "eslint.config.mjs",
-                "eslint.size-baseline.d.mts",
-                "eslint.size-baseline.mjs",
                 "index.html",
                 "knip.json",
                 "oxlint-quality-baseline.json",
@@ -73,7 +71,6 @@
                 "tsconfig.eslint-config.json",
                 "tsconfig.eslint.json",
                 "tsconfig.json",
-                "tsconfig.scripts.json",
                 "vercel.json",
                 "vite-env.d.ts",
                 "vite.config.ts"
@@ -1394,13 +1391,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:a238ff1e108b3a3318290511ba2e43cc864c612f806142dfa28ad1b6a0ccd12a",
+                "daw-dsp sha256:625fc592e1cac93cf44547ad16150b9c1f96f553df6c55a4ab4fdf32132ed182",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:5131ac52166b350eba75fc47c4b23964b1bb0e8ed516585429808d883683093a"
+                "scoring sha256:35e885aa8d8e5fd8ce499a8fb6afaf6492823ec492180e1b65f78ff818f86c6e"
             ],
             "digests": [
-                "sha256:de82083b8c68218610f1b24a92a5973f3da6be7fd0c113a39ff3007539a088da:public/wasm/manifest.json"
+                "sha256:932938db04cae97ec00ddfbe00abe8a7f3d1ed450ddc0ac06086a5c6a6bd940c:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1951,7 +1948,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "de82083b8c68218610f1b24a92a5973f3da6be7fd0c113a39ff3007539a088da"
+            "sha256": "932938db04cae97ec00ddfbe00abe8a7f3d1ed450ddc0ac06086a5c6a6bd940c"
         }
     ],
     "externalReferences": [

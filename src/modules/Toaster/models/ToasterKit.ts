@@ -111,6 +111,8 @@ export type ToasterKit = {
     morph?: MorphState;
     /** Old kits omit this flag and keep the circuit voices’ original drive behavior. */
     circuitCrunch?: boolean;
+    /** Old kits omit this flag and keep the original circuit and FM voicing. */
+    percussionShaping?: true;
     swing: number; // 0-1
     masterGain: number; // 0-2
     reverbMix: number; // 0-1

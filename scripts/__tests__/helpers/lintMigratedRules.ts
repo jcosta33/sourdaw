@@ -15,6 +15,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 
 import { type Linter } from 'eslint';
 
+import { readNativeSizeBaseline } from '../../lintSizeCeilings.ts';
 import { ensureServerDependencies } from '../../runLint.ts';
 
 type Diagnostic = { ruleId: string; message: string; severity: string };
@@ -159,25 +160,21 @@ export function lintMigratedRules(code: string, filename = 'src/app/example.ts',
     );
 }
 
-/** Read-only probe of a real baseline path, so literal warning scopes are exercised. */
-export function lintMigratedFile(filename: string) {
-    return lintOxlintFixture(resolve(filename), '.oxlint-plugins.json', false);
-}
-
-/** Exercise the complete production policy at its literal baseline path without editing source. */
+/** Exercise the unchanged production config at a warning member, or a regular path after burn-down. */
 export function lintBaselineMigratedRules(code: string) {
     const root = mkdtempSync(join(tmpdir(), 'lint-warning-policy-'));
     const config = resolve('.oxlint-plugins.json');
     const copiedConfig = join(root, '.oxlint-plugins.json');
-    const fixture = 'scripts/resourceGuard.ts';
+    const fixture = readNativeSizeBaseline(process.cwd())[0] ?? 'scripts/size-warning-probe.ts';
     try {
         copyFileSync(config, copiedConfig);
         mkdirSync(join(root, 'scripts'));
         symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'dir');
         symlinkSync(resolve('scripts/lint'), join(root, 'scripts/lint'), 'dir');
+        mkdirSync(dirname(join(root, fixture)), { recursive: true });
         writeFileSync(join(root, fixture), code);
         if (!readFileSync(config).equals(readFileSync(copiedConfig))) {
-            throw new Error('The isolated fixture must retain identical production config bytes');
+            throw new Error('Production config bytes changed');
         }
         return lintOxlintFixture(fixture, '.oxlint-plugins.json', false, root);
     } finally {

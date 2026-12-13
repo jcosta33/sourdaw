@@ -154,6 +154,33 @@ fn fm_kick_tone_adds_two_fm_sidebands_that_decay_faster_than_the_body() {
 }
 
 #[test]
+fn fm_kick_preserves_explicit_zero_depth_in_both_percussion_shaping_modes() {
+    for rate in [44_100, 48_000] {
+        let mut carrier = engine_for(rate, FM_KICK_WIRE_ID);
+        carrier.set_pad_param(0, "tone", 0.0);
+        let unmodulated = hit(&mut carrier, rate, 60, false);
+
+        for mode in [0.0, 1.0] {
+            let mut engine = engine_for(rate, FM_KICK_WIRE_ID);
+            engine.set_param("percussion_shaping", mode);
+            let modulated = hit(&mut engine, rate, 60, false);
+            assert!(
+                modulated != unmodulated,
+                "without an override, the kick's stock Tone must modulate it"
+            );
+
+            engine.set_pad_param(0, "mod_amount", 0.0);
+            let explicit_zero = hit(&mut engine, rate, 60, false);
+            assert_same_pcm(
+                &explicit_zero,
+                &unmodulated,
+                &format!("{rate} Hz, shaping mode {mode}: zero depth must override Tone"),
+            );
+        }
+    }
+}
+
+#[test]
 fn fm_kick_retriggers_and_releases_to_silence() {
     for rate in [44_100, 48_000] {
         let mut engine = engine_for(rate, FM_KICK_WIRE_ID);
