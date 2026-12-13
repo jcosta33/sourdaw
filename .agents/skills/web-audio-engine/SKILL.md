@@ -60,7 +60,7 @@ Update the changed parameter, the changed routing edge, the affected nodes. Neve
 
 Rebuild the graph from project truth. Never piggyback on live playback state or UI timing.
 
-Graph construction owns each acquired device strategy until it transfers the completed graph to the render; both failed builds and settled renders release their own strategies. A one-shot resampler owns its source connection through the render promise, and PCM allocation alone uses `AudioBuffer`. `OfflineAudioContext` has no general close or abort operation: retain per-render cancellation checkpoints and signals, and let a started one-shot render settle before disconnecting its source. Preserve each adapter's rate, frame rounding and cancellation rules.
+Own and release offline graph and resampling resources at their operation boundaries; use `AudioBuffer` for PCM allocation. Follow the [offline ownership contract](../../../docs/architecture/01-system.md#74-runtime-state-is-runtime-owned) for cancellation, settlement and adapter-specific rules.
 
 **Why:** the live engine carries transient runtime state; reusing it makes exports non-deterministic.
 
