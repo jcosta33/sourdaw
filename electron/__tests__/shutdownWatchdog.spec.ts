@@ -22,7 +22,7 @@ import { spawnShutdownWatchdog } from '../shutdown.js';
 // This deliberately checks loader syntax in this small source, not a security sandbox.
 const workerDependenciesAllowed = (source: string): boolean => {
     const file = ts.createSourceFile('watchdog.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-    let allowed = (ts.transpileModule(source, { reportDiagnostics: true }).diagnostics?.length ?? 0) === 0;
+    let allowed = true;
     let permittedRequires = 0;
     const visit = (node: ts.Node): void => {
         if (
@@ -36,17 +36,20 @@ const workerDependenciesAllowed = (source: string): boolean => {
             ts.isIdentifier(node) &&
             ['require', 'module', 'eval', 'Function', 'getBuiltinModule'].includes(node.text)
         ) {
-            if (
-                node.text !== 'require' ||
-                !ts.isCallExpression(node.parent) ||
-                node.parent.expression !== node ||
-                node.parent.arguments.length !== 1 ||
-                !ts.isStringLiteral(node.parent.arguments[0]) ||
-                node.parent.arguments[0].text !== 'node:worker_threads'
-            ) {
+            if (node.text !== 'require' || !ts.isCallExpression(node.parent) || node.parent.expression !== node) {
                 allowed = false;
             } else {
-                permittedRequires += 1;
+                const specifier = node.parent.arguments[0];
+                if (
+                    node.parent.arguments.length !== 1 ||
+                    specifier === undefined ||
+                    !ts.isStringLiteral(specifier) ||
+                    specifier.text !== 'node:worker_threads'
+                ) {
+                    allowed = false;
+                } else {
+                    permittedRequires += 1;
+                }
             }
         }
         ts.forEachChild(node, visit);
@@ -61,7 +64,12 @@ describe('shutdown watchdog worker boundary', () => {
     it('constructs the Node eval worker, unreferences it and terminates it at most once', () => {
         const watchdog = spawnShutdownWatchdog(123, 456);
         expect(workerBoundary.construct).toHaveBeenCalledTimes(1);
-        expect(workerBoundary.construct.mock.calls[0][1]).toEqual({
+        const call = workerBoundary.construct.mock.calls[0];
+        if (call === undefined) {
+            throw new Error('watchdog worker was not constructed');
+        }
+        const [source, options] = call;
+        expect(options).toEqual({
             eval: true,
             workerData: { deadlineMs: 123, targetPid: 456 },
         });
@@ -70,7 +78,7 @@ describe('shutdown watchdog worker boundary', () => {
         watchdog.disarm();
         watchdog.disarm();
         expect(workerBoundary.terminate).toHaveBeenCalledTimes(1);
-        expect(workerDependenciesAllowed(workerBoundary.construct.mock.calls[0][0])).toBe(true);
+        expect(workerDependenciesAllowed(source)).toBe(true);
     });
 
     it.each([

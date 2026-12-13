@@ -322,14 +322,25 @@ describe('quit cascade synchronous watchdog bound (issue #2096)', () => {
             stderr: string;
             stdout: string;
         }>((resolve, reject) => {
+            let timedOut = false;
+            let processError: Error | undefined;
             const timeoutTimer = setTimeout(() => {
+                timedOut = true;
                 child.kill('SIGKILL');
-                reject(new Error(`Process timed out waiting for exit. Stderr: ${stderr}`));
             }, 4_000);
 
+            child.on('error', (error) => {
+                processError = error;
+            });
             child.on('close', (code, signal) => {
                 clearTimeout(timeoutTimer);
-                resolve({ code, signal, elapsedMs: Date.now() - start, stderr, stdout });
+                if (processError !== undefined) {
+                    reject(new Error(`Shutdown child process error: ${processError.message}`));
+                } else if (timedOut) {
+                    reject(new Error(`Shutdown child exceeded parent safety fuse. Stderr: ${stderr}`));
+                } else {
+                    resolve({ code, signal, elapsedMs: Date.now() - start, stderr, stdout });
+                }
             });
         });
         return { child, exitPromise };
