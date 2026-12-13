@@ -124,7 +124,27 @@ describe('TOASTER_PRESETS', () => {
 
         expect(classic?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
         expect(punchy?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
-        expect(classic?.kit.pads.slice(6, 9).map((pad) => pad.engineType)).toEqual(['tom', 'tom', 'tom']);
+        expect(punchy?.kit.pads.slice(6, 9).map((pad) => pad.engineType)).toEqual(['tom', 'tom', 'tom']);
+    });
+
+    it('loads the 808 toms, maracas and two congas on their named factory pads', () => {
+        const classic = TOASTER_PRESETS.find((preset) => preset.id === '808-classic');
+        const pads = classic?.kit.pads;
+
+        expect(pads?.slice(6, 9).map(({ engineType }) => engineType)).toEqual([
+            'tom-808-low',
+            'tom-808-mid',
+            'tom-808-high',
+        ]);
+        expect(pads?.slice(11, 14).map(({ engineType }) => engineType)).toEqual([
+            'maracas',
+            'conga-808-low',
+            'conga-808-high',
+        ]);
+        expect(pads?.slice(14, 16)).toMatchObject([
+            { id: 14, midiNote: 50, name: 'Low FM Block', engineType: 'fm-perc' },
+            { id: 15, midiNote: 51, name: 'FM Ping', engineType: 'fm-perc' },
+        ]);
     });
 
     it('stores the audible FM voicing controls on metallic pads', () => {
