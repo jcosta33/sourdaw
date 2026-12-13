@@ -3,6 +3,7 @@ import { desktopListen } from '#/utils/desktopBridge';
 import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 
 import { type MidiInputInfo, type WebMidiInputMessage } from '../../../models/WebMidiTypes';
+import { connectStoreProjection } from '../connectStoreProjection';
 import { getMidiAccess } from '../getMidiAccess';
 import { getState } from '../getState';
 import { persistInputId } from '../persistInputId';
@@ -12,8 +13,6 @@ import { NATIVE_IDENTITY_SCHEME, WEB_MIDI_IDENTITY_SCHEME } from '../selectedInp
 import { setMidiAccess } from '../setMidiAccess';
 import { setNativeMode } from '../setNativeMode';
 import { setState } from '../setState';
-// Side-effect: registers the store sync subscription before any setState below.
-import '../store';
 import { webMidiRuntime } from '../state';
 
 import { detachActiveInput } from './detachActiveInput';
@@ -309,6 +308,11 @@ type InitWebMidiInput = {
 };
 
 export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<boolean> {
+    const initGeneration = claimInitGeneration();
+    connectStoreProjection();
+    if (!isCurrentInit(initGeneration)) {
+        return false;
+    }
     const capabilities = getPlatformCapabilities();
     const state = getState();
 
@@ -317,7 +321,6 @@ export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<
         return false;
     }
 
-    const initGeneration = claimInitGeneration();
     let webMidiFailure: string | null = null;
     let webMidiDenied = false;
 

@@ -594,6 +594,8 @@ A repository may access:
 - plugin host bridges
 - MIDI APIs
 
+Repository projections that subscribe to state connect explicitly during lifecycle initialization. Own the disposer, make repeated initialization idempotent, and detach on teardown.
+
 ### Good repository behavior
 
 - translate inputs/outputs

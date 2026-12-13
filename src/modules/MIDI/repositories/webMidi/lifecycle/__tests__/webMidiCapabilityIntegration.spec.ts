@@ -66,6 +66,84 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         }
     });
 
+    it('does not project repository changes before explicit initialization', async () => {
+        const { initWebMidi } = await import('../initWebMidi');
+        const { webMidiStore } = await import('../../../../stores/webMidiStore');
+        const { setState } = await import('../../setState');
+        const notify = vi.fn();
+        webMidiStore.subscribe(notify);
+        setState({ enumerationError: 'before init' });
+        expect(webMidiStore.value?.enumerationError).toBeNull();
+        expect(notify).not.toHaveBeenCalled();
+        expect(initWebMidi).toBeTypeOf('function');
+    });
+
+    it('connects once, clears on teardown, and reconnects on initialization', async () => {
+        vi.stubGlobal('navigator', { requestMIDIAccess: vi.fn().mockResolvedValue(browserAccess('keyboard')) });
+        const { initWebMidi } = await import('../initWebMidi');
+        const { destroyWebMidi } = await import('../destroyWebMidi');
+        const { setState } = await import('../../setState');
+        const { webMidiStore } = await import('../../../../stores/webMidiStore');
+        const notify = vi.fn();
+        webMidiStore.subscribe(notify);
+        setState({ enumerationError: 'before init' });
+        const first = initWebMidi({ onMidiMessage: vi.fn() });
+        expect(webMidiStore.value?.enumerationError).toBe('before init');
+        await first;
+        await initWebMidi({ onMidiMessage: vi.fn() });
+        notify.mockClear();
+        setState({ enumerationError: 'active' });
+        expect(notify).toHaveBeenCalledOnce();
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        expect(webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
+        notify.mockClear();
+        setState({ enumerationError: 'detached' });
+        expect(webMidiStore.value?.enumerationError).toBe('active');
+        expect(notify).not.toHaveBeenCalled();
+        await initWebMidi({ onMidiMessage: vi.fn() });
+        notify.mockClear();
+        setState({ enumerationError: 'reconnected' });
+        expect(notify).toHaveBeenCalledOnce();
+        expect(webMidiStore.value?.enumerationError).toBe('reconnected');
+    });
+
+    it('does not open a device when a seed subscriber tears down', async () => {
+        const requestMIDIAccess = vi.fn().mockResolvedValue(browserAccess('keyboard'));
+        vi.stubGlobal('navigator', { requestMIDIAccess });
+        const { initWebMidi } = await import('../initWebMidi');
+        const { destroyWebMidi } = await import('../destroyWebMidi');
+        const { webMidiStore } = await import('../../../../stores/webMidiStore');
+        const unsubscribe = webMidiStore.subscribe(() => {
+            unsubscribe();
+            destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        });
+        expect(await initWebMidi({ onMidiMessage: vi.fn() })).toBe(false);
+        expect(requestMIDIAccess).not.toHaveBeenCalled();
+    });
+
+    it('retains one projection when teardown notification starts a replacement', async () => {
+        vi.stubGlobal('navigator', { requestMIDIAccess: vi.fn().mockResolvedValue(browserAccess('keyboard')) });
+        const { initWebMidi } = await import('../initWebMidi');
+        const { destroyWebMidi } = await import('../destroyWebMidi');
+        const { setState } = await import('../../setState');
+        const { webMidiStore } = await import('../../../../stores/webMidiStore');
+        await initWebMidi({ onMidiMessage: vi.fn() });
+        const notify = vi.fn();
+        let replacement: Promise<boolean> | undefined;
+        const unsubscribe = webMidiStore.subscribe(() => {
+            notify();
+            unsubscribe();
+            replacement = initWebMidi({ onMidiMessage: vi.fn() });
+        });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        expect(notify).toHaveBeenCalledOnce();
+        expect(await replacement).toBe(true);
+        const next = vi.fn();
+        webMidiStore.subscribe(next);
+        setState({ enumerationError: 'replacement' });
+        expect(next).toHaveBeenCalledOnce();
+    });
+
     it('uses the captured native route even when Web MIDI appears after startup', async () => {
         setDesktopMarker(true);
         const { getPlatformCapabilities } = await import('#/utils/platformCapabilities');
