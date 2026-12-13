@@ -3,8 +3,8 @@
  * No I/O — mathematical functions for interpolating and shaping automation curves.
  */
 
-import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 import { evaluateAutomationCurve } from '#/utils/automationCurve';
+import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { type AutomationPoint } from '../models/AutomationViewTypes';
 
