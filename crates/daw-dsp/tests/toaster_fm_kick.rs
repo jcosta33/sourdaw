@@ -80,6 +80,38 @@ fn magnitude(pcm: &[f32], rate: u32, hz: f64) -> f64 {
 }
 
 #[test]
+fn fm_kick_requires_an_exact_wire_id() {
+    for rate in [44_100, 48_000, 96_000] {
+        let render = |wire_id| {
+            let mut engine = engine_for(rate, 0);
+            engine.set_pad_param(0, "engine_type", wire_id);
+            hit(&mut engine, rate, 60, false)
+        };
+        let wire_id = FM_KICK_WIRE_ID as f32;
+        let fm_kick = render(wire_id);
+        let generic_kick = render(0.0);
+        let unknown = render(99.0);
+        let fractional = render(wire_id + 0.5);
+
+        assert!(peak(&fm_kick) > 0.01, "{rate} Hz: FM Kick must sound");
+        assert_ne!(
+            fm_kick, generic_kick,
+            "{rate} Hz: exact FM Kick must differ from Kick"
+        );
+        assert_same_pcm(
+            &unknown,
+            &generic_kick,
+            "unknown wire must fall back to Kick",
+        );
+        assert_same_pcm(
+            &fractional,
+            &generic_kick,
+            "fractional FM Kick wire must fall back to Kick",
+        );
+    }
+}
+
+#[test]
 fn fm_kick_sweeps_into_a_low_pitched_body_and_tracks_tune_and_midi() {
     for rate in [44_100, 48_000] {
         let mut engine = engine_for(rate, FM_KICK_WIRE_ID);

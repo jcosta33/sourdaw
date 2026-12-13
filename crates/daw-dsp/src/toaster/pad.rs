@@ -227,7 +227,7 @@ impl Pad {
                     // These new IDs leave fractional inputs on their previous fallback.
                     34 if value == 34.0 => DrumEngineType::Brush,
                     35 if value == 35.0 => DrumEngineType::CrossStick,
-                    FM_KICK_WIRE_ID => DrumEngineType::FmKick,
+                    FM_KICK_WIRE_ID if value == FM_KICK_WIRE_ID as f32 => DrumEngineType::FmKick,
                     _ => DrumEngineType::Kick,
                 };
                 // 7 is the original modal route. Every selection replaces
