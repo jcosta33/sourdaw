@@ -206,6 +206,26 @@ export function createDefaultPad(index: number): PadState {
     };
 }
 
+const CYMBAL_ARTICULATION = { ride: 1, crash: 2 };
+
+export function withCymbalArticulation(pad: PadState, articulation: keyof typeof CYMBAL_ARTICULATION): PadState {
+    return {
+        ...pad,
+        engineParams: { ...pad.engineParams, cymbal_articulation: CYMBAL_ARTICULATION[articulation] },
+    };
+}
+
+/** Opt the two cymbals in on a newly authored default pad layout. */
+export function withDefaultCymbalArticulation(pad: PadState): PadState {
+    if (pad.id === 9) {
+        return withCymbalArticulation(pad, 'crash');
+    }
+    if (pad.id === 10) {
+        return withCymbalArticulation(pad, 'ride');
+    }
+    return pad;
+}
+
 function createDefaultStep(): Step {
     return {
         active: false,

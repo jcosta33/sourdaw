@@ -226,9 +226,10 @@ impl DrumVoice {
         sample_rate: f32,
         circuit_crunch: bool,
     ) {
+        let level = velocity * pad.volume;
         self.active = true;
         self.pad_index = pad_index;
-        self.velocity = velocity;
+        self.velocity = level;
         self.age = 0;
         self.choke_multiplier = 1.0;
         self.choke_decay = 1.0;
@@ -287,7 +288,12 @@ impl DrumVoice {
         if pad.use_cymbal_buffer {
             engine.set_param(CYMBAL_SOURCE, 1.0);
         }
-        engine.trigger(velocity, sample_rate);
+        match engine {
+            DrumSynthEngine::Cymbal(engine) => {
+                engine.trigger_pad(pad.cymbal_articulation, velocity, level, sample_rate);
+            }
+            _ => engine.trigger(level, sample_rate),
+        }
 
         // Setup filter
         self.filter.reset();
