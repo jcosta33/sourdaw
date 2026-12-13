@@ -83,10 +83,15 @@ describe('generateShapePoints', () => {
 
     it('random produces points within the value range across the beat span', () => {
         const ambient = vi.spyOn(Math, 'random').mockReturnValue(0.1);
-        const result = generateShapePoints('random', 4, 8, 0.25, 0.75);
-        ambient.mockReturnValue(0.9);
-        const repeated = generateShapePoints('random', 4, 8, 0.25, 0.75);
-        ambient.mockRestore();
+        let result: AutomationPoint[];
+        let repeated: AutomationPoint[];
+        try {
+            result = generateShapePoints('random', 4, 8, 0.25, 0.75);
+            ambient.mockReturnValue(0.9);
+            repeated = generateShapePoints('random', 4, 8, 0.25, 0.75);
+        } finally {
+            ambient.mockRestore();
+        }
         const rng = createSeededRandom(4000);
         expect(result).toEqual(repeated);
         expect(result).toEqual(Array.from({ length: 9 }, (_, index) => pt(4 + index / 2, 0.25 + rng() * 0.5)));

@@ -634,9 +634,11 @@ Transformers are pure mapping functions between representations.
 
 Given the same inputs, a transformer must produce the same output. Pass a seed or captured time
 explicitly instead of reading ambient randomness or the clock. The static dependency guard checks
-direct property reads of clock and random APIs and direct Date calls or construction in production
-module `transformers/` source, including literal bracket and global-object forms. It does not trace calls through helpers or aliases, so code
-review must still check those paths. Creation factories outside this scope may mint values once.
+direct property reads of clock and random APIs, `Date()` with any arguments, and `new Date()` with
+no arguments in production module `transformers/` source, including literal bracket and global-object
+forms. `new Date(recordedTimestamp)` is allowed. The guard does not trace calls through helpers or
+aliases, so code review must still check those paths. Creation factories outside this scope may mint
+values once.
 
 Use them to map:
 

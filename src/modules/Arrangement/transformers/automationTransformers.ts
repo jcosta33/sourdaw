@@ -85,7 +85,6 @@ export function generateShapePoints(
             ];
 
         case 'random': {
-            // 8 random points
             const count = 8;
             const rng = createSeededRandom(Math.round(startBeat * 1000));
             const pts: AutomationPoint[] = [];
