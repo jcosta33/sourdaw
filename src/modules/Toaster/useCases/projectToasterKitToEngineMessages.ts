@@ -1,6 +1,7 @@
 import {
     BALANCED_TOASTER_VOICES,
     CALIBRATED_TOM_ENGINE_PARAM,
+    type DrumEngineType,
     type PadState,
     RESONATOR_TUNING_PARAM,
     type ToasterKit,
@@ -18,6 +19,13 @@ export type ToasterEngineMessage =
 export type ProjectToasterKitToEngineMessagesInput = {
     kit: ToasterKit;
 };
+
+const HI_HAT_OPEN_FLAGS = new Map<DrumEngineType, 0 | 1>([
+    ['hihat-open', 1],
+    ['hihat-fm-open', 1],
+    ['hihat-closed', 0],
+    ['hihat-fm-closed', 0],
+]);
 
 function projectKitParameterMessages(kit: ToasterKit): ToasterEngineMessage[] {
     return [
@@ -71,14 +79,11 @@ export function projectToasterKitToEngineMessages({
             messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: engineId });
         }
 
-        // The open/closed hi-hat pair share one engine index and are distinguished
-        // by this flag, so it travels with the engine type rather than being
-        // inferred later.
-        if (pad.engineType === 'hihat-open') {
-            messages.push({ type: 'padParam', pad: index, name: 'open', value: 1 });
-        }
-        if (pad.engineType === 'hihat-closed') {
-            messages.push({ type: 'padParam', pad: index, name: 'open', value: 0 });
+        // Each hat pair shares an engine ID. Send both articulations so
+        // changing a pad from open to closed resets the stored open flag.
+        const openFlag = HI_HAT_OPEN_FLAGS.get(pad.engineType);
+        if (openFlag !== undefined) {
+            messages.push({ type: 'padParam', pad: index, name: 'open', value: openFlag });
         }
 
         messages.push({ type: 'padParam', pad: index, name: 'volume', value: pad.volume });

@@ -1,5 +1,5 @@
 use assert_no_alloc::assert_no_alloc;
-use daw_dsp::toaster::engine::ToasterEngine;
+use daw_dsp::toaster::{engine::ToasterEngine, pad::FM_KICK_WIRE_ID};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -116,8 +116,11 @@ fn relative_shape_change(dry: &[f32], driven: &[f32]) -> f64 {
 }
 
 #[test]
-fn circuit_crunch_shapes_each_808_909_and_cr78_voice_at_both_velocities_and_sample_rates() {
-    for (wire_id, name) in CIRCUIT_VOICES {
+fn circuit_crunch_shapes_circuit_voices_and_fm_kick_at_both_velocities_and_sample_rates() {
+    for (wire_id, name) in CIRCUIT_VOICES
+        .into_iter()
+        .chain([(FM_KICK_WIRE_ID as f32, "FmKick")])
+    {
         for sample_rate in [44_100.0, SAMPLE_RATE] {
             let mut driven_powers = [0.0; 2];
             for (index, velocity) in [36.0, 112.0].into_iter().enumerate() {

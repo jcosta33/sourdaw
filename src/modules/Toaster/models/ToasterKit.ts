@@ -9,6 +9,7 @@ const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.475, 0.641, 0.514, 0.514, 0.589, 
 export type DrumEngineType =
     // Circuit-faithful 808
     | 'kick-808'
+    | 'fm-kick'
     | 'snare-808'
     | 'hihat-closed'
     | 'hihat-open'
@@ -32,6 +33,8 @@ export type DrumEngineType =
     // Generic / analog voices
     | 'kick-analog'
     | 'snare-analog'
+    | 'hihat-fm-closed'
+    | 'hihat-fm-open'
     | 'tom'
     | 'cymbal'
     | 'shaker'
