@@ -139,8 +139,7 @@ it.each([
 it('uses the saved factory gain once on a routed pad and its parent delay', () => {
     const state = getToasterPresetDeviceState('minimal-techno');
     expect(state).not.toBeNull();
-    const reopened: unknown = JSON.parse(JSON.stringify(state));
-    const patch = projectToasterKitToNativePatch({ deviceState: reopened });
+    const patch = projectToasterKitToNativePatch({ deviceState: state });
     const accent = { rate: 48_000, order: [5], velocity: 127, routed: [5] };
     const saved = measureAccent(patch, accent);
     const unity = measureAccent({ ...patch, master_gain: 1 }, accent);
