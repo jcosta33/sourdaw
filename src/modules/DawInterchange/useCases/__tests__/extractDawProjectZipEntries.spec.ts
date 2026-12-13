@@ -26,6 +26,7 @@ class ControlledWorker {
     static instances: ControlledWorker[] = [];
     static postMessageError: Error | undefined;
     static constructorError: Error | undefined;
+    received: DawProjectZipWorkerRequest | undefined;
     onmessage: ((event: MessageEvent<DawProjectZipWorkerResponse>) => void) | null = null;
     onerror: ((event: ErrorEvent) => void) | null = null;
     onmessageerror: ((event: MessageEvent) => void) | null = null;
@@ -34,7 +35,7 @@ class ControlledWorker {
             if (ControlledWorker.postMessageError) {
                 throw ControlledWorker.postMessageError;
             }
-            structuredClone(message, { transfer });
+            this.received = structuredClone(message, { transfer });
         }
     );
     terminate = vi.fn();
@@ -150,6 +151,8 @@ describe('extractDawProjectZipEntries', () => {
         worker?.respond({ type: 'success', entries: {} });
         await promise;
         expect([...backing]).toEqual([1, 2, 3, 4]);
+        expect([...new Uint8Array(worker!.received!.bytes)]).toEqual([2, 3]);
+        expect(worker?.received?.phase).toBe('audio');
         expect(worker?.postMessage.mock.calls[0]?.[0].bytes.byteLength).toBe(0);
     });
 
