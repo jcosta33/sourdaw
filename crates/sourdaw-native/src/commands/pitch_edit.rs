@@ -155,7 +155,7 @@ pub async fn commit_pitch_edit(request: PitchCommitRequest) -> Result<(), String
         write_committed_wav(&output_audio_path, spec.sample_rate, |writer| {
             write_mono_samples(writer, &out_samples)
         })
-        .map_err(PitchEditError::WriteFailed)
+        .map_err(PitchEditError::Write)
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
@@ -164,7 +164,7 @@ pub async fn commit_pitch_edit(request: PitchCommitRequest) -> Result<(), String
 
 /// Decode every interleaved sample before exposing the first channel to pitch processing.
 fn read_pitch_samples(path: &Path) -> Result<(WavSpec, Vec<f32>), PitchEditError> {
-    let mut reader = WavReader::open(path).map_err(PitchEditError::OpenFailed)?;
+    let mut reader = WavReader::open(path).map_err(PitchEditError::Open)?;
     let spec = reader.spec();
     let channels = spec.channels as usize;
     let samples = match spec.sample_format {
@@ -193,7 +193,7 @@ fn first_channel<T>(
 ) -> Result<Vec<f32>, PitchEditError> {
     let mut first = Vec::new();
     for (index, sample) in samples.enumerate() {
-        let sample = sample.map_err(PitchEditError::ReadFailed)?;
+        let sample = sample.map_err(PitchEditError::Read)?;
         if index % channels == 0 {
             first.push(convert(sample));
         }
@@ -256,17 +256,17 @@ impl std::error::Error for SampleWriteError {
 /// Why a pitch analysis or commit failed after its paths resolved.
 #[derive(Debug)]
 enum PitchEditError {
-    OpenFailed(hound::Error),
-    ReadFailed(hound::Error),
-    WriteFailed(AtomicWriteError<WavWriteError<SampleWriteError>>),
+    Open(hound::Error),
+    Read(hound::Error),
+    Write(AtomicWriteError<WavWriteError<SampleWriteError>>),
 }
 
 impl fmt::Display for PitchEditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OpenFailed(error) => write!(f, "Failed to open WAV: {}", error),
-            Self::ReadFailed(error) => write!(f, "Failed to read WAV: {}", error),
-            Self::WriteFailed(error) => error.fmt(f),
+            Self::Open(error) => write!(f, "Failed to open WAV: {}", error),
+            Self::Read(error) => write!(f, "Failed to read WAV: {}", error),
+            Self::Write(error) => error.fmt(f),
         }
     }
 }
@@ -274,8 +274,8 @@ impl fmt::Display for PitchEditError {
 impl std::error::Error for PitchEditError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::OpenFailed(error) | Self::ReadFailed(error) => Some(error),
-            Self::WriteFailed(error) => Some(error),
+            Self::Open(error) | Self::Read(error) => Some(error),
+            Self::Write(error) => Some(error),
         }
     }
 }
@@ -528,7 +528,7 @@ mod tests {
             format!("Failed to write sample: {}", hound::Error::TooWide)
         );
         assert_eq!(
-            PitchEditError::OpenFailed(hound::Error::Unsupported).to_string(),
+            PitchEditError::Open(hound::Error::Unsupported).to_string(),
             format!("Failed to open WAV: {}", hound::Error::Unsupported)
         );
     }
@@ -543,7 +543,7 @@ mod tests {
             write_mono_samples(writer, &[0.5f32])?;
             Err(SampleWriteError(hound::Error::TooWide))
         })
-        .map_err(PitchEditError::WriteFailed)
+        .map_err(PitchEditError::Write)
         .unwrap_err();
 
         assert_eq!(
