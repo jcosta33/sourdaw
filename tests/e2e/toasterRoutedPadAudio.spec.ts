@@ -140,7 +140,7 @@ async function commitDryWitnessKit(page: Page, route: PadRoute, padIndex: number
 
 type PadRoute = Awaited<ReturnType<typeof requirePadRoute>>;
 type StereoPeaks = [number, number];
-type PadCapture = { sampleRate: number; main: StereoPeaks; child: StereoPeaks };
+type PadCapture = { sampleRate: number; baselinePeak: number; main: StereoPeaks; child: StereoPeaks };
 
 declare global {
     var toasterPadCapture: Promise<PadCapture> | undefined;
@@ -197,25 +197,36 @@ async function captureAudition(page: Page, route: PadRoute) {
             const mainRight = attach(right);
             const childLeft = attach(childSplitter, 0);
             const childRight = attach(childSplitter, 1);
+            const taps = [mainLeft, mainRight, childLeft, childRight];
+            // Keep pre-trigger silence in the capture. Independent analysers
+            // may read different render quanta at the same AudioContext time.
+            const prerollFrames = Math.ceil(context.sampleRate * 0.03);
+            const readBaseline = () => Math.max(...taps.map((tap) => tap.peak(prerollFrames)));
+            const quietDeadline = context.currentTime + 2;
+            while (readBaseline() >= 0.000001 && context.currentTime < quietDeadline) {
+                await new Promise(requestAnimationFrame);
+            }
             globalThis.toasterPadCapture = new Promise((resolve) => {
                 element.addEventListener(
                     'mousedown',
                     () => {
+                        const baselinePeak = readBaseline();
                         const start = context.currentTime;
                         function read() {
                             if (context.currentTime < start + 0.42) {
                                 requestAnimationFrame(read);
                                 return;
                             }
-                            const frames = Math.round((context.currentTime - start) * context.sampleRate);
+                            const frames =
+                                prerollFrames + Math.round((context.currentTime - start) * context.sampleRate);
                             const main: StereoPeaks = [mainLeft.peak(frames), mainRight.peak(frames)];
                             const childPcm: StereoPeaks = [childLeft.peak(frames), childRight.peak(frames)];
-                            for (const tap of [mainLeft, mainRight, childLeft, childRight]) {
+                            for (const tap of taps) {
                                 tap.close();
                             }
                             child.preFaderTap.disconnect(childSplitter);
                             sink.disconnect();
-                            resolve({ sampleRate: context.sampleRate, main, child: childPcm });
+                            resolve({ sampleRate: context.sampleRate, baselinePeak, main, child: childPcm });
                         }
                         requestAnimationFrame(read);
                     },
@@ -230,6 +241,7 @@ async function captureAudition(page: Page, route: PadRoute) {
     if (!capture) {
         throw new Error('The isolated pad PCM capture was not armed');
     }
+    expect(capture.baselinePeak, 'The captured hit must start from silence on all taps').toBeLessThan(0.000001);
     return capture;
 }
 
