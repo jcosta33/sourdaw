@@ -281,7 +281,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                     tone: 0.3,
                     volume: 0.6,
                 },
-                { ...createDefaultPad(1), name: 'Brush', engineType: 'shaker', volume: 0.4 },
+                { ...createDefaultPad(1), name: 'Brush', engineType: 'brush', volume: 0.4 },
                 {
                     ...createDefaultPad(2),
                     name: 'Soft CH',
@@ -338,7 +338,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.5 },
             { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.5, decay: 0.15 },
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, tone: 0.5, decay: 0.6 },
-            { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'rimshot' },
+            { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'cross-stick' },
             ride(5, { decay: 0.8 }),
             { ...createDefaultPad(6), name: 'Floor Tom', engineType: 'tom', tune: -7 },
             { ...createDefaultPad(7), name: 'Rack Tom', engineType: 'tom', tune: 2 },
@@ -386,10 +386,10 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     kit('jazz-brush', 'Jazz Crouton', 'Jazz brushes kit — soft, swinging, intimate', ['jazz', 'brush', 'acoustic'], {
         pads: [
             { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.2, tone: 0.3, volume: 0.6 },
-            { ...createDefaultPad(1), name: 'Brush', engineType: 'shaker', volume: 0.5, tone: 0.4 },
+            { ...createDefaultPad(1), name: 'Brush', engineType: 'brush', volume: 0.5, tone: 0.4 },
             { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, volume: 0.5, tone: 0.4 },
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, volume: 0.4 },
-            { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'rimshot', volume: 0.5 },
+            { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'cross-stick', volume: 0.5 },
             ride(5, { decay: 0.7, volume: 0.5 }),
             ...factoryPadsFrom(6),
         ],

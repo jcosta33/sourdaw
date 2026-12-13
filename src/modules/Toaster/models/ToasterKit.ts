@@ -33,6 +33,9 @@ export type DrumEngineType =
     | 'cymbal'
     | 'shaker'
     | 'perc-generic'
+    // Acoustic snare articulations
+    | 'brush'
+    | 'cross-stick'
     // Melodic / textural
     | 'modal-tabla'
     | 'modal-bongo'
