@@ -375,6 +375,21 @@ describe('MasterChannelStrip queued typed value guard', () => {
 });
 
 describe('MasterChannelStrip gain clipboard admission', () => {
+    function textPayload(items: { data: Record<string, Promise<Blob>> }[]): Promise<Blob> {
+        expect(items).toHaveLength(1);
+        const item = items[0];
+        if (!item) {
+            throw new Error('Expected one clipboard item');
+        }
+        expect(Object.keys(item.data)).toEqual(['text/plain']);
+        const payload = item.data['text/plain'];
+        if (!payload) {
+            throw new Error('Expected a text/plain payload');
+        }
+        expect(payload).toBeInstanceOf(Promise);
+        return payload;
+    }
+
     function deferredWrite(writeText: (text: string) => Promise<void>) {
         vi.stubGlobal(
             'ClipboardItem',
@@ -383,7 +398,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             }
         );
         return vi.fn((items: { data: Record<string, Promise<Blob>> }[]) =>
-            items[0].data['text/plain'].then(
+            textPayload(items).then(
                 (blob) =>
                     new Promise<void>((resolve, reject) => {
                         const reader = new FileReader();
@@ -521,9 +536,9 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         });
         const writeText = vi.fn(() => Promise.resolve());
         deferredWrite(writeText);
-        let payload: Promise<Blob> | undefined;
+        const captured: { payload?: Promise<Blob> } = {};
         const write = vi.fn((items: { data: Record<string, Promise<Blob>> }[]) => {
-            payload = items[0].data['text/plain'];
+            captured.payload = textPayload(items);
             return Promise.reject(new Error('denied'));
         });
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write, writeText } });
@@ -548,8 +563,10 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             release.resolve();
             await release.promise;
         });
-        expect(payload).toBeDefined();
-        await expect(payload).rejects.toThrow('Copy observation is stale');
+        if (!captured.payload) {
+            throw new Error('Expected native write to receive a payload');
+        }
+        await expect(captured.payload).rejects.toThrow('Copy observation is stale');
         expect(writeText).not.toHaveBeenCalled();
         expect(external.notification).toHaveBeenCalledTimes(1);
     });
@@ -702,7 +719,11 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             release.resolve();
             await release.promise;
         });
-        await expect(write.mock.results[0].value).rejects.toThrow('Copy observation is stale');
+        const result = write.mock.results[0];
+        if (!result || result.type !== 'return') {
+            throw new Error('Expected native write to return a promise');
+        }
+        await expect(result.value).rejects.toThrow('Copy observation is stale');
         expect(writeText).not.toHaveBeenCalled();
         expect(project.read().transport.masterGain).toBe(80);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
@@ -778,7 +799,11 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             await release.promise;
         });
         await waitFor(() => expect(project.read().transport.masterGain).toBeCloseTo(82));
-        await expect(write.mock.results[0].value).rejects.toThrow('Copy observation is stale');
+        const result = write.mock.results[0];
+        if (!result || result.type !== 'return') {
+            throw new Error('Expected native write to return a promise');
+        }
+        await expect(result.value).rejects.toThrow('Copy observation is stale');
         expect(writeText).not.toHaveBeenCalled();
     });
 
