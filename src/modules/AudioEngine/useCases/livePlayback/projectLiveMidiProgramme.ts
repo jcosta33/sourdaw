@@ -310,13 +310,32 @@ type ClipProjectionInput = Readonly<{
     projectBeatToSeconds: (beat: number) => number;
 }>;
 
-function projectFrozenClipNotes({
-    clip,
-    track,
-    deviceType,
-    input,
-    projectBeatToSeconds,
-}: ClipProjectionInput): ProjectedNote[] {
+function admitPassNotes<Note extends MidiStoreState['notesByClipId'][string][number]>(
+    { clip, track, input }: ClipProjectionInput,
+    notes: readonly Note[],
+    probabilityClipId: string,
+    absoluteOccurrenceIndex: number
+): Note[] {
+    return applyTrackMidiFx({
+        midiFx: track.midiFx,
+        notes,
+        clip,
+        projectProbabilitySeed: input.probabilitySeed,
+        absoluteOccurrenceIndex,
+        selectProbability: input.selectProbability,
+    }).filter((note) =>
+        input.selectProbability({
+            projectProbabilitySeed: input.probabilitySeed,
+            clipId: probabilityClipId,
+            eventId: note.id,
+            absoluteOccurrenceIndex,
+            probabilityPercent: note.probability ?? 100,
+        })
+    );
+}
+
+function projectFrozenClipNotes(projection: ClipProjectionInput): ProjectedNote[] {
+    const { clip, track, deviceType, input, projectBeatToSeconds } = projection;
     const source = clip.midiTakeSource;
     if (!source) {
         return [];
@@ -346,22 +365,7 @@ function projectFrozenClipNotes({
         if (!window) {
             throw new Error('Invalid frozen MIDI take window');
         }
-        const admitted = applyTrackMidiFx({
-            midiFx: track.midiFx,
-            notes: window.notes,
-            clip,
-            projectProbabilitySeed: input.probabilitySeed,
-            absoluteOccurrenceIndex,
-            selectProbability: input.selectProbability,
-        }).filter((note) =>
-            input.selectProbability({
-                projectProbabilitySeed: input.probabilitySeed,
-                clipId: source.sourceClipId,
-                eventId: note.id,
-                absoluteOccurrenceIndex,
-                probabilityPercent: note.probability ?? 100,
-            })
-        );
+        const admitted = admitPassNotes(projection, window.notes, source.sourceClipId, absoluteOccurrenceIndex);
         const events = input.projectMidiEvents({
             events: admitted,
             clipId: source.sourceClipId,
@@ -394,15 +398,10 @@ function projectFrozenClipNotes({
 }
 
 /** The notes one clip contributes, expanded over its loop iterations. */
-function projectClipNotes({
-    clip,
-    track,
-    deviceType,
-    input,
-    projectBeatToSeconds,
-}: ClipProjectionInput): ProjectedNote[] {
+function projectClipNotes(projection: ClipProjectionInput): ProjectedNote[] {
+    const { clip, track, deviceType, input, projectBeatToSeconds } = projection;
     if (clip.midiTakeSource) {
-        return projectFrozenClipNotes({ clip, track, deviceType, input, projectBeatToSeconds });
+        return projectFrozenClipNotes(projection);
     }
     const sourceNotes = selectMidiNotesForRecordingPass(
         input.notesByClipId[clip.id] ?? [],
@@ -437,22 +436,7 @@ function projectClipNotes({
     const projected: ProjectedNote[] = [];
     for (let iteration = 0; iteration < loopPassGrid.passCount; iteration++) {
         const absoluteOccurrenceIndex = sourceOccurrenceOffset + iteration;
-        const admitted = applyTrackMidiFx({
-            midiFx: track.midiFx,
-            notes: sourceNotes,
-            clip,
-            projectProbabilitySeed: input.probabilitySeed,
-            absoluteOccurrenceIndex,
-            selectProbability: input.selectProbability,
-        }).filter((note) =>
-            input.selectProbability({
-                projectProbabilitySeed: input.probabilitySeed,
-                clipId: clip.id,
-                eventId: note.id,
-                absoluteOccurrenceIndex,
-                probabilityPercent: note.probability ?? 100,
-            })
-        );
+        const admitted = admitPassNotes(projection, sourceNotes, clip.id, absoluteOccurrenceIndex);
         const events = input.projectMidiEvents({
             events: admitted,
             clipId: clip.id,

@@ -153,6 +153,22 @@ function probableYeastNotes(
     );
 }
 
+function prepareFrozenYeastPassNotes(
+    track: SchedulerTrack,
+    clip: ReturnType<typeof resolveMidiWindowClips>[number],
+    midiState: MidiStoreState,
+    pass: { notes: readonly ScheduledMidiNote[]; absoluteOccurrenceIndex: number; startBeat: number }
+): ScheduledMidiNote[] {
+    return applyTrackMidiFx({
+        midiFx: track.midiFx,
+        notes: pass.notes,
+        clip,
+        projectProbabilitySeed: midiState.probabilitySeed,
+        absoluteOccurrenceIndex: pass.absoluteOccurrenceIndex,
+        selectProbability: shouldPlayMidiEvent,
+    }).map((note) => ({ ...note, startBeat: note.startBeat - pass.startBeat }));
+}
+
 function prepareFrozenClipYeastIterations(
     track: SchedulerTrack,
     clip: ReturnType<typeof resolveMidiWindowClips>[number],
@@ -205,14 +221,8 @@ function prepareFrozenClipYeastIterations(
             continue;
         }
         const routeId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
-        const sourceNotes = applyTrackMidiFx({
-            midiFx: track.midiFx,
-            notes: window.notes,
-            clip,
-            projectProbabilitySeed: midiState.probabilitySeed,
-            absoluteOccurrenceIndex,
-            selectProbability: shouldPlayMidiEvent,
-        }).map((note) => ({ ...note, startBeat: note.startBeat - passStart }));
+        const pass = { notes: window.notes, absoluteOccurrenceIndex, startBeat: passStart };
+        const sourceNotes = prepareFrozenYeastPassNotes(track, clip, midiState, pass);
         const descriptor = {
             routeId,
             clipId: frozenSource.sourceClipId,
