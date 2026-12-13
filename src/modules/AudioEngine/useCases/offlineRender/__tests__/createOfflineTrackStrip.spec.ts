@@ -23,6 +23,27 @@ describe('createOfflineTrackStrip', () => {
         mocks.buildDeviceChain.mockResolvedValue([]);
     });
 
+    it('does not acquire a device chain when mixer wiring fails and retries with a fresh strip', async () => {
+        const track = { id: 'track', name: 'Track', gain: 1, muted: false, pan: 0, devices: [] };
+        const failedContext = makeOfflineCtx();
+        const createGain = vi.mocked(failedContext.createGain);
+        const nodes = Array.from({ length: 5 }, () => ({ gain: { value: 0 }, connect: vi.fn() }));
+        nodes[1]!.connect.mockImplementationOnce(() => {
+            throw new Error('mixer connection failed');
+        });
+        for (const node of nodes) createGain.mockReturnValueOnce(node as unknown as GainNode);
+
+        await expect(createOfflineTrackStrip(failedContext, track)).rejects.toThrow('mixer connection failed');
+        expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
+
+        const strip = await createOfflineTrackStrip(makeOfflineCtx(), track);
+        expect(mocks.buildDeviceChain).toHaveBeenCalledOnce();
+        expect(strip.preFaderTap.connect).toHaveBeenCalledWith(strip.faderNode);
+        expect(strip.faderNode.connect).toHaveBeenCalledWith(strip.postFaderGain);
+        expect(strip.postFaderGain.connect).toHaveBeenCalledWith(strip.panNode);
+        expect(strip.panNode.connect).toHaveBeenCalledWith(strip.outputNode);
+    });
+
     /// Regression (M-037): the post-fader mute gain zeroed the strip for
     /// muted tracks, so stem exports of muted tracks were digital silence —
     /// contradicting the documented intent that stems carry the track's

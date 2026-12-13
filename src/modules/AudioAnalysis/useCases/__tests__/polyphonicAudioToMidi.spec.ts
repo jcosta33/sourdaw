@@ -1,5 +1,5 @@
 import { addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '@spotify/basic-pitch';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { polyphonicAudioToMidi } from '../polyphonicAudioToMidi';
 
@@ -83,6 +83,8 @@ describe('polyphonicAudioToMidi', () => {
         vi.mocked(noteFramesToTime).mockReturnValue([]);
     });
 
+    afterEach(() => vi.unstubAllGlobals());
+
     it('rejects conversion while Basic Pitch artifacts are withheld', async () => {
         releaseGate.basicPitch = false;
 
@@ -147,6 +149,58 @@ describe('polyphonicAudioToMidi', () => {
 
         expect(getCachedAudioBufferMock).toHaveBeenCalledWith({ bufferId: 'buf-1' });
         expect(basicPitchCtor).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases a rejected resample and retries in a fresh mono context', async () => {
+        vi.resetModules();
+        const { polyphonicAudioToMidi: convert } = await import('../polyphonicAudioToMidi');
+        getAllTracksMock.mockReturnValue([
+            { clips: [{ id: 'clip-1', audioBufferId: 'buf-1', name: 'Take', startBeat: 0, endBeat: 4 }] },
+        ]);
+        const input = { sampleRate: 48_000, length: 5, duration: 5 / 48_000 } as AudioBuffer;
+        getCachedAudioBufferMock.mockReturnValue(input);
+        const sources: Array<{
+            buffer: AudioBuffer | null;
+            connect: ReturnType<typeof vi.fn>;
+            start: ReturnType<typeof vi.fn>;
+            disconnect: ReturnType<typeof vi.fn>;
+        }> = [];
+        const contexts: Array<[number, number, number]> = [];
+        vi.stubGlobal(
+            'OfflineAudioContext',
+            class {
+                destination = {};
+                constructor(channels: number, frames: number, rate: number) {
+                    contexts.push([channels, frames, rate]);
+                }
+                createBufferSource() {
+                    const source = {
+                        buffer: null as AudioBuffer | null,
+                        connect: vi.fn(),
+                        start: vi.fn(),
+                        disconnect: vi.fn(),
+                    };
+                    sources.push(source);
+                    return source;
+                }
+                startRendering() {
+                    if (contexts.length === 1) return Promise.reject(new Error('resample failed'));
+                    return Promise.resolve({ sampleRate: 22_050, length: 3, duration: 3 / 22_050 } as AudioBuffer);
+                }
+            }
+        );
+        await expect(convert({ clipId: 'clip-1' })).rejects.toThrow('resample failed');
+        expect(evaluate).not.toHaveBeenCalled();
+        expect(sources[0]!.disconnect).toHaveBeenCalledOnce();
+        await convert({ clipId: 'clip-1' });
+        expect(contexts).toEqual([
+            [1, 3, 22_050],
+            [1, 3, 22_050],
+        ]);
+        expect(sources[1]!.buffer).toBe(input);
+        expect(sources[1]!.start).toHaveBeenCalledOnce();
+        expect(sources[1]!.disconnect).toHaveBeenCalledOnce();
+        expect(evaluate).toHaveBeenCalledOnce();
     });
 
     it.each(['changed-source', 'cancelled', 'unchanged'] as const)(

@@ -436,6 +436,8 @@ React state, contexts, and project stores must not own:
 - native window handles
 - long-lived backend/runtime handles
 
+Offline audio resources belong to the operation that creates them. A render graph owns its device strategies until it transfers them to the render, which releases them on every terminal path; a failed build releases any acquired strategies itself. One-shot resampling owns its source connection until the render promise settles. Creating or copying PCM alone needs an `AudioBuffer`, not a render context. `OfflineAudioContext` has no general close or abort operation: a render uses its own cancellation checkpoints and signal where supported, and a one-shot render that has started must settle before its source is released. Each operation keeps its own sample-rate, frame-rounding and cancellation rules.
+
 ### 7.5 Persistence derives from project truth
 
 Save/load must operate on authoritative project state, not on arbitrary UI or runtime snapshots.
