@@ -17,13 +17,17 @@ const FACTORY_PATCH = projectToasterKitToNativePatch({ deviceState: FACTORY });
 const wasmBytes = readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm'));
 const wasm = initSync({ module: new WebAssembly.Module(wasmBytes) });
 
+type RenderOptions = {
+    patch?: Readonly<Record<string, number>>;
+    precedingPatch?: Readonly<Record<string, number>>;
+    velocity?: number;
+};
+
 function render(
     rate: number,
     pads: readonly number[],
-    patch: Readonly<Record<string, number>> = FACTORY_PATCH,
-    precedingPatch: Readonly<Record<string, number>> = {},
-    velocity = 127
-): { left: Float32Array; peak: number; digest: string } {
+    { patch = FACTORY_PATCH, precedingPatch = {}, velocity = 127 }: RenderOptions = {}
+): { left: Float32Array; right: Float32Array; peak: number; digest: string } {
     const toaster = new ToasterInstance(rate, 16);
     try {
         for (const kit of [precedingPatch, patch]) {
@@ -58,7 +62,7 @@ function render(
             .update(new Uint8Array(left.buffer))
             .update(new Uint8Array(right.buffer))
             .digest('hex');
-        return { left, peak, digest };
+        return { left, right, peak, digest };
     } finally {
         toaster.free();
     }
@@ -104,7 +108,7 @@ function bodyPitch(pcm: Float32Array, rate: number): number {
     return strongestBand(pcmWindow(pcm, rate, 12, 110), rate, 60, 1_500).hz;
 }
 
-describe.each([44_100, 48_000])('shipped Sourdough 808 PCM at %d Hz', (rate) => {
+describe.each([44_100, 48_000, 96_000])('shipped Sourdough 808 PCM at %d Hz', (rate) => {
     it('rings the three toms in their ordered 808 service pitch bands and follows Tune', () => {
         expect(FACTORY).not.toBeNull();
         for (const [pad, low, high] of [
@@ -116,7 +120,7 @@ describe.each([44_100, 48_000])('shipped Sourdough 808 PCM at %d Hz', (rate) => 
             expect(neutral).toBeGreaterThanOrEqual(low);
             expect(neutral).toBeLessThanOrEqual(high);
             const tuneKey = `pad${pad}_tune`;
-            const raised = render(rate, [pad], { ...FACTORY_PATCH, [tuneKey]: FACTORY_PATCH[tuneKey]! + 7 });
+            const raised = render(rate, [pad], { patch: { ...FACTORY_PATCH, [tuneKey]: FACTORY_PATCH[tuneKey]! + 7 } });
             expect(bodyPitch(raised.left, rate) / neutral).toBeGreaterThan(1.35);
         }
     });
@@ -140,14 +144,14 @@ describe.each([44_100, 48_000])('shipped Sourdough 808 PCM at %d Hz', (rate) => 
             expect(strength(late)).toBeLessThan(earlyUpper * 0.3);
             tails.push(rms(late) / rms(early));
 
-            const short = render(rate, [pad], { ...FACTORY_PATCH, [`pad${pad}_decay`]: 0.1 });
-            const long = render(rate, [pad], { ...FACTORY_PATCH, [`pad${pad}_decay`]: 0.9 });
+            const short = render(rate, [pad], { patch: { ...FACTORY_PATCH, [`pad${pad}_decay`]: 0.1 } });
+            const long = render(rate, [pad], { patch: { ...FACTORY_PATCH, [`pad${pad}_decay`]: 0.9 } });
             expect(rms(pcmWindow(long.left, rate, 80, 130))).toBeGreaterThan(
                 rms(pcmWindow(short.left, rate, 80, 130)) * 2
             );
-            const tuned = render(rate, [pad], { ...FACTORY_PATCH, [`pad${pad}_tune`]: 7 });
+            const tuned = render(rate, [pad], { patch: { ...FACTORY_PATCH, [`pad${pad}_tune`]: 7 } });
             expect(bodyPitch(tuned.left, rate) / center).toBeCloseTo(2 ** (7 / 12), 1);
-            expect(render(rate, [pad], FACTORY_PATCH, {}, 45).peak).toBeLessThan(peak * 0.55);
+            expect(render(rate, [pad], { velocity: 45 }).peak).toBeLessThan(peak * 0.55);
         }
         expect(tails[0]).toBeGreaterThan(tails[1]! * 2);
     });
@@ -164,7 +168,44 @@ describe.each([44_100, 48_000])('shipped Sourdough 808 PCM at %d Hz', (rate) => 
         expect(rms(pcmWindow(left, rate, 130, 160))).toBeLessThan(rms(attack) * 0.08);
     });
 
-    it('plays all six hits together at reduced master gain and keeps a reopened legacy kit audible', () => {
+    it('leaves headroom when all six factory hits land together', () => {
+        const soft = render(rate, TARGET_PADS, { velocity: 36 });
+        const medium = render(rate, TARGET_PADS, { velocity: 80 });
+        const hard = render(rate, TARGET_PADS);
+
+        expect(soft.peak).toBeGreaterThan(0.1);
+        expect(medium.peak).toBeGreaterThan(soft.peak * 1.5);
+        expect(hard.peak).toBeGreaterThan(medium.peak * 1.3);
+        expect(hard.peak).toBeLessThan(0.8);
+    });
+
+    it('balances the six attacks and preserves each pad’s response to velocity', () => {
+        let summedHardPeaks = 0;
+        for (const pad of TARGET_PADS) {
+            const soft = render(rate, [pad], { velocity: 36 });
+            const medium = render(rate, [pad], { velocity: 80 });
+            const hard = render(rate, [pad]);
+            summedHardPeaks += hard.peak;
+
+            for (const channel of ['left', 'right'] as const) {
+                const attackRms = (pcm: Float32Array) => rms(pcmWindow(pcm, rate, 0, 26));
+                const softAttack = attackRms(soft[channel]);
+                const mediumAttack = attackRms(medium[channel]);
+                const hardAttack = attackRms(hard[channel]);
+                expect(softAttack).toBeGreaterThan(0.01);
+                expect(mediumAttack).toBeGreaterThan(softAttack * 1.7);
+                expect(hardAttack).toBeGreaterThan(mediumAttack * 1.4);
+                expect(hardAttack).toBeGreaterThan(0.06);
+                expect(hardAttack).toBeLessThan(0.1);
+            }
+        }
+
+        // Summing the individual peaks also bounds their linear sum
+        // when the same six hard hits start at different times.
+        expect(summedHardPeaks).toBeLessThan(1);
+    });
+
+    it('keeps a reopened legacy kit audible after replacing the fresh factory kit', () => {
         const legacyPads = new Map([
             [6, { engineType: 'tom', tune: -6 }],
             [7, { engineType: 'tom', tune: 0 }],
@@ -184,12 +225,9 @@ describe.each([44_100, 48_000])('shipped Sourdough 808 PCM at %d Hz', (rate) => 
                 },
             },
         });
-        const mixed = render(rate, TARGET_PADS, { ...FACTORY_PATCH, master_gain: 0.1 });
-        expect(mixed.peak).toBeGreaterThan(0.1);
-        expect(mixed.peak).toBeLessThan(1);
-        const old = render(rate, TARGET_PADS, legacy);
+        const old = render(rate, TARGET_PADS, { patch: legacy });
         expect(old.peak).toBeGreaterThan(0.1);
-        expect(bodyPitch(render(rate, [12], legacy).left, rate)).toBeGreaterThan(900);
-        expect(render(rate, TARGET_PADS, legacy, FACTORY_PATCH).digest).toEqual(old.digest);
+        expect(bodyPitch(render(rate, [12], { patch: legacy }).left, rate)).toBeGreaterThan(900);
+        expect(render(rate, TARGET_PADS, { patch: legacy, precedingPatch: FACTORY_PATCH }).digest).toEqual(old.digest);
     });
 });
