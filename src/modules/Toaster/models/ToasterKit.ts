@@ -3,6 +3,9 @@
  * Plain types describing kit state — no behavior, no framework dependencies.
  */
 
+/** Calibrate the six voices by rendered level so the crash and ride keep their levels. */
+const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.475, 0.641, 0.514, 0.514, 0.589, 0.641] as const;
+
 export type DrumEngineType =
     // Circuit-faithful 808
     | 'kick-808'
@@ -271,9 +274,9 @@ export function withDefaultPadArticulation(pad: PadState): PadState {
 }
 
 export function withAuthoredDefaultPadVoicing(pad: PadState): PadState {
-    if (pad.id === 0) {
-        // Leave headroom for the kick and crash landing together.
-        return { ...pad, volume: 0.74 };
+    const volume = AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES[pad.id];
+    if (volume !== undefined) {
+        return { ...pad, volume };
     }
     return withDefaultPadArticulation(pad);
 }
