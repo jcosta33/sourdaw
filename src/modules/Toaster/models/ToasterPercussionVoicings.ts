@@ -4,7 +4,7 @@ export type PercussionVoicing = Pick<PadState, 'name' | 'engineType'> &
     Partial<
         Pick<
             PadState,
-            'tune' | 'decay' | 'tone' | 'volume' | 'filterCutoff' | 'sendReverb' | 'sendDelay' | 'engineParams'
+            'tune' | 'decay' | 'tone' | 'volume' | 'pan' | 'filterCutoff' | 'sendReverb' | 'sendDelay' | 'engineParams'
         >
     >;
 
