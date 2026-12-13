@@ -484,7 +484,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // write. None of these files still names `setParam` or `setPadParam`;
         // all eight rows retire in one motion.
         // 'src/modules/Proof/useCases/proofParamBridge/helpers.ts': removed (0),
-        // 'src/modules/Proof/useCases/proofParamBridge/setProofAbCompare.ts': removed (0),
+        // 'src/modules/Proof/useCases/proofParamBridge/setProofParam.ts': removed (0),
         // 'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts': removed (0),
         // 'src/modules/Proof/useCases/proofParamBridge/syncDynBands.ts': removed (0),
         // 'src/modules/Proof/useCases/proofParamBridge/syncEqBands.ts': removed (0),
