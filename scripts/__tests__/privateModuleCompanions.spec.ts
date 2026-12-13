@@ -38,7 +38,9 @@ it('keeps companion type edges private while admitting same-module consumers', a
             ruleSet: { forbidden },
             tsPreCompilationDeps: 'specify',
         });
-        if (typeof result.output !== 'string') throw new TypeError('Expected JSON');
+        if (typeof result.output !== 'string') {
+            throw new TypeError('Expected JSON');
+        }
         const parsed: {
             modules: { source: string; dependencies: { resolved: string; dependencyTypes: string[] }[] }[];
             summary: { violations: { rule: { name: string }; from: string; to: string }[] };
