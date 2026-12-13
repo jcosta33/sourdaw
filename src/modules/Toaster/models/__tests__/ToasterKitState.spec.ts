@@ -48,7 +48,9 @@ describe('toasterKitState codec', () => {
         }
         const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
         expect(legacy.pads[0]?.tune).toBe(-5);
-        expect(fromToasterKitState(toToasterKitState(legacy)).pads[0]?.tune).toBe(-5);
+        const reopened = fromToasterKitState(toToasterKitState(legacy));
+        expect(reopened.pads[0]?.tune).toBe(-5);
+        expect(reopened.pads[0]?.volume).toBe(0.8);
     });
 
     it('restores the B pattern and morph controls while accepting older payloads without morph', () => {
