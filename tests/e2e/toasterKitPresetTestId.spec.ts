@@ -185,7 +185,7 @@ async function measureToasterAudio(
                 let power = 0;
                 let weighted = 0;
                 for (let bin = 1; bin < spectrum.length && bin * binHz < 18000; bin++) {
-                    const binPower = 10 ** (spectrum[bin]! / 10);
+                    const binPower = 10 ** (spectrum[bin] / 10);
                     power += binPower;
                     weighted += binPower * bin * binHz;
                 }
@@ -600,14 +600,14 @@ test.describe('Toaster kit shelf and sequencer', () => {
             const observations = [];
             for (const { pad, name } of handPercussion) {
                 const audio = await measureToasterAudio(page, toaster.trackId, toaster.deviceId, pad, 100, 'track');
-                expect(audio.peak, name + ' after an isolated trigger').toBeGreaterThan(
+                expect(audio.peak, `${name} after an isolated trigger`).toBeGreaterThan(
                     Math.max(0.005, 4 * audio.precedingPeak)
                 );
                 observations.push(audio);
             }
             const [guiro, cabasa, shaker] = observations;
-            expect(cabasa!.centroidHz).toBeGreaterThan(guiro!.centroidHz * 1.25);
-            expect(shaker!.centroidHz).toBeGreaterThan(guiro!.centroidHz * 1.25);
+            expect(cabasa.centroidHz).toBeGreaterThan(guiro.centroidHz * 1.25);
+            expect(shaker.centroidHz).toBeGreaterThan(guiro.centroidHz * 1.25);
             return observations;
         };
         const audioBefore = await measureHandPercussion();

@@ -116,18 +116,20 @@ describe('TOASTER_PRESETS', () => {
             ['Cabasa', 3],
             ['Shaker', 4],
         ]);
-        const observed = new Set<string>();
+        const authoredPads: PadState[] = [];
         for (const { kit } of TOASTER_PRESETS) {
             for (const pad of kit.pads) {
                 const expected = namedArticulations.get(pad.name);
-                expect(pad.engineParams.hand_percussion_articulation, kit.name + ' / ' + pad.name).toBe(expected);
+                expect(pad.engineParams.hand_percussion_articulation, `${kit.name} / ${pad.name}`).toBe(expected);
                 if (expected !== undefined) {
-                    expect(pad.engineType).toBe('shaker');
-                    observed.add(pad.name);
+                    authoredPads.push(pad);
                 }
             }
         }
-        expect(observed).toEqual(new Set(namedArticulations.keys()));
+        for (const pad of authoredPads) {
+            expect(pad.engineType).toBe('shaker');
+        }
+        expect(new Set(authoredPads.map((pad) => pad.name))).toEqual(new Set(namedArticulations.keys()));
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {

@@ -114,9 +114,9 @@ it.each([44100, 48000, 96000])('renders distinct factory motion at %i Hz through
     const hits = HITS.map(({ name, preset, pad }) => {
         const state = getToasterPresetDeviceState(preset);
         if (!state) {
-            throw new Error('Missing factory preset ' + preset);
+            throw new Error(`Missing factory preset ${preset}`);
         }
-        const saved: unknown = JSON.parse(JSON.stringify(state));
+        const saved = structuredClone(state);
         const soft = render(saved, pad, 32);
         const hard = render(saved, pad, 110);
         return {
@@ -131,7 +131,7 @@ it.each([44100, 48000, 96000])('renders distinct factory motion at %i Hz through
     for (const [index, hit] of hits.entries()) {
         expect(hit.hard.energy, hit.name).toBeGreaterThan(4 * hit.soft.energy);
         for (const other of hits.slice(index + 1)) {
-            const context = hit.name + ' / ' + other.name;
+            const context = `${hit.name} / ${other.name}`;
             // Require at least 5% of normalized energy to fall in different 10 ms bins.
             expect(distance(hit.soft.bins, other.soft.bins), context).toBeGreaterThan(0.1);
             expect(distance(hit.hard.bins, other.hard.bins), context).toBeGreaterThan(0.1);
