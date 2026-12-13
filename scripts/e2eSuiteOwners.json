@@ -90,6 +90,10 @@
             "owners": ["Crust"]
         },
         {
+            "spec": "tests/e2e/deviceKnobKeyboardTestId.spec.ts",
+            "owners": ["Gluten"]
+        },
+        {
             "spec": "tests/e2e/export.spec.ts",
             "owners": ["AudioRendering"]
         },
@@ -376,6 +380,14 @@
         {
             "spec": "tests/e2e/uiScaleKeyboardTestId.spec.ts",
             "owners": ["Preferences"]
+        },
+        {
+            "spec": "tests/e2e/yeast.spec.ts",
+            "owners": ["Yeast"]
+        },
+        {
+            "spec": "tests/e2e/yeastParamMatrix.spec.ts",
+            "owners": ["Yeast"]
         }
     ],
     "owners": [
@@ -401,6 +413,7 @@
         "SessionLauncher",
         "Setlist",
         "Toaster",
-        "Tuner"
+        "Tuner",
+        "Yeast"
     ]
 }
