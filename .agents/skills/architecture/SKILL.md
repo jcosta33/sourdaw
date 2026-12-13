@@ -62,7 +62,7 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 ```
 
 - Business/IO never imports `presentations/` (`business-no-presentations`).
-- Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
+- Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`). Domain-free `src/infra/store/storage/` adapters can provide storage mechanics to stores; the caller owns key scope, validation and failure policy. A store still may not import its module repository.
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
 - Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`).
 

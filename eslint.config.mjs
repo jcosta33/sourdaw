@@ -344,7 +344,6 @@ export default tseslint.config(
             'src/infra/store/storage/createLocalStorage.ts',
             'src/infra/store/storage/createPartitionedLocalStorage.ts',
             'src/infra/store/storage/createPlainJsonLocalStorage.ts',
-            'src/modules/Command/stores/undoSessionMirror.ts',
         ],
         rules: {
             'no-restricted-syntax': [
@@ -363,8 +362,11 @@ export default tseslint.config(
         },
     },
     {
-        // This repository owns the creative thread's single sessionStorage key.
-        files: ['src/modules/AiRuntime/repositories/creativeThreadSessionMirror.ts'],
+        // These boundaries may use sessionStorage but still cannot access localStorage directly.
+        files: [
+            'src/modules/AiRuntime/repositories/creativeThreadSessionMirror.ts',
+            'src/infra/store/storage/createRawSessionStorage.ts',
+        ],
         rules: { 'no-restricted-syntax': ['error', ...directLocalStorageRestrictions] },
     },
     {

@@ -111,6 +111,9 @@ export type LocalStorageKey =
     // Stores the last plugin scan result and the configured scan folders
     | 'sourdaw:plugin-scan'
 
+    // Stores user-recorded macros in the legacy plain JSON format
+    | 'sourdaw:macros'
+
     // Stores user-created sound presets
     | 'sourdaw-user-presets'
 

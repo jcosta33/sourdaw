@@ -77,6 +77,26 @@ describe('ESLint configuration', () => {
         expect(selectors.selectors).not.toContain(REACT_DEFAULT_IMPORT_SELECTOR);
     });
 
+    it('permits session storage only in its domain-free slot', async () => {
+        const eslint = new ESLint();
+        const linter = new Linter();
+        const lint = async (filePath: string, code: string) => {
+            const config = await eslint.calculateConfigForFile(resolve(filePath));
+            if (!config) {
+                throw new Error(`No ESLint config for ${filePath}`);
+            }
+            return linter.verify(code, { rules: { 'no-restricted-syntax': config.rules['no-restricted-syntax'] } });
+        };
+        const slot = 'src/infra/store/storage/createRawSessionStorage.ts';
+        const owner = 'src/modules/Command/stores/undoSessionMirror.ts';
+        const sessionCalls =
+            "sessionStorage.getItem('key'); sessionStorage.setItem('key', 'value'); sessionStorage.removeItem('key'); window.sessionStorage.getItem('key');";
+        const localCalls = "localStorage.getItem('key'); window.localStorage.getItem('key');";
+        expect(await lint(slot, sessionCalls)).toHaveLength(0);
+        expect(await lint(owner, sessionCalls)).toHaveLength(4);
+        expect(await lint(slot, localCalls)).toHaveLength(2);
+    });
+
     it('enables no rule or restricted import for the removed Tauri bridge', async () => {
         const eslint = new ESLint();
         const config = await eslint.calculateConfigForFile(
