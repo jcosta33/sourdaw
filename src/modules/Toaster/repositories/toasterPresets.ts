@@ -128,6 +128,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             }),
             ...factoryPadsFrom(6),
         ],
+        delayTime: 187.5,
+        delayMix: 0.36,
+        delayFeedback: 0,
     }),
     kit('dnb-roller', {
         percussion: BREAKS_PAIR,
@@ -178,6 +181,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             ...factoryPadsFrom(6, { 13: { ...FILTERED_RATTLE, tune: -4 } }),
         ],
         swing: 0.15,
+        delayTime: 250,
+        delayMix: 0.47,
+        delayFeedback: 0,
     }),
     kit('industrial', {
         percussion: METALLIC_PAIR,
@@ -373,6 +379,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         ],
         reverbMix: 0.4,
         reverbDecay: 0.8,
+        delayTime: 625,
+        delayMix: 0.36,
+        delayFeedback: 0.25,
     }),
     kit('garage-2step', {
         percussion: CLUB_PAIR,
@@ -387,6 +396,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         ],
         swing: 0.3,
         reverbMix: 0.2,
+        delayTime: 125,
+        delayMix: 0.38,
+        delayFeedback: 0,
     }),
     kit('afrobeat', {
         percussion: HAND_PAIR,
