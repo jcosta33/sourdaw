@@ -14656,11 +14656,6 @@
             "count": 2
         }
     },
-    "src/modules/MIDI/useCases/patternInstance/propagateParentChanges.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/MIDI/useCases/readLegacyChordTrackMigration.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
