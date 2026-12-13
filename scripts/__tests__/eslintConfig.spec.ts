@@ -25,6 +25,15 @@ const restrictedSyntaxFor = async (filePath: string) => {
     return { severity, selectors };
 };
 
+const lint = async (file: string, code: string) => {
+    const config = await eslint.calculateConfigForFile(resolve(file));
+    const rule = config?.rules['no-restricted-syntax'];
+    if (!rule || rule[0] !== 2) {
+        throw new Error(`No active no-restricted-syntax rule for ${file}`);
+    }
+    return new Linter().verify(code, [{ rules: { 'no-restricted-syntax': rule } }]);
+};
+
 describe('ESLint configuration', () => {
     beforeAll(async () => {
         await eslint.calculateConfigForFile(resolve('src/app/bootstrap.ts'));
@@ -83,22 +92,41 @@ describe('ESLint configuration', () => {
     });
 
     it('permits session storage in the slot and rejects direct Command store access', async () => {
-        const linter = new Linter();
-        const lint = async (filePath: string, code: string) => {
-            const config = await eslint.calculateConfigForFile(resolve(filePath));
-            if (!config) {
-                throw new Error(`No ESLint config for ${filePath}`);
-            }
-            return linter.verify(code, { rules: { 'no-restricted-syntax': config.rules['no-restricted-syntax'] } });
-        };
         const slot = 'src/infra/store/storage/createRawSessionStorage.ts';
         const owner = 'src/modules/Command/stores/undoSessionMirror.ts';
         const sessionCalls =
             "sessionStorage.getItem('key'); sessionStorage.setItem('key', 'value'); sessionStorage.removeItem('key'); window.sessionStorage.getItem('key');";
         const localCalls = "localStorage.getItem('key'); window.localStorage.getItem('key');";
-        expect(await lint(slot, sessionCalls)).toHaveLength(0);
-        expect(await lint(owner, sessionCalls)).toHaveLength(4);
-        expect(await lint(slot, localCalls)).toHaveLength(2);
+        expect(await lint(slot, sessionCalls)).toEqual([]);
+        expect((await lint(owner, sessionCalls)).map((m) => m.ruleId)).toEqual(Array(4).fill('no-restricted-syntax'));
+        expect((await lint(slot, localCalls)).map((m) => m.ruleId)).toEqual(Array(2).fill('no-restricted-syntax'));
+    });
+
+    it('permits only factory marker repositories to access localStorage', async () => {
+        const repositories = [
+            'src/modules/SampleLibrary/repositories/libraryPersistence/hasFactoryLibrarySeedMarker.ts',
+            'src/modules/SampleLibrary/repositories/libraryPersistence/writeFactoryLibrarySeedMarker.ts',
+        ];
+        for (const file of repositories) {
+            expect(await lint(file, "localStorage.getItem('key'); window.localStorage.setItem('key', '1');")).toEqual(
+                []
+            );
+            expect(
+                (await lint(file, "sessionStorage.getItem('key'); window.sessionStorage.getItem('key');")).map(
+                    (m) => m.ruleId
+                )
+            ).toEqual(['no-restricted-syntax', 'no-restricted-syntax']);
+        }
+        for (const file of [
+            'src/modules/SampleLibrary/useCases/seedFactoryLibrary.ts',
+            'src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts',
+        ]) {
+            expect(
+                (await lint(file, "localStorage.getItem('key'); window.localStorage.setItem('key', '1');")).map(
+                    (m) => m.ruleId
+                )
+            ).toEqual(['no-restricted-syntax', 'no-restricted-syntax']);
+        }
     });
 
     it('enables no rule or restricted import for the removed Tauri bridge', async () => {

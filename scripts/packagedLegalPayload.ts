@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { devNull, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import {
@@ -132,28 +132,34 @@ function assertSupportedAttributes(attrs: string[]): void {
     }
 }
 
-export async function verifySourceLegal(head: string, checkout = resolve('.')): Promise<ProvenanceFile[]> {
-    checkout = await realpath(checkout);
-    assert.match(head, /^[0-9a-f]{40}$/u, 'SOURDAW_PACKAGE_HEAD must be a full commit SHA');
-    const env: NodeJS.ProcessEnv = {
+function isolatedGitEnvironment(config: string): NodeJS.ProcessEnv {
+    return {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
-        GIT_CONFIG_GLOBAL: devNull,
+        GIT_CONFIG_GLOBAL: config,
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_ATTR_NOSYSTEM: '1',
         GIT_NO_LAZY_FETCH: '1',
     };
-    assert.equal(
-        git(['rev-parse', 'HEAD'], checkout, env).toString().trim(),
-        head,
-        'checkout differs from requested head'
-    );
-    const objects = git(['rev-parse', '--path-format=absolute', '--git-path', 'objects'], checkout, env)
-        .toString()
-        .trim();
+}
+
+export async function verifySourceLegal(head: string, checkout = resolve('.')): Promise<ProvenanceFile[]> {
+    checkout = await realpath(checkout);
+    assert.match(head, /^[0-9a-f]{40}$/u, 'SOURDAW_PACKAGE_HEAD must be a full commit SHA');
     const temp = await mkdtemp(join(tmpdir(), 'legal-source-git-'));
     const snapshot: ProvenanceFile[] = [];
     try {
+        const config = join(temp, 'empty.gitconfig');
+        await writeFile(config, '', { mode: 0o600, flag: 'wx' });
+        const env = isolatedGitEnvironment(config);
+        assert.equal(
+            git(['rev-parse', 'HEAD'], checkout, env).toString().trim(),
+            head,
+            'checkout differs from requested head'
+        );
+        const objects = git(['rev-parse', '--path-format=absolute', '--git-path', 'objects'], checkout, env)
+            .toString()
+            .trim();
         git(['init', '--bare', '--template=', join(temp, 'repo.git')], temp, env);
         const isolated = { ...env, GIT_DIR: join(temp, 'repo.git'), GIT_OBJECT_DIRECTORY: objects };
         assert.equal(

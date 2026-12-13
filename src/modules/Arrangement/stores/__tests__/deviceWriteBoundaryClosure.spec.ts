@@ -1366,6 +1366,15 @@ const DEVICE_DATA_COUNTS = {
         // on time, toasterFolder, child MIDI tracks, the five levain tracks,
         // tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
         'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts': 19,
+        // Count provenance: measured 8 — Levain string-section device arrays plus template-local
+        // chain assignments before finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyBuses.ts': 8,
+        // Count provenance: measured 1 — the first Levain device assignment before the template
+        // publishes its track rows.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyTracks.ts': 1,
+        // Count provenance: measured 1 — the master chain assignment before finalizeTemplate
+        // publishes the master track.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/setupGlassCanopyMaster.ts': 1,
         // Immutable agent-facing project projection; it performs no write.
         'src/modules/Project/useCases/getAgentProjectModelContract.ts': 1,
         'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 1,

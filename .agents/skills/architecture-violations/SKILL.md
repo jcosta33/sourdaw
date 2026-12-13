@@ -59,7 +59,7 @@ export function getNextClipId(): string {
 
 Apply the [use-case type and export rules](../architecture/SKILL.md#6-use-case-types-stay-private-one-function-per-file) when repairing the public surface.
 
-**Why:** a re-export passes the validator while the consumer still couples to the private symbol under a new path.
+**Why:** a re-export couples the consumer to the private symbol under a new path. The static ledger and scoped Oxlint rule catch supported forms, but a green check is not proof of ownership; see [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
 
 ### 7. One function per use-case file
 

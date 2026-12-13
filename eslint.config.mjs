@@ -33,6 +33,17 @@ const directLocalStorageRestrictions = [
     },
 ];
 
+const directSessionStorageRestrictions = [
+    {
+        selector: "CallExpression[callee.object.name='sessionStorage']",
+        message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
+    },
+    {
+        selector: "CallExpression[callee.object.object.name='window'][callee.object.property.name='sessionStorage']",
+        message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
+    },
+];
+
 const jsxA11yPlugin = eslintPluginJsxA11yX.configs.recommended.plugins['jsx-a11y-x'];
 const commentsPlugin = eslintPluginComments.recommended.plugins?.['@eslint-community/eslint-comments'];
 if (!commentsPlugin) {
@@ -346,20 +357,16 @@ export default tseslint.config(
             'src/infra/store/storage/createPlainJsonLocalStorage.ts',
         ],
         rules: {
-            'no-restricted-syntax': [
-                'error',
-                ...directLocalStorageRestrictions,
-                {
-                    selector: "CallExpression[callee.object.name='sessionStorage']",
-                    message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
-                },
-                {
-                    selector:
-                        "CallExpression[callee.object.object.name='window'][callee.object.property.name='sessionStorage']",
-                    message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
-                },
-            ],
+            'no-restricted-syntax': ['error', ...directLocalStorageRestrictions, ...directSessionStorageRestrictions],
         },
+    },
+    {
+        // These repositories own raw access to the legacy factory seed marker.
+        files: [
+            'src/modules/SampleLibrary/repositories/libraryPersistence/hasFactoryLibrarySeedMarker.ts',
+            'src/modules/SampleLibrary/repositories/libraryPersistence/writeFactoryLibrarySeedMarker.ts',
+        ],
+        rules: { 'no-restricted-syntax': ['error', ...directSessionStorageRestrictions] },
     },
     {
         // These boundaries may use sessionStorage but still cannot access localStorage directly.
