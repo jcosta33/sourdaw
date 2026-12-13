@@ -10,12 +10,13 @@ const sampleRate = 48_000;
 const quantum = 128;
 const frames = sampleRate * 3;
 const wasm = initSync({ module: new WebAssembly.Module(readFileSync('public/wasm/daw-dsp/daw_dsp_bg.wasm')) });
-const kits = [
-    { id: 'minimal-techno', name: 'Minimal Rye', pad: 5, delayMs: 187.5, repeats: false },
-    { id: 'house-classic', name: 'House Bread', pad: 5, delayMs: 250, repeats: false },
-    { id: 'garage-2step', name: 'Garage Crouton', pad: 5, delayMs: 125, repeats: false },
-    { id: 'cinematic-perc', name: 'Cinematic Crumb', pad: 2, delayMs: 625, repeats: true },
+const singleTapKits = [
+    { id: 'minimal-techno', name: 'Minimal Rye', pad: 5, delayMs: 187.5 },
+    { id: 'house-classic', name: 'House Bread', pad: 5, delayMs: 250 },
+    { id: 'garage-2step', name: 'Garage Crouton', pad: 5, delayMs: 125 },
 ];
+const cinematicKit = { id: 'cinematic-perc', name: 'Cinematic Crumb', pad: 2, delayMs: 625 };
+const kits = [...singleTapKits, cinematicKit];
 
 type RenderControl = 'factory' | 'send off' | 'return off' | 'feedback off';
 
@@ -78,13 +79,12 @@ function peak(pcm: Float32Array, start = 0, end = pcm.length): number {
     return result;
 }
 
-it.each(kits)('renders the $name factory echo at $delayMs ms', ({ id, pad, delayMs, repeats }) => {
+it.each(kits)('renders the $name factory echo at $delayMs ms', ({ id, pad, delayMs }) => {
     const saved = getToasterPresetDeviceState(id);
     expect(saved).not.toBeNull();
     const wet = render(saved, pad);
     const dry = render(saved, pad, 'send off');
     const muted = render(saved, pad, 'return off');
-    const once = render(saved, pad, 'feedback off');
     const delayFrame = Math.round((delayMs / 1000) * sampleRate);
 
     for (const side of [0, 1] as const) {
@@ -101,20 +101,42 @@ it.each(kits)('renders the $name factory echo at $delayMs ms', ({ id, pad, delay
         expect(peak(echo, 0, delayFrame - 1)).toBe(0);
         expect(firstFrame).toBeGreaterThanOrEqual(delayFrame - 1);
         expect(firstFrame).toBeLessThan(delayFrame + 64);
+    }
+});
 
+it.each(singleTapKits)('renders the $name echo without feedback repeats', ({ id, pad }) => {
+    const saved = getToasterPresetDeviceState(id);
+    expect(saved).not.toBeNull();
+    const wet = render(saved, pad);
+    const once = render(saved, pad, 'feedback off');
+
+    for (const side of [0, 1] as const) {
         const feedback = wet[side].map((sample, frame) => sample - once[side][frame]!);
-        if (repeats) {
-            expect(peak(feedback, 0, 2 * delayFrame - 2)).toBe(0);
-            const second = peak(feedback, 2 * delayFrame - 2, 2 * delayFrame + 2048);
-            const third = peak(feedback, 3 * delayFrame - 3, 3 * delayFrame + 2048);
-            expect(second).toBeGreaterThan(firstEcho * 0.12);
-            expect(second).toBeLessThan(firstEcho * 0.4);
-            expect(third).toBeGreaterThan(second * 0.12);
-            expect(third).toBeLessThan(second * 0.4);
-            expect(peak(feedback, 4 * delayFrame - 4)).toBeLessThan(firstEcho * 0.05);
-        } else {
-            expect(peak(feedback)).toBe(0);
-        }
+        expect(peak(feedback)).toBe(0);
+    }
+});
+
+it('renders decaying feedback repeats for Cinematic Crumb', () => {
+    const { id, pad, delayMs } = cinematicKit;
+    const saved = getToasterPresetDeviceState(id);
+    expect(saved).not.toBeNull();
+    const wet = render(saved, pad);
+    const dry = render(saved, pad, 'send off');
+    const once = render(saved, pad, 'feedback off');
+    const delayFrame = Math.round((delayMs / 1000) * sampleRate);
+
+    for (const side of [0, 1] as const) {
+        const echo = wet[side].map((sample, frame) => sample - dry[side][frame]!);
+        const firstEcho = peak(echo, delayFrame - 1, delayFrame + 2048);
+        const feedback = wet[side].map((sample, frame) => sample - once[side][frame]!);
+        expect(peak(feedback, 0, 2 * delayFrame - 2)).toBe(0);
+        const second = peak(feedback, 2 * delayFrame - 2, 2 * delayFrame + 2048);
+        const third = peak(feedback, 3 * delayFrame - 3, 3 * delayFrame + 2048);
+        expect(second).toBeGreaterThan(firstEcho * 0.12);
+        expect(second).toBeLessThan(firstEcho * 0.4);
+        expect(third).toBeGreaterThan(second * 0.12);
+        expect(third).toBeLessThan(second * 0.4);
+        expect(peak(feedback, 4 * delayFrame - 4)).toBeLessThan(firstEcho * 0.05);
     }
 });
 
