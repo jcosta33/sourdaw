@@ -64,33 +64,6 @@
   },
   {
     "type": "contract-reexport",
-    "from": "src/modules/BrowserAi/events/ModelDownloadProgressEvent.ts",
-    "to": "src/modules/BrowserAi/models/ModelDownloadProgress.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/BrowserAi/useCases/initBrowserAi.ts",
-    "to": "src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/BrowserAi/useCases/initBrowserAi.ts",
-    "to": "src/modules/BrowserAi/models/KokoroArtifactManifest.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
     "from": "src/modules/Collaboration/useCases/collaborationQueries.ts",
     "to": "src/modules/Collaboration/models/CollaborationTypes.ts",
     "rule": {
