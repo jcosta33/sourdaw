@@ -230,6 +230,7 @@ fn write_committed_wav<SampleError>(
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
+    filesystem::ensure_parent_directory(path)?;
     filesystem::write_wav_atomically(path, spec, write_samples)
 }
 
@@ -342,6 +343,76 @@ mod tests {
             writer.write_sample(0.1f32 * (i % 3) as f32).unwrap();
         }
         writer.finalize().unwrap();
+    }
+
+    #[test]
+    fn commit_creates_admitted_nested_output_and_preserves_path_refusals() {
+        crate::host::runtime_scope::RuntimeScope::test_in_process(
+            concat!(
+                module_path!(),
+                "::commit_creates_admitted_nested_output_and_preserves_path_refusals"
+            ),
+            |root| {
+                let ipc = root.join("native/ipc");
+                std::fs::create_dir_all(&ipc).unwrap();
+                seed_previous_render(&ipc.join("source.wav"));
+                let parent = ipc.join("pitch-edits/v2");
+                assert!(!parent.exists());
+                let contour = PitchContour {
+                    points: vec![],
+                    sample_rate: 44_100,
+                    hop_size: 256,
+                    algorithm: PITCH_DETECTION_ALGORITHM.to_string(),
+                };
+                let request = PitchCommitRequest {
+                    input_audio_path: "source.wav".into(),
+                    output_audio_path: "pitch-edits/v2/render.wav".into(),
+                    segments: vec![],
+                    contour,
+                    retune_speed_ms: 0.0,
+                    formant_preserve: false,
+                };
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .unwrap();
+                let denied = root.join("native/data/private/forbidden/output.wav");
+                let mut forbidden = request.clone();
+                forbidden.output_audio_path = denied.to_string_lossy().into_owned();
+                assert!(runtime.block_on(commit_pitch_edit(forbidden)).is_err());
+                assert!(!denied.parent().unwrap().exists());
+                runtime
+                    .block_on(commit_pitch_edit(request.clone()))
+                    .unwrap();
+                let output = parent.join("render.wav");
+                let mut reader = WavReader::open(&output).unwrap();
+                assert_eq!(reader.spec().channels, 1);
+                assert_eq!(reader.spec().sample_rate, 44_100);
+                assert_eq!(reader.spec().bits_per_sample, 32);
+                assert_eq!(reader.spec().sample_format, SampleFormat::Float);
+                let samples: Vec<f32> = reader.samples::<f32>().collect::<Result<_, _>>().unwrap();
+                let source: Vec<f32> = (0..50).map(|i| 0.1f32 * (i % 3) as f32).collect();
+                let expected = render_pitch_commit(
+                    &source,
+                    44_100.0,
+                    &request.segments,
+                    &request.contour,
+                    PitchCommitSettings {
+                        retune_speed_ms: 0.0,
+                        formant_preserve: false,
+                    },
+                );
+                assert_eq!(samples, expected);
+                runtime.block_on(commit_pitch_edit(request)).unwrap();
+                let mut reread = WavReader::open(output).unwrap();
+                assert_eq!(
+                    reread
+                        .samples::<f32>()
+                        .collect::<Result<Vec<_>, _>>()
+                        .unwrap(),
+                    expected
+                );
+            },
+        );
     }
 
     /// Regression (issue #2823, pitch-edit arm): `commit_pitch_edit` used to
