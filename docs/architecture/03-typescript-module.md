@@ -596,6 +596,8 @@ A repository may access:
 
 ### Good repository behavior
 
+A completion marker for multiple writes must be recorded only after every required transaction commits successfully. Request success alone is not a commit.
+
 - translate inputs/outputs
 - call external APIs
 - remain thin

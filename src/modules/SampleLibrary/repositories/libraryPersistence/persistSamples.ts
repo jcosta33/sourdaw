@@ -1,3 +1,4 @@
+import { awaitTransaction } from '#/infra/storage/awaitIndexedDb';
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -33,15 +34,20 @@ function getAllKeys(store: IDBObjectStore): Promise<IDBValidKey[]> {
  * clear, so they previously lingered forever and a removed root reappeared on
  * the next launch.
  */
-export async function persistSamples(): Promise<void> {
+export async function persistSamples(): Promise<boolean> {
     const state = libraryStore.value;
     if (!state) {
-        return;
+        return false;
     }
 
+    let db: IDBDatabase | undefined;
+    let tx: IDBTransaction | undefined;
     try {
-        const db = await openDb();
-        const tx = db.transaction([SAMPLES_STORE, ROOTS_STORE, HANDLES_STORE], 'readwrite');
+        db = await openDb();
+        tx = db.transaction([SAMPLES_STORE, ROOTS_STORE, HANDLES_STORE], 'readwrite');
+        const completion = awaitTransaction(tx);
+        // Request errors can reject before the transaction's abort event.
+        void completion.catch(() => {});
         const sampleStore = tx.objectStore(SAMPLES_STORE);
         const rootStore = tx.objectStore(ROOTS_STORE);
         const handleStore = tx.objectStore(HANDLES_STORE);
@@ -77,11 +83,7 @@ export async function persistSamples(): Promise<void> {
             }
         }
 
-        await new Promise<void>((resolve, reject) => {
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error ?? new Error('IDB transaction failed'));
-        });
-        db.close();
+        await completion;
 
         // Persist focused root so a reload can restore session focus.
         if (typeof localStorage !== 'undefined') {
@@ -91,7 +93,13 @@ export async function persistSamples(): Promise<void> {
                 localStorage.removeItem(ACTIVE_ROOT_KEY);
             }
         }
+        return true;
     } catch (error) {
+        try {
+            tx?.abort();
+        } catch {
+            /* Already settled. */
+        }
         logger.error(error instanceof Error ? error : new Error(String(error)));
         const isQuota = error instanceof DOMException && error.name === 'QuotaExceededError';
         notifyUser(
@@ -100,5 +108,8 @@ export async function persistSamples(): Promise<void> {
                 : 'Could not save the sample library; your latest changes may be lost on reload.',
             'error'
         );
+        return false;
+    } finally {
+        db?.close();
     }
 }

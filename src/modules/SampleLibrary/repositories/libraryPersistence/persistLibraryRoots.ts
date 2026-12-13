@@ -1,3 +1,4 @@
+import { awaitTransaction } from '#/infra/storage/awaitIndexedDb';
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -8,15 +9,17 @@ import { HANDLES_STORE, ROOTS_STORE, openDb } from './helpers';
 /**
  * Persist all current library roots to IndexedDB.
  */
-export async function persistLibraryRoots(): Promise<void> {
+export async function persistLibraryRoots(): Promise<boolean> {
     const state = libraryStore.value;
     if (!state) {
-        return;
+        return false;
     }
 
+    let db: IDBDatabase | undefined;
+    let tx: IDBTransaction | undefined;
     try {
-        const db = await openDb();
-        const tx = db.transaction([ROOTS_STORE, HANDLES_STORE], 'readwrite');
+        db = await openDb();
+        tx = db.transaction([ROOTS_STORE, HANDLES_STORE], 'readwrite');
         const rootStore = tx.objectStore(ROOTS_STORE);
         const handleStore = tx.objectStore(HANDLES_STORE);
 
@@ -31,12 +34,14 @@ export async function persistLibraryRoots(): Promise<void> {
             }
         }
 
-        await new Promise<void>((resolve, reject) => {
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error ?? new Error('IDB transaction failed'));
-        });
-        db.close();
+        await awaitTransaction(tx);
+        return true;
     } catch (error) {
+        try {
+            tx?.abort();
+        } catch {
+            /* Already settled. */
+        }
         logger.error(error instanceof Error ? error : new Error(String(error)));
         const isQuota = error instanceof DOMException && error.name === 'QuotaExceededError';
         notifyUser(
@@ -45,5 +50,8 @@ export async function persistLibraryRoots(): Promise<void> {
                 : 'Could not save your connected folders; they may not reappear on reload.',
             'error'
         );
+        return false;
+    } finally {
+        db?.close();
     }
 }

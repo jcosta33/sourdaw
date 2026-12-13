@@ -90,6 +90,8 @@ I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root 
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 
+A completion marker for multiple writes must follow successful commit of every required transaction; request success alone is not a commit.
+
 ## Anti-patterns
 
 ### CRITICAL — Boundary evasion (malicious compliance)

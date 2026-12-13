@@ -155,7 +155,7 @@ function createPersistenceDb({ roots = [], handles = [], samples = [], abortWrit
                     if (shouldAbortWrites && mode === 'readwrite') {
                         return;
                     }
-                    queueMicrotask(() => {
+                    setTimeout(() => {
                         if (mode === 'readwrite') {
                             for (const name of ['roots', 'handles', 'samples'] as const) {
                                 stores[name].rows.clear();
@@ -165,7 +165,7 @@ function createPersistenceDb({ roots = [], handles = [], samples = [], abortWrit
                             }
                         }
                         cb();
-                    });
+                    }, 0);
                 },
                 set onabort(cb: () => void) {
                     if (shouldAbortWrites && mode === 'readwrite') {
@@ -336,7 +336,7 @@ describe('Library Persistence', () => {
                 objectStore: (name: string) => stores[name],
                 set oncomplete(cb: () => void) {
                     completeCb = cb;
-                    queueMicrotask(() => completeCb?.());
+                    setTimeout(() => completeCb?.(), 0);
                 },
                 set onerror(_cb: () => void) {
                     /* unused in the success path */
