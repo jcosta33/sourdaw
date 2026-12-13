@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import fixture from '../../../../../../crates/sourdaw-native/tests/fixtures/fader_parity.json';
+
 import { createMasterSection } from '../createMasterSection';
 
 /**
@@ -98,6 +100,33 @@ describe('createMasterSection', () => {
         expect(section.stereoTapSink.gain.value).toBe(0);
         expect(section.meterNode()).toBeUndefined();
         expect(section.readPeak()).toBeNull();
+    });
+
+    it.each(Object.entries(fixture.cases))(
+        'writes the %s gesture with the shared fader law',
+        (_name, { input, target }) => {
+            const { context } = createRecordingContext();
+            const section = createMasterSection({ context, mode: 'live' });
+
+            section.setGain(input);
+
+            expect(section.gainNode.gain.setTargetAtTime).toHaveBeenCalledExactlyOnceWith(
+                expect.closeTo(target, 6),
+                context.currentTime,
+                fixture.timeConstantSeconds
+            );
+        }
+    );
+
+    it('clamps a negative Web gesture to zero', () => {
+        const { context } = createRecordingContext();
+        const section = createMasterSection({ context, mode: 'live' });
+        section.setGain(fixture.illegal);
+        expect(section.gainNode.gain.setTargetAtTime).toHaveBeenCalledExactlyOnceWith(
+            0,
+            context.currentTime,
+            fixture.timeConstantSeconds
+        );
     });
 
     it('builds the fallback graph silent and unwired, with an inert meter and no peak', () => {
