@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+
 describe('modelStorageWorker entry', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
@@ -16,10 +18,7 @@ describe('modelStorageWorker entry', () => {
         // Exercise the shipped entry handler in process with worker globals and a held Web Lock.
         vi.stubGlobal('navigator', {
             storage: { getDirectory },
-            locks: {
-                request: (_name: string, _options: unknown, callback: (lock: object) => Promise<void>) =>
-                    Promise.resolve().then(() => callback({})),
-            },
+            locks: createControlledLockManager().locks,
         });
         vi.stubGlobal('self', worker);
         await import('../modelStorageWorker');
