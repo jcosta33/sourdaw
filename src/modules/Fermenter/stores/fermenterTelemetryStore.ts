@@ -21,9 +21,10 @@ let rafId: number | null = null;
 
 function flushTelemetry(): void {
     rafId = null;
-    if (queue.size === 0) return;
-    const instances = { ...store.value };
-    for (const [deviceId, data] of queue) instances[deviceId] = data;
+    if (queue.size === 0) {
+        return;
+    }
+    const instances = { ...store.value, ...Object.fromEntries(queue) };
     queue.clear();
     store.set(instances);
 }
@@ -32,10 +33,11 @@ function flushTelemetry(): void {
 export function setFermenterTelemetry(deviceId: string, peakL: number, peakR: number, scopeBuffer: Float32Array): void {
     queue.set(deviceId, { peakL, peakR, scopeBuffer });
     if (rafId === null) {
-        rafId =
-            typeof requestAnimationFrame !== 'undefined'
-                ? requestAnimationFrame(flushTelemetry)
-                : window.setTimeout(flushTelemetry, 16);
+        if (typeof requestAnimationFrame !== 'undefined') {
+            rafId = requestAnimationFrame(flushTelemetry);
+        } else {
+            rafId = window.setTimeout(flushTelemetry, 16);
+        }
     }
 }
 

@@ -21,7 +21,7 @@ describe('resetFermenterForProject', () => {
         const oldScope = new Float32Array([0.3, 0.6]);
         setFermenterTelemetry('reused', 0.5, 0.7, oldScope);
         runFrame();
-        expect(fermenterTelemetry.value?.['reused']).toEqual({ peakL: 0.5, peakR: 0.7, scopeBuffer: oldScope });
+        expect(fermenterTelemetry.value?.reused).toEqual({ peakL: 0.5, peakR: 0.7, scopeBuffer: oldScope });
         setFermenterTelemetry('reused', 0.9, 0.8, new Float32Array([0.9]));
         setFermenterParam('reused', 'filterCutoff', 1200);
 
@@ -38,15 +38,15 @@ describe('resetFermenterForProject', () => {
         unsubscribeTelemetry();
         setFermenterParam('reused', 'filterCutoff', 3300);
         expect(getFermenterState('reused').patch.filterCutoff).toBe(3300);
-        expect(fermenterTelemetry.value?.['reused']).toBeUndefined();
+        expect(fermenterTelemetry.value?.reused).toBeUndefined();
         runFrame();
-        expect(fermenterTelemetry.value?.['reused']).toBeUndefined();
+        expect(fermenterTelemetry.value?.reused).toBeUndefined();
 
         const newScope = new Float32Array([0.1, -0.2]);
         setFermenterTelemetry('reused', 0.2, 0.4, newScope);
         runFrame();
-        expect(fermenterTelemetry.value?.['reused']).toEqual({ peakL: 0.2, peakR: 0.4, scopeBuffer: newScope });
-        expect(fermenterStore.value?.['reused']?.patch.filterCutoff).toBe(3300);
+        expect(fermenterTelemetry.value?.reused).toEqual({ peakL: 0.2, peakR: 0.4, scopeBuffer: newScope });
+        expect(fermenterStore.value?.reused?.patch.filterCutoff).toBe(3300);
     });
 
     it('publishes a fresh frame queued after reset on the already scheduled callback', () => {
@@ -61,6 +61,6 @@ describe('resetFermenterForProject', () => {
         setFermenterTelemetry('reused', 0.2, 0.3, fresh);
         expect(frames).toHaveLength(1);
         frames[0]!(0);
-        expect(fermenterTelemetry.value?.['reused']).toEqual({ peakL: 0.2, peakR: 0.3, scopeBuffer: fresh });
+        expect(fermenterTelemetry.value?.reused).toEqual({ peakL: 0.2, peakR: 0.3, scopeBuffer: fresh });
     });
 });

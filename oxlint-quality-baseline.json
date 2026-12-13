@@ -13419,7 +13419,7 @@
     },
     "src/modules/Fermenter/stores/fermenterStore.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 5
+            "count": 3
         }
     },
     "src/modules/Fermenter/useCases/applyFermenterMacroMapping.ts": {
