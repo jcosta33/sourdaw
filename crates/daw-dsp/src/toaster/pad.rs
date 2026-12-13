@@ -6,6 +6,9 @@ use super::engines::{
 use crate::params::{DECAY, DRIVE, TONE, TUNE};
 use crate::primitives::{normalized_cutoff_from_hz, normalized_resonance_from_q};
 
+/// Engine selection on the wire, independent of the dense voice index.
+pub const FM_KICK_WIRE_ID: u32 = 36;
+
 /// Number of per-pad parameters the scheduled-hit path can lock — the
 /// `TOASTER_PAD_PARAM_IDS` table (`src/modules/AudioEngine/models/
 /// ToasterPadParamIds.ts`, ids 0..=16). Neither side compiles against the
@@ -229,6 +232,7 @@ impl Pad {
                     // These new IDs leave fractional inputs on their previous fallback.
                     34 if value == 34.0 => DrumEngineType::Brush,
                     35 if value == 35.0 => DrumEngineType::CrossStick,
+                    FM_KICK_WIRE_ID if value == FM_KICK_WIRE_ID as f32 => DrumEngineType::FmKick,
                     _ => DrumEngineType::Kick,
                 };
                 // 7 is the original modal route. Every selection replaces

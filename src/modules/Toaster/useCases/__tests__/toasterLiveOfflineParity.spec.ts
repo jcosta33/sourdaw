@@ -177,6 +177,7 @@ describe('Toaster live/offline parity', () => {
 
         prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
 
+        expect(padValue(sent, 0, 'engine_type')).toBe(36);
         expect(padValue(sent, 1, 'engine_type')).toBe(TOASTER_ENGINE_MAP['fm-perc']);
         expect(padValue(sent, 1, 'mod_ratio')).toBe(2.3);
         expect(padValue(sent, 1, 'mod_amount')).toBe(3);
@@ -224,7 +225,7 @@ describe('Toaster live/offline parity', () => {
         expect(offline.length).toBeGreaterThan(16 * 10);
     });
 
-    it('keeps preset voicing identical across initial load, runtime reload, and offline render', () => {
+    it('keeps Metallic Grain voicing and gain identical across preset load, reload, and export', () => {
         const kit = getToasterPresetKit('fm-metallic');
         if (kit === null) {
             throw new Error('expected the FM preset fixture');
@@ -240,12 +241,17 @@ describe('Toaster live/offline parity', () => {
         loadToasterKitPreset(DEVICE_ID, kit);
 
         const reloaded = captureLiveMessages();
+        const deviceState = toToasterKitState(kit);
+        toasterStore.set({});
         const { port, sent: offline } = makeRecordingPort();
-        prepareOfflineToaster({ deviceId: DEVICE_ID, port });
+        prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
 
         expect(reloaded).toEqual(initial);
         expect(offline).toEqual(initial);
+        expect(initial).toContainEqual({ type: 'param', name: 'master_gain', value: 0.39 });
+        expect(projectToasterKitToNativePatch({ deviceState }).master_gain).toBe(0.39);
         expect(initial).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
+        expect(padValue(initial, 0, 'engine_type')).toBe(36);
         expect(padValue(initial, 1, 'mod_ratio')).toBe(2.3);
         expect(padValue(initial, 1, 'mod_amount')).toBe(3);
         expect(padValue(initial, 1, 'feedback')).toBe(0.2);
@@ -357,8 +363,11 @@ describe('Toaster live/offline parity', () => {
             expect(live).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
             expect(live).toContainEqual({ type: 'param', name: 'voice_calibration', value: calibration });
             expect(live).toContainEqual({ type: 'param', name: 'percussion_shaping', value: shaping });
-            expect(padValue(live, 5, 'engine_type')).toBe(25);
-            expect(padValue(live, 5, 'tone')).toBe(0.9);
+            expect(padValue(live, 5, 'engine_type')).toBe(TOASTER_ENGINE_MAP['fm-perc']);
+            expect(padValue(live, 5, 'tone')).toBe(1);
+            expect(padValue(live, 5, 'mod_amount')).toBe(3);
+            expect(padValue(sent, 5, 'mod_amount')).toBe(3);
+            expect(patch.pad5_mod_amount).toBe(3);
             expect(patch.voice_calibration).toBe(calibration);
             expect(patch.percussion_shaping).toBe(shaping);
             expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, patch);

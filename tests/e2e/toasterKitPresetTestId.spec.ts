@@ -99,7 +99,8 @@ async function restoreLegacyAbsentToasterState(page: Page, trackId: string, devi
 }
 
 declare global {
-    var toasterAudioProbe: { node: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
+    var toasterAudioProbe:
+        { node: AudioNode; input: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
 }
 
 async function readToasterRuntime(page: Page, deviceId: string) {
@@ -119,7 +120,7 @@ async function readToasterRuntime(page: Page, deviceId: string) {
 async function sampleToasterAudio(page: Page, trackId: string, deviceId: string) {
     return page.evaluate(
         async ({ entryPath, trackId, deviceId }) => {
-            const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
             const device = audio
                 .getTrackStrip(trackId)
                 ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
@@ -130,19 +131,31 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
             if (!worklet) {
                 throw new Error('Mounted Toaster worklet is unavailable');
             }
-            if (!window.toasterAudioProbe) {
-                const analyser = device.outputNode.context.createAnalyser();
-                analyser.fftSize = 2048;
-                device.outputNode.connect(analyser);
-                window.toasterAudioProbe = { node: device.outputNode, worklet, analyser };
-            }
-            const probe = window.toasterAudioProbe;
-            if (probe.node !== device.outputNode || probe.worklet !== worklet) {
-                throw new Error('The mounted Toaster runtime changed');
+            const padIndex = 1;
+            const tracks = arrangement.trackStore.value?.tracks ?? [];
+            const child = tracks.find((track) => {
+                const binding = audio.resolveToasterPadBinding(tracks, track.id);
+                return binding?.toasterParentTrackId === trackId && binding.padIndex === padIndex;
+            });
+            const input = child && audio.getTrackStrip(child.id)?.preFaderTap;
+            if (!input) {
+                throw new Error(`Routed Toaster pad ${padIndex} input is unavailable for track ${trackId}`);
             }
             const context = device.outputNode.context;
-            if (!(context instanceof AudioContext)) {
-                throw new TypeError('Toaster is not using a live AudioContext');
+            if (!(context instanceof AudioContext) || input.context !== context) {
+                throw new TypeError('Toaster and its routed pad input must share a live AudioContext');
+            }
+            if (!window.toasterAudioProbe) {
+                // The bound child receives the pad dry signal after Toaster's
+                // Master. The generator's main outlet retains the wet return.
+                const analyser = context.createAnalyser();
+                analyser.fftSize = 2048;
+                input.connect(analyser);
+                window.toasterAudioProbe = { node: device.outputNode, input, worklet, analyser };
+            }
+            const probe = window.toasterAudioProbe;
+            if (probe.node !== device.outputNode || probe.input !== input || probe.worklet !== worklet) {
+                throw new Error('The mounted Toaster runtime changed');
             }
             if (context.state !== 'running') {
                 await context.resume();
@@ -151,7 +164,7 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
             while (context.currentTime < settled) {
                 await new Promise(requestAnimationFrame);
             }
-            device.toasterControls.noteOn(1, 1);
+            device.toasterControls.noteOn(padIndex, 1);
             const samples = new Float32Array(probe.analyser.fftSize);
             const end = context.currentTime + 0.5;
             let peak = 0;
@@ -162,7 +175,7 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
                     peak = Math.max(peak, Math.abs(sample));
                 }
             }
-            device.toasterControls.noteOff(1);
+            device.toasterControls.noteOff(padIndex);
             return peak;
         },
         { entryPath: ENTRY, trackId, deviceId }
@@ -426,6 +439,54 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(load808).toHaveAttribute('aria-pressed', 'true');
         await expect(ch).toBeVisible();
         await expect(closedHh).toHaveCount(0);
+    });
+
+    test('voices the cinematic kits and reopens the saved factory state', async ({ page }) => {
+        const toaster = await requireToasterProject(page);
+        for (const [kit, pads] of [
+            ['Trap Dough', ['Snap']],
+            ['Festival Loaf', ['Impact']],
+            ['Cinematic Crumb', ['Taiko', 'Impact', 'Snap']],
+        ] as const) {
+            await page.getByRole('button', { name: `Load kit ${kit}`, exact: true }).click();
+            for (const pad of pads) {
+                await page.getByRole('button', { name: `Trigger ${pad}`, exact: true }).click();
+            }
+        }
+        const saved = await requireToasterProject(page, { trackId: toaster.trackId });
+        expect(saved.raw.deviceState?.data.kit).toMatchObject({
+            pads: expect.arrayContaining([
+                expect.objectContaining({ id: 1, name: 'Taiko', engineType: 'tom' }),
+                expect.objectContaining({ id: 3, name: 'Impact', engineType: 'fm-perc' }),
+                expect.objectContaining({ id: 4, name: 'Snap', engineType: 'fm-perc' }),
+            ]),
+        });
+        await chooseProjectDirectory(page);
+        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByRole('menuitem', { name: /^Save/ }).click();
+        await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+        await expect
+            .poll(async () => (await readToasterProject(page, { trackId: toaster.trackId }))?.raw.deviceState, {
+                timeout: 15_000,
+            })
+            .toEqual(saved.raw.deviceState);
+        const savedKit = saved.raw.deviceState?.data.kit;
+        expect(savedKit).toBeDefined();
+        await expect
+            .poll(
+                () =>
+                    page.evaluate(
+                        async ({ entryPath, deviceId }) => {
+                            const { toaster }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                            return toaster.toasterStore.value?.[deviceId]?.kit ?? null;
+                        },
+                        { entryPath: ENTRY, deviceId: toaster.deviceId }
+                    ),
+                { timeout: 15_000 }
+            )
+            .toEqual(savedKit);
     });
 
     const delayKits = [
