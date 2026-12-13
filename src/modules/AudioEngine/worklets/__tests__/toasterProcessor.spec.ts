@@ -514,6 +514,33 @@ describe('ToasterProcessor dispatch paths & process guards', () => {
         }
     });
 
+    it.each([
+        {
+            invalidPlan: 'non-note event',
+            notes: [{ type: 'scheduledHit', pad: 5, velocity: 100, note: 60, sampleFrame: 128, padParams: [] }],
+        },
+        {
+            invalidPlan: 'descending frames',
+            notes: [
+                { type: 'noteOn', pad: 5, velocity: 100, note: 60, sampleFrame: 128 },
+                { type: 'noteOff', pad: 5, sampleFrame: 0 },
+            ],
+        },
+    ])('refuses a $invalidPlan in an offline plan before acknowledging it', async ({ notes }) => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        send(proc, { type: 'admit-offline-toaster-notes', notes });
+
+        expect(proc.port.postMessage).toHaveBeenCalledTimes(2);
+        expect(proc.port.postMessage).toHaveBeenNthCalledWith(2, {
+            type: 'error',
+            message: 'Invalid Toaster offline note plan',
+        });
+        const output = [new Float32Array(128), new Float32Array(128)];
+        expect(proc.process([], [output])).toBe(false);
+        expect(noteOnCalls).toEqual([]);
+    });
+
     it('refuses offline notes after the first quantum even if the browser frame clock still reads zero', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init' });

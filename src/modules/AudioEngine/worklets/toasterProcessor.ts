@@ -205,6 +205,10 @@ type ToasterQueued =
           fillCondition?: 'fill' | 'not-fill';
       };
 
+function isOfflineNoteType(type: unknown): boolean {
+    return type === 'noteOn' || type === 'noteOff';
+}
+
 class ToasterProcessor extends AudioWorkletProcessor {
     _instance: ToasterInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
@@ -280,7 +284,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
         let previousFrame = 0;
         for (const note of notes) {
             if (
-                (note.type !== 'noteOn' && note.type !== 'noteOff') ||
+                !isOfflineNoteType(note.type) ||
                 !Number.isSafeInteger(note.sampleFrame) ||
                 note.sampleFrame < previousFrame
             ) {

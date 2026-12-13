@@ -24,10 +24,10 @@ test('real mixdown waits for the Toaster note plan and refuses unadmitted audio'
             throw new Error('The project did not retain the Toaster instrument');
         }
         const pads = tracks.filter((track) => track.parentId === host.id && track.outputId === host.id);
-        const pad = pads[5];
-        if (pads.length !== 16 || !pad) {
+        if (pads.length !== 16) {
             throw new Error('Toaster did not create its routed pad tracks');
         }
+        const pad = pads[5];
         const clipId = crypto.randomUUID();
         await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
         await command.executeAppAction({
@@ -148,8 +148,8 @@ test('real mixdown waits for the Toaster note plan and refuses unadmitted audio'
             pending.simulateInitReady();
             // A separate main-thread task lets any continuation from the fake init message run.
             const tick = new MessageChannel();
-            await new Promise<void>((done) => {
-                tick.port1.onmessage = () => done();
+            await new Promise<void>((resolve) => {
+                tick.port1.onmessage = () => resolve();
                 tick.port2.postMessage(null);
             });
             tick.port1.close();
