@@ -542,6 +542,17 @@ function hasCompleteAudioLoopClock(source: AudioSourceState): source is Complete
     );
 }
 
+function resolveLoopPartSourceAnchor(
+    source: CompleteAudioLoopClock,
+    isFirstVisiblePart: boolean,
+    partSource: number
+): number {
+    if (isFirstVisiblePart) {
+        return source.audioOffsetSeconds;
+    }
+    return partSource;
+}
+
 /**
  * Partition one bounded scheduling window on the original pass and wrap grid.
  * A cut window can contain head, wrap, then the next head. The first visible
@@ -588,8 +599,6 @@ export function projectAudioLoopPassAnchoredSegments({
         return [];
     }
     const passOrigin = source.audioLoopPassOriginBeat;
-    const headSource = source.audioLoopPassEntrySeconds;
-    const resetSource = source.audioLoopStartSeconds;
     const advance = resolveClipLoopOriginAdvance({
         ...clip,
         startBeat: passOrigin,
@@ -612,14 +621,11 @@ export function projectAudioLoopPassAnchoredSegments({
             return [];
         }
         const isFirstVisiblePart = partStart <= clip.startBeat && clip.startBeat < partEnd;
-        let sourceAnchor: number;
-        if (isFirstVisiblePart) {
-            sourceAnchor = source.audioOffsetSeconds;
-        } else if (isHead) {
-            sourceAnchor = headSource;
-        } else {
-            sourceAnchor = resetSource;
-        }
+        const sourceAnchor = resolveLoopPartSourceAnchor(
+            source,
+            isFirstVisiblePart,
+            isHead ? source.audioLoopPassEntrySeconds : source.audioLoopStartSeconds
+        );
         const beatAnchor = isFirstVisiblePart ? clip.startBeat : partStart;
         segments.push({
             startOffsetBeats: cursor - iterationStartBeat,
