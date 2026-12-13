@@ -326,16 +326,30 @@ afterEach(() => {
     globalThis.Worker = OriginalWorker;
 });
 
+function lastWorker(): FakeWorker {
+    const worker = harness.workers.at(-1);
+    if (!worker) {
+        throw new Error('Scheduler has not created a worker');
+    }
+    return worker;
+}
+
 function schedulerTick(worker: FakeWorker): MessageEvent<unknown> {
-    const starts = vi
+    const start = vi
         .mocked(worker.postMessage)
         .mock.calls.map(([message]) => message)
-        .filter(
-            (message): message is { type: 'start'; interval: number; generation: number } =>
-                typeof message === 'object' && message !== null && 'type' in message && message.type === 'start'
+        .findLast(
+            (message): message is { type: 'start'; generation: number } =>
+                typeof message === 'object' &&
+                message !== null &&
+                'type' in message &&
+                message.type === 'start' &&
+                'generation' in message &&
+                typeof message.generation === 'number'
         );
-    const start = starts.at(-1);
-    if (!start) throw new Error('Worker has not received a start command');
+    if (!start) {
+        throw new Error('Worker has not received a start command');
+    }
     schedulerTickSequence++;
     const receivedAtMs = performance.timeOrigin + performance.now();
     return {
@@ -351,7 +365,9 @@ function schedulerTick(worker: FakeWorker): MessageEvent<unknown> {
 
 function emitSchedulerTick(worker: FakeWorker): void {
     const handler = worker.onmessage;
-    if (!handler) throw new Error('Worker has no message handler');
+    if (!handler) {
+        throw new Error('Worker has no message handler');
+    }
     handler(schedulerTick(worker));
 }
 
@@ -381,7 +397,7 @@ const playingTransport = {
 
 /** Fire one scheduler tick through the captured worker handler. */
 async function fireTick(): Promise<void> {
-    const worker = harness.workers[harness.workers.length - 1]!;
+    const worker = lastWorker();
     emitSchedulerTick(worker);
     await vi.waitFor(() => expect(schedulerSession.tickInFlight).toBe(false));
 }
@@ -757,7 +773,7 @@ describe('playhead scheduler tick', () => {
 
     it('reuses the worker on restart and rejects a valid tick from the retired generation', async () => {
         startPlayheadScheduler();
-        const worker = harness.workers.at(-1)!;
+        const worker = lastWorker();
         expect(worker.postMessage).toHaveBeenLastCalledWith({
             type: 'start',
             interval: 10,
@@ -781,13 +797,14 @@ describe('playhead scheduler tick', () => {
         });
         const calls = vi.mocked(scheduleMidiNotes).mock.calls.length;
         const position = playheadPositionRef.current;
-        if (!worker.onmessage) throw new Error('Restarted worker has no message handler');
+        if (!worker.onmessage) {
+            throw new Error('Restarted worker has no message handler');
+        }
         harness.clock = 0.1;
         worker.onmessage(oldTick);
         expect(vi.mocked(scheduleMidiNotes)).toHaveBeenCalledTimes(calls);
         expect(playheadPositionRef.current).toBe(position);
 
-        harness.clock = 0.1;
         await fireTick();
         const afterRestart = vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7];
         expect(vi.mocked(scheduleMidiNotes).mock.calls.length).toBeGreaterThan(calls);
@@ -797,21 +814,11 @@ describe('playhead scheduler tick', () => {
     });
 
     it('keeps a successor tick latched when a retired in-flight tick settles', async () => {
-        let releaseOld!: () => void;
-        let releaseCurrent!: () => void;
-        vi.mocked(scheduleMidiNotes)
-            .mockReturnValueOnce(
-                new Promise<void>((resolve) => {
-                    releaseOld = resolve;
-                })
-            )
-            .mockReturnValueOnce(
-                new Promise<void>((resolve) => {
-                    releaseCurrent = resolve;
-                })
-            );
+        const oldTick = Promise.withResolvers<void>();
+        const currentTick = Promise.withResolvers<void>();
+        vi.mocked(scheduleMidiNotes).mockReturnValueOnce(oldTick.promise).mockReturnValueOnce(currentTick.promise);
         startPlayheadScheduler();
-        const worker = harness.workers.at(-1)!;
+        const worker = lastWorker();
         harness.clock = 0.05;
         emitSchedulerTick(worker);
         expect(scheduleMidiNotes).toHaveBeenCalledTimes(1);
@@ -822,7 +829,7 @@ describe('playhead scheduler tick', () => {
         expect(schedulerSession.tickInFlight).toBe(true);
         const position = playheadPositionRef.current;
         const audioCalls = vi.mocked(scheduleAudioClips).mock.calls.length;
-        releaseOld();
+        oldTick.resolve();
         await setImmediate();
         expect(schedulerSession.tickInFlight).toBe(true);
         expect(scheduleAudioClips).toHaveBeenCalledTimes(audioCalls);
@@ -830,7 +837,7 @@ describe('playhead scheduler tick', () => {
         emitSchedulerTick(worker);
         expect(scheduleMidiNotes).toHaveBeenCalledTimes(2);
         expect(playheadPositionRef.current).toBe(position);
-        releaseCurrent();
+        currentTick.resolve();
         await vi.waitFor(() => expect(schedulerSession.tickInFlight).toBe(false));
         await fireTick();
         expect(scheduleMidiNotes).toHaveBeenCalledTimes(3);
@@ -959,28 +966,36 @@ describe('playhead scheduler tick', () => {
         '%s retires the captured worker and a fresh worker advances after restart',
         async (teardown) => {
             startPlayheadScheduler();
-            const worker = harness.workers.at(-1)!;
+            const worker = lastWorker();
             const handler = worker.onmessage;
-            if (!handler) throw new Error('Worker has no message handler');
-            const oldTick = schedulerTick(worker);
+            if (!handler) {
+                throw new Error('Worker has no message handler');
+            }
             harness.clock = 0.05;
             await fireTick();
+            const oldTick = schedulerTick(worker);
             const beforeEpoch = vi.mocked(scheduleMidiNotes).mock.calls.at(-1)?.[7]?.discontinuityEpoch;
-            if (teardown === 'stop') stopPlayheadScheduler();
-            else disposePlayheadScheduler();
+            if (teardown === 'stop') {
+                stopPlayheadScheduler();
+            } else {
+                disposePlayheadScheduler();
+            }
             expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'stop' });
             expect(worker.terminate).toHaveBeenCalledOnce();
             expect(schedulerSession.worker).toBeNull();
-            if (teardown === 'dispose') expect(disposeAudioClipScheduling).toHaveBeenCalled();
+            if (teardown === 'dispose') {
+                expect(disposeAudioClipScheduling).toHaveBeenCalled();
+            }
             const calls = vi.mocked(scheduleMidiNotes).mock.calls.length;
             const position = playheadPositionRef.current;
+            harness.clock = 0.1;
             handler(oldTick);
             expect(scheduleMidiNotes).toHaveBeenCalledTimes(calls);
             expect(playheadPositionRef.current).toBe(position);
             startPlayheadScheduler();
             expect(harness.workers).toHaveLength(2);
             expect(schedulerSession.worker).not.toBe(worker);
-            harness.clock = 0.15;
+            harness.clock = 0.25;
             await fireTick();
             expect(vi.mocked(scheduleMidiNotes).mock.calls.length).toBeGreaterThan(calls);
             expect(playheadPositionRef.current).toBeGreaterThan(position);

@@ -85,7 +85,7 @@ UI displays summaries and requests changes via commands. It never owns playback 
 
 **Enforced by:** dependency-cruiser `presentation-no-engine-runtime-imports` and `react-only-in-presentation`.
 
-The playhead scheduler owns its timer worker and its generation. Restart retires earlier messages and in-flight work even when it reuses the worker; stop and disposal stop and terminate that worker. A retired tick must not release a successor's in-flight latch or schedule after an await. `src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts` exercises the scheduler through a worker double; `src/modules/Transport/workers/__tests__/schedulerWorker.spec.ts` exercises the timer entry point and its generation protocol.
+The playhead scheduler owns its timer worker and its generation. Restart advances the generation and retires queued messages and in-flight work, including when it reuses the worker. Stop and disposal send the stop command and terminate the worker. Awaited tick continuations check their generation before touching the live session, so a retired tick cannot release a successor's in-flight latch or schedule after an await. `src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts` exercises the scheduler through a worker double. `src/modules/Transport/workers/__tests__/schedulerWorker.spec.ts` exercises the timer entry point and its generation protocol.
 
 ### 9. Recording rings publish a cumulative, versioned position
 
