@@ -596,6 +596,8 @@ A repository may access:
 
 ### Good repository behavior
 
+A storage read that authorizes automatic reconciliation must distinguish failure from an empty successful read. Callers must not reconcile persisted data after a failed read.
+
 - translate inputs/outputs
 - call external APIs
 - remain thin
