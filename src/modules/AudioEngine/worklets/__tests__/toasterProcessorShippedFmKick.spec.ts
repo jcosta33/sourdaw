@@ -93,24 +93,24 @@ afterEach(() => {
     vi.resetModules();
 });
 
-it('hydrates a saved Metallic Grain kick to pitched, unclipped PCM on a fresh shipped worklet', async () => {
+it('hydrates a Metallic Grain kit snapshot to pitched, unclipped PCM on a fresh shipped worklet', async () => {
     const { Processor, wasmModule } = await loadWorklet();
     const factoryState = getToasterPresetDeviceState('fm-metallic');
     if (factoryState === null) {
-        throw new Error('Expected a saved Metallic Grain kit.');
+        throw new Error('Expected Metallic Grain factory device state.');
     }
-    const reopenedState: unknown = JSON.parse(JSON.stringify(factoryState));
-    const fresh = renderHit(Processor, wasmModule, factoryState, 100);
-    const reopened = renderHit(Processor, wasmModule, reopenedState, 100);
-    const loud = renderHit(Processor, wasmModule, reopenedState, 127);
+    const snapshotState = structuredClone(factoryState);
+    const factoryPcm = renderHit(Processor, wasmModule, factoryState, 100);
+    const snapshotPcm = renderHit(Processor, wasmModule, snapshotState, 100);
+    const loud = renderHit(Processor, wasmModule, snapshotState, 127);
 
-    expect(reopened.every((sample, index) => sample === fresh[index])).toBe(true);
-    expect(bodyFrequency(reopened)).toBeGreaterThan(52);
-    expect(bodyFrequency(reopened)).toBeLessThan(56);
-    expect(peak(reopened)).toBeGreaterThan(0.15);
-    expect(peak(loud)).toBeGreaterThan(peak(reopened) * 1.2);
+    expect(snapshotPcm.every((sample, index) => sample === factoryPcm[index])).toBe(true);
+    expect(bodyFrequency(snapshotPcm)).toBeGreaterThan(52);
+    expect(bodyFrequency(snapshotPcm)).toBeLessThan(56);
+    expect(peak(snapshotPcm)).toBeGreaterThan(0.15);
+    expect(peak(loud)).toBeGreaterThan(peak(snapshotPcm) * 1.2);
     expect(peak(loud)).toBeLessThan(0.5);
-    expect(projectToasterKitToNativePatch({ deviceState: reopenedState }).pad0_engine_type).toBe(36);
+    expect(projectToasterKitToNativePatch({ deviceState: snapshotState }).pad0_engine_type).toBe(36);
 });
 
 it('retains 808 playback for a saved pad named FM Kick and for missing kit state', async () => {
