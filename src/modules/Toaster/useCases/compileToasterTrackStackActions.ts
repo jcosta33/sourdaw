@@ -2,7 +2,7 @@ import { compileLoadPresetActions } from '#/modules/Arrangement/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { DEFAULT_PAD_NAMES, PAD_COLORS } from '../models/ToasterKit';
-import { createAuthoredPercussionPair } from '../models/toasterPercussionVoicings';
+import { createAuthoredPercussionPair } from '../models/ToasterPercussionVoicings';
 
 type ToasterTrackStackPlan = Readonly<{
     actions: readonly AppAction[];

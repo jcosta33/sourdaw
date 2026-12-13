@@ -17,7 +17,7 @@ import {
     createAuthoredPercussionPair,
     type PercussionPair,
     type PercussionVoicing,
-} from '../models/toasterPercussionVoicings';
+} from '../models/ToasterPercussionVoicings';
 
 export type ToasterKitPreset = {
     id: string;
