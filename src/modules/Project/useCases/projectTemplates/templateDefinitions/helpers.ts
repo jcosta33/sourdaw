@@ -155,7 +155,7 @@ export const templates: ProjectTemplate[] = [
         id: 'demo-glass-canopy',
         name: 'Glass Canopy',
         description:
-            'A 74 BPM D-major orchestral journey: 30 editable MIDI tracks across an 84-bar showcase with ten expressive Levain string layers, winds, brass, Grand Boule piano, harp, choir-like colors, orchestral percussion, automation and shared cinematic spaces.',
+            'A 74 BPM D-major orchestral journey: 30 editable MIDI tracks across an 84-bar showcase with ten expressive Levain string layers, winds, brass, Grand Boule piano, harp, choir-like colors, orchestral percussion, automation and shared hall spaces.',
         category: 'demo',
         executionBoundary: 'app-action',
         create: () => createSuccessfulTemplate(createGlassCanopyDemo),
