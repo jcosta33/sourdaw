@@ -1,7 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { restoreClipPitchAnalysis } from '../../useCases/restoreClipPitchAnalysis';
 import { kneadClipOperations } from '../../useCases/kneadClipOperations';
+import { restoreClipPitchAnalysis } from '../../useCases/restoreClipPitchAnalysis';
 
 /**
  * Inverse of `commitPitchEdit`. Puts the clip back exactly as the commit found it:
@@ -24,6 +24,7 @@ export const handleRestoreClipFileId = createHandler<'restoreClipFileId'>({
             return { status: 'conflict' };
         }
         restoreClipPitchAnalysis(clipId, { blobs, contour });
+        return undefined;
     },
     describe: () => ({ label: 'Restore Clip Audio' }),
     undoable: false,

@@ -1,8 +1,8 @@
 import { type KneadClipState } from '../stores/kneadStore';
 
 import { applyKneadClipState } from './applyKneadClipState';
-import { projectClipKneadState } from './projectClipKneadState';
 import { kneadClipOperations } from './kneadClipOperations';
+import { projectClipKneadState } from './projectClipKneadState';
 
 /**
  * The user-edit path: publish to the Knead store and author the result onto the

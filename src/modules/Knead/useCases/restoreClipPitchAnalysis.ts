@@ -1,8 +1,8 @@
 import { type KneadPitchBlobSnapshot, type PitchContourSnapshot } from '../events/kneadAppActions';
 import { kneadStore, type NoteBlob } from '../stores/kneadStore';
 
-import { projectClipKneadState } from './projectClipKneadState';
 import { kneadClipOperations } from './kneadClipOperations';
+import { projectClipKneadState } from './projectClipKneadState';
 
 type RestoreClipPitchAnalysisInput = {
     blobs?: KneadPitchBlobSnapshot[];

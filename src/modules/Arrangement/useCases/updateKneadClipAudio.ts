@@ -1,4 +1,4 @@
-import { updateClipInStoreIf } from '../stores/updateClipInStoreIf';
+import { updateClipInStoreIf } from '../stores/updateClipInStore';
 
 type AudioUpdate =
     | {

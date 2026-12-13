@@ -1,5 +1,5 @@
 import { type ClipKneadState } from '../stores/trackStore';
-import { updateClipInStoreIf } from '../stores/updateClipInStoreIf';
+import { updateClipInStoreIf } from '../stores/updateClipInStore';
 
 /** Persist the projected Knead state on an eligible audio clip. */
 export function updateKneadClipState(clipId: string, kneadState: ClipKneadState): boolean {

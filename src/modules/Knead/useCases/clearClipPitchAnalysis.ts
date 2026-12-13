@@ -1,7 +1,7 @@
 import { kneadStore } from '../stores/kneadStore';
 
-import { projectClipKneadState } from './projectClipKneadState';
 import { kneadClipOperations } from './kneadClipOperations';
+import { projectClipKneadState } from './projectClipKneadState';
 
 /**
  * Drop everything the pitch analysis produced for a clip: the raw contour and the
