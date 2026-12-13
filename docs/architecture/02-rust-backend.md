@@ -702,7 +702,7 @@ Do not bury them inside:
 - engine code
 - UI bridge glue
 
-Pitch analysis and commit decode the complete interleaved WAV stream before processing; sample read errors in any channel refuse the operation. A read failure leaves an existing commit destination intact.
+Pitch analysis and commit decode the complete interleaved WAV stream before processing. Sample read errors in any channel refuse the operation. A read failure leaves an existing commit destination intact.
 
 ## 12.2 Caches are not truth
 
