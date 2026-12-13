@@ -46,6 +46,7 @@ const STATIC_ANALYSIS_CONFIG = new Set([
     '.prettierignore',
     '.prettierrc',
     'eslint.config.mjs',
+    // Retired tooling paths remain classified for historical changes and deletion diffs.
     'eslint.size-baseline.d.mts',
     'eslint.size-baseline.mjs',
     'eslint-suppressions.json',

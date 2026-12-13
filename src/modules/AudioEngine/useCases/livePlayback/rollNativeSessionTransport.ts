@@ -1,7 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type AudioGraphApplyResult } from '../../models/AudioGraphBackend';
+import { type AudioGraphAddSendCommand, type AudioGraphApplyResult } from '../../models/AudioGraphBackend';
 import { type EngineTransportMaps } from '../../models/EngineTransportPosition';
 import { type NativeRecordingGeometry, type NativeRecordingRootWitness } from '../../models/NativeRecordingCapture';
 import { setEngineTransportMaps } from '../../repositories/engineTransport/setEngineTransportMaps';
@@ -147,6 +147,7 @@ export async function rollNativeSessionTransport(input: {
     recordingOwner?: NativeRecordingRootWitness;
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
     stripTracks: readonly Track[];
+    installedSends: readonly AudioGraphAddSendCommand[];
     /** The attach state the topology this session installed was built from. */
     attachedInstanceIds: ReadonlySet<string>;
     /** The strips the batch that installed this topology built contributing. */
@@ -253,6 +254,7 @@ export async function rollNativeSessionTransport(input: {
     // no automation because it plays nothing.
     armNativeLiveAutomationWriter({
         stripTracks: input.stripTracks,
+        installedSends: input.installedSends,
         sampleRate: input.sampleRate,
         programmeEndSeconds: input.programmeEndSeconds,
         // Where the engine actually rolled, not where the start was asked for:

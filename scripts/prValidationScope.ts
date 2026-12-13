@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { assertCollectedBrowserInventory } from './e2eCollectorInventory.ts';
 import { partitionByDuration, readSpecDurations, type SpecDurations } from './e2eShardPartition.ts';
 import { TEST_FIXTURE_REASON, testSidePathSelection, testSideRoutes, type TestSideRoute } from './e2eTestSideRoute.ts';
-import { planPrLint } from './prLintScope.ts';
+import { planPrLint } from './prLintPlan.ts';
 import {
     parseChangedPaths,
     parseChangedRecords,

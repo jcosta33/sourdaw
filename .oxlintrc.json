@@ -43,11 +43,6 @@
         // Porting it to TypeScript is the way to lint it, not a rule exemption.
         "scripts/**/*.mjs",
         "scripts/**/*.cjs",
-        // Pre-existing type debt in `scripts/`, carried over from the day these
-        // files first came under any gate at all. Exact and reviewable, and the
-        // same set `tsconfig.scripts.json` excludes. A list that only shrinks:
-        // deleting an entry and fixing its errors is the intended move.
-        "scripts/__tests__/check-dependency-boundaries.spec.ts",
         // Deliberate sourdaw-craft fixtures (if added): they exist to fail the
         // JS plugin and would fail this pass if parsed as app code.
         "scripts/oxlintCraft/__tests__/fixtures/**"
