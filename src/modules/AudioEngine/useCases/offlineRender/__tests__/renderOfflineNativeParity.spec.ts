@@ -920,57 +920,46 @@ describe('renderOffline — native/web export parity (#2225)', () => {
         30_000
     );
 
-    async function expectSavedMasterLevels(leg: 'native' | 'web') {
-        if (leg === 'native') {
-            mocks.probe.transport = inProcessNativeTransport(requireNativeHost());
-        }
-        const setMaster = (gain: number) => {
-            mocks.renderContext = {
-                ...fixtureRenderContext(),
-                transport: { masterGain: gain * 100 } as TransportState,
-            };
-        };
-        setMaster(1);
-        const reference = (await runLeg(leg)).buffer;
-        if (leg === 'native') {
-            expect(reference).toBeInstanceOf(StubAudioBuffer);
-        } else {
-            expect(reference).not.toBeInstanceOf(StubAudioBuffer);
-        }
-        for (const [name, { input, target }] of Object.entries(faderParity.cases)) {
-            setMaster(input);
-            const rendered = (await runLeg(leg)).buffer;
-            if (leg === 'native') {
-                expect(rendered).toBeInstanceOf(StubAudioBuffer);
-            } else {
-                expect(rendered).not.toBeInstanceOf(StubAudioBuffer);
-            }
-            for (let channel = 0; channel < 2; channel++) {
-                const samples = reference.getChannelData(channel);
-                const actual = rendered.getChannelData(channel);
-                let peak = 0;
-                let error = 0;
-                for (let frame = 0; frame < samples.length; frame++) {
-                    peak = Math.max(peak, Math.abs(samples[frame]!));
-                    error = Math.max(error, Math.abs(actual[frame]! - samples[frame]! * target));
+    for (const { leg, testName } of [
+        { leg: 'web', testName: 'prints shared saved master levels through the Web Audio model' },
+        { leg: 'native', testName: 'prints shared saved master levels through the native addon' },
+    ] as const) {
+        it.runIf(leg === 'web' || nativeAddonPresent)(
+            testName,
+            async () => {
+                if (leg === 'native') {
+                    mocks.probe.transport = inProcessNativeTransport(requireNativeHost());
                 }
-                expect(peak, `${leg} ${name} channel ${channel} reference`).toBeGreaterThan(0.01);
-                expect(error, `${leg} ${name} channel ${channel} PCM error`).toBeLessThan(0.0001);
-            }
-        }
+                const setMaster = (gain: number) => {
+                    mocks.renderContext = {
+                        ...fixtureRenderContext(),
+                        transport: { masterGain: gain * 100 } as TransportState,
+                    };
+                };
+                setMaster(1);
+                const reference = (await runLeg(leg)).buffer;
+                expect(reference instanceof StubAudioBuffer, `${leg} unity backend`).toBe(leg === 'native');
+                for (const [name, { input, target }] of Object.entries(faderParity.cases)) {
+                    setMaster(input);
+                    const rendered = (await runLeg(leg)).buffer;
+                    expect(rendered instanceof StubAudioBuffer, `${leg} ${name} backend`).toBe(leg === 'native');
+                    for (let channel = 0; channel < 2; channel++) {
+                        const samples = reference.getChannelData(channel);
+                        const actual = rendered.getChannelData(channel);
+                        let peak = 0;
+                        let error = 0;
+                        for (let frame = 0; frame < samples.length; frame++) {
+                            peak = Math.max(peak, Math.abs(samples[frame]!));
+                            error = Math.max(error, Math.abs(actual[frame]! - samples[frame]! * target));
+                        }
+                        expect(peak, `${leg} ${name} channel ${channel} reference`).toBeGreaterThan(0.01);
+                        expect(error, `${leg} ${name} channel ${channel} PCM error`).toBeLessThan(0.0001);
+                    }
+                }
+            },
+            60_000
+        );
     }
-
-    it('prints shared saved master levels through the Web Audio model', async () => {
-        await expectSavedMasterLevels('web');
-    }, 60_000);
-
-    it.runIf(nativeAddonPresent)(
-        'prints shared saved master levels through the native addon',
-        async () => {
-            await expectSavedMasterLevels('native');
-        },
-        60_000
-    );
 
     it.runIf(nativeAddonPresent)(
         'renders the same file through the native engine and through Web Audio',
