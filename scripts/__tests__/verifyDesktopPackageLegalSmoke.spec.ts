@@ -73,7 +73,7 @@ if (process.env.FAIL_PRODUCER) process.exit(1);
         );
         const module = resolve('scripts/verifyDesktopPackageLegalSmoke.ts');
         const run = (fail: boolean) => {
-            const env = { ...process.env, SOURDAW_PACKAGE_HEAD: 'a'.repeat(40) };
+            const env: NodeJS.ProcessEnv = { ...process.env, SOURDAW_PACKAGE_HEAD: 'a'.repeat(40) };
             if (fail) {
                 env.FAIL_PRODUCER = '1';
             }
