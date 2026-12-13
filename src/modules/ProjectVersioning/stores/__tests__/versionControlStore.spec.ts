@@ -222,6 +222,28 @@ describe('versionControlStore persistence', () => {
         });
     });
 
+    it('falls back to defaults for malformed JSON', async () => {
+        window.localStorage.setItem(VC_STORAGE_KEY, '{');
+        const value = await loadStoreValue();
+        expect(value?.versions).toEqual([]);
+        expectDefaultHydratedState(value);
+    });
+
+    it('keeps the live payload when the storage write is refused', async () => {
+        const storage = createStorageMock({
+            setItem: vi.fn(() => {
+                throw new Error('blocked');
+            }),
+        });
+        await withLocalStorageDescriptor({ value: storage, configurable: true }, async () => {
+            const { versionControlStore } = await import('../versionControlStore');
+            const state = makeState();
+            expect(() => versionControlStore.set(state)).not.toThrow();
+            expect(versionControlStore.value).toEqual(state);
+            expect(storage.setItem).toHaveBeenCalled();
+        });
+    });
+
     it('should not throw when localStorage removeItem fails during clear', async () => {
         const storage = createStorageMock({
             removeItem: vi.fn(() => {

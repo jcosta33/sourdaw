@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 
 import { describe, expect, it } from 'vitest';
 
-import { SAVED_PROJECT_STATE_SURFACES } from '../savedProjectStatePaths.ts';
+import { isPersistedProjectStatePath, SAVED_PROJECT_STATE_SURFACES } from '../savedProjectStatePaths.ts';
 
 function trackedPathsLowercased(): readonly string[] {
     return execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -12,6 +12,13 @@ function trackedPathsLowercased(): readonly string[] {
 }
 
 describe('SAVED_PROJECT_STATE_SURFACES', () => {
+    it('classifies the version storage owner without admitting unrelated repositories', () => {
+        expect(
+            isPersistedProjectStatePath('src/modules/ProjectVersioning/repositories/createVersionControlStorage.ts')
+        ).toBe(true);
+        expect(isPersistedProjectStatePath('src/modules/ProjectVersioning/repositories/unrelated.ts')).toBe(false);
+    });
+
     it('names a tracked path with every exact and prefix matcher, so a moved owner cannot silently drop out', () => {
         const tracked = trackedPathsLowercased();
         const dead = SAVED_PROJECT_STATE_SURFACES.flatMap(({ matcher }) => {
