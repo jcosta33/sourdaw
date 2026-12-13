@@ -83,7 +83,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { types } from 'node:util';
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -1191,13 +1191,28 @@ async function desktopGraphFixture() {
     const bridge = createSourdawBridge({ invoke, on: () => undefined }, 'c05', { addEventListener: () => undefined });
     vi.stubGlobal('sourdaw', bridge);
     const transport = createDesktopNativeGraphTransport();
+    let owner: string | undefined;
+    let lease: string | undefined;
+    onTestFinished(async () => {
+        try {
+            if (owner && transport.timelineSampleLifecycle) {
+                try {
+                    if (lease) await transport.timelineSampleLifecycle({ action: 'release', lease });
+                } finally {
+                    await transport.timelineSampleLifecycle({ action: 'retire', owner });
+                }
+            }
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
     if (!transport.timelineSampleLifecycle) throw new Error('desktop transport lacks timeline lifecycle');
     const lifecycle = transport.timelineSampleLifecycle;
     const opened = await lifecycle({ action: 'open' });
     if (typeof opened !== 'object' || opened === null || !('owner' in opened) || typeof opened.owner !== 'string') {
         throw new Error('timeline lifecycle returned no owner');
     }
-    const owner = opened.owner;
+    owner = opened.owner;
     const prepared = await lifecycle({ action: 'prepare', owner, materials: [] });
     if (
         typeof prepared !== 'object' ||
@@ -1207,35 +1222,15 @@ async function desktopGraphFixture() {
     ) {
         throw new Error('timeline lifecycle returned no lease');
     }
-    const lease = prepared.lease;
-    return {
-        bridge,
-        handlers,
-        invoke,
-        transport,
-        lease,
-        async release() {
-            try {
-                await lifecycle({ action: 'release', lease });
-            } finally {
-                await lifecycle({ action: 'retire', owner });
-            }
-        },
-    };
+    lease = prepared.lease;
+    return { bridge, handlers, invoke, transport, lease };
 }
 
 describe('desktop native graph IPC semantics', () => {
-    let release: (() => Promise<void>) | undefined;
-    afterEach(async () => {
-        await release?.();
-        release = undefined;
-        vi.unstubAllGlobals();
-    });
     const sampleRate = 32_000;
 
     it.runIf(nativeAddonPresent)('preserves render units, defaults, errors and cancellation identity', async () => {
-        const { invoke, transport, lease, release: dispose } = await desktopGraphFixture();
-        release = dispose;
+        const { invoke, transport, lease } = await desktopGraphFixture();
         const batch = serializeAudioGraphCommandBatch({ schemaVersion: 1, timelineLease: lease, commands: [] });
         const frames = 137;
         const bytes = await transport.renderGraphOffline({ batch, frames, sampleRate });
@@ -1280,8 +1275,7 @@ describe('desktop native graph IPC semantics', () => {
     });
 
     it.runIf(nativeAddonPresent)('resumes only the matching mapping revision', async () => {
-        const { transport, lease, release: dispose } = await desktopGraphFixture();
-        release = dispose;
+        const { transport, lease } = await desktopGraphFixture();
         const strip = {
             kind: 'create-track-strip',
             trackId: 'c05-track',
@@ -1321,8 +1315,7 @@ describe('desktop native graph IPC semantics', () => {
     });
 
     it.runIf(nativeAddonPresent)('keeps the main-only renderer session command off the composed route', async () => {
-        const { bridge, handlers, invoke, transport, lease, release: dispose } = await desktopGraphFixture();
-        release = dispose;
+        const { bridge, handlers, invoke, transport, lease } = await desktopGraphFixture();
         const batch = serializeAudioGraphCommandBatch({ schemaVersion: 1, timelineLease: lease, commands: [] });
         expect((await transport.renderGraphOffline({ batch, frames: 137, sampleRate })).byteLength).toBe(137 * 2 * 4);
         expect(typeof nativeHost?.beginRendererSession).toBe('function');
