@@ -1,4 +1,4 @@
-import { type ExportDither } from '../../models/exportSettings';
+import { type ExportDither } from '../../models/ExportSettings';
 
 export type ResolveExportDitherOutput = {
     mode: 'tpdf' | 'none';

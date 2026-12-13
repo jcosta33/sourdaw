@@ -1,6 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import { type ExportSettings } from '../models/exportSettings';
+import { type ExportSettings } from '../models/ExportSettings';
 
 import { createExportSettingsStorage } from './createExportSettingsStorage';
 

@@ -1,4 +1,4 @@
-import { type ExportFormat } from '../../models/exportSettings';
+import { type ExportFormat } from '../../models/ExportSettings';
 
 export type ExportBitDepth = 16 | 24 | 32;
 

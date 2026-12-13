@@ -56,7 +56,7 @@ import {
     type ExportFormat,
     type ExportNormalization,
     type Mp3BitRate,
-} from '../../models/exportSettings';
+} from '../../models/ExportSettings';
 import { applyDeliveryPreset } from '../../useCases/applyDeliveryPreset';
 import { selectNativeAudioExportDirectory } from '../../useCases/audioExport/selectNativeAudioExportDirectory';
 import { selectNativeAudioExportFile } from '../../useCases/audioExport/selectNativeAudioExportFile';
