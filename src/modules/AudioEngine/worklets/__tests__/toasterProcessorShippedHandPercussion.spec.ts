@@ -98,7 +98,7 @@ it.each([44100, 48000, 96000])('renders distinct factory motion at %i Hz through
         throw new Error('Expected toaster-processor registration');
     }
 
-    function render(state: unknown, pad: number, velocity: number): Float32Array {
+    const render = (state: unknown, pad: number, velocity: number): Float32Array => {
         vi.stubGlobal('currentFrame', 0);
         vi.stubGlobal('sampleRate', rate);
         const p = new Processor({ processorOptions: { wasmModule } });
@@ -109,7 +109,7 @@ it.each([44100, 48000, 96000])('renders distinct factory motion at %i Hz through
         expect(pcm.every(Number.isFinite)).toBe(true);
         expect(pcm.some((sample) => Math.abs(sample) > 0.001)).toBe(true);
         return pcm;
-    }
+    };
 
     const hits = HITS.map(({ name, preset, pad }) => {
         const state = getToasterPresetDeviceState(preset);
