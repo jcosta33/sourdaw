@@ -9,7 +9,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
@@ -41,6 +41,7 @@ import {
 import { DEFAULT_PATCH } from '../../../models/BacteriaPatch';
 import { bacteriaStore, setBacteriaSnapshotValues } from '../../../stores/bacteriaStore';
 import { applyBacteriaMorphWithAudio } from '../../../useCases/bacteriaParamBridge/applyBacteriaMorph';
+import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
 import { BacteriaPanel } from '../BacteriaPanel';
 
 beforeEach(() => {
@@ -217,6 +218,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
 
 describe('Bacteria panel parameter writes', () => {
     beforeEach(async () => {
+        bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
         fillAudioEngineToken();
         engineWrites.mockClear();
         notices.mockClear();

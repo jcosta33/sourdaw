@@ -11,7 +11,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { createTrack, getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
@@ -44,6 +44,7 @@ import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { paramBatcher } from '../../../useCases/bacteriaParamBridge/helpers';
 import { selectBacteriaFactoryPreset } from '../../../useCases/bacteriaParamBridge/selectBacteriaFactoryPreset';
 import { setBacteriaBandParamWithAudio } from '../../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
+import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
 import { getBacteriaHandlers } from '../../../useCases/getBacteriaHandlers';
 import { initBacteriaModAssignmentsPersistence } from '../../../useCases/initBacteriaModAssignmentsPersistence';
 import { BacteriaPanel } from '../BacteriaPanel';
@@ -138,6 +139,7 @@ function publishPeerBitDepth(transaction: object): void {
 
 describe('Bacteria factory preset history', () => {
     beforeEach(async () => {
+        bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
         fillAudioEngineToken();
         scalar.mockClear();
         patch.mockClear();
