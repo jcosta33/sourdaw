@@ -407,10 +407,13 @@ describe('ToasterProcessor allNotesOff', () => {
                 throw new Error('late trap');
             });
         const output = [new Float32Array(128).fill(9), new Float32Array(128).fill(9)];
-        expect(proc.process([[]], [output])).toBe(false);
+        const padOutput = [new Float32Array(128).fill(9), new Float32Array(128).fill(9)];
+        expect(proc.process([[]], [output, padOutput])).toBe(false);
         expect(output[0]).toEqual(new Float32Array(128));
         expect(output[1]).toEqual(new Float32Array(128));
-        expect(proc.process([[]], [output])).toBe(false);
+        expect(padOutput[0]).toEqual(new Float32Array(128));
+        expect(padOutput[1]).toEqual(new Float32Array(128));
+        expect(proc.process([[]], [output, padOutput])).toBe(false);
         expect(vi.mocked(proc.port.postMessage).mock.calls.filter((call) => call[0]?.type === 'error')).toHaveLength(1);
         lifecycle.mockRestore();
     });
