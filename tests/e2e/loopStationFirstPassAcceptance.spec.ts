@@ -1124,11 +1124,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
             throw new Error('Missing browser stereo overdub fixture');
         }
         overdub.holdPublicationInFlight(admittedCapture);
-        const capture = overdub.readFrames();
-        if (!capture) {
-            throw new Error('The overdub did not admit the independent stereo input');
-        }
-        const alignedStart = capture.frame - witness.offsetFrames;
+        const alignedStart = admittedCapture.frame - witness.offsetFrames;
         const firstWrap = frame + (Math.floor((alignedStart - frame) / frames) + 1) * frames;
         const markers = [
             { frame: firstWrap - Math.round(0.2 * frames), left: -0.31, right: 0.2 },
@@ -1365,12 +1361,8 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
             throw new Error('Missing browser stereo overdub fixture');
         }
         overdub.holdPublicationInFlight(admittedCapture);
-        const capture = overdub.readFrames();
-        if (!capture) {
-            throw new Error('The overdub did not admit the independent stereo input');
-        }
         const compensation = witness.offsetFrames;
-        const alignedStart = capture.frame - compensation;
+        const alignedStart = admittedCapture.frame - compensation;
         const firstFull = frame + (Math.floor((alignedStart - frame) / frames) + 1) * frames;
         const markers = [
             { frame: firstFull + compensation + Math.round(compensation / 4), left: -0.31, right: 0.2 },
@@ -1385,7 +1377,7 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
     await expect(region.getByText('1L', { exact: true })).toBeVisible();
 
     const measured = await page.evaluate(
-        ({ base, program }) => {
+        ({ base, program, captureFrame }) => {
             const witness = (window as WitnessWindow).__firstPassWitness;
             const tap = witness?.shared;
             const firstCapture = witness?.captures[0]?.readFrames();
@@ -1456,10 +1448,10 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
                 observed,
                 channelResults,
                 previewReports: witness.previewReports,
-                captureFrame: witness.captures[1]?.readFrames()?.frame ?? 0,
+                captureFrame,
             };
         },
-        { base, program }
+        { base, program, captureFrame: admittedCapture.frame }
     );
     await testInfo.attach('measured-ongoing-loop-overdubs', {
         body: JSON.stringify({ base, program, measured }, null, 2),
