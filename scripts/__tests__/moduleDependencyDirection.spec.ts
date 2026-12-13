@@ -42,7 +42,7 @@ const legalComposition = {
     [timelineHook]: [
         "import { workspaceStore } from '#/modules/WorkspaceShell/stores';",
         "import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';",
-        "export const interact = () => { if (workspaceStore.value) setWorkspaceMode('clip'); };",
+        "export const interact = () => { if (workspaceStore.value) { setWorkspaceMode('clip'); } };",
     ].join('\n'),
     'src/modules/WorkspaceShell/stores/index.ts': 'export const workspaceStore = { value: true };',
     'src/modules/WorkspaceShell/useCases/index.ts': 'export const setWorkspaceMode = (_mode: string) => {};',
@@ -142,7 +142,9 @@ async function cruiseFixture(root: string): Promise<CruiseGraph> {
     const names = ['business-no-presentations', 'cross-module-index-only'];
     const rules = names.map((name) => {
         const rule = config.forbidden?.find((candidate) => candidate.name === name);
-        if (!rule) throw new Error(`Missing ${name} rule`);
+        if (!rule) {
+            throw new Error(`Missing ${name} rule`);
+        }
         return rule;
     });
     const result = await cruise(['src'], {
@@ -152,7 +154,9 @@ async function cruiseFixture(root: string): Promise<CruiseGraph> {
         outputType: 'json',
         validate: true,
     });
-    if (typeof result.output !== 'string') throw new TypeError('Expected dependency-cruiser JSON');
+    if (typeof result.output !== 'string') {
+        throw new TypeError('Expected dependency-cruiser JSON');
+    }
     const graph: CruiseGraph = JSON.parse(result.output);
     return graph;
 }
