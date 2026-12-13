@@ -63,6 +63,44 @@ async function requireToasterProject(page: Page, selection?: { trackId?: string;
     return snapshot;
 }
 
+async function readSavedToasterDevices(
+    page: Page,
+    { projectId, trackId, deviceId }: { projectId: string; trackId: string; deviceId: string }
+) {
+    return page.evaluate(
+        async ({ entryPath, projectId, trackId, deviceId }) => {
+            const { arrangement, crdt }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            type Tracks = NonNullable<typeof arrangement.trackStore.value>;
+            const root = await navigator.storage.getDirectory();
+            const chosen = await root.getDirectoryHandle('chosen-project-directory');
+            const projects = await chosen.getDirectoryHandle('projects');
+            const directory = await projects.getDirectoryHandle(projectId);
+            const files = [];
+            for await (const [name, handle] of directory as AsyncIterable<
+                [string, FileSystemDirectoryHandle | FileSystemFileHandle]
+            >) {
+                if (name.endsWith('.sdaw') && 'getFile' in handle) {
+                    const file = await handle.getFile();
+                    const decoded = await crdt.prepareExternalProjectDocument(
+                        new Uint8Array(await file.arrayBuffer()),
+                        projectId
+                    );
+                    const tracks = decoded.rootMediaSlots.tracks as Tracks;
+                    files.push({
+                        header: await file.slice(0, 4).text(),
+                        device:
+                            tracks.tracks
+                                .find((track) => track.id === trackId)
+                                ?.devices.find((device) => device.id === deviceId) ?? null,
+                    });
+                }
+            }
+            return files;
+        },
+        { entryPath: ENTRY, projectId, trackId, deviceId }
+    );
+}
+
 // Older projects could persist a Toaster before it had any device-state chunk.
 async function restoreLegacyAbsentToasterState(page: Page, trackId: string, deviceId: string): Promise<void> {
     await page.evaluate(
@@ -99,7 +137,8 @@ async function restoreLegacyAbsentToasterState(page: Page, trackId: string, devi
 }
 
 declare global {
-    var toasterAudioProbe: { node: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
+    var toasterAudioProbe:
+        { node: AudioNode; input: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
 }
 
 async function readToasterRuntime(page: Page, deviceId: string) {
@@ -119,7 +158,7 @@ async function readToasterRuntime(page: Page, deviceId: string) {
 async function sampleToasterAudio(page: Page, trackId: string, deviceId: string) {
     return page.evaluate(
         async ({ entryPath, trackId, deviceId }) => {
-            const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
             const device = audio
                 .getTrackStrip(trackId)
                 ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
@@ -130,19 +169,31 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
             if (!worklet) {
                 throw new Error('Mounted Toaster worklet is unavailable');
             }
-            if (!window.toasterAudioProbe) {
-                const analyser = device.outputNode.context.createAnalyser();
-                analyser.fftSize = 2048;
-                device.outputNode.connect(analyser);
-                window.toasterAudioProbe = { node: device.outputNode, worklet, analyser };
-            }
-            const probe = window.toasterAudioProbe;
-            if (probe.node !== device.outputNode || probe.worklet !== worklet) {
-                throw new Error('The mounted Toaster runtime changed');
+            const padIndex = 1;
+            const tracks = arrangement.trackStore.value?.tracks ?? [];
+            const child = tracks.find((track) => {
+                const binding = audio.resolveToasterPadBinding(tracks, track.id);
+                return binding?.toasterParentTrackId === trackId && binding.padIndex === padIndex;
+            });
+            const input = child && audio.getTrackStrip(child.id)?.preFaderTap;
+            if (!input) {
+                throw new Error(`Routed Toaster pad ${padIndex} input is unavailable for track ${trackId}`);
             }
             const context = device.outputNode.context;
-            if (!(context instanceof AudioContext)) {
-                throw new TypeError('Toaster is not using a live AudioContext');
+            if (!(context instanceof AudioContext) || input.context !== context) {
+                throw new TypeError('Toaster and its routed pad input must share a live AudioContext');
+            }
+            if (!window.toasterAudioProbe) {
+                // The bound child receives the pad dry signal after Toaster's
+                // Master. The generator's main outlet retains the wet return.
+                const analyser = context.createAnalyser();
+                analyser.fftSize = 2048;
+                input.connect(analyser);
+                window.toasterAudioProbe = { node: device.outputNode, input, worklet, analyser };
+            }
+            const probe = window.toasterAudioProbe;
+            if (probe.node !== device.outputNode || probe.input !== input || probe.worklet !== worklet) {
+                throw new Error('The mounted Toaster runtime changed');
             }
             if (context.state !== 'running') {
                 await context.resume();
@@ -151,7 +202,7 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
             while (context.currentTime < settled) {
                 await new Promise(requestAnimationFrame);
             }
-            device.toasterControls.noteOn(1, 1);
+            device.toasterControls.noteOn(padIndex, 1);
             const samples = new Float32Array(probe.analyser.fftSize);
             const end = context.currentTime + 0.5;
             let peak = 0;
@@ -162,10 +213,237 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
                     peak = Math.max(peak, Math.abs(sample));
                 }
             }
-            device.toasterControls.noteOff(1);
+            device.toasterControls.noteOff(padIndex);
             return peak;
         },
         { entryPath: ENTRY, trackId, deviceId }
+    );
+}
+
+type PadHit = { peak: number; earlyShare: number; lateShare: number };
+
+declare global {
+    var toasterPadPcmTap: Promise<PadHit> | undefined;
+}
+
+async function captureToasterPadHit(
+    page: Page,
+    trackId: string,
+    deviceId: string,
+    pad: number,
+    label: string
+): Promise<PadHit> {
+    await expect
+        .poll(async () =>
+            page.evaluate(
+                async ({ entryPath, trackId, deviceId }) => {
+                    const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                    return audio.getTrackStrip(trackId)?.deviceNodes.find((node) => node.deviceId === deviceId)
+                        ?.toasterControls?.ready;
+                },
+                { entryPath: ENTRY, trackId, deviceId }
+            )
+        )
+        .toBe(true);
+    await page.evaluate(
+        async ({ entryPath, trackId, deviceId, pad }) => {
+            const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const output = audio
+                .getTrackStrip(trackId)
+                ?.deviceNodes.find((node) => node.deviceId === deviceId)
+                ?.nodes.find((node) => node instanceof AudioWorkletNode);
+            const context = output?.context;
+            if (!(output instanceof AudioWorkletNode) || !(context instanceof AudioContext)) {
+                throw new TypeError('Mounted Toaster must render into the live AudioContext');
+            }
+            if (window.toasterPadPcmTap) {
+                throw new Error('The previous Toaster PCM tap is still connected');
+            }
+            await context.resume();
+            const processorName = `toaster-hit-${crypto.randomUUID()}`;
+            const moduleUrl = URL.createObjectURL(
+                new Blob(
+                    [
+                        `
+                class ToasterHitTap extends AudioWorkletProcessor {
+                    frames = 0;
+                    peak = 0;
+                    energy = 0;
+                    early = 0;
+                    late = 0;
+                    process(inputs) {
+                        const samples = inputs[0][0];
+                        if (!samples) return true;
+                        for (const sample of samples) {
+                            if (!this.frames && Math.abs(sample) < 0.00001) continue;
+                            this.peak = Math.max(this.peak, Math.abs(sample));
+                            this.energy += sample * sample;
+                            if (this.frames < sampleRate * 0.01) this.early += sample * sample;
+                            if (this.frames >= sampleRate * 0.1) this.late += sample * sample;
+                            this.frames++;
+                            if (this.frames >= sampleRate * 0.35) {
+                                this.port.postMessage({
+                                    peak: this.peak,
+                                    earlyShare: this.early / this.energy,
+                                    lateShare: this.late / this.energy,
+                                });
+                                return false;
+                            }
+                        }
+                        return true;
+                    }
+                }
+                registerProcessor('${processorName}', ToasterHitTap);
+            `,
+                    ],
+                    { type: 'application/javascript' }
+                )
+            );
+            try {
+                await context.audioWorklet.addModule(moduleUrl);
+            } finally {
+                URL.revokeObjectURL(moduleUrl);
+            }
+            const tap = new AudioWorkletNode(context, processorName, { outputChannelCount: [1] });
+            window.toasterPadPcmTap = new Promise<PadHit>((resolve) => {
+                tap.port.onmessage = ({ data }: MessageEvent<PadHit>) => {
+                    output.disconnect(tap);
+                    tap.disconnect();
+                    tap.port.close();
+                    resolve(data);
+                };
+            });
+            // The test worklet leaves its output buffer silent.
+            output.connect(tap, pad + 1, 0);
+            tap.connect(context.destination);
+        },
+        { entryPath: ENTRY, trackId, deviceId, pad }
+    );
+    await page.getByRole('button', { name: `Trigger ${label}`, exact: true }).click();
+    return page.evaluate(async () => {
+        const tap = window.toasterPadPcmTap;
+        if (!tap) {
+            throw new Error('The Toaster PCM tap was not installed');
+        }
+        const hit = await tap;
+        window.toasterPadPcmTap = undefined;
+        return hit;
+    });
+}
+
+// A silent monitor captures the mounted device's actual stereo output on the render clock.
+const toasterDelayMonitorSource = `
+class ToasterDelayMonitor extends AudioWorkletProcessor {
+    constructor({ processorOptions: { start, length } }) {
+        super();
+        this.start = start;
+        this.left = new Float32Array(length);
+        this.right = new Float32Array(length);
+    }
+
+    process([[left, right]]) {
+        if (!left || !right) return true;
+        const offset = currentFrame - this.start;
+        for (let i = Math.max(0, -offset); i < left.length && offset + i < this.left.length; i++) {
+            this.left[offset + i] = left[i];
+            this.right[offset + i] = right[i];
+        }
+        if (offset + left.length < this.left.length) return true;
+        this.port.postMessage([this.left, this.right], [this.left.buffer, this.right.buffer]);
+        return false;
+    }
+}
+registerProcessor('toaster-delay-monitor', ToasterDelayMonitor);
+`;
+
+async function captureReopenedToasterDelay(
+    page: Page,
+    target: { trackId: string; deviceId: string; pad: number; delayTime: number }
+) {
+    return page.evaluate(
+        async ({ entryPath, trackId, deviceId, pad, delayTime, source }) => {
+            const { audio, toaster }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const device = audio
+                .getTrackStrip(trackId)
+                ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
+            const controls = device?.toasterControls;
+            const savedPad = toaster.toasterStore.value?.[deviceId]?.kit.pads[pad];
+            if (!device || !controls?.ready || !savedPad) {
+                throw new Error('The reopened Toaster pad and live worklet must be present for PCM capture');
+            }
+            const { outputNode } = device;
+            const context = outputNode.context;
+            if (!(context instanceof AudioContext)) {
+                throw new TypeError('Expected the reopened Toaster to use a live AudioContext');
+            }
+            await context.resume();
+            const moduleUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+            try {
+                await context.audioWorklet.addModule(moduleUrl);
+            } finally {
+                URL.revokeObjectURL(moduleUrl);
+            }
+
+            const hitFrame = Math.ceil((context.currentTime + 0.35) * context.sampleRate);
+            const leadFrames = 512;
+            const delayFrames = Math.round((delayTime / 1000) * context.sampleRate);
+            const start = hitFrame - leadFrames;
+            const tap = leadFrames + delayFrames;
+            const tolerance = 128;
+            const monitor = new AudioWorkletNode(context, 'toaster-delay-monitor', {
+                outputChannelCount: [2],
+                channelCount: 2,
+                channelCountMode: 'explicit',
+                processorOptions: { start, length: tap + 2048 },
+            });
+            const capture = Promise.withResolvers<[Float32Array, Float32Array]>();
+            const deadline = window.setTimeout(() => capture.reject(new Error('Toaster PCM monitor timed out')), 8000);
+            monitor.port.onmessage = ({ data }: MessageEvent<[Float32Array, Float32Array]>) => capture.resolve(data);
+            monitor.onprocessorerror = () => capture.reject(new Error('Toaster PCM monitor failed'));
+            outputNode.connect(monitor);
+            monitor.connect(context.destination);
+
+            // The parent output now carries only the delay return. Neither write changes the saved delay settings.
+            controls.setPadDryRouted(pad, true);
+            controls.setPadParam(pad, 'send_reverb', 0);
+            try {
+                controls.noteOn(pad, 100, 60, hitFrame);
+                const channels = await capture.promise;
+                return {
+                    sampleRate: context.sampleRate,
+                    delayFrames,
+                    tolerance,
+                    channels: channels.map((pcm) => {
+                        let earlyPeak = 0;
+                        let echoPeak = 0;
+                        for (let frame = 0; frame < pcm.length; frame++) {
+                            const magnitude = Math.abs(pcm[frame]);
+                            if (frame < tap - tolerance) {
+                                earlyPeak = Math.max(earlyPeak, magnitude);
+                            } else {
+                                echoPeak = Math.max(echoPeak, magnitude);
+                            }
+                        }
+                        const first = pcm.findIndex((sample) => Math.abs(sample) > 0.00005);
+                        return {
+                            finite: pcm.every(Number.isFinite),
+                            earlyPeak,
+                            echoPeak,
+                            firstEchoFrame: first === -1 ? null : first - leadFrames,
+                        };
+                    }),
+                };
+            } finally {
+                window.clearTimeout(deadline);
+                controls.noteOff(pad);
+                controls.setPadParam(pad, 'send_reverb', savedPad.sendReverb);
+                controls.setPadDryRouted(pad, false);
+                outputNode.disconnect(monitor);
+                monitor.disconnect();
+                monitor.port.close();
+            }
+        },
+        { ...target, entryPath: ENTRY, source: toasterDelayMonitorSource }
     );
 }
 
@@ -181,6 +459,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const created = await requireToasterProject(page);
         expect(created.raw.deviceState?.data.kit).toMatchObject({
             modalVoicing: 'named',
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            patterns: [{ id: 'A1' }],
             pads: Array.from({ length: 16 }, () => ({ engineParams: { resonator_tuning: 1 } })),
         });
         const closedHh = page.getByRole('button', { name: 'Trigger Closed HH', exact: true });
@@ -197,6 +478,173 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(ch).toBeVisible();
         await expect(closedHh).toHaveCount(0);
     });
+
+    test('voices the cinematic kits and reopens the saved factory state', async ({ page }) => {
+        const toaster = await requireToasterProject(page);
+        for (const [kit, pads] of [
+            ['Trap Dough', ['Snap']],
+            ['Festival Loaf', ['Impact']],
+            ['Cinematic Crumb', ['Taiko', 'Impact', 'Snap']],
+        ] as const) {
+            await page.getByRole('button', { name: `Load kit ${kit}`, exact: true }).click();
+            for (const pad of pads) {
+                await page.getByRole('button', { name: `Trigger ${pad}`, exact: true }).click();
+            }
+        }
+        const saved = await requireToasterProject(page, { trackId: toaster.trackId });
+        expect(saved.raw.deviceState?.data.kit).toMatchObject({
+            pads: expect.arrayContaining([
+                expect.objectContaining({ id: 1, name: 'Taiko', engineType: 'tom' }),
+                expect.objectContaining({ id: 3, name: 'Impact', engineType: 'fm-perc' }),
+                expect.objectContaining({ id: 4, name: 'Snap', engineType: 'fm-perc' }),
+            ]),
+        });
+        await chooseProjectDirectory(page);
+        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByRole('menuitem', { name: /^Save/ }).click();
+        await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+        await expect
+            .poll(async () => (await readToasterProject(page, { trackId: toaster.trackId }))?.raw.deviceState, {
+                timeout: 15_000,
+            })
+            .toEqual(saved.raw.deviceState);
+        const savedKit = saved.raw.deviceState?.data.kit;
+        expect(savedKit).toBeDefined();
+        await expect
+            .poll(
+                () =>
+                    page.evaluate(
+                        async ({ entryPath, deviceId }) => {
+                            const { toaster }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                            return toaster.toasterStore.value?.[deviceId]?.kit ?? null;
+                        },
+                        { entryPath: ENTRY, deviceId: toaster.deviceId }
+                    ),
+                { timeout: 15_000 }
+            )
+            .toEqual(savedKit);
+    });
+
+    const delayKits = [
+        { name: 'Minimal Rye', pad: 5, sendDelay: 0.2, delayTime: 187.5, delayMix: 0.36, delayFeedback: 0 },
+        { name: 'House Bread', pad: 5, sendDelay: 0.15, delayTime: 250, delayMix: 0.47, delayFeedback: 0 },
+        { name: 'Garage Crouton', pad: 5, sendDelay: 0.15, delayTime: 125, delayMix: 0.38, delayFeedback: 0 },
+        { name: 'Cinematic Crumb', pad: 2, sendDelay: 0.2, delayTime: 625, delayMix: 0.36, delayFeedback: 0.25 },
+    ];
+
+    for (const { name, pad, sendDelay, ...delay } of delayKits) {
+        test(`reopens the saved factory delay for ${name}`, async ({ page }) => {
+            const loadKit = page.getByRole('button', { name: `Load kit ${name}`, exact: true });
+            await loadKit.click();
+            await expect(loadKit).toHaveAttribute('aria-pressed', 'true');
+            const saved = await requireToasterProject(page);
+            const savedKit = saved.raw.deviceState?.data.kit;
+            if (!savedKit || typeof savedKit !== 'object' || Array.isArray(savedKit) || !Array.isArray(savedKit.pads)) {
+                throw new Error('The factory pick must author a complete kit in the project');
+            }
+            expect(savedKit).toMatchObject({ name, ...delay });
+            expect(savedKit.pads[pad]).toMatchObject({ sendDelay });
+            expect(saved.projected).toEqual(saved.raw);
+
+            await chooseProjectDirectory(page);
+            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+            await page.getByRole('menuitem', { name: /^Save/ }).click();
+            await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+            const onDisk = await page.evaluate(
+                async ({ entryPath, projectId, trackId, deviceId }) => {
+                    const { arrangement, crdt }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                    type Tracks = NonNullable<typeof arrangement.trackStore.value>;
+                    const root = await navigator.storage.getDirectory();
+                    const chosen = await root.getDirectoryHandle('chosen-project-directory');
+                    const projects = await chosen.getDirectoryHandle('projects');
+                    const directory = await projects.getDirectoryHandle(projectId);
+                    const devices = [];
+                    for await (const [name, handle] of directory as AsyncIterable<
+                        [string, FileSystemDirectoryHandle | FileSystemFileHandle]
+                    >) {
+                        if (name.endsWith('.sdaw') && 'getFile' in handle) {
+                            const file = await handle.getFile();
+                            const decoded = await crdt.prepareExternalProjectDocument(
+                                new Uint8Array(await file.arrayBuffer()),
+                                projectId
+                            );
+                            const tracks = decoded.rootMediaSlots.tracks as Tracks;
+                            devices.push(
+                                tracks.tracks
+                                    .find((track) => track.id === trackId)
+                                    ?.devices.find((device) => device.id === deviceId)
+                            );
+                        }
+                    }
+                    return devices;
+                },
+                { entryPath: ENTRY, projectId: saved.projectId, trackId: saved.trackId, deviceId: saved.deviceId }
+            );
+            expect(onDisk).toContainEqual(saved.raw);
+
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+            await expect
+                .poll(async () => {
+                    const reopened = await readToasterProject(page, { trackId: saved.trackId });
+                    if (!reopened) {
+                        return null;
+                    }
+                    return { projectId: reopened.projectId, raw: reopened.raw, projected: reopened.projected };
+                })
+                .toEqual({ projectId: saved.projectId, raw: saved.raw, projected: saved.raw });
+            await expect
+                .poll(
+                    () =>
+                        page.evaluate(
+                            async ({ entryPath, trackId, deviceId, pad }) => {
+                                const { audio, toaster }: typeof import('./persistedHydrationEntry') = await import(
+                                    entryPath
+                                );
+                                const device = audio
+                                    .getTrackStrip(trackId)
+                                    ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
+                                const kit = toaster.toasterStore.value?.[deviceId]?.kit;
+                                if (!device?.toasterControls?.ready || !kit) {
+                                    return null;
+                                }
+                                const { name, delayTime, delayMix, delayFeedback } = kit;
+                                return {
+                                    name,
+                                    delayTime,
+                                    delayMix,
+                                    delayFeedback,
+                                    sendDelay: kit.pads[pad]?.sendDelay,
+                                };
+                            },
+                            { entryPath: ENTRY, trackId: saved.trackId, deviceId: saved.deviceId, pad }
+                        ),
+                    { timeout: 15_000 }
+                )
+                .toEqual({ name, ...delay, sendDelay });
+
+            const pcm = await captureReopenedToasterDelay(page, {
+                trackId: saved.trackId,
+                deviceId: saved.deviceId,
+                pad,
+                delayTime: delay.delayTime,
+            });
+            await test.info().attach('reopened Toaster delay PCM', {
+                body: JSON.stringify(pcm, null, 2),
+                contentType: 'application/json',
+            });
+            expect(pcm.channels).toHaveLength(2);
+            for (const channel of pcm.channels) {
+                expect(channel.finite).toBe(true);
+                expect(channel.earlyPeak, 'silence before the reopened delay tap').toBeLessThan(0.000001);
+                expect(channel.echoPeak, 'audible PCM at the reopened delay tap').toBeGreaterThan(0.00005);
+                expect(channel.firstEchoFrame).not.toBeNull();
+                expect(Math.abs((channel.firstEchoFrame ?? -1) - pcm.delayFrames)).toBeLessThanOrEqual(pcm.tolerance);
+            }
+        });
+    }
 
     test('keeps performance columns aligned as kit results and sections change', async ({ page }) => {
         const row = page.getByTestId('toaster-performance-row');
@@ -474,6 +922,78 @@ test.describe('Toaster kit shelf and sequencer', () => {
             .toEqual({ project: committedProject, latestType: 'setToasterMasterGain' });
     });
 
+    for (const { name, kitVoicing } of [
+        {
+            name: 'Sourdough Acoustic',
+            kitVoicing: {
+                pads: [
+                    { engineParams: { base_freq: 61 } },
+                    { engineParams: { snappy: 0.78 } },
+                    { engineType: 'hihat-fm-closed', chokeGroup: 1 },
+                    { engineType: 'hihat-fm-open', chokeGroup: 1 },
+                ],
+            },
+        },
+        {
+            name: 'Jazz Crouton',
+            kitVoicing: {
+                pads: [
+                    { engineParams: { base_freq: 72 } },
+                    { name: 'Brush' },
+                    { engineType: 'hihat-fm-closed', chokeGroup: 1 },
+                    { engineType: 'hihat-fm-open', chokeGroup: 1 },
+                ],
+            },
+        },
+        { name: 'Crusty Lo-Fi', kitVoicing: { lofiBits: 14, lofiRate: 30000, lofiMix: 0.38 } },
+    ]) {
+        test(`saves and cold-reopens the factory voicing for ${name}`, async ({ page }) => {
+            const { trackId, deviceId, projectId } = await requireToasterProject(page);
+            const kitButton = page.getByRole('button', { name: `Load kit ${name}`, exact: true });
+            await kitButton.click();
+            await expect(kitButton).toHaveAttribute('aria-pressed', 'true');
+
+            const selection = { trackId };
+            const { raw, projected } = await requireToasterProject(page, selection);
+            const savedKit = raw.deviceState?.data.kit;
+            const expectedPads = kitVoicing.pads;
+            if (expectedPads !== undefined) {
+                expect(savedKit).toMatchObject({
+                    name,
+                    pads: Array.from({ length: 16 }, (_, index) => expectedPads[index] ?? {}),
+                });
+            } else {
+                expect(savedKit).toMatchObject({ name, ...kitVoicing });
+            }
+            expect(projected.deviceState).toEqual(raw.deviceState);
+
+            await chooseProjectDirectory(page);
+            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+            await page.getByRole('menuitem', { name: /^Save/ }).click();
+            await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+            expect(await readSavedToasterDevices(page, { projectId, trackId, deviceId })).toContainEqual({
+                header: 'SDAW',
+                device: raw,
+            });
+
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+            await expect
+                .poll(async () => {
+                    const snapshot = await readToasterProject(page, selection);
+                    return (
+                        snapshot && {
+                            projectId: snapshot.projectId,
+                            deviceId: snapshot.deviceId,
+                            raw: snapshot.raw.deviceState,
+                            projected: snapshot.projected.deviceState,
+                        }
+                    );
+                })
+                .toEqual({ projectId, deviceId, raw: raw.deviceState, projected: raw.deviceState });
+        });
+    }
+
     test('the second Toaster replays its factory kit pick and reopens the saved kit', async ({ page }) => {
         const first = await requireToasterProject(page);
         const close = page.getByRole('button', { name: 'Close Toaster', exact: true });
@@ -511,6 +1031,18 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect.poll(async () => (await readTarget())?.history.count).toBe(beforeHistory.count + 1);
         const selected = await requireToasterProject(page, selection);
         expect(selected.rawHasChunk).toBe(true);
+        expect(selected.raw.deviceState?.data.kit).toMatchObject({
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            circuitCrunch: true,
+            modalVoicing: 'named',
+            patterns: [{ id: 'A1' }],
+            pads: expect.arrayContaining([
+                expect.objectContaining({ id: 5, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+                expect.objectContaining({ id: 9, engineParams: { resonator_tuning: 1, cymbal_articulation: 2 } }),
+                expect.objectContaining({ id: 10, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+            ]),
+        });
         expect(selected.projectedHasChunk).toBe(true);
         expect(selected.raw).toEqual(selected.projected);
         expect(selected.otherRows).toEqual(before.otherRows);
@@ -533,38 +1065,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await page.getByRole('button', { name: 'Project menu', exact: true }).click();
         await page.getByRole('menuitem', { name: /^Save/ }).click();
         await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
-        const binaries = await page.evaluate(
-            async ({ entryPath, projectId, trackId, deviceId }) => {
-                const { arrangement, crdt }: typeof import('./persistedHydrationEntry') = await import(entryPath);
-                type Tracks = NonNullable<typeof arrangement.trackStore.value>;
-                const root = await navigator.storage.getDirectory();
-                const chosen = await root.getDirectoryHandle('chosen-project-directory');
-                const projects = await chosen.getDirectoryHandle('projects');
-                const directory = await projects.getDirectoryHandle(projectId);
-                const files = [];
-                for await (const [name, handle] of directory as AsyncIterable<
-                    [string, FileSystemDirectoryHandle | FileSystemFileHandle]
-                >) {
-                    if (name.endsWith('.sdaw') && 'getFile' in handle) {
-                        const file = await handle.getFile();
-                        const decoded = await crdt.prepareExternalProjectDocument(
-                            new Uint8Array(await file.arrayBuffer()),
-                            projectId
-                        );
-                        const tracks = decoded.rootMediaSlots.tracks as Tracks;
-                        files.push({
-                            header: await file.slice(0, 4).text(),
-                            device:
-                                tracks.tracks
-                                    .find((track) => track.id === trackId)
-                                    ?.devices.find((device) => device.id === deviceId) ?? null,
-                        });
-                    }
-                }
-                return files;
-            },
-            { entryPath: ENTRY, projectId: selected.projectId, trackId: selected.trackId, deviceId: selected.deviceId }
-        );
+        const binaries = await readSavedToasterDevices(page, selected);
         expect(binaries).toContainEqual({ header: 'SDAW', device: selected.raw });
 
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -596,5 +1097,124 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 return project;
             })
             .toEqual(beforeProject);
+    });
+    test('Jazz brush and cross stick retain distinct worklet output after saving and reopening', async ({ page }) => {
+        const missing = await requireToasterProject(page);
+        await restoreLegacyAbsentToasterState(page, missing.trackId, missing.deviceId);
+        await page.getByRole('button', { name: 'Close Toaster', exact: true }).click();
+        await open_browser_instrument({ page, instrument: 'Toaster' });
+        const target = await requireToasterProject(page, { excludeTrackId: missing.trackId });
+        const jazz = page.getByRole('button', { name: 'Load kit Jazz Crouton', exact: true });
+        await jazz.click();
+        await expect(jazz).toHaveAttribute('aria-pressed', 'true');
+
+        const openSavedKit = async () => {
+            await expect
+                .poll(() => readToasterProject(page, { trackId: target.trackId }), { timeout: 15_000 })
+                .not.toBeNull();
+            const row = page
+                .getByRole('grid', { name: 'Track list' })
+                .locator(`[role="row"][data-track-id="${target.trackId}"]`);
+            await expect(row).toBeVisible();
+            await row.click();
+            await expect(row).toHaveAttribute('aria-selected', 'true');
+            await page.getByTestId(`device-card-${target.deviceId}`).click();
+            await expect(page.getByRole('button', { name: 'Close Toaster', exact: true })).toBeVisible();
+        };
+        const saveAndReload = async () => {
+            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+            await page.getByRole('menuitem', { name: /^Save/ }).click();
+            await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+            await openSavedKit();
+        };
+        const capture = (pad: number, label: string) =>
+            captureToasterPadHit(page, target.trackId, target.deviceId, pad, label);
+        const brush = await capture(1, 'Brush');
+        const crossStick = await capture(4, 'Cross Stick');
+        expect(brush.peak).toBeGreaterThan(0.003);
+        expect(brush.earlyShare).toBeLessThan(0.2);
+        expect(crossStick.peak).toBeGreaterThan(0.01);
+        expect(crossStick.earlyShare).toBeGreaterThan(0.6);
+        expect(crossStick.earlyShare).toBeLessThan(0.98);
+
+        // Craft a pre-upgrade explicit kit through the same project-action boundary.
+        await page.evaluate(
+            async ({ entryPath, trackId, deviceId }) => {
+                const { arrangement, command, toaster }: typeof import('./persistedHydrationEntry') = await import(
+                    entryPath
+                );
+                const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+                const device = track?.devices.find((candidate) => candidate.id === deviceId);
+                const state = toaster.toasterStore.value?.[deviceId];
+                if (!track || !device?.deviceState || !state) {
+                    throw new Error('The Jazz preset must be written before crafting a legacy snapshot');
+                }
+                const kit = structuredClone(state.kit);
+                delete kit.percussionShaping;
+                delete kit.voiceCalibration;
+                kit.pads[1].engineType = 'shaker';
+                kit.pads[4].engineType = 'rimshot';
+                await command.executeAppAction({
+                    type: 'setToasterFactoryKit',
+                    payload: {
+                        trackId,
+                        deviceId,
+                        deviceIds: track.devices.map((candidate) => candidate.id),
+                        label: 'Load explicit legacy Jazz fixture',
+                        before: device.deviceState,
+                        after: { version: device.deviceState.version, data: { ...device.deviceState.data, kit } },
+                    },
+                });
+            },
+            { entryPath: ENTRY, trackId: target.trackId, deviceId: target.deviceId }
+        );
+        await expect
+            .poll(async () => (await readToasterRuntime(page, target.deviceId)).state.kit.pads[4]?.engineType)
+            .toBe('rimshot');
+        const legacyBefore = await requireToasterProject(page, { trackId: target.trackId });
+        const legacyCrossStick = await capture(4, 'Cross Stick');
+        const legacyBrush = await capture(1, 'Brush');
+        expect(legacyCrossStick.peak).toBeGreaterThan(0.01);
+        expect(legacyCrossStick.earlyShare).toBeGreaterThan(0.98);
+        expect(legacyBrush.peak).toBeGreaterThan(0.003);
+        // The saved shaker carries substantially more of its energy beyond 100 ms.
+        expect(legacyBrush.lateShare).toBeGreaterThan(brush.lateShare + 0.25);
+
+        await chooseProjectDirectory(page);
+        await saveAndReload();
+        const legacyAfter = await requireToasterProject(page, { trackId: target.trackId });
+        expect(legacyAfter.raw).toEqual(legacyBefore.raw);
+        expect((await requireToasterProject(page, { trackId: missing.trackId })).rawHasChunk).toBe(false);
+        const reopenedLegacyBrush = await capture(1, 'Brush');
+        expect(reopenedLegacyBrush.lateShare).toBeGreaterThan(brush.lateShare + 0.25);
+        for (const [reopened, original] of [
+            [reopenedLegacyBrush, legacyBrush],
+            [await capture(4, 'Cross Stick'), legacyCrossStick],
+        ]) {
+            expect(Math.abs(reopened.peak / original.peak - 1)).toBeLessThan(0.2);
+            expect(Math.abs(reopened.earlyShare - original.earlyShare)).toBeLessThan(0.035);
+            expect(Math.abs(reopened.lateShare - original.lateShare)).toBeLessThan(0.12);
+        }
+
+        await jazz.click();
+        await expect
+            .poll(async () => (await readToasterRuntime(page, target.deviceId)).state.kit.pads[4]?.engineType)
+            .toBe('cross-stick');
+        const factoryBefore = await requireToasterProject(page, { trackId: target.trackId });
+        await saveAndReload();
+        const factoryAfter = await requireToasterProject(page, { trackId: target.trackId });
+        expect(factoryAfter.raw).toEqual(factoryBefore.raw);
+        expect(await capture(1, 'Brush')).toEqual({
+            peak: expect.closeTo(brush.peak, 2),
+            earlyShare: expect.closeTo(brush.earlyShare, 2),
+            lateShare: expect.closeTo(brush.lateShare, 2),
+        });
+        expect(await capture(4, 'Cross Stick')).toEqual({
+            peak: expect.closeTo(crossStick.peak, 2),
+            earlyShare: expect.closeTo(crossStick.earlyShare, 2),
+            lateShare: expect.closeTo(crossStick.lateShare, 2),
+        });
     });
 });

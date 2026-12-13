@@ -30,7 +30,7 @@ export const TRANSITIVE_BOUNDARY_BASELINE_FILES: readonly string[] = [
 
 /**
  * What the reachability gate cruises, read by `runCruise` in `scripts/check-dependency-boundaries.mjs`
- * (root `src`) and `.dependency-cruiser.reachability.cjs` (`options.exclude`). This module never executes
+ * (root `src`) and `scripts/boundaries/dependency-cruiser.reachability.cjs` (`options.exclude`). This module never executes
  * tree files, so the pair is spelled here and a spec pins it to both sources.
  */
 export const REACHABILITY_CRUISE_ROOT = 'src/';
@@ -43,7 +43,8 @@ export const REACHABILITY_CRUISE_EXCLUDE = /\.(spec|test)\.(ts|tsx)$/u;
  */
 export const REACHABILITY_RESOLVER_INPUTS: readonly string[] = [
     'tsconfig.json',
-    '.dependency-cruiser.reachability.cjs',
+    '.dependency-cruiser.reachability.cjs', // Older trees used the root path.
+    'scripts/boundaries/dependency-cruiser.reachability.cjs',
     'scripts/check-dependency-boundaries.mjs',
     'package.json',
 ];
@@ -54,12 +55,12 @@ export const LINT_LEDGER_FILES = [
     // oxlint burn-down baselines in override `files` lists: a removal on one side and a new violation
     // measured while the file was still baselined on the other.
     '.oxlintrc.json',
-    // The native oxlint plugin config: its size-warning override must list exactly the size baseline.
+    // The native oxlint plugin config binds size-warning paths to their measurements.
     '.oxlint-plugins.json',
     // Historical ancestry still binds whole-file craft exemptions during the migration.
     'oxlint.craft-baseline.mjs',
     'oxlint-quality-baseline.json',
-    // Files downgraded to warn for the size ceilings.
+    // Historical size-warning membership remains readable across older trees.
     'eslint.size-baseline.mjs',
     // Per-file line ceilings: two growths each within the ceiling can exceed it together.
     'scripts/lintSizeCeilings.json',

@@ -38,7 +38,7 @@ function createAddedDevice({
         parameterValues,
     };
     if (initialDeviceState !== undefined) {
-        device.deviceState = initialDeviceState;
+        device.deviceState = structuredClone(initialDeviceState);
     }
     return device;
 }

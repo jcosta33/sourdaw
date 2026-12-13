@@ -49,10 +49,12 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('uses each factory preset’s name and enables circuit Crunch', () => {
+    it('uses each factory preset’s name and enables its authored voicing options', () => {
         for (const preset of TOASTER_PRESETS) {
             expect(preset.kit.name).toBe(preset.name);
             expect(preset.kit.circuitCrunch, preset.id).toBe(true);
+            expect(preset.kit.percussionShaping, preset.id).toBe(true);
+            expect(preset.kit.voiceCalibration, preset.id).toBe('balanced');
         }
     });
 
@@ -78,8 +80,11 @@ describe('TOASTER_PRESETS', () => {
         const crash = legacyKit.pads[9]!;
         const ride = legacyKit.pads[10]!;
 
+        expect(initPreset).toBeDefined();
         expect(legacyKit).not.toHaveProperty('circuitCrunch');
         expect(legacyKit).not.toHaveProperty('modalVoicing');
+        expect(legacyKit).not.toHaveProperty('voiceCalibration');
+        expect(legacyKit).not.toHaveProperty('percussionShaping');
         expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'resonator_tuning'))).toBe(true);
         expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
 
@@ -87,6 +92,9 @@ describe('TOASTER_PRESETS', () => {
             ...pad,
             engineParams: { ...pad.engineParams, resonator_tuning: 1 },
         }));
+        for (const [index, volume] of [0.475, 0.641, 0.514, 0.514, 0.589, 0.641].entries()) {
+            pads[index] = { ...pads[index]!, volume };
+        }
         pads[9] = { ...crash, engineParams: { ...crash.engineParams, resonator_tuning: 1, cymbal_articulation: 2 } };
         pads[10] = { ...ride, engineParams: { ...ride.engineParams, resonator_tuning: 1, cymbal_articulation: 1 } };
         expect(initPreset?.kit).toEqual({
@@ -94,8 +102,18 @@ describe('TOASTER_PRESETS', () => {
             name: 'Blank Flour',
             circuitCrunch: true,
             modalVoicing: 'named',
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
             pads,
         });
+    });
+
+    it.each([
+        ['trap-heavy', 0.74],
+        ['dnb-roller', 0.72],
+    ])('keeps the %s Kick at its authored level of %s', (id, volume) => {
+        const preset = TOASTER_PRESETS.find((candidate) => candidate.id === id);
+        expect(preset?.kit.pads[0]).toMatchObject({ engineType: 'kick-808', volume });
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {
@@ -104,12 +122,40 @@ describe('TOASTER_PRESETS', () => {
 
         expect(classic?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
         expect(punchy?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
-        expect(classic?.kit.pads.slice(6, 9).map((pad) => pad.engineType)).toEqual(['tom', 'tom', 'tom']);
+        expect(punchy?.kit.pads.slice(6, 9).map((pad) => pad.engineType)).toEqual(['tom', 'tom', 'tom']);
+    });
+
+    it('loads the 808 toms, maracas and two congas on their named factory pads', () => {
+        const classic = TOASTER_PRESETS.find((preset) => preset.id === '808-classic');
+        const pads = classic?.kit.pads;
+
+        expect(pads?.slice(6, 9).map(({ engineType }) => engineType)).toEqual([
+            'tom-808-low',
+            'tom-808-mid',
+            'tom-808-high',
+        ]);
+        expect(pads?.slice(11, 14).map(({ engineType }) => engineType)).toEqual([
+            'maracas',
+            'conga-808-low',
+            'conga-808-high',
+        ]);
+        expect(pads?.slice(14, 16).map(({ engineType }) => engineType)).toEqual(['perc-generic', 'perc-generic']);
+    });
+
+    it('uses the 909 models and gives each Rye 909 hat an explicit articulation in choke group 1', () => {
+        const rye = TOASTER_PRESETS.find((preset) => preset.id === '909-punchy');
+
+        expect(rye?.kit.pads.slice(2, 5)).toMatchObject([
+            { id: 2, name: 'CH', engineType: 'hihat-909', engineParams: { open: 0, cymbal_source: 1 }, chokeGroup: 1 },
+            { id: 3, name: 'OH', engineType: 'hihat-909', engineParams: { open: 1, cymbal_source: 1 }, chokeGroup: 1 },
+            { id: 4, name: 'Clap', engineType: 'clap-909', engineParams: {} },
+        ]);
     });
 
     it('stores the audible FM voicing controls on metallic pads', () => {
         const metallic = TOASTER_PRESETS.find((preset) => preset.id === 'fm-metallic');
 
+        expect(metallic?.kit.pads[0]).toMatchObject({ name: 'FM Kick', engineType: 'fm-kick', tune: 0 });
         expect(metallic?.kit.pads[1]?.engineParams).toEqual({
             mod_ratio: 2.3,
             mod_amount: 3,
@@ -130,8 +176,16 @@ describe('TOASTER_PRESETS', () => {
 
         expect(lofi?.kit.reverbMix).toBe(0.25);
         expect(lofi?.kit.swing).toBe(0.3);
-        // Fields lofi-crust never touches stay at the default.
         expect(lofi?.kit.delayMix).toBe(baseline.delayMix);
-        expect(lofi?.kit.lofiBits).toBe(baseline.lofiBits);
+    });
+
+    it('keeps Crusty Lo-Fi less processed than SP-Twelve Crust', () => {
+        const lofi = TOASTER_PRESETS.find((preset) => preset.id === 'lofi-crust')!.kit;
+        const sp = TOASTER_PRESETS.find((preset) => preset.id === 'sp1200-crunch')!.kit;
+
+        expect(lofi.lofiMix).toBeGreaterThan(0);
+        expect(lofi.lofiMix).toBeLessThan(sp.lofiMix);
+        expect(lofi.lofiBits).toBeGreaterThan(sp.lofiBits);
+        expect(lofi.lofiRate).toBeGreaterThan(sp.lofiRate);
     });
 });

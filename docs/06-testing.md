@@ -885,8 +885,7 @@ file-use proof: unrelated concurrent process transitions can make a later cleanu
 Each command must finish successfully before the next starts. Failed or unavailable guard verification
 blocks the remaining commands and parallel shard with the original failure status. After success,
 the shard excludes exactly those three already-run files and keeps its normal worker setting.
-All other selected specs still run once across the four shards. The global shard exclusions stay
-unchanged.
+Each other selected specification runs in exactly one shard.
 
 No hosted Linux route runs those three files as the runner account. That account holds same-UID
 processes the guard cannot fully inspect, so the guard correctly retains the storage it creates
@@ -1019,32 +1018,50 @@ the PR secret scan and dependency review remain in required validation even when
 
 The lint job reads the plan for the tested GitHub merge commit and checks it against its own
 checkout. For deltas confined to regular Rust files under crate source or test directories, the
-job records that it can skip the JavaScript and TypeScript lint engines. When an edit changes
-only eligible test callback bodies in existing `src/**/__tests__/**/*.spec.ts` files, the job
-runs the lint engines on exactly those files. Eligibility preserves the rest of each test
-module and excludes module loading, ambient declarations, and CommonJS exports inside the
-edited bodies.
+job records that it can skip the JavaScript and TypeScript lint engines. The job runs all lint engines
+on the exact changed files when up to 20 existing regular files each qualify. In a
+`src/**/__tests__/**/*.spec.ts` unit spec, only eligible test callback bodies can change. For
+ordinary `.ts` modules under `src/{app,components,helpers,infra,modules,routes,utils}`, only
+bodies of top-level named function declarations with explicit return types and typed identifier
+parameters without defaults can change. Type queries and computed property names in a signature
+can resolve body-local values, so those functions' bodies are ineligible. Declaration,
+generated, vendor and other test or mock paths are outside the product scope. The proof preserves
+imports, exports, signatures, and all other source outside the edited bodies byte for byte. Body
+eligibility excludes syntax for loading modules, declaring ambient names, or publishing CommonJS
+exports. A change can combine qualifying test and product edits.
 
-Structural edits, mixed changes, lint configuration and ledger changes, and unavailable or
-unrecognized lint plans take the full lint route. Nightly always runs full lint.
+Structural edits, unrecognized file paths, lint configuration and ledger changes, and unavailable
+or unrecognized lint plans take the full lint route. Nightly always runs full lint.
 
 ### Required PR unit coverage
 
-The six isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
+The isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
 instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job checks all six reports belong to the
-current run attempt and tested revision, merges them into one production report and contributes
-its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
+run without coverage instrumentation. The coverage job requires exactly one report from each shard
+for the current run attempt and tested revision, merges them into one production report and
+contributes its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
 wall-clock durations.
 
-The isolated PR coverage child computes all six assignments from the collected Vitest specs. It
+The isolated PR coverage child computes shard assignments from the collected Vitest specs. It
 requires exactly one copy of `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` and
-reserves its measured cost on shard six. It places the other measured expensive specs from longest
+reserves its measured cost on the final shard. It places the other measured expensive specs from longest
 to shortest on the lightest shard. The remaining specs start in equal path-hash ranges. Each shard
 keeps the portion of its range that fits its estimated capacity, and the excess fills the other
 shards. Every collected project occurrence keeps its own specification. Vitest still orders the
 selected files for dispatch. Nightly and local runs use Vitest's default sequencer.
+
+The isolated PR coverage runner checks the copied integration commit against its first parent.
+A clean delta consisting entirely of existing collected unit specs with only eligible test
+callback body edits uses the same body proof as focused lint. The coverage sequencer moves those
+files ahead within their assigned shard, retaining Vitest's order within each group. It enables
+Vitest's native bail in that shard so a test failure stops queued work and returns a failing
+status. The other worker may complete ordinary files while an affected file is running.
+Ambiguous provenance, mixed changes, uncollected targets, and shards without affected specs
+take the normal full dispatch. A passing shard runs every assigned specification once and
+produces its full Istanbul report. Static import edges alone cannot justify dropping green-run
+specs that read files, expand globs, or invoke tools. Narrowing successful runs would require
+proven dependency evidence for those inputs and an independent full coverage check.
 
 Refresh `scripts/prUnitTestDurations.ts` from successful full PR coverage runs on the hosted
 Linux runners. Use per-file Vitest durations from the parallel coverage invocation in each

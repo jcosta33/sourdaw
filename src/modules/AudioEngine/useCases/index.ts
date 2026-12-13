@@ -168,6 +168,7 @@ export { refreshSidechainAlignment } from './engineAccess/refreshSidechainAlignm
 export { getFinalFeatureHandlers } from './getFinalFeatureHandlers';
 
 export { configureAudioDeviceRuntimeSink } from './configureAudioDeviceRuntimeSink';
+export { ensureAudioEngineInitialized } from './ensureAudioEngineInitialized';
 export { initializeAudioEngine } from './initializeAudioEngine';
 
 export { claimNativeSessionRearm } from './livePlayback/claimNativeSessionRearm';
