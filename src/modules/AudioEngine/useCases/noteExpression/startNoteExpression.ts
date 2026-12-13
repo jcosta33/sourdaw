@@ -162,6 +162,16 @@ function findOwnBendFrame({
     return scalarBend === undefined ? undefined : frameAtBeat(recordedOwnBendBeat ?? noteStartBeat);
 }
 
+function getChannelBendOrderingFrame(
+    bend: ChannelBendPoint | undefined,
+    frameAtBeat: (beat: number) => number
+): number | undefined {
+    if (bend === undefined) {
+        return undefined;
+    }
+    return bend.replayedAtLoopRestart ? bend.frame : frameAtBeat(bend.recordedBeat);
+}
+
 /**
  * Starts a note's expression: what its note-on carries and the timeline that moves it on.
  *
@@ -207,9 +217,7 @@ export function startNoteExpression({
         recordedOwnBendBeat,
         frameAtBeat: channelBendFrameAtBeat,
     });
-    const channelBendFrame = inForce?.replayedAtLoopRestart
-        ? inForce.frame
-        : inForce && channelBendFrameAtBeat(inForce.recordedBeat);
+    const channelBendFrame = getChannelBendOrderingFrame(inForce, channelBendFrameAtBeat);
     const channelBentLast =
         channelBendFrame !== undefined && (ownBendFrame === undefined || channelBendFrame > ownBendFrame);
     const bendOwner = channelBentLast ? 'channel' : 'note';
