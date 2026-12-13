@@ -1,3 +1,4 @@
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { composeWebAudioEngine, type WebAudioEngineInternals } from '../createWebAudioEngine';
 
 import type { AudioEngine } from '../../models/AudioEngineState';
@@ -14,7 +15,7 @@ export type AudioEngineTopologyTestHarness = AudioEngine &
  * getters and `vi.spyOn` on the harness reach the engine.
  */
 export function createAudioEngineTopologyTestHarness(providedContext?: AudioContext): AudioEngineTopologyTestHarness {
-    const { engine, internals } = composeWebAudioEngine(providedContext);
+    const { engine, internals } = composeWebAudioEngine(matchesFaustModule, providedContext);
     return Object.assign(engine, {
         internals,
         addDeviceToStrip: internals.addDeviceToStrip,

@@ -1,3 +1,5 @@
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -26,6 +28,12 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     compileFaustDSP: () => Promise.reject(new Error('unexpected Faust compile')),
     createFaustNode: () => Promise.reject(new Error('unexpected Faust node')),
 }));
+
+function makeEngineCollaborators() {
+    const slot = createEngineDeviceCollaborators(matchesFaustModule);
+    slot.setUseCaseCollaborators(engineDeviceCollaborators);
+    return slot.collaborators;
+}
 
 function captureFailure(effect: () => void): unknown {
     try {
@@ -59,7 +67,7 @@ describe('TrackNode', () => {
             getSendsForTrack: vi.fn().mockReturnValue([]),
             pendingDevicePromises: new Set(),
             readinessDiagnostics: createDeviceReadinessDiagnostics(),
-            collaborators: engineDeviceCollaborators,
+            collaborators: makeEngineCollaborators(),
         };
         vi.clearAllMocks();
         setPluginParameter.mockResolvedValue(undefined);

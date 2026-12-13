@@ -1,3 +1,5 @@
+import { createEngineDeviceCollaborators } from '../../../repositories/webAudioEngine/createEngineDeviceCollaborators';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  Live / offline null test — SPEC-render-parity-instrumentation AC-1
@@ -231,6 +233,12 @@ type TrackFixture = {
     devices: Device[];
 };
 
+function makeEngineCollaborators() {
+    const slot = createEngineDeviceCollaborators(matchesFaustModule);
+    slot.setUseCaseCollaborators(engineDeviceCollaborators);
+    return slot.collaborators;
+}
+
 function device(input: {
     id: string;
     type: string;
@@ -375,7 +383,7 @@ async function renderLive(fixture: TrackFixture, options: RenderOptions = {}): P
         getSendsForTrack: () => [],
         pendingDevicePromises: new Set<Promise<unknown>>(),
         readinessDiagnostics: createDeviceReadinessDiagnostics(),
-        collaborators: engineDeviceCollaborators,
+        collaborators: makeEngineCollaborators(),
     });
 
     for (const entry of fixture.devices) {

@@ -1,3 +1,4 @@
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { setImmediate as drainEventLoop } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -167,7 +168,7 @@ function contextFixture() {
     };
     // Same structural context boundary as the existing listening-path model;
     // no hardware readiness is supplied by this cast or asserted by these tests.
-    const engine = composeWebAudioEngine(context as unknown as AudioContext).engine;
+    const engine = composeWebAudioEngine(matchesFaustModule, context as unknown as AudioContext).engine;
     registerAudioEngine(engine);
     const gate = analysers[0]?.connections[0];
     if (gate === undefined) {

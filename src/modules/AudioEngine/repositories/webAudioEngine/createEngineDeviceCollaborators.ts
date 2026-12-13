@@ -1,3 +1,5 @@
+import { createHostedPluginBypassQueue } from '../../engine/hostedPluginControls';
+
 import { applyParams } from '../applyParams';
 import { createOfflineDeviceNode } from '../deviceNodeFactory';
 
@@ -20,6 +22,11 @@ const UNWIRED_USE_CASE_DEVICE_COLLABORATORS: EngineUseCaseCollaborators = {
         throw refuseUnwiredDeviceCollaborator('captureParameterWriteReceipt');
     },
     createFaustDeviceNode: () => Promise.reject(refuseUnwiredDeviceCollaborator('createFaustDeviceNode')),
+    getFaustModuleLatencyMs: () => {
+        throw refuseUnwiredDeviceCollaborator('getFaustModuleLatencyMs');
+    },
+    setHostedPluginParameter: () => Promise.reject(refuseUnwiredDeviceCollaborator('setHostedPluginParameter')),
+    setHostedPluginBypass: () => Promise.reject(refuseUnwiredDeviceCollaborator('setHostedPluginBypass')),
     reportLatency: () => {
         throw refuseUnwiredDeviceCollaborator('reportLatency');
     },
@@ -36,8 +43,11 @@ export type EngineDeviceCollaboratorSlot = {
 };
 
 /** Built-ins come straight from this repository; the rest resolve through the installed use cases per call. */
-export function createEngineDeviceCollaborators(): EngineDeviceCollaboratorSlot {
+export function createEngineDeviceCollaborators(
+    isFaustModule: (deviceType: string) => boolean
+): EngineDeviceCollaboratorSlot {
     let useCases = UNWIRED_USE_CASE_DEVICE_COLLABORATORS;
+    const sendHostedPluginBypass = createHostedPluginBypassQueue((input) => useCases.setHostedPluginBypass(input));
     return {
         collaborators: {
             createBuiltinDeviceNode: createOfflineDeviceNode,
@@ -45,6 +55,10 @@ export function createEngineDeviceCollaborators(): EngineDeviceCollaboratorSlot 
             captureParameterWriteReceipt: (trackId, deviceId, paramId) =>
                 useCases.captureParameterWriteReceipt(trackId, deviceId, paramId),
             createFaustDeviceNode: (context, pluginId) => useCases.createFaustDeviceNode(context, pluginId),
+            isFaustModule,
+            getFaustModuleLatencyMs: (deviceType) => useCases.getFaustModuleLatencyMs(deviceType),
+            setHostedPluginParameter: (input) => useCases.setHostedPluginParameter(input),
+            sendHostedPluginBypass,
             reportLatency: (deviceId, latencyMs) => useCases.reportLatency(deviceId, latencyMs),
             clearReportedLatency: (deviceId) => useCases.clearReportedLatency(deviceId),
         },

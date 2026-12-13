@@ -1,3 +1,4 @@
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { readFileSync } from 'node:fs';
 
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -75,7 +76,7 @@ async function createFaustDevice(deviceId: string, onLoaded: OnLoadedMock = vi.f
         },
     });
 
-    const descriptor = findWasmDescriptor(DEVICE_TYPE);
+    const descriptor = findWasmDescriptor(DEVICE_TYPE, matchesFaustModule);
     if (!descriptor) {
         throw new Error(`no wasm descriptor matches ${DEVICE_TYPE}`);
     }

@@ -1,7 +1,9 @@
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { getFaustModuleLatencyMs, setPluginBypass, setPluginParameter } from '#/modules/PluginHost/useCases';
 
 import { composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
 import { captureDeviceParameterRuntimeWriteReceipt } from '../deviceControls/captureDeviceParameterRuntimeWriteReceipt';
@@ -15,7 +17,10 @@ import { clearReportedLatency } from '../latencyCompensation/compensation/clearR
 import { reportLatency } from '../latencyCompensation/compensation/reportLatency';
 
 function engineWithOneControlledDevice() {
-    const engine = composeWebAudioEngine(createMockAudioContext() as unknown as AudioContext).engine;
+    const engine = composeWebAudioEngine(
+        matchesFaustModule,
+        createMockAudioContext() as unknown as AudioContext
+    ).engine;
     const node = asAudioNode(createMockAudioNode('gain'));
     const setParam = vi.fn();
     engine.ensureTrackStrip('track-1').deviceNodes.push({
@@ -44,6 +49,9 @@ describe('engine device collaborators', () => {
             applyParams,
             captureParameterWriteReceipt: captureDeviceParameterRuntimeWriteReceipt,
             createFaustDeviceNode,
+            getFaustModuleLatencyMs,
+            setHostedPluginParameter: setPluginParameter,
+            setHostedPluginBypass: setPluginBypass,
             reportLatency,
             clearReportedLatency,
         });
@@ -53,6 +61,24 @@ describe('engine device collaborators', () => {
         const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
         initEngineDeviceCollaborators();
         expect(wire).toHaveBeenCalledExactlyOnceWith(engineDeviceCollaborators);
+    });
+
+    it('still creates ordinary and external slots before wiring and after unwiring', () => {
+        const { engine, internals } = composeWebAudioEngine(
+            matchesFaustModule,
+            createMockAudioContext() as unknown as AudioContext
+        );
+        engine.ensureTrackStrip('track-1');
+        internals.addDeviceToStrip('track-1', 'eq-1', 'builtin-eq');
+        internals.addDeviceToStrip('track-1', 'external-1', 'external-plugin');
+        engine.setUseCaseDeviceCollaborators(engineDeviceCollaborators);
+        engine.setUseCaseDeviceCollaborators(null);
+        internals.addDeviceToStrip('track-1', 'external-2', 'external-plugin');
+        expect(engine.ensureTrackStrip('track-1').deviceNodes.map((device) => device.deviceId)).toEqual([
+            'eq-1',
+            'external-1',
+            'external-2',
+        ]);
     });
 
     it('refuses a parameter write on an unwired engine instead of dropping its receipt', () => {

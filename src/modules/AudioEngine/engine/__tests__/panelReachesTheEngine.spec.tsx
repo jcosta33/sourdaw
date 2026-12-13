@@ -1,3 +1,5 @@
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -89,6 +91,12 @@ const harness = vi.hoisted(() => ({
     updatePatch: null as null | ((deviceId: string, patch: Record<string, unknown>) => void),
     ensureTrackStrip: null as null | ((trackId: string) => unknown),
 }));
+
+function makeEngineCollaborators() {
+    const slot = createEngineDeviceCollaborators(matchesFaustModule);
+    slot.setUseCaseCollaborators(engineDeviceCollaborators);
+    return slot.collaborators;
+}
 
 function createInterceptedEngine(): ReturnType<typeof createAudioEngine> {
     return new Proxy(createAudioEngine(), {
@@ -266,7 +274,7 @@ function installStrip(deviceId: string, deviceType: string): StripHarness {
         getSendsForTrack: () => [],
         pendingDevicePromises: new Set(),
         readinessDiagnostics: createDeviceReadinessDiagnostics(),
-        collaborators: engineDeviceCollaborators,
+        collaborators: makeEngineCollaborators(),
     };
     const track = new TrackNode('track-1', deps);
 

@@ -1,3 +1,4 @@
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
@@ -149,7 +150,7 @@ function isRuntimeFailureReporter(value: unknown): value is (message: string) =>
 }
 
 function requireDescriptor(deviceType: string) {
-    const descriptor = findWasmDescriptor(deviceType);
+    const descriptor = findWasmDescriptor(deviceType, matchesFaustModule);
     if (!descriptor) {
         throw new Error(`expected a registered descriptor for ${deviceType}`);
     }
@@ -158,11 +159,11 @@ function requireDescriptor(deviceType: string) {
 
 describe('wasmDeviceRegistry descriptors', () => {
     it('declares content readiness as registry metadata', () => {
-        expect(findWasmDescriptor('levain')?.requiresContent).toBe(true);
-        expect(findWasmDescriptor('fermenter')?.requiresContent).toBe(false);
-        expect(findWasmDescriptor('toaster')?.requiresContent).toBe(false);
-        expect(findWasmDescriptor('builtin-crumbs')?.requiresContent).toBe(true);
-        expect(findWasmDescriptor('grand-boule')?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('levain', matchesFaustModule)?.requiresContent).toBe(true);
+        expect(findWasmDescriptor('fermenter', matchesFaustModule)?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('toaster', matchesFaustModule)?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('builtin-crumbs', matchesFaustModule)?.requiresContent).toBe(true);
+        expect(findWasmDescriptor('grand-boule', matchesFaustModule)?.requiresContent).toBe(false);
     });
 
     beforeEach(() => {

@@ -1,3 +1,4 @@
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { readFileSync } from 'node:fs';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,7 +65,7 @@ function faustDeviceNodeResult() {
 /** Create one Faust device through the registry, exactly as TrackNode does. */
 async function createFaustDevice(deviceId: string, deviceType: string): Promise<void> {
     faustNodeMocks.createFaustDeviceNode.mockResolvedValue(faustDeviceNodeResult());
-    const descriptor = findWasmDescriptor(deviceType);
+    const descriptor = findWasmDescriptor(deviceType, matchesFaustModule);
     if (!descriptor) {
         throw new Error(`no wasm descriptor matches ${deviceType}`);
     }

@@ -22,7 +22,7 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
-import { setPluginBypass, setPluginParameter } from '#/modules/PluginHost/useCases';
+import type { EngineDeviceCollaborators } from '../models/EngineDeviceCollaborators';
 
 export type HostedPluginControls = {
     setParam: (paramId: number, value: number) => void;
@@ -30,46 +30,48 @@ export type HostedPluginControls = {
     destroy: () => void;
 };
 
-export function createHostedPluginControls(instanceId: string): HostedPluginControls {
-    let bypassSeq = 0;
-    let bypassInFlight = false;
-    let lastBypassSend: Promise<void> = Promise.resolve();
+/** Serializes only outstanding bypass sends for the same native instance. */
+export function createHostedPluginBypassQueue(
+    sendCommand: (input: { instanceId: string; bypassed: boolean }) => Promise<void>
+): EngineDeviceCollaborators['sendHostedPluginBypass'] {
+    const tails = new Map<string, Promise<void>>();
+    return (input, active) => {
+        const previous = tails.get(input.instanceId);
+        const send = () => (active() ? sendCommand(input) : Promise.resolve());
+        const result = previous ? previous.then(send) : send();
+        const tail = result.catch(() => {});
+        tails.set(input.instanceId, tail);
+        void tail.then(() => {
+            if (tails.get(input.instanceId) === tail) tails.delete(input.instanceId);
+        });
+        return result;
+    };
+}
 
-    function dispatchBypass(bypassed: boolean, seq: number): Promise<void> {
-        return setPluginBypass({ instanceId, bypassed })
-            .catch((error: unknown) => {
-                logger.warn(
-                    `[WebAudioEngine] Native plugin bypass (${String(bypassed)}) was refused: ${String(error)}`
-                );
-            })
-            .then(() => {
-                // Only the last link of the chain reopens the gate; a settled
-                // send with a successor behind it hands the flight straight on.
-                if (seq === bypassSeq) {
-                    bypassInFlight = false;
-                }
-            });
-    }
-
-    function sendBypass(bypassed: boolean): void {
-        const seq = ++bypassSeq;
-        if (bypassInFlight) {
-            lastBypassSend = lastBypassSend.then(() => dispatchBypass(bypassed, seq));
-            return;
-        }
-        bypassInFlight = true;
-        lastBypassSend = dispatchBypass(bypassed, seq);
-    }
-
+export function createHostedPluginControls(
+    instanceId: string,
+    collaborators: Pick<EngineDeviceCollaborators, 'setHostedPluginParameter' | 'sendHostedPluginBypass'>
+): HostedPluginControls {
+    let active = true;
     return {
         setParam(paramId: number, value: number) {
-            void setPluginParameter({ instanceId, paramId, value }).catch((error: unknown) => {
+            if (!active) return;
+            void collaborators.setHostedPluginParameter({ instanceId, paramId, value }).catch((error: unknown) => {
                 logger.warn(`[WebAudioEngine] Native plugin parameter ${paramId} was refused: ${String(error)}`);
             });
         },
         setBypass(bypassed: boolean) {
-            sendBypass(bypassed);
+            if (!active) return;
+            void collaborators
+                .sendHostedPluginBypass({ instanceId, bypassed }, () => active)
+                .catch((error: unknown) => {
+                    logger.warn(
+                        `[WebAudioEngine] Native plugin bypass (${String(bypassed)}) was refused: ${String(error)}`
+                    );
+                });
         },
-        destroy() {},
+        destroy() {
+            active = false;
+        },
     };
 }
