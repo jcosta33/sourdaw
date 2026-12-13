@@ -33,11 +33,13 @@ describe('toasterKitState codec', () => {
         for (const chunk of [
             undefined,
             { version: 1, data: { kit: {} } },
+            { version: 1, data: { kit: { name: 'Plain Bread', masterGain: 1 } } },
             { version: 1, data: { kit: { pads: [null] } } },
             { version: 1, data: { kit: { pads: [legacyPad] } } },
             { version: 1, data: { kit: { pads: [{ ...legacyPad, engineParams: { resonator_tuning: '1' } }] } } },
         ]) {
             const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
+            expect(reopened.masterGain).toBe(1);
             expect(reopened).not.toHaveProperty('modalVoicing');
             expect(reopened).not.toHaveProperty('percussionShaping');
             expect(reopened).not.toHaveProperty('circuitCrunch');
@@ -46,7 +48,9 @@ describe('toasterKitState codec', () => {
         }
         const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
         expect(legacy.pads[0]?.tune).toBe(-5);
-        expect(fromToasterKitState(toToasterKitState(legacy)).pads[0]?.tune).toBe(-5);
+        const reopened = fromToasterKitState(toToasterKitState(legacy));
+        expect(reopened.pads[0]?.tune).toBe(-5);
+        expect(reopened.pads[0]?.volume).toBe(0.8);
     });
 
     it('restores the B pattern and morph controls while accepting older payloads without morph', () => {
@@ -111,15 +115,19 @@ describe('toasterKitState codec', () => {
         expect(toToasterKitState(fromToasterKitState(unknown)).data.kit).not.toHaveProperty('voiceCalibration');
     });
 
-    it('gives a fresh Plain Bread kick its authored level while preserving saved and fallback levels', () => {
+    it('calibrates the first six Plain Bread pads only when authoring a new kit', () => {
         const fresh = fromToasterKitState(createDefaultToasterDeviceState());
-        expect(fresh.pads[0]?.volume).toBe(0.74);
+        expect(fresh.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.475, 0.641, 0.514, 0.514, 0.589, 0.641]);
+        expect(fresh.pads.slice(6).map((pad) => pad.volume)).toEqual(Array(10).fill(0.8));
         expect(fromToasterKitState(undefined).pads[0]?.volume).toBe(0.8);
 
-        const old = createDefaultKit();
-        old.pads[0]!.volume = 0.9;
+        const old = fromToasterKitState({
+            version: 1,
+            data: { kit: { name: 'Plain Bread', masterGain: 1, pads: [{ volume: 0.74 }] } },
+        });
         const restored = fromToasterKitState(toToasterKitState(old));
-        expect(restored.pads[0]?.volume).toBe(0.9);
+        expect(restored.masterGain).toBe(1);
+        expect(restored.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.74, 0.8, 0.8, 0.8, 0.8, 0.8]);
     });
 
     it('round-trips named modal voicing and preserves its absence on re-save for legacy pads and locks', () => {

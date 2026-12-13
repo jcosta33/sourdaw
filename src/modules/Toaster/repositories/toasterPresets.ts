@@ -28,6 +28,7 @@ import {
 } from './toasterFactoryKit';
 import { factoryPadsFrom } from './toasterFactoryPads';
 import { createRye909Pads } from './toasterRye909Pads';
+import { createSourdough808AccentPads } from './toasterSourdough808Accents';
 
 export { type ToasterKitPreset } from './toasterFactoryKit';
 
@@ -52,16 +53,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     kit('808-classic', {
         percussion: ANALOG_PAIR,
         pads: [
-            {
-                ...createDefaultPad(0),
-                name: 'Kick',
-                engineType: 'kick-808',
-            },
-            { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-808' },
-            { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, decay: 0.2 },
-            { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.7 },
-            { ...createDefaultPad(4), name: 'Clap', engineType: 'clap' },
-            { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot' },
+            ...createSourdough808AccentPads(),
             // The resonators need individual pitch and level calibration to balance with the other percussion.
             {
                 ...createDefaultPad(6),
@@ -110,6 +102,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('trap-heavy', {
         percussion: ANALOG_PAIR,
+        masterGain: 0.685,
         pads: [
             {
                 ...createDefaultPad(0),
@@ -161,6 +154,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('minimal-techno', {
         percussion: CLUB_PAIR,
+        masterGain: 0.676,
         pads: [
             { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.3 },
             { ...createDefaultPad(1), name: 'Clap', engineType: 'clap', sendReverb: 0.3 },
@@ -181,6 +175,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('dnb-roller', {
         percussion: BREAKS_PAIR,
+        masterGain: 0.619,
         pads: [
             {
                 ...createDefaultPad(0),
@@ -242,6 +237,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('industrial', {
         percussion: METALLIC_PAIR,
+        masterGain: 0.637,
         pads: [
             { ...createDefaultPad(0), name: 'Metal Kick', engineType: 'kick-analog', drive: 6, tone: 0.7 },
             { ...createDefaultPad(1), name: 'Noise Snare', engineType: 'snare-analog', tone: 0.9, drive: 4 },
@@ -302,6 +298,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('reggaeton', {
         percussion: ANALOG_PAIR,
+        masterGain: 0.667,
         pads: [
             { ...createDefaultPad(0), name: 'Dembow Kick', engineType: 'kick-808', decay: 0.3, drive: 1.5 },
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-808', tone: 0.6 },
@@ -337,6 +334,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...HAND_PAIR[0], volume: 0.055 },
             { ...HAND_PAIR[1], volume: 0.11 },
         ],
+        masterGain: 0.568,
         pads: [
             { ...createDefaultPad(0), name: 'Tabla', engineType: 'modal-tabla' },
             { ...createDefaultPad(1), name: 'Bongo Hi', engineType: 'modal-bongo', tune: 3 },
@@ -403,6 +401,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('sp1200-crunch', {
         percussion: SAMPLED_PAIR,
+        masterGain: 0.567,
         pads: [
             { ...createDefaultPad(0), name: 'Dusty Kick', engineType: 'kick-808', tune: -2, drive: 1.5 },
             { ...createDefaultPad(1), name: 'Crunch Snare', engineType: 'snare-808', drive: 2 },
@@ -419,6 +418,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('cinematic-perc', {
         percussion: [{ ...SOFT_PAIR[0], volume: 0.085 }, SOFT_PAIR[1]],
+        masterGain: 0.931,
         pads: [
             {
                 ...createDefaultPad(0),
@@ -543,6 +543,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('glitch-bread', {
         percussion: METALLIC_PAIR,
+        masterGain: 0.494,
         pads: [
             { ...createDefaultPad(0), name: 'Broken Kick', engineType: 'kick-analog', drive: 5, tune: -8 },
             { ...createDefaultPad(1), name: 'Noise Hit', engineType: 'snare-analog', tone: 0.9, drive: 4 },
