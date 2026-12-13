@@ -105,6 +105,7 @@ declare global {
               result: Promise<{
                   forwardedSlots: number[];
                   peak: number;
+                  attackSlope: number | null;
                   baselinePeak: number;
                   sampleRate: number;
                   childStripAvailable: boolean;
@@ -184,7 +185,7 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
 async function auditionPad(
     page: Page,
     target: Awaited<ReturnType<typeof requireToasterProject>>,
-    pad: { index: number; label: string }
+    pad: { index: number; label: string; attackSlopeRange: readonly [number, number] }
 ) {
     const padTrack = target.otherRows
         .filter((track) => track.parentId === target.trackId && track.outputId === target.trackId)
@@ -216,6 +217,10 @@ async function auditionPad(
     expect(witness?.baselinePeak, pad.label).toBeLessThan(0.001);
     expect(witness?.peak, pad.label).toBeGreaterThan(0.005);
     expect(witness?.peak, pad.label).toBeLessThan(0.5);
+    const [minimumSlope, maximumSlope] = pad.attackSlopeRange;
+    const attack = `${pad.label} Main attack slope at forwarded slot ${String(witness?.forwardedSlots)} and peak ${String(witness?.peak)}`;
+    expect(witness?.attackSlope, attack).toBeGreaterThan(minimumSlope);
+    expect(witness?.attackSlope, attack).toBeLessThan(maximumSlope);
     return { ...witness, padTrackId: padTrack.id, padIndex: pad.index };
 }
 
@@ -243,7 +248,7 @@ async function captureToasterPadAudition(
             const context = output.context;
             await context.resume();
             const analyser = context.createAnalyser();
-            analyser.fftSize = 4096;
+            analyser.fftSize = 8192;
             const samples = new Float32Array(analyser.fftSize);
             const readPeak = (node: AnalyserNode) => {
                 node.getFloatTimeDomainData(samples);
@@ -252,6 +257,30 @@ async function captureToasterPadAudition(
                     peak = Math.max(peak, Math.abs(sample));
                 }
                 return peak;
+            };
+            // Read one contiguous window with 3 ms of quiet before the onset
+            // and 30 ms of attack. Normalizing by signal energy cancels route gain.
+            const attackFrames = Math.ceil(context.sampleRate * 0.03);
+            const leadFrames = Math.ceil(context.sampleRate * 0.003);
+            const attackSlopeForWindow = (windowPeak: number): number | null => {
+                if (windowPeak <= 0.005) {
+                    return null;
+                }
+                const onset = samples.findIndex((sample) => Math.abs(sample) >= windowPeak * 0.05);
+                if (onset < leadFrames || onset + attackFrames > samples.length) {
+                    return null;
+                }
+
+                let signalEnergy = 0;
+                let differenceEnergy = 0;
+                let previous = samples[onset - 1];
+                for (const sample of samples.subarray(onset, onset + attackFrames)) {
+                    signalEnergy += sample * sample;
+                    differenceEnergy += (sample - previous) ** 2;
+                    previous = sample;
+                }
+                // Scale the adjacent-sample slope to a 48 kHz time step.
+                return Math.sqrt(differenceEnergy / signalEnergy) * (context.sampleRate / 48_000);
             };
             const baselinePeak = readPeak(output);
             const controls = device.toasterControls;
@@ -272,14 +301,18 @@ async function captureToasterPadAudition(
                         () => {
                             const end = context.currentTime + 0.75;
                             let peak = 0;
+                            let attackSlope: number | null = null;
                             const measure = () => {
-                                peak = Math.max(peak, readPeak(analyser));
+                                const windowPeak = readPeak(analyser);
+                                peak = Math.max(peak, windowPeak);
+                                attackSlope ??= attackSlopeForWindow(windowPeak);
                                 if (context.currentTime < end) {
                                     frameRequest = requestAnimationFrame(measure);
                                 } else {
                                     resolve({
                                         forwardedSlots: [...forwardedSlots],
                                         peak,
+                                        attackSlope,
                                         baselinePeak,
                                         sampleRate: context.sampleRate,
                                         childStripAvailable: audio.getTrackStrip(padTrackId) !== undefined,
@@ -679,10 +712,11 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(selected.history.latestType).toBe('setToasterFactoryKit');
         expect(selected.history.latestGroupId).toBeTruthy();
 
-        const beforeSave = [
-            await auditionPad(page, selected, { index: 14, label: 'FM Tick' }),
-            await auditionPad(page, selected, { index: 15, label: 'CR-78 Ring' }),
-        ];
+        // Browser Main measured about 1.18 for FM Tick and 0.0675 for CR-78 Ring.
+        // The same kit measured 0.53 for the closed hat and 0.038 for Kick.
+        const fmTick = { index: 14, label: 'FM Tick', attackSlopeRange: [0.85, 1.5] } as const;
+        const ring = { index: 15, label: 'CR-78 Ring', attackSlopeRange: [0.05, 0.09] } as const;
+        const beforeSave = [await auditionPad(page, selected, fmTick), await auditionPad(page, selected, ring)];
         expect(await readTarget()).toEqual(selected);
 
         await undo.click();
@@ -757,10 +791,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
             await inspectorToggle.click();
         }
         await page.getByTestId(`device-card-${selected.deviceId}`).click();
-        const afterReopen = [
-            await auditionPad(page, selected, { index: 14, label: 'FM Tick' }),
-            await auditionPad(page, selected, { index: 15, label: 'CR-78 Ring' }),
-        ];
+        const afterReopen = [await auditionPad(page, selected, fmTick), await auditionPad(page, selected, ring)];
         await testInfo.attach('toaster-percussion-audition', {
             body: JSON.stringify({ beforeSave, afterReopen }, null, 2),
             contentType: 'application/json',
