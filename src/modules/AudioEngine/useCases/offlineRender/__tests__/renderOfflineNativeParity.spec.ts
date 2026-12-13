@@ -1169,7 +1169,9 @@ describe('renderOffline — native/web export parity (#2225)', () => {
 // handler and copies byte responses into the renderer realm as Electron does; native execution,
 // positional ordering, admission and async rejections remain production code.
 async function desktopGraphFixture() {
-    if (!nativeHost) throw new Error('native addon unexpectedly absent');
+    if (!nativeHost) {
+        throw new Error('native addon unexpectedly absent');
+    }
     type Handler = (event: SenderFrameCarrier, ...args: readonly unknown[]) => unknown;
     const handlers = new Map<string, Handler>();
     const frame: SenderFrameCarrier = { senderFrame: { url: 'app://sourdaw/index.html' } };
@@ -1181,7 +1183,9 @@ async function desktopGraphFixture() {
     });
     const invoke = vi.fn(async (channel: string, ...args: readonly unknown[]) => {
         const handler = handlers.get(channel);
-        if (!handler) throw new Error(`No registered channel: ${channel}`);
+        if (!handler) {
+            throw new Error(`No registered channel: ${channel}`);
+        }
         const result: unknown = await handler(frame, ...args);
         if (types.isUint8Array(result)) {
             return Uint8Array.from(new Uint8Array(result.buffer, result.byteOffset, result.byteLength));
@@ -1197,7 +1201,9 @@ async function desktopGraphFixture() {
         try {
             if (owner && transport.timelineSampleLifecycle) {
                 try {
-                    if (lease) await transport.timelineSampleLifecycle({ action: 'release', lease });
+                    if (lease) {
+                        await transport.timelineSampleLifecycle({ action: 'release', lease });
+                    }
                 } finally {
                     await transport.timelineSampleLifecycle({ action: 'retire', owner });
                 }
@@ -1206,7 +1212,9 @@ async function desktopGraphFixture() {
             vi.unstubAllGlobals();
         }
     });
-    if (!transport.timelineSampleLifecycle) throw new Error('desktop transport lacks timeline lifecycle');
+    if (!transport.timelineSampleLifecycle) {
+        throw new Error('desktop transport lacks timeline lifecycle');
+    }
     const lifecycle = transport.timelineSampleLifecycle;
     const opened = await lifecycle({ action: 'open' });
     if (typeof opened !== 'object' || opened === null || !('owner' in opened) || typeof opened.owner !== 'string') {
@@ -1258,7 +1266,9 @@ describe('desktop native graph IPC semantics', () => {
         expect(String(invalid)).toMatch(/sample.rate/i);
         expect(isNativeOfflineRenderCancelled(invalid)).toBe(false);
         const cancel = transport.cancelGraphOfflineRender;
-        if (!cancel) throw new Error('desktop transport does not expose cancellation');
+        if (!cancel) {
+            throw new Error('desktop transport does not expose cancellation');
+        }
         await cancel('c05-cancelled-render');
         let cancelled: unknown;
         try {
