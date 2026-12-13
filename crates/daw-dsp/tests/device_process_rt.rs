@@ -2020,9 +2020,13 @@ fn levain_render_spans_keep_both_channels_audible_without_allocating() {
         }
     });
 
-    // SAFETY: Each buffer holds at least final_span samples and neither has
-    // changed since the last render span wrote both prefixes.
+    // SAFETY: The final successful span returned the instance-owned left
+    // output pointer and initialized its first `final_span` samples. The
+    // instance has not been mutated since.
     let left = unsafe { read_output(left, final_span) };
+    // SAFETY: `get_right_ptr` returns the instance-owned right output pointer.
+    // The final successful span initialized its first `final_span` samples,
+    // and the instance has not been mutated since.
     let right = unsafe { read_output(instance.get_right_ptr(), final_span) };
     for channel in [&left, &right] {
         assert_all_finite(channel, "levain render spans");
