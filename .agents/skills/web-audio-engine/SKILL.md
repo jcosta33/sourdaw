@@ -25,11 +25,11 @@ Root sources, worklets, buses, automation targets, metering, and monitor output 
 
 ### 2. Custom real-time DSP runs in `AudioWorklet`
 
-Never `ScriptProcessorNode`. Worklet code stays isolated from app modules, helpers, and the desktop bridge. The depcruise `worklets-*` rules are **error** but match `src/modules/<M>/worklets/**` only; processors under `public/audio/worklets/` fall outside them, so nothing checks those and the isolation there rests on you.
+Never `ScriptProcessorNode`. Worklet code stays isolated from app modules, helpers, and the desktop bridge. The depcruise `worklets-*` rules cover `src/modules/<M>/worklets/**`. The release inventory validates every shipped `.js` and `.mjs` file under `public/audio/worklets/`, allowing only static relative imports of files in that tree and rejecting dynamic imports.
 
 **Why:** `ScriptProcessorNode` runs on the main thread; worklets run on the audio render thread and must stay isolated.
 
-**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` for `src/modules/<M>/worklets/**` only; `ScriptProcessorNode` and `public/audio/worklets/` isolation are review only.
+**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` for `src/modules/<M>/worklets/**`; `audioWorkletReleaseInventoryContract` checks the public worklet tree. `ScriptProcessorNode` is review only.
 
 ### 3. Continuous control uses `AudioParam`
 
