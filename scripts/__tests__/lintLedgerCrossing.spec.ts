@@ -321,6 +321,13 @@ describe('lint ledger crossing decision', () => {
         expect(lintLedgerCrossingPaths(['src/p.ts', PLG], [SIZE], { base, main, head })).toEqual(['src/p.ts']);
     });
 
+    it('crosses native warning membership after the legacy module is retired', () => {
+        const base = { [PLG]: pluginSizeWarnings(['src/p.ts', 'src/q.ts']) };
+        const main = base;
+        const head = { [PLG]: pluginSizeWarnings(['src/q.ts']) };
+        expect(lintLedgerCrossingPaths(['src/p.ts'], [PLG], { base, main, head })).toEqual(['src/p.ts']);
+    });
+
     it('does not cross a pull request adding a .oxlint-plugins.json entry for a path main never touched', () => {
         const base = { [SIZE]: sizeBaseline('src/p.ts'), [PLG]: pluginSizeWarnings(['src/p.ts']) };
         const head = { ...base, [PLG]: pluginSizeWarnings(['src/p.ts', 'src/q.ts']) };

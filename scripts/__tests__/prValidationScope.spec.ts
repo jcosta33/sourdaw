@@ -2766,6 +2766,7 @@ describe('repository tooling selects no browser suite', () => {
         'tsconfig.json',
         'tsconfig.app.json',
         'tsconfig.e2e.json',
+        'tests/tsconfig.json',
         'vite.config.ts',
         'playwright.config.ts',
         '.gitignore',

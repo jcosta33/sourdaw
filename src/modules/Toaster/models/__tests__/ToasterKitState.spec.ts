@@ -16,6 +16,14 @@ describe('toasterKitState codec', () => {
         const created = createDefaultToasterDeviceState();
         const authored = fromToasterKitState(created);
         expect(authored.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
+        expect(
+            authored.pads
+                .filter((pad) => Object.hasOwn(pad.engineParams, 'cymbal_articulation'))
+                .map((pad) => [pad.id, pad.engineParams.cymbal_articulation])
+        ).toEqual([
+            [9, 2],
+            [10, 1],
+        ]);
         expect(authored.modalVoicing).toBe('named');
         expect(authored).not.toHaveProperty('circuitCrunch');
         expect(toToasterKitState(authored)).toEqual(created);
@@ -32,6 +40,7 @@ describe('toasterKitState codec', () => {
             expect(reopened).not.toHaveProperty('modalVoicing');
             expect(reopened).not.toHaveProperty('circuitCrunch');
             expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
+            expect(reopened.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
         }
         const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
         expect(legacy.pads[0]?.tune).toBe(-5);

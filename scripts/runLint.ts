@@ -109,7 +109,7 @@ export function buildEslintArgv(
     return [
         'exec',
         'eslint',
-        // Fix mode loads the moved plugin overrides, whose size rules warn on the eslint.size-baseline.mjs
+        // Fix mode loads the moved plugin overrides, whose size rules warn on the .oxlint-plugins.json
         // files under their own burn-down ratchet; check mode has no warn rules.
         ...(options.fix ? ['--quiet'] : []),
         `--concurrency=${lintConcurrency(env)}`,
@@ -235,7 +235,7 @@ export function buildPublicPluginsArgv(
         'exec',
         'oxlint',
         '--config=.oxlint-plugins.json',
-        // The only warn rules here are the size rules on the eslint.size-baseline.mjs
+        // The only warn rules here are the size rules on the .oxlint-plugins.json
         // files, which have their own burn-down ratchet; without --quiet every run
         // would print the known baseline warnings.
         '--quiet',
