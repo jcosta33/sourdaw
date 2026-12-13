@@ -17,6 +17,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 - `mapFermenterParamToDspParam` is the single source of truth for translating TypeScript parameter descriptors to Rust DSP engine wire names; never hardcode divergent names on the call site.
 - Parameter automation ordinals must align exactly with the Rust `daw-dsp::fermenter` parameter map.
+- Meter telemetry has a module-private read-only subscription surface separate from patch state; worklet frames must not write or notify the patch store.
 - Real-time safety: wavetables, impulse responses, and PCM samples must be fully loaded before voice allocation.
 
 ## Verification
