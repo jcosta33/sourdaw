@@ -251,6 +251,12 @@ test.describe('Toaster kit shelf and sequencer', () => {
             modalVoicing: 'named',
             pads: Array.from({ length: 16 }, () => ({ engineParams: { resonator_tuning: 1 } })),
         });
+        expect(
+            created.otherRows
+                .filter((track) => track.parentId === created.trackId)
+                .map((track) => track.name)
+                .slice(-2)
+        ).toEqual(['FM Block', 'FM Bell']);
         const closedHh = page.getByRole('button', { name: 'Trigger Closed HH', exact: true });
         const ch = page.getByRole('button', { name: 'Trigger CH', exact: true });
         const load808 = page.getByRole('button', { name: 'Load kit Sourdough 808', exact: true });
