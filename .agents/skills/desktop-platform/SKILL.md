@@ -50,6 +50,8 @@ Design for the weakest target as the realism floor (WebGPU, media APIs, hardware
 
 Payloads crossing the bridge are serializable, typed, minimal, and stable. Arguments cross **positionally** in addon parameter order — `SOURDAW_COMMAND_ARGUMENTS` in `src/utils/sourdawCommandArguments.ts` is the pinned order. Bulk bytes cross as raw buffers, never JSON number arrays. Never leak a native or runtime handle over IPC; explicit DTOs only.
 
+Browser file and directory picker calls belong in module-root repositories. For gesture-gated pickers, invoke the capability synchronously in the user activation call chain before awaiting its result.
+
 Frontend desktop I/O belongs only in module-root `src/modules/<M>/repositories/` or the exact `src/utils/desktopBridge.ts` adapter. Only `src/utils/__tests__/desktopBridge.spec.ts` may mock the adapter dependencies. Nested `useCases/repositories` and `presentations/repositories` folders, all other `src/**` origins, and non-allowlisted bridge callers are forbidden; depcruise enforces `desktop-ipc-only-in-repositories` as an **error**.
 
 **Why:** a runtime handle over IPC couples the frontend to Rust internals and breaks on native refactors.
@@ -69,4 +71,4 @@ Module-boundary, barrel, and use-case layout rules (architecture skills). Plugin
 - [docs/architecture/02-rust-backend.md](../../../docs/architecture/02-rust-backend.md) — crate layout and shell bridge role.
 - [docs/architecture/01-system.md](../../../docs/architecture/01-system.md) — system placement.
 - [crates/sourdaw-native/AGENTS.md](../../../crates/sourdaw-native/AGENTS.md) — shell independence and RT invariants.
-- `.dependency-cruiser.shared.cjs` — `desktop-ipc-only-in-repositories`.
+- `scripts/boundaries/dependency-cruiser.shared.cjs` — `desktop-ipc-only-in-repositories`.

@@ -26,7 +26,7 @@ type Range = readonly [number, number];
  * It is read rather than imported for the reason
  * `declaredRangeVsKnobTravel.spec.ts` reads its tables the same way: a spec
  * reaching into another module's `models/` is a deep cross-module import, and
- * `.dependency-cruiser.tests.cjs` refuses it — `cross-module-index-only`
+ * the test-inclusive dependency cruise refuses it — `cross-module-index-only`
  * admits only `useCases`, `events`, `stores` and `presentations/views`
  * barrels, and no Proof barrel re-exports this constant.
  */

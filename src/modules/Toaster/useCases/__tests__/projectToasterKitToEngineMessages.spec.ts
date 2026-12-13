@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
+import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
 import { projectToasterKitToEngineMessages } from '../projectToasterKitToEngineMessages';
 
 import type { ToasterKit } from '#/modules/Toaster/models/ToasterKit';
@@ -51,11 +52,42 @@ function makeKit(pads: ToasterKit['pads'][number][], overrides: Partial<ToasterK
 }
 
 describe('projectToasterKitToEngineMessages — kit-level params', () => {
-    it('emits 9 kit-level param messages', () => {
+    it('includes calibration and percussion shaping in the kit-level message contract', () => {
         const kit = makeKit([makePad(0)]);
         const messages = projectToasterKitToEngineMessages({ kit });
         const params = messages.filter((m) => m.type === 'param');
-        expect(params).toHaveLength(9);
+        expect(params.map((message) => message.name)).toEqual([
+            'voice_calibration',
+            'master_gain',
+            'reverb_mix',
+            'reverb_decay',
+            'delay_time',
+            'delay_feedback',
+            'delay_mix',
+            'lofi_bits',
+            'lofi_rate',
+            'lofi_mix',
+            'circuit_crunch',
+            'percussion_shaping',
+        ]);
+    });
+
+    it('explicitly resets a live engine when a balanced kit is replaced by a historical kit', () => {
+        const balanced = projectToasterKitToEngineMessages({ kit: makeKit([], { voiceCalibration: 'balanced' }) });
+        const crunch = projectToasterKitToEngineMessages({ kit: makeKit([], { circuitCrunch: true }) });
+        expect(balanced).toContainEqual({ type: 'param', name: 'voice_calibration', value: 1 });
+        expect(balanced).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 0 });
+        expect(crunch).toContainEqual({ type: 'param', name: 'voice_calibration', value: 0 });
+        expect(crunch).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
+    });
+
+    it('also sends resets for a kit with no saved Crunch or percussion shaping flags', () => {
+        const kit = makeKit([makePad(0)]);
+        const messages = projectToasterKitToEngineMessages({ kit });
+        const params = messages.filter((m) => m.type === 'param');
+        expect(params).toHaveLength(12);
+        expect(params).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 0 });
+        expect(params).toContainEqual({ type: 'param', name: 'percussion_shaping', value: 0 });
         const names = params.map((m) => m.name);
         expect(names).toContain('master_gain');
         expect(names).toContain('reverb_mix');
@@ -98,7 +130,34 @@ describe('projectToasterKitToEngineMessages — per-pad messages', () => {
             'filter_resonance',
             'send_reverb',
             'send_delay',
+            'resonator_tuning',
+            'calibrated_tom_engine',
         ]);
+    });
+
+    it('sends the pad tuning mode once, including zero on an old or invalid pad', () => {
+        const kit = makeKit([
+            makePad(0, { engineParams: { resonator_tuning: 1 } }),
+            makePad(1),
+            makePad(2, { engineParams: { resonator_tuning: 1.25 } }),
+            makePad(3, { engineParams: { resonator_tuning: NaN } }),
+        ]);
+
+        expect(projectToasterKitToEngineMessages({ kit }).filter(({ name }) => name === 'resonator_tuning')).toEqual(
+            [1, 0, 0, 0].map((value, pad) => ({ type: 'padParam', pad, name: 'resonator_tuning', value }))
+        );
+    });
+
+    it('writes a stored tom identity and explicitly clears absent or non-finite provenance', () => {
+        const kit = makeKit([
+            makePad(0, { engineType: 'tom-808-low', engineParams: { calibrated_tom_engine: 20 } }),
+            makePad(1, { engineType: 'tom-808-low' }),
+            makePad(2, { engineType: 'tom-808-high', engineParams: { calibrated_tom_engine: NaN } }),
+        ]);
+
+        expect(
+            projectToasterKitToEngineMessages({ kit }).filter(({ name }) => name === 'calibrated_tom_engine')
+        ).toEqual([20, 0, 0].map((value, pad) => ({ type: 'padParam', pad, name: 'calibrated_tom_engine', value })));
     });
 
     it('emits messages with correct pad index for each pad', () => {
@@ -114,6 +173,34 @@ describe('projectToasterKitToEngineMessages — per-pad messages', () => {
         const engineType = messages.find((m) => m.type === 'padParam' && m.name === 'engine_type');
         expect(engineType?.type === 'padParam' && engineType.value).toBe(13);
     });
+
+    it.each([{}, { cymbal_articulation: 2 }])(
+        'clears cymbal articulation even if the engine id is unknown to this build (%j)',
+        (articulation) => {
+            const chunk = toToasterKitState(makeKit([makePad(0)]));
+            const kit = fromToasterKitState({
+                ...chunk,
+                data: {
+                    kit: {
+                        pads: [
+                            {
+                                engineType: 'custom-legacy-cymbal',
+                                engineParams: { ...articulation, old_override: 0.75 },
+                            },
+                        ],
+                    },
+                },
+            });
+            const messages = projectToasterKitToEngineMessages({ kit }).filter(
+                (message) => message.type === 'padParam' && message.pad === 0
+            );
+            expect(messages.filter((message) => message.name === 'cymbal_articulation')).toEqual([
+                { type: 'padParam', pad: 0, name: 'cymbal_articulation', value: 0 },
+            ]);
+            expect(messages).toContainEqual({ type: 'padParam', pad: 0, name: 'old_override', value: 0.75 });
+            expect(messages.some((message) => message.name === 'engine_type')).toBe(false);
+        }
+    );
 
     it('emits engine-specific voicing after engine_type and common pad state', () => {
         const kit = makeKit([

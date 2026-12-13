@@ -1,10 +1,18 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, rm } from 'node:fs/promises';
 import { devNull, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
+import { PACKAGED_RUNTIME_VERSION_FIELD } from '../electron/packagedRuntimeVersion.ts';
+
+import {
+    MAX_JSON_BYTES,
+    checkCandidateFiles,
+    checkReleaseAssetLimit,
+    hashChunks,
+    readCandidateFile,
+} from './desktopReleaseFile.ts';
 import {
     MACOS_ELECTRON_FFMPEG_PATH,
     MACOS_MINIMUM_SYSTEM_VERSION,
@@ -13,13 +21,10 @@ import {
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
-const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
-
 const MANIFEST = 'desktop-release-assets.json';
-const MAX_JSON_BYTES = 16 * 1024;
-const GITHUB_RELEASE_ASSET_LIMIT_BYTES = 2 * 1024 ** 3;
 const SOURCE_REVISION = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
+const RUNTIME_VERSION = new RegExp(`^${PACKAGED_RUNTIME_VERSION_FIELD}$`, 'u');
 const RENDERER_URL = 'app://sourdaw/';
 const FFMPEG_PATHS = {
     darwin: MACOS_ELECTRON_FFMPEG_PATH,
@@ -71,50 +76,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function fail(message: string): never {
     throw new Error(message);
-}
-
-function checkReleaseAssetLimit(name: string, size: number | bigint): void {
-    if (size >= GITHUB_RELEASE_ASSET_LIMIT_BYTES) {
-        fail(`${name}: GitHub release assets must be smaller than 2 GiB`);
-    }
-}
-
-async function* readCandidateFile(root: string, name: string, expectedAssetSize?: number): AsyncGenerator<Buffer> {
-    const path = join(root, name);
-    const file = await open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    try {
-        const metadata = await file.stat({ bigint: true });
-        if (!metadata.isFile()) {
-            fail(`${name}: expected a regular file`);
-        }
-        if (O_NOFOLLOW === 0) {
-            const entry = await lstat(path, { bigint: true });
-            if (!entry.isFile() || entry.dev !== metadata.dev || entry.ino !== metadata.ino) {
-                fail(`${name}: expected a regular file`);
-            }
-        }
-        if (expectedAssetSize === undefined) {
-            if (metadata.size > MAX_JSON_BYTES) {
-                fail(`${name}: exceeds ${MAX_JSON_BYTES} bytes`);
-            }
-        } else {
-            checkReleaseAssetLimit(name, metadata.size);
-            if (metadata.size !== BigInt(expectedAssetSize)) {
-                fail(`${name}: size does not match the manifest`);
-            }
-        }
-        // The inclusive end allows one extra byte to detect growth after stat.
-        const end = expectedAssetSize ?? MAX_JSON_BYTES;
-        const stream: AsyncIterable<unknown> = file.createReadStream({ start: 0, end, autoClose: false });
-        for await (const chunk of stream) {
-            if (!Buffer.isBuffer(chunk)) {
-                fail(`${name}: expected binary input`);
-            }
-            yield chunk;
-        }
-    } finally {
-        await file.close();
-    }
 }
 
 async function readJson(root: string, name: string): Promise<unknown> {
@@ -185,25 +146,6 @@ function packageAndReceiptNames(assets: readonly Pick<DesktopAsset, 'name' | 'ta
     return assets.flatMap(({ name, target }) => [name, `${target.format}.json`]);
 }
 
-async function checkCandidateFiles(root: string, names: readonly string[]): Promise<void> {
-    if (new Set(names.map((name) => name.toLowerCase())).size !== names.length) {
-        fail('candidate filenames must be unique ignoring case');
-    }
-    const expected = new Set(names);
-    const entries = await readdir(root, { withFileTypes: true });
-    for (const entry of entries) {
-        if (!expected.delete(entry.name)) {
-            fail(`unexpected entry ${entry.name}`);
-        }
-        if (!entry.isFile()) {
-            fail(`${entry.name}: expected a regular file`);
-        }
-    }
-    if (expected.size > 0) {
-        fail(`missing candidate file ${Array.from(expected).sort().join(', ')}`);
-    }
-}
-
 function checkSmokeObservations(
     receipt: Record<string, unknown>,
     platform: DesktopTarget['platform'],
@@ -228,6 +170,8 @@ function checkSmokeObservations(
 }
 
 type RuntimeContract = {
+    electronVersion: string;
+    nodeVersion: string;
     revision: string;
     ffmpeg: { revision: string };
     licenseSha256: string;
@@ -236,7 +180,7 @@ type RuntimeContract = {
 
 function readRuntimeContract(source: string): RuntimeContract {
     const value = parseJsonWithUniqueKeys<unknown>(source, 'pinned Electron runtime contract');
-    if (!isRecord(value) || !isRecord(value.ffmpeg) || !Array.isArray(value.targets)) {
+    if (!isRecord(value) || !isRecord(value.node) || !isRecord(value.ffmpeg) || !Array.isArray(value.targets)) {
         fail('strict provenance: invalid pinned runtime contract');
     }
     const targets = value.targets.map((entry) => {
@@ -250,6 +194,14 @@ function readRuntimeContract(source: string): RuntimeContract {
         }
         return { platform: entry.platform, arch: entry.arch, noticesSha256: entry.noticesSha256 };
     });
+    const nodeVersion = typeof value.node.version === 'string' ? value.node.version.replace(/^v/u, '') : '';
+    if (
+        typeof value.version !== 'string' ||
+        !RUNTIME_VERSION.test(value.version) ||
+        !RUNTIME_VERSION.test(nodeVersion)
+    ) {
+        fail('strict provenance: invalid pinned Node or Electron version');
+    }
     if (
         typeof value.revision !== 'string' ||
         typeof value.ffmpeg.revision !== 'string' ||
@@ -258,11 +210,47 @@ function readRuntimeContract(source: string): RuntimeContract {
         fail('strict provenance: invalid pinned runtime revisions and digests');
     }
     return {
+        electronVersion: value.version,
+        nodeVersion,
         revision: value.revision,
         ffmpeg: { revision: value.ffmpeg.revision },
         licenseSha256: value.licenseSha256,
         targets,
     };
+}
+
+function checkRuntimeObservation(
+    value: unknown,
+    asset: DesktopAsset,
+    revision: string,
+    expected: RuntimeContract,
+    label: string
+): void {
+    if (
+        !isRecord(value) ||
+        Object.keys(value).length !== 8 ||
+        value.channel !== 'stdout' ||
+        typeof value.node !== 'string' ||
+        !RUNTIME_VERSION.test(value.node) ||
+        typeof value.electron !== 'string' ||
+        !RUNTIME_VERSION.test(value.electron)
+    ) {
+        fail(`${label}: expected exactly one valid packaged runtime version observation from stdout`);
+    }
+    if (
+        value.artifactSha256 !== asset.sha256 ||
+        value.head !== revision ||
+        value.platform !== asset.target.platform ||
+        value.arch !== asset.target.arch ||
+        value.launchMethod !== asset.target.launchMethod
+    ) {
+        fail(`${label}: packaged runtime version observation has the wrong artifact or launch binding`);
+    }
+    if (value.node !== expected.nodeVersion || value.electron !== expected.electronVersion) {
+        fail(
+            `${label}: packaged runtime version observation does not match pinned Node ${expected.nodeVersion} and Electron ${expected.electronVersion}`
+        );
+    }
 }
 
 function validateRuntimeProvenance(
@@ -483,7 +471,7 @@ function expectedRuntime(revision: string, platform: string, arch: string) {
     return expectation;
 }
 
-async function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: string, strict = false): Promise<void> {
+async function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: string, strict = false) {
     const { target, name, sha256 } = asset;
     const label = `${target.format}.json`;
     if (!isRecord(receipt) || receipt.status !== 'passed') {
@@ -506,26 +494,66 @@ async function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: str
     }
     checkSmokeObservations(receipt, target.platform, label);
     if (strict) {
-        validateRuntimeProvenance(
-            receipt.runtimeProvenance,
-            await expectedRuntime(revision, target.platform, target.arch),
-            FFMPEG_PATHS[target.platform],
-            label
-        );
+        const expected = await expectedRuntime(revision, target.platform, target.arch);
+        checkRuntimeObservation(receipt.runtimeObservation, asset, revision, expected.contract, label);
+        validateRuntimeProvenance(receipt.runtimeProvenance, expected, FFMPEG_PATHS[target.platform], label);
+        return expected.files;
     }
+    return undefined;
 }
 
 async function hashAsset(root: string, name: string, expectedSize: number): Promise<string> {
-    const hash = createHash('sha256');
-    let size = 0;
-    for await (const chunk of readCandidateFile(root, name, expectedSize)) {
-        size += chunk.length;
-        hash.update(chunk);
-    }
+    const { size, sha256 } = await hashChunks(readCandidateFile(root, name, expectedSize));
     if (size !== expectedSize) {
         fail(`${name}: size does not match the manifest`);
     }
-    return hash.digest('hex');
+    return sha256;
+}
+
+async function validateInputs(root: string, version: string, revision: string): Promise<void> {
+    if (formatSemanticVersion(parseSemanticVersion(version, 'Expected version')) !== version) {
+        fail('Expected version must be a plain X.Y.Z version with representable components');
+    }
+    if (!SOURCE_REVISION.test(revision)) {
+        fail('Expected revision must be a full lowercase Git SHA');
+    }
+    if (!(await lstat(root)).isDirectory()) {
+        fail('expected a regular candidate directory');
+    }
+}
+
+export async function verifyManifestAssets(
+    root: string,
+    version: string,
+    revision: string,
+    options: { strict: boolean; formats?: readonly string[] }
+) {
+    await validateInputs(root, version, revision);
+    const assets = readManifest(await readJson(root, MANIFEST), version, revision);
+    const { formats } = options;
+    const selected = formats === undefined ? assets : assets.filter((asset) => formats.includes(asset.target.format));
+    if (selected.length === 0 || (formats !== undefined && selected.length !== formats.length)) {
+        fail('expected unique supported desktop formats');
+    }
+    await checkCandidateFiles(
+        root,
+        [MANIFEST, ...packageAndReceiptNames(selected)],
+        [MANIFEST, ...packageAndReceiptNames(assets)]
+    );
+    const verified = [];
+    for (const asset of selected) {
+        const legalFiles = await checkReceipt(
+            await readJson(root, `${asset.target.format}.json`),
+            asset,
+            revision,
+            options.strict
+        );
+        if ((await hashAsset(root, asset.name, asset.size)) !== asset.sha256) {
+            fail(`${asset.name}: SHA-256 does not match the manifest`);
+        }
+        verified.push({ ...asset, legalFiles });
+    }
+    return verified;
 }
 
 async function printManifest(root: string, version: string, revision: string, strict: boolean): Promise<void> {
@@ -575,30 +603,14 @@ async function main(args: readonly string[]): Promise<void> {
     if (positional.length !== 3 || root === undefined || version === undefined || revision === undefined) {
         fail(usage);
     }
-    if (formatSemanticVersion(parseSemanticVersion(version, 'Expected version')) !== version) {
-        fail('Expected version must be a plain X.Y.Z version with representable components');
-    }
-    if (!SOURCE_REVISION.test(revision)) {
-        fail('Expected revision must be a full lowercase Git SHA');
-    }
-    if (!(await lstat(root)).isDirectory()) {
-        fail('expected a regular candidate directory');
-    }
     if (assemble) {
+        await validateInputs(root, version, revision);
         await printManifest(root, version, revision, strict);
         return;
     }
-    const assets = readManifest(await readJson(root, MANIFEST), version, revision);
-    await checkCandidateFiles(root, [MANIFEST, ...packageAndReceiptNames(assets)]);
-    for (const asset of assets) {
-        const receipt = await readJson(root, `${asset.target.format}.json`);
-        await checkReceipt(receipt, asset, revision, strict);
-        if ((await hashAsset(root, asset.name, asset.size)) !== asset.sha256) {
-            fail(`${asset.name}: SHA-256 does not match the manifest`);
-        }
-    }
+    await verifyManifestAssets(root, version, revision, { strict });
     process.stdout.write(
-        `Verified four desktop asset digests and smoke receipts for ${version} at ${revision}${strict ? ', including installed runtime provenance' : ''}\n`
+        `Verified four desktop asset digests and smoke receipts for ${version} at ${revision}${strict ? ', including installed runtime provenance and observed Node and Electron versions' : ''}\n`
     );
 }
 

@@ -8,6 +8,13 @@
  */
 
 import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
+import {
     applyGrinderParam,
     GRINDER_PARAMETER_COUNT,
     isGrinderLiveParameter,
@@ -184,6 +191,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
     _lastFallbackControlSequence = 0;
     _hasFallbackControlSequenceGap = false;
     private readonly presetAutomation: GrinderPresetAutomation;
+    _clock = createWorkletFrameClock();
     /** Digest of the model already parsed into the instance — the re-load gate's state. */
     _loadedNeuralModelDigest: LoadedNeuralModelDigest = { current: null };
     _pendingFallbackControls: Array<ScheduledFallbackControl | null> = Array.from(
@@ -195,7 +203,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
         super();
         let wasmModule = resolveProcessorWasmModule(args[0]);
         const timedParameters = GrinderTimedParameterControl.fromProcessorOptions(args[0]);
-        this.presetAutomation = new GrinderPresetAutomation(timedParameters, MAX_GRINDER_BLOCK_SIZE);
+        this.presetAutomation = new GrinderPresetAutomation(timedParameters, MAX_GRINDER_BLOCK_SIZE, this._clock);
         this.port.onmessage = (event: MessageEvent<unknown>) => {
             const msg = event.data;
             try {
@@ -292,11 +300,12 @@ class GrinderProcessor extends AudioWorkletProcessor {
             return false;
         }
         const target = this._fallbackControlTarget;
+        const nextFrame = nextWorkletFrame(this._clock, currentFrame);
         if (
             !this._ready ||
             this._faulted ||
             this._instance === null ||
-            currentFrame !== 0 ||
+            nextFrame !== 0 ||
             target === null ||
             this._hasFallbackControlSequenceGap ||
             !hasOnlyKeys(message, ['schemaVersion', 'command', 'target', 'correlation']) ||
@@ -319,7 +328,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
             type: 'ready',
             phase: 'offline-grinder-setup',
             schemaVersion: 1,
-            sampleFrame: currentFrame,
+            sampleFrame: nextFrame,
             target: { trackId: target.trackId, deviceId: target.deviceId, deviceType: target.deviceType },
             correlation: {
                 workletGeneration: this._fallbackControlGeneration,
@@ -382,10 +391,11 @@ class GrinderProcessor extends AudioWorkletProcessor {
         this._hasFallbackControlSequenceGap ||=
             message.correlation.controlSequence !== this._lastFallbackControlSequence + 1;
         this._lastFallbackControlSequence = message.correlation.controlSequence;
-        if (scheduled && currentFrame > deadlineFrame) {
+        const nextFrame = nextWorkletFrame(this._clock, currentFrame);
+        if (scheduled && nextFrame > deadlineFrame) {
             return true;
         }
-        if (scheduled && currentFrame < targetFrame) {
+        if (scheduled && nextFrame < targetFrame) {
             const slot = this._pendingFallbackControls.findIndex((entry) => entry === null);
             if (slot === -1) {
                 return true;
@@ -543,11 +553,11 @@ class GrinderProcessor extends AudioWorkletProcessor {
             if (!pending) {
                 continue;
             }
-            if (currentFrame > pending.deadlineFrame) {
+            if (this._clock.frame > pending.deadlineFrame) {
                 this._pendingFallbackControls[index] = null;
                 continue;
             }
-            if (currentFrame >= pending.targetFrame) {
+            if (this._clock.frame >= pending.targetFrame) {
                 this._pendingFallbackControls[index] = null;
                 // `process()` is the render callback: latency publication travels
                 // through the preallocated SAB telemetry slot below instead of
@@ -650,6 +660,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][], parameters: Record<string, Float32Array>): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         const input = inputs[0];
         const output = outputs[0];
 

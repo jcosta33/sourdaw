@@ -298,6 +298,12 @@ impl EditorDrainRetry {
         }
     }
 
+    /// End every episode, as if each instance had just answered.
+    #[cfg(test)]
+    pub(crate) fn forget_all(&self) {
+        self.episodes().clear();
+    }
+
     /// How many lines the current episode of `instance_id` has logged.
     #[cfg(test)]
     pub(crate) fn logged_lines(&self, instance_id: &str) -> u32 {
@@ -321,6 +327,10 @@ fn skipped_visits_after(failures: u32) -> u32 {
 /// The process-wide hints every watcher reads are shared by every test in the
 /// binary, so a test that raises one, sweeps on one, or asserts one is
 /// absent takes this first, and starts from a slate with none raised.
+///
+/// The editor drains' retry backoff is process-wide too, and keyed by instance
+/// id, which fixtures reuse: an episode one test leaves makes the next test's
+/// drain sit its instance out. The guard ends every episode as well.
 #[cfg(test)]
 pub(crate) mod hint_test_support {
     use daw_plugin_host::{
@@ -345,6 +355,8 @@ pub(crate) mod hint_test_support {
         take_pending_process_refusal_signal();
         take_pending_editor_resize_signal();
         take_pending_latency_requery_signal();
+        super::plugin_editor_asks::ask_retry().forget_all();
+        super::plugin_host_requests::resize_retry().forget_all();
         guard
     }
 }

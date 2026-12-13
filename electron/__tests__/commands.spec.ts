@@ -425,6 +425,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['open_push_transport', ['model']],
     ['parse_scl', ['content', 'root_note', 'root_freq']],
     ['provider_gateway_request', ['request_id', 'session_id', 'operation', 'body']],
+    ['read_clap_aux_outputs', ['instance_id']],
     ['read_file_bytes', ['path']],
     ['read_plugin_tails', ['instance_ids']],
     ['register_levain_sample', ['bank_key', 'sample_id', 'sample_rate', 'channels', 'pcm']],

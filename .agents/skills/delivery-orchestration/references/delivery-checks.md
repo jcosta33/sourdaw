@@ -2,9 +2,9 @@
 
 ## Watching Health gates
 
-- Wait for the entire `Health gates` workflow on the exact head to conclude `SUCCESS`; a green
-  `Plan required checks` job alone is not the workflow result. A draft fails `Gate` without running
-  the heavy jobs.
+- Observe CI while review runs. Before approval and delivery, require the entire `Health gates`
+  workflow on the exact head to conclude `SUCCESS`. A green `Plan required checks` job alone is
+  not the workflow result. A draft fails `Gate` without running the heavy jobs.
 - Use one observer per PR; back off on read failures or use a connected reader that returns complete
   checks. Job pages can omit results: establish completion from the whole exact-head workflow or a
   complete check rollup, never a green subset, and do not rerun CI because a status read failed.
@@ -130,7 +130,8 @@ failure or timeout of that refresh is reported on one line and never fails a com
 ### Manual test report
 
 Supply the report after final approval. Use the full commit SHA from the build or checkout you
-exercised. Under `tested`, record the action and observed result of each passing check. Under
+exercised. Before submitting, check the report against each user-visible behavior changed by the PR.
+Under `tested`, record the action and observed result of each passing check. Under
 `untested`, name each behavior you could not exercise and give its concrete reason. Use an
 empty array for the category with no entries. When every check is unavailable, explain each
 limitation. A failed check returns the change to repair and fresh review.
@@ -181,7 +182,7 @@ transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
 
 A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
 base and that a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds. The
-ledgers include the six dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
+ledgers include the contract re-export baseline and historical dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
 which bind the `from` file of each row. A side touches a file by editing it or by changing what a
 ledger records for it, so a ledger-only edit counts; when `main` changed the reachability baseline,
 every pull-request file the reachability gate cruises crosses. A ledger that does not parse as JSON,

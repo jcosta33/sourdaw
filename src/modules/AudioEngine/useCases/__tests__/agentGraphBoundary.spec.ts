@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track } from '#/modules/Arrangement/stores';
 import { BACTERIA_BAND_PARAMETER_IDS } from '#/utils/bacteriaParameterReplay';
 
@@ -11,6 +12,7 @@ import {
 } from '../../repositories/__tests__/createAudioEngineTopologyTestHarness';
 import { cachePreviewAudioBuffer } from '../cachePreviewAudioBuffer';
 import { compileRuntimeGraphDelta } from '../compileRuntimeGraphDelta';
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { playCachedAudioBufferPreview } from '../playCachedAudioBufferPreview';
 import { renderOffline } from '../renderOffline';
 
@@ -26,15 +28,17 @@ const previewSeamMocks = vi.hoisted(() => ({
 // `cachePreviewAudioBuffer.ts`/`playCachedAudioBufferPreview.ts`, so this test
 // controls exactly what "the live context" is without touching the app
 // singleton (`audioEngine`) other tests in this file construct directly.
-vi.mock('../engineAccess/getAudioContext', async () => {
+vi.mock('../engineAccess/getAudioContext', () => ({
+    getAudioContext: previewSeamMocks.getAudioContext,
+}));
+vi.mock('../engineAccess/readAudioEngine', async () => {
     const { createAudioPreviewIntents } = await import('../../services/audioPreview/createAudioPreviewIntents');
     const intents = createAudioPreviewIntents();
     return {
-        getAudioContext: previewSeamMocks.getAudioContext,
-        audioEngine: {
+        readAudioEngine: () => ({
             beginAudioPreviewIntent: () => intents.beginOrdinary(),
             auditionMainOutput: previewSeamMocks.auditionMainOutput,
-        },
+        }),
     };
 });
 vi.mock('../scheduling/createBufferSource', () => ({
@@ -569,6 +573,7 @@ describe('agent runtime graph boundary — live engine rejection', () => {
     let originalAudioWorkletNode: typeof AudioWorkletNode;
 
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         workletNodeCallCount = 0;
         originalAudioWorkletNode = globalThis.AudioWorkletNode;
         globalThis.AudioWorkletNode = new Proxy(originalAudioWorkletNode, {

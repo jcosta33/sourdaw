@@ -1,3 +1,5 @@
+import { createConcretePulseDemo } from '../../demoProjects/concretePulse/createConcretePulseDemo';
+import { createGlassCanopyDemo } from '../../demoProjects/glassCanopy/createGlassCanopyDemo';
 import { demo5_NebulaDrift } from '../../demoProjects/nebulaDrift/createNebulaDriftDemo';
 import { type OutgoingProjectDisposition } from '../../projectPersistence/helpers/resetCrdtProjectWithTransportStopped';
 import { newProject } from '../../projectPersistence/newProject';
@@ -139,5 +141,23 @@ export const templates: ProjectTemplate[] = [
         category: 'demo',
         executionBoundary: 'app-action',
         create: () => createSuccessfulTemplate(demo5_NebulaDrift),
+    },
+    {
+        id: 'demo-concrete-pulse',
+        name: 'Concrete Pulse',
+        description:
+            'A 132 BPM F-minor techno trip: 33 MIDI tracks across a 112-bar showcase with a full 16-pad Toaster kit, rolling sidechained bass, hypnotic sequencing, dub chords, Fermenter instruments, Levain strings, Grand Boule piano, extensive automation and spatial FX.',
+        category: 'demo',
+        executionBoundary: 'app-action',
+        create: () => createSuccessfulTemplate(createConcretePulseDemo),
+    },
+    {
+        id: 'demo-glass-canopy',
+        name: 'Glass Canopy',
+        description:
+            'A 74 BPM D-major orchestral journey: 30 editable MIDI tracks across an 84-bar showcase with ten expressive Levain string layers, winds, brass, Grand Boule piano, harp, choir-like colors, orchestral percussion, automation and shared hall spaces.',
+        category: 'demo',
+        executionBoundary: 'app-action',
+        create: () => createSuccessfulTemplate(createGlassCanopyDemo),
     },
 ];

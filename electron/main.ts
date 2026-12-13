@@ -67,6 +67,7 @@ import {
 import { forwardNativeEvent } from './nativeEventRouter.js';
 import { createNativeMenuActionDispatcher } from './nativeMenuActionDispatcher.js';
 import { createNativeMenuProjectStateController } from './nativeMenuProjectState.js';
+import { PACKAGED_RUNTIME_MARKER } from './packagedRuntimeVersion.js';
 import { createPluginCommandAdmission } from './pluginCommandAdmission.js';
 import { createEditorWindow } from './pluginEditorWindow.js';
 import { registerPluginWindowHost, type EditorWindow, type PluginWindowHost } from './pluginGui.js';
@@ -822,6 +823,11 @@ const startNativeSurface = (): void => {
 
 if (isPrimaryApplicationInstance) {
     const startup = app.whenReady().then(() => {
+        if (app.isPackaged) {
+            process.stdout.write(
+                `${PACKAGED_RUNTIME_MARKER} node=${process.versions.node} electron=${process.versions.electron}\n`
+            );
+        }
         handleAppProtocol(resolveContentRoots());
         applyPermissionPolicy(session.defaultSession, { allowedOrigins: allowedOrigins() });
 

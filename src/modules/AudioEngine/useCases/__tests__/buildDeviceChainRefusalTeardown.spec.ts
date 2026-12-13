@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isFaustModule } from '#/modules/PluginHost/useCases';
+
+import { isOfflineCompensatedDeviceDroppedError } from '../../errors/OfflineCompensatedDeviceDroppedError';
 import { createOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
 import { type Device } from '../../models/TrackViewTypes';
 import { UnsupportedDeviceTypeError } from '../../repositories/deviceStrategy/unsupportedDeviceTypeError';
@@ -197,6 +200,52 @@ describe('buildDeviceChain — teardown when a refusal aborts the rack', () => {
         expect(mocks.loggerWarn).toHaveBeenCalledWith(
             `gluten threw during refused setup teardown: ${String(teardownFailure)}`
         );
+    });
+
+    it('releases the strategies already built when a compensated device then fails with a plain error', async () => {
+        const cause = new Error('gluten reported no latency: its engine is not running');
+        mocks.createDevice.mockResolvedValueOnce(meteredStrategy()).mockRejectedValueOnce(cause);
+        const onWarning = vi.fn();
+
+        const failure = await buildDeviceChain(
+            { sampleRate: 1000 } as BaseAudioContext,
+            [
+                { id: 'first', name: 'Proof', type: 'proof', bypassed: false, parameterValues: {} },
+                { id: 'second', name: 'Gluten', type: 'gluten', bypassed: false, parameterValues: {} },
+            ],
+            audioNode(),
+            audioNode(),
+            { trackName: 'Guitar', deviceLatencyMs: new Map([['second', 64]]), onWarning }
+        ).catch((error: unknown) => error);
+
+        expect(isOfflineCompensatedDeviceDroppedError(failure)).toBe(true);
+        expect(failure).toMatchObject({ deviceId: 'second', compensatedFrames: 64, cause });
+        expect(mocks.destroy).toHaveBeenCalledTimes(1);
+        expect(onWarning).not.toHaveBeenCalled();
+    });
+
+    it('refuses a compensated Faust module that fails on a caller whose Faust failures degrade', async () => {
+        vi.mocked(isFaustModule).mockReturnValue(true);
+        const cause = new Error('Faust compile failed');
+        mocks.createDevice.mockRejectedValueOnce(cause);
+        const onWarning = vi.fn();
+
+        const failure = await buildDeviceChain(
+            { sampleRate: 1000 } as BaseAudioContext,
+            [{ id: 'limiter', name: 'Limiter', type: 'faust-limiter', bypassed: false, parameterValues: {} }],
+            audioNode(),
+            audioNode(),
+            {
+                trackName: 'Guitar',
+                deviceLatencyMs: new Map([['limiter', 5]]),
+                refuseFailedFaustDevices: false,
+                onWarning,
+            }
+        ).catch((error: unknown) => error);
+
+        expect(isOfflineCompensatedDeviceDroppedError(failure)).toBe(true);
+        expect(failure).toMatchObject({ deviceId: 'limiter', compensatedFrames: 5, cause });
+        expect(onWarning).not.toHaveBeenCalled();
     });
 
     it.each(['ordinary', 'noncontributing'] as const)('preserves degradation for %s failures', async (kind) => {

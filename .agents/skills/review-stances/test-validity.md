@@ -170,6 +170,8 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    (#638, #1874, #2169, #471, #645, #5649)
 
 7. **The fixture never holds the deciding input.**
+   Freeze adjustment reach (#7341/#7711): use the source-association swap and unchanged-reach control
+   in `correctness.md` probe 3. Removing source association must fail the named observer spec.
    #2591's 4 MiB ASCII capture fixture (`5cfdc662e38e`, historical reviewer tier and prompt unknown)
    could not discriminate raw-byte preservation or a full-review diff exceeding the ordinary cap.
    Include non-UTF-8 bytes and a one-byte replacement that decodes identically: the intact Git patch

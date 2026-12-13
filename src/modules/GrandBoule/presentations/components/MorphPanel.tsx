@@ -179,6 +179,7 @@ export const MorphPanel = ({
                         Enable morph
                     </span>
                     <DawPluginToggle
+                        aria-label="Enable morph"
                         pressed={morph.enabled}
                         tone="neutral"
                         onClick={() => onEnabledChange(!morph.enabled)}

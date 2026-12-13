@@ -12,6 +12,12 @@
  *   { type: 'bypass', bypassed }
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { createLatencyReport, REPORT_LATENCY_MESSAGE_TYPE } from '../models/OfflineLatencyReport';
 import { applyProofChamberParam } from '../models/OfflineParamReplay';
 import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS } from '../models/ProofChamberAutomationParams';
@@ -65,6 +71,7 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
     _instance: ProofChamberInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
     _bypassed = false;
     _paramAutomation: ParamAutomationSchedule[] = [];
@@ -204,7 +211,7 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
             throw new RangeError('ProofChamberProcessor received an invalid render span');
         }
 
-        this._applyParamAutomation(currentFrame);
+        this._applyParamAutomation(this._clock.frame);
 
         const leftPtr = inst.get_left_ptr();
         const rightPtr = inst.get_right_ptr();
@@ -229,6 +236,7 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         const input = inputs[0];
         const output = outputs[0];
 

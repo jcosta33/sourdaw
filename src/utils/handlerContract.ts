@@ -97,8 +97,8 @@ export type HandlerValidationContext = {
     /** Command grants this to live executions that can report a re-created device from their owned publication. */
     readonly rebindDeviceHistory?: (owner: HandlerDeviceOwnerChange) => void;
     /**
-     * The batch replays recorded undo or redo steps rather than a fresh request. Only the history replay
-     * executors set it, never a command payload, so a fresh batch is always validated as one.
+     * The command replays recorded history rather than a fresh request. Derived from the replay executor's
+     * entry identity, never from an action payload.
      */
     readonly replaysRecordedHistory?: boolean;
     /** Command-owned pending history identity, never an action argument or persisted capability. */
@@ -174,6 +174,13 @@ type ActionHandlerCommon<Action extends AppAction> = {
     validate?: (action: Action, context: HandlerValidationContext) => boolean;
     /** Why `validate` refused, read only after it has, so the batch conflict names the owner's reason rather than the bare operation. */
     validationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
+    /**
+     * Why a new forward dispatch of this action must not write the clips and tracks it targets (a locked clip,
+     * a frozen track), or null when it may. `executeAppAction` asks it once, after admission and before
+     * `describe`; undo, redo, revert and macro replay skip it. It is a protection check only: `validate`
+     * is still never consulted on a lone dispatch.
+     */
+    admitForwardDispatch?: (action: Action) => string | null;
     /** Explicit action-specific proof that authoritative validation can safely reapply this action after target divergence. */
     canReapplyAfterDivergence?: (action: Action, context?: HandlerValidationContext) => boolean;
     /**

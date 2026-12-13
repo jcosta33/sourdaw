@@ -552,10 +552,12 @@ function emitRenderReceipts(receipts: readonly AgentRenderReceipt[]): void {
     });
 }
 
+// Load the real lifecycle during collection; instrumenting its dependency graph can exceed a case timeout.
+const { agentRunLifecycle } =
+    await vi.importActual<typeof import('../../agentRunLifecycle')>('../../agentRunLifecycle');
+
 /** Routes the recorder through the real run record, so what the run retains is observable here. */
-async function createDurableRunRecord() {
-    const { agentRunLifecycle } =
-        await vi.importActual<typeof import('../../agentRunLifecycle')>('../../agentRunLifecycle');
+function createDurableRunRecord() {
     agentRunLifecycle.clear();
     agentRunLifecycle.create({
         runId: lease.runId,
@@ -726,7 +728,7 @@ describe('executeConfirmedCommandBatch', () => {
     });
 
     it('leaves one completed render entry summarized by its content address after a started then rendered job', async () => {
-        const runRecord = await createDurableRunRecord();
+        const runRecord = createDurableRunRecord();
         emitRenderReceipts([
             { phase: 'started', owner: TRACKED_RENDER_OWNER, provenance: RENDER_PROVENANCE },
             renderedReceiptFrom(TRACKED_RENDER_OWNER),
@@ -740,7 +742,7 @@ describe('executeConfirmedCommandBatch', () => {
     });
 
     it('leaves one failed render entry after a started then failed job', async () => {
-        const runRecord = await createDurableRunRecord();
+        const runRecord = createDurableRunRecord();
         emitRenderReceipts([
             { phase: 'started', owner: TRACKED_RENDER_OWNER, provenance: RENDER_PROVENANCE },
             {

@@ -34,7 +34,9 @@ jobs:
         shell: bash
     timeout-minutes: 75
     strategy:
-      fail-fast: false
+      # A failed test shard can finish its diagnostic steps before GitHub
+      # cancels unfinished jobs in this matrix.
+      fail-fast: true
       matrix: ${{ fromJSON(inputs.matrix) }}
     steps:
       - name: Checkout
@@ -56,15 +58,16 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      # The real-model Kokoro spec reads its pinned artifacts from this directory;
-      # without it the spec would download them inside its own test timeout.
+      # Only the real-model spec reads the pinned Kokoro fixtures.
       - name: Restore Kokoro fixtures
+        if: ${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/kokoro-fixtures
           key: kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}
 
       - name: Prefetch Kokoro fixtures
+        if: ${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}
         timeout-minutes: 15
         env:
           SOURDAW_KOKORO_FIXTURE_DIR: ${{ runner.temp }}/kokoro-fixtures
@@ -116,6 +119,7 @@ jobs:
   e2e-report:
     name: End-to-end report
     needs: e2e
+    # Merge the available blobs even when a failed shard stops its siblings.
     if: ${{ !cancelled() && needs.e2e.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -22,6 +22,9 @@ import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { clamp } from '#/utils/Math/clamp';
 import { beginDragGesture, isDragGestureActive, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
+import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
+import { useOpeningPointerAdmission } from '../hooks/useOpeningPointerAdmission';
+
 type Size = { width: number; height: number };
 export type DevicePanelGeometry = Size & { left: number; top: number };
 
@@ -46,6 +49,7 @@ type FloatingDevicePanelProps = {
     labelColor: string;
     borderColor: string;
     geometry: DevicePanelGeometry | null;
+    openingPointer?: ShowDevicePanelGenericPayload['openingPointer'];
     setGeometry: Dispatch<SetStateAction<DevicePanelGeometry | null>>;
     otherSurfaceOwnsEscape: (dialog: Element | null, target: EventTarget | null) => boolean;
     onClose: () => void;
@@ -123,17 +127,8 @@ function useDevicePanelFocus(
 }
 
 /** Capture has already succeeded. Keep a counted Escape owner until this exact drag ends. */
-function watchTitleDrag(target: HTMLButtonElement, pointerId: number, clearDrag: () => void): () => void {
+function watchDragEscape(finish: () => void): () => void {
     const releaseMarker = beginDragGesture();
-    function finish(): void {
-        clearDrag();
-        window.removeEventListener('keydown', cancelOnEscape, true);
-        window.removeEventListener('blur', onWindowBlur);
-        releaseMarker();
-        if (target.hasPointerCapture(pointerId)) {
-            target.releasePointerCapture(pointerId);
-        }
-    }
     function cancelOnEscape(event: KeyboardEvent): void {
         if (!isPlainEscapePress(event)) {
             return;
@@ -151,6 +146,24 @@ function watchTitleDrag(target: HTMLButtonElement, pointerId: number, clearDrag:
     }
     window.addEventListener('keydown', cancelOnEscape, true);
     window.addEventListener('blur', onWindowBlur);
+    return () => {
+        window.removeEventListener('keydown', cancelOnEscape, true);
+        window.removeEventListener('blur', onWindowBlur);
+        releaseMarker();
+    };
+}
+
+function watchTitleDrag(target: HTMLButtonElement, pointerId: number, clearDrag: () => void): () => void {
+    const stopWatching = watchDragEscape(finish);
+
+    function finish(): void {
+        clearDrag();
+        stopWatching();
+        if (target.hasPointerCapture(pointerId)) {
+            target.releasePointerCapture(pointerId);
+        }
+    }
+
     return finish;
 }
 
@@ -366,6 +379,7 @@ function DevicePanelResizeHandles({
                 aria-valuenow={bounds.width}
                 aria-valuemax={area.width - bounds.left}
                 onResize={(delta) => resize('width', delta)}
+                onCapturedResizeStart={watchDragEscape}
             />
             <DragResizeHandle
                 ref={heightHandleRef}
@@ -376,6 +390,7 @@ function DevicePanelResizeHandles({
                 aria-valuenow={bounds.height}
                 aria-valuemax={area.height - bounds.top}
                 onResize={(delta) => resize('height', delta)}
+                onCapturedResizeStart={watchDragEscape}
             />
         </>
     );
@@ -402,6 +417,7 @@ export function FloatingDevicePanel({
     labelColor,
     borderColor,
     geometry,
+    openingPointer,
     setGeometry,
     otherSurfaceOwnsEscape,
     onClose,
@@ -415,6 +431,7 @@ export function FloatingDevicePanel({
     const bounds = fitGeometry(geometry, area);
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
+    useOpeningPointerAdmission(dialogRef, openingPointer);
     const { flushMovement, focusResize, blurResize, ...titleMovement } = useTitleMovement(
         bounds,
         area,

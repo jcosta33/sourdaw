@@ -1,4 +1,4 @@
-import { AppActionCommittedError } from '../errors/AppActionExecutionError';
+import { AppActionBlockedError, AppActionCommittedError } from '../errors/AppActionExecutionError';
 import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
 
 import { executeAppActionBatch } from './executeAppActionBatch';
@@ -52,11 +52,19 @@ type ActionGroupUndoOptions = Pick<
  * the group committed still fails the guards, the batch preflights `conflicted`
  * before any write, and the whole group stays on `past` retryable.
  */
-export function executeActionGroupUndo(
+export async function executeActionGroupUndo(
     entries: readonly UndoEntry[],
     options?: ActionGroupUndoOptions
 ): Promise<UndoOutcome> {
-    return runPreparedUndoReplay({ entries }, () => replayActionGroupUndo(entries, options));
+    try {
+        return await runPreparedUndoReplay({ entries }, () => replayActionGroupUndo(entries, options));
+    } catch (error) {
+        // The batch settles its own refusals, so only a refused preparation reaches here.
+        if (error instanceof AppActionBlockedError) {
+            return conflictOutcome(error.reason ?? error.message, true);
+        }
+        throw error;
+    }
 }
 
 function conflictOutcome(reason: string, blocked: true | undefined): UndoOutcome {

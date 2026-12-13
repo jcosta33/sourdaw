@@ -42,7 +42,7 @@ Feature A never mutates feature B’s project slice. Cross-feature intent goes t
 
 **Why:** multi-writer truth makes undo, CRDT, and collaboration undefined.
 
-**Enforced by:** ESLint `sourdaw/no-foreign-store-write` (error) for store writes; otherwise review only.
+**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (error) flags calls to `set` or `update` on recognized foreign store instances and local const aliases. Exported write-bearing functions, indirect callbacks and wrappers require review. Owner operations must preserve transaction and lifecycle, without introducing heavier barrel cycles.
 
 ### 3. Stores are a public read contract, not a write API for business truth
 
@@ -50,7 +50,7 @@ Foreign modules may `useStore` / select. A business store is written only by its
 
 **Why:** write discipline is what prevents global mutability, and a write outside the owner's transaction is never seen by the document, undo, persistence, or collaboration.
 
-**Enforced by:** ESLint `sourdaw/no-foreign-store-write` (**error**) for foreign-module writes; dependency-cruiser `components-no-business-store-access` (**error**); an owner's write outside a transaction is review only.
+**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (**error**) covers the calls described in [rule 2](#2-one-owner-per-authoritative-write). Dependency-cruiser `components-no-business-store-access` is an **error**. An owner's write outside a transaction is review only.
 
 ### 4. Project truth is serializable; engine/runtime state is not
 
@@ -62,7 +62,7 @@ Never put `AudioContext`, `AudioNode`, worklet handles, or other runtime objects
 
 ### 5. Undo/history only for intentional project writes
 
-Ephemeral UI and query-cache churn never create undo entries. Continuous gestures coalesce into one meaningful write.
+Ephemeral UI and query-cache churn never create undo entries. Cross-module relative timeline zoom uses Arrangement’s synchronous `zoomTimelineBy` view operation and stays outside project history. Continuous gestures coalesce into one meaningful write.
 
 **Why:** undo that rewinds hover state or network cache is unusable; missing undo on project edits is data loss.
 

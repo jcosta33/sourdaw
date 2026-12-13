@@ -245,11 +245,16 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
             disconnect: vi.fn(),
         })),
     })),
-    audioEngine: {
+    AudioEngineToken: {
         setTransportInfo: (...args: unknown[]): void => {
             harness.setTransportInfo(...args);
         },
     },
+    readAudioEngine: () => ({
+        setTransportInfo: (...args: unknown[]): void => {
+            harness.setTransportInfo(...args);
+        },
+    }),
     scheduleAdjustmentLayers: vi.fn(),
     // Missing from this mock until MD-5: every tick threw here, so the tail of
     // runTick — including the `lastScheduledBeat` high-water-mark update the

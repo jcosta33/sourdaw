@@ -10,32 +10,32 @@ export async function waitForNativeMonitorFence(
     result: AudioGraphApplyResult,
     ownsInput: () => boolean,
     isReady: (position: EngineTransportPosition) => boolean
-): Promise<boolean> {
+): Promise<EngineTransportPosition | null> {
     if (result.application !== 'applied') {
-        return false;
+        return null;
     }
     const incarnation = readNativeEngineIncarnation(result.engineIncarnation);
     const fence = result.admittedBatch;
     if (incarnation === undefined || !isCallbackFence(fence)) {
-        return false;
+        return null;
     }
     const deadlineAt = performance.now() + INPUT_READY_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<false>((resolve) => {
-        timer = setTimeout(() => resolve(false), INPUT_READY_MS);
+    const deadline = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), INPUT_READY_MS);
     });
     try {
         while (performance.now() < deadlineAt && ownsInput()) {
             const position = await Promise.race([getEngineTransportPosition(), deadline]);
             if (!position || position.engineIncarnation !== incarnation) {
-                return false;
+                return null;
             }
             if (position.running && position.batchesApplied >= fence && isReady(position)) {
-                return ownsInput();
+                return ownsInput() ? position : null;
             }
             await new Promise<void>((resolve) => setTimeout(resolve, INPUT_POLL_MS));
         }
-        return false;
+        return null;
     } finally {
         clearTimeout(timer);
     }

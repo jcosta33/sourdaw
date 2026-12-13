@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { logger } from '#/infra/logger/appLogger';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { getAudioDevices } from '../audioDeviceSelection/getAudioDevices';
 import { setOutputDevice } from '../audioDeviceSelection/setOutputDevice';
 
@@ -14,18 +14,17 @@ vi.mock('#/infra/logger/appLogger', () => ({
     },
 }));
 
-vi.mock('../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        beginCueOutputSwitch: vi.fn().mockReturnValue(true),
-        endCueOutputSwitch: vi.fn(),
-        context: {
-            setSinkId: vi.fn().mockResolvedValue(undefined),
-        },
+const audioEngine = vi.hoisted(() => ({
+    beginCueOutputSwitch: vi.fn().mockReturnValue(true),
+    endCueOutputSwitch: vi.fn(),
+    context: {
+        setSinkId: vi.fn().mockResolvedValue(undefined),
     },
 }));
 
 describe('audioDeviceSelection injectables', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         const enumerateDevices = vi
             .fn()
             .mockResolvedValue([{ deviceId: 'd1', kind: 'audioinput', label: 'Mic' }] as MediaDeviceInfo[]);
@@ -52,9 +51,8 @@ describe('audioDeviceSelection injectables', () => {
     });
 
     it('should set sink id when supported and update store', async () => {
-        type AudioContextWithSinkId = AudioContext & { setSinkId(id: string): Promise<void> };
         await setOutputDevice('out-1');
 
-        expect((audioEngine.context as AudioContextWithSinkId).setSinkId).toHaveBeenCalledWith('out-1');
+        expect(audioEngine.context.setSinkId).toHaveBeenCalledWith('out-1');
     });
 });

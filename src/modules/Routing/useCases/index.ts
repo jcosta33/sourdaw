@@ -2,6 +2,12 @@ export { ensureBusStrip } from './busControls/ensureBusStrip';
 export { setBusGain } from './busControls/setBusGain';
 export { setSend } from './busControls/setSend';
 export { removeSend } from './busControls/removeSend';
+export { captureClapAuxReturnProject } from './clapAuxReturn/captureClapAuxReturnProject';
+export { describeClapAuxReturnEndpointRefusal } from './clapAuxReturn/describeClapAuxReturnEndpointRefusal';
+export { getClapAuxReturn } from './clapAuxReturn/getClapAuxReturn';
+export { rememberClapAuxReturnWitness } from './clapAuxReturn/rememberClapAuxReturnWitness';
+export { resetClapAuxReturnWitnesses } from './clapAuxReturn/resetClapAuxReturnWitnesses';
+export { restoreClapAuxReturnFromProject } from './clapAuxReturn/restoreClapAuxReturnFromProject';
 export { hydrateSidechainRoutes } from './hydrateSidechainRoutes';
 export { addSidechainRoute } from './sidechain/addSidechainRoute';
 export { addSidechainRouteSnapshot } from './sidechain/addSidechainRouteSnapshot';
@@ -12,4 +18,4 @@ export { getSidechainRoutesForTrack } from './sidechain/getSidechainRoutesForTra
 export { getAllSidechainRoutes } from './sidechain/getAllSidechainRoutes';
 export { setSidechainRoutes } from './sidechain/setSidechainRoutes';
 export { wireSidechainRoutes } from './sidechain/wireSidechainRoutes';
-export { getNodeViewHandlers } from './getNodeViewHandlers';
+export { getRoutingHandlers } from './getRoutingHandlers';

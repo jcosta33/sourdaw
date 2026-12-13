@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -9,7 +10,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -55,7 +56,7 @@ const notices = vi.fn<(notice: NotifyPayload) => void>();
 const engineWrites = vi.fn<(trackId: string, deviceId: string, paramId: string, value: number) => void>();
 
 function observeDeviceController(): void {
-    const wire = vi.spyOn(audioEngine, 'setUseCaseDeviceCollaborators');
+    const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
     initEngineDeviceCollaborators();
     const collaborators = wire.mock.calls[0]?.[0];
     if (!collaborators) {
@@ -63,7 +64,7 @@ function observeDeviceController(): void {
     }
     // Replace the hardware-facing controller while retaining the real
     // producer receipt that TrackNode publishes for an applied value.
-    vi.spyOn(audioEngine, 'updateDeviceParam').mockImplementation((trackId, deviceId, paramId, value) => {
+    vi.spyOn(readAudioEngine(), 'updateDeviceParam').mockImplementation((trackId, deviceId, paramId, value) => {
         const complete = collaborators.captureParameterWriteReceipt(trackId, deviceId, paramId).begin();
         engineWrites(trackId, deviceId, paramId, value);
         complete();
@@ -216,6 +217,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
 
 describe('Bacteria panel parameter writes', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         engineWrites.mockClear();
         notices.mockClear();
         const bus = createEventBus<{
@@ -247,7 +249,7 @@ describe('Bacteria panel parameter writes', () => {
     afterEach(() => {
         cleanup();
         agentProjectRepairStateStore.set(null);
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         vi.restoreAllMocks();
         clearHandlerRegistry();
         clearUndoHistory();
@@ -281,8 +283,8 @@ describe('Bacteria panel parameter writes', () => {
         });
 
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Lab', pressed: false }));
-        expect(screen.getByRole('button', { name: 'Lab', pressed: true })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Mod', pressed: false }));
+        expect(screen.getByRole('button', { name: 'Mod', pressed: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'LFO1 Sq', pressed: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'LFO2 Saw', pressed: true })).toBeInTheDocument();
 

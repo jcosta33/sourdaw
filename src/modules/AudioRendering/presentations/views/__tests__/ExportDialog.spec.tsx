@@ -355,10 +355,11 @@ vi.mock('#/modules/Automation/stores', () => ({
 
 // Export assertions spy through the `mocks.*` bindings below; every other
 // AudioEngine key in this factory is an unread graph-coverage stub (`vi.fn()`
-// and `audioEngine: {}`).
+// and `AudioEngineToken: {}`).
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         acceptsSidechainInput: actual.acceptsSidechainInput,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
@@ -429,7 +430,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
@@ -474,6 +476,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -2851,8 +2856,8 @@ describe('ExportDialog', () => {
         expect(bar.closest('.h-10')).not.toBeNull();
     });
 
-    it('stops before rendering and surfaces an error when native destination selection fails', async () => {
-        mocks.selectNativeAudioExportFile.mockRejectedValue(new Error('Permission denied'));
+    it('surfaces a native destination error without rendering and allows retry', async () => {
+        mocks.selectNativeAudioExportFile.mockRejectedValueOnce(new Error('Permission denied'));
 
         render(<ExportDialog open={true} onClose={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
@@ -2864,7 +2869,64 @@ describe('ExportDialog', () => {
         expect(mocks.notifyUser).toHaveBeenCalledWith('Permission denied', 'error');
         expect(mocks.notifyUser).not.toHaveBeenCalledWith(expect.anything(), 'success');
         expect(screen.queryByText(/Export complete/)).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('export-start'));
+        expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
     });
+
+    it.each([
+        { destinationType: 'file', formats: ['wav'] as const, path: '/tmp/sourdaw-export.wav' },
+        { destinationType: 'directory', formats: ['wav', 'mp3'] as const, path: '/tmp/sourdaw-mixdown' },
+    ])(
+        'keeps the original export cancellable after a repeated start during native $destinationType selection',
+        async ({ destinationType, formats, path }) => {
+            vi.mocked(loadExportSettings).mockReturnValueOnce({
+                formats: [...formats],
+                sampleRate: 44100,
+                bitDepth: 24,
+                mp3BitRate: 128,
+                dither: 'random',
+                normalization: 'off',
+            });
+            const destination = createDeferred<string | null>();
+            const picker =
+                destinationType === 'file' ? mocks.selectNativeAudioExportFile : mocks.selectNativeAudioExportDirectory;
+            picker.mockReturnValue(destination.promise);
+            const encoding = createDeferred<Uint8Array>();
+            mocks.encodeWav.mockReturnValue(encoding.promise);
+
+            const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
+            try {
+                const start = screen.getByTestId('export-start');
+                act(() => {
+                    fireEvent.click(start);
+                    fireEvent.click(start);
+                });
+                expect(picker).toHaveBeenCalledTimes(1);
+                expect(mocks.renderOffline).not.toHaveBeenCalled();
+
+                await act(async () => destination.resolve(path));
+                await waitFor(() => expect(mocks.encodeWav).toHaveBeenCalledTimes(1));
+                expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
+
+                fireEvent.click(screen.getByRole('button', { name: /cancel export/i }));
+                await act(async () => encoding.resolve(new Uint8Array([1, 2, 3])));
+                expect(await screen.findByText('Export cancelled.')).toBeInTheDocument();
+
+                expect(mocks.commit).not.toHaveBeenCalled();
+                expect(mocks.writeNativeAudioMixdownFile).not.toHaveBeenCalled();
+                expect(mocks.encodeMp3).not.toHaveBeenCalled();
+                expect(mocks.notifyUser).not.toHaveBeenCalledWith(expect.anything(), 'success');
+            } finally {
+                view.unmount();
+                await act(async () => {
+                    destination.resolve(null);
+                    encoding.resolve(new Uint8Array());
+                });
+            }
+        }
+    );
 
     it('retires a pending native destination when Cancel closes the dialog', async () => {
         const destination = createDeferred<string | null>();
@@ -2909,6 +2971,8 @@ describe('ExportDialog', () => {
         expect(audioBufferToMp3).not.toHaveBeenCalled();
         expect(mocks.writeNativeAudioMixdownFile).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByTestId('export-start'));
+        expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(2);
         await act(async () => currentDestination.resolve('/tmp/current-podcast.mp3'));
         await waitFor(() => expect(mocks.writeNativeAudioMixdownFile).toHaveBeenCalledTimes(1));
         expect(mocks.writeNativeAudioMixdownFile).toHaveBeenCalledWith(
@@ -3479,14 +3543,14 @@ describe('ExportDialog', () => {
         expect(screen.getByRole('button', { name: /export mixdown/i })).toBeEnabled();
     });
 
-    it('stops before rendering when native destination selection is cancelled', async () => {
+    it('can retry after dismissing native destination selection without rendering', async () => {
         let resolveSelection: (path: string | null) => void = () => {
             throw new Error('Destination selection was not started');
         };
         const selection = new Promise<string | null>((resolve) => {
             resolveSelection = resolve;
         });
-        mocks.selectNativeAudioExportFile.mockReturnValue(selection);
+        mocks.selectNativeAudioExportFile.mockReturnValueOnce(selection);
 
         render(<ExportDialog open={true} onClose={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
@@ -3502,6 +3566,9 @@ describe('ExportDialog', () => {
         expect(mocks.notifyUser).not.toHaveBeenCalled();
         expect(screen.queryByText('Export failed.')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /export mixdown/i })).toBeEnabled();
+        fireEvent.click(screen.getByTestId('export-start'));
+        expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
     });
 
     describe('independent delivery target controls', () => {

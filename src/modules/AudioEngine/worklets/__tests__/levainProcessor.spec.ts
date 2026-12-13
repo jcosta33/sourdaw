@@ -1372,9 +1372,9 @@ describe('LevainProcessor message handling', () => {
         proc.process([], [makeChannels(2, FRAMES)]);
         expect(calls.map((c) => c.method)).toEqual(['note_on']); // only the @64 note
 
-        // Further blocks (static currentFrame=0 → still blockEndFrame 128) drain nothing.
+        // The stub repeats frame 0; the frame clock dates the next block [128, 255], so @200 drains.
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.map((c) => c.method)).toEqual(['note_on']);
+        expect(calls.map((c) => c.method)).toEqual(['note_on', 'note_off']);
     });
 
     it('voices a note landing on a block boundary in that block, not the one before it', async () => {

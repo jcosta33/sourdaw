@@ -43,7 +43,7 @@ credentials after the check. When the primary check fails, report the blocker.
 
 1. Check `git worktree list` and `gh pr list --state open --json number,headRefName,files` for an
    existing claim or overlap. Inspect live diffs and trace changed inputs to generated fields.
-   Apply root [lane limits and overlap rules](../../../AGENTS.md#delivery).
+   Apply root [lane overlap rules](../../../AGENTS.md#delivery).
 2. Open `pnpm lane:open [issue] [slug] --type <type> --model <model>` with the
    author's actual model. For a host-selected location, add `--path <absolute-checkout-path>`
    and attach the printed checkout. Omitting the option uses `.agents/worktrees/`. The command
@@ -84,17 +84,22 @@ hear. Put a launch in the step that uses it. For internal work, show the tool's 
 A GitHub-hosted screenshot beside a written step can help the reader find a control or recognize a result.
 Only test-only changes name specs. [Titles, body rules and refusals](references/lane-publication.md#titles-and-pull-request-bodies)
 
-### e. Wait for push checks and mergeability
+### e. Start CI observation
 
-Use one observer per PR. Require the whole exact-head `Health gates` workflow to conclude
-`SUCCESS`. Check `gh pr view <pr> --json mergeable`. Wait out `UNKNOWN`, and resolve
-`CONFLICTING` in your lane and publish before waiting for a run. Back off on read failures.
+Use one observer per PR for the published head. Check `gh pr view <pr> --json headRefOid,mergeable`.
+Wait out `UNKNOWN`, and resolve `CONFLICTING` in your lane and publish before waiting for a run.
+Start [the review round](#f-review-round) while CI runs. Continue independent work in other ready
+lanes while either result is pending. Back off on read failures and follow
+[Gate recovery](#recovering-a-blocked-gate) for a failed required check.
 [Checks and conflict diagnostics](references/delivery-checks.md#watching-health-gates)
 
 ### f. Review round
 
 From the primary, run `pnpm review:prepare <pr>` and use the printed bundle path. It binds the
-head, base and merge base and includes merge-base contracts. Re-prepare when context changes.
+head, base and merge base and includes merge-base contracts. Verify that the bundle names the
+published head under observation. Keep that head fixed for the round. If the head changes, prepare
+a new bundle, observe CI for the new head and start a fresh round. Re-prepare when base context
+changes.
 
 Read `manifest.json` and use `contracts/AGENTS.md` as the root policy. When a source it references
 is absent from `contracts/`, resolve the link from the referring file's original repository path
@@ -140,7 +145,7 @@ when the broader outcome was unobserved.
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
   zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
-- Confirm the exact head still passes the applicable exact-head review in [step f](#f-review-round)
+- Confirm CI and the completed review round in [step f](#f-review-round) bind the same live head
   and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
 ### j. Publish the review
@@ -184,6 +189,9 @@ If a check reveals a defect in the change, hold delivery and return to review an
 Repeat manual validation after the revised head passes review.
 
 #### Deliver the approved head
+
+Before submitting the report, compare it with the approved PR diff. For each user-visible behavior
+the PR changes, record what you tried and what happened, or explain why you could not test it.
 
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
 run `pnpm deliver <pr> --manual-test-report '<json>'`. Supply the approved head SHA and the

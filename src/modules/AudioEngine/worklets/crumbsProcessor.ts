@@ -33,6 +33,13 @@
  *   { type: 'dispose' }
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { CrumbsInstance, initSync } from '../wasm/daw_dsp.js';
 
@@ -60,6 +67,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
     _instance: CrumbsInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
     _disposed = false;
     _bypassed = false;
@@ -159,7 +167,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
 
     _handleMessage(msg: CrumbsMsg): void {
         if ((msg.type === 'noteOn' || msg.type === 'noteOff') && msg.sampleFrame !== undefined) {
-            if (msg.sampleFrame > currentFrame) {
+            if (msg.sampleFrame > nextWorkletFrame(this._clock, currentFrame)) {
                 this._enqueue({ ...msg, sampleFrame: msg.sampleFrame });
                 return;
             }
@@ -257,6 +265,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
             return false;
         }
@@ -276,7 +285,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         const frames = out0.length;
         const processFrames = Math.min(frames, 4096);
 
-        this._drainQueue(currentFrame + frames);
+        this._drainQueue(blockStart + frames);
 
         try {
             const inst = this._instance;

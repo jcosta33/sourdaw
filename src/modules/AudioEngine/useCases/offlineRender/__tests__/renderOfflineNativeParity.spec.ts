@@ -85,12 +85,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { type AutomationLane } from '#/modules/Automation/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 import { type TransportState } from '#/modules/Transport/stores';
 
 import { NATIVE_ADDON_FILE } from '../../../../../../electron/native';
+import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import {
     type AudioGraphApplyResult,
     type AudioGraphCommand,
@@ -779,6 +781,7 @@ async function runLeg(leg: 'native' | 'web', renderRate = SAMPLE_RATE): Promise<
 
 describe('renderOffline — native/web export parity (#2225)', () => {
     beforeEach(() => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         const harness = createNullTestRenderHarness();
         // `renderOffline` constructs the three-argument browser form; the
         // harness needs `{ automation: 'scheduled' }` or every fade and lane

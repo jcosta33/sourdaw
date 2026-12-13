@@ -35,6 +35,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
+import { clearPendingLiveHoldReleases } from './clearPendingLiveHoldReleases';
 import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
@@ -47,6 +48,9 @@ export function abandonNativeLiveGraphSession(reason: string): void {
     // the gate releases whether or not a backend exists, so a call that finds
     // no session still leaves nothing gated shut on its account.
     claimCarriedStrips(new Set());
+    // The engine is not answering, and a release is never resent into the
+    // session that replaces this one.
+    clearPendingLiveHoldReleases();
     const backend = nativeLiveGraphSession.backend;
     if (!backend) {
         // Nothing else to abandon: no session, no writers to disarm, no handle

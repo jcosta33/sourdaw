@@ -19,7 +19,7 @@ import {
     replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { midiStore, type MidiNote, type MidiStoreState } from '#/modules/MIDI/stores';
+import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 
 import { appendRecordedMidiNote } from '../../appendRecordedMidiNote';
 import { getMidiClipNotesSnapshot } from '../../midiNoteTransforms/getMidiClipNotesSnapshot';
@@ -31,6 +31,8 @@ import { resizeMidiNote } from '../resizeMidiNote';
 import { restoreMidiNoteMembershipIfUnchanged } from '../restoreMidiNoteMembershipIfUnchanged';
 import { setNotesForClip } from '../setNotesForClip';
 import { splitMidiNotesAtBeat } from '../splitMidiNotesAtBeat';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 const clipId = 'clip-1';
 
