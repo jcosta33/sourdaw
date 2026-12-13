@@ -198,6 +198,106 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(closedHh).toHaveCount(0);
     });
 
+    const delayKits = [
+        { name: 'Minimal Rye', pad: 5, sendDelay: 0.2, delayTime: 187.5, delayMix: 0.36, delayFeedback: 0 },
+        { name: 'House Bread', pad: 5, sendDelay: 0.15, delayTime: 250, delayMix: 0.47, delayFeedback: 0 },
+        { name: 'Garage Crouton', pad: 5, sendDelay: 0.15, delayTime: 125, delayMix: 0.38, delayFeedback: 0 },
+        { name: 'Cinematic Crumb', pad: 2, sendDelay: 0.2, delayTime: 625, delayMix: 0.36, delayFeedback: 0.25 },
+    ];
+
+    for (const { name, pad, sendDelay, ...delay } of delayKits) {
+        test(`reopens the saved factory delay for ${name}`, async ({ page }) => {
+            const loadKit = page.getByRole('button', { name: `Load kit ${name}`, exact: true });
+            await loadKit.click();
+            await expect(loadKit).toHaveAttribute('aria-pressed', 'true');
+            const saved = await requireToasterProject(page);
+            const savedKit = saved.raw.deviceState?.data.kit;
+            if (!savedKit || typeof savedKit !== 'object' || Array.isArray(savedKit) || !Array.isArray(savedKit.pads)) {
+                throw new Error('The factory pick must author a complete kit in the project');
+            }
+            expect(savedKit).toMatchObject({ name, ...delay });
+            expect(savedKit.pads[pad]).toMatchObject({ sendDelay });
+            expect(saved.projected).toEqual(saved.raw);
+
+            await chooseProjectDirectory(page);
+            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+            await page.getByRole('menuitem', { name: /^Save/ }).click();
+            await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+            const onDisk = await page.evaluate(
+                async ({ entryPath, projectId, trackId, deviceId }) => {
+                    const { arrangement, crdt }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                    type Tracks = NonNullable<typeof arrangement.trackStore.value>;
+                    const root = await navigator.storage.getDirectory();
+                    const chosen = await root.getDirectoryHandle('chosen-project-directory');
+                    const projects = await chosen.getDirectoryHandle('projects');
+                    const directory = await projects.getDirectoryHandle(projectId);
+                    const devices = [];
+                    for await (const [name, handle] of directory as AsyncIterable<
+                        [string, FileSystemDirectoryHandle | FileSystemFileHandle]
+                    >) {
+                        if (name.endsWith('.sdaw') && 'getFile' in handle) {
+                            const file = await handle.getFile();
+                            const decoded = await crdt.prepareExternalProjectDocument(
+                                new Uint8Array(await file.arrayBuffer()),
+                                projectId
+                            );
+                            const tracks = decoded.rootMediaSlots.tracks as Tracks;
+                            devices.push(
+                                tracks.tracks
+                                    .find((track) => track.id === trackId)
+                                    ?.devices.find((device) => device.id === deviceId)
+                            );
+                        }
+                    }
+                    return devices;
+                },
+                { entryPath: ENTRY, projectId: saved.projectId, trackId: saved.trackId, deviceId: saved.deviceId }
+            );
+            expect(onDisk).toContainEqual(saved.raw);
+
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+            await expect
+                .poll(async () => {
+                    const reopened = await readToasterProject(page, { trackId: saved.trackId });
+                    if (!reopened) {
+                        return null;
+                    }
+                    return { projectId: reopened.projectId, raw: reopened.raw, projected: reopened.projected };
+                })
+                .toEqual({ projectId: saved.projectId, raw: saved.raw, projected: saved.raw });
+            await expect
+                .poll(
+                    () =>
+                        page.evaluate(
+                            async ({ entryPath, trackId, deviceId, pad }) => {
+                                const { audio, toaster }: typeof import('./persistedHydrationEntry') = await import(
+                                    entryPath
+                                );
+                                const device = audio
+                                    .getTrackStrip(trackId)
+                                    ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
+                                const kit = toaster.toasterStore.value?.[deviceId]?.kit;
+                                if (!device?.toasterControls?.ready || !kit) {
+                                    return null;
+                                }
+                                const { name, delayTime, delayMix, delayFeedback } = kit;
+                                return {
+                                    name,
+                                    delayTime,
+                                    delayMix,
+                                    delayFeedback,
+                                    sendDelay: kit.pads[pad]?.sendDelay,
+                                };
+                            },
+                            { entryPath: ENTRY, trackId: saved.trackId, deviceId: saved.deviceId, pad }
+                        ),
+                    { timeout: 15_000 }
+                )
+                .toEqual({ name, ...delay, sendDelay });
+        });
+    }
+
     test('keeps performance columns aligned as kit results and sections change', async ({ page }) => {
         const row = page.getByTestId('toaster-performance-row');
         const task = page.getByTestId('toaster-task-pane');
