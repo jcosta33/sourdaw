@@ -36,6 +36,7 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { createDefaultState, type ProjectVersion } from '../../../models/ProjectVersion';
 import { versionControlStore } from '../../../stores/versionControlStore';
@@ -424,15 +425,36 @@ describe('legacy version timeline snapshot round trip', () => {
         if (!version) {
             throw new Error('expected the interrupted-freeze version');
         }
-        const payload = JSON.parse(version.snapshot.data) as Record<string, unknown>;
-        const tracksSnapshot = payload.tracks as {
-            tracks: Array<Record<string, unknown>>;
-            selectedTrackId: string | null;
-        };
+        const payload: unknown = JSON.parse(version.snapshot.data);
+        if (!isRecord(payload)) {
+            throw new Error('expected the saved version snapshot to be an object');
+        }
+        if (!isRecord(payload.tracks)) {
+            throw new Error('expected the saved version snapshot to contain tracks');
+        }
+        const tracksRecord = payload.tracks;
+        if (
+            !Array.isArray(tracksRecord.tracks) ||
+            !(tracksRecord.selectedTrackId === null || typeof tracksRecord.selectedTrackId === 'string')
+        ) {
+            throw new Error('expected the saved version snapshot to contain a valid track collection');
+        }
+        const trackRows = tracksRecord.tracks.map((row: unknown) => {
+            if (!isRecord(row) || typeof row.id !== 'string') {
+                throw new Error('expected each saved track to be an object with a string ID');
+            }
+            return row;
+        });
+        const requiredTrackIds = ['freeze-no-take', 'freeze-refresh', 'freeze-healthy'];
+        for (const id of requiredTrackIds) {
+            if (!trackRows.some((track) => track.id === id)) {
+                throw new Error(`expected saved track ${id}`);
+            }
+        }
         const interruptedTracks = {
-            ...tracksSnapshot,
+            ...tracksRecord,
             selectedTrackId: 'freeze-refresh',
-            tracks: tracksSnapshot.tracks.map((track) => {
+            tracks: trackRows.map((track) => {
                 if (track.id === 'freeze-no-take') {
                     return {
                         ...track,
@@ -475,18 +497,21 @@ describe('legacy version timeline snapshot round trip', () => {
                 return track;
             }),
         };
-        payload.tracks = interruptedTracks;
-        const data = JSON.stringify(payload);
+        const data = JSON.stringify({ ...payload, tracks: interruptedTracks });
+        const versions = [];
+        for (const candidate of catalog.versions) {
+            if (candidate.id !== versionId) {
+                versions.push(candidate);
+                continue;
+            }
+            versions.push({
+                ...candidate,
+                snapshot: { ...candidate.snapshot, data, size: new TextEncoder().encode(data).byteLength },
+            });
+        }
         versionControlStore.set({
             ...catalog,
-            versions: catalog.versions.map((candidate) =>
-                candidate.id === versionId
-                    ? {
-                          ...candidate,
-                          snapshot: { ...candidate.snapshot, data, size: new TextEncoder().encode(data).byteLength },
-                      }
-                    : candidate
-            ),
+            versions,
         });
 
         const beforeRestore = capturedTimelineState();
