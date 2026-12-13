@@ -161,6 +161,7 @@ async function captureAudition(page: Page, route: PadRoute) {
             if (!(context instanceof AudioContext) || !child || !device?.toasterControls?.ready) {
                 throw new Error('The Main or the routed Toaster child is unavailable');
             }
+            const childInput = child.preFaderTap;
             await context.resume();
 
             // Wait for the mixer and mute node smoothing before arming the hit.
@@ -170,7 +171,7 @@ async function captureAudition(page: Page, route: PadRoute) {
             }
 
             const childSplitter = context.createChannelSplitter(2);
-            child.preFaderTap.connect(childSplitter);
+            childInput.connect(childSplitter);
             const sink = context.createGain();
             sink.gain.value = 0;
             sink.connect(context.destination);
@@ -229,7 +230,7 @@ async function captureAudition(page: Page, route: PadRoute) {
                             for (const tap of taps) {
                                 tap.close();
                             }
-                            child.preFaderTap.disconnect(childSplitter);
+                            childInput.disconnect(childSplitter);
                             sink.disconnect();
                             resolve({ sampleRate: context.sampleRate, baselinePeak, main, child: childPcm });
                         }
