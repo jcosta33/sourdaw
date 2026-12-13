@@ -37,6 +37,7 @@ import { copyMorphTargetPattern } from '../../useCases/copyMorphTargetPattern';
 import { enter16Levels } from '../../useCases/enter16Levels';
 import { exit16Levels } from '../../useCases/exit16Levels';
 import { exportPatternToTimeline } from '../../useCases/exportPatternToTimeline';
+import { getToasterPadCapabilities } from '../../useCases/getToasterPadCapabilities';
 import { getToasterPatternGrooveStatus } from '../../useCases/getToasterPatternGrooveStatus';
 import { getToasterPresetSummaries } from '../../useCases/getToasterPresetSummaries';
 import { type NoteRepeatRate } from '../../useCases/noteRepeat';
@@ -108,6 +109,7 @@ const Knob = ({
     defaultValue,
     onChange,
     readout,
+    unavailable = false,
 }: {
     value: number;
     label: string;
@@ -117,6 +119,7 @@ const Knob = ({
     defaultValue: number;
     onChange: (value: number) => void;
     readout: string;
+    unavailable?: boolean;
 }): ReactElement => (
     <Stack align="center" gap={1}>
         <RotaryKnob
@@ -128,10 +131,14 @@ const Knob = ({
             defaultValue={defaultValue}
             size="sm"
             aria-label={label}
+            disabled={unavailable}
+            title={unavailable ? `${label} is unavailable for this pad sound` : undefined}
         />
         <div className="text-center">
             <div className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground/60">{label}</div>
-            <div className="font-mono text-[9px] text-foreground/85">{readout}</div>
+            <div className="font-mono text-[9px] text-foreground/85">
+                {unavailable ? `Unavailable · ${readout}` : readout}
+            </div>
         </div>
     </Stack>
 );
@@ -165,11 +172,18 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     }, [deviceId]);
 
     const activePadIndex = state.selectedPadIndex;
+    const capabilityPad = state.kit.pads[activePadIndex] ?? state.kit.pads[0];
+    const capabilities = capabilityPad ? getToasterPadCapabilities(state.kit, capabilityPad) : null;
+    const effectiveTarget =
+        (sixteenLevelsTarget === 'tune' && !capabilities?.tune) ||
+        (sixteenLevelsTarget === 'decay' && !capabilities?.hit)
+            ? 'velocity'
+            : sixteenLevelsTarget;
     useEffect(() => {
         if (is16Levels) {
-            enter16Levels(deviceId, activePadIndex, sixteenLevelsTarget);
+            enter16Levels(deviceId, activePadIndex, effectiveTarget);
         }
-    }, [deviceId, is16Levels, activePadIndex, sixteenLevelsTarget]);
+    }, [deviceId, is16Levels, activePadIndex, effectiveTarget]);
 
     useEffect(() => {
         if (!selectedTrackId || !state) {
@@ -289,26 +303,26 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
         const bpm = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
         if (isRepeatActive) {
             if (is16Levels) {
-                if (sixteenLevelsTarget === 'velocity') {
+                if (effectiveTarget === 'velocity') {
                     const velocity = Math.round(((index + 1) / TOASTER_PAD_COUNT) * 127);
                     startNoteRepeat(deviceId, selectedPadIndex, velocity, bpm, repeatRate);
                 } else {
                     const fraction = (index + 1) / TOASTER_PAD_COUNT;
-                    if (sixteenLevelsTarget === 'tune') {
+                    if (effectiveTarget === 'tune') {
                         setPadParamImmediate({
                             deviceId,
                             padIndex: selectedPadIndex,
                             key: 'tune',
                             value: -24 + fraction * 48,
                         });
-                    } else if (sixteenLevelsTarget === 'decay') {
+                    } else if (effectiveTarget === 'decay') {
                         setPadParamImmediate({
                             deviceId,
                             padIndex: selectedPadIndex,
                             key: 'decay',
                             value: fraction,
                         });
-                    } else if (sixteenLevelsTarget === 'filter') {
+                    } else if (effectiveTarget === 'filter') {
                         setPadParamImmediate({
                             deviceId,
                             padIndex: selectedPadIndex,
@@ -411,15 +425,19 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                                 {is16Levels ? (
                                     <DawCompactSelect
                                         size="micro"
-                                        value={sixteenLevelsTarget}
+                                        value={effectiveTarget}
                                         onChange={(event) =>
                                             setSixteenLevelsTarget(event.target.value as SixteenLevelsTarget)
                                         }
                                         aria-label="16 Levels target"
                                     >
-                                        <option value="tune">Tune</option>
+                                        <option value="tune" disabled={!capabilities?.tune}>
+                                            Tune{!capabilities?.tune ? ' (unavailable for this pad)' : ''}
+                                        </option>
                                         <option value="velocity">Velocity</option>
-                                        <option value="decay">Decay</option>
+                                        <option value="decay" disabled={!capabilities?.hit}>
+                                            Decay{!capabilities?.hit ? ' (unavailable for this pad)' : ''}
+                                        </option>
                                         <option value="filter">Filter</option>
                                     </DawCompactSelect>
                                 ) : null}
@@ -458,7 +476,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                             selectedIndex={selectedPadIndex}
                             onSelectPad={(index) => selectPad(deviceId, index)}
                             onTriggerPad={triggerPad}
-                            sixteenLevelsTarget={is16Levels ? sixteenLevelsTarget : null}
+                            sixteenLevelsTarget={is16Levels ? effectiveTarget : null}
                             targetPadName={selectedPad?.name}
                             onReleasePad={releasePad}
                         />
@@ -695,6 +713,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                                     value={selectedPad.decay}
                                     onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'decay', value)}
                                     label="Hit"
+                                    unavailable={!capabilities?.hit}
                                     min={0}
                                     max={1}
                                     step={0.01}
@@ -705,6 +724,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                                     value={selectedPad.tone}
                                     onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'tone', value)}
                                     label="Tone"
+                                    unavailable={!capabilities?.tone}
                                     min={0}
                                     max={1}
                                     step={0.01}
@@ -715,6 +735,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                                     value={selectedPad.drive}
                                     onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'drive', value)}
                                     label="Crunch"
+                                    unavailable={!capabilities?.crunch}
                                     min={0}
                                     max={10}
                                     step={0.1}
