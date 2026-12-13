@@ -63,7 +63,7 @@ A CRDT-backed (projected or Automerge-persisted) store is written only by its ow
 
 **Why:** a write outside the owner's transaction bypasses rule 1: the document, undo, persistence, and collaboration never see it.
 
-**Enforced by:** ESLint `sourdaw/no-foreign-store-write` (error) for foreign stores only; an owner's write outside a transaction is review only.
+**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (error) for foreign stores within the [state rule's scope](../state-and-write-paths/SKILL.md#2-one-owner-per-authoritative-write); an owner's write outside a transaction is review only.
 
 ### 5. The document holds serializable truth only
 

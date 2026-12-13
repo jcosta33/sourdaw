@@ -42,7 +42,7 @@ Feature A never mutates feature B’s project slice. Cross-feature intent goes t
 
 **Why:** multi-writer truth makes undo, CRDT, and collaboration undefined.
 
-**Enforced by:** ESLint `sourdaw/no-foreign-store-write` (error) for store writes; otherwise review only.
+**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (error) flags calls to `set` or `update` on recognized foreign store instances and local const aliases. Exported write-bearing functions, indirect callbacks and wrappers require review. Owner operations must preserve transaction and lifecycle, without introducing heavier barrel cycles.
 
 ### 3. Stores are a public read contract, not a write API for business truth
 
@@ -50,7 +50,7 @@ Foreign modules may `useStore` / select. A business store is written only by its
 
 **Why:** write discipline is what prevents global mutability, and a write outside the owner's transaction is never seen by the document, undo, persistence, or collaboration.
 
-**Enforced by:** ESLint `sourdaw/no-foreign-store-write` (**error**) checks foreign-module store writes. `ElasticAudio/useCases/elasticAudio/__tests__/warpWriterBoundary.spec.ts` checks named imports and namespace member or destructured access to the listed Arrangement warp writers in ElasticAudio production. Dependency-cruiser `components-no-business-store-access` (**error**) checks component access. Other writer capabilities and an owner's write outside a transaction are review only.
+**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (**error**) covers the calls described in [rule 2](#2-one-owner-per-authoritative-write). The focused `ElasticAudio/useCases/elasticAudio/__tests__/warpWriterBoundary.spec.ts` complements that review rule for named imports and namespace member or destructured access to the listed Arrangement warp writers in ElasticAudio production. Other exported writer capabilities, indirect callbacks and wrappers require review. Dependency-cruiser `components-no-business-store-access` is an **error**. An owner's write outside a transaction is review only.
 
 ### 4. Project truth is serializable; engine/runtime state is not
 
