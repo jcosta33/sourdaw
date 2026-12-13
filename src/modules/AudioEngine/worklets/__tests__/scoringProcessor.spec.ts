@@ -141,9 +141,6 @@ function resetRecording(): void {
 }
 
 describe('ScoringProcessor message handling', () => {
-    afterEach(() => {
-        vi.stubGlobal('currentFrame', 0);
-    });
     beforeEach(() => {
         resetGrowableMemory(memory, HEAP_BYTES);
         resetRecording();
@@ -184,6 +181,9 @@ describe('ScoringProcessor message handling', () => {
 });
 
 describe('ScoringProcessor process & telemetry', () => {
+    afterEach(() => {
+        vi.stubGlobal('currentFrame', 0);
+    });
     beforeEach(() => {
         resetGrowableMemory(memory, HEAP_BYTES);
         resetRecording();
@@ -290,7 +290,6 @@ describe('ScoringProcessor process & telemetry', () => {
         neighbor.process([stereo(FRAMES, 0.75)], [recovered]);
         expect(processCalls).toEqual([FRAMES]);
         expect(recovered[0]?.[0]).toBe(0.75);
-        vi.stubGlobal('currentFrame', 0);
     });
 
     it('copies mono input into both preallocated channels', async () => {
