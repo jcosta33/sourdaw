@@ -128,6 +128,7 @@ describe('reviewRoundEscalationWarning', () => {
         expect(warning).toContain('Do not silently open a replacement pull request to bypass this limit.');
         expect(warning).toContain('Tell the user what is going wrong on the pull request');
         expect(warning).toContain('ask the user to decide whether further review rounds are allowed');
+        expect(warning).toContain('respin and supersede this pull request');
     });
 });
 

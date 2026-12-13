@@ -6480,6 +6480,7 @@ describe('fresh reviewer dossier publication', () => {
                     expect(publishReview(number, fixture.port)).toBe(99);
                     expect(fixture.calls).toContain('post');
                     expect(fixture.logs).toContain(reviewRoundFreezeFlag(number, 'unreadable'));
+                    expect(fixture.logs).not.toContain('unreadable');
                     expectNoEscalationWarning(fixture.logs);
                 } finally {
                     removeTemporaryDirectory(fixture.root);
