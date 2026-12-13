@@ -27,6 +27,7 @@ import {
     type ToasterKitPreset,
 } from './toasterFactoryKit';
 import { factoryPadsFrom } from './toasterFactoryPads';
+import { createRye909Pads } from './toasterRye909Pads';
 
 export { type ToasterKitPreset } from './toasterFactoryKit';
 
@@ -98,9 +99,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         pads: [
             { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-909' },
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.6 },
-            { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1 },
-            { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1 },
-            { ...createDefaultPad(4), name: 'Clap', engineType: 'clap' },
+            ...createRye909Pads(),
             ride(5, { decay: 0.8 }),
             { ...createDefaultPad(6), name: 'Lo Tom', engineType: 'tom', tune: -5 },
             { ...createDefaultPad(7), name: 'Mid Tom', engineType: 'tom' },
