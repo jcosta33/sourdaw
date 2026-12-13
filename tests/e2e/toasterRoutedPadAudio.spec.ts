@@ -16,6 +16,8 @@ async function readPadRoute(page: Page, toasterIndex: number, padIndex: number) 
             const { arrangement, audio, project, toaster, transport }: typeof import('./persistedHydrationEntry') =
                 await import(entryPath);
             const tracks = arrangement.trackStore.value?.tracks ?? [];
+            const master = tracks.find((track) => track.kind === 'master');
+            const masterStrip = master && audio.getTrackStrip(master.id);
             const parents = tracks.filter((track) => track.devices.some((device) => device.type === 'toaster'));
             const parent = parents[toasterIndex];
             const device = parent?.devices.find((candidate) => candidate.type === 'toaster');
@@ -33,7 +35,17 @@ async function readPadRoute(page: Page, toasterIndex: number, padIndex: number) 
                 (candidate) => candidate.deviceId === device?.id
             )?.toasterControls;
             const projectId = project.projectStore.value?.projectId;
-            if (!projectId || !parent || !parentStrip || !device || !child || !pad || !controls?.ready) {
+            if (
+                !projectId ||
+                !master ||
+                !masterStrip ||
+                !parent ||
+                !parentStrip ||
+                !device ||
+                !child ||
+                !pad ||
+                !controls?.ready
+            ) {
                 return null;
             }
             return {
@@ -46,6 +58,8 @@ async function readPadRoute(page: Page, toasterIndex: number, padIndex: number) 
                 childOutputId: child.outputId,
                 childGain: child.gain,
                 liveChildGain: childStrip?.faderNode.gain.value ?? null,
+                masterTrackGain: master.gain,
+                liveMasterTrackGain: masterStrip.faderNode.gain.value,
                 mainGain: (transport.transportStore.value?.masterGain ?? 0) / 100,
                 storedDevice: device,
                 padName: pad.name,
@@ -162,11 +176,13 @@ function expectDryTransfer(route: PadRoute, capture: PadCapture) {
     expect(route.liveChildGain, 'The routed child has a live fader').not.toBeNull();
     expect(route.liveChildGain).toBeCloseTo(route.childGain, 3);
     expect(route.liveParentGain).toBeCloseTo(route.parentGain, 3);
+    expect(route.liveMasterTrackGain).toBeCloseTo(route.masterTrackGain, 3);
     expect(route.mainGain).toBeGreaterThan(0);
+    const expectedTransfer = route.childGain * route.parentGain * route.masterTrackGain * route.mainGain;
     for (const [channel, childPeak] of capture.child.entries()) {
         expect(childPeak).toBeGreaterThan(0.002);
         expect(capture.main[channel]).toBeGreaterThan(0.002);
-        expect(capture.main[channel] / childPeak).toBeCloseTo(route.childGain * route.parentGain * route.mainGain, 3);
+        expect(capture.main[channel] / childPeak).toBeCloseTo(expectedTransfer, 3);
     }
 }
 
@@ -312,7 +328,7 @@ for (const { toasterIndex, kit, padIndex } of [
         }
         const mutedAfter = await expectDryMute(page, restored);
 
-        const { projectId, parentId, deviceId, childId, childGain, parentGain, mainGain } = fresh;
+        const { projectId, parentId, deviceId, childId, childGain, parentGain, masterTrackGain, mainGain } = fresh;
         const witness = {
             projectId,
             parentId,
@@ -320,6 +336,7 @@ for (const { toasterIndex, kit, padIndex } of [
             childId,
             childGain,
             parentGain,
+            masterTrackGain,
             mainGain,
             before,
             after,
