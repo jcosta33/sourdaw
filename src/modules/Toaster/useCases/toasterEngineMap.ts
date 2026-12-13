@@ -1,13 +1,14 @@
 import { type DrumEngineType, type ToasterKit } from '../models/ToasterKit';
 
 /**
- * Stable engine_type wire IDs. Must match Pad::set_param in
+ * Engine type wire IDs. Must match Pad::set_param in
  * crates/daw-dsp/src/toaster/pad.rs.
  *
- * Indices 0-12: generic/legacy engines
- * Indices 13-28: circuit voices (808/909/CR-78)
- * Indices 29-31: named modal voicings
- * Indices 32-33: 808 congas
+ * IDs 0-12: generic/legacy engines
+ * IDs 13-28: circuit-faithful engines (808/909/CR-78)
+ * IDs 29-31: named modal voicings
+ * IDs 32-33: 808 congas
+ * IDs 34-35: brush and cross-stick
  *
  * Lives in its own file rather than beside the preset loader because the loader
  * now consumes `projectToasterKitToEngineMessages`, and the projection needs this
@@ -45,6 +46,9 @@ export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
     cymbal: 6,
     shaker: 11,
     'perc-generic': 4,
+    // Acoustic snare articulations
+    brush: 34,
+    'cross-stick': 35,
     // Melodic / textural
     'modal-tabla': 7,
     'modal-bongo': 7,
