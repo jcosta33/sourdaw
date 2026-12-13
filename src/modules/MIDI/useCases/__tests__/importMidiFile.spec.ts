@@ -20,14 +20,18 @@ type WorkerStub = {
 };
 
 const workers: WorkerStub[] = [];
-let sendError: Error | undefined;
+let sendError: unknown;
 
 class StubWorker implements WorkerStub {
     onmessage: ((event: MessageEvent) => void) | null = null;
     onerror: ((event: { message: string }) => void) | null = null;
     onmessageerror: ((event: MessageEvent) => void) | null = null;
     postMessage = vi.fn<PostMessage>(() => {
-        if (sendError) {
+        if (sendError instanceof Error) {
+            throw sendError;
+        }
+        if (sendError !== undefined) {
+            // eslint-disable-next-line @typescript-eslint/only-throw-error -- fixture exercises normalization of a non-Error send failure
             throw sendError;
         }
     });
@@ -76,6 +80,19 @@ describe('readMidiFile', () => {
         expect(worker.onmessage).toBeNull();
         expect(worker.onerror).toBeNull();
         expect(worker.onmessageerror).toBeNull();
+    });
+
+    it('normalizes a non-Error send failure and retires the worker', async () => {
+        vi.useFakeTimers();
+        sendError = 'send failed';
+        const settled = readMidiFile(fakeMidiFile()).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        const worker = latestWorker();
+        const error = await settled;
+        expect(error).toBeInstanceOf(Error);
+        expect(error).toMatchObject({ message: 'MIDI import worker could not receive the request', cause: sendError });
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it('retires on an unreadable message and allows a fresh attempt', async () => {

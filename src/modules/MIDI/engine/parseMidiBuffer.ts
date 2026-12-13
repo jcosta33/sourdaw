@@ -74,17 +74,20 @@ export function parseMidiBuffer(buffer: ArrayBuffer): Promise<ReadMidiFileResult
 
         worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
             const msg = event.data;
-            if (msg.type === 'parsed') {
-                finish(() =>
-                    resolve({
-                        declaredTrackCount: msg.declaredTrackCount,
-                        tracks: msg.tracks,
-                        truncated: msg.truncated,
-                        timing: msg.timing,
-                    })
-                );
-            } else if (msg.type === 'error') {
-                finish(() => reject(createMidiError(msg.message)));
+            switch (msg.type) {
+                case 'parsed':
+                    finish(() =>
+                        resolve({
+                            declaredTrackCount: msg.declaredTrackCount,
+                            tracks: msg.tracks,
+                            truncated: msg.truncated,
+                            timing: msg.timing,
+                        })
+                    );
+                    break;
+                case 'error':
+                    finish(() => reject(createMidiError(msg.message)));
+                    break;
             }
         };
         worker.onerror = (err) => {
@@ -96,7 +99,13 @@ export function parseMidiBuffer(buffer: ArrayBuffer): Promise<ReadMidiFileResult
         try {
             worker.postMessage({ type: 'parse', buffer }, [buffer]);
         } catch (error) {
-            finish(() => reject(error));
+            finish(() =>
+                reject(
+                    error instanceof Error
+                        ? error
+                        : new Error('MIDI import worker could not receive the request', { cause: error })
+                )
+            );
         }
     });
 }
