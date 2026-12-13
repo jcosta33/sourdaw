@@ -473,6 +473,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const created = await requireToasterProject(page);
         expect(created.raw.deviceState?.data.kit).toMatchObject({
             modalVoicing: 'named',
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            patterns: [{ id: 'A1' }],
             pads: Array.from({ length: 16 }, () => ({ engineParams: { resonator_tuning: 1 } })),
         });
         expect(
@@ -932,6 +935,18 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect.poll(async () => (await readTarget())?.history.count).toBe(beforeHistory.count + 1);
         const selected = await requireToasterProject(page, selection);
         expect(selected.rawHasChunk).toBe(true);
+        expect(selected.raw.deviceState?.data.kit).toMatchObject({
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            circuitCrunch: true,
+            modalVoicing: 'named',
+            patterns: [{ id: 'A1' }],
+            pads: expect.arrayContaining([
+                expect.objectContaining({ id: 5, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+                expect.objectContaining({ id: 9, engineParams: { resonator_tuning: 1, cymbal_articulation: 2 } }),
+                expect.objectContaining({ id: 10, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+            ]),
+        });
         expect(selected.projectedHasChunk).toBe(true);
         expect(selected.raw).toEqual(selected.projected);
         expect(selected.raw.deviceState?.data.kit).toHaveProperty(

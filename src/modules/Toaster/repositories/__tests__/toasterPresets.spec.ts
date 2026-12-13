@@ -51,11 +51,12 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('uses each factory preset’s name and enables circuit Crunch and percussion shaping', () => {
+    it('uses each factory preset’s name and enables its authored voicing options', () => {
         for (const preset of TOASTER_PRESETS) {
             expect(preset.kit.name).toBe(preset.name);
             expect(preset.kit.circuitCrunch, preset.id).toBe(true);
             expect(preset.kit.percussionShaping, preset.id).toBe(true);
+            expect(preset.kit.voiceCalibration, preset.id).toBe('balanced');
         }
     });
 
@@ -84,10 +85,10 @@ describe('TOASTER_PRESETS', () => {
         const ride = legacyKit.pads[10]!;
 
         expect(initPreset).toBeDefined();
-        expect(legacyKit).not.toHaveProperty('percussionShaping');
-
         expect(legacyKit).not.toHaveProperty('circuitCrunch');
         expect(legacyKit).not.toHaveProperty('modalVoicing');
+        expect(legacyKit).not.toHaveProperty('voiceCalibration');
+        expect(legacyKit).not.toHaveProperty('percussionShaping');
         expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'resonator_tuning'))).toBe(true);
         expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
 
@@ -95,6 +96,7 @@ describe('TOASTER_PRESETS', () => {
             ...pad,
             engineParams: { ...pad.engineParams, resonator_tuning: 1 },
         }));
+        pads[0] = { ...pads[0]!, volume: 0.74 };
         pads[9] = { ...crash, engineParams: { ...crash.engineParams, resonator_tuning: 1, cymbal_articulation: 2 } };
         pads[10] = { ...ride, engineParams: { ...ride.engineParams, resonator_tuning: 1, cymbal_articulation: 1 } };
         const authoredKit = fromToasterKitState(createDefaultToasterDeviceState());
@@ -113,9 +115,18 @@ describe('TOASTER_PRESETS', () => {
             name: 'Blank Flour',
             circuitCrunch: true,
             modalVoicing: 'named',
+            voiceCalibration: 'balanced',
             percussionShaping: true,
             pads: [...pads.slice(0, 14), ...authoredPair],
         });
+    });
+
+    it.each([
+        ['trap-heavy', 0.74],
+        ['dnb-roller', 0.72],
+    ])('keeps the %s Kick at its authored level of %s', (id, volume) => {
+        const preset = TOASTER_PRESETS.find((candidate) => candidate.id === id);
+        expect(preset?.kit.pads[0]).toMatchObject({ engineType: 'kick-808', volume });
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {

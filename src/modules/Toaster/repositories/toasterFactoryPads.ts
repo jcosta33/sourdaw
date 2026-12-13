@@ -2,7 +2,7 @@ import {
     type PadState,
     createDefaultPad,
     TOASTER_PAD_COUNT,
-    withDefaultCymbalArticulation,
+    withAuthoredDefaultPadVoicing,
 } from '../models/ToasterKit';
 import { createAuthoredPercussionPad, type PercussionVoicing } from '../models/ToasterPercussionVoicings';
 
@@ -13,6 +13,6 @@ export function factoryPadsFrom(start: number, voicings: Record<number, Percussi
         if (voicing) {
             return createAuthoredPercussionPad(index, voicing);
         }
-        return withDefaultCymbalArticulation(createDefaultPad(index));
+        return withAuthoredDefaultPadVoicing(createDefaultPad(index));
     });
 }

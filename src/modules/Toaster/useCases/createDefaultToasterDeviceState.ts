@@ -1,4 +1,9 @@
-import { createDefaultKit, with808ResonatorTuning, withDefaultCymbalArticulation } from '../models/ToasterKit';
+import {
+    BALANCED_TOASTER_VOICES,
+    createDefaultKit,
+    with808ResonatorTuning,
+    withAuthoredDefaultPadVoicing,
+} from '../models/ToasterKit';
 import { toToasterKitState } from '../models/ToasterKitState';
 import { createAuthoredPercussionPair } from '../models/ToasterPercussionVoicings';
 
@@ -9,8 +14,9 @@ export function createDefaultToasterDeviceState(): ReturnType<typeof toToasterKi
         with808ResonatorTuning({
             ...kit,
             modalVoicing: 'named',
+            voiceCalibration: BALANCED_TOASTER_VOICES,
             percussionShaping: true,
-            pads: [...kit.pads.slice(0, -2).map(withDefaultCymbalArticulation), ...createAuthoredPercussionPair()],
+            pads: [...kit.pads.slice(0, -2).map(withAuthoredDefaultPadVoicing), ...createAuthoredPercussionPair()],
         })
     );
 }

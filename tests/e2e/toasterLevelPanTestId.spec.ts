@@ -17,10 +17,10 @@ test.describe('Toaster Level and Pan knobs', () => {
         );
 
         const level = page.getByRole('slider', { name: 'Level', exact: true });
-        await expect(level).toHaveAttribute('aria-valuenow', '0.8');
+        await expect(level).toHaveAttribute('aria-valuenow', '0.74');
         await level.scrollIntoViewIfNeeded();
         await level.press('ArrowUp');
-        await expect(level).toHaveAttribute('aria-valuenow', '0.81');
+        await expect(level).toHaveAttribute('aria-valuenow', '0.75');
 
         const pan = page.getByRole('slider', { name: 'Pan', exact: true });
         await expect(pan).toHaveAttribute('aria-valuenow', '0');
