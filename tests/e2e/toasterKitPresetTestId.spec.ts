@@ -203,7 +203,7 @@ async function captureToasterPadHit(
                 ?.nodes.find((node) => node instanceof AudioWorkletNode);
             const context = output?.context;
             if (!(output instanceof AudioWorkletNode) || !(context instanceof AudioContext)) {
-                throw new Error('Mounted Toaster must render into the live AudioContext');
+                throw new TypeError('Mounted Toaster must render into the live AudioContext');
             }
             if (window.toasterPadPcmTap) {
                 throw new Error('The previous Toaster PCM tap is still connected');
@@ -763,8 +763,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 }
                 const kit = structuredClone(state.kit);
                 delete kit.percussionShaping;
-                kit.pads[1]!.engineType = 'shaker';
-                kit.pads[4]!.engineType = 'rimshot';
+                kit.pads[1].engineType = 'shaker';
+                kit.pads[4].engineType = 'rimshot';
                 await command.executeAppAction({
                     type: 'setToasterFactoryKit',
                     payload: {
