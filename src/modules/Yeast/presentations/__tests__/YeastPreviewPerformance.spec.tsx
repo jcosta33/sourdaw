@@ -174,6 +174,31 @@ describe('Yeast preview performance', () => {
         );
     });
 
+    it('cancels pending animation and silence work on disposal', () => {
+        const clock = createControlledClock();
+        const render = vi.fn();
+        const dispose = vi.fn();
+        const feedback = vi.fn();
+        const presenter = createYeastPreviewPresenter({
+            renderer: { backend: 'canvas2d', render, resize: vi.fn(), dispose },
+            requestFrame: clock.requestFrame,
+            cancelFrame: clock.cancel,
+            setTimer: clock.setTimer,
+            clearTimer: clock.cancel,
+            now: clock.now,
+            readPlayheadBeat: () => 0,
+            onFeedback: feedback,
+        });
+
+        presenter.acceptSnapshot(createPreviewSnapshot([createPreviewEvent()]), 0);
+        presenter.dispose();
+        clock.advanceTo(1000);
+
+        expect(dispose).toHaveBeenCalledOnce();
+        expect(render).not.toHaveBeenCalled();
+        expect(feedback).not.toHaveBeenCalled();
+    });
+
     it('clears scope-local work and metrics before publishing a blank frame', () => {
         const frames: FrameRequestCallback[] = [];
         const render = vi.fn();

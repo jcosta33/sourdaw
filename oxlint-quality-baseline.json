@@ -18583,17 +18583,6 @@
             "count": 9
         }
     },
-    "src/modules/Yeast/presentations/helpers/previews/createYeastPreviewPresenter.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
     "src/modules/Yeast/presentations/hooks/__tests__/useYeastParamActions.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 1

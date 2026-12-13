@@ -50,7 +50,7 @@ function percentile95(values: readonly number[]): number | null {
     if (values.length === 0) {
         return null;
     }
-    const sorted = [...values].sort((alpha, beta) => alpha - beta);
+    const sorted = values.toSorted((alpha, beta) => alpha - beta);
     const index = Math.max(0, Math.ceil(sorted.length * 0.95) - 1);
     return sorted[index] ?? null;
 }
@@ -103,290 +103,335 @@ export function createYeastPreviewSummary(events: readonly YeastPreviewEvent[]):
     return `${events.length} upcoming ${eventLabel}; ${details.join('; ')}`;
 }
 
+type PresenterState = {
+    deps: PresenterDependencies;
+    events: Map<number, YeastPreviewEvent>;
+    latencySamples: number[];
+    processorActivity: YeastPreviewProcessorActivity[];
+    width: number;
+    height: number;
+    lookaheadBeats: number;
+    frameHandle: number | null;
+    silenceTimer: number | null;
+    latestSampleAt: number | null;
+    lastActivityAt: number | null;
+    sampleRevision: number;
+    renderedSampleRevision: number;
+    hasSample: boolean;
+    droppedEvents: number;
+    droppedFrames: number;
+    droppedVisualEvents: number;
+    latestProcessorRevision: number;
+    pendingProcessorRevision: number | null;
+    expectedCaptureEpoch: number | null;
+    snapshotsSuspended: boolean;
+    disposed: boolean;
+};
+
+function cancelPendingFrame(state: PresenterState): void {
+    if (state.frameHandle === null) {
+        return;
+    }
+    state.deps.cancelFrame(state.frameHandle);
+    state.frameHandle = null;
+}
+
+function clearProjectionState(state: PresenterState, resetDropMetrics: boolean): void {
+    state.events.clear();
+    state.latencySamples.length = 0;
+    state.processorActivity = [];
+    state.latestSampleAt = null;
+    state.lastActivityAt = null;
+    state.sampleRevision = 0;
+    state.renderedSampleRevision = -1;
+    state.hasSample = false;
+    if (state.silenceTimer !== null) {
+        state.deps.clearTimer(state.silenceTimer);
+        state.silenceTimer = null;
+    }
+    if (!resetDropMetrics) {
+        return;
+    }
+    state.droppedEvents = 0;
+    state.droppedFrames = 0;
+    state.droppedVisualEvents = 0;
+}
+
+function publishBlankFrame(state: PresenterState): void {
+    const playheadBeat = state.deps.readPlayheadBeat();
+    state.deps.renderer.render({
+        events: [],
+        playheadBeat,
+        lookaheadBeats: state.lookaheadBeats,
+        width: state.width,
+        height: state.height,
+    });
+    state.deps.onFeedback({
+        hasSample: false,
+        active: false,
+        latencyP95Ms: null,
+        visibleEvents: 0,
+        droppedEvents: state.droppedEvents,
+        droppedFrames: state.droppedFrames,
+        droppedVisualEvents: state.droppedVisualEvents,
+        processorActivity: [],
+        summary: createYeastPreviewSummary([]),
+        soundingPitches: [],
+    });
+}
+
+function pruneExpired(state: PresenterState, playheadBeat: number): void {
+    for (const [eventId, event] of state.events) {
+        if (isExpired(event, playheadBeat, state.lookaheadBeats)) {
+            state.events.delete(eventId);
+        }
+    }
+}
+
+function isSounding(event: YeastPreviewEvent, playheadBeat: number): boolean {
+    return (
+        event.realized &&
+        event.beatTime <= playheadBeat &&
+        event.beatTime + Math.max(0, event.durationBeats) > playheadBeat
+    );
+}
+
+function currentSoundingPitches(state: PresenterState, playheadBeat: number): number[] {
+    const pitches: number[] = [];
+    for (const event of state.events.values()) {
+        if (isSounding(event, playheadBeat)) {
+            pitches.push(event.pitch);
+        }
+    }
+    return pitches;
+}
+
+function currentVisibleEvents(state: PresenterState, playheadBeat: number): YeastPreviewEvent[] {
+    const lookaheadEnd = playheadBeat + state.lookaheadBeats;
+    return [...state.events.values()].filter((event) => {
+        if (event.beatTime > lookaheadEnd) {
+            return false;
+        }
+        if (!event.realized) {
+            return event.beatTime > playheadBeat;
+        }
+        return event.beatTime + Math.max(0, event.durationBeats) > playheadBeat;
+    });
+}
+
+function publishFrame(state: PresenterState, frameAt: number): void {
+    state.frameHandle = null;
+    const playheadBeat = state.deps.readPlayheadBeat();
+    pruneExpired(state, playheadBeat);
+    const renderEvents = [...state.events.values()];
+    state.deps.renderer.render({
+        events: renderEvents,
+        playheadBeat,
+        lookaheadBeats: state.lookaheadBeats,
+        width: state.width,
+        height: state.height,
+    });
+
+    if (state.latestSampleAt !== null && state.renderedSampleRevision !== state.sampleRevision) {
+        state.latencySamples.push(Math.max(0, frameAt - state.latestSampleAt));
+        if (state.latencySamples.length > LATENCY_SAMPLE_CAPACITY) {
+            state.latencySamples.shift();
+        }
+        state.renderedSampleRevision = state.sampleRevision;
+    }
+
+    const visibleEvents = currentVisibleEvents(state, playheadBeat);
+    const active = state.lastActivityAt !== null && frameAt - state.lastActivityAt < SILENCE_THRESHOLD_MS;
+    const effectiveProcessorActivity = state.processorActivity.map((entry) => {
+        if (active || entry.status !== 'active') {
+            return entry;
+        }
+        return { ...entry, status: 'enabled' as const };
+    });
+    state.deps.onFeedback({
+        hasSample: state.hasSample,
+        active,
+        latencyP95Ms: percentile95(state.latencySamples),
+        visibleEvents: visibleEvents.length,
+        droppedEvents: state.droppedEvents,
+        droppedFrames: state.droppedFrames,
+        droppedVisualEvents: state.droppedVisualEvents,
+        processorActivity: effectiveProcessorActivity,
+        summary: createYeastPreviewSummary(visibleEvents),
+        soundingPitches: currentSoundingPitches(state, playheadBeat),
+    });
+}
+
+function scheduleFrame(state: PresenterState, countPendingAsDropped = true): void {
+    if (state.disposed) {
+        return;
+    }
+    if (state.frameHandle !== null) {
+        if (countPendingAsDropped) {
+            state.droppedFrames += 1;
+        }
+        return;
+    }
+    state.frameHandle = state.deps.requestFrame((timestamp) => publishFrame(state, timestamp));
+}
+
+function scheduleSilenceFrame(state: PresenterState, sampledAt: number): void {
+    if (state.silenceTimer !== null) {
+        state.deps.clearTimer(state.silenceTimer);
+    }
+    const delay = Math.max(0, sampledAt + SILENCE_THRESHOLD_MS - state.deps.now());
+    state.silenceTimer = state.deps.setTimer(() => {
+        state.silenceTimer = null;
+        scheduleFrame(state, false);
+    }, delay);
+}
+
+function acceptSnapshot(state: PresenterState, snapshot: YeastPreviewSnapshot, sampledAt = state.deps.now()): void {
+    if (state.disposed) {
+        return;
+    }
+    if (state.snapshotsSuspended) {
+        return;
+    }
+    if (state.expectedCaptureEpoch !== null && snapshot.captureEpoch !== state.expectedCaptureEpoch) {
+        // Transport can reset the subscribed capture after a processor revision has been acknowledged.
+        if (!snapshot.reset || !isNewerCaptureEpoch(snapshot.captureEpoch, state.expectedCaptureEpoch)) {
+            return;
+        }
+        state.expectedCaptureEpoch = snapshot.captureEpoch;
+    }
+    state.hasSample = true;
+    state.latestSampleAt = sampledAt;
+    state.sampleRevision += 1;
+    state.droppedEvents += snapshot.droppedEvents;
+    state.processorActivity = createProcessorActivity(snapshot.provenance);
+    if (snapshot.reset) {
+        state.events.clear();
+    }
+
+    const playheadBeat = state.deps.readPlayheadBeat();
+    pruneExpired(state, playheadBeat);
+    for (const event of snapshot.events) {
+        if (!state.events.has(event.eventId) && state.events.size === YEAST_PREVIEW_CAPACITY) {
+            state.droppedVisualEvents += 1;
+            continue;
+        }
+        state.events.set(event.eventId, event);
+    }
+    const hasActiveProvenance = snapshot.provenance.some(
+        (entry) => !entry.bypassed && !entry.failed && entry.eventCount > 0
+    );
+    const hasActiveEventWithoutProvenance =
+        snapshot.provenance.length === 0 && snapshot.events.some((event) => !event.bypassed && !event.failed);
+    if (hasActiveProvenance || hasActiveEventWithoutProvenance) {
+        state.lastActivityAt = sampledAt;
+        scheduleSilenceFrame(state, sampledAt);
+    }
+    scheduleFrame(state);
+}
+
+function resetForScope(state: PresenterState): void {
+    if (state.disposed) {
+        return;
+    }
+    cancelPendingFrame(state);
+    clearProjectionState(state, true);
+    state.latestProcessorRevision = 0;
+    state.pendingProcessorRevision = null;
+    state.expectedCaptureEpoch = null;
+    state.snapshotsSuspended = false;
+    publishBlankFrame(state);
+}
+
+function beginProcessorRevision(state: PresenterState, revision: number): void {
+    if (
+        state.disposed ||
+        !Number.isSafeInteger(revision) ||
+        revision < 1 ||
+        revision === state.latestProcessorRevision
+    ) {
+        return;
+    }
+    state.latestProcessorRevision = revision;
+    state.pendingProcessorRevision = revision;
+    state.snapshotsSuspended = true;
+    state.expectedCaptureEpoch = null;
+    clearProjectionState(state, false);
+    scheduleFrame(state, false);
+}
+
+function acknowledgeProcessorRevision(state: PresenterState, revision: number, captureEpoch: number): void {
+    if (
+        state.disposed ||
+        revision !== state.pendingProcessorRevision ||
+        !Number.isSafeInteger(captureEpoch) ||
+        captureEpoch < 1
+    ) {
+        return;
+    }
+    state.pendingProcessorRevision = null;
+    state.expectedCaptureEpoch = captureEpoch;
+    state.snapshotsSuspended = false;
+}
+
+function updateView(state: PresenterState, input: { lookaheadBeats?: number }): void {
+    if (input.lookaheadBeats !== undefined) {
+        state.lookaheadBeats = Math.max(0.25, Math.min(64, input.lookaheadBeats));
+    }
+    scheduleFrame(state, false);
+}
+
+function resize(state: PresenterState, nextWidth: number, nextHeight: number): void {
+    state.width = Math.max(1, nextWidth);
+    state.height = Math.max(1, nextHeight);
+    state.deps.renderer.resize(state.width, state.height);
+    scheduleFrame(state, false);
+}
+
+function dispose(state: PresenterState): void {
+    state.disposed = true;
+    cancelPendingFrame(state);
+    if (state.silenceTimer !== null) {
+        state.deps.clearTimer(state.silenceTimer);
+        state.silenceTimer = null;
+    }
+    state.events.clear();
+    state.deps.renderer.dispose();
+}
+
 export function createYeastPreviewPresenter(deps: PresenterDependencies): YeastPreviewPresenter {
-    const events = new Map<number, YeastPreviewEvent>();
-    const latencySamples: number[] = [];
-    let processorActivity: YeastPreviewProcessorActivity[] = [];
-    let width = 640;
-    let height = 112;
-    let lookaheadBeats = 4;
-    let frameHandle: number | null = null;
-    let silenceTimer: number | null = null;
-    let latestSampleAt: number | null = null;
-    let lastActivityAt: number | null = null;
-    let sampleRevision = 0;
-    let renderedSampleRevision = -1;
-    let hasSample = false;
-    let droppedEvents = 0;
-    let droppedFrames = 0;
-    let droppedVisualEvents = 0;
-    let latestProcessorRevision = 0;
-    let pendingProcessorRevision: number | null = null;
-    let expectedCaptureEpoch: number | null = null;
-    let snapshotsSuspended = false;
-    let disposed = false;
-
-    function cancelPendingFrame(): void {
-        if (frameHandle === null) {
-            return;
-        }
-        deps.cancelFrame(frameHandle);
-        frameHandle = null;
-    }
-
-    function clearProjectionState(resetDropMetrics: boolean): void {
-        events.clear();
-        latencySamples.length = 0;
-        processorActivity = [];
-        latestSampleAt = null;
-        lastActivityAt = null;
-        sampleRevision = 0;
-        renderedSampleRevision = -1;
-        hasSample = false;
-        if (silenceTimer !== null) {
-            deps.clearTimer(silenceTimer);
-            silenceTimer = null;
-        }
-        if (!resetDropMetrics) {
-            return;
-        }
-        droppedEvents = 0;
-        droppedFrames = 0;
-        droppedVisualEvents = 0;
-    }
-
-    function publishBlankFrame(): void {
-        const playheadBeat = deps.readPlayheadBeat();
-        deps.renderer.render({ events: [], playheadBeat, lookaheadBeats, width, height });
-        deps.onFeedback({
-            hasSample: false,
-            active: false,
-            latencyP95Ms: null,
-            visibleEvents: 0,
-            droppedEvents,
-            droppedFrames,
-            droppedVisualEvents,
-            processorActivity: [],
-            summary: createYeastPreviewSummary([]),
-            soundingPitches: [],
-        });
-    }
-
-    function pruneExpired(playheadBeat: number): void {
-        for (const [eventId, event] of events) {
-            if (isExpired(event, playheadBeat, lookaheadBeats)) {
-                events.delete(eventId);
-            }
-        }
-    }
-
-    function isSounding(event: YeastPreviewEvent, playheadBeat: number): boolean {
-        return (
-            event.realized &&
-            event.beatTime <= playheadBeat &&
-            event.beatTime + Math.max(0, event.durationBeats) > playheadBeat
-        );
-    }
-
-    function currentSoundingPitches(playheadBeat: number): number[] {
-        const pitches: number[] = [];
-        for (const event of events.values()) {
-            if (isSounding(event, playheadBeat)) {
-                pitches.push(event.pitch);
-            }
-        }
-        return pitches;
-    }
-
-    function currentVisibleEvents(playheadBeat: number): YeastPreviewEvent[] {
-        const lookaheadEnd = playheadBeat + lookaheadBeats;
-        return [...events.values()].filter((event) => {
-            if (event.beatTime > lookaheadEnd) {
-                return false;
-            }
-            if (!event.realized) {
-                return event.beatTime > playheadBeat;
-            }
-            return event.beatTime + Math.max(0, event.durationBeats) > playheadBeat;
-        });
-    }
-
-    function publishFrame(frameAt: number): void {
-        frameHandle = null;
-        const playheadBeat = deps.readPlayheadBeat();
-        pruneExpired(playheadBeat);
-        const renderEvents = [...events.values()];
-        deps.renderer.render({ events: renderEvents, playheadBeat, lookaheadBeats, width, height });
-
-        if (latestSampleAt !== null && renderedSampleRevision !== sampleRevision) {
-            latencySamples.push(Math.max(0, frameAt - latestSampleAt));
-            if (latencySamples.length > LATENCY_SAMPLE_CAPACITY) {
-                latencySamples.shift();
-            }
-            renderedSampleRevision = sampleRevision;
-        }
-
-        const visibleEvents = currentVisibleEvents(playheadBeat);
-        const active = lastActivityAt !== null && frameAt - lastActivityAt < SILENCE_THRESHOLD_MS;
-        const effectiveProcessorActivity = processorActivity.map((entry) => {
-            if (active || entry.status !== 'active') {
-                return entry;
-            }
-            return { ...entry, status: 'enabled' as const };
-        });
-        deps.onFeedback({
-            hasSample,
-            active,
-            latencyP95Ms: percentile95(latencySamples),
-            visibleEvents: visibleEvents.length,
-            droppedEvents,
-            droppedFrames,
-            droppedVisualEvents,
-            processorActivity: effectiveProcessorActivity,
-            summary: createYeastPreviewSummary(visibleEvents),
-            soundingPitches: currentSoundingPitches(playheadBeat),
-        });
-    }
-
-    function scheduleFrame(countPendingAsDropped = true): void {
-        if (disposed) {
-            return;
-        }
-        if (frameHandle !== null) {
-            if (countPendingAsDropped) {
-                droppedFrames += 1;
-            }
-            return;
-        }
-        frameHandle = deps.requestFrame((timestamp) => publishFrame(timestamp));
-    }
-
-    function scheduleSilenceFrame(sampledAt: number): void {
-        if (silenceTimer !== null) {
-            deps.clearTimer(silenceTimer);
-        }
-        const delay = Math.max(0, sampledAt + SILENCE_THRESHOLD_MS - deps.now());
-        silenceTimer = deps.setTimer(() => {
-            silenceTimer = null;
-            scheduleFrame(false);
-        }, delay);
-    }
-
-    function acceptSnapshot(snapshot: YeastPreviewSnapshot, sampledAt = deps.now()): void {
-        if (disposed) {
-            return;
-        }
-        if (snapshotsSuspended) {
-            return;
-        }
-        if (expectedCaptureEpoch !== null && snapshot.captureEpoch !== expectedCaptureEpoch) {
-            // Transport can reset the subscribed capture after a processor revision has been acknowledged.
-            if (!snapshot.reset || !isNewerCaptureEpoch(snapshot.captureEpoch, expectedCaptureEpoch)) {
-                return;
-            }
-            expectedCaptureEpoch = snapshot.captureEpoch;
-        }
-        hasSample = true;
-        latestSampleAt = sampledAt;
-        sampleRevision += 1;
-        droppedEvents += snapshot.droppedEvents;
-        processorActivity = createProcessorActivity(snapshot.provenance);
-        if (snapshot.reset) {
-            events.clear();
-        }
-
-        const playheadBeat = deps.readPlayheadBeat();
-        pruneExpired(playheadBeat);
-        for (const event of snapshot.events) {
-            if (!events.has(event.eventId) && events.size === YEAST_PREVIEW_CAPACITY) {
-                droppedVisualEvents += 1;
-                continue;
-            }
-            events.set(event.eventId, event);
-        }
-        const hasActiveProvenance = snapshot.provenance.some(
-            (entry) => !entry.bypassed && !entry.failed && entry.eventCount > 0
-        );
-        const hasActiveEventWithoutProvenance =
-            snapshot.provenance.length === 0 && snapshot.events.some((event) => !event.bypassed && !event.failed);
-        if (hasActiveProvenance || hasActiveEventWithoutProvenance) {
-            lastActivityAt = sampledAt;
-            scheduleSilenceFrame(sampledAt);
-        }
-        scheduleFrame();
-    }
-
-    function resetForScope(): void {
-        if (disposed) {
-            return;
-        }
-        cancelPendingFrame();
-        clearProjectionState(true);
-        latestProcessorRevision = 0;
-        pendingProcessorRevision = null;
-        expectedCaptureEpoch = null;
-        snapshotsSuspended = false;
-        publishBlankFrame();
-    }
-
-    function beginProcessorRevision(revision: number): void {
-        if (disposed || !Number.isSafeInteger(revision) || revision < 1 || revision === latestProcessorRevision) {
-            return;
-        }
-        latestProcessorRevision = revision;
-        pendingProcessorRevision = revision;
-        snapshotsSuspended = true;
-        expectedCaptureEpoch = null;
-        clearProjectionState(false);
-        scheduleFrame(false);
-    }
-
-    function acknowledgeProcessorRevision(revision: number, captureEpoch: number): void {
-        if (
-            disposed ||
-            revision !== pendingProcessorRevision ||
-            !Number.isSafeInteger(captureEpoch) ||
-            captureEpoch < 1
-        ) {
-            return;
-        }
-        pendingProcessorRevision = null;
-        expectedCaptureEpoch = captureEpoch;
-        snapshotsSuspended = false;
-    }
-
-    function updateView(input: { lookaheadBeats?: number }): void {
-        if (input.lookaheadBeats !== undefined) {
-            lookaheadBeats = Math.max(0.25, Math.min(64, input.lookaheadBeats));
-        }
-        scheduleFrame(false);
-    }
-
-    function resize(nextWidth: number, nextHeight: number): void {
-        width = Math.max(1, nextWidth);
-        height = Math.max(1, nextHeight);
-        deps.renderer.resize(width, height);
-        scheduleFrame(false);
-    }
-
-    function dispose(): void {
-        disposed = true;
-        cancelPendingFrame();
-        if (silenceTimer !== null) {
-            deps.clearTimer(silenceTimer);
-            silenceTimer = null;
-        }
-        events.clear();
-        deps.renderer.dispose();
-    }
-
+    const state: PresenterState = {
+        deps,
+        events: new Map(),
+        latencySamples: [],
+        processorActivity: [],
+        width: 640,
+        height: 112,
+        lookaheadBeats: 4,
+        frameHandle: null,
+        silenceTimer: null,
+        latestSampleAt: null,
+        lastActivityAt: null,
+        sampleRevision: 0,
+        renderedSampleRevision: -1,
+        hasSample: false,
+        droppedEvents: 0,
+        droppedFrames: 0,
+        droppedVisualEvents: 0,
+        latestProcessorRevision: 0,
+        pendingProcessorRevision: null,
+        expectedCaptureEpoch: null,
+        snapshotsSuspended: false,
+        disposed: false,
+    };
     return {
-        acceptSnapshot,
-        resetForScope,
-        beginProcessorRevision,
-        acknowledgeProcessorRevision,
-        updateView,
-        resize,
-        dispose,
+        acceptSnapshot: (snapshot, sampledAt) => acceptSnapshot(state, snapshot, sampledAt),
+        resetForScope: () => resetForScope(state),
+        beginProcessorRevision: (revision) => beginProcessorRevision(state, revision),
+        acknowledgeProcessorRevision: (revision, captureEpoch) =>
+            acknowledgeProcessorRevision(state, revision, captureEpoch),
+        updateView: (input) => updateView(state, input),
+        resize: (width, height) => resize(state, width, height),
+        dispose: () => dispose(state),
     };
 }
