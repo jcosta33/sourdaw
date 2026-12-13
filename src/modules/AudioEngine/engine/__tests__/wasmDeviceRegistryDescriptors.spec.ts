@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { clearProofMeters, proofStore, updateProofMeters } from '#/modules/Proof/stores';
 import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
+import { clearProofMeters, proofStore, updateProofMeters } from '#/modules/Proof/stores';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';

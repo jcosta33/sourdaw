@@ -1,5 +1,4 @@
 import { createHostedPluginBypassQueue } from '../../engine/hostedPluginControls';
-
 import { applyParams } from '../applyParams';
 import { createOfflineDeviceNode } from '../deviceNodeFactory';
 

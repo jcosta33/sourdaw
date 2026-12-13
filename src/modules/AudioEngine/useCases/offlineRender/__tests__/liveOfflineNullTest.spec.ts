@@ -177,11 +177,11 @@ import {
     type AudioGraphParameterWrite,
     type AudioGraphStripReport,
 } from '../../../models/AudioGraphBackend';
-import { createEngineDeviceCollaborators } from '../../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { type Device } from '../../../models/TrackViewTypes';
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { type NativeGraphWireBatch } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
+import { createEngineDeviceCollaborators } from '../../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { engineDeviceCollaborators } from '../../engineDeviceCollaborators';
 

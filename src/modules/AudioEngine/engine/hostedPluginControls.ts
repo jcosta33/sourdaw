@@ -22,6 +22,7 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
+
 import type { EngineDeviceCollaborators } from '../models/EngineDeviceCollaborators';
 
 export type HostedPluginControls = {
@@ -39,11 +40,13 @@ export function createHostedPluginBypassQueue(
         const previous = tails.get(input.instanceId);
         const send = () => (active() ? sendCommand(input) : Promise.resolve());
         const result = previous ? previous.then(send) : send();
-        const tail = result.catch(() => {});
+        const clearTail = () => {
+            if (tails.get(input.instanceId) === tail) {
+                tails.delete(input.instanceId);
+            }
+        };
+        const tail = result.then(clearTail, clearTail);
         tails.set(input.instanceId, tail);
-        void tail.then(() => {
-            if (tails.get(input.instanceId) === tail) tails.delete(input.instanceId);
-        });
         return result;
     };
 }
@@ -55,13 +58,17 @@ export function createHostedPluginControls(
     let active = true;
     return {
         setParam(paramId: number, value: number) {
-            if (!active) return;
+            if (!active) {
+                return;
+            }
             void collaborators.setHostedPluginParameter({ instanceId, paramId, value }).catch((error: unknown) => {
                 logger.warn(`[WebAudioEngine] Native plugin parameter ${paramId} was refused: ${String(error)}`);
             });
         },
         setBypass(bypassed: boolean) {
-            if (!active) return;
+            if (!active) {
+                return;
+            }
             void collaborators
                 .sendHostedPluginBypass({ instanceId, bypassed }, () => active)
                 .catch((error: unknown) => {

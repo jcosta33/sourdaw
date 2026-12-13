@@ -12,12 +12,12 @@ import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { CrumbsPanel } from '#/modules/Crumbs/presentations/views';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
-import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { createAudioEngine } from '../../useCases/engineAccess/createAudioEngine';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { createDeviceReadinessDiagnostics } from '../deviceReadinessDiagnostics';

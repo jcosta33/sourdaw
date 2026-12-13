@@ -4,8 +4,8 @@ import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
-import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { type BuiltinDeviceNode, type SendNode } from '../../models/AudioEngineState';
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import {
     deviceParameterRuntimeWriteOwners,
     deviceParameterRuntimeWriteSequences,
@@ -773,12 +773,11 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             const pending = vi.fn(() => true);
             const begin = vi.fn(() => complete);
             const captureParameterWriteReceipt = vi.fn(() => ({ pending, begin }));
-            const track = new TrackNode(
-                't1',
-                makeDeps(ctx, {
-                    collaborators: { ...engineDeviceCollaborators, captureParameterWriteReceipt },
-                })
-            );
+            const deps = makeDeps(ctx);
+            const track = new TrackNode('t1', {
+                ...deps,
+                collaborators: { ...deps.collaborators, captureParameterWriteReceipt },
+            });
             const reply = Promise.withResolvers<void>();
             const controller = { setParam: vi.fn(), applyGrinderPreset: vi.fn(() => reply.promise) };
             pushControllerDevice(track, { deviceId, type: 'grinder', controller });
@@ -877,21 +876,33 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
 
         it('revokes queued and retained controls when a hosted instance is removed', async () => {
             const first = Promise.withResolvers<void>();
-            mocks.setPluginBypass.mockReturnValueOnce(first.promise);
+            const successorSent = Promise.withResolvers<void>();
+            mocks.setPluginBypass.mockReturnValueOnce(first.promise).mockImplementation((input) => {
+                if (typeof input === 'object' && input !== null && 'bypassed' in input && input.bypassed === true) {
+                    successorSent.resolve();
+                }
+                return Promise.resolve();
+            });
             const track = new TrackNode('t1', makeDeps(ctx));
             track.addDevice('ext-1', 'external-plugin', 'inst-1');
             const old = track.strip.deviceNodes.find((device) => device.deviceId === 'ext-1')?.controller;
-            if (!old) throw new Error('expected hosted controller');
+            if (!old) {
+                throw new Error('expected hosted controller');
+            }
             track.updateBypass('ext-1', true);
             track.updateBypass('ext-1', false);
             track.removeDevice('ext-1');
             track.addDevice('ext-1', 'external-plugin', 'inst-1');
-            old.setBypass?.(true);
-            old.setParam?.('12', 0.4);
+            old.setBypass?.(false);
+            old.setParam('12', 0.4);
             track.updateParam('ext-1', '12', 0.6);
+            track.updateBypass('ext-1', true);
             first.resolve();
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            expect(mocks.setPluginBypass).toHaveBeenCalledTimes(1);
+            await successorSent.promise;
+            expect(mocks.setPluginBypass.mock.calls).toEqual([
+                [{ instanceId: 'inst-1', bypassed: true }],
+                [{ instanceId: 'inst-1', bypassed: true }],
+            ]);
             expect(mocks.setPluginParameter).toHaveBeenCalledTimes(1);
             expect(mocks.setPluginParameter).toHaveBeenCalledWith({ instanceId: 'inst-1', paramId: 12, value: 0.6 });
         });
@@ -939,8 +950,18 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
         it('accepts the unsigned parameter id endpoints and refuses values outside them', () => {
             const track = new TrackNode('t1', makeDeps(ctx));
             track.addDevice('ext-1', 'external-plugin', 'inst-1');
-            for (const id of ['0', '2147483647', '2147483648', '4294967295', '-2147483648', '-1', '4294967296', '3.5'])
+            for (const id of [
+                '0',
+                '2147483647',
+                '2147483648',
+                '4294967295',
+                '-2147483648',
+                '-1',
+                '4294967296',
+                '3.5',
+            ]) {
                 track.updateParam('ext-1', id, 0.5);
+            }
             expect(mocks.setPluginParameter.mock.calls).toEqual([
                 [{ instanceId: 'inst-1', paramId: 0, value: 0.5 }],
                 [{ instanceId: 'inst-1', paramId: 2147483647, value: 0.5 }],
