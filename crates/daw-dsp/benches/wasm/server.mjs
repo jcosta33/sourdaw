@@ -45,19 +45,6 @@ const CONTENT_TYPES = {
 };
 
 /**
- * Vite maps `#` to `src/`. The harness serves TypeScript without a bundler, so
- * rewrite those import specifiers to absolute paths under the served repo root.
- *
- * @param {string} source
- * @returns {string}
- */
-function rewriteVitePathAliases(source) {
-    return source
-        .replaceAll(/(?<=from\s+['"])#\/(?=[^'"]+)/g, '/src/')
-        .replaceAll(/(?<=import\s*\(\s*['"])#\/(?=[^'"]+)/g, '/src/');
-}
-
-/**
  * @param {string} repoRoot absolute path served at `/`
  * @returns {Promise<import('./server.d.mts').StartedServer>}
  */
@@ -106,10 +93,13 @@ export function startServer(repoRoot) {
         }
 
         if (extname(filePath) === '.ts') {
-            const stripped = rewriteVitePathAliases(
-                stripTypeScriptTypes(readFileSync(filePath, 'utf8'), { mode: 'strip' })
+            const stripped = stripTypeScriptTypes(readFileSync(filePath, 'utf8'), { mode: 'strip' });
+            // The browser worklet loads these modules without the app bundler's alias resolution.
+            const browserSource = stripped.replaceAll(
+                /^([ \t]*import\s*\{[^}]*\}\s+from\s+)(['"])#\/infra\/audioWorklet\/workletFrameClock\2/gm,
+                '$1$2/src/infra/audioWorklet/workletFrameClock.ts$2'
             );
-            const body = Buffer.from(stripped, 'utf8');
+            const body = Buffer.from(browserSource, 'utf8');
             response.writeHead(200, {
                 'Content-Type': 'text/javascript; charset=utf-8',
                 'Content-Length': String(body.byteLength),
