@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { zoomTimeline } from '#/modules/Arrangement/stores';
 import {
+    zoomTimelineBy,
     acceptGhostClip,
     cancelActiveTimelineGesture,
     clearClipSelection,
@@ -105,10 +105,10 @@ vi.mock('#/modules/Arrangement/stores', () => ({
         () => ({ status: 'ineligible' })
     ),
     clipSelectionStore: clipSelectionStoreMock,
-    zoomTimeline: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    zoomTimelineBy: vi.fn(),
     acceptGhostClip: vi.fn(),
     cancelActiveTimelineGesture: vi.fn(() => false),
     dismissGhostClip: vi.fn(),
@@ -613,15 +613,15 @@ describe('handleKeydown', () => {
             ];
             const viaModPlus = handleKeydown(descriptor({ key: '+', mod: true }));
             expect(viaModPlus).toBe(true);
-            expect(zoomTimeline).toHaveBeenCalledWith(4);
+            expect(zoomTimelineBy).toHaveBeenCalledWith(4);
 
             shortcutStoreMock.value.definitions = [
                 callbackDefinition({ id: 'view.zoomIn', key: '+', callbackId: 'zoomIn' }),
             ];
-            vi.mocked(zoomTimeline).mockClear();
+            vi.mocked(zoomTimelineBy).mockClear();
             const viaBarePlus = handleKeydown(descriptor({ key: '+' }));
             expect(viaBarePlus).toBe(true);
-            expect(zoomTimeline).toHaveBeenCalledWith(4);
+            expect(zoomTimelineBy).toHaveBeenCalledWith(4);
         });
 
         it('normalizes the Space combo to a literal space character', () => {
@@ -808,6 +808,33 @@ describe('handleKeydown', () => {
         });
     });
 
+    it.each([
+        ['zoomIn', '+', 4],
+        ['zoomOut', '-', -4],
+    ] as const)('routes %s to the view owner on normal and repeated keys without history', (callbackId, key, delta) => {
+        shortcutStoreMock.value.definitions = [callbackDefinition({ id: `view.${callbackId}`, key, callbackId })];
+
+        expect(handleKeydown(descriptor({ key }))).toBe(true);
+        expect(handleKeydown(descriptor({ key, repeat: true }))).toBe(true);
+        expect(zoomTimelineBy).toHaveBeenCalledTimes(2);
+        expect(zoomTimelineBy).toHaveBeenNthCalledWith(1, delta);
+        expect(zoomTimelineBy).toHaveBeenNthCalledWith(2, delta);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(pushUndoEntry).not.toHaveBeenCalled();
+        expect(undo).not.toHaveBeenCalled();
+        expect(redo).not.toHaveBeenCalled();
+    });
+
+    it.each([['zoomIn', '+'], ['zoomOut', '-']] as const)(
+        'does not route %s while the note editor owns the key',
+        (callbackId, key) => {
+            shortcutStoreMock.value.definitions = [callbackDefinition({ id: `view.${callbackId}`, key, callbackId })];
+
+            expect(handleKeydown(descriptor({ key, keyTarget: 'noteEditor' }))).toBe(false);
+            expect(zoomTimelineBy).not.toHaveBeenCalled();
+        }
+    );
+
     describe('held-key repeat on matched shortcut definitions', () => {
         it('does not re-dispatch togglePlayback on a repeated keydown, and still consumes the key', () => {
             shortcutStoreMock.value.definitions = [
@@ -848,7 +875,7 @@ describe('handleKeydown', () => {
             const prevent = handleKeydown(descriptor({ key: '+', repeat: true }));
 
             expect(prevent).toBe(true);
-            expect(zoomTimeline).toHaveBeenCalledWith(4);
+            expect(zoomTimelineBy).toHaveBeenCalledWith(4);
         });
 
         it('does not re-dispatch a one-shot such as editing.undo on a repeated keydown', () => {
@@ -951,8 +978,8 @@ describe('handleKeydown', () => {
     describe('executeShortcutAction — callback dispatch', () => {
         it('dispatches each simple panel/dialog/view callback to its handler with the right arguments', () => {
             const cases: Array<{ callbackId: string; assertDispatched: () => void }> = [
-                { callbackId: 'zoomIn', assertDispatched: () => expect(zoomTimeline).toHaveBeenCalledWith(4) },
-                { callbackId: 'zoomOut', assertDispatched: () => expect(zoomTimeline).toHaveBeenCalledWith(-4) },
+                { callbackId: 'zoomIn', assertDispatched: () => expect(zoomTimelineBy).toHaveBeenCalledWith(4) },
+                { callbackId: 'zoomOut', assertDispatched: () => expect(zoomTimelineBy).toHaveBeenCalledWith(-4) },
                 {
                     callbackId: 'toggleCommandPalette',
                     assertDispatched: () => expect(toggleCommandPalette).toHaveBeenCalledTimes(1),

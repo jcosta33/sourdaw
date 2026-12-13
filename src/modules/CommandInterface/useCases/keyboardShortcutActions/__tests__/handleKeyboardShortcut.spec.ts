@@ -66,10 +66,10 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     ),
     clipSelectionStore: { value: { selectedClipId: null, selectedClipIds: [], marqueeSelection: null } },
     readMusicalRange: vi.fn(),
-    zoomTimeline: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    zoomTimelineBy: vi.fn(),
     acceptGhostClip: vi.fn(),
     dismissGhostClip: vi.fn(),
     deleteTimeRange: vi.fn(),
