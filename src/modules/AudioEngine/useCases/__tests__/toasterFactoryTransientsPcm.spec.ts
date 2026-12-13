@@ -96,6 +96,9 @@ it('renders distinct drum bodies and short snap attacks from the factory kit sta
             expect(rms(snap[channel]!, 50, 100)).toBeLessThan(rms(snap[channel]!, 0, 10) * 0.1);
         }
         expect(attackDifference(impact[channel]!)).toBeGreaterThan(attackDifference(taiko[channel]!) + 0.15);
+        const festivalDecay = rms(festival[channel]!, 500, 1000) / rms(festival[channel]!, 50, 100);
+        const cinematicDecay = rms(impact[channel]!, 500, 1000) / rms(impact[channel]!, 50, 100);
+        expect(festivalDecay).toBeLessThan(cinematicDecay * 0.7);
         expect(attackDifference(festival[channel]!)).toBeGreaterThan(attackDifference(impact[channel]!) + 0.3);
         expect(attackDifference(cinematicSnap[channel]!)).toBeGreaterThan(attackDifference(trapSnap[channel]!) + 0.15);
     }
