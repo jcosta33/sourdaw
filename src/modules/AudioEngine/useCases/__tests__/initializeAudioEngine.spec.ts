@@ -2,7 +2,8 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
-import { ensureAudioEngineInitialized, initializeAudioEngine } from '../initializeAudioEngine';
+import { ensureAudioEngineInitialized } from '../ensureAudioEngineInitialized';
+import { initializeAudioEngine } from '../initializeAudioEngine';
 
 const { mocks } = vi.hoisted(() => {
     return {
