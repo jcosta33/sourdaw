@@ -2,7 +2,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
-import { initializeAudioEngine } from '../initializeAudioEngine';
+import { ensureAudioEngineInitialized, initializeAudioEngine } from '../initializeAudioEngine';
 
 const { mocks } = vi.hoisted(() => {
     return {
@@ -30,6 +30,19 @@ describe('initializeAudioEngine', () => {
         fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
         mocks.initialize.mockResolvedValue(undefined);
+    });
+
+    it('shares worklet readiness without registering startup-only DSP hosts', async () => {
+        const enrollment = Promise.withResolvers<void>();
+        mocks.initialize.mockReturnValue(enrollment.promise);
+
+        const readiness = ensureAudioEngineInitialized();
+        expect(readiness).toBe(enrollment.promise);
+        enrollment.resolve();
+        await readiness;
+
+        expect(mocks.initialize).toHaveBeenCalledOnce();
+        expect(mocks.registerFaustDsp).not.toHaveBeenCalled();
     });
 
     it('initializes the engine and registers builtin DSP hosts', async () => {

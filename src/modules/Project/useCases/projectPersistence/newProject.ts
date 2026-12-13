@@ -4,6 +4,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { addTrack, projectTrackToLiveStrip, rearmInputMonitoring } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
+    ensureAudioEngineInitialized,
     forgetProjectLatchedPedals,
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
@@ -47,7 +48,10 @@ type NewProjectOptions = {
     readonly shouldProceed?: () => boolean;
 };
 
-type NewProjectAuthority = Pick<ReplacedProject, 'finalize'> & { rootIdentity: string | undefined };
+type NewProjectAuthority = Pick<ReplacedProject, 'finalize'> & {
+    rootIdentity: string | undefined;
+    audioReady: boolean;
+};
 
 type ActivateNewProjectInput = {
     name: string;
@@ -133,6 +137,27 @@ function restorePreviousProjectRuntime(): void {
     }
 }
 
+async function prepareNewProjectSwitch({
+    shouldProceed,
+    transaction,
+}: Pick<ActivateNewProjectInput, 'shouldProceed' | 'transaction'>): Promise<boolean | null> {
+    if (!(await transaction.prepare()) || !shouldProceed()) {
+        return null;
+    }
+
+    // Hold explicit launch intent while the shared engine loads its worklets.
+    // The outgoing runtime and project authority still belong to the old project.
+    let audioReady = false;
+    try {
+        await ensureAudioEngineInitialized();
+        audioReady = true;
+    } catch (error) {
+        logger.warn('[newProject] Audio initialization failed before Master strip projection:', error);
+    }
+
+    return shouldProceed() && transaction.activate() ? audioReady : null;
+}
+
 /**
  * Tear the previous project down and switch the CRDT authority to a new one.
  *
@@ -158,7 +183,8 @@ async function switchToNewProject({
     // one: every check before the switch asks the caller as well.
     const shouldContinue = (): boolean => transaction.isCurrent() && shouldProceed();
     try {
-        if (!(await transaction.prepare()) || !shouldProceed() || !transaction.activate()) {
+        const audioReady = await prepareNewProjectSwitch({ shouldProceed, transaction });
+        if (audioReady === null) {
             failNewProjectActivation({ previousTransientState, transaction });
             transaction.abandon();
             return null;
@@ -204,7 +230,7 @@ async function switchToNewProject({
             // Point of no return: the fresh project owns the document now, so
             // the old project's latched pedals can no longer be replayed.
             forgetProjectLatchedPedals();
-            return { finalize: reset.finalize, rootIdentity };
+            return { finalize: reset.finalize, rootIdentity, audioReady };
         } finally {
             releaseRuntimeTransition();
         }
@@ -262,6 +288,7 @@ async function commitNewProject({
     name,
     finalize,
     rootIdentity,
+    audioReady,
 }: { name: string } & NewProjectAuthority): Promise<true> {
     let degraded = false;
     function runCommittedStep<Result>(
@@ -299,7 +326,7 @@ async function commitNewProject({
         flushAutomergeStorageWrites();
         return true;
     });
-    if (master && initialWritesDrained) {
+    if (audioReady && master && initialWritesDrained) {
         runCommittedStep('master strip projection', () => projectFreshMasterStrip(master.id, rootIdentity), 'runtime');
     }
     const publishedProjectId = runCommittedStep('project metadata publication', () =>

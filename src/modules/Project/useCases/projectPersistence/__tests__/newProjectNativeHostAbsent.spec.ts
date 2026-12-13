@@ -43,6 +43,7 @@ vi.mock('../saveProject/saveProject', () => ({ saveProject: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cancelPendingAudioBufferImport: vi.fn(),
     clearRuntimeCachedAudioBuffers: vi.fn(),
+    ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     forgetProjectLatchedPedals: vi.fn(),
     resetAudioGraph: vi.fn(),
 }));
