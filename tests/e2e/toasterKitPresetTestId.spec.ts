@@ -100,7 +100,8 @@ async function restoreLegacyAbsentToasterState(page: Page, trackId: string, devi
 
 declare global {
     var toasterAudioProbe: { node: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
-    var toasterPadAudition: Promise<{ peak: number; sampleRate: number }> | undefined;
+    var toasterPadAudition:
+        Promise<{ peak: number; baselinePeak: number; sampleRate: number; childStripAvailable: boolean }> | undefined;
 }
 
 async function readToasterRuntime(page: Page, deviceId: string) {
@@ -189,10 +190,10 @@ async function auditionPad(
     };
     await expect
         .poll(() =>
-            page.evaluate(async ({ entryPath, trackId, deviceId, padTrackId }) => {
+            page.evaluate(async ({ entryPath, trackId, deviceId }) => {
                 const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
                 const device = audio.getTrackStrip(trackId)?.deviceNodes.find((node) => node.deviceId === deviceId);
-                return device?.toasterControls?.ready === true && audio.getTrackStrip(padTrackId) !== undefined;
+                return device?.toasterControls?.ready === true;
             }, probeTarget)
         )
         .toBe(true);
@@ -201,12 +202,11 @@ async function auditionPad(
     await trigger.evaluate(async (button, { entryPath, trackId, deviceId, padTrackId }) => {
         const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
         const device = audio.getTrackStrip(trackId)?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
-        // The routed pad's dry hit leaves through the child strip. The
-        // parent keeps the kit effects return after dry routing attaches.
-        const output = audio.getTrackStrip(padTrackId)?.panNode;
+        // Main receives the hit whether the active graph routes dry audio
+        // through the parent or through the pad's own strip.
+        const output = audio.getMasterAnalyser();
         if (
             !device?.nodes.some((node) => node instanceof AudioWorkletNode) ||
-            !output ||
             !(output.context instanceof AudioContext)
         ) {
             throw new Error('Toaster audition requires a live worklet');
@@ -217,6 +217,15 @@ async function auditionPad(
         analyser.fftSize = 4096;
         output.connect(analyser);
         const samples = new Float32Array(analyser.fftSize);
+        const readPeak = () => {
+            analyser.getFloatTimeDomainData(samples);
+            let peak = 0;
+            for (const sample of samples) {
+                peak = Math.max(peak, Math.abs(sample));
+            }
+            return peak;
+        };
+        const baselinePeak = readPeak();
         window.toasterPadAudition = new Promise((collect) => {
             button.addEventListener(
                 'click',
@@ -224,15 +233,17 @@ async function auditionPad(
                     const end = context.currentTime + 0.75;
                     let peak = 0;
                     const measure = () => {
-                        analyser.getFloatTimeDomainData(samples);
-                        for (const sample of samples) {
-                            peak = Math.max(peak, Math.abs(sample));
-                        }
+                        peak = Math.max(peak, readPeak());
                         if (context.currentTime < end) {
                             requestAnimationFrame(measure);
                         } else {
                             output.disconnect(analyser);
-                            collect({ peak, sampleRate: context.sampleRate });
+                            collect({
+                                peak,
+                                baselinePeak,
+                                sampleRate: context.sampleRate,
+                                childStripAvailable: audio.getTrackStrip(padTrackId) !== undefined,
+                            });
                         }
                     };
                     measure();
@@ -243,6 +254,7 @@ async function auditionPad(
     }, probeTarget);
     await trigger.click();
     const witness = await page.evaluate(() => window.toasterPadAudition);
+    expect(witness?.baselinePeak, pad.label).toBeLessThan(0.001);
     expect(witness?.peak, pad.label).toBeGreaterThan(0.005);
     expect(witness?.peak, pad.label).toBeLessThan(0.5);
     return { ...witness, padTrackId: padTrack.id, padIndex: pad.index };
