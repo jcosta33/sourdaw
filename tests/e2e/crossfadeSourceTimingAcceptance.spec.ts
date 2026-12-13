@@ -98,9 +98,10 @@ test('stretched loop keeps source timing through crossfade, history and reopen',
             clearCachedAudioBuffers();
         }
         const cacheCleared = audioBufferCache.get(sourceId) === undefined;
-        const loaded = saved
-            ? await loadRecentProject(getProjectSnapshotKey(createdAt), { requireDurable: true })
-            : 'not-attempted';
+        let loaded = 'not-attempted';
+        if (saved) {
+            loaded = await loadRecentProject(getProjectSnapshotKey(createdAt), { requireDurable: true });
+        }
         const reopened = await capture();
         return { undone, before, after, undoState, redoState, saved, loaded, reopened, cacheCleared };
     });
