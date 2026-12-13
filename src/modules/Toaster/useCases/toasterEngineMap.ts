@@ -1,11 +1,12 @@
 import { type DrumEngineType, type ToasterKit } from '../models/ToasterKit';
 
 /**
- * Legacy engine_type wire IDs. Must match Pad::set_param in
+ * Engine wire IDs. Must match Pad::set_param in
  * crates/daw-dsp/src/toaster/pad.rs.
  *
  * Indices 0-12: generic/legacy engines
  * Indices 13-28: circuit-faithful engines (808/909/CR-78)
+ * IDs 29-31: named modal voicing
  *
  * Lives in its own file rather than beside the preset loader because the loader
  * now consumes `projectToasterKitToEngineMessages`, and the projection needs this
@@ -45,6 +46,7 @@ export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
     'modal-woodblock': 7,
     'modal-metal': 7,
     'fm-perc': 8,
+    'fm-kick': 36,
     sample: 4,
 };
 

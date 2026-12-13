@@ -7,6 +7,7 @@ pub mod clap_808;
 pub mod clap_909;
 pub mod cr78;
 pub mod cymbal;
+pub mod fm_kick;
 pub mod fm_perc;
 pub mod hihat;
 pub mod hihat_808;
@@ -28,6 +29,7 @@ use clap_808::Clap808Engine;
 use clap_909::Clap909Engine;
 use cr78::Cr78Engine;
 use cymbal::CymbalEngine;
+use fm_kick::FmKickEngine;
 use fm_perc::FmPercEngine;
 use hihat::HiHatEngine;
 use hihat_808::HiHat808Engine;
@@ -43,7 +45,7 @@ use snare_808::Snare808Engine;
 use tom::TomEngine;
 use tom_808::{Tom808Engine, TomVariant};
 
-/// Which synthesis algorithm a pad uses.
+/// Which synthesis algorithm a pad uses, ordered by its dense voice-storage index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 #[derive(Default)]
@@ -80,10 +82,11 @@ pub enum DrumEngineType {
     Maracas808,
     Cr78Drum,
     Cr78Metallic,
+    FmKick,
 }
 
 impl DrumEngineType {
-    pub const COUNT: usize = 29;
+    pub const COUNT: usize = 30;
 
     pub(super) fn uses_circuit_crunch(self) -> bool {
         match self {
@@ -102,7 +105,8 @@ impl DrumEngineType {
             | Self::Rimshot808
             | Self::Maracas808
             | Self::Cr78Drum
-            | Self::Cr78Metallic => true,
+            | Self::Cr78Metallic
+            | Self::FmKick => true,
             Self::Kick
             | Self::Snare
             | Self::HiHat
@@ -148,6 +152,7 @@ impl DrumEngineType {
         Self::Maracas808,
         Self::Cr78Drum,
         Self::Cr78Metallic,
+        Self::FmKick,
     ];
 
     pub const fn index(self) -> usize {
@@ -188,6 +193,7 @@ pub enum DrumSynthEngine {
     Maracas808(Perc808Engine),
     Cr78Drum(Cr78Engine),
     Cr78Metallic(Cr78Engine),
+    FmKick(FmKickEngine),
 }
 
 pub struct DrumEngineResources {
@@ -274,6 +280,7 @@ impl DrumSynthEngine {
             DrumEngineType::Cr78Metallic => {
                 Self::Cr78Metallic(Cr78Engine::new_metallic(sample_rate))
             }
+            DrumEngineType::FmKick => Self::FmKick(FmKickEngine::default()),
         }
     }
 
@@ -323,6 +330,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.trigger(velocity, sample_rate),
             Self::Cr78Drum(e) => e.trigger(velocity, sample_rate),
             Self::Cr78Metallic(e) => e.trigger(velocity, sample_rate),
+            Self::FmKick(e) => e.trigger(velocity, sample_rate),
         }
     }
 
@@ -372,6 +380,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.release(),
             Self::Cr78Drum(e) => e.release(),
             Self::Cr78Metallic(e) => e.release(),
+            Self::FmKick(e) => e.release(),
         }
     }
 
@@ -406,6 +415,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.tick(sample_rate),
             Self::Cr78Drum(e) => e.tick(sample_rate),
             Self::Cr78Metallic(e) => e.tick(sample_rate),
+            Self::FmKick(e) => e.tick(),
         }
     }
 
@@ -440,6 +450,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.is_active(),
             Self::Cr78Drum(e) => e.is_active(),
             Self::Cr78Metallic(e) => e.is_active(),
+            Self::FmKick(e) => e.is_active(),
         }
     }
 
@@ -474,6 +485,7 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.set_param(name, value),
             Self::Cr78Drum(e) => e.set_param(name, value),
             Self::Cr78Metallic(e) => e.set_param(name, value),
+            Self::FmKick(e) => e.set_param(name, value),
         }
     }
 
@@ -508,6 +520,7 @@ impl DrumSynthEngine {
             Self::Maracas808(_) => DrumEngineType::Maracas808,
             Self::Cr78Drum(_) => DrumEngineType::Cr78Drum,
             Self::Cr78Metallic(_) => DrumEngineType::Cr78Metallic,
+            Self::FmKick(_) => DrumEngineType::FmKick,
         }
     }
 }

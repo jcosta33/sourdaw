@@ -4,6 +4,9 @@ use super::engines::{cymbal::CymbalArticulation, modal::ModalPreset, DrumEngineT
 use crate::params::{DECAY, DRIVE, TONE, TUNE};
 use crate::primitives::{normalized_cutoff_from_hz, normalized_resonance_from_q};
 
+/// Engine selection on the wire, independent of the dense voice index.
+pub const FM_KICK_WIRE_ID: u32 = 36;
+
 /// Number of per-pad parameters the scheduled-hit path can lock — the
 /// `TOASTER_PAD_PARAM_IDS` table (`src/modules/AudioEngine/models/
 /// ToasterPadParamIds.ts`, ids 0..=16). Neither side compiles against the
@@ -207,6 +210,7 @@ impl Pad {
                     26 => DrumEngineType::Maracas808,
                     27 => DrumEngineType::Cr78Drum,
                     28 => DrumEngineType::Cr78Metallic,
+                    FM_KICK_WIRE_ID => DrumEngineType::FmKick,
                     _ => DrumEngineType::Kick,
                 };
                 // 7 is the original modal route. Every selection replaces

@@ -416,7 +416,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         ['fm', 'metallic', 'experimental'],
         {
             pads: [
-                { ...createDefaultPad(0), name: 'FM Kick', engineType: 'kick-808', drive: 2 },
+                { ...createDefaultPad(0), name: 'FM Kick', engineType: 'fm-kick', decay: 0.36, tone: 0.6, drive: 2 },
                 {
                     ...createDefaultPad(1),
                     name: 'FM Snare',

@@ -6,6 +6,7 @@ type Metadata = { status: 'unknown' } | { status: 'known'; voices: Array<{ pitch
 
 const FAMILIES: Record<DrumEngineType, Family | null> = {
     'kick-808': 'kick',
+    'fm-kick': 'kick',
     'kick-909': 'kick',
     'kick-analog': 'kick',
     'snare-808': 'snare',

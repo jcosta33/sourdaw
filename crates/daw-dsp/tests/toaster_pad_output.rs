@@ -5,6 +5,7 @@ use daw_dsp::toaster::{
     engine::ToasterEngine,
     engines::{modal::ModalEngine, DrumEngineResources, DrumEngineType},
     pad::Pad,
+    pad::FM_KICK_WIRE_ID,
     voice::DrumVoice,
     ToasterInstance,
 };
@@ -110,7 +111,7 @@ const FIXED_DECAY_ENGINES: [usize; 3] = [
     DrumEngineType::Rimshot808 as usize,
 ];
 
-/// Names for the `engine_type` ids `Pad::set_param` accepts, indexed by id.
+/// Engine names in dense voice-storage order.
 /// Typed against `DrumEngineType::COUNT` so adding an engine without naming
 /// it here is a compile error, not a silent gap in the sweep below.
 const ENGINE_NAMES: [&str; DrumEngineType::COUNT] = [
@@ -143,12 +144,18 @@ const ENGINE_NAMES: [&str; DrumEngineType::COUNT] = [
     "Maracas 808",
     "CR-78 Drum",
     "CR-78 Metallic",
+    "FM Kick",
 ];
 
 /// One full hit (~427 ms at 48 kHz) on pad 0, concatenated L,R.
 fn render_hit(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> Vec<f32> {
     let mut engine = ToasterEngine::new(sample_rate, PADS);
-    engine.set_pad_param(0, "engine_type", engine_type as f32);
+    let wire_id = if engine_type == DrumEngineType::FmKick.index() {
+        FM_KICK_WIRE_ID
+    } else {
+        engine_type as u32
+    };
+    engine.set_pad_param(0, "engine_type", wire_id as f32);
     if open {
         engine.set_pad_param(0, "open", 1.0);
     }

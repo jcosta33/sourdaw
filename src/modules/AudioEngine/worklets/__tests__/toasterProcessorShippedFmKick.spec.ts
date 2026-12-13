@@ -1,0 +1,139 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { afterEach, expect, it, vi } from 'vitest';
+
+import {
+    getToasterPresetDeviceState,
+    prepareOfflineToaster,
+    projectToasterKitToNativePatch,
+} from '#/modules/Toaster/useCases';
+
+import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
+
+type ToasterProcessorLike = {
+    port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
+    process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
+};
+
+type ProcessorConstructor = new (...args: unknown[]) => ToasterProcessorLike;
+
+const SAMPLE_RATE = 48000;
+const FRAMES = 128;
+const HIT_FRAME = FRAMES;
+const RENDER_QUANTA = 156;
+
+function renderHit(
+    Processor: ProcessorConstructor,
+    wasmModule: WebAssembly.Module,
+    deviceState: unknown,
+    velocity: number,
+    configure?: (postMessage: (data: unknown) => void) => void
+): Float32Array {
+    vi.stubGlobal('currentFrame', 0);
+    const processor = new Processor({ processorOptions: { wasmModule } });
+    const onMessage = processor.port.onmessage;
+    if (!onMessage) {
+        throw new Error('Expected the Toaster worklet to handle port messages.');
+    }
+    const postMessage = (data: unknown): void => onMessage({ data });
+    postMessage({ type: 'init' });
+    expect(processor.port.postMessage).toHaveBeenCalledWith({ type: 'ready' });
+
+    prepareOfflineToaster({ deviceId: 'fm-kick-offline', deviceState, port: { postMessage } as MessagePort });
+    configure?.(postMessage);
+    postMessage({ type: 'noteOn', pad: 0, velocity, note: 60, sampleFrame: HIT_FRAME });
+
+    const outputs = makeChannels(2, FRAMES);
+    expect(processor.process([], [outputs])).toBe(true);
+    expect(outputs.every((channel) => channel.every((sample) => sample === 0))).toBe(true);
+
+    const pcm = new Float32Array(RENDER_QUANTA * FRAMES);
+    for (let quantum = 0; quantum < RENDER_QUANTA; quantum++) {
+        vi.stubGlobal('currentFrame', HIT_FRAME + quantum * FRAMES);
+        expect(processor.process([], [outputs])).toBe(true);
+        pcm.set(outputs[0]!, quantum * FRAMES);
+    }
+    expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(pcm.every(Number.isFinite)).toBe(true);
+    return pcm;
+}
+
+function peak(pcm: Float32Array): number {
+    return pcm.reduce((maximum, sample) => Math.max(maximum, Math.abs(sample)), 0);
+}
+
+function bodyFrequency(pcm: Float32Array): number {
+    const body = pcm.subarray(SAMPLE_RATE * 0.12, SAMPLE_RATE * 0.26);
+    const crossings: number[] = [];
+    for (let index = 1; index < body.length; index++) {
+        if (body[index - 1]! <= 0 && body[index]! > 0) {
+            crossings.push(index);
+        }
+    }
+    expect(crossings.length).toBeGreaterThan(4);
+    return (SAMPLE_RATE * (crossings.length - 1)) / (crossings.at(-1)! - crossings[0]!);
+}
+
+async function loadWorklet() {
+    const wasmBytes = readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm'));
+    const wasmModule = new WebAssembly.Module(wasmBytes);
+    const { registry } = installWorkletGlobals<ToasterProcessorLike>();
+    await import('../toasterProcessor');
+    const Processor = registry.get('toaster-processor');
+    if (!Processor) {
+        throw new Error('Expected toaster-processor registration.');
+    }
+
+    return { Processor, wasmModule };
+}
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+});
+
+it('hydrates a saved Metallic Grain kick to pitched, unclipped PCM on a fresh shipped worklet', async () => {
+    const { Processor, wasmModule } = await loadWorklet();
+    const factoryState = getToasterPresetDeviceState('fm-metallic');
+    if (factoryState === null) {
+        throw new Error('Expected a saved Metallic Grain kit.');
+    }
+    const reopenedState: unknown = JSON.parse(JSON.stringify(factoryState));
+    const fresh = renderHit(Processor, wasmModule, factoryState, 100);
+    const reopened = renderHit(Processor, wasmModule, reopenedState, 100);
+    const loud = renderHit(Processor, wasmModule, reopenedState, 127);
+
+    expect(reopened.every((sample, index) => sample === fresh[index])).toBe(true);
+    expect(bodyFrequency(reopened)).toBeGreaterThan(52);
+    expect(bodyFrequency(reopened)).toBeLessThan(56);
+    expect(peak(reopened)).toBeGreaterThan(0.15);
+    expect(peak(loud)).toBeGreaterThan(peak(reopened) * 1.2);
+    expect(peak(loud)).toBeLessThan(0.5);
+    expect(projectToasterKitToNativePatch({ deviceState: reopenedState }).pad0_engine_type).toBe(36);
+});
+
+it('retains 808 playback for a saved pad named FM Kick and for missing kit state', async () => {
+    const { Processor, wasmModule } = await loadWorklet();
+    const legacyState = {
+        version: 1,
+        data: { kit: { pads: [{ name: 'FM Kick', engineType: 'kick-808', drive: 2 }] } },
+    };
+    const render808 = (state: unknown) =>
+        renderHit(Processor, wasmModule, state, 100, (postMessage) => {
+            postMessage({ type: 'padParam', pad: 0, name: 'engine_type', value: 13 });
+        });
+    const legacy = renderHit(Processor, wasmModule, legacyState, 100);
+    const legacyReference = render808(legacyState);
+    const missingState = renderHit(Processor, wasmModule, undefined, 100);
+    const missingReference = render808(undefined);
+    const emptyState = renderHit(Processor, wasmModule, { version: 1, data: { kit: {} } }, 100);
+
+    expect(peak(legacy)).toBeGreaterThan(0.1);
+    expect(legacy.every((sample, index) => sample === legacyReference[index])).toBe(true);
+    expect(peak(missingState)).toBeGreaterThan(0.1);
+    expect(missingState.every((sample, index) => sample === missingReference[index])).toBe(true);
+    expect(missingState.every((sample, index) => sample === emptyState[index])).toBe(true);
+    expect(projectToasterKitToNativePatch({ deviceState: legacyState }).pad0_engine_type).toBe(13);
+    expect(projectToasterKitToNativePatch({ deviceState: undefined }).pad0_engine_type).toBe(13);
+});

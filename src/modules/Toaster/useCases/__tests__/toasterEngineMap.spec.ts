@@ -10,12 +10,11 @@ describe('TOASTER_ENGINE_MAP', () => {
         const allEngines = Object.keys(TOASTER_ENGINE_MAP) as DrumEngineType[];
         expect(allEngines.length).toBeGreaterThanOrEqual(25);
 
-        // Every value is a non-negative integer within the 0–28 range the
-        // comment documents (0-12 generic, 13-28 circuit-faithful).
+        // Generic and circuit voices use 0–28. FM Kick has a distinct wire ID.
         for (const engine of allEngines) {
             const index = TOASTER_ENGINE_MAP[engine];
             expect(index).toBeGreaterThanOrEqual(0);
-            expect(index).toBeLessThanOrEqual(28);
+            expect(index <= 28 || engine === 'fm-kick').toBe(true);
             expect(Number.isInteger(index)).toBe(true);
         }
     });
@@ -23,6 +22,11 @@ describe('TOASTER_ENGINE_MAP', () => {
     it('maps 808 kick to index 13 and 909 kick to 14', () => {
         expect(TOASTER_ENGINE_MAP['kick-808']).toBe(13);
         expect(TOASTER_ENGINE_MAP['kick-909']).toBe(14);
+    });
+
+    it('maps FM Kick to wire ID 36 for both legacy and named modal kits', () => {
+        expect(getToasterEngineId('fm-kick', undefined)).toBe(36);
+        expect(getToasterEngineId('fm-kick', 'named')).toBe(36);
     });
 
     it('maps CR-78 engines to indices 27-28', () => {

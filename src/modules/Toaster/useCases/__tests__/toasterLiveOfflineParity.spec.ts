@@ -176,6 +176,7 @@ describe('Toaster live/offline parity', () => {
 
         prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
 
+        expect(padValue(sent, 0, 'engine_type')).toBe(36);
         expect(padValue(sent, 1, 'engine_type')).toBe(TOASTER_ENGINE_MAP['fm-perc']);
         expect(padValue(sent, 1, 'mod_ratio')).toBe(2.3);
         expect(padValue(sent, 1, 'mod_amount')).toBe(3);
@@ -244,6 +245,7 @@ describe('Toaster live/offline parity', () => {
         expect(reloaded).toEqual(initial);
         expect(offline).toEqual(initial);
         expect(initial).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
+        expect(padValue(initial, 0, 'engine_type')).toBe(36);
         expect(padValue(initial, 1, 'mod_ratio')).toBe(2.3);
         expect(padValue(initial, 1, 'mod_amount')).toBe(3);
         expect(padValue(initial, 1, 'feedback')).toBe(0.2);

@@ -1,5 +1,5 @@
 use assert_no_alloc::assert_no_alloc;
-use daw_dsp::toaster::{engine::ToasterEngine, engines::DrumEngineType};
+use daw_dsp::toaster::{engine::ToasterEngine, engines::DrumEngineType, pad::FM_KICK_WIRE_ID};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -17,7 +17,12 @@ fn engine_for(sample_rate: f32, kind: DrumEngineType, drive: f32, enabled: bool)
     if enabled {
         engine.set_param("circuit_crunch", 1.0);
     }
-    engine.set_pad_param(PAD, "engine_type", kind as u8 as f32);
+    let wire_id = if kind == DrumEngineType::FmKick {
+        FM_KICK_WIRE_ID
+    } else {
+        kind as u32
+    };
+    engine.set_pad_param(PAD, "engine_type", wire_id as f32);
     engine.set_pad_param(PAD, "drive", drive);
     engine
 }
@@ -73,7 +78,7 @@ fn relative_shape_change(dry: &[f32], driven: &[f32]) -> f64 {
 }
 
 #[test]
-fn circuit_crunch_shapes_each_808_909_and_cr78_voice_at_both_velocities_and_sample_rates() {
+fn circuit_crunch_shapes_circuit_voices_and_fm_kick_at_both_velocities_and_sample_rates() {
     for kind in DrumEngineType::ALL {
         if kind.index() < DrumEngineType::Kick808.index() {
             continue;
