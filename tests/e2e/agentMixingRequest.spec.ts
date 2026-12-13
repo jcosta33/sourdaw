@@ -191,9 +191,13 @@ async function fixtureState(page: Page, subjects: FixtureSubjects) {
     }, subjects);
 }
 
-type ProbeClock = { ordinal: number; raw: number; native: number | null; length: number };
-type ProbeBlock = { frame: number; selected: number[]; upstream: number[]; clock: ProbeClock };
-type OnsetHistory = { rows: number[]; count: number; threshold: number };
+type ProbeBlock = {
+    frame: number;
+    selected: number[];
+    upstream: number[];
+    clock: { ordinal: number; raw: number; native: number | null; length: number };
+};
+
 type SourceStart = {
     accepted: boolean;
     side: 'baseline' | 'preview';
@@ -207,6 +211,43 @@ type SourceStart = {
     frames: number;
     expectedFrames: number;
 };
+
+type Invocation = {
+    start: SourceStart;
+    buffer: AudioBuffer | null;
+    before: number;
+    after: number;
+    capturedBlocks: number;
+    immediate: boolean;
+};
+
+type OnsetCrossing = { native: number | null; index: number; length: number; threshold: number };
+
+type AuditionFit = {
+    residual: number;
+    bestShift: number;
+    audioFrame: number;
+    startLagFrames: number;
+    count: number;
+    windowEndFrame: number;
+    outputEnergy: number;
+    upstreamEnergy: number;
+};
+type ReferenceEvidence = {
+    invocation: [number, number];
+    search?: [number, number];
+    matches?: number[];
+    firstSound?: number;
+    prefix?: [number, number];
+    fitted?: number[];
+    onset: OnsetCrossing | null;
+};
+type AuditionReference =
+    | { status: 'pending' }
+    | { status: 'refused'; reason: string; evidence: ReferenceEvidence }
+    | { status: 'dated'; result: AuditionFit; evidence: ReferenceEvidence };
+
+type OnsetHistory = { rows: number[]; count: number; threshold: number };
 declare global {
     var __auditionStartLagFrames: number | undefined;
     var measuredAuditionProbe:
@@ -222,16 +263,7 @@ declare global {
               gateCuts: () => { toPreviewOutput: boolean; time: number; calledAt: number; stack: string }[];
               resumeCalls: () => { time: number; frame: number; calledAt: number; stack: string }[];
               failureReceipt: () => Promise<unknown>;
-              residual: () => {
-                  residual: number;
-                  bestShift: number;
-                  audioFrame: number;
-                  startLagFrames: number;
-                  outputEnergy: number;
-                  upstreamEnergy: number;
-                  count: number;
-                  windowEndFrame: number;
-              } | null;
+              residual: () => AuditionReference;
           }
         | undefined;
 }
@@ -350,6 +382,7 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
             this.port.postMessage({ ready: true });
         }
         const samples = inputs[0]?.[0] ?? [];
+        const native = phaseDate(this, phase, output.length, frame);
         if (this.capture && (!this.found || this.afterCrossing++ < 2)) {
             let first = -1;
             let crossing = -1;
@@ -365,7 +398,7 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
             this.history[offset] = this.ordinal;
             this.history[offset + 1] = currentFrame;
             this.history[offset + 2] = frame;
-            this.history[offset + 3] = phaseDate(this, phase, output.length, frame) ?? -1;
+            this.history[offset + 3] = native ?? -1;
             this.history[offset + 4] = samples.length;
             this.history[offset + 5] = first;
             this.history[offset + 6] = crossing;
@@ -378,7 +411,10 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
         for (let index = 0; index < samples.length; index++) {
             if (Math.abs(samples[index]) >= this.threshold) {
                 this.found = true;
-                this.port.postMessage({ onsetFrame: frame + index });
+                this.port.postMessage({
+                    onsetFrame: frame + index,
+                    onsetCrossing: { native, index, length: samples.length, threshold: this.threshold },
+                });
                 break;
             }
         }
@@ -469,6 +505,9 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         }
         const blocks: ProbeBlock[] = [];
         const starts: SourceStart[] = [];
+        let armedSide: SourceStart['side'] | null = null;
+        let invocation: Invocation | null = null;
+        let onsetCrossing: OnsetCrossing | null = null;
         const module = new Blob([processorSource], { type: 'text/javascript' });
         const url = URL.createObjectURL(module);
         try {
@@ -476,7 +515,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         } finally {
             URL.revokeObjectURL(url);
         }
-        const futurePhaseStart = () => Math.ceil((context.currentTime * context.sampleRate) / 128) * 128 + 4096;
+        // Give the worklet eight quanta to come online without waiting for phase before the click.
+        const futurePhaseStart = () => Math.ceil((context.currentTime * context.sampleRate) / 128) * 128 + 1024;
         const schedulePhase = (node: AudioWorkletNode, start: number): 'scheduled' | 'unavailable' => {
             try {
                 const phase = node.parameters.get('phase');
@@ -518,6 +558,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             onsetNode?.disconnect();
             onsetNode = null;
             onsetFrame = null;
+            onsetCrossing = null;
+            armedSide = null;
         };
         const sideBuffer = (side: 'baseline' | 'preview') => (side === 'baseline' ? baseline : proposal).buffer;
         const firstSoundingIndex = (side: 'baseline' | 'preview') =>
@@ -526,10 +568,11 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 .findIndex((sample) => sample !== 0);
         const armOnset = async (side: 'baseline' | 'preview') => {
             disconnectOnset();
+            armedSide = side;
             // Half the first sounding sample: an exact-zero test on a tiny first sample turns any sub-sample
             // sliver into a one-frame-early onset, while an integer start reproduces the sample exactly.
             const threshold = Math.abs(sideBuffer(side).getChannelData(0)[firstSoundingIndex(side)]) / 2;
-            const phaseStart = Math.ceil((context.currentTime * context.sampleRate) / 128) * 128 + 1024;
+            const phaseStart = futurePhaseStart();
             const capture = armCount++ === 0;
             const node = new AudioWorkletNode(context, 'measured-audition-onset', {
                 numberOfInputs: 1,
@@ -540,7 +583,14 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             onsetPhase = schedulePhase(node, phaseStart);
             const ready = Promise.withResolvers<void>();
             node.port.onmessage = (
-                event: MessageEvent<{ ready?: true; onsetFrame?: number; flushed?: true } & Partial<OnsetHistory>>
+                event: MessageEvent<
+                    {
+                        ready?: true;
+                        onsetFrame?: number;
+                        onsetCrossing?: OnsetCrossing;
+                        flushed?: true;
+                    } & Partial<OnsetHistory>
+                >
             ) => {
                 if (
                     event.data.flushed &&
@@ -556,6 +606,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 }
                 if (node === onsetNode && event.data.onsetFrame !== undefined) {
                     onsetFrame = event.data.onsetFrame;
+                    onsetCrossing = event.data.onsetCrossing ?? null;
                 }
             };
             node.connect(silentPull);
@@ -620,8 +671,23 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                             source.connect(onsetNode);
                         }
                         stallMainThread(now);
+                        const before = Math.round(context.currentTime * context.sampleRate);
                         const result = Reflect.apply(start, node, startArgs);
+                        const after = Math.round(context.currentTime * context.sampleRate);
                         startRecord.accepted = true;
+                        const [when, offset] = startArgs;
+                        invocation = {
+                            start: startRecord,
+                            buffer: source.buffer,
+                            before,
+                            after,
+                            capturedBlocks: blocks.length,
+                            immediate:
+                                startArgs.length <= 2 &&
+                                (offset === undefined || offset === 0) &&
+                                (when === undefined ||
+                                    (typeof when === 'number' && Number.isFinite(when) && when >= 0 && when <= now)),
+                        };
                         return result;
                     },
                 });
@@ -677,6 +743,254 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 },
             });
         };
+        const QUANTUM = 128;
+        const PREFIX = 256;
+        const FIT_DELAY = 4 * QUANTUM;
+        const FIT_BLOCKS = 8;
+
+        type DatedBlock = ProbeBlock & { clock: ProbeBlock['clock'] & { native: number } };
+
+        function hasNativeDate(block: ProbeBlock): block is DatedBlock {
+            const { native, ordinal, length } = block.clock;
+            return (
+                native !== null &&
+                Number.isSafeInteger(native) &&
+                native % QUANTUM === 0 &&
+                Number.isSafeInteger(ordinal) &&
+                length === QUANTUM
+            );
+        }
+
+        function datedWindow(blocks: ProbeBlock[], from: number, until: number): DatedBlock[] | null {
+            const index = blocks.findIndex((block) => block.clock.native === from);
+            const count = (until - from) / QUANTUM;
+            if (index < 0 || blocks.length - index < count) {
+                return null;
+            }
+            const window = blocks.slice(index, index + count);
+            const ordinal = window[0].clock.ordinal;
+            if (
+                window.every(
+                    (block, i): block is DatedBlock =>
+                        hasNativeDate(block) &&
+                        block.clock.native === from + i * QUANTUM &&
+                        block.clock.ordinal === ordinal + i
+                )
+            ) {
+                return window;
+            }
+            return null;
+        }
+
+        function matchingPrefix(
+            samples: ReadonlyArray<number> | Float32Array,
+            index: number,
+            prefix: number[],
+            gain: number
+        ) {
+            return prefix.every((expected, i) => Math.fround(samples[index + i] * gain) === expected);
+        }
+
+        function sourcePrefixUnique(source: Float32Array, gain: number, prefix: number[], first: number) {
+            for (let i = 0; i + PREFIX <= source.length; i++) {
+                if (i !== first && matchingPrefix(source, i, prefix, gain)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        function outputPrefixDates(
+            samples: number[],
+            windowStart: number,
+            first: number,
+            last: number,
+            prefix: number[]
+        ) {
+            const dates: number[] = [];
+            for (let date = first; date <= last; date++) {
+                if (matchingPrefix(samples, date - windowStart, prefix, 1)) {
+                    dates.push(date);
+                }
+            }
+            return dates;
+        }
+
+        function onsetAgrees(onset: OnsetCrossing | null, origin: number, source: Float32Array) {
+            if (onset === null || onset.native === null) {
+                return true;
+            }
+            const offset = onset.native - origin;
+            if (onset.length !== QUANTUM || offset < 0) {
+                return false;
+            }
+            return (
+                source.subarray(offset, offset + QUANTUM).findIndex((sample) => Math.abs(sample) >= onset.threshold) ===
+                onset.index
+            );
+        }
+
+        function fitAuditionPcm(
+            fitted: ProbeBlock[],
+            audioFrame: number,
+            startFrame: number,
+            expected: Float32Array,
+            gain: number
+        ): AuditionFit {
+            let residual = Infinity;
+            let bestShift = 0;
+            for (let shift = -256; shift <= 256; shift++) {
+                let maximum = 0;
+                for (const block of fitted) {
+                    for (let index = 0; index < block.selected.length; index++) {
+                        const expectedIndex = block.frame - audioFrame + index + shift;
+                        maximum = Math.max(
+                            maximum,
+                            Math.abs(block.selected[index] - (expected[expectedIndex] ?? 0) * gain)
+                        );
+                    }
+                }
+                if (maximum < residual || (maximum === residual && Math.abs(shift) < Math.abs(bestShift))) {
+                    residual = maximum;
+                    bestShift = shift;
+                }
+            }
+            return {
+                residual,
+                bestShift,
+                audioFrame,
+                startLagFrames: audioFrame - startFrame,
+                count: 1024,
+                windowEndFrame: fitted.at(-1)!.frame + QUANTUM,
+                outputEnergy: fitted.reduce((sum, block) => sum + block.selected.reduce((n, x) => n + x * x, 0), 0),
+                upstreamEnergy: fitted.reduce((sum, block) => sum + block.upstream.reduce((n, x) => n + x * x, 0), 0),
+            };
+        }
+
+        function ownsStart(invocation: Invocation, side: SourceStart['side'], buffer: AudioBuffer, startCount: number) {
+            const { start } = invocation;
+            return (
+                startCount === 1 &&
+                start.accepted &&
+                invocation.immediate &&
+                start.side === side &&
+                invocation.buffer === buffer &&
+                start.frames === buffer.length &&
+                start.frames === start.expectedFrames &&
+                start.gain > 0 &&
+                start.gain <= 1 &&
+                start.gain === Math.fround(start.expectedGain)
+            );
+        }
+
+        function invocationBracket(before: number, after: number) {
+            return (
+                Number.isSafeInteger(before) &&
+                Number.isSafeInteger(after) &&
+                before >= QUANTUM &&
+                before % QUANTUM === 0 &&
+                after % QUANTUM === 0 &&
+                before <= after &&
+                after - before <= QUANTUM
+            );
+        }
+
+        function lastDate(blocks: ProbeBlock[]) {
+            return blocks.findLast(hasNativeDate)?.clock.native ?? -1;
+        }
+
+        function dateAuditionPcm(
+            blocks: ProbeBlock[],
+            invocation: Invocation,
+            startCount: number,
+            side: SourceStart['side'],
+            buffer: AudioBuffer,
+            tapScheduled: boolean,
+            onset: OnsetCrossing | null
+        ): AuditionReference {
+            const { start, before, after } = invocation;
+            const evidence: ReferenceEvidence = { invocation: [before, after], onset };
+            const refused = (reason: string): AuditionReference => ({ status: 'refused', reason, evidence });
+            if (!ownsStart(invocation, side, buffer, startCount) || !invocationBracket(before, after)) {
+                return refused(
+                    'the accepted immediate start does not own the armed retained source or invocation bracket'
+                );
+            }
+            if (!tapScheduled) {
+                return refused('the selected-output phase was not scheduled');
+            }
+            const source = buffer.getChannelData(0);
+            const first = source.findIndex((sample) => sample !== 0);
+            if (first < 0 || first + PREFIX > source.length || first + PREFIX > FIT_DELAY) {
+                return refused('the retained source has no complete early sounding prefix');
+            }
+
+            // currentTime brackets the native call. The following quantum allows the render thread to see the start.
+            // Every candidate frame in that interval is searched, including non-quantum matches that must be rejected.
+            const searchStart = before - QUANTUM;
+            const lastOrigin = Math.max(before + QUANTUM, after);
+            const searchEnd = Math.ceil((lastOrigin + first + PREFIX) / QUANTUM) * QUANTUM;
+            evidence.search = [searchStart, searchEnd];
+            const expired =
+                blocks.length - invocation.capturedBlocks >= 64 + Math.ceil((before - start.frame) / QUANTUM);
+            const pending = (until: number, reason: string): AuditionReference =>
+                expired || lastDate(blocks) >= until - QUANTUM ? refused(reason) : { status: 'pending' };
+            const window = datedWindow(blocks, searchStart, searchEnd);
+            if (window === null) {
+                return pending(searchEnd, 'the complete prefix search lacks consecutive admitted native dates');
+            }
+            if (window.some(({ selected }) => selected.length > 0 && selected.length !== QUANTUM)) {
+                return refused('the prefix search contains a partial output quantum');
+            }
+            const known = Array.from(source.subarray(first, first + PREFIX), (sample) =>
+                Math.fround(sample * start.gain)
+            );
+            if (known[0] === 0 || !sourcePrefixUnique(source, start.gain, known, first)) {
+                return refused('the gained prefix is not unique in the retained source');
+            }
+            const samples = window.flatMap(({ selected }) =>
+                selected.length === 0 ? Array<number>(QUANTUM).fill(0) : selected
+            );
+            const dates = outputPrefixDates(samples, searchStart, before + first, lastOrigin + first, known);
+            evidence.matches = dates.slice(0, 4);
+            if (dates.length !== 1) {
+                return refused(dates.length === 0 ? 'the known gained prefix is absent' : 'competing gained prefixes');
+            }
+            const sound = dates[0];
+            const origin = sound - first;
+            evidence.firstSound = sound;
+            evidence.prefix = [sound, sound + PREFIX];
+            if (origin % QUANTUM !== 0 || searchEnd > origin + FIT_DELAY) {
+                return refused('the dated prefix conflicts with the immediate start or overlaps the fit window');
+            }
+            const sounded = window.filter(
+                ({ clock }) => clock.native < sound + PREFIX && clock.native + QUANTUM > sound
+            );
+            if (sounded.some(({ selected }) => selected.length !== QUANTUM)) {
+                return refused('the prefix contains a missing output quantum');
+            }
+            if (!onsetAgrees(onset, origin, source)) {
+                return refused('independently dated pre-gain input conflicts with the selected output');
+            }
+
+            const fitStart = origin + FIT_DELAY;
+            const fitEnd = fitStart + FIT_BLOCKS * QUANTUM;
+            const fit = datedWindow(blocks, fitStart, fitEnd);
+            if (fit === null) {
+                return pending(fitEnd, 'the fit lacks eight consecutive native output quanta at the source fence');
+            }
+            evidence.fitted = fit.map(({ clock }) => clock.native);
+            if (fit.some(({ selected }) => selected.length !== QUANTUM)) {
+                return refused('the fit has a missing or partial PCM quantum');
+            }
+            const fitted = fit.map((block) => ({ ...block, frame: block.clock.native }));
+            return {
+                status: 'dated',
+                result: fitAuditionPcm(fitted, origin, start.frame, source, start.expectedGain),
+                evidence,
+            };
+        }
+
         // Failure receipt helpers operate only on copied PCM and observer metadata.
         type Continuation = 'agrees' | 'disagrees' | 'unavailable';
         type Candidate = { block: number; index: number; date: number; continuation: Continuation };
@@ -1017,14 +1331,31 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             }
             return candidate;
         };
+        const reference = (): AuditionReference => {
+            if (invocation === null || armedSide === null) {
+                return { status: 'pending' };
+            }
+            return dateAuditionPcm(
+                blocks,
+                invocation,
+                starts.length,
+                armedSide,
+                sideBuffer(armedSide),
+                tapPhase === 'scheduled',
+                onsetCrossing
+            );
+        };
         const buildFailureReceipt = (start: SourceStart, history: OnsetHistory | null) => {
-            const result = window.measuredAuditionProbe?.residual() ?? null;
             const supportedStart = supportsAttribution(start);
             const firstExpected = firstSoundingIndex(start.side);
             const source = sideBuffer(start.side).getChannelData(0);
             const input = { start, source, firstExpected };
             const origin = onsetFrame === null || firstExpected < 0 ? null : onsetFrame - firstExpected;
             const fitted = origin === null ? [] : blocks.filter((block) => block.frame >= origin + 512).slice(0, 8);
+            let result: AuditionFit | null = null;
+            if (origin !== null && fitted.length === 8) {
+                result = fitAuditionPcm(fitted, origin, start.frame, source, start.expectedGain);
+            }
             const expectedPrefix = firstExpected >= 0 ? Array.from(source.subarray(0, firstExpected + 256)) : [];
             const matches = findOutputCandidates(input, supportedStart);
             const sourceMatches = countSourcePrefixes(input);
@@ -1039,6 +1370,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 start,
                 onsetFrame,
                 result,
+                reference: reference(),
                 firstExpected,
                 expectedPrefix,
                 ...operands,
@@ -1074,6 +1406,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 disconnectOnset();
                 blocks.length = 0;
                 starts.length = 0;
+                invocation = null;
             },
             close: () => {
                 context.resume = originalResume;
@@ -1095,57 +1428,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 const history = await readOnsetHistory();
                 return buildFailureReceipt(start, history);
             },
-            residual: () => {
-                const start = starts.at(-1);
-                if (start === undefined) {
-                    return null;
-                }
-                if (onsetFrame === null) {
-                    return null;
-                }
-                const expected = sideBuffer(start.side).getChannelData(0);
-                // The onset is where the buffer's first sounding sample sounded, so the buffer starts that much earlier.
-                const audioFrame = onsetFrame - firstSoundingIndex(start.side);
-                const selectedBlocks = blocks.filter((block) => block.frame >= audioFrame + 512).slice(0, 8);
-                if (selectedBlocks.length !== 8) {
-                    return null;
-                }
-                let residual = Infinity;
-                let bestShift = 0;
-                for (let shift = -256; shift <= 256; shift++) {
-                    let maximum = 0;
-                    for (const block of selectedBlocks) {
-                        for (let index = 0; index < block.selected.length; index++) {
-                            const expectedIndex = block.frame - audioFrame + index + shift;
-                            maximum = Math.max(
-                                maximum,
-                                Math.abs(block.selected[index] - (expected[expectedIndex] ?? 0) * start.expectedGain)
-                            );
-                        }
-                    }
-                    if (maximum < residual || (maximum === residual && Math.abs(shift) < Math.abs(bestShift))) {
-                        residual = maximum;
-                        bestShift = shift;
-                    }
-                }
-                return {
-                    residual,
-                    bestShift,
-                    audioFrame,
-                    startLagFrames: audioFrame - start.frame,
-                    count: 1024,
-                    // One render quantum past the last block read.
-                    windowEndFrame: selectedBlocks.at(-1)!.frame + 128,
-                    outputEnergy: selectedBlocks.reduce(
-                        (sum, block) => sum + block.selected.reduce((n, x) => n + x * x, 0),
-                        0
-                    ),
-                    upstreamEnergy: selectedBlocks.reduce(
-                        (sum, block) => sum + block.upstream.reduce((n, x) => n + x * x, 0),
-                        0
-                    ),
-                };
-            },
+            residual: reference,
         };
     }, probeArguments);
 }
@@ -1641,22 +1924,26 @@ test('auditions one genuine retained measured request before Confirm without pro
                         side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
                     );
                     await expect
-                        .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual() ?? null))
-                        .not.toBeNull();
-                    const observed = await page.evaluate(() => ({
-                        result: window.measuredAuditionProbe?.residual(),
-                        starts: window.measuredAuditionProbe?.starts,
-                    }));
+                        .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual().status))
+                        .toMatch(/^(dated|refused)$/);
+                    const observed = await page.evaluate(() => {
+                        const probe = window.measuredAuditionProbe;
+                        return { reference: probe?.residual(), starts: probe?.starts };
+                    });
+                    if (observed.reference?.status !== 'dated') {
+                        throw new Error(`Audition PCM date refused. ${JSON.stringify(observed.reference)}`);
+                    }
+                    const result = observed.reference.result;
                     expect(observed.starts).toHaveLength(1);
                     expectProductStart(observed.starts?.[0], side === 'Baseline' ? 'baseline' : 'preview');
-                    expect(observed.result?.outputEnergy).toBeGreaterThan(0);
+                    expect(result.outputEnergy).toBeGreaterThan(0);
                     // The programme window was read inside the pass already scheduled before the click.
-                    expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
-                    expect(observed.result?.upstreamEnergy).toBeGreaterThan(0);
-                    expect(observed.result?.residual).toBeLessThan(0.00001);
-                    expect(observed.result?.bestShift).toBe(0);
+                    expect(result.windowEndFrame).toBeLessThanOrEqual(seamFrame);
+                    expect(result.upstreamEnergy).toBeGreaterThan(0);
+                    expect(result.residual).toBeLessThan(0.00001);
+                    expect(result.bestShift).toBe(0);
                     expect(
-                        observed.result?.startLagFrames,
+                        result.startLagFrames,
                         `the source sounded ${injectedLag} frames after the product's start call`
                     ).toBeGreaterThanOrEqual(injectedLag);
                     expect(await projectTruth(page)).toEqual(beforeAudition);
