@@ -2,12 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { kneadStore, defaultKneadState } from '../../stores/kneadStore';
 import { analyzeClipPitch } from '../analyzeClipPitch';
+import { kneadClipOperations } from '../kneadClipOperations';
 import { resetKneadForProject } from '../resetKneadForProject';
 import { updateClipKneadState } from '../updateClipKneadState';
 
-const { analyzePitchForClip, updateClipInStore, analysisTrackStore, rootState } = vi.hoisted(() => ({
+const { analyzePitchForClip, analysisTrackStore, rootState } = vi.hoisted(() => ({
     analyzePitchForClip: vi.fn(),
-    updateClipInStore: vi.fn(),
     analysisTrackStore: {
         value: {
             tracks: [] as Array<{
@@ -64,26 +64,17 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     analyzePitchForClip,
 }));
 
-// `updateClipInStore` is the persisted-clip boundary: a clip's `kneadState` is
-// authored only through it. Stubbing it lets the tests below observe exactly
-// when the analysis chain writes project state.
-vi.mock('#/modules/Arrangement/stores', () => ({
-    updateClipInStore,
-    trackStore: analysisTrackStore,
-}));
+// The engine uses a stable track snapshot while the real port reader receives
+// its Arrangement fake through the production configure function.
+vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: analysisTrackStore }));
 
-vi.mock('../kneadClipOperations', () => ({
-    kneadClipOperations: {
-        read: () => ({
-            captureRootIdentity: () => rootState.value,
-            updateState: (clipId: string, kneadState: unknown) =>
-                updateClipInStore(clipId, (clip: object) => ({ ...clip, kneadState })),
-        }),
-    },
-}));
+const updateState = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateState']>(() => true);
+const updateAudio = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateAudio']>(() => true);
+const captureRootIdentity = (): string => rootState.value;
 
 describe('analyzeClipPitch', () => {
     beforeEach(() => {
+        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
         vi.clearAllMocks();
         rootState.value = 'test-root';
         analysisTrackStore.value.tracks = [];
@@ -201,9 +192,8 @@ describe('analyzeClipPitch', () => {
     // the moment a clip is selected while pitch mode is the open audio-edit
     // mode (asserted by KneadEditor.spec's own 'triggers analysis when no
     // contour has been computed yet'). Analysis completing must leave the
-    // clip's persisted `kneadState` untouched — `updateClipInStore` is the only
-    // route to it — while the editor and engine still get the blobs from the
-    // Knead store. Before the transient/persisting split, the ingest seeded a
+    // clip's persisted `kneadState` untouched while the editor and engine still
+    // get the blobs from the Knead store. Before the transient/persisting split, the ingest seeded a
     // default settings object (blobs included) onto a clip nobody edited: a
     // dirty project from browsing, written as if chosen and CRDT-synced.
     it('completes analysis without authoring the clip persisted kneadState (#2557)', async () => {
@@ -230,7 +220,7 @@ describe('analyzeClipPitch', () => {
         expect(clipState?.blobs.length).toBeGreaterThan(0);
         expect(clipState?.retuneSpeedMs).toBe(25);
         // The persisted clip is unchanged: no blobs, no seeded defaults.
-        expect(updateClipInStore).not.toHaveBeenCalled();
+        expect(updateState).not.toHaveBeenCalled();
     });
 
     // Regression (#2557), the other half of the contract: the persisted state
@@ -252,21 +242,14 @@ describe('analyzeClipPitch', () => {
             });
         });
         await analyzeClipPitch('c1');
-        updateClipInStore.mockClear();
-        updateClipInStore.mockImplementation((_clipId: string, updater: (clip: { fileId: string }) => unknown) =>
-            updater({ fileId: 'file-1' })
-        );
-
+        updateState.mockClear();
         updateClipKneadState('c1', (state) => ({ ...state, retuneSpeedMs: 80 }));
 
-        expect(updateClipInStore).toHaveBeenCalledTimes(1);
-        const persisted = updateClipInStore.mock.results[0]?.value as {
-            fileId: string;
-            kneadState: { retuneSpeedMs: number; blobs: unknown[] };
-        };
-        expect(persisted.fileId).toBe('file-1');
-        expect(persisted.kneadState.retuneSpeedMs).toBe(80);
-        expect(persisted.kneadState.blobs.length).toBeGreaterThan(0);
+        expect(updateState).toHaveBeenCalledTimes(1);
+        const [clipId, persisted] = updateState.mock.calls[0]!;
+        expect(clipId).toBe('c1');
+        expect(persisted.retuneSpeedMs).toBe(80);
+        expect(persisted.blobs.length).toBeGreaterThan(0);
     });
 
     it('does not ingest blobs when the engine resolves a clip with no buffer', async () => {

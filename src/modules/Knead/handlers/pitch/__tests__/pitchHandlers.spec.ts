@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore, type Clip } from '#/modules/Arrangement/stores';
 import { updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
-import { kneadClipOperations } from '../../../useCases/kneadClipOperations';
 
 import { getPitchHandlers } from '../../../useCases/getPitchHandlers';
+import { kneadClipOperations } from '../../../useCases/kneadClipOperations';
 import { handleCommitPitchEdit } from '../handleCommitPitchEdit';
 import { handleRestoreClipFileId } from '../handleRestoreClipFileId';
 
@@ -20,9 +20,6 @@ describe('Command Pitch Handlers', () => {
             updateState: updateKneadClipState,
             captureRootIdentity,
         });
-        // Clip has no declared `fileId`, but pitch handlers read it as a legacy extra
-        // property (see findPitchEditClip). Build the clip as a standalone value so the
-        // extra property survives without tripping excess-property checks.
         const pitchClip = {
             id: 'c1',
             trackId: 't1',

@@ -39,6 +39,12 @@ describe('Arrangement Knead operations', () => {
         expect(clip()).toMatchObject({ fileId: 'render.wav', audioBufferId: 'render-buffer', name: 'kept' });
         expect(updateKneadClipState('c1', state)).toBe(true);
         expect(clip().kneadState).toEqual(state);
+        expect(clip()).toMatchObject({
+            fileId: 'render.wav',
+            audioBufferId: 'render-buffer',
+            name: 'kept',
+            kneadState: state,
+        });
     });
     it('refuses mismatched, missing and non-audio targets without replacing the store', () => {
         const before = trackStore.value;

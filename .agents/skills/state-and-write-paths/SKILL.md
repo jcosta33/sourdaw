@@ -52,7 +52,7 @@ Foreign modules may `useStore` / select. A business store is written only by its
 
 **Enforced by:** ESLint `sourdaw/no-foreign-store-write` (**error**) for foreign-module writes; dependency-cruiser `components-no-business-store-access` (**error**); an owner's write outside a transaction is review only.
 
-A lower-tier feature that cannot import its owner without a cycle receives narrow owner operations through a composition-registered port. Async publication must check the active project and the source it captured; an obsolete operation does not publish or create history.
+A feature that cannot import its owner because of a tier restriction or a module cycle receives narrow owner operations through a composition-registered port. Async publication must check the active project and the source it captured; obsolete work does not publish clip state or create history.
 
 ### 4. Project truth is serializable; engine/runtime state is not
 

@@ -1,6 +1,6 @@
-import { resolveEligibleClipWriteTarget } from '#/modules/Arrangement/stores';
 import { logger } from '#/infra/logger/appLogger';
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
+import { resolveEligibleClipWriteTarget } from '#/modules/Arrangement/stores';
 import { commitPitchEdit as renderPitchEdit } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { basename_from_path } from '#/utils/path-basename';
