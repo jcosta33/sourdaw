@@ -60,7 +60,7 @@ Update the changed parameter, the changed routing edge, the affected nodes. Neve
 
 Rebuild the graph from project truth. Never piggyback on live playback state or UI timing.
 
-Own and release offline graph and resampling resources at their operation boundaries; use `AudioBuffer` for PCM allocation. Follow the [offline ownership contract](../../../docs/architecture/01-system.md#74-runtime-state-is-runtime-owned) for cancellation, settlement and adapter-specific rules.
+Own and release offline graph and resampling resources at their operation boundaries. Use `AudioBuffer` for PCM allocation. Follow the [offline ownership contract](../../../docs/architecture/01-system.md#74-runtime-state-is-runtime-owned) for cancellation, settlement and adapter-specific rules.
 
 **Why:** the live engine carries transient runtime state; reusing it makes exports non-deterministic.
 
