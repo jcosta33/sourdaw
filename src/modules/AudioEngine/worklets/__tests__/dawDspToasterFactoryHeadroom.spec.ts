@@ -13,9 +13,18 @@ import { initSync, ToasterInstance } from '../../wasm/daw_dsp.js';
 
 const BLOCK = 128;
 const CHANNEL_STRIDE = 4_096;
-const SIX_PADS = [0, 1, 2, 3, 4, 5];
+const SIX_PADS = [0, 1, 2, 3, 4, 5] as const;
+/** Keep simultaneous factory hits below full scale with 1 dB of headroom. */
 const HEADROOM_PEAK = 10 ** (-1 / 20);
 const wasm = initSync({ module: new WebAssembly.Module(readFileSync('public/wasm/daw-dsp/daw_dsp_bg.wasm')) });
+
+const FACTORY_KITS = [
+    ...getToasterPresets()
+        // Metallic Grain's voice and accent calibration is tracked together in #8227.
+        .filter(({ id }) => id !== 'fm-metallic')
+        .map(({ id, name }) => ({ name, state: getToasterPresetDeviceState(id) })),
+    { name: 'newly inserted Plain Bread', state: createDefaultToasterDeviceState() },
+] as const;
 
 type Patch = ReturnType<typeof projectToasterKitToNativePatch>;
 type Accent = {
@@ -75,16 +84,8 @@ function measureAccent(patch: Patch, { rate, order, velocity, routed = [] }: Acc
     }
 }
 
-const factoryKits = [
-    ...getToasterPresets()
-        // Metallic Grain's voice and accent calibration is tracked together in #8227.
-        .filter(({ id }) => id !== 'fm-metallic')
-        .map(({ id, name }) => ({ name, state: getToasterPresetDeviceState(id) })),
-    { name: 'newly inserted Plain Bread', state: createDefaultToasterDeviceState() },
-];
-
-describe.each([44_100, 48_000, 96_000])('shipped Toaster six-pad accents at %d Hz', (rate) => {
-    it.each(factoryKits)('leaves 1 dB of headroom and keeps velocity dynamics on $name', ({ state }) => {
+describe.each([44_100, 48_000, 96_000] as const)('shipped Toaster six-pad accents at %d Hz', (rate) => {
+    it.each(FACTORY_KITS)('leaves 1 dB of headroom and keeps velocity dynamics on $name', ({ state }) => {
         if (!state) {
             throw new Error('Expected the factory kit to serialize');
         }
@@ -107,7 +108,7 @@ describe.each([44_100, 48_000, 96_000])('shipped Toaster six-pad accents at %d H
 it.each([
     { id: 'init', originalKickLevel: 0.74 },
     { id: '808-classic', originalKickLevel: 0.8 },
-])('keeps the six isolated voices in balance across velocities on $id', ({ id, originalKickLevel }) => {
+] as const)('keeps the six isolated voices in balance across velocities on $id', ({ id, originalKickLevel }) => {
     const state = getToasterPresetDeviceState(id);
     expect(state).not.toBeNull();
     const patch = projectToasterKitToNativePatch({ deviceState: state });
@@ -126,7 +127,7 @@ it.each([
 it.each([
     { id: 'sp1200-crunch', order: SIX_PADS, routed: SIX_PADS },
     { id: 'glitch-bread', order: SIX_PADS.toReversed(), routed: [0, 1, 2, 4, 5] },
-])('retains headroom when routed taps bypass the parent lo-fi on $id', ({ id, order, routed }) => {
+] as const)('retains headroom when routed taps bypass the parent lo-fi on $id', ({ id, order, routed }) => {
     const state = getToasterPresetDeviceState(id);
     expect(state).not.toBeNull();
     const patch = projectToasterKitToNativePatch({ deviceState: state });

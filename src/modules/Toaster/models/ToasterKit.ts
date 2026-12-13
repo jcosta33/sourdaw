@@ -3,6 +3,9 @@
  * Plain types describing kit state — no behavior, no framework dependencies.
  */
 
+/** Calibrate the six voices by rendered level so the crash and ride keep their levels. */
+const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.475, 0.641, 0.514, 0.514, 0.589, 0.641] as const;
+
 export type DrumEngineType =
     // Circuit-faithful 808
     | 'kick-808'
@@ -233,9 +236,6 @@ export function withDefaultCymbalArticulation(pad: PadState): PadState {
     }
     return pad;
 }
-
-// Calibrate the six voices by rendered level so the crash and ride keep their levels.
-const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.475, 0.641, 0.514, 0.514, 0.589, 0.641];
 
 export function withAuthoredDefaultPadVoicing(pad: PadState): PadState {
     const volume = AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES[pad.id];
