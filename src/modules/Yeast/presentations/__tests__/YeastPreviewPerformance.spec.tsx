@@ -179,19 +179,31 @@ describe('Yeast preview performance', () => {
         const render = vi.fn();
         const dispose = vi.fn();
         const feedback = vi.fn();
+        const requestFrame = vi.fn(clock.requestFrame);
+        const cancelFrame = vi.fn(clock.cancel);
+        const setTimer = vi.fn(clock.setTimer);
+        const clearTimer = vi.fn(clock.cancel);
         const presenter = createYeastPreviewPresenter({
             renderer: { backend: 'canvas2d', render, resize: vi.fn(), dispose },
-            requestFrame: clock.requestFrame,
-            cancelFrame: clock.cancel,
-            setTimer: clock.setTimer,
-            clearTimer: clock.cancel,
+            requestFrame,
+            cancelFrame,
+            setTimer,
+            clearTimer,
             now: clock.now,
             readPlayheadBeat: () => 0,
             onFeedback: feedback,
         });
 
         presenter.acceptSnapshot(createPreviewSnapshot([createPreviewEvent()]), 0);
+        expect(requestFrame).toHaveBeenCalledOnce();
+        expect(setTimer).toHaveBeenCalledOnce();
+        const frameHandle = requestFrame.mock.results[0]?.value;
+        const timerHandle = setTimer.mock.results[0]?.value;
+        expect(frameHandle).toBeDefined();
+        expect(timerHandle).toBeDefined();
         presenter.dispose();
+        expect(cancelFrame).toHaveBeenCalledExactlyOnceWith(frameHandle);
+        expect(clearTimer).toHaveBeenCalledExactlyOnceWith(timerHandle);
         clock.advanceTo(1000);
 
         expect(dispose).toHaveBeenCalledOnce();

@@ -206,17 +206,25 @@ function currentSoundingPitches(state: PresenterState, playheadBeat: number): nu
     return pitches;
 }
 
+function isVisible(event: YeastPreviewEvent, playheadBeat: number, lookaheadEnd: number): boolean {
+    if (event.beatTime > lookaheadEnd) {
+        return false;
+    }
+    if (!event.realized) {
+        return event.beatTime > playheadBeat;
+    }
+    return event.beatTime + Math.max(0, event.durationBeats) > playheadBeat;
+}
+
 function currentVisibleEvents(state: PresenterState, playheadBeat: number): YeastPreviewEvent[] {
     const lookaheadEnd = playheadBeat + state.lookaheadBeats;
-    return [...state.events.values()].filter((event) => {
-        if (event.beatTime > lookaheadEnd) {
-            return false;
+    const visible: YeastPreviewEvent[] = [];
+    for (const event of state.events.values()) {
+        if (isVisible(event, playheadBeat, lookaheadEnd)) {
+            visible.push(event);
         }
-        if (!event.realized) {
-            return event.beatTime > playheadBeat;
-        }
-        return event.beatTime + Math.max(0, event.durationBeats) > playheadBeat;
-    });
+    }
+    return visible;
 }
 
 function publishFrame(state: PresenterState, frameAt: number): void {
@@ -286,19 +294,33 @@ function scheduleSilenceFrame(state: PresenterState, sampledAt: number): void {
     }, delay);
 }
 
-function acceptSnapshot(state: PresenterState, snapshot: YeastPreviewSnapshot, sampledAt = state.deps.now()): void {
+function admitSnapshot(state: PresenterState, snapshot: YeastPreviewSnapshot): boolean {
     if (state.disposed) {
-        return;
+        return false;
     }
     if (state.snapshotsSuspended) {
-        return;
+        return false;
     }
     if (state.expectedCaptureEpoch !== null && snapshot.captureEpoch !== state.expectedCaptureEpoch) {
         // Transport can reset the subscribed capture after a processor revision has been acknowledged.
         if (!snapshot.reset || !isNewerCaptureEpoch(snapshot.captureEpoch, state.expectedCaptureEpoch)) {
-            return;
+            return false;
         }
         state.expectedCaptureEpoch = snapshot.captureEpoch;
+    }
+    return true;
+}
+
+function snapshotHasActivity(snapshot: YeastPreviewSnapshot): boolean {
+    return (
+        snapshot.provenance.some((entry) => !entry.bypassed && !entry.failed && entry.eventCount > 0) ||
+        (snapshot.provenance.length === 0 && snapshot.events.some((event) => !event.bypassed && !event.failed))
+    );
+}
+
+function acceptSnapshot(state: PresenterState, snapshot: YeastPreviewSnapshot, sampledAt = state.deps.now()): void {
+    if (!admitSnapshot(state, snapshot)) {
+        return;
     }
     state.hasSample = true;
     state.latestSampleAt = sampledAt;
@@ -318,12 +340,7 @@ function acceptSnapshot(state: PresenterState, snapshot: YeastPreviewSnapshot, s
         }
         state.events.set(event.eventId, event);
     }
-    const hasActiveProvenance = snapshot.provenance.some(
-        (entry) => !entry.bypassed && !entry.failed && entry.eventCount > 0
-    );
-    const hasActiveEventWithoutProvenance =
-        snapshot.provenance.length === 0 && snapshot.events.some((event) => !event.bypassed && !event.failed);
-    if (hasActiveProvenance || hasActiveEventWithoutProvenance) {
+    if (snapshotHasActivity(snapshot)) {
         state.lastActivityAt = sampledAt;
         scheduleSilenceFrame(state, sampledAt);
     }
