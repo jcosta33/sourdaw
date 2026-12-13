@@ -50,7 +50,9 @@ Inside `src/modules/Arrangement/`, import relatively (`../stores/trackStore`, `.
 
 ### 3. Stores are a public read contract; writes stay with the owner
 
-Foreign modules read a store by subscribing with `useStore` (`#/infra/store/useStore`) or a selector. They never call `store.set` on a foreign store (ESLint `sourdaw/no-foreign-store-write`, **error**); mutations go through the owning module's use cases or `executeAppAction` (`#/modules/Command/useCases`). The owner itself writes a CRDT-backed store only from its handler or use case while an action's transaction is open — canonical rule in `state-and-write-paths` rule 3. A dispatch a person triggered goes through `executeUserAppAction` from the same barrel (canonical: `ui-patterns` rule 8). Leaf components must not import a business store **directly** (**error** `components-no-business-store-access`).
+Foreign modules read a store by subscribing with `useStore` (`#/infra/store/useStore`) or a selector. They never call `store.set` on a foreign store (Oxlint `sourdaw/no-foreign-store-write`, **error**); mutations go through the owning module's use cases or `executeAppAction` (`#/modules/Command/useCases`). The owner itself writes a CRDT-backed store only from its handler or use case while an action's transaction is open — canonical rule in `state-and-write-paths` rule 3. A dispatch a person triggered goes through `executeUserAppAction` from the same barrel (canonical: `ui-patterns` rule 8). Leaf components must not import a business store **directly** (**error** `components-no-business-store-access`).
+
+The scoped Oxlint rule catches named foreign store instances and their local const aliases calling `set` or `update`; it does not prove that an exported function, callback, or wrapper preserves ownership. Review those paths and use narrow owner operations without introducing heavier barrel cycles. See [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
 
 **Why:** global visibility without global mutability keeps undo, CRDT, and invariants in one place.
 

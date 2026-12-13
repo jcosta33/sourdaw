@@ -663,7 +663,7 @@ Use cases and other injectable functions declare their dependencies explicitly u
 
 Use cases and service repositories get mockable collaborators through **`inject(deps)(factory)`**: declare dependencies as a map in the first call; the factory receives them and returns the public function. Resolution happens **at call time** (not import time). Tests substitute deps with **`injectDependencies()`** from `#/infra/di/testing/injectDependencies`.
 
-The exception is a collaborator the module tier order or a cycle forbids importing. The consuming module then declares a registered port that `src/app` fills at composition, per [ADR 0065](../../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md).
+Prefer a permitted static import or a parameter when the caller already holds the collaborator; use `inject()` for ordinary mockable dependencies. The exception is a collaborator the module tier order or a cycle forbids importing. The consuming module then declares a registered port that `src/app` fills at composition, per [ADR 0065](../../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md).
 
 Do not wire **varying** collaborators by **`Container.get()`** at module scope. Prefer **`inject()`** for event buses, loggers, and other mockable services. Thin same-module repository functions that only read/write the owned store may stay as static imports (common in Arrangement) — see the `publishTrackRemoved` sample below and `docs/01-dependency-injection.md`.
 
@@ -727,7 +727,7 @@ If a function has no outbound side-effect dependencies, it does not need `inject
 
 ### Bootstrap discipline
 
-App singletons are wired from **`src/app/registerDependencies.ts`** (imported early from **`src/app/bootstrap.ts`**). Module event buses often register themselves (e.g. `ArrangementEventBus` + `Container.set`). The rules:
+App singletons are wired from **`src/app/registerDependencies.ts`** (imported early from **`src/app/bootstrap.ts`**). `bootstrapApplication` calls `wireModuleEventBuses`, which passes the app-owned bus to `setArrangementEventBus` and other setters; the Arrangement setter fills its token with `Container.set`. The rules:
 
 - **Register app-level tokens before use cases run** (logger, root event bus, etc.) via the real `register` / `Container.set` paths used in this repo.
 - **Injectables self-register.** Don't hand-register an injectable's token in bootstrap; the resolver does it lazily on first call.
@@ -735,7 +735,7 @@ App singletons are wired from **`src/app/registerDependencies.ts`** (imported ea
 
 ### Strict mode
 
-In dev and test, `Container.get()` throws if the token is not registered. In production it currently falls back to a lazy Proxy with a `console.warn` (legacy behaviour for code-split chunks that evaluate before bootstrap). As the codebase migrates to `inject()`, the production fallback will be retired.
+`Container.get()` throws if the token is not registered. A registered port also refuses an unfilled read with its registrar named; optional product state and owned runtime slots are distinct from missing dependencies. Registration is explicit, never an import-time side effect.
 
 ### Testing injectables
 
