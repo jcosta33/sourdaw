@@ -1,4 +1,4 @@
-import { createDefaultKit, getValidMorphState, type ToasterKit } from './ToasterKit';
+import { BALANCED_TOASTER_VOICES, createDefaultKit, getValidMorphState, type ToasterKit } from './ToasterKit';
 
 /**
  * Wire version of the Toaster kit chunk. **Never renamed, never reused.** Bump this
@@ -211,13 +211,18 @@ function readPatterns(value: unknown, fallback: ToasterKit): ToasterKit['pattern
     return patterns;
 }
 
-function readKitVoicing(stored: Record<string, unknown>): Pick<ToasterKit, 'modalVoicing' | 'percussionShaping'> {
-    const voicing: Pick<ToasterKit, 'modalVoicing' | 'percussionShaping'> = {};
+type KitVoicing = Pick<ToasterKit, 'modalVoicing' | 'percussionShaping' | 'voiceCalibration'>;
+
+function readKitVoicing(stored: Record<string, unknown>): KitVoicing {
+    const voicing: KitVoicing = {};
     if (stored.modalVoicing === 'named') {
         voicing.modalVoicing = 'named';
     }
     if (stored.percussionShaping === true) {
         voicing.percussionShaping = true;
+    }
+    if (stored.voiceCalibration === BALANCED_TOASTER_VOICES) {
+        voicing.voiceCalibration = BALANCED_TOASTER_VOICES;
     }
     return voicing;
 }

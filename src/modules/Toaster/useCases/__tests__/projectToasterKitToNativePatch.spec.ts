@@ -28,6 +28,13 @@ describe('projectToasterKitToNativePatch', () => {
         expect(patch.delay_time).toBe(kit.delayTime);
     });
 
+    it('writes the selected calibration and clears it for legacy snapshots on the same body', () => {
+        expect(
+            projectToasterKitToNativePatch({ deviceState: createDefaultToasterDeviceState() }).voice_calibration
+        ).toBe(1);
+        expect(projectToasterKitToNativePatch({ deviceState: undefined }).voice_calibration).toBe(0);
+    });
+
     it('projects the authored opt-in and an explicit reset from a legacy chunk', () => {
         const authored = projectToasterKitToNativePatch({ deviceState: createDefaultToasterDeviceState() });
         const legacy = projectToasterKitToNativePatch({
@@ -57,7 +64,7 @@ describe('projectToasterKitToNativePatch', () => {
 
         const longest = Object.keys(patch).reduce((a, b) => (b.length > a.length ? b : a), '');
 
-        expect(longest).toBe('pad10_filter_resonance');
+        expect(longest).toBe('pad10_calibrated_tom_engine');
         expect(longest.length).toBeLessThanOrEqual(40);
     });
 });
