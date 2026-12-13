@@ -116,7 +116,7 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
                 shard.index < 1 ||
                 shard.index > unitCoverageShardCount
             ) {
-                throw new Error('PR unit coverage requires one of six shards');
+                throw new Error(`PR unit coverage requires one of ${unitCoverageShardCount} shards`);
             }
             this.shardIndex = shard.index;
         }
@@ -125,7 +125,7 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
             const shards = partitionSpecs(this.ctx.config.root, files);
             const shard = shards[this.shardIndex - 1];
             if (shard === undefined) {
-                throw new Error('PR unit coverage requires one of six shards');
+                throw new Error(`PR unit coverage did not produce shard ${this.shardIndex}`);
             }
             return Promise.resolve(shard.specs);
         }

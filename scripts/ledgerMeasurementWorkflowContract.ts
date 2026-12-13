@@ -103,7 +103,6 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/repositoryToolingPaths.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/agent-campaign/evidenceGateContract.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
-    'eslint.size-baseline.d.mts': { kind: 'excluded', reason: "declares the size baseline module's type" },
     'scripts/lintLedgerCrossing.ts': {
         kind: 'excluded',
         reason: "deliver's admission itself: reads ledgers from git objects to find a crossing, not a check a merge can break",

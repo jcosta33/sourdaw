@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PR_UNIT_COVERAGE_SHARD_ENV } from './prUnitCoverageSequencer.ts';
-import { unitCoverageShardDirectory } from './unitCoveragePaths.ts';
+import { unitCoverageShardCount, unitCoverageShardDirectory } from './unitCoveragePaths.ts';
 import { copyUnitCheckout } from './unitExecutionCopy.ts';
 import { ownCheckoutDirectories } from './unitShardCheckoutOwnership.ts';
 import {
@@ -38,6 +38,7 @@ const sequentialGuardSpecs = [
 ] as const;
 
 const helperName = 'scripts/runIsolatedUnitShard.ts';
+const nightlyUnitShardCount = 6;
 
 function unusedUid(ports: UnitIsolationPorts, uid: number): void {
     const output = requireSuccess(ports.run('/usr/bin/ps', ['-axo', 'pid=,uid=']), 'process census');
@@ -239,8 +240,9 @@ export function runUnitPhase(
     if (phase !== 'install' && phase !== 'browsers' && !runsShard) {
         throw new Error('unit isolation phase is invalid');
     }
-    if (runsShard && !isValidUnitShard(shard)) {
-        throw new Error('unit shard must remain one of six');
+    const shardCount = reportsCoverage ? unitCoverageShardCount : nightlyUnitShardCount;
+    if (runsShard && !isValidUnitShard(shard, shardCount)) {
+        throw new Error(`unit ${phase} requires a shard index from 1 through ${shardCount} with count ${shardCount}`);
     }
     const options = { cwd: context.workspace, env: safeEnvironment(context), inheritOutput: true };
     if (runsShard) {

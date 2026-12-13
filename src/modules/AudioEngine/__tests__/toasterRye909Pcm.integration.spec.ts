@@ -41,7 +41,12 @@ function ryeSnapshots() {
                 return pad;
         }
     });
-    const { circuitCrunch: _circuitCrunch, modalVoicing: _modalVoicing, ...savedKit } = kit;
+    const {
+        circuitCrunch: _circuitCrunch,
+        modalVoicing: _modalVoicing,
+        percussionShaping: _percussionShaping,
+        ...savedKit
+    } = kit;
     const legacy = { ...factory, data: { kit: { ...savedKit, pads: legacyPads } } };
     const outgoing = {
         ...factory,
