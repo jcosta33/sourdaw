@@ -1,7 +1,7 @@
 # Boundary Enforcement — Laundering Patterns and How We Close Them
 
 A green `pnpm deps:validate` run is **not** proof the architecture is intact. Dependency-cruiser
-enforces resolved import **edges**, including tagged type-only edges when configured; it does not
+enforces resolved import **edges**, including tagged type-only edges when configured. It does not
 fully understand symbol provenance or write-surface breadth. This doc is the
 durable checklist of the ways a real boundary violation can slip past the tooling, and the concrete
 mechanism this repo uses to close each one.
@@ -58,12 +58,11 @@ invisible to any static reader and stays a review matter.
    → **Covered in supported forms by** `contract-barrel-scope` (a `<contract>/index.ts` may re-export only from its own
    folder), `no-models-repos-transformers-in-index`, `no-usecase-type-exports-on-index` (both
    cruises), Oxlint `sourdaw/no-usecase-repository-reexport`, and the **contract-folder re-export
-   register** in `scripts/check-dependency-boundaries.mjs`, which reads the `export … from` syntax
-   of every file in a contract folder (`useCases|events|stores|presentations/views`, barrel or not)
-   and fails `pnpm deps:validate` on any re-export reaching `models/`, `repositories/`, or
-   `transformers/` that is not an exact registered baseline row. The register is what makes the
-   record explicit: an exact registered row records an exception, while supported unregistered
-   hops fail by name. Review whether any exception preserves ownership.
+   register** in `scripts/check-dependency-boundaries.mjs`. The scanner checks direct and supported
+   bound re-exports from contract folders to `models/`, `repositories/`, and `transformers/`,
+   including export-side renames. Import-side aliases can escape its binding resolution. An exact
+   ledger row records an exception. Supported unregistered rows fail the gate. Review whether the
+   exception preserves ownership.
 
 3. **Adapter / bridge-file laundering.** A rule anchored only to a vendor package misses callers
    that reach the same capability _through_ a thin in-repo adapter.
@@ -110,11 +109,10 @@ and/or a scoped AST companion.
 
 `scripts/runLint.ts` runs the Oxlint plugin configuration `.oxlint-plugins.json`, which loads
 `sourdaw` from `scripts/lint/sourdaw.mjs` and enables these rules at scoped error severity.
-The retained ESLint stage serves other rules; `.oxlintrc.json` does not own these local rules.
-The re-export scanner reads direct and supported bound re-exports, including export-side renames;
-import-side aliases can escape its binding resolution. Private internal imports and pure mapping are different
-from exposing a private symbol or performing repository I/O. Review runtime side effects and ownership.
+The retained ESLint stage serves other rules. `.oxlintrc.json` does not own these local rules.
+A pure mapping belongs in a transformer. Repository I/O stays behind the owner operation. Review
+wrapper authority and runtime side effects.
 
 `no-foreign-store-write` detects named foreign store instances and local const aliases using `set`
-or `update`; it does not follow write-bearing owner exports, indirect callbacks, or wrappers. Review
+or `update`. It does not follow write-bearing owner exports, indirect callbacks, or wrappers. Review
 those paths for owner transaction and lifecycle guarantees. Do not turn an escape into an approved API.

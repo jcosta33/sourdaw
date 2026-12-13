@@ -4,7 +4,7 @@ Business-layer code wires **mockable** collaborators through **`inject()`** from
 
 **Canonical reference:** `docs/architecture/03-typescript-module.md` §4.11 — _Dependency injection with `inject()`_.
 
-Prefer a static import when permitted or a parameter when the caller already holds the collaborator. When the module tier order or a cycle forbids importing a collaborator, the consuming module declares a registered port that `src/app` fills, per [ADR 0065](../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md). An unfilled read refuses with its registrar named; composition calls fills explicitly, not on import. Owned runtime slots and optional product state are not missing dependencies.
+Prefer a static import when permitted or a parameter when the caller already holds the collaborator. When the module tier order or a cycle forbids importing a collaborator, the consuming module declares a registered port that `src/app` fills, per [ADR 0065](../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md). An unfilled read refuses with its registrar named. Composition calls fills explicitly. Owned runtime slots and optional product state have their own semantics.
 
 **Testing:** `docs/06-testing.md` §5 — use **`injectDependencies()`** for inject-map keys; `vi.mock` is OK for static repo imports that are not in the map.
 

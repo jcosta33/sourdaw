@@ -31,7 +31,7 @@ graph TB
 - **Loose coupling**: Modules remain independent and testable
 - **Framework agnostic**: Events work across different layers and technologies
 - **Type safety**: Strong typing prevents communication errors
-- **Asynchronous**: Non-blocking communication preserves performance
+- **Async completion**: `emit` invokes handlers synchronously until their own awaits and returns a promise that settles after async handlers
 - **Extensibility**: New modules can subscribe without modifying existing code
 
 ## Event implementation
@@ -110,15 +110,18 @@ Subscribe to events in other domains to trigger side effects, such as updating a
 
 #### Cross-module event handling
 
-The app owns composition: `registerDependencies.ts` creates `eventBus`; `bootstrapApplication`
+The app owns composition. `registerDependencies.ts` creates `eventBus`. `bootstrapApplication`
 calls `wireModuleEventBuses`, which passes it to `setArrangementEventBus` and other module setters.
 The Arrangement setter uses `Container.set` for the injected publishing token. `main.tsx` also calls
-`registerNotificationEventBus()` before first paint. Module code must not import the app bus (`production-code-no-composition-root`).
+`registerNotificationEventBus()` before rendering `ApplicationFirstPaint`. Module code must not import the app bus (`production-code-no-composition-root`).
 
-Pass a narrow subscription interface to a module registrar. The receiving module owns its updates;
-return the disposer when the subscriber has a bounded lifetime:
+Pass a narrow subscription interface to a module registrar. The receiving module owns its updates.
+Return the disposer when the subscriber has a bounded lifetime:
 
 ```typescript
+// Illustrative Mixer subscriber
+import { type TrackRemovedPayload } from '#/modules/Arrangement/events';
+
 type TrackRemovedSubscriptions = {
     on: (event: 'track.removed', handler: (payload: TrackRemovedPayload) => void) => () => void;
 };
@@ -131,7 +134,7 @@ export function initMixerSubscribers(events: TrackRemovedSubscriptions): () => v
 ```
 
 App wiring supplies the bus. Publishers use small injected tokens, payloads stay pure, and events
-report outcomes rather than serving as commands to mutate another module's state.
+report outcomes. Commands express intent to the owning module. Hooks receive the bus and clean up subscriptions in an effect. Use `useEffectEvent` for changing callbacks.
 
 ## Testing event flows
 
