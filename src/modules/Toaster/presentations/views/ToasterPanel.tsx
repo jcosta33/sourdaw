@@ -180,6 +180,64 @@ function SixteenLevelsTargetSelect({
     );
 }
 
+function SelectedPadIdentity({
+    selectedPad,
+    selectedPadIndex,
+}: {
+    selectedPad: PadState;
+    selectedPadIndex: number;
+}): ReactElement {
+    return (
+        <Row gap={3} className="toaster-window px-3 py-3">
+            <Row
+                justify="center"
+                shrink={false}
+                className="size-12 rounded-[16px] border"
+                style={{
+                    background: `linear-gradient(180deg, ${selectedPad.color}33, rgba(0,0,0,0.18))`,
+                    borderColor: `${selectedPad.color}66`,
+                    boxShadow: `0 0 18px ${selectedPad.color}22`,
+                }}
+            >
+                <span className="text-[11px] font-semibold text-white/82">{selectedPadIndex + 1}</span>
+            </Row>
+            <div className="min-w-0">
+                <div className="wrap-anywhere text-[12px] font-semibold text-foreground">{selectedPad.name}</div>
+                <div className="wrap-anywhere text-[9px] uppercase tracking-wide text-muted-foreground/60">
+                    {selectedPad.engineType.replaceAll('-', ' ')}
+                </div>
+            </div>
+        </Row>
+    );
+}
+
+function PadBrightnessKnob({
+    deviceId,
+    selectedPadIndex,
+    selectedPad,
+}: {
+    deviceId: string;
+    selectedPadIndex: number;
+    selectedPad: PadState;
+}): ReactElement {
+    return (
+        <Knob
+            value={selectedPad.filterCutoff}
+            onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'filterCutoff', value)}
+            label="Bright"
+            min={MIN_AUDIBLE_FREQ_HZ}
+            max={MAX_AUDIBLE_FREQ_HZ}
+            step={10}
+            defaultValue={MAX_AUDIBLE_FREQ_HZ}
+            readout={
+                selectedPad.filterCutoff >= 1000
+                    ? `${(selectedPad.filterCutoff / 1000).toFixed(1)}k`
+                    : `${selectedPad.filterCutoff.toFixed(0)}`
+            }
+        />
+    );
+}
+
 function SelectedPadControls({
     deviceId,
     selectedPadIndex,
@@ -193,26 +251,7 @@ function SelectedPadControls({
 }): ReactElement {
     return (
         <SectionCard title="Selected pad">
-            <Row gap={3} className="toaster-window px-3 py-3">
-                <Row
-                    justify="center"
-                    shrink={false}
-                    className="size-12 rounded-[16px] border"
-                    style={{
-                        background: `linear-gradient(180deg, ${selectedPad.color}33, rgba(0,0,0,0.18))`,
-                        borderColor: `${selectedPad.color}66`,
-                        boxShadow: `0 0 18px ${selectedPad.color}22`,
-                    }}
-                >
-                    <span className="text-[11px] font-semibold text-white/82">{selectedPadIndex + 1}</span>
-                </Row>
-                <div className="min-w-0">
-                    <div className="wrap-anywhere text-[12px] font-semibold text-foreground">{selectedPad.name}</div>
-                    <div className="wrap-anywhere text-[9px] uppercase tracking-wide text-muted-foreground/60">
-                        {selectedPad.engineType.replaceAll('-', ' ')}
-                    </div>
-                </div>
-            </Row>
+            <SelectedPadIdentity selectedPad={selectedPad} selectedPadIndex={selectedPadIndex} />
 
             <Grid cols={3} gapX={2} gapY={3}>
                 <Knob
@@ -268,20 +307,7 @@ function SelectedPadControls({
                     defaultValue={0}
                     readout={selectedPad.pan.toFixed(2)}
                 />
-                <Knob
-                    value={selectedPad.filterCutoff}
-                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'filterCutoff', value)}
-                    label="Bright"
-                    min={MIN_AUDIBLE_FREQ_HZ}
-                    max={MAX_AUDIBLE_FREQ_HZ}
-                    step={10}
-                    defaultValue={MAX_AUDIBLE_FREQ_HZ}
-                    readout={
-                        selectedPad.filterCutoff >= 1000
-                            ? `${(selectedPad.filterCutoff / 1000).toFixed(1)}k`
-                            : `${selectedPad.filterCutoff.toFixed(0)}`
-                    }
-                />
+                <PadBrightnessKnob deviceId={deviceId} selectedPadIndex={selectedPadIndex} selectedPad={selectedPad} />
             </Grid>
         </SectionCard>
     );

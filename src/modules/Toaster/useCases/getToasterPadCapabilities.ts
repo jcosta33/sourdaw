@@ -47,7 +47,17 @@ function supportsHit(id: number, open: boolean | undefined, shaped: boolean): bo
     return true;
 }
 
-function supportsTone(id: number, shaped: boolean, authoredFm: boolean, cymbalSource: boolean): boolean {
+function supportsTone({
+    id,
+    shaped,
+    authoredFm,
+    cymbalSource,
+}: {
+    id: number;
+    shaped: boolean;
+    authoredFm: boolean;
+    cymbalSource: boolean;
+}): boolean {
     if (id === HAT_909) {
         return cymbalSource;
     }
@@ -73,8 +83,10 @@ function supportsTune(id: number, pad: PadState): boolean {
     return true;
 }
 
-/** Describe what the selected pad's currently projected voice can change audibly. */
-export function getToasterPadCapabilities(kit: ToasterKit, pad: PadState): Capabilities {
+function getEffectiveEngine(
+    kit: ToasterKit,
+    pad: PadState
+): { id: number | undefined; authoredFm: boolean; cymbalSource: boolean } {
     let id = getToasterEngineId(pad.engineType, kit.modalVoicing);
     let authoredFm = false;
     let cymbalSource = false;
@@ -94,11 +106,10 @@ export function getToasterPadCapabilities(kit: ToasterKit, pad: PadState): Capab
             cymbalSource = Math.fround(value) === 1;
         }
     }
-    if (id === undefined) {
-        return { tune: true, hit: true, tone: true, crunch: true };
-    }
+    return { id, authoredFm, cymbalSource };
+}
 
-    const shaped = kit.percussionShaping === true;
+function getHatArticulation(pad: PadState): boolean | undefined {
     const openOverride = pad.engineParams.open;
     let open: boolean | undefined;
     if (typeof openOverride === 'number' && Number.isFinite(openOverride)) {
@@ -112,12 +123,23 @@ export function getToasterPadCapabilities(kit: ToasterKit, pad: PadState): Capab
     }
     // An overridden hat without an open write can inherit the slot's previous articulation.
     // Keep Hit available when that state is unknown.
+    return open;
+}
 
+/** Describe what the selected pad's currently projected voice can change audibly. */
+export function getToasterPadCapabilities(kit: ToasterKit, pad: PadState): Capabilities {
+    const { id, authoredFm, cymbalSource } = getEffectiveEngine(kit, pad);
+    if (id === undefined) {
+        return { tune: true, hit: true, tone: true, crunch: true };
+    }
+
+    const shaped = kit.percussionShaping === true;
+    const open = getHatArticulation(pad);
     const circuit = (id >= KICK_808 && id <= 28) || id === 32 || id === 33 || id === FM_KICK;
     return {
         tune: supportsTune(id, pad),
         hit: supportsHit(id, open, shaped),
-        tone: supportsTone(id, shaped, authoredFm, cymbalSource),
+        tone: supportsTone({ id, shaped, authoredFm, cymbalSource }),
         crunch: !circuit || kit.circuitCrunch === true,
     };
 }
