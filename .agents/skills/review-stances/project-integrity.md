@@ -43,6 +43,9 @@ Split out (a stance matching one carries that file, not this one): replay agains
    encoding; stale prints stay excluded and the empty-clip all-buffer fallback stays. Owner mocks satisfy the live
    callable result contract (a void strip mock threw inside recovery, was caught, and the spec stayed green); read
    logged recovery failures before trusting a pass (`test-observation-scope.md` probe 6).
+   For derived renders, cold-reopen each project's own committed reference after another owner or an Undo branch
+   has rendered competing PCM; compare the restored sound, not only the stored ID. The separating transitions and
+   mutation are in `asset-cache-publication.md` probe 7.
 3. **Admission accepts only what hydration keeps (#4987, #5064, #3354, #1425, #515).** Failure: a project file or
    saved history entry passes admission, then the owning hydrator or restore owner discards or mis-writes it,
    taking selected takes, comp regions or nested satellites with it. Probe the serialized candidate before any
