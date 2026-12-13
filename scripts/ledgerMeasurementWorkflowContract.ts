@@ -92,7 +92,7 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     },
     'scripts/__tests__/moduleDependencyDirection.spec.ts': {
         kind: 'excluded',
-        reason: 'runs boundary scanners and dependency cruises on temporary fixtures; opens no merged-tree ledger',
+        reason: 'runs boundary scanners and dependency cruises against temporary fixtures without opening a merged-tree ledger',
     },
     'scripts/__tests__/resourceGuard.spec.ts': {
         kind: 'excluded',

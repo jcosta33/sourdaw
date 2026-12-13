@@ -5,7 +5,6 @@ import { dirname, join, resolve } from 'node:path';
 
 import { cruise } from 'dependency-cruiser';
 import extractDepcruiseConfig from 'dependency-cruiser/config-utl/extract-depcruise-config';
-
 import { describe, expect, it } from 'vitest';
 
 import { findModuleTierState, moduleTiersVerdict } from '../check-dependency-boundaries.mjs';
