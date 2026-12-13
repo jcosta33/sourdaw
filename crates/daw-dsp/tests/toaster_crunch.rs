@@ -1,5 +1,5 @@
 use assert_no_alloc::assert_no_alloc;
-use daw_dsp::toaster::{engine::ToasterEngine, engines::DrumEngineType};
+use daw_dsp::toaster::engine::ToasterEngine;
 
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -11,13 +11,52 @@ const PAD: u8 = 0;
 const NOTE: u8 = 60;
 const DRIVE_LOCK_ID: u32 = 8;
 const SOUND_LOCK_ID: u32 = 16;
+const KICK_WIRE_ID: f32 = 0.0;
+const KICK_808_WIRE_ID: f32 = 13.0;
 
-fn engine_for(sample_rate: f32, kind: DrumEngineType, drive: f32, enabled: bool) -> ToasterEngine {
+// IDs accepted by the pad parameter, with each voice grouped by its Drive contract.
+const DIRECT_DRIVE_VOICES: [(f32, &str); 15] = [
+    (KICK_WIRE_ID, "Kick"),
+    (1.0, "Snare"),
+    (2.0, "HiHat"),
+    (3.0, "Clap"),
+    (4.0, "Perc"),
+    (5.0, "Tom"),
+    (6.0, "Cymbal"),
+    (7.0, "Modal"),
+    (8.0, "FmPerc"),
+    (9.0, "Cowbell"),
+    (10.0, "Clave"),
+    (11.0, "Shaker"),
+    (12.0, "Rim"),
+    (34.0, "Brush"),
+    (35.0, "CrossStick"),
+];
+const CIRCUIT_VOICES: [(f32, &str); 16] = [
+    (KICK_808_WIRE_ID, "Kick808"),
+    (14.0, "Kick909"),
+    (15.0, "Snare808"),
+    (16.0, "HiHat808"),
+    (17.0, "HiHat909"),
+    (18.0, "Clap808"),
+    (19.0, "Clap909"),
+    (20.0, "Tom808Low"),
+    (21.0, "Tom808Mid"),
+    (22.0, "Tom808High"),
+    (23.0, "Cowbell808"),
+    (24.0, "Clave808"),
+    (25.0, "Rimshot808"),
+    (26.0, "Maracas808"),
+    (27.0, "Cr78Drum"),
+    (28.0, "Cr78Metallic"),
+];
+
+fn engine_for(sample_rate: f32, wire_id: f32, drive: f32, enabled: bool) -> ToasterEngine {
     let mut engine = ToasterEngine::new(sample_rate, 1);
     if enabled {
         engine.set_param("circuit_crunch", 1.0);
     }
-    engine.set_pad_param(PAD, "engine_type", kind as u8 as f32);
+    engine.set_pad_param(PAD, "engine_type", wire_id);
     engine.set_pad_param(PAD, "drive", drive);
     engine
 }
@@ -74,16 +113,13 @@ fn relative_shape_change(dry: &[f32], driven: &[f32]) -> f64 {
 
 #[test]
 fn circuit_crunch_shapes_each_808_909_and_cr78_voice_at_both_velocities_and_sample_rates() {
-    for kind in DrumEngineType::ALL {
-        if kind.index() < DrumEngineType::Kick808.index() {
-            continue;
-        }
+    for (wire_id, name) in CIRCUIT_VOICES {
         for sample_rate in [44_100.0, SAMPLE_RATE] {
             let mut driven_powers = [0.0; 2];
             for (index, velocity) in [36.0, 112.0].into_iter().enumerate() {
-                let dry = hit(&mut engine_for(sample_rate, kind, 0.0, false), velocity);
-                let driven = hit(&mut engine_for(sample_rate, kind, 8.0, true), velocity);
-                let context = format!("{kind:?} at {sample_rate} Hz, velocity {velocity}");
+                let dry = hit(&mut engine_for(sample_rate, wire_id, 0.0, false), velocity);
+                let driven = hit(&mut engine_for(sample_rate, wire_id, 8.0, true), velocity);
+                let context = format!("{name} at {sample_rate} Hz, velocity {velocity}");
                 assert!(
                     peak(&dry) > 0.0 && peak(&driven) > 0.0,
                     "{context} must sound"
@@ -98,7 +134,7 @@ fn circuit_crunch_shapes_each_808_909_and_cr78_voice_at_both_velocities_and_samp
             }
             assert!(
                 driven_powers[1] > driven_powers[0] * 2.0,
-                "{kind:?} at {sample_rate} Hz lost its velocity contrast"
+                "{name} at {sample_rate} Hz lost its velocity contrast"
             );
         }
     }
@@ -106,40 +142,45 @@ fn circuit_crunch_shapes_each_808_909_and_cr78_voice_at_both_velocities_and_samp
 
 #[test]
 fn circuit_crunch_preserves_legacy_zero_and_existing_drive_curves_bit_for_bit() {
-    for kind in DrumEngineType::ALL {
-        let dry = hit(&mut engine_for(SAMPLE_RATE, kind, 0.0, false), 112.0);
-        let zero = hit(&mut engine_for(SAMPLE_RATE, kind, 0.0, true), 112.0);
-        let legacy = hit(&mut engine_for(SAMPLE_RATE, kind, 8.0, false), 112.0);
-        assert!(peak(&dry) > 0.0, "{kind:?} must sound");
-        assert_same_pcm(&zero, &dry, &format!("{kind:?} zero must bypass exactly"));
-        if kind.index() < DrumEngineType::Kick808.index() {
-            let enabled = hit(&mut engine_for(SAMPLE_RATE, kind, 8.0, true), 112.0);
-            assert!(legacy != dry, "{kind:?} already has a drive curve");
-            assert_same_pcm(
-                &enabled,
-                &legacy,
-                &format!("{kind:?} must keep its drive curve"),
-            );
-        } else {
-            assert_same_pcm(
-                &legacy,
-                &dry,
-                &format!("{kind:?} saved legacy drive was inert"),
-            );
+    for (voices, circuit_crunch) in [
+        (DIRECT_DRIVE_VOICES.as_slice(), false),
+        (CIRCUIT_VOICES.as_slice(), true),
+    ] {
+        for &(wire_id, name) in voices {
+            let dry = hit(&mut engine_for(SAMPLE_RATE, wire_id, 0.0, false), 112.0);
+            let zero = hit(&mut engine_for(SAMPLE_RATE, wire_id, 0.0, true), 112.0);
+            let legacy = hit(&mut engine_for(SAMPLE_RATE, wire_id, 8.0, false), 112.0);
+            assert!(peak(&dry) > 0.0, "{name} must sound");
+            assert_same_pcm(&zero, &dry, &format!("{name} zero must bypass exactly"));
+            if circuit_crunch {
+                assert_same_pcm(
+                    &legacy,
+                    &dry,
+                    &format!("{name} saved legacy drive was inert"),
+                );
+            } else {
+                let enabled = hit(&mut engine_for(SAMPLE_RATE, wire_id, 8.0, true), 112.0);
+                assert!(legacy != dry, "{name} already has a drive curve");
+                assert_same_pcm(
+                    &enabled,
+                    &legacy,
+                    &format!("{name} must keep its drive curve"),
+                );
+            }
         }
     }
 }
 
 #[test]
 fn circuit_crunch_reads_the_sound_and_drive_locks_for_one_hit_and_clears_when_a_legacy_kit_loads() {
-    let mut engine = engine_for(SAMPLE_RATE, DrumEngineType::Kick, 0.0, true);
-    let mut reference = engine_for(SAMPLE_RATE, DrumEngineType::Kick808, 8.0, true);
+    let mut engine = engine_for(SAMPLE_RATE, KICK_WIRE_ID, 0.0, true);
+    let mut reference = engine_for(SAMPLE_RATE, KICK_808_WIRE_ID, 8.0, true);
     engine.set_pad_param_lock_by_id(PAD, DRIVE_LOCK_ID, 8.0);
-    engine.set_pad_param_lock_by_id(PAD, SOUND_LOCK_ID, DrumEngineType::Kick808 as u8 as f32);
+    engine.set_pad_param_lock_by_id(PAD, SOUND_LOCK_ID, KICK_808_WIRE_ID);
     let locked = hit(&mut engine, 112.0);
     let authored = hit(&mut reference, 112.0);
     let legacy = hit(
-        &mut engine_for(SAMPLE_RATE, DrumEngineType::Kick808, 8.0, false),
+        &mut engine_for(SAMPLE_RATE, KICK_808_WIRE_ID, 8.0, false),
         112.0,
     );
     assert_same_pcm(
@@ -160,7 +201,7 @@ fn circuit_crunch_reads_the_sound_and_drive_locks_for_one_hit_and_clears_when_a_
             instrument.process_block(&mut left, &mut right);
         }
     }
-    reference.set_pad_param(PAD, "engine_type", DrumEngineType::Kick as u8 as f32);
+    reference.set_pad_param(PAD, "engine_type", KICK_WIRE_ID);
     reference.set_pad_param(PAD, "drive", 0.0);
     assert_same_pcm(
         &hit(&mut engine, 112.0),
@@ -170,7 +211,7 @@ fn circuit_crunch_reads_the_sound_and_drive_locks_for_one_hit_and_clears_when_a_
 
     // Compare the same history in both engines so any lingering tail cancels.
     for instrument in [&mut engine, &mut reference] {
-        instrument.set_pad_param(PAD, "engine_type", DrumEngineType::Kick808 as u8 as f32);
+        instrument.set_pad_param(PAD, "engine_type", KICK_808_WIRE_ID);
         instrument.set_pad_param(PAD, "drive", 8.0);
     }
     engine.set_param("circuit_crunch", 0.0);
@@ -182,8 +223,8 @@ fn circuit_crunch_reads_the_sound_and_drive_locks_for_one_hit_and_clears_when_a_
 
 #[test]
 fn circuit_crunch_stays_with_a_ringing_voice_after_a_kit_change() {
-    let mut switched = engine_for(SAMPLE_RATE, DrumEngineType::Kick808, 8.0, true);
-    let mut unchanged = engine_for(SAMPLE_RATE, DrumEngineType::Kick808, 8.0, true);
+    let mut switched = engine_for(SAMPLE_RATE, KICK_808_WIRE_ID, 8.0, true);
+    let mut unchanged = engine_for(SAMPLE_RATE, KICK_808_WIRE_ID, 8.0, true);
     for engine in [&mut switched, &mut unchanged] {
         engine.note_on(PAD, 112.0, NOTE);
     }
