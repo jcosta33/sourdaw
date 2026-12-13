@@ -8,7 +8,7 @@ import {
     getCompensationDelay,
     getCurrentTime,
 } from '#/modules/AudioEngine/useCases';
-import { projectAudioPlaybackPassSegments, projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
 import {
     applyGainCurveAnchorsToParam,
     envelopeGainDbToLinear,
@@ -261,7 +261,7 @@ type AudioPassPreparation = Pick<
     TrackAudioEmission,
     'changes' | 'transport' | 'fromBeat' | 'floorsToWindowStart' | 'initialSchedulingAnchor' | 'compensation'
 > & {
-    passSegments: ReturnType<typeof projectAudioLoopPassSegments>;
+    passSegments: ReturnType<typeof projectAudioPlaybackPassSegments>;
     iterStartBeat: number;
     iterStartTime: number;
     now: number;
