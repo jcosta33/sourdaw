@@ -9,7 +9,7 @@
  * and requires zero error rows.
  */
 
-const mainConfig = require('./.dependency-cruiser.cjs');
+const mainConfig = require('../../.dependency-cruiser.cjs');
 
 const TYPE_ONLY_RULE_NAMES = new Set([
     'cross-module-index-only',
