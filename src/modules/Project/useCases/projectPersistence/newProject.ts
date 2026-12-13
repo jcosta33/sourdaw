@@ -261,8 +261,11 @@ function bindFreshUndoHistory(projectId: string | undefined, rootIdentity: strin
     }
 }
 
-function projectFreshMasterStrip(trackId: string, rootIdentity: string | undefined): void {
-    if (rootIdentity === undefined || rootIdentity !== captureProjectRootIdentity()) {
+function projectFreshMasterStrip(
+    trackId: string,
+    { audioReady, rootIdentity }: Pick<NewProjectAuthority, 'audioReady' | 'rootIdentity'>
+): void {
+    if (!audioReady || rootIdentity === undefined || rootIdentity !== captureProjectRootIdentity()) {
         return;
     }
     // Resolve Master before the first live audition, as the rebuilt graph does
@@ -326,8 +329,12 @@ async function commitNewProject({
         flushAutomergeStorageWrites();
         return true;
     });
-    if (audioReady && master && initialWritesDrained) {
-        runCommittedStep('master strip projection', () => projectFreshMasterStrip(master.id, rootIdentity), 'runtime');
+    if (master && initialWritesDrained) {
+        runCommittedStep(
+            'master strip projection',
+            () => projectFreshMasterStrip(master.id, { audioReady, rootIdentity }),
+            'runtime'
+        );
     }
     const publishedProjectId = runCommittedStep('project metadata publication', () =>
         publishFreshProjectMetadata(name)
