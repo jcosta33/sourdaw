@@ -38,6 +38,8 @@ Exposing a command to the renderer is a product decision recorded in `electron/c
 
 Design for the weakest target as the realism floor (WebGPU, media APIs, hardware access). Align dev and prod capability assumptions. Push platform differences behind the bridge.
 
+Contract tests should drive the production caller through the bridge and registered router to the native receiver. Use distinguishable values and legal and illegal controls for units, identity, cancellation, errors and binary results where applicable. A delivery double gives in-process evidence of the commands that reach the native receiver.
+
 **Why:** a shell that owns domain truth forks the workflow into two places; silent platform assumptions ship as works-on-my-Mac bugs.
 
 ### 3. Commands for one-shot requests; events/streams for ongoing feedback
