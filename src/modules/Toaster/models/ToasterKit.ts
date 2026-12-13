@@ -30,6 +30,8 @@ export type DrumEngineType =
     // Generic / analog voices
     | 'kick-analog'
     | 'snare-analog'
+    | 'hihat-fm-closed'
+    | 'hihat-fm-open'
     | 'tom'
     | 'cymbal'
     | 'shaker'

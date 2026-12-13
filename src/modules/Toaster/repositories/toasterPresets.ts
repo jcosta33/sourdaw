@@ -10,6 +10,7 @@ import {
 } from '../models/ToasterKit';
 import { createAuthoredPercussionPad } from '../models/ToasterPercussionVoicings';
 
+import { ACOUSTIC_LOFI_PADS } from './toasterAcousticLofiPads';
 import { createCinematicHits } from './toasterCinematicHits';
 import {
     ANALOG_PAIR,
@@ -139,8 +140,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     kit('lofi-crust', {
         percussion: SAMPLED_PAIR,
         pads: [
-            { ...createDefaultPad(0), name: 'Dusty Kick', engineType: 'kick-analog', drive: 3, tone: 0.3 },
-            { ...createDefaultPad(1), name: 'Vinyl Snare', engineType: 'snare-analog', tone: 0.4 },
+            ...ACOUSTIC_LOFI_PADS.crustyLofi,
             {
                 ...createDefaultPad(2),
                 name: 'Soft CH',
@@ -156,6 +156,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         ],
         reverbMix: 0.25,
         swing: 0.3,
+        lofiBits: 14,
+        lofiRate: 30000,
+        lofiMix: 0.38,
     }),
     kit('minimal-techno', {
         percussion: CLUB_PAIR,
@@ -319,10 +322,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     kit('acoustic-bread', {
         percussion: SAMPLED_PAIR,
         pads: [
-            { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.3, tone: 0.4 },
-            { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.5 },
-            { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.5, decay: 0.15 },
-            { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, tone: 0.5, decay: 0.6 },
+            ...ACOUSTIC_LOFI_PADS.sourdoughAcoustic,
             { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'cross-stick' },
             ride(5, { decay: 0.8 }),
             { ...createDefaultPad(6), name: 'Floor Tom', engineType: 'tom', tune: -7 },
@@ -391,10 +391,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     kit('jazz-brush', {
         percussion: SOFT_PAIR,
         pads: [
-            { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.2, tone: 0.3, volume: 0.6 },
+            ACOUSTIC_LOFI_PADS.jazzCrouton.kick,
             { ...createDefaultPad(1), name: 'Brush', engineType: 'brush', volume: 0.5, tone: 0.4 },
-            { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, volume: 0.5, tone: 0.4 },
-            { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, volume: 0.4 },
+            ...ACOUSTIC_LOFI_PADS.jazzCrouton.hats,
             { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'cross-stick', volume: 0.5 },
             ride(5, { decay: 0.7, volume: 0.5 }),
             ...factoryPadsFrom(6),

@@ -182,8 +182,16 @@ describe('TOASTER_PRESETS', () => {
 
         expect(lofi?.kit.reverbMix).toBe(0.25);
         expect(lofi?.kit.swing).toBe(0.3);
-        // Fields lofi-crust never touches stay at the default.
         expect(lofi?.kit.delayMix).toBe(baseline.delayMix);
-        expect(lofi?.kit.lofiBits).toBe(baseline.lofiBits);
+    });
+
+    it('keeps Crusty Lo-Fi less processed than SP-Twelve Crust', () => {
+        const lofi = TOASTER_PRESETS.find((preset) => preset.id === 'lofi-crust')!.kit;
+        const sp = TOASTER_PRESETS.find((preset) => preset.id === 'sp1200-crunch')!.kit;
+
+        expect(lofi.lofiMix).toBeGreaterThan(0);
+        expect(lofi.lofiMix).toBeLessThan(sp.lofiMix);
+        expect(lofi.lofiBits).toBeGreaterThan(sp.lofiBits);
+        expect(lofi.lofiRate).toBeGreaterThan(sp.lofiRate);
     });
 });

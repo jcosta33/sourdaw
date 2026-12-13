@@ -39,7 +39,7 @@ const FACTORY_KIT_METADATA = {
     },
     'lofi-crust': {
         name: 'Crusty Lo-Fi',
-        description: 'Lo-fi hip-hop kit — dusty, warm, nostalgic',
+        description: 'Hip-hop kit with blended lo-fi FX',
         tags: ['lofi', 'hip-hop', 'vintage'],
     },
     'minimal-techno': {
@@ -74,7 +74,7 @@ const FACTORY_KIT_METADATA = {
     },
     'acoustic-bread': {
         name: 'Sourdough Acoustic',
-        description: 'Acoustic drum kit emulation',
+        description: 'Synthesized acoustic-style drums',
         tags: ['acoustic', 'natural', 'live'],
     },
     'world-perc': {
@@ -89,7 +89,7 @@ const FACTORY_KIT_METADATA = {
     },
     'jazz-brush': {
         name: 'Jazz Crouton',
-        description: 'Jazz brushes kit — soft, swinging, intimate',
+        description: 'Soft synthesized drums and FM hats',
         tags: ['jazz', 'brush', 'acoustic'],
     },
     'sp1200-crunch': {
