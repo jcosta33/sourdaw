@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTimelineRenderer } from '../createTimelineRenderer';
 import { createCanvasRenderer } from '../createCanvasRenderer';
 
-vi.mock('../../../models/RendererBackend', () => ({ getPreferredRendererBackend: () => 'webgpu' }));
 vi.mock('../createCanvasRenderer', () => ({ createCanvasRenderer: vi.fn() }));
 
 afterEach(() => {

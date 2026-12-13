@@ -89,11 +89,11 @@ I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root 
 Renderers may acquire WebGPU adapters and canvas formats in the realm owning their
 canvas. They report failed device admission before canvas context acquisition to
 their caller for fallback. Dedicated workers may acquire their own adapters.
-BrowserAi hardware admission stays in its worker
-and rejects unavailable, fallback, or unverified adapters and unavailable devices.
+BrowserAi hardware admission stays in its worker and rejects unavailable, fallback,
+or unverified adapters and unavailable devices.
 The Metering WebGPU spectrum factory returns null on admission failure. Analysis
-Panel uses the normal Canvas spectrum separately. Durable and platform services
-remain at their existing boundaries.
+Panel uses the normal Canvas spectrum separately. Use repository adapters for
+durable storage and the desktop bridge rules for IPC.
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 
