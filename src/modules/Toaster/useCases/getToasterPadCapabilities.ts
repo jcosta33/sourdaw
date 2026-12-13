@@ -25,29 +25,51 @@ const FM_KICK = 36;
 function normalizeEngineOverride(value: number): number {
     value = Math.fround(value);
     const id = Math.max(0, Math.trunc(value));
-    if (id <= 33) return id;
-    if (value === 34 || value === 35 || value === 36) return value;
+    if (id <= 33) {
+        return id;
+    }
+    if (value === 34 || value === 35 || value === 36) {
+        return value;
+    }
     return 0;
 }
 
 function supportsHit(id: number, open: boolean | undefined, shaped: boolean): boolean {
-    if (id === HAT_808 || id === HAT_909) return open !== false;
-    if (id === COWBELL_808) return false;
-    if (id === CLAVE_808 || id === RIM_808) return shaped;
+    if (id === HAT_808 || id === HAT_909) {
+        return open !== false;
+    }
+    if (id === COWBELL_808) {
+        return false;
+    }
+    if (id === CLAVE_808 || id === RIM_808) {
+        return shaped;
+    }
     return true;
 }
 
 function supportsTone(id: number, shaped: boolean, authoredFm: boolean, cymbalSource: boolean): boolean {
-    if (id === HAT_909) return cymbalSource;
-    if ([KICK_909, ...CLAPS, ...TOMS_808, COWBELL_808, MARACAS_808, ...CR78].includes(id)) return false;
-    if (id === CLAVE_808 || id === RIM_808) return shaped;
-    if ((id === FM_PERC || id === FM_KICK) && authoredFm) return shaped;
+    if (id === HAT_909) {
+        return cymbalSource;
+    }
+    if ([KICK_909, ...CLAPS, ...TOMS_808, COWBELL_808, MARACAS_808, ...CR78].includes(id)) {
+        return false;
+    }
+    if (id === CLAVE_808 || id === RIM_808) {
+        return shaped;
+    }
+    if ((id === FM_PERC || id === FM_KICK) && authoredFm) {
+        return shaped;
+    }
     return true;
 }
 
 function supportsTune(id: number, pad: PadState): boolean {
-    if ([LEGACY_CLAP, SNARE_808, ...CLAPS, CLAVE_808, RIM_808, MARACAS_808, CR78_DRUM].includes(id)) return false;
-    if ([KICK_808, ...TOMS_808].includes(id)) return pad.engineParams.resonator_tuning === 1;
+    if ([LEGACY_CLAP, SNARE_808, ...CLAPS, CLAVE_808, RIM_808, MARACAS_808, CR78_DRUM].includes(id)) {
+        return false;
+    }
+    if ([KICK_808, ...TOMS_808].includes(id)) {
+        return pad.engineParams.resonator_tuning === 1;
+    }
     return true;
 }
 
@@ -59,7 +81,9 @@ export function getToasterPadCapabilities(kit: ToasterKit, pad: PadState): Capab
     // Projection sends engineParams in authored order. An engine_type write resets
     // the engine-specific parameters which precede it.
     for (const [name, value] of Object.entries(pad.engineParams)) {
-        if (!Number.isFinite(value)) continue;
+        if (!Number.isFinite(value)) {
+            continue;
+        }
         if (name === 'engine_type') {
             id = normalizeEngineOverride(value);
             authoredFm = false;
@@ -70,15 +94,24 @@ export function getToasterPadCapabilities(kit: ToasterKit, pad: PadState): Capab
             cymbalSource = Math.fround(value) === 1;
         }
     }
-    if (id === undefined) return { tune: true, hit: true, tone: true, crunch: true };
+    if (id === undefined) {
+        return { tune: true, hit: true, tone: true, crunch: true };
+    }
 
     const shaped = kit.percussionShaping === true;
     const openOverride = pad.engineParams.open;
     let open: boolean | undefined;
-    if (typeof openOverride === 'number' && Number.isFinite(openOverride)) open = Math.fround(openOverride) > 0.5;
-    else if (pad.engineType === 'hihat-open' || pad.engineType === 'hihat-fm-open') open = true;
-    else if (pad.engineType === 'hihat-closed' || pad.engineType === 'hihat-fm-closed') open = false;
-    else if (pad.engineType === 'hihat-909' && openOverride === undefined) open = false;
+    if (typeof openOverride === 'number' && Number.isFinite(openOverride)) {
+        open = Math.fround(openOverride) > 0.5;
+    } else if (pad.engineType === 'hihat-open' || pad.engineType === 'hihat-fm-open') {
+        open = true;
+    } else if (pad.engineType === 'hihat-closed' || pad.engineType === 'hihat-fm-closed') {
+        open = false;
+    } else if (pad.engineType === 'hihat-909' && openOverride === undefined) {
+        open = false;
+    }
+    // An overridden hat without an open write can inherit the slot's previous articulation.
+    // Keep Hit available when that state is unknown.
 
     const circuit = (id >= KICK_808 && id <= 28) || id === 32 || id === 33 || id === FM_KICK;
     return {

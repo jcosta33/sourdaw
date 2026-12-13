@@ -143,6 +143,150 @@ const Knob = ({
     </Stack>
 );
 
+type PadCapabilities = ReturnType<typeof getToasterPadCapabilities> | null;
+
+function getEffectiveTarget(target: SixteenLevelsTarget, capabilities: PadCapabilities): SixteenLevelsTarget {
+    if ((target === 'tune' && !capabilities?.tune) || (target === 'decay' && !capabilities?.hit)) {
+        return 'velocity';
+    }
+    return target;
+}
+
+function SixteenLevelsTargetSelect({
+    value,
+    capabilities,
+    onChange,
+}: {
+    value: SixteenLevelsTarget;
+    capabilities: PadCapabilities;
+    onChange: (target: SixteenLevelsTarget) => void;
+}): ReactElement {
+    return (
+        <DawCompactSelect
+            size="micro"
+            value={value}
+            onChange={(event) => onChange(event.target.value as SixteenLevelsTarget)}
+            aria-label="16 Levels target"
+        >
+            <option value="tune" disabled={!capabilities?.tune}>
+                Tune{!capabilities?.tune ? ' (unavailable for this pad)' : ''}
+            </option>
+            <option value="velocity">Velocity</option>
+            <option value="decay" disabled={!capabilities?.hit}>
+                Decay{!capabilities?.hit ? ' (unavailable for this pad)' : ''}
+            </option>
+            <option value="filter">Filter</option>
+        </DawCompactSelect>
+    );
+}
+
+function SelectedPadControls({
+    deviceId,
+    selectedPadIndex,
+    selectedPad,
+    capabilities,
+}: {
+    deviceId: string;
+    selectedPadIndex: number;
+    selectedPad: PadState;
+    capabilities: PadCapabilities;
+}): ReactElement {
+    return (
+        <SectionCard title="Selected pad">
+            <Row gap={3} className="toaster-window px-3 py-3">
+                <Row
+                    justify="center"
+                    shrink={false}
+                    className="size-12 rounded-[16px] border"
+                    style={{
+                        background: `linear-gradient(180deg, ${selectedPad.color}33, rgba(0,0,0,0.18))`,
+                        borderColor: `${selectedPad.color}66`,
+                        boxShadow: `0 0 18px ${selectedPad.color}22`,
+                    }}
+                >
+                    <span className="text-[11px] font-semibold text-white/82">{selectedPadIndex + 1}</span>
+                </Row>
+                <div className="min-w-0">
+                    <div className="wrap-anywhere text-[12px] font-semibold text-foreground">{selectedPad.name}</div>
+                    <div className="wrap-anywhere text-[9px] uppercase tracking-wide text-muted-foreground/60">
+                        {selectedPad.engineType.replaceAll('-', ' ')}
+                    </div>
+                </div>
+            </Row>
+
+            <Grid cols={3} gapX={2} gapY={3}>
+                <Knob
+                    value={selectedPad.decay}
+                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'decay', value)}
+                    label="Hit"
+                    unavailable={!capabilities?.hit}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    defaultValue={0.5}
+                    readout={`${Math.round(selectedPad.decay * 100)}%`}
+                />
+                <Knob
+                    value={selectedPad.tone}
+                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'tone', value)}
+                    label="Tone"
+                    unavailable={!capabilities?.tone}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    defaultValue={0.5}
+                    readout={`${Math.round(selectedPad.tone * 100)}%`}
+                />
+                <Knob
+                    value={selectedPad.drive}
+                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'drive', value)}
+                    label="Crunch"
+                    unavailable={!capabilities?.crunch}
+                    min={0}
+                    max={10}
+                    step={0.1}
+                    defaultValue={0}
+                    readout={selectedPad.drive.toFixed(1)}
+                />
+                <Knob
+                    value={selectedPad.volume}
+                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'volume', value)}
+                    label="Level"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    defaultValue={0.8}
+                    readout={`${Math.round(selectedPad.volume * 100)}%`}
+                />
+                <Knob
+                    value={selectedPad.pan}
+                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'pan', value)}
+                    label="Pan"
+                    min={-1}
+                    max={1}
+                    step={0.01}
+                    defaultValue={0}
+                    readout={selectedPad.pan.toFixed(2)}
+                />
+                <Knob
+                    value={selectedPad.filterCutoff}
+                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'filterCutoff', value)}
+                    label="Bright"
+                    min={MIN_AUDIBLE_FREQ_HZ}
+                    max={MAX_AUDIBLE_FREQ_HZ}
+                    step={10}
+                    defaultValue={MAX_AUDIBLE_FREQ_HZ}
+                    readout={
+                        selectedPad.filterCutoff >= 1000
+                            ? `${(selectedPad.filterCutoff / 1000).toFixed(1)}k`
+                            : `${selectedPad.filterCutoff.toFixed(0)}`
+                    }
+                />
+            </Grid>
+        </SectionCard>
+    );
+}
+
 export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     // §209.1 — Typed defaults instead of non-null assertion on live values.
     const instances = useStore(toasterStore, {});
@@ -174,11 +318,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     const activePadIndex = state.selectedPadIndex;
     const selectedPad: PadState | undefined = state.kit.pads[activePadIndex] ?? state.kit.pads[0];
     const capabilities = selectedPad ? getToasterPadCapabilities(state.kit, selectedPad) : null;
-    const effectiveTarget =
-        (sixteenLevelsTarget === 'tune' && !capabilities?.tune) ||
-        (sixteenLevelsTarget === 'decay' && !capabilities?.hit)
-            ? 'velocity'
-            : sixteenLevelsTarget;
+    const effectiveTarget = getEffectiveTarget(sixteenLevelsTarget, capabilities);
     useEffect(() => {
         if (is16Levels) {
             enter16Levels(deviceId, activePadIndex, effectiveTarget);
@@ -422,23 +562,11 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                                     16 Levels
                                 </DawPluginToggle>
                                 {is16Levels ? (
-                                    <DawCompactSelect
-                                        size="micro"
+                                    <SixteenLevelsTargetSelect
                                         value={effectiveTarget}
-                                        onChange={(event) =>
-                                            setSixteenLevelsTarget(event.target.value as SixteenLevelsTarget)
-                                        }
-                                        aria-label="16 Levels target"
-                                    >
-                                        <option value="tune" disabled={!capabilities?.tune}>
-                                            Tune{!capabilities?.tune ? ' (unavailable for this pad)' : ''}
-                                        </option>
-                                        <option value="velocity">Velocity</option>
-                                        <option value="decay" disabled={!capabilities?.hit}>
-                                            Decay{!capabilities?.hit ? ' (unavailable for this pad)' : ''}
-                                        </option>
-                                        <option value="filter">Filter</option>
-                                    </DawCompactSelect>
+                                        capabilities={capabilities}
+                                        onChange={setSixteenLevelsTarget}
+                                    />
                                 ) : null}
                             </Row>
                             <Row align="center" gap={1.5}>
@@ -681,106 +809,12 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                         </SectionCard>
                     ) : null}
                     {section === 'Pad' ? (
-                        <SectionCard title="Selected pad">
-                            <Row gap={3} className="toaster-window px-3 py-3">
-                                <Row
-                                    justify="center"
-                                    shrink={false}
-                                    className="size-12 rounded-[16px] border"
-                                    style={{
-                                        background: `linear-gradient(180deg, ${selectedPad.color}33, rgba(0,0,0,0.18))`,
-                                        borderColor: `${selectedPad.color}66`,
-                                        boxShadow: `0 0 18px ${selectedPad.color}22`,
-                                    }}
-                                >
-                                    <span className="text-[11px] font-semibold text-white/82">
-                                        {selectedPadIndex + 1}
-                                    </span>
-                                </Row>
-                                <div className="min-w-0">
-                                    <div className="wrap-anywhere text-[12px] font-semibold text-foreground">
-                                        {selectedPad.name}
-                                    </div>
-                                    <div className="wrap-anywhere text-[9px] uppercase tracking-wide text-muted-foreground/60">
-                                        {selectedPad.engineType.replaceAll('-', ' ')}
-                                    </div>
-                                </div>
-                            </Row>
-
-                            <Grid cols={3} gapX={2} gapY={3}>
-                                <Knob
-                                    value={selectedPad.decay}
-                                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'decay', value)}
-                                    label="Hit"
-                                    unavailable={!capabilities?.hit}
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    defaultValue={0.5}
-                                    readout={`${Math.round(selectedPad.decay * 100)}%`}
-                                />
-                                <Knob
-                                    value={selectedPad.tone}
-                                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'tone', value)}
-                                    label="Tone"
-                                    unavailable={!capabilities?.tone}
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    defaultValue={0.5}
-                                    readout={`${Math.round(selectedPad.tone * 100)}%`}
-                                />
-                                <Knob
-                                    value={selectedPad.drive}
-                                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'drive', value)}
-                                    label="Crunch"
-                                    unavailable={!capabilities?.crunch}
-                                    min={0}
-                                    max={10}
-                                    step={0.1}
-                                    defaultValue={0}
-                                    readout={selectedPad.drive.toFixed(1)}
-                                />
-                                <Knob
-                                    value={selectedPad.volume}
-                                    onChange={(value) =>
-                                        setToasterPadParam(deviceId, selectedPadIndex, 'volume', value)
-                                    }
-                                    label="Level"
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    defaultValue={0.8}
-                                    readout={`${Math.round(selectedPad.volume * 100)}%`}
-                                />
-                                <Knob
-                                    value={selectedPad.pan}
-                                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'pan', value)}
-                                    label="Pan"
-                                    min={-1}
-                                    max={1}
-                                    step={0.01}
-                                    defaultValue={0}
-                                    readout={selectedPad.pan.toFixed(2)}
-                                />
-                                <Knob
-                                    value={selectedPad.filterCutoff}
-                                    onChange={(value) =>
-                                        setToasterPadParam(deviceId, selectedPadIndex, 'filterCutoff', value)
-                                    }
-                                    label="Bright"
-                                    min={MIN_AUDIBLE_FREQ_HZ}
-                                    max={MAX_AUDIBLE_FREQ_HZ}
-                                    step={10}
-                                    defaultValue={MAX_AUDIBLE_FREQ_HZ}
-                                    readout={
-                                        selectedPad.filterCutoff >= 1000
-                                            ? `${(selectedPad.filterCutoff / 1000).toFixed(1)}k`
-                                            : `${selectedPad.filterCutoff.toFixed(0)}`
-                                    }
-                                />
-                            </Grid>
-                        </SectionCard>
+                        <SelectedPadControls
+                            deviceId={deviceId}
+                            selectedPadIndex={selectedPadIndex}
+                            selectedPad={selectedPad}
+                            capabilities={capabilities}
+                        />
                     ) : null}
                     {section === 'Pattern' ? (
                         <Stack gap={3} className="min-w-0">

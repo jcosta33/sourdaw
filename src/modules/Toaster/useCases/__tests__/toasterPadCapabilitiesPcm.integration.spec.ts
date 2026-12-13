@@ -16,9 +16,11 @@ const { memory } = initSync({
 });
 const cases = new Map<string, { kit: ToasterKit; pad: number }>();
 for (const { kit } of TOASTER_PRESETS) {
-    kit.pads.forEach((pad, index) => {
-        if (!cases.has(pad.engineType)) cases.set(pad.engineType, { kit, pad: index });
-    });
+    for (const [index, pad] of kit.pads.entries()) {
+        if (!cases.has(pad.engineType)) {
+            cases.set(pad.engineType, { kit, pad: index });
+        }
+    }
 }
 
 function render(kit: ToasterKit, pad: number, name: string, value: number): Float32Array {
@@ -26,12 +28,16 @@ function render(kit: ToasterKit, pad: number, name: string, value: number): Floa
     const samples = new Float32Array(24_000);
     try {
         for (const message of projectToasterKitToEngineMessages({ kit })) {
-            if (message.type === 'param')
+            if (message.type === 'param') {
                 engine.set_param(message.name, message.name === 'delay_time' ? message.value / 1000 : message.value);
-            else engine.set_pad_param(message.pad, message.name, message.value);
+            } else {
+                engine.set_pad_param(message.pad, message.name, message.value);
+            }
         }
         engine.set_pad_param(pad, 'muted', 0);
-        for (let i = 0; i < kit.pads.length; i++) engine.set_pad_param(i, 'soloed', 0);
+        for (let i = 0; i < kit.pads.length; i++) {
+            engine.set_pad_param(i, 'soloed', 0);
+        }
         engine.set_pad_param(pad, 'volume', 0.8);
         engine.set_pad_param(pad, 'send_reverb', 0);
         engine.set_pad_param(pad, 'send_delay', 0);
@@ -52,7 +58,9 @@ function render(kit: ToasterKit, pad: number, name: string, value: number): Floa
 
 function variant(voice: string, change: (kit: ToasterKit, pad: number) => void): { kit: ToasterKit; pad: number } {
     const base = cases.get(voice);
-    if (!base) throw new Error(`Missing voice ${voice}`);
+    if (!base) {
+        throw new Error(`Missing voice ${voice}`);
+    }
     const kit = structuredClone(base.kit);
     change(kit, base.pad);
     return { kit, pad: base.pad };
