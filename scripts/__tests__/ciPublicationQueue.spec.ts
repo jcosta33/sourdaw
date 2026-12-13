@@ -2,11 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
 const directories: string[] = [];
 afterEach(() => {
-    for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+    for (const directory of directories.splice(0)) {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });
 
 function snapshot(runs: unknown, prs: unknown, jobs?: unknown, args: string[] = []) {
@@ -23,9 +26,9 @@ function snapshot(runs: unknown, prs: unknown, jobs?: unknown, args: string[] = 
         encoding: 'utf8',
         env: {
             ...process.env,
-            PATH: `${directory}:${process.env.PATH}`,
+            PATH: process.env.PATH === undefined ? directory : `${directory}:${process.env.PATH}`,
             LOG: log,
-            RESPONSES: JSON.stringify({ runs, prs, ...(jobs === undefined ? {} : { jobs }) }),
+            RESPONSES: JSON.stringify({ runs, prs, jobs }),
         },
     });
     return {

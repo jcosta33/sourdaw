@@ -17,7 +17,9 @@ function get(path: string): unknown {
     const result = withGhChildLocation('gh', args, process.cwd(), process.env, (location) =>
         spawnSync('gh', args, { ...location, encoding: 'utf8', timeout: 15_000, maxBuffer: 4 * 1024 * 1024 })
     );
-    if (result.error || result.status !== 0) throw new Error(`GET ${path} unavailable`);
+    if (result.error || result.status !== 0) {
+        throw new Error(`GET ${path} unavailable`);
+    }
     try {
         return JSON.parse(result.stdout);
     } catch {
@@ -27,7 +29,9 @@ function get(path: string): unknown {
 
 function page(value: unknown, key?: string): { rows: unknown[]; partial: boolean } {
     if (!key) {
-        if (!Array.isArray(value)) throw new Error('malformed page');
+        if (!Array.isArray(value)) {
+            throw new TypeError('malformed page');
+        }
         return { rows: value, partial: value.length >= pageSize };
     }
     const data = record(value);
@@ -67,8 +71,9 @@ function head(row: unknown): { id: number; branch: string; sha: string } | undef
         !nested.ref ||
         typeof nested.sha !== 'string' ||
         !nested.sha
-    )
+    ) {
         return undefined;
+    }
     return { id: Number(repoId), branch: nested.ref, sha: nested.sha };
 }
 
@@ -80,13 +85,48 @@ function attribution(row: RecordValue, prs: unknown[], partial: boolean): string
         !row.head_branch ||
         typeof row.head_sha !== 'string' ||
         !row.head_sha
-    )
+    ) {
         return 'unknown';
+    }
     const heads = prs.map(head);
     const matches = heads.filter((h) => h?.id === id && h.branch === row.head_branch);
-    if (matches.some((h) => h?.sha === row.head_sha)) return 'current';
-    if (partial || heads.some((h) => !h) || matches.length !== 1) return 'unknown';
+    if (matches.some((h) => h?.sha === row.head_sha)) {
+        return 'current';
+    }
+    if (partial || heads.some((h) => !h) || matches.length !== 1) {
+        return 'unknown';
+    }
     return 'superseded';
+}
+
+function sampleJobs(args: string[], rows: unknown[]): unknown {
+    let jobs: unknown = { state: 'not sampled' };
+    if (args.length > 0) {
+        const selected = rows.map(record).find((run) => String(run?.id) === args[1]);
+        if (!selected || !Number.isSafeInteger(selected.run_attempt) || Number(selected.run_attempt) < 1) {
+            jobs = { state: 'unavailable', reason: 'run or attempt missing from workflow sample' };
+        } else {
+            try {
+                const jobPage = page(
+                    get(
+                        `${repo}/actions/runs/${String(args[1])}/attempts/${Number(selected.run_attempt)}/jobs?per_page=100`
+                    ),
+                    'jobs'
+                );
+                const counts = statuses(jobPage.rows);
+                jobs = {
+                    state: jobPage.partial || counts.incomplete ? 'partial' : 'complete',
+                    run: args[1],
+                    attempt: selected.run_attempt,
+                    observed: jobPage.rows.length,
+                    counts: counts.counts,
+                };
+            } catch (error) {
+                jobs = { state: 'unavailable', reason: error instanceof Error ? error.message : 'unavailable' };
+            }
+        }
+    }
+    return jobs;
 }
 
 function main(args: string[]): void {
@@ -94,7 +134,7 @@ function main(args: string[]): void {
         console.log('Usage: node scripts/ciPublicationQueue.ts [--jobs <run-id>]');
         return;
     }
-    if (args.length !== 0 && !(args.length === 2 && args[0] === '--jobs' && /^[1-9]\d*$/.test(args[1]))) {
+    if (args.length > 0 && !(args.length === 2 && args[0] === '--jobs' && /^[1-9]\d*$/.test(String(args[1])))) {
         throw new Error('Usage: node scripts/ciPublicationQueue.ts [--jobs <run-id>]');
     }
     const workflows = page(
@@ -120,30 +160,19 @@ function main(args: string[]): void {
     });
     const unfinished = runs.filter((run) => run.status !== 'completed');
     const headCounts: Record<string, number> = { current: 0, superseded: 0, unknown: 0 };
-    for (const run of unfinished) headCounts[run.head]++;
-    let jobs: unknown = { state: 'not sampled' };
-    if (args.length) {
-        const selected = workflows.rows.map(record).find((run) => String(run?.id) === args[1]);
-        if (!selected || !Number.isSafeInteger(selected.run_attempt) || Number(selected.run_attempt) < 1) {
-            jobs = { state: 'unavailable', reason: 'run or attempt missing from workflow sample' };
-        } else {
-            try {
-                const jobPage = page(
-                    get(`${repo}/actions/runs/${args[1]}/attempts/${selected.run_attempt}/jobs?per_page=100`),
-                    'jobs'
-                );
-                const counts = statuses(jobPage.rows);
-                jobs = {
-                    state: jobPage.partial || counts.incomplete ? 'partial' : 'complete',
-                    run: args[1],
-                    attempt: selected.run_attempt,
-                    observed: jobPage.rows.length,
-                    counts: counts.counts,
-                };
-            } catch (error) {
-                jobs = { state: 'unavailable', reason: error instanceof Error ? error.message : 'unavailable' };
-            }
-        }
+    for (const run of unfinished) {
+        headCounts[run.head]++;
+    }
+    const jobs = sampleJobs(args, workflows.rows);
+    let openPullRequests: { state: string; reason?: string; observed?: number } = {
+        state: 'unavailable',
+        reason: prError,
+    };
+    if (prs) {
+        openPullRequests = {
+            state: prs.partial || prs.rows.some((pr) => !head(pr)) ? 'partial' : 'complete page',
+            observed: prs.rows.length,
+        };
     }
     console.log(
         JSON.stringify(
@@ -156,12 +185,7 @@ function main(args: string[]): void {
                     unfinishedHeads: headCounts,
                     unfinishedRuns: unfinished,
                 },
-                openPullRequests: prs
-                    ? {
-                          state: prs.partial || prs.rows.some((pr) => !head(pr)) ? 'partial' : 'complete page',
-                          observed: prs.rows.length,
-                      }
-                    : { state: 'unavailable', reason: prError },
+                openPullRequests,
                 jobs,
             },
             null,
