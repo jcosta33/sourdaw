@@ -2574,6 +2574,14 @@ describe('repository tooling selects no browser suite', () => {
         ]);
     });
 
+    it('keeps both sides of the CJS config move on broad non-browser validation', () => {
+        const oldPath = '.dependency-cruiser.types.cjs';
+        const newPath = 'scripts/boundaries/dependency-cruiser.types.cjs';
+        for (const paths of [[oldPath], [newPath], parseChangedPaths(`R100\0${oldPath}\0${newPath}\0`)]) {
+            expect(selectValidationPlan(paths, INVENTORY)).toMatchObject({ ...BROAD_WITHOUT_BROWSER, codeql: true });
+        }
+    });
+
     it('keeps a deleted scripts file browser-free and either product side of a rename selected', () => {
         expect(selectValidationPlan(parseChangedPaths('D\0scripts/oldBuildStep.ts\0'), INVENTORY)).toMatchObject(
             BROAD_WITHOUT_BROWSER
@@ -2606,27 +2614,29 @@ describe('repository tooling selects no browser suite', () => {
         }
     );
 
-    it.each(['scripts/gen-daw-dsp-worklet.ts', '.gitleaksignore', '.gitleaks.toml'])(
-        'lets the product path decide browser selection when %s changes beside it',
-        (toolingPath) => {
-            const full = selectValidationPlan([toolingPath, 'src/app/bootstrap.ts'], INVENTORY);
-            expect(full).toMatchObject({ profile: 'broad', browser: true, browserAi: true });
-            expect(allSelected(full)).toEqual(fullInventory(INVENTORY));
+    it.each([
+        'scripts/gen-daw-dsp-worklet.ts',
+        'scripts/boundaries/dependency-cruiser.types.cjs',
+        '.gitleaksignore',
+        '.gitleaks.toml',
+    ])('lets the product path decide browser selection when %s changes beside it', (toolingPath) => {
+        const full = selectValidationPlan([toolingPath, 'src/app/bootstrap.ts'], INVENTORY);
+        expect(full).toMatchObject({ profile: 'broad', browser: true, browserAi: true });
+        expect(allSelected(full)).toEqual(fullInventory(INVENTORY));
 
-            const paths = [toolingPath, TUNER];
-            const productPaths = productPathsOf(paths, INVENTORY, false);
-            expect(productPaths).toEqual([TUNER]);
-            expect(canNarrow({ productPaths, candidateDiff: `M\0${TUNER}\0`, integrationDiff: '' })).toBe(true);
-            const narrow = selectValidationPlan(paths, INVENTORY, new Map(), false, {
-                kind: 'narrow',
-                specs: [...TUNER_SPECS],
-                browserAi: false,
-                owners: ['Tuner'],
-            });
-            expect(narrow).toMatchObject({ profile: 'broad', browser: true, browserAi: false });
-            expect(allSelected(narrow)).toEqual([...TUNER_SPECS].sort());
-        }
-    );
+        const paths = [toolingPath, TUNER];
+        const productPaths = productPathsOf(paths, INVENTORY, false);
+        expect(productPaths).toEqual([TUNER]);
+        expect(canNarrow({ productPaths, candidateDiff: `M\0${TUNER}\0`, integrationDiff: '' })).toBe(true);
+        const narrow = selectValidationPlan(paths, INVENTORY, new Map(), false, {
+            kind: 'narrow',
+            specs: [...TUNER_SPECS],
+            browserAi: false,
+            owners: ['Tuner'],
+        });
+        expect(narrow).toMatchObject({ profile: 'broad', browser: true, browserAi: false });
+        expect(allSelected(narrow)).toEqual([...TUNER_SPECS].sort());
+    });
 
     it('keeps Markdown inside product trees on the product route', () => {
         const plan = selectValidationPlan(['src/modules/Tuner/notes.md'], INVENTORY);

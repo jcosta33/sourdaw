@@ -1,6 +1,7 @@
 import {
     HAND_PERCUSSION_ARTICULATION_PARAM,
     isHandPercussionArticulation,
+    type PadState,
     RESONATOR_TUNING_PARAM,
     type ToasterKit,
 } from '../models/ToasterKit';
@@ -17,21 +18,6 @@ export type ToasterEngineMessage =
 export type ProjectToasterKitToEngineMessagesInput = {
     kit: ToasterKit;
 };
-
-function normalizePadArticulations(
-    engineParams: ToasterKit['pads'][number]['engineParams'],
-    engineId: number | undefined
-): void {
-    const handPercussion = engineParams[HAND_PERCUSSION_ARTICULATION_PARAM];
-    if (engineId === undefined) {
-        // Without an engine-type write the previous articulation would persist.
-        engineParams.cymbal_articulation = 0;
-        engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
-    } else if (handPercussion !== undefined && !isHandPercussionArticulation(handPercussion)) {
-        // Reject fractional values before conversion to the engine's f32 rounds them.
-        engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
-    }
-}
 
 /**
  * Project a kit into the control writes an engine needs to *be* that kit.
@@ -124,17 +110,7 @@ export function projectToasterKitToEngineMessages({
         messages.push({ type: 'padParam', pad: index, name: 'send_reverb', value: pad.sendReverb });
         messages.push({ type: 'padParam', pad: index, name: 'send_delay', value: pad.sendDelay });
 
-        // This mode is pad provenance. An older kit on the same runtime needs
-        // an explicit zero, even when the engine type and saved tune match.
-        const { [RESONATOR_TUNING_PARAM]: resonatorTuning, ...engineParams } = pad.engineParams;
-        messages.push({
-            type: 'padParam',
-            pad: index,
-            name: RESONATOR_TUNING_PARAM,
-            value: resonatorTuning === 1 ? 1 : 0,
-        });
-        normalizePadArticulations(engineParams, engineId);
-        for (const [name, value] of Object.entries(engineParams)) {
+        for (const [name, value] of projectPadEngineParams(pad, engineId)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }
     }
@@ -146,4 +122,33 @@ export function projectToasterKitToEngineMessages({
     // without it, a NaN a live session silently swallows would reach the DSP on
     // export only, and the export would stop matching the session.
     return messages.filter((message) => Number.isFinite(message.value));
+}
+
+function projectPadEngineParams(pad: PadState, engineId: number | undefined): [string, number][] {
+    const { [RESONATOR_TUNING_PARAM]: resonatorTuning, ...engineParams } = pad.engineParams;
+    normalizePadArticulations(engineParams, engineId);
+    // The engine type write leaves articulation in place. A 909 without
+    // an override must sound closed even on a pad that last played open.
+    if (pad.engineType === 'hihat-909' && engineParams.open === undefined) {
+        engineParams.open = 0;
+    }
+
+    // An older kit on the same runtime needs an explicit tuning mode of zero,
+    // even when the engine type and saved tune match.
+    return [[RESONATOR_TUNING_PARAM, resonatorTuning === 1 ? 1 : 0], ...Object.entries(engineParams)];
+}
+
+function normalizePadArticulations(
+    engineParams: ToasterKit['pads'][number]['engineParams'],
+    engineId: number | undefined
+): void {
+    const handPercussion = engineParams[HAND_PERCUSSION_ARTICULATION_PARAM];
+    if (engineId === undefined) {
+        // Without an engine-type write the previous articulation would persist.
+        engineParams.cymbal_articulation = 0;
+        engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
+    } else if (handPercussion !== undefined && !isHandPercussionArticulation(handPercussion)) {
+        // Reject fractional values before conversion to the engine's f32 rounds them.
+        engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
+    }
 }
