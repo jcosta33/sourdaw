@@ -22,7 +22,7 @@ import { spawnShutdownWatchdog } from '../shutdown.js';
 // This deliberately checks loader syntax in this small source, not a security sandbox.
 const workerDependenciesAllowed = (source: string): boolean => {
     const file = ts.createSourceFile('watchdog.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-    let allowed = true;
+    const invalidNodes: ts.Node[] = [];
     let permittedRequires = 0;
     const visit = (node: ts.Node): void => {
         if (
@@ -30,14 +30,14 @@ const workerDependenciesAllowed = (source: string): boolean => {
             ts.isExportDeclaration(node) ||
             (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
         ) {
-            allowed = false;
+            invalidNodes.push(node);
         }
         if (
             ts.isIdentifier(node) &&
             ['require', 'module', 'eval', 'Function', 'getBuiltinModule'].includes(node.text)
         ) {
             if (node.text !== 'require' || !ts.isCallExpression(node.parent) || node.parent.expression !== node) {
-                allowed = false;
+                invalidNodes.push(node);
             } else {
                 const specifier = node.parent.arguments[0];
                 if (
@@ -46,7 +46,7 @@ const workerDependenciesAllowed = (source: string): boolean => {
                     !ts.isStringLiteral(specifier) ||
                     specifier.text !== 'node:worker_threads'
                 ) {
-                    allowed = false;
+                    invalidNodes.push(node);
                 } else {
                     permittedRequires += 1;
                 }
@@ -55,7 +55,7 @@ const workerDependenciesAllowed = (source: string): boolean => {
         ts.forEachChild(node, visit);
     };
     visit(file);
-    return allowed && permittedRequires === 1;
+    return invalidNodes.length === 0 && permittedRequires === 1;
 };
 
 describe('shutdown watchdog worker boundary', () => {
