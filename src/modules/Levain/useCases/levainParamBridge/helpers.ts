@@ -20,10 +20,10 @@ import {
 import { type autoLoadLevainSamples } from '../autoLoadSamples';
 import { getLevainProjectParameterId } from '../getLevainProjectParameterId';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
+import { type levainParameterPersistencePort } from '../levainParameterPersistencePort';
 import { projectLevainPatchToEngineParameters } from '../projectLevainPatchToEngineParameters';
 
 import { camelToSnake } from './camelToSnake';
-import { levainParameterPersistencePort } from '../levainParameterPersistencePort';
 
 export type LevainDevice = {
     setParam: (name: string, value: number) => void;

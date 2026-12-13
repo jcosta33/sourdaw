@@ -3,7 +3,7 @@ import { type updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { createRafBatcher } from '#/utils/DOM/createRafBatcher';
 
 import { type GrinderNeuralProfile, type GrinderSupportedChainPedalType } from '../../models/GrinderPatch';
-import { grinderParameterPersistencePort } from '../grinderParameterPersistencePort';
+import { type grinderParameterPersistencePort } from '../grinderParameterPersistencePort';
 
 export type UpdateDeviceParamFn = typeof updateDeviceParam;
 export type PersistDeviceParamFn = typeof grinderParameterPersistencePort.write;

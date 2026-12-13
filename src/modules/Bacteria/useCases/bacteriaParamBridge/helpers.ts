@@ -6,7 +6,7 @@ import { createRafBatcher, type RafBatcher } from '#/utils/DOM/createRafBatcher'
 
 import { encodeBacteriaBody } from '../../models/BacteriaBodyIndex';
 import { type BacteriaBand, type BacteriaPatch } from '../../models/BacteriaPatch';
-import { bacteriaParameterPersistencePort } from '../bacteriaParameterPersistencePort';
+import { type bacteriaParameterPersistencePort } from '../bacteriaParameterPersistencePort';
 
 export { createFindDeviceRef };
 export type { DeviceRef, GetAllTracksFn };
