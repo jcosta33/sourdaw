@@ -2,7 +2,7 @@ import {
     BALANCED_TOASTER_VOICES,
     createDefaultKit,
     with808ResonatorTuning,
-    withDefaultCymbalArticulation,
+    withAuthoredDefaultPadVoicing,
 } from '../models/ToasterKit';
 import { toToasterKitState } from '../models/ToasterKitState';
 
@@ -14,7 +14,7 @@ export function createDefaultToasterDeviceState(): ReturnType<typeof toToasterKi
             ...kit,
             modalVoicing: 'named',
             voiceCalibration: BALANCED_TOASTER_VOICES,
-            pads: kit.pads.map(withDefaultCymbalArticulation),
+            pads: kit.pads.map(withAuthoredDefaultPadVoicing),
         })
     );
 }

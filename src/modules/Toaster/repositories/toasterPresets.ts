@@ -10,6 +10,7 @@ import {
     createDefaultPad,
     TOASTER_PAD_COUNT,
     with808ResonatorTuning,
+    withAuthoredDefaultPadVoicing,
     withCymbalArticulation,
     withDefaultCymbalArticulation,
 } from '../models/ToasterKit';
@@ -43,19 +44,20 @@ function factoryPadsFrom(start: number): PadState[] {
 }
 
 function kit(id: string, name: string, desc: string, tags: string[], overrides: Partial<ToasterKit>): ToasterKitPreset {
+    const defaults = createDefaultKit();
     return {
         id,
         name,
         description: desc,
         tags: ['toaster', ...tags],
         kit: with808ResonatorTuning({
-            ...createDefaultKit(),
+            ...defaults,
             name,
             ...overrides,
             circuitCrunch: true,
             modalVoicing: 'named',
             voiceCalibration: BALANCED_TOASTER_VOICES,
-            pads: overrides.pads ?? factoryPadsFrom(0),
+            pads: overrides.pads ?? defaults.pads.map(withAuthoredDefaultPadVoicing),
         }),
     };
 }
@@ -103,7 +105,15 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('trap-heavy', 'Trap Dough', 'Heavy trap kit — deep 808 + crispy hats', ['trap', 'hip-hop', 'modern'], {
         pads: [
-            { ...createDefaultPad(0), name: 'Deep 808', engineType: 'kick-808', tune: -3, decay: 0.8, drive: 2 },
+            {
+                ...createDefaultPad(0),
+                name: 'Deep 808',
+                engineType: 'kick-808',
+                tune: -3,
+                decay: 0.8,
+                drive: 2,
+                volume: 0.74,
+            },
             { ...createDefaultPad(1), name: 'Trap Snare', engineType: 'snare-analog', tone: 0.7 },
             { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.8, decay: 0.15 },
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.5 },
@@ -145,7 +155,15 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('dnb-roller', 'DnB Roller', 'Drum & bass kit — fast breaks + deep sub', ['dnb', 'jungle', 'breakbeat'], {
         pads: [
-            { ...createDefaultPad(0), name: 'Sub Kick', engineType: 'kick-808', tune: -5, decay: 0.6, drive: 1 },
+            {
+                ...createDefaultPad(0),
+                name: 'Sub Kick',
+                engineType: 'kick-808',
+                tune: -5,
+                decay: 0.6,
+                drive: 1,
+                volume: 0.72,
+            },
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.7, decay: 0.3 },
             { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, decay: 0.1 },
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.3 },

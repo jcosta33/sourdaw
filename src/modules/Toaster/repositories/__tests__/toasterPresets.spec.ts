@@ -88,6 +88,7 @@ describe('TOASTER_PRESETS', () => {
             ...pad,
             engineParams: { ...pad.engineParams, resonator_tuning: 1 },
         }));
+        pads[0] = { ...pads[0]!, volume: 0.74 };
         pads[9] = { ...crash, engineParams: { ...crash.engineParams, resonator_tuning: 1, cymbal_articulation: 2 } };
         pads[10] = { ...ride, engineParams: { ...ride.engineParams, resonator_tuning: 1, cymbal_articulation: 1 } };
         expect(initPreset?.kit).toEqual({
@@ -98,6 +99,14 @@ describe('TOASTER_PRESETS', () => {
             voiceCalibration: 'balanced',
             pads,
         });
+    });
+
+    it.each([
+        ['trap-heavy', 0.74],
+        ['dnb-roller', 0.72],
+    ])('keeps the %s Kick at its authored level of %s', (id, volume) => {
+        const preset = TOASTER_PRESETS.find((candidate) => candidate.id === id);
+        expect(preset?.kit.pads[0]).toMatchObject({ engineType: 'kick-808', volume });
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {

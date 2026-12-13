@@ -230,6 +230,14 @@ export function withDefaultCymbalArticulation(pad: PadState): PadState {
     return pad;
 }
 
+export function withAuthoredDefaultPadVoicing(pad: PadState): PadState {
+    if (pad.id === 0) {
+        // Leave headroom for the kick and crash landing together.
+        return { ...pad, volume: 0.74 };
+    }
+    return withDefaultCymbalArticulation(pad);
+}
+
 function createDefaultStep(): Step {
     return {
         active: false,
