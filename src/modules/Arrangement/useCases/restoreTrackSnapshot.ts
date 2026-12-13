@@ -1,4 +1,5 @@
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
+
 import { sanitizeTrackSnapshot, trackStore } from '../stores/trackStore';
 
 export function restoreTrackSnapshot(
