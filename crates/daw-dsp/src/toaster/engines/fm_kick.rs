@@ -7,6 +7,7 @@ const BODY_HZ: f32 = 54.0;
 const SWEEP_RATIO: f32 = 2.8;
 const MOD_RATIO: f32 = 3.5;
 const MAX_MOD_INDEX: f32 = 2.4;
+const MAX_BAND_STEP: f32 = 0.45; // cycles per sample
 const PEAK_LEVEL: f32 = 0.68;
 const SILENCE: f32 = 1e-4;
 
@@ -77,16 +78,20 @@ impl FmKickEngine {
         let coefficient = |seconds: f32| (-1.0_f32 / (seconds * sample_rate)).exp();
         self.carrier_phase = 0.0;
         self.mod_phase = 0.0;
-        // Leave bandwidth for the first part of the sweep at extreme MIDI pitches.
-        let max_body_step = 0.45 / (SWEEP_RATIO * (1.0 + MOD_RATIO * (1.0 + MAX_MOD_INDEX)));
-        self.body_step = (BODY_HZ * self.tune_ratio / sample_rate).min(max_body_step);
-        self.pitch_env = SWEEP_RATIO - 1.0;
+        self.body_step = (BODY_HZ * self.tune_ratio / sample_rate).min(MAX_BAND_STEP);
+        // Preserve the body pitch and use the remaining bandwidth for the attack.
+        let sweep_ratio = SWEEP_RATIO.min(MAX_BAND_STEP / self.body_step);
+        let swept_step = self.body_step * sweep_ratio;
+        let modulator_step = swept_step * MOD_RATIO;
+        // The upper FM band is approximately carrier + (index + 1) * modulator.
+        let max_mod_index = ((MAX_BAND_STEP - swept_step) / modulator_step - 1.0).max(0.0);
+        self.pitch_env = sweep_ratio - 1.0;
         self.pitch_decay = coefficient(0.010);
         self.attack_env = 1.0;
         self.attack_decay = coefficient(0.00065);
         self.amp_env = PEAK_LEVEL * level;
         self.amp_decay = coefficient(self.decay_s);
-        self.mod_env = self.mod_index;
+        self.mod_env = self.mod_index.min(max_mod_index);
         self.mod_decay = coefficient(0.035);
         self.release_decay = coefficient(0.005);
     }

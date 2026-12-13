@@ -107,6 +107,55 @@ fn fm_kick_sweeps_into_a_low_pitched_body_and_tracks_tune_and_midi() {
 }
 
 #[test]
+fn fm_kick_preserves_adjacent_high_notes_with_maximum_tune() {
+    for rate in [44_100, 48_000] {
+        let mut engine = engine_for(rate, FM_KICK_WIRE_ID);
+        engine.set_pad_param(0, "tune", 24.0);
+        engine.set_pad_param(0, "tone", 0.0);
+
+        let lower = hit(&mut engine, rate, 78, false);
+        let higher = hit(&mut engine, rate, 79, false);
+        assert!(
+            lower != higher,
+            "{rate} Hz: adjacent FM Kick pitches collapsed"
+        );
+
+        for (note, pcm) in [(78, &lower), (79, &higher)] {
+            let measured = period_frequency(window(pcm, rate, 140, 260), rate);
+            let expected = 54.0 * 2.0_f64.powf((f64::from(note) - 60.0 + 24.0) / 12.0);
+            assert!(
+                (measured - expected).abs() < 1.0,
+                "{rate} Hz, note {note}: expected {expected:.2} Hz, heard {measured:.2} Hz"
+            );
+        }
+    }
+}
+
+#[test]
+fn fm_kick_bounds_the_bright_attack_at_the_highest_supported_pitch() {
+    for rate in [44_100, 48_000] {
+        let mut engine = engine_for(rate, FM_KICK_WIRE_ID);
+        engine.set_pad_param(0, "tune", 24.0);
+        engine.set_pad_param(0, "tone", 1.0);
+        let pcm = hit(&mut engine, rate, 127, false);
+        let attack_peak = peak(window(&pcm, rate, 0, 20));
+        assert_eq!(pcm[0], 0.0);
+        assert!(
+            (0.12..0.5).contains(&attack_peak),
+            "{rate} Hz: the high attack must sound with headroom, peak {attack_peak}"
+        );
+        let dry_attack = period_frequency(window(&pcm, rate, 0, 5), rate);
+        assert!(dry_attack < f64::from(rate) * 0.46);
+        let measured = period_frequency(window(&pcm, rate, 140, 260), rate);
+        let expected = 54.0 * 2.0_f64.powf((127.0 - 60.0 + 24.0) / 12.0);
+        assert!(
+            (measured - expected).abs() < 5.0,
+            "{rate} Hz: expected highest body {expected:.2} Hz, heard {measured:.2} Hz"
+        );
+    }
+}
+
+#[test]
 fn fm_kick_tone_adds_two_fm_sidebands_that_decay_faster_than_the_body() {
     for rate in [44_100, 48_000] {
         let mut engine = engine_for(rate, FM_KICK_WIRE_ID);
