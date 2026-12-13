@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { ESLint, Linter } from 'eslint';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { configuredSourdawRules } from './helpers/configuredSourdawRules.ts';
 import { typeQueryLintFixtures } from './helpers/typeQueryLintFixtures.ts';
@@ -10,9 +10,10 @@ import { typeQueryLintFixtures } from './helpers/typeQueryLintFixtures.ts';
 const REACT_DEFAULT_IMPORT_SELECTOR =
     "ImportDeclaration[source.value='react'] :matches(ImportDefaultSpecifier, ImportNamespaceSpecifier)";
 const LOCAL_STORAGE_CALL_SELECTOR = "CallExpression[callee.object.name='localStorage']";
+const eslint = new ESLint();
 
 const restrictedSyntaxFor = async (filePath: string) => {
-    const config = await new ESLint().calculateConfigForFile(resolve(filePath));
+    const config = await eslint.calculateConfigForFile(resolve(filePath));
     const entry: unknown = config?.rules['no-restricted-syntax'];
     if (!Array.isArray(entry)) {
         throw new TypeError(`ESLint resolved no no-restricted-syntax entry for ${filePath}`);
@@ -25,8 +26,12 @@ const restrictedSyntaxFor = async (filePath: string) => {
 };
 
 describe('ESLint configuration', () => {
+    beforeAll(async () => {
+        await eslint.calculateConfigForFile(resolve('src/app/bootstrap.ts'));
+    }, 30_000);
+
     it('keeps the local type-query helper compatible with the original TypeScript parser', async () => {
-        const config = await new ESLint().calculateConfigForFile(resolve('src/app/bootstrap.ts'));
+        const config = await eslint.calculateConfigForFile(resolve('src/app/bootstrap.ts'));
         const plugin = config?.plugins.sourdaw;
         const parser = config?.languageOptions.parser;
         if (!plugin || !parser) {
@@ -78,7 +83,6 @@ describe('ESLint configuration', () => {
     });
 
     it('permits session storage in the slot and rejects direct Command store access', async () => {
-        const eslint = new ESLint();
         const linter = new Linter();
         const lint = async (filePath: string, code: string) => {
             const config = await eslint.calculateConfigForFile(resolve(filePath));
@@ -98,7 +102,6 @@ describe('ESLint configuration', () => {
     });
 
     it('enables no rule or restricted import for the removed Tauri bridge', async () => {
-        const eslint = new ESLint();
         const config = await eslint.calculateConfigForFile(
             resolve('src/modules/Example/presentations/components/Example.tsx')
         );
