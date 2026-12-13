@@ -762,6 +762,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
                     throw new Error('The Jazz preset must be written before crafting a legacy snapshot');
                 }
                 const kit = structuredClone(state.kit);
+                delete kit.percussionShaping;
                 kit.pads[1]!.engineType = 'shaker';
                 kit.pads[4]!.engineType = 'rimshot';
                 await command.executeAppAction({

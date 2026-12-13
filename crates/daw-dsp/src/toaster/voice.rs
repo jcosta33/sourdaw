@@ -12,6 +12,13 @@ use super::{
 };
 use crate::primitives::{flush_denormal, hz_from_normalized_cutoff, q_from_normalized_resonance};
 
+/// Kit options applied when a voice snapshots a pad for a hit.
+#[derive(Clone, Copy, Default)]
+pub(super) struct KitVoiceOptions {
+    pub(super) circuit_crunch: bool,
+    pub(super) percussion_shaping: bool,
+}
+
 /// The render-time reads a parameter-locked hit must carry on its own voice
 /// (#4636).
 ///
@@ -216,7 +223,7 @@ impl DrumVoice {
         }
     }
 
-    /// Assign this voice to a pad and trigger it.
+    /// Assign this voice to a pad and trigger it with legacy percussion voicing.
     pub fn trigger(
         &mut self,
         pad_index: u8,
@@ -225,6 +232,28 @@ impl DrumVoice {
         midi_note: u8,
         sample_rate: f32,
         circuit_crunch: bool,
+    ) {
+        self.trigger_with_kit_options(
+            pad_index,
+            pad,
+            velocity,
+            midi_note,
+            sample_rate,
+            KitVoiceOptions {
+                circuit_crunch,
+                ..KitVoiceOptions::default()
+            },
+        );
+    }
+
+    pub(super) fn trigger_with_kit_options(
+        &mut self,
+        pad_index: u8,
+        pad: &Pad,
+        velocity: f32,
+        midi_note: u8,
+        sample_rate: f32,
+        kit_options: KitVoiceOptions,
     ) {
         let level = velocity * pad.volume;
         self.active = true;
@@ -235,7 +264,7 @@ impl DrumVoice {
         self.choke_decay = 1.0;
 
         self.active_engine_index = pad.engine_type.index();
-        self.crunch_mix = if circuit_crunch && pad.engine_type.uses_circuit_crunch() {
+        self.crunch_mix = if kit_options.circuit_crunch && pad.engine_type.uses_circuit_crunch() {
             // Cap the wet share at 50% to keep loud transients and velocity contrast.
             pad.drive * 0.05
         } else {
@@ -273,14 +302,14 @@ impl DrumVoice {
         engine.set_param("pitch_amount", pad.pitch_amount);
         engine.set_param("pitch_decay", pad.pitch_decay);
         engine.set_param("noise_level", pad.noise_level);
-        // Engine-specific kit overrides belong after common controls: FM `tone`,
-        // for example, maps to modulation amount and must remain effective unless
-        // this kit explicitly carries a `mod_amount` override.
+        // In shaped kits an explicit FM amount is Tone's neutral anchor.
+        // Legacy kits always use the saved override as-is.
+        let percussion_tone = kit_options.percussion_shaping.then_some(pad.tone);
         if let Some(value) = pad.mod_ratio {
             engine.set_param("mod_ratio", value);
         }
         if let Some(value) = pad.mod_amount {
-            engine.set_param("mod_amount", value);
+            engine.set_authored_fm_amount(value, percussion_tone);
         }
         if let Some(value) = pad.feedback {
             engine.set_param("feedback", value);
@@ -291,7 +320,7 @@ impl DrumVoice {
             }
             DrumSynthEngine::Brush(engine) => engine.trigger(velocity, level, sample_rate),
             DrumSynthEngine::CrossStick(engine) => engine.trigger(velocity, level, sample_rate),
-            _ => engine.trigger(level, sample_rate),
+            _ => engine.trigger(level, sample_rate, percussion_tone),
         }
 
         // Setup filter
