@@ -45,6 +45,7 @@ function ryeSnapshots() {
         circuitCrunch: _circuitCrunch,
         modalVoicing: _modalVoicing,
         percussionShaping: _percussionShaping,
+        voiceCalibration: _voiceCalibration,
         ...savedKit
     } = kit;
     const legacy = { ...factory, data: { kit: { ...savedKit, pads: legacyPads } } };

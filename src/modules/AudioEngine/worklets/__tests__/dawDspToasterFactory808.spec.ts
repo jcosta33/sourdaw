@@ -205,6 +205,15 @@ describe.each([44_100, 48_000, 96_000])('shipped Sourdough 808 PCM at %d Hz', (r
         expect(summedHardPeaks).toBeLessThan(1);
     });
 
+    it('clears the tom level provenance when an unmarked patch replaces the same tom engine', () => {
+        const unmarkedPatch = { ...FACTORY_PATCH, pad6_calibrated_tom_engine: 0 };
+        const cold = render(rate, [6], { patch: unmarkedPatch });
+        const reopened = render(rate, [6], { patch: unmarkedPatch, precedingPatch: FACTORY_PATCH });
+        expect(cold.peak).toBeGreaterThan(0);
+        expect(cold.peak).toBeLessThan(render(rate, [6]).peak * 0.25);
+        expect(reopened.digest).toBe(cold.digest);
+    });
+
     it('keeps a reopened legacy kit audible after replacing the fresh factory kit', () => {
         const legacyPads = new Map([
             [6, { engineType: 'tom', tune: -6 }],
