@@ -70,7 +70,6 @@
                 "pnpm-workspace.yaml",
                 "rust-toolchain.toml",
                 "tsconfig.app.json",
-                "tsconfig.e2e.json",
                 "tsconfig.eslint-config.json",
                 "tsconfig.eslint.json",
                 "tsconfig.json",
@@ -1395,13 +1394,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:bf7f324a05fb6b58b059656aca92e6f27600f0d61c406572b2008da5b6414451",
+                "daw-dsp sha256:08e1d22234550429e16b3961bba13ad6adfe80b1a0689dd0803ca730a631dfbc",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:9fb672037fa7efeabedef9e303d9a52033a19e8edc31909cd6864e7d3a7c0053"
+                "scoring sha256:4d386d3eed0bb336f7ade83c252a460d93a2f4d545778a37461e597dc676573c"
             ],
             "digests": [
-                "sha256:11d059db23ecb3fa29986d387b077964d1de08b87a8f5571c661f1a0c7972a12:public/wasm/manifest.json"
+                "sha256:3bc68dec54cfcb61e1ce3a1958701c77dc896f4df49892e7bdd506bc6dc084e3:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1952,7 +1951,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "11d059db23ecb3fa29986d387b077964d1de08b87a8f5571c661f1a0c7972a12"
+            "sha256": "3bc68dec54cfcb61e1ce3a1958701c77dc896f4df49892e7bdd506bc6dc084e3"
         }
     ],
     "externalReferences": [
