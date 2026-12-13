@@ -149,6 +149,24 @@ async function expectName(row: Locator, trackName: string): Promise<Locator> {
     return name;
 }
 
+async function checkInlineHeader(row: Locator, trackName: string) {
+    await row.scrollIntoViewIfNeeded();
+    const name = await expectName(row, trackName);
+    const metrics = await name.evaluate((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return { centerY: (top + bottom) / 2, client: element.clientWidth, scroll: element.scrollWidth };
+    });
+    expect(metrics.scroll).toBeGreaterThan(metrics.client);
+    const controlLefts = [];
+    for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
+        const target = await hitArea(trackControl(row, kind));
+        expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
+        expect(Math.abs((target.top + target.bottom) / 2 - metrics.centerY)).toBeLessThanOrEqual(1);
+        controlLefts.push(target.left);
+    }
+    return { nameWidth: metrics.client, controlLefts };
+}
+
 async function checkStackedHeader(row: Locator, trackName: string, hasInput: boolean): Promise<void> {
     await row.scrollIntoViewIfNeeded();
     const mute = await hitArea(trackControl(row, 'mute'));
@@ -440,25 +458,21 @@ for (const scale of [100, 125]) {
         await audio.click({ position: { x: 6, y: 8 } });
         const widthAt220 = await layoutWidth();
 
+        await resizeTrackList(page, widthHandle, 175, scale);
+        await checkStackedHeader(audio, AUDIO_NAME, true);
+
+        await resizeTrackList(page, widthHandle, 176, scale);
+        expect((await checkInlineHeader(audio, AUDIO_NAME)).nameWidth).toBe(16);
+        await checkStackedHeader(midi, MIDI_NAME, false);
+
         await resizeTrackList(page, widthHandle, 197, scale);
         await checkStackedHeader(midi, MIDI_NAME, false);
-        const topLevelMute = await hitArea(trackControl(audio, 'mute'));
-        expect([topLevelMute.width, topLevelMute.height, topLevelMute.hitTest]).toEqual([20, 20, true]);
 
         await resizeTrackList(page, widthHandle, 198, scale);
-        const constrainedName = await expectName(midi, MIDI_NAME);
-        const firstFit = await constrainedName.evaluate((element) => {
-            const { top, bottom } = element.getBoundingClientRect();
-            return { centerY: (top + bottom) / 2, client: element.clientWidth, scroll: element.scrollWidth };
-        });
-        expect(firstFit.client).toBe(16);
-        expect(firstFit.scroll).toBeGreaterThan(firstFit.client);
-        for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
-            const target = await hitArea(trackControl(midi, kind));
-            expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
-            expect(Math.abs((target.top + target.bottom) / 2 - firstFit.centerY)).toBeLessThanOrEqual(1);
-            expect(target.left).toBe((await hitArea(trackControl(audio, kind))).left);
-        }
+        const nestedFirstFit = await checkInlineHeader(midi, MIDI_NAME);
+        expect(nestedFirstFit.nameWidth).toBe(16);
+        const topLevelPeer = await checkInlineHeader(audio, AUDIO_NAME);
+        expect(nestedFirstFit.controlLefts).toEqual(topLevelPeer.controlLefts);
 
         await widthHandle.press('Home');
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '120');
