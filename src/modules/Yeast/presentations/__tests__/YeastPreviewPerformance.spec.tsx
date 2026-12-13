@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createYeastPreviewPresenter } from '../createYeastPreviewPresenter';
+import { createYeastPreviewPresenter } from '../helpers/previews/createYeastPreviewPresenter';
 
 import { createPreviewEvent, createPreviewSnapshot } from './yeastPreviewFixtures';
 
-import type { YeastPreviewFeedback } from '../YeastPreviewTypes';
+import type { YeastPreviewFeedback } from '../helpers/previews/YeastPreviewTypes';
 
 const FRAME_INTERVAL_MS = 1000 / 60;
 const SAMPLE_INTERVAL_MS = 1000 / 30;

@@ -18583,7 +18583,7 @@
             "count": 9
         }
     },
-    "src/modules/Yeast/presentations/createYeastPreviewPresenter.ts": {
+    "src/modules/Yeast/presentations/helpers/previews/createYeastPreviewPresenter.ts": {
         "eslint/complexity": {
             "count": 1
         },

@@ -72,6 +72,8 @@ Modules follow the tier order and form no cycle. `scripts/boundaries/dependency-
 
 ### 5. Leaf components stay dumb; composition shells use barrels
 
+Place module-private display lifecycle coordination and view-side gesture adapters in `presentations/helpers/`, and drawing and hit testing in `presentations/renderers/`. Gesture adapters dispatch through the established action route; business decisions and writes remain in their use cases.
+
 Views and hooks may import foreign contract barrels. Leaf `presentations/components/` and `src/components/` must not reach business stores or useCases **directly** (`components-no-business-store-access`, `components-no-usecase-access`) or **transitively** (`components-no-usecase-transitively`), must not import presentation stores (`components-no-presentation-store-access`), and must not import views (`components-no-view-access`). Shared UI, app, and routes are contract-barrel-only (`external-module-contracts-only`). Same-module presentation code never imports repositories (`presentation-no-direct-repositories`), handlers (`presentation-no-direct-handlers`), services, validators or transformers (`presentation-no-direct-services-validators-transformers`), or `engine/`, `runtime/`, `worklets/` and `workers/` (`presentation-no-engine-runtime-imports`); cross-module private paths are closed by `cross-module-index-only`. The other direction is closed too: non-presentation code never imports `presentations/stores/` or `presentations/context/`, even inside its own module (`presentation-stores-private-even-intra-module`, `presentation-context-private-even-intra-module`). All are **error**.
 
 **Why:** leaf components that own business calls become untestable mini-views and trip the reachability gate.

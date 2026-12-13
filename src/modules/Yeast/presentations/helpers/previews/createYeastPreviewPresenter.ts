@@ -1,10 +1,10 @@
-import { YEAST_PREVIEW_CAPACITY } from '../models/YeastPreviewSnapshot';
+import { YEAST_PREVIEW_CAPACITY } from '../../../models/YeastPreviewSnapshot';
 
 import type {
     YeastPreviewEvent,
     YeastPreviewProcessorProvenance,
     YeastPreviewSnapshot,
-} from '../models/YeastPreviewSnapshot';
+} from '../../../models/YeastPreviewSnapshot';
 import type {
     DenseRenderer,
     YeastPreviewFeedback,

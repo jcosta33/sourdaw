@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createYeastPreviewGeometry } from '../createYeastPreviewCanvasRenderer';
-import { createYeastPreviewSummary } from '../createYeastPreviewPresenter';
+import { createYeastPreviewSummary } from '../helpers/previews/createYeastPreviewPresenter';
+import { createYeastPreviewGeometry } from '../renderers/createYeastPreviewCanvasRenderer';
 
 import { createPreviewEvent } from './yeastPreviewFixtures';
 

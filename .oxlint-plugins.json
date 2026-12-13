@@ -825,7 +825,7 @@
                 "src/modules/Yeast/presentations/components/KeyboardSplit.tsx",
                 "src/modules/Yeast/presentations/components/ProcessorParams.tsx",
                 "src/modules/Yeast/presentations/components/StepPatternEditor.tsx",
-                "src/modules/Yeast/presentations/createYeastPreviewPresenter.ts",
+                "src/modules/Yeast/presentations/helpers/previews/createYeastPreviewPresenter.ts",
                 "src/modules/Yeast/presentations/views/GrooveDropTarget.tsx",
                 "src/modules/Yeast/presentations/views/GrooveTemplateLifecycleControls.tsx",
                 "src/modules/Yeast/presentations/views/YeastPanel.tsx",
