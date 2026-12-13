@@ -1595,11 +1595,21 @@ describe('process identity ownership', () => {
             )
         ).toBe(final === 'clean');
         expect(processTable).toHaveBeenCalledTimes(2);
-        expect(observations).toEqual([
-            final === 'clean'
-                ? { census: 'available', processGroupProbe: { state: 'absent', errno: 'ESRCH' }, blockedBy: 'none' }
-                : { census: 'unavailable', processGroupProbe: { state: 'unobserved' }, blockedBy: 'census' },
-        ]);
+        let expectedObservation: ProcessTreeObservation;
+        if (final === 'clean') {
+            expectedObservation = {
+                census: 'available',
+                processGroupProbe: { state: 'absent', errno: 'ESRCH' },
+                blockedBy: 'none',
+            };
+        } else {
+            expectedObservation = {
+                census: 'unavailable',
+                processGroupProbe: { state: 'unobserved' },
+                blockedBy: 'census',
+            };
+        }
+        expect(observations).toEqual([expectedObservation]);
     });
 
     it('keeps an unavailable census fail-closed', () => {
