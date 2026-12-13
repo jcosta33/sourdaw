@@ -197,8 +197,9 @@ describe('stopAudioRecording', () => {
         worker: FakeWorker;
         worklet: FakeAudioWorkletNode;
     }> {
-        const captureClock = hasBrowserStopClock ? { hasBrowserStopClock } : undefined;
-        await expect(startAudioRecording(trackId, onTerminal, undefined, captureClock)).resolves.toBe(true);
+        await expect(startAudioRecording(trackId, onTerminal, undefined, undefined, hasBrowserStopClock)).resolves.toBe(
+            true
+        );
         await Promise.resolve();
         await Promise.resolve();
         const worker = FakeWorker.last;

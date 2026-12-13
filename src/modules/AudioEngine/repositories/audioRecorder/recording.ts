@@ -52,16 +52,12 @@ type CaptureClockObserver = (
         | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number }
 ) => void;
 
-type CaptureClockOptions = {
-    observe?: CaptureClockObserver;
-    hasBrowserStopClock: () => boolean;
-};
-
 type StartAudioRecording = (
     trackId: string,
     onTerminal: RecordingTerminalCallback,
     inputId?: string | null,
-    captureClock?: CaptureClockObserver | CaptureClockOptions
+    onCaptureClock?: CaptureClockObserver,
+    hasBrowserStopClock?: () => boolean
 ) => Promise<boolean>;
 
 export const startAudioRecording: StartAudioRecording = inject({ audioEngine: AudioEngineToken, logger })(
@@ -70,11 +66,9 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
             trackId: string,
             onTerminal: RecordingTerminalCallback,
             inputId: string | null = null,
-            captureClock?: Parameters<StartAudioRecording>[3]
+            onCaptureClock?: CaptureClockObserver,
+            hasBrowserStopClock?: () => boolean
         ): Promise<boolean> {
-            const options = typeof captureClock === 'function' ? { observe: captureClock } : captureClock;
-            const observeCaptureClock = options?.observe;
-            const hasBrowserStopClock = typeof captureClock === 'object' ? captureClock.hasBrowserStopClock : undefined;
             // One-time maintenance on the repository's first use: temp files a
             // crashed previous run left behind have no session to settle them.
             sweepAbandonedRecordingTempFilesOnce();
@@ -166,7 +160,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 registeredSession = session;
                 activeSessions.set(trackId, session);
                 const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
-                observeCaptureClock?.(() => {
+                onCaptureClock?.(() => {
                     if (activeSessions.get(trackId) !== session) {
                         return { status: 'unavailable' };
                     }

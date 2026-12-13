@@ -79,6 +79,31 @@ describe('startAudioRecording', () => {
         expect(startAudioRecordingRepo).toHaveBeenCalledWith('track-1', on_terminal, 'selected-input');
     });
 
+    it('forwards the capture clock observer as the fourth argument', async () => {
+        const onTerminal = vi.fn();
+        const onCaptureClock = vi.fn();
+
+        await startAudioRecording('track-1', onTerminal, null, onCaptureClock);
+
+        expect(startAudioRecordingRepo).toHaveBeenCalledExactlyOnceWith('track-1', onTerminal, null, onCaptureClock);
+    });
+
+    it('forwards a browser Stop ownership predicate as the optional fifth argument', async () => {
+        const onTerminal = vi.fn();
+        const onCaptureClock = vi.fn();
+        const hasBrowserStopClock = vi.fn(() => true);
+
+        await startAudioRecording('track-1', onTerminal, null, onCaptureClock, hasBrowserStopClock);
+
+        expect(startAudioRecordingRepo).toHaveBeenCalledExactlyOnceWith(
+            'track-1',
+            onTerminal,
+            null,
+            onCaptureClock,
+            hasBrowserStopClock
+        );
+    });
+
     describe('mode-respecting listening path', () => {
         it('opens the one intentional listening path for an On track', async () => {
             mocks.tracks.push({ id: 'track-1', inputMonitoring: 'on' });

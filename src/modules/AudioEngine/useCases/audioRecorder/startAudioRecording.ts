@@ -10,14 +10,23 @@ export async function startAudioRecording(
     trackId: string,
     onTerminal: Parameters<typeof startAudioRecordingRepo>[1],
     inputId?: string | null,
-    captureClock?: Parameters<typeof startAudioRecordingRepo>[3]
+    onCaptureClock?: Parameters<typeof startAudioRecordingRepo>[3],
+    hasBrowserStopClock?: Parameters<typeof startAudioRecordingRepo>[4]
 ): Promise<boolean> {
     const selectedInputId = inputId === undefined ? getSelectedInputId() : inputId;
     let admitted: boolean;
-    if (captureClock === undefined) {
-        admitted = await startAudioRecordingRepo(trackId, onTerminal, selectedInputId);
+    if (hasBrowserStopClock !== undefined) {
+        admitted = await startAudioRecordingRepo(
+            trackId,
+            onTerminal,
+            selectedInputId,
+            onCaptureClock,
+            hasBrowserStopClock
+        );
+    } else if (onCaptureClock !== undefined) {
+        admitted = await startAudioRecordingRepo(trackId, onTerminal, selectedInputId, onCaptureClock);
     } else {
-        admitted = await startAudioRecordingRepo(trackId, onTerminal, selectedInputId, captureClock);
+        admitted = await startAudioRecordingRepo(trackId, onTerminal, selectedInputId);
     }
     if (!admitted) {
         return false;
