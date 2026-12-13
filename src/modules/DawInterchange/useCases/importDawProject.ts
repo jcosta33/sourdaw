@@ -62,23 +62,48 @@ function combineMissingAudioWithPartialWarnings(warnings: DawProjectImportWarnin
     }
 }
 
-export async function importDawProject(input: ImportDawProjectInput): ImportDawProjectOutput {
-    const { shouldProceed = () => true } = input;
-    const transaction = runProjectLoadTransaction();
-    const shouldContinue = (): boolean => transaction.canActivate() && shouldProceed();
-    let parsed;
+async function parseWhileAuthorized(
+    buffer: ArrayBuffer,
+    shouldContinue: () => boolean
+): Promise<Awaited<ReturnType<typeof parseDawProject>> | null> {
+    const controller = new AbortController();
+    const checkAuthority = (): void => {
+        if (!shouldContinue()) {
+            controller.abort();
+        }
+    };
+    checkAuthority();
+    // Before preparation the replacement authority is a predicate with no revocation event.
+    const authorityTimer = setInterval(checkAuthority, 200);
     try {
-        parsed = await parseDawProject(input.buffer);
+        return await parseDawProject(buffer, controller.signal);
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
         if (shouldContinue()) {
             notifyUser(`Failed to read DAWproject file: ${message}`, 'error');
         }
-        logger.warn('[importDawProject] parse failure', error);
+        if (!(controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError')) {
+            logger.warn('[importDawProject] parse failure', error);
+        }
+        return null;
+    } finally {
+        clearInterval(authorityTimer);
+    }
+}
+
+export async function importDawProject(input: ImportDawProjectInput): ImportDawProjectOutput {
+    const { shouldProceed = () => true } = input;
+    const transaction = runProjectLoadTransaction();
+    const shouldContinue = (): boolean => transaction.canActivate() && shouldProceed();
+    const parsed = await parseWhileAuthorized(input.buffer, shouldContinue);
+    if (!parsed) {
         return { ok: false, warnings: [] };
     }
 
     const warnings = parsed.warnings?.slice() ?? [];
+    if (!shouldContinue()) {
+        return { ok: false, warnings };
+    }
 
     const { audioBuffers, bufferIdsByPath, failedPaths } = await decodeDawProjectAssets({
         audioAssets: parsed.audioAssets,
