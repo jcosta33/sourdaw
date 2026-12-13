@@ -119,6 +119,23 @@ describe('downloadWhisperModel', () => {
         expect(onProgress).toHaveBeenLastCalledWith(1);
     });
 
+    it.each([undefined, {}])('refuses verification when Web Crypto is unavailable (%o)', async (crypto) => {
+        vi.stubGlobal('crypto', crypto);
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(() => Promise.resolve(streamingResponse([new Uint8Array([97, 98, 99])])))
+        );
+
+        await downloadWhisperModel({ downloadConsent: true });
+
+        expect(voiceModelSetupStore.value).toEqual({
+            state: 'error',
+            message: 'Web Crypto is required to verify the Whisper model download',
+        });
+        expect(mocks.storeVerifiedWhisperModel).not.toHaveBeenCalled();
+        expect(mocks.loadCachedWhisperModel).not.toHaveBeenCalled();
+    });
+
     it('refuses a digest mismatch and never touches the native store', async () => {
         vi.stubGlobal(
             'fetch',
