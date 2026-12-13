@@ -2489,10 +2489,12 @@ describe('check-dependency-boundaries', () => {
                 const state = computeWorkerSpawnRows({
                     files,
                     repositoryRoot,
-                    sourceFileFor: (path) =>
-                        path === join(repositoryRoot, start)
-                            ? createSourceFile(path, readFileSync(path, 'utf8'), ScriptTarget.Latest, true)
-                            : undefined,
+                    sourceFileFor: (path) => {
+                        if (path !== join(repositoryRoot, start)) {
+                            return undefined;
+                        }
+                        return createSourceFile(path, readFileSync(path, 'utf8'), ScriptTarget.Latest, true);
+                    },
                 });
                 expect(state.rows).toEqual([
                     { type: 'infra-worker-dependency', from: entry, to: '<source unavailable>' },
