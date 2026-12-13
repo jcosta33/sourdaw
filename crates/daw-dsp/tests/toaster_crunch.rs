@@ -17,7 +17,12 @@ fn engine_for(sample_rate: f32, kind: DrumEngineType, drive: f32, enabled: bool)
     if enabled {
         engine.set_param("circuit_crunch", 1.0);
     }
-    engine.set_pad_param(PAD, "engine_type", kind as u8 as f32);
+    let wire_id = match kind {
+        DrumEngineType::Conga808Low => 32.0,
+        DrumEngineType::Conga808High => 33.0,
+        _ => kind as u8 as f32,
+    };
+    engine.set_pad_param(PAD, "engine_type", wire_id);
     engine.set_pad_param(PAD, "drive", drive);
     engine
 }
@@ -128,6 +133,26 @@ fn circuit_crunch_preserves_legacy_zero_and_existing_drive_curves_bit_for_bit() 
             );
         }
     }
+}
+
+#[test]
+fn conga_sound_lock_uses_the_wire_variant_for_one_hit() {
+    let mut locked = engine_for(SAMPLE_RATE, DrumEngineType::Conga808Low, 0.0, true);
+    let mut reference = engine_for(SAMPLE_RATE, DrumEngineType::Conga808High, 0.0, true);
+
+    locked.set_pad_param_lock_by_id(PAD, SOUND_LOCK_ID, 33.0);
+    assert_same_pcm(
+        &hit(&mut locked, 112.0),
+        &hit(&mut reference, 112.0),
+        "a high conga lock on a low conga must sound like an authored high conga",
+    );
+
+    reference.set_pad_param(PAD, "engine_type", 32.0);
+    assert_same_pcm(
+        &hit(&mut locked, 112.0),
+        &hit(&mut reference, 112.0),
+        "the next hit must return to the low conga",
+    );
 }
 
 #[test]

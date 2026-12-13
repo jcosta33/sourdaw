@@ -10,12 +10,12 @@ describe('TOASTER_ENGINE_MAP', () => {
         const allEngines = Object.keys(TOASTER_ENGINE_MAP) as DrumEngineType[];
         expect(allEngines.length).toBeGreaterThanOrEqual(25);
 
-        // Every value is a non-negative integer within the 0–28 range the
-        // comment documents (0-12 generic, 13-28 circuit-faithful).
+        // The default map includes generic and circuit IDs. Named modal IDs are separate.
         for (const engine of allEngines) {
             const index = TOASTER_ENGINE_MAP[engine];
             expect(index).toBeGreaterThanOrEqual(0);
-            expect(index).toBeLessThanOrEqual(28);
+            expect(index).toBeLessThanOrEqual(33);
+            expect(index < 29 || index > 31).toBe(true);
             expect(Number.isInteger(index)).toBe(true);
         }
     });
@@ -57,6 +57,14 @@ describe('TOASTER_ENGINE_MAP', () => {
     ] as const)('selects %s only for kits with named modal voicing', (engine, namedId) => {
         expect(getToasterEngineId(engine, 'named')).toBe(namedId);
         expect(getToasterEngineId(engine, undefined)).toBe(7);
+    });
+
+    it.each([
+        ['conga-808-low', 32],
+        ['conga-808-high', 33],
+    ] as const)('maps %s independently of the kit modal setting', (engine, id) => {
+        expect(getToasterEngineId(engine, 'named')).toBe(id);
+        expect(getToasterEngineId(engine, undefined)).toBe(id);
     });
 
     it('maps hihat-closed and hihat-open to the same 808 hihat index (16)', () => {
