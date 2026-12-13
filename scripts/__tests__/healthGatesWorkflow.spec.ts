@@ -631,6 +631,8 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
         'Set up pnpm',
         'Set up Node',
         'Install dependencies',
+        'Check changed files early',
+        'Fetch coverage map',
         'Plan affected checks',
     ];
     if (!Array.isArray(steps)) {
@@ -645,6 +647,16 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
             throw new Error('required scope must install dependencies before planning');
         }
         previous = index;
+    }
+    const preflight = stepNamed(scope, 'Check changed files early');
+    if (
+        preflight.run !== 'node scripts/prChangedFilePreflight.ts' ||
+        preflight.if !== undefined ||
+        preflight['continue-on-error'] !== undefined ||
+        recordAt(preflight, 'env').BASE_SHA !== '${{ github.event.pull_request.base.sha }}' ||
+        recordAt(preflight, 'env').HEAD_SHA !== '${{ github.event.pull_request.head.sha }}'
+    ) {
+        throw new Error('required scope must block on changed-file preflight using immutable revisions');
     }
     const plan = stepNamed(scope, 'Plan affected checks');
     if (
@@ -4379,6 +4391,25 @@ describe('health gates workflow contract', () => {
         });
     });
 
+    it('requires an unconditional blocking preflight before planning', () => {
+        assertRequiredScopePlan(workflow);
+        for (const change of ['if', 'continue-on-error'] as const) {
+            const candidate = asRecord(structuredClone(workflow), 'softened preflight');
+            stepNamed(jobAt(candidate, 'scope'), 'Check changed files early')[change] =
+                change === 'if' ? 'false' : true;
+            expect(() => assertRequiredScopePlan(candidate)).toThrow(
+                'required scope must block on changed-file preflight'
+            );
+        }
+        const missing = asRecord(structuredClone(workflow), 'missing preflight');
+        const steps = arrayAt(jobAt(missing, 'scope'), 'steps');
+        steps.splice(
+            steps.findIndex((step) => asRecord(step, 'step').name === 'Check changed files early'),
+            1
+        );
+        expect(() => assertRequiredScopePlan(missing)).toThrow();
+    });
+
     it('keeps the required scope and full nightly train separate', () => {
         const scopeScript = assertScopeContract(validationWorkflow);
         expect(runScopeScript(scopeScript, 'pull_request')).toEqual({
@@ -6798,6 +6829,14 @@ exec "$NODE_BINARY" --input-type=module -e '
                 expect(gateStatus(requiredResults('true', { [dependency]: result }))).not.toBe(0);
             }
         }
+        const failedPreflight = JSON.stringify({
+            scope: { result: 'failure', outputs: {} },
+            'e2e-build': { result: 'skipped' },
+            validation: { result: 'skipped' },
+            affected: { result: 'skipped' },
+            codeql: { result: 'skipped' },
+        });
+        expect(runResultsGuard(gateScript, failedPreflight, { MATRIX: '', DRAFT: 'false' })).not.toBe(0);
         const draft = JSON.stringify({
             scope: { result: 'skipped', outputs: {} },
             'e2e-build': { result: 'skipped' },

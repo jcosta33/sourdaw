@@ -87,6 +87,14 @@
             "run": "pnpm install --frozen-lockfile --ignore-scripts"
           },
           {
+            "name": "Check changed files early",
+            "env": {
+              "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+              "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
+            },
+            "run": "node scripts/prChangedFilePreflight.ts"
+          },
+          {
             "name": "Fetch coverage map",
             "id": "coverage_map",
             "env": {

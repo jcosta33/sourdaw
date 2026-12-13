@@ -98,6 +98,14 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: 'reads synthetic fixture ledgers, not a merged-tree ledger',
     },
+    'scripts/prChangedFilePreflight.ts': {
+        kind: 'excluded',
+        reason: 'invokes public plugin pass helpers; opens no lint-quality ledger',
+    },
+    'scripts/__tests__/prChangedFilePreflight.spec.ts': {
+        kind: 'excluded',
+        reason: 'exercises public plugin pass helpers; opens no lint-quality ledger',
+    },
     'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
