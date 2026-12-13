@@ -170,71 +170,82 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
     );
 }
 
-async function auditionPad(page: Page, target: { trackId: string; deviceId: string }, label: string) {
+async function auditionPad(
+    page: Page,
+    target: Awaited<ReturnType<typeof requireToasterProject>>,
+    pad: { index: number; label: string }
+) {
+    const padTrack = target.otherRows.filter(
+        (track) => track.parentId === target.trackId && track.outputId === target.trackId
+    )[pad.index];
+    if (!padTrack) {
+        throw new Error('The Toaster pad must have its own routed track');
+    }
+    const probeTarget = {
+        entryPath: ENTRY,
+        trackId: target.trackId,
+        deviceId: target.deviceId,
+        padTrackId: padTrack.id,
+    };
     await expect
         .poll(() =>
-            page.evaluate(
-                async ({ entryPath, trackId, deviceId }) => {
-                    const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
-                    return audio.getTrackStrip(trackId)?.deviceNodes.find((device) => device.deviceId === deviceId)
-                        ?.toasterControls?.ready;
-                },
-                { entryPath: ENTRY, ...target }
-            )
+            page.evaluate(async ({ entryPath, trackId, deviceId, padTrackId }) => {
+                const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                const device = audio.getTrackStrip(trackId)?.deviceNodes.find((node) => node.deviceId === deviceId);
+                return device?.toasterControls?.ready === true && audio.getTrackStrip(padTrackId) !== undefined;
+            }, probeTarget)
         )
         .toBe(true);
-    const trigger = page.getByRole('button', { name: `Trigger ${label}`, exact: true });
-    await trigger.evaluate(
-        async (button, { entryPath, trackId, deviceId }) => {
-            const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
-            const device = audio
-                .getTrackStrip(trackId)
-                ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
-            const output = device?.outputNode;
-            if (
-                !device?.nodes.some((node) => node instanceof AudioWorkletNode) ||
-                !output ||
-                !(output.context instanceof AudioContext)
-            ) {
-                throw new Error('Toaster audition requires a live worklet');
-            }
-            const context = output.context;
-            await context.resume();
-            const analyser = context.createAnalyser();
-            analyser.fftSize = 4096;
-            output.connect(analyser);
-            const samples = new Float32Array(analyser.fftSize);
-            window.toasterPadAudition = new Promise((collect) => {
-                button.addEventListener(
-                    'click',
-                    () => {
-                        const end = context.currentTime + 0.75;
-                        let peak = 0;
-                        const measure = () => {
-                            analyser.getFloatTimeDomainData(samples);
-                            for (const sample of samples) {
-                                peak = Math.max(peak, Math.abs(sample));
-                            }
-                            if (context.currentTime < end) {
-                                requestAnimationFrame(measure);
-                            } else {
-                                output.disconnect(analyser);
-                                collect({ peak, sampleRate: context.sampleRate });
-                            }
-                        };
-                        measure();
-                    },
-                    { once: true }
-                );
-            });
-        },
-        { entryPath: ENTRY, ...target }
-    );
+    const trigger = page.getByTestId(`toaster-pad-${pad.index}`);
+    await expect(trigger).toHaveAccessibleName(`Trigger ${pad.label}`);
+    await trigger.evaluate(async (button, { entryPath, trackId, deviceId, padTrackId }) => {
+        const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+        const device = audio.getTrackStrip(trackId)?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
+        // The routed pad's dry hit leaves through the child strip. The
+        // parent keeps the kit effects return after dry routing attaches.
+        const output = audio.getTrackStrip(padTrackId)?.panNode;
+        if (
+            !device?.nodes.some((node) => node instanceof AudioWorkletNode) ||
+            !output ||
+            !(output.context instanceof AudioContext)
+        ) {
+            throw new Error('Toaster audition requires a live worklet');
+        }
+        const context = output.context;
+        await context.resume();
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 4096;
+        output.connect(analyser);
+        const samples = new Float32Array(analyser.fftSize);
+        window.toasterPadAudition = new Promise((collect) => {
+            button.addEventListener(
+                'click',
+                () => {
+                    const end = context.currentTime + 0.75;
+                    let peak = 0;
+                    const measure = () => {
+                        analyser.getFloatTimeDomainData(samples);
+                        for (const sample of samples) {
+                            peak = Math.max(peak, Math.abs(sample));
+                        }
+                        if (context.currentTime < end) {
+                            requestAnimationFrame(measure);
+                        } else {
+                            output.disconnect(analyser);
+                            collect({ peak, sampleRate: context.sampleRate });
+                        }
+                    };
+                    measure();
+                },
+                { once: true }
+            );
+        });
+    }, probeTarget);
     await trigger.click();
     const witness = await page.evaluate(() => window.toasterPadAudition);
-    expect(witness?.peak, label).toBeGreaterThan(0.005);
-    expect(witness?.peak, label).toBeLessThan(0.5);
-    return witness;
+    expect(witness?.peak, pad.label).toBeGreaterThan(0.005);
+    expect(witness?.peak, pad.label).toBeLessThan(0.5);
+    return { ...witness, padTrackId: padTrack.id, padIndex: pad.index };
 }
 
 test.describe('Toaster kit shelf and sequencer', () => {
@@ -605,8 +616,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(selected.history.latestGroupId).toBeTruthy();
 
         const beforeSave = [
-            await auditionPad(page, selected, 'FM Tick'),
-            await auditionPad(page, selected, 'CR-78 Ring'),
+            await auditionPad(page, selected, { index: 14, label: 'FM Tick' }),
+            await auditionPad(page, selected, { index: 15, label: 'CR-78 Ring' }),
         ];
         expect(await readTarget()).toEqual(selected);
 
@@ -683,8 +694,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         }
         await page.getByTestId(`device-card-${selected.deviceId}`).click();
         const afterReopen = [
-            await auditionPad(page, selected, 'FM Tick'),
-            await auditionPad(page, selected, 'CR-78 Ring'),
+            await auditionPad(page, selected, { index: 14, label: 'FM Tick' }),
+            await auditionPad(page, selected, { index: 15, label: 'CR-78 Ring' }),
         ];
         await testInfo.attach('toaster-percussion-audition', {
             body: JSON.stringify({ beforeSave, afterReopen }, null, 2),
