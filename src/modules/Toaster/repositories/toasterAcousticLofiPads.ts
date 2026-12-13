@@ -1,6 +1,10 @@
 import { createDefaultPad, type PadState } from '../models/ToasterKit';
 
-export const ACOUSTIC_LOFI_PADS = {
+export const ACOUSTIC_LOFI_PADS: {
+    crustyLofi: readonly PadState[];
+    sourdoughAcoustic: readonly PadState[];
+    jazzCrouton: { kick: PadState; hats: readonly PadState[] };
+} = {
     crustyLofi: [
         {
             ...createDefaultPad(0),
@@ -87,8 +91,4 @@ export const ACOUSTIC_LOFI_PADS = {
             },
         ],
     },
-} satisfies {
-    crustyLofi: readonly PadState[];
-    sourdoughAcoustic: readonly PadState[];
-    jazzCrouton: { kick: PadState; hats: readonly PadState[] };
 };
