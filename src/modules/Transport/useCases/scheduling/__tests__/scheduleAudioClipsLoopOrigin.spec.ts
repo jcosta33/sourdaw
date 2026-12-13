@@ -89,6 +89,8 @@ const mockCreateBufferSource = vi.mocked(createBufferSource);
 const mockGetCachedAudioBuffer = vi.mocked(getCachedAudioBuffer);
 const mockResolveClips = vi.mocked(resolveClipsWithComping);
 
+type ResolvedFixture = ReturnType<typeof resolveClipsWithComping>[number];
+
 type StartFn = (when: number, offset: number, duration: number) => void;
 
 function makeFakeSource(): { start: ReturnType<typeof vi.fn<StartFn>>; [k: string]: unknown } {
@@ -112,15 +114,19 @@ function makeFakeSource(): { start: ReturnType<typeof vi.fn<StartFn>>; [k: strin
     };
 }
 
-function trimmedLoopedClip(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function trimmedLoopedClip(overrides: Partial<ResolvedFixture> = {}): ResolvedFixture {
     return {
         id: 'clip-1',
+        trackId: 'track-1',
         name: 'Clip 1',
+        color: '',
+        locked: false,
         type: 'audio',
         muted: false,
         audioBufferId: 'buf-1',
         regionStartBeat: 1,
         regionEndBeat: 17,
+        sourceStartBeat: 1,
         startBeat: 1,
         endBeat: 17,
         stretchMode: 'off',
@@ -136,7 +142,7 @@ function trimmedLoopedClip(overrides: Record<string, unknown> = {}): Record<stri
     };
 }
 
-function scheduleWindow(overrides: Record<string, unknown> = {}): Array<ReturnType<typeof makeFakeSource>> {
+function scheduleWindow(overrides: Partial<ResolvedFixture> = {}): Array<ReturnType<typeof makeFakeSource>> {
     const sources: Array<ReturnType<typeof makeFakeSource>> = [];
     mockCreateBufferSource.mockImplementation(() => {
         const fake = makeFakeSource();
@@ -144,7 +150,7 @@ function scheduleWindow(overrides: Record<string, unknown> = {}): Array<ReturnTy
         return fake as unknown as AudioBufferSourceNode;
     });
     mockGetCachedAudioBuffer.mockReturnValue({ duration: 4 } as AudioBuffer);
-    mockResolveClips.mockReturnValue([trimmedLoopedClip(overrides)] as never);
+    mockResolveClips.mockReturnValue([trimmedLoopedClip(overrides)]);
     trackStoreState.value = {
         tracks: [
             {
