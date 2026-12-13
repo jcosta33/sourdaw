@@ -331,7 +331,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('world-perc', {
         percussion: [
-            { ...HAND_PAIR[0], volume: 0.055 },
+            { ...HAND_PAIR[0], volume: 0.1 },
             { ...HAND_PAIR[1], volume: 0.11 },
         ],
         masterGain: 0.568,
@@ -357,7 +357,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                     engineParams: { base_freq: 240, mod_ratio: 2.64 },
                 },
                 12: { ...FM_TICK, tune: 4, volume: 0.115 },
-                13: { name: 'Rimshot', engineType: 'rimshot', volume: 0.45 },
+                13: { name: 'Rimshot', engineType: 'rimshot', volume: 0.58 },
             }),
         ],
         reverbMix: 0.25,
@@ -542,7 +542,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         delayTime: 300,
     }),
     kit('glitch-bread', {
-        percussion: METALLIC_PAIR,
+        percussion: [METALLIC_PAIR[0], { ...METALLIC_PAIR[1], volume: 0.98 }],
         masterGain: 0.494,
         pads: [
             { ...createDefaultPad(0), name: 'Broken Kick', engineType: 'kick-analog', drive: 5, tune: -8 },
