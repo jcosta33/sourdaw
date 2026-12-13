@@ -191,7 +191,9 @@ describe('downloadWhisperModel', () => {
             downloadConsent: true,
             signal: controller.signal,
             onProgress: (progress) => {
-                if (progress > 0) controller.abort();
+                if (progress > 0) {
+                    controller.abort();
+                }
             },
         });
 

@@ -1,5 +1,5 @@
 import {
-    KOKORO_VOICE_ARTIFACTS,
+    type KOKORO_VOICE_ARTIFACTS,
     KOKORO_VOICE_BASE_URL,
     KOKORO_VOICE_SIZE_BYTES,
 } from '../models/KokoroArtifactManifest';
