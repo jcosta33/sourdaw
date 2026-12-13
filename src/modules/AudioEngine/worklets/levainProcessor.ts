@@ -89,7 +89,7 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, LevainInstance } from '../wasm/daw_dsp.js';
 
-import { LevainRenderOutput } from './levainRenderOutput';
+import { hasLevainOutput, LevainRenderOutput, type LevainOutput } from './levainRenderOutput';
 
 const PARAM_MAP: Record<string, string> = {
     masterGain: 'master_gain',
@@ -297,7 +297,7 @@ class LevainProcessor extends AudioWorkletProcessor {
     // Load token of the commit whose displaced bank still waits in the engine's
     // retired slot; a `releaseRetiredBank` for any other token frees nothing.
     _retiredBankToken: number | null = null;
-    private readonly _renderOutput = new LevainRenderOutput();
+    private _renderOutput: LevainRenderOutput | null = null;
     // One view over all of linear memory for chunk uploads, rebuilt when
     // `memory.grow()` swaps the buffer so a chunk never writes through a
     // detached one.
@@ -378,6 +378,7 @@ class LevainProcessor extends AudioWorkletProcessor {
         const wasmExports = initSync({ module: wasmModule });
         this._memory = wasmExports.memory;
         this._instance = new LevainInstance(sampleRate, 64);
+        this._renderOutput = new LevainRenderOutput(this._instance, wasmExports.memory);
         this._ready = true;
 
         const pendingMessages = this._pendingMessages;
@@ -614,6 +615,7 @@ class LevainProcessor extends AudioWorkletProcessor {
                 inst.release_retired_bank(RETIRED_BANK_RELEASE_ENTRIES);
             } else if (!inst.retire_sample_bank()) {
                 this._instance = null;
+                this._renderOutput = null;
                 inst.free();
                 this._finishDisposalRelease();
                 return;
@@ -1044,17 +1046,8 @@ class LevainProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _renderSpans(
-        inst: LevainInstance,
-        memory: WebAssembly.Memory,
-        outLeft: Float32Array,
-        outRight: Float32Array | undefined,
-        blockStart: number,
-        frames: number
-    ): void {
-        if (!inst.begin_render_quantum(frames)) {
-            throw new Error('Levain DSP refused a render quantum');
-        }
+    _renderSpans(renderOutput: LevainRenderOutput, output: LevainOutput, blockStart: number, frames: number): void {
+        renderOutput.beginQuantum(frames);
         let cursor = 0;
         while (this._queueHead < this._queue.length) {
             const queued = this._queue[this._queueHead];
@@ -1066,13 +1059,13 @@ class LevainProcessor extends AudioWorkletProcessor {
                 break;
             }
             if (offset > cursor) {
-                this._renderOutput.writeSpan(inst, memory, outLeft, outRight, frames, cursor, offset);
+                renderOutput.writeSpan(output, frames, cursor, offset);
                 cursor = offset;
             }
             this._dispatch(queued);
             this._queueHead++;
         }
-        this._renderOutput.writeSpan(inst, memory, outLeft, outRight, frames, cursor, frames);
+        renderOutput.writeSpan(output, frames, cursor, frames);
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -1085,38 +1078,32 @@ class LevainProcessor extends AudioWorkletProcessor {
         }
 
         const output = outputs[0];
-        if (!output || output.length < 2) {
+        if (!hasLevainOutput(output)) {
             return true;
         }
 
-        const out0 = output[0];
-        if (!out0) {
-            return true;
-        }
-        const out1 = output[1];
-        const frames = out0.length;
+        const frames = output[0].length;
         const processFrames = Math.min(frames, 4096);
         const blockEnd = blockStart + frames;
 
         // Due controllers still apply while bypassed, so a newer immediate
         // controller cannot be overwritten when the device leaves bypass.
-        if (this._bypassed || !this._memory) {
+        const renderOutput = this._renderOutput;
+        if (this._bypassed || !this._memory || !renderOutput) {
             this._drainQueue(blockEnd);
             return true;
         }
 
         try {
-            const inst = this._instance;
-            const memory = this._memory;
             if (processFrames > 0) {
                 this._drainQueue(blockStart, true);
             }
 
             const next = this._queue[this._queueHead];
             if (processFrames > 0 && next && Math.ceil(next.sampleFrame - blockStart) < processFrames) {
-                this._renderSpans(inst, memory, out0, out1, blockStart, processFrames);
+                this._renderSpans(renderOutput, output, blockStart, processFrames);
             } else {
-                this._renderOutput.writeQuantum(inst, memory, out0, out1, processFrames);
+                renderOutput.writeQuantum(output, processFrames);
             }
             this._drainQueue(blockEnd);
         } catch (error) {

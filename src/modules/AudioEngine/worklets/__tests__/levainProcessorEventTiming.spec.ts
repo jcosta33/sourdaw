@@ -33,12 +33,13 @@ const wasmModule = new WebAssembly.Module(readFileSync(resolve('public/wasm/daw-
 
 function loadNeutralBank(send: Deliver, layered: boolean): void {
     send({ type: 'beginSampleBank', bankKey: 'event-timing', instrumentId: 'marimba', loadToken: LOAD_TOKEN });
-    const zones = layered
-        ? [
-              { ...WIDE_ZONE, hiVel: 63 },
-              { ...WIDE_ZONE, zoneId: 1, loVel: 64 },
-          ]
-        : [WIDE_ZONE];
+    let zones = [WIDE_ZONE];
+    if (layered) {
+        zones = [
+            { ...WIDE_ZONE, hiVel: 63 },
+            { ...WIDE_ZONE, zoneId: 1, loVel: 64 },
+        ];
+    }
     for (const zone of zones) {
         const sampleId = zone.zoneId;
         send({
@@ -157,10 +158,11 @@ async function renderDsp(spans: DspSpan[], { segmented = false, layered = false 
     const renderFrames = spans.reduce((total, span) => total + span.frames, 0);
     expect(renderFrames % QUANTUM).toBe(0);
     const pcm = makeChannels(2, renderFrames);
+    const quantumBegins: boolean[] = [];
     let offset = 0;
     for (const { frames, apply } of spans) {
         if (segmented && offset % QUANTUM === 0) {
-            expect(engine.begin_render_quantum(QUANTUM)).toBe(true);
+            quantumBegins.push(engine.begin_render_quantum(QUANTUM));
         }
         apply?.(engine);
         const left = segmented ? engine.process_render_span(frames) : engine.process(frames);
@@ -170,6 +172,8 @@ async function renderDsp(spans: DspSpan[], { segmented = false, layered = false 
         pcm[1]!.set(new Float32Array(memory.buffer, right, frames), offset);
         offset += frames;
     }
+    const expectedQuantumBegins = segmented ? renderFrames / QUANTUM : 0;
+    expect(quantumBegins).toEqual(Array.from({ length: expectedQuantumBegins }, () => true));
     return pcm;
 }
 
