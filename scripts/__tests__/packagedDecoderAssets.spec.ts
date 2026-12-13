@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -6,6 +8,7 @@ import { build, loadConfigFromFile } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { packagedDecoderAssets } from '../packagedDecoderAssets';
+import { wasmArtifacts } from '../wasm-artifacts';
 
 const roots: string[] = [];
 const source = resolve('public/wasm/daw-wasm-decoder');
@@ -35,6 +38,13 @@ async function fixture(change?: (directory: string) => void, verify = true) {
 }
 
 describe('packaged decoder assets', () => {
+    it('preserves the manifest bytes through autocrlf checkout filters', () => {
+        const path = 'public/wasm/daw-wasm-decoder/daw_wasm_decoder.js';
+        const bytes = execFileSync('git', ['-c', 'core.autocrlf=true', 'cat-file', '--filters', `HEAD:${path}`]);
+        const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+        expect(digest).toBe(wasmArtifacts.readManifest().packages['daw-wasm-decoder']?.artifacts[path]);
+    });
+
     it('registers the verifier in the production Vite config', async () => {
         const config = await loadConfigFromFile({ command: 'build', mode: 'production' });
         expect(config?.config.plugins).toEqual(

@@ -121,7 +121,8 @@ as resources outside the archive for the same reason.
 The decoder glue is imported from a computed renderer URL and loads its WASM
 sibling relative to the glue. The production Vite build verifies both copied
 files against the declared pair’s manifest digests in its output directory. Desktop build
-archives that same output, and release proof checks the archive against it.
+archives that same output, and release proof checks the archive against it. The
+generated decoder glue requires a byte-preserving checkout on every platform.
 
 The macOS entitlement set enables hardened-runtime JIT and third-party native
 library loading, and disables the App Sandbox for the current plugin-capable
