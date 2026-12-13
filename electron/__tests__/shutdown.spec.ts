@@ -352,11 +352,9 @@ describe('quit cascade synchronous watchdog bound (issue #2096)', () => {
 
         expect(stdout).toBe('entered\n');
         expect(stderr).toBe('');
-        if (process.platform === 'win32') {
-            expect({ code, signal }).toEqual({ code: 1, signal: null });
-        } else {
-            expect({ code, signal }).toEqual({ code: null, signal: 'SIGKILL' });
-        }
+        const expectedTermination =
+            process.platform === 'win32' ? { code: 1, signal: null } : { code: null, signal: 'SIGKILL' };
+        expect({ code, signal }).toEqual(expectedTermination);
         expect(elapsedMs).toBeLessThan(2_000);
     }, 10_000);
 
