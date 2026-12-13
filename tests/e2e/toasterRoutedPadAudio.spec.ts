@@ -202,8 +202,13 @@ async function captureAudition(page: Page, route: PadRoute) {
             // may read different render quanta at the same AudioContext time.
             const prerollFrames = Math.ceil(context.sampleRate * 0.03);
             const readBaseline = () => Math.max(...taps.map((tap) => tap.peak(prerollFrames)));
-            const quietDeadline = context.currentTime + 2;
-            while (readBaseline() >= 0.000001 && context.currentTime < quietDeadline) {
+            // Unfilled analysers initially read zeros even if the last hit is still decaying.
+            const primedThrough = context.currentTime + prerollFrames / context.sampleRate;
+            const quietDeadline = primedThrough + 10;
+            while (
+                context.currentTime < quietDeadline &&
+                (context.currentTime < primedThrough || readBaseline() >= 0.000001)
+            ) {
                 await new Promise(requestAnimationFrame);
             }
             globalThis.toasterPadCapture = new Promise((resolve) => {
@@ -230,7 +235,7 @@ async function captureAudition(page: Page, route: PadRoute) {
                         }
                         requestAnimationFrame(read);
                     },
-                    { once: true }
+                    { capture: true, once: true }
                 );
             });
         },
