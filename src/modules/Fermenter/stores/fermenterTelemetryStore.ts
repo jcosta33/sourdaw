@@ -38,3 +38,8 @@ export function setFermenterTelemetry(deviceId: string, peakL: number, peakR: nu
                 : window.setTimeout(flushTelemetry, 16);
     }
 }
+
+export function resetFermenterTelemetry(): void {
+    queue.clear();
+    store.set({});
+}
