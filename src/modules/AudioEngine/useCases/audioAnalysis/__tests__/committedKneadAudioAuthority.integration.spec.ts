@@ -398,10 +398,14 @@ describe('Knead committed pitch audio and project authority', () => {
             payload: { ...action.payload, segments: [{ start_time_ms: 0, end_time_ms: 1000, shift_semitones: 7 }] },
         });
         const branchId = projectedClip().audioBufferId;
-        if (!branchId) throw new Error('Branch render did not publish PCM');
+        if (!branchId) {
+            throw new Error('Branch render did not publish PCM');
+        }
         publishedBufferIds.add(branchId);
         const branch = runtime.cache.audioBufferCache.get(branchId);
-        if (!branch) throw new Error('Branch PCM missing');
+        if (!branch) {
+            throw new Error('Branch PCM missing');
+        }
         expect(branch.getChannelData(0)).not.toEqual(shiftedSnapshots[0]);
         expect(branchId).not.toBe(renderedId);
         const branchSnapshot = branch.getChannelData(0).slice();
@@ -414,7 +418,9 @@ describe('Knead committed pitch audio and project authority', () => {
             },
             bufferIds: [renderedId, branchId],
         });
-        if (!branches) throw new Error('Branch PCM records could not be read from IndexedDB');
+        if (!branches) {
+            throw new Error('Branch PCM records could not be read from IndexedDB');
+        }
         try {
             expect(branches.publish()).toBe(2);
         } finally {
@@ -467,7 +473,9 @@ describe('Knead committed pitch audio and project authority', () => {
         });
         await runtime.command.executeAppAction(action);
         const otherId = projectedClip().audioBufferId;
-        if (!otherId) throw new Error('Other project render missing');
+        if (!otherId) {
+            throw new Error('Other project render missing');
+        }
         publishedBufferIds.add(otherId);
         expect(otherId).not.toBe(renderedId);
         const otherPcm = runtime.cache.audioBufferCache.get(otherId)?.getChannelData(0);
@@ -482,7 +490,9 @@ describe('Knead committed pitch audio and project authority', () => {
             },
             bufferIds: [renderedId, otherId],
         });
-        if (!owners) throw new Error('Project PCM records could not be read from IndexedDB');
+        if (!owners) {
+            throw new Error('Project PCM records could not be read from IndexedDB');
+        }
         try {
             expect(owners.publish()).toBe(2);
         } finally {
