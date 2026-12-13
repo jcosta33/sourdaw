@@ -316,6 +316,46 @@ describe('Toaster live/offline parity', () => {
         }
     });
 
+    it('replays saved percussion shaping across live reload, offline and native, then clears it for a legacy kit', () => {
+        const kit = getToasterPresetKit('trap-heavy');
+        if (!kit) {
+            throw new Error('expected the Trap Dough factory kit');
+        }
+        const authored = toToasterKitState(kit);
+        delete kit.percussionShaping;
+        const legacy = toToasterKitState(kit);
+        registerToasterDevice(DEVICE_ID);
+
+        const live: Message[] = [];
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => live.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                live.push({ type: 'padParam', pad, name, value }),
+        });
+
+        for (const [deviceState, mode] of [
+            [authored, 1],
+            [legacy, 0],
+        ] as const) {
+            live.length = 0;
+            const restored = fromToasterKitState(deviceState);
+            expect(toToasterKitState(restored)).toEqual(deviceState);
+            loadToasterKitPreset(DEVICE_ID, restored);
+            const { port, sent } = makeRecordingPort();
+            prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+            const patch = projectToasterKitToNativePatch({ deviceState });
+
+            expect(live).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
+            expect(live).toContainEqual({ type: 'param', name: 'percussion_shaping', value: mode });
+            expect(padValue(live, 5, 'engine_type')).toBe(25);
+            expect(padValue(live, 5, 'tone')).toBe(0.9);
+            expect(patch.percussion_shaping).toBe(mode);
+            expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, patch);
+            expect(captureLiveMessages()).toEqual(live);
+            expect(sent).toEqual(live);
+        }
+    });
+
     it('replays the saved tuning mode and clears it on a legacy kit replacement', () => {
         const kit = getToasterPresetKit('dnb-roller');
         if (!kit) {
