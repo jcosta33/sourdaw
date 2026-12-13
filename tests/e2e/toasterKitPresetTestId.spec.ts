@@ -106,6 +106,7 @@ declare global {
                   forwardedSlots: number[];
                   peak: number;
                   attackSlope: number | null;
+                  firstTenMsEnergyShare: number | null;
                   baselinePeak: number;
                   sampleRate: number;
                   childStripAvailable: boolean;
@@ -221,6 +222,14 @@ async function auditionPad(
     const attack = `${pad.label} Main attack slope at forwarded slot ${String(witness?.forwardedSlots)} and peak ${String(witness?.peak)}`;
     expect(witness?.attackSlope, attack).toBeGreaterThan(minimumSlope);
     expect(witness?.attackSlope, attack).toBeLessThan(maximumSlope);
+    // The real FM Tick puts about 51% of its attack energy in the first 10 ms.
+    // The projected shaker substitution puts at least 75% there across rates.
+    expect
+        .soft(
+            witness?.firstTenMsEnergyShare,
+            `${pad.label} Main first 10 ms energy share at ${String(witness?.sampleRate)} Hz and slot ${pad.index}`
+        )
+        .toBeLessThan(0.63);
     return { ...witness, padTrackId: padTrack.id, padIndex: pad.index };
 }
 
@@ -262,7 +271,8 @@ async function captureToasterPadAudition(
             // and 30 ms of attack. Normalizing by signal energy cancels route gain.
             const attackFrames = Math.ceil(context.sampleRate * 0.03);
             const leadFrames = Math.ceil(context.sampleRate * 0.003);
-            const attackSlopeForWindow = (windowPeak: number): number | null => {
+            const firstTenMsFrames = Math.ceil(context.sampleRate * 0.01);
+            const attackForWindow = (windowPeak: number) => {
                 if (windowPeak <= 0.005) {
                     return null;
                 }
@@ -273,14 +283,23 @@ async function captureToasterPadAudition(
 
                 let signalEnergy = 0;
                 let differenceEnergy = 0;
+                let firstTenMsEnergy = 0;
                 let previous = samples[onset - 1];
-                for (const sample of samples.subarray(onset, onset + attackFrames)) {
-                    signalEnergy += sample * sample;
+                const attack = samples.subarray(onset, onset + attackFrames);
+                for (const [frame, sample] of attack.entries()) {
+                    const energy = sample * sample;
+                    signalEnergy += energy;
                     differenceEnergy += (sample - previous) ** 2;
+                    if (frame < firstTenMsFrames) {
+                        firstTenMsEnergy += energy;
+                    }
                     previous = sample;
                 }
-                // Scale the adjacent-sample slope to a 48 kHz time step.
-                return Math.sqrt(differenceEnergy / signalEnergy) * (context.sampleRate / 48_000);
+                return {
+                    // Scale the adjacent-sample slope to a 48 kHz time step.
+                    slope: Math.sqrt(differenceEnergy / signalEnergy) * (context.sampleRate / 48_000),
+                    firstTenMsEnergyShare: firstTenMsEnergy / signalEnergy,
+                };
             };
             const baselinePeak = readPeak(output);
             const controls = device.toasterControls;
@@ -301,18 +320,19 @@ async function captureToasterPadAudition(
                         () => {
                             const end = context.currentTime + 0.75;
                             let peak = 0;
-                            let attackSlope: number | null = null;
+                            let attack: ReturnType<typeof attackForWindow> = null;
                             const measure = () => {
                                 const windowPeak = readPeak(analyser);
                                 peak = Math.max(peak, windowPeak);
-                                attackSlope ??= attackSlopeForWindow(windowPeak);
+                                attack ??= attackForWindow(windowPeak);
                                 if (context.currentTime < end) {
                                     frameRequest = requestAnimationFrame(measure);
                                 } else {
                                     resolve({
                                         forwardedSlots: [...forwardedSlots],
                                         peak,
-                                        attackSlope,
+                                        attackSlope: attack?.slope ?? null,
+                                        firstTenMsEnergyShare: attack?.firstTenMsEnergyShare ?? null,
                                         baselinePeak,
                                         sampleRate: context.sampleRate,
                                         childStripAvailable: audio.getTrackStrip(padTrackId) !== undefined,
