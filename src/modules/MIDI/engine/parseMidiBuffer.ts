@@ -99,13 +99,13 @@ export function parseMidiBuffer(buffer: ArrayBuffer): Promise<ReadMidiFileResult
         try {
             worker.postMessage({ type: 'parse', buffer }, [buffer]);
         } catch (error) {
-            finish(() =>
-                reject(
-                    error instanceof Error
-                        ? error
-                        : new Error('MIDI import worker could not receive the request', { cause: error })
-                )
-            );
+            finish(() => {
+                if (error instanceof Error) {
+                    reject(error);
+                    return;
+                }
+                reject(new Error('MIDI import worker could not receive the request', { cause: error }));
+            });
         }
     });
 }
