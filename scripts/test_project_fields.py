@@ -121,9 +121,39 @@ class Checks(unittest.TestCase):
         self.assertIn(extra, card["fieldValues"]["nodes"])
         self.assertEqual(self.apply(), 0)
 
-    def test_missing_readback(self):
-        with self.assertRaises(ValueError):
+    def test_missing_readback_on_only_write(self):
+        self.apply()
+        self.live["milestone"]["title"] = "Reliability & security"
+        with self.assertRaisesRegex(ValueError, "readback mismatch"):
             r.reconcile(self.live, self.options, lambda n: self.live, lambda *args: None)
+
+    def test_claim_between_status_check_and_write(self):
+        self.apply()
+        self.live["labels"]["nodes"][0]["name"] = "status:tracking"
+
+        def race(board, item, field, value):
+            if value == "Tracking":
+                self.live["labels"]["nodes"][0]["name"] = "status:active"
+                self.save(board, item, field, "In progress")
+            self.save(board, item, field, value)
+
+        with self.assertRaisesRegex(ValueError, "restored concurrent active claim"):
+            r.reconcile(deepcopy(self.live), self.options, lambda n: deepcopy(self.live), race)
+        self.assertEqual(self.writes[-2:], [("Status", "Tracking"), ("Status", "In progress")])
+        self.assertEqual(self.apply(), 0)
+
+    def test_changed_membership_after_write(self):
+        self.apply()
+        self.live["labels"]["nodes"][0]["name"] = "status:tracking"
+
+        def replace(*args):
+            self.save(*args)
+            self.live["labels"]["nodes"][0]["name"] = "status:active"
+            self.live["projectItems"]["nodes"][0]["id"] = "successor"
+
+        with self.assertRaisesRegex(ValueError, "readback mismatch"):
+            r.reconcile(deepcopy(self.live), self.options, lambda n: deepcopy(self.live), replace)
+        self.assertEqual(self.writes[-1], ("Status", "Tracking"))
 
     def test_epic_with_descriptive_label(self):
         for board, label in [(3, "documentation"), (4, "maintenance")]:
@@ -137,6 +167,8 @@ class Checks(unittest.TestCase):
         delayed["projectItems"] = connection()
         with patch.object(r, "read", side_effect=[delayed, self.live]), patch.object(r.time, "sleep"):
             self.assertEqual(r.event_issue(1), {1: self.live})
+        with patch.object(r, "read", return_value=None):
+            self.assertEqual(r.event_issue(1), {})
         with patch.object(r, "read", return_value={"state": "CLOSED"}):
             self.assertEqual(r.event_issue(1), {})
 

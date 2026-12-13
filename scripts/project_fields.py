@@ -92,7 +92,7 @@ def event_issue(number):
         if delay:
             time.sleep(delay)
         issue = read(number)
-        if issue["state"] != "OPEN":
+        if issue is None or issue["state"] != "OPEN":
             return {}
         if issue["projectItems"]["totalCount"]:
             break
@@ -184,6 +184,27 @@ def write(board, item, field, option):
         raise RuntimeError("Unexpected project item in response")
 
 
+def restore_racing_claim(number, expected, observed, options, fetch, change):
+    # Only compensate our own stale Status on the same card. Never propagate a
+    # stale claim to a replacement item or undo a subsequent manual change.
+    if (observed.issue_id, observed.board, observed.item_id) != (
+        expected.issue_id, expected.board, expected.item_id
+    ):
+        return
+    if observed.desired["Status"] != "In progress":
+        return
+    if observed.current.get("Status") != expected.current["Status"]:
+        return
+    if plan(fetch(number), options) != observed:
+        return
+    field, option = options[observed.board, "Status", "In progress"]
+    change(observed.board, observed.item_id, field, option)
+    observed.current["Status"] = "In progress"
+    if plan(fetch(number), options) != observed:
+        raise ValueError("active claim restoration could not be verified")
+    raise ValueError("restored concurrent active claim, recheck remaining fields")
+
+
 def reconcile(issue, options, fetch=read, change=write):
     number = issue["number"]
     expected = plan(issue, options)
@@ -195,7 +216,10 @@ def reconcile(issue, options, fetch=read, change=write):
             raise ValueError("concurrent change before write")
         change(expected.board, expected.item_id, *options[expected.board, field, value])
         expected.current[field] = value
-        if plan(fetch(number), options) != expected:
+        observed = plan(fetch(number), options)
+        if observed != expected:
+            if field == "Status" and value != "In progress":
+                restore_racing_claim(number, expected, observed, options, fetch, change)
             raise ValueError("changed during write or readback mismatch")
     return len(changes)
 
