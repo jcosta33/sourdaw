@@ -72,29 +72,42 @@ function getKit(preset: string): ToasterKit {
     return kit;
 }
 
+function compareAcousticEnvelope(preset: string, pad: number, legacy: ToasterKit['pads'][number]['engineType']) {
+    const rate = 48_000;
+    const kit = getKit(preset);
+    const original = structuredClone(kit);
+    original.pads[pad]!.engineType = legacy;
+    const hit = renderHit(kit, pad, 100, rate, true).left;
+    const oldHit = renderHit(original, pad, 100, rate, true).left;
+    return {
+        hit,
+        early: energy(hit, 0, 480),
+        total: energy(hit, 0, rate),
+        legacyEarlyShare: energy(oldHit, 0, 480) / energy(oldHit, 0, rate),
+    };
+}
+
 describe('Toaster acoustic articulations in shipped DSP', () => {
-    it.each(CASES)('$preset pad $pad has its own attack and tail', ({ preset, pad, voice, legacy }) => {
-        const rate = 48_000;
-        const kit = getKit(preset);
-        const original = structuredClone(kit);
-        original.pads[pad]!.engineType = legacy;
-        const hit = renderHit(kit, pad, 100, rate, true).left;
-        const oldHit = renderHit(original, pad, 100, rate, true).left;
-        const early = energy(hit, 0, 480);
-        const total = energy(hit, 0, rate);
-        const oldRatio = energy(oldHit, 0, 480) / energy(oldHit, 0, rate);
-        expect(Math.abs(early / total - oldRatio)).toBeGreaterThan(0.05);
-        if (voice === 'brush') {
-            const sweep = energy(hit, 960, 4800);
-            expect(sweep).toBeGreaterThan(early * 1.5);
-            expect(energy(hit, 24_000, rate)).toBeLessThan(total * 0.0001);
-        } else {
-            const resonantBody = energy(hit, 240, 1440);
-            expect(resonantBody).toBeGreaterThan(total * 0.05);
-            expect(early).toBeGreaterThan(total * 0.6);
-            expect(energy(hit, 4800, rate)).toBeLessThan(total * 0.0001);
+    it.each(CASES.filter(({ voice }) => voice === 'brush'))(
+        '$preset pad $pad has a brush attack and sweep',
+        ({ preset, pad, legacy }) => {
+            const { hit, early, total, legacyEarlyShare } = compareAcousticEnvelope(preset, pad, legacy);
+            expect(Math.abs(early / total - legacyEarlyShare)).toBeGreaterThan(0.05);
+            expect(energy(hit, 960, 4800)).toBeGreaterThan(early * 1.5);
+            expect(energy(hit, 24_000, 48_000)).toBeLessThan(total * 0.0001);
         }
-    });
+    );
+
+    it.each(CASES.filter(({ voice }) => voice === 'cross-stick'))(
+        '$preset pad $pad has a cross-stick attack and resonant body',
+        ({ preset, pad, legacy }) => {
+            const { hit, early, total, legacyEarlyShare } = compareAcousticEnvelope(preset, pad, legacy);
+            expect(Math.abs(early / total - legacyEarlyShare)).toBeGreaterThan(0.05);
+            expect(energy(hit, 240, 1440)).toBeGreaterThan(total * 0.05);
+            expect(early).toBeGreaterThan(total * 0.6);
+            expect(energy(hit, 4800, 48_000)).toBeLessThan(total * 0.0001);
+        }
+    );
 
     it.each(CASES)(
         '$preset pad $pad requires the exact new articulation ID',
@@ -157,7 +170,7 @@ describe('Toaster acoustic articulations in shipped DSP', () => {
                 [legacyKit, legacy, legacyWireId],
             ] as const) {
                 const state = toToasterKitState(authoredKit);
-                const recalled = fromToasterKitState(JSON.parse(JSON.stringify(state)));
+                const recalled = fromToasterKitState(structuredClone(state));
                 expect(recalled.pads[pad]?.engineType).toBe(identity);
                 expect(projectToasterKitToNativePatch({ deviceState: state })[`pad${pad}_engine_type`]).toBe(id);
                 const { left, right } = renderHit(recalled, pad, 100, rate, false);
