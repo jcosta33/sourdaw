@@ -491,6 +491,7 @@ impl ToasterEngine {
         match name {
             MASTER_GAIN => self.master_gain = value.clamp(0.0, 2.0),
             "circuit_crunch" => self.voice_options.circuit_crunch = value == 1.0,
+            "voice_calibration" => self.voice_options.balanced_voices = value == 1.0,
             "percussion_shaping" => self.voice_options.percussion_shaping = value == 1.0,
             n if n.starts_with("reverb_") => self.global_reverb.set_param(n, value),
             n if n.starts_with("delay_") => self.global_delay.set_param(n, value, self.sample_rate),

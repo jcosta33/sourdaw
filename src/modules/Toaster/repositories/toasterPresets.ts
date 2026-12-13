@@ -3,15 +3,20 @@
  */
 
 import {
+    BALANCED_TOASTER_VOICES,
+    CALIBRATED_TOM_ENGINE_PARAM,
     type PadState,
     type ToasterKit,
     createDefaultKit,
     createDefaultPad,
     TOASTER_PAD_COUNT,
     with808ResonatorTuning,
+    withAuthoredDefaultPadVoicing,
     withCymbalArticulation,
     withDefaultCymbalArticulation,
 } from '../models/ToasterKit';
+
+import { createCinematicHits } from './toasterCinematicHits';
 
 export type ToasterKitPreset = {
     id: string;
@@ -42,22 +47,26 @@ function factoryPadsFrom(start: number): PadState[] {
 }
 
 function kit(id: string, name: string, desc: string, tags: string[], overrides: Partial<ToasterKit>): ToasterKitPreset {
+    const defaults = createDefaultKit();
     return {
         id,
         name,
         description: desc,
         tags: ['toaster', ...tags],
         kit: with808ResonatorTuning({
-            ...createDefaultKit(),
+            ...defaults,
             name,
             ...overrides,
             circuitCrunch: true,
             modalVoicing: 'named',
+            voiceCalibration: BALANCED_TOASTER_VOICES,
             percussionShaping: true,
-            pads: overrides.pads ?? factoryPadsFrom(0),
+            pads: overrides.pads ?? defaults.pads.map(withAuthoredDefaultPadVoicing),
         }),
     };
 }
+
+const [cinematicTaiko, cinematicImpact, cinematicSnap] = createCinematicHits();
 
 export const TOASTER_PRESETS: ToasterKitPreset[] = [
     kit('init', 'Blank Flour', 'Empty 16-pad kit — start from scratch', ['init'], {}),
@@ -74,9 +83,30 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(4), name: 'Clap', engineType: 'clap' },
             { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot' },
             // The resonators need individual pitch and level calibration to balance with the other percussion.
-            { ...createDefaultPad(6), name: 'Lo Tom', engineType: 'tom-808-low', tune: -1, volume: 0.115 },
-            { ...createDefaultPad(7), name: 'Mid Tom', engineType: 'tom-808-mid', tune: -3, volume: 0.075 },
-            { ...createDefaultPad(8), name: 'Hi Tom', engineType: 'tom-808-high', tune: -7, volume: 0.05 },
+            {
+                ...createDefaultPad(6),
+                name: 'Lo Tom',
+                engineType: 'tom-808-low',
+                tune: -1,
+                volume: 0.115,
+                engineParams: { [CALIBRATED_TOM_ENGINE_PARAM]: 20 },
+            },
+            {
+                ...createDefaultPad(7),
+                name: 'Mid Tom',
+                engineType: 'tom-808-mid',
+                tune: -3,
+                volume: 0.075,
+                engineParams: { [CALIBRATED_TOM_ENGINE_PARAM]: 21 },
+            },
+            {
+                ...createDefaultPad(8),
+                name: 'Hi Tom',
+                engineType: 'tom-808-high',
+                tune: -7,
+                volume: 0.05,
+                engineParams: { [CALIBRATED_TOM_ENGINE_PARAM]: 22 },
+            },
             { ...createDefaultPad(9), name: 'Cowbell', engineType: 'cowbell' },
             { ...createDefaultPad(10), name: 'Clave', engineType: 'clave' },
             { ...createDefaultPad(11), name: 'Maracas', engineType: 'maracas', volume: 0.29 },
@@ -103,7 +133,15 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('trap-heavy', 'Trap Dough', 'Heavy trap kit — deep 808 + crispy hats', ['trap', 'hip-hop', 'modern'], {
         pads: [
-            { ...createDefaultPad(0), name: 'Deep 808', engineType: 'kick-808', tune: -3, decay: 0.8, drive: 2 },
+            {
+                ...createDefaultPad(0),
+                name: 'Deep 808',
+                engineType: 'kick-808',
+                tune: -3,
+                decay: 0.8,
+                drive: 2,
+                volume: 0.74,
+            },
             { ...createDefaultPad(1), name: 'Trap Snare', engineType: 'snare-analog', tone: 0.7 },
             { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.8, decay: 0.15 },
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.5 },
@@ -156,7 +194,15 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     }),
     kit('dnb-roller', 'DnB Roller', 'Drum & bass kit — fast breaks + deep sub', ['dnb', 'jungle', 'breakbeat'], {
         pads: [
-            { ...createDefaultPad(0), name: 'Sub Kick', engineType: 'kick-808', tune: -5, decay: 0.6, drive: 1 },
+            {
+                ...createDefaultPad(0),
+                name: 'Sub Kick',
+                engineType: 'kick-808',
+                tune: -5,
+                decay: 0.6,
+                drive: 1,
+                volume: 0.72,
+            },
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.7, decay: 0.3 },
             { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, decay: 0.1 },
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.3 },
@@ -214,7 +260,13 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 crash(3, { decay: 0.7 }),
                 { ...createDefaultPad(4), name: 'Clang', engineType: 'cowbell', drive: 3 },
                 { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot', drive: 2 },
-                ...factoryPadsFrom(6),
+                ...factoryPadsFrom(6).map((pad) => {
+                    // The clave is an accent against the kit's driven Noise Snare.
+                    if (pad.id === 12) {
+                        return { ...pad, volume: 0.25 };
+                    }
+                    return pad;
+                }),
             ],
         }
     ),
@@ -394,37 +446,10 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                     drive: 3,
                     sendReverb: 0.5,
                 },
-                {
-                    ...createDefaultPad(1),
-                    name: 'Taiko',
-                    engineType: 'tom',
-                    decay: 0.7,
-                    tone: 0.7,
-                    volume: 0.2,
-                    sendReverb: 0.4,
-                    engineParams: { base_freq: 300, pitch_amount: 0.2, pitch_decay: 0.03, noise_level: 0.6 },
-                },
+                cinematicTaiko,
                 { ...createDefaultPad(2), name: 'Metal', engineType: 'modal-metal', sendReverb: 0.5, sendDelay: 0.2 },
-                {
-                    ...createDefaultPad(3),
-                    name: 'Impact',
-                    engineType: 'fm-perc',
-                    decay: 0.5,
-                    tone: 0.75,
-                    volume: 0.22,
-                    sendReverb: 0.6,
-                    engineParams: { base_freq: 300, mod_ratio: 3.1, feedback: 0.3 },
-                },
-                {
-                    ...createDefaultPad(4),
-                    name: 'Snap',
-                    engineType: 'fm-perc',
-                    decay: 0,
-                    tone: 1,
-                    volume: 0.2,
-                    sendReverb: 0.3,
-                    engineParams: { base_freq: 900, mod_ratio: 5, feedback: 0.5 },
-                },
+                cinematicImpact,
+                cinematicSnap,
                 { ...createDefaultPad(5), name: 'Texture', engineType: 'shaker', volume: 0.4, sendReverb: 0.4 },
                 ...factoryPadsFrom(6),
             ],

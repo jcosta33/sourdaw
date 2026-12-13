@@ -16,6 +16,32 @@ describe('getToasterPresetDeviceState', () => {
         expect(pads?.length).toBeGreaterThan(0);
     });
 
+    it('round-trips only the three Sourdough 808 tom calibration identities and projects them to native', () => {
+        const captured = getToasterPresetDeviceState('808-classic');
+        const kit = fromToasterKitState(captured);
+        const reopened = toToasterKitState(kit);
+        expect(reopened).toEqual(captured);
+        const marked = kit.pads.filter((pad) => pad.engineParams.calibrated_tom_engine !== undefined);
+        expect(marked.map((pad) => [pad.id, pad.engineParams.calibrated_tom_engine])).toEqual([
+            [6, 20],
+            [7, 21],
+            [8, 22],
+        ]);
+        const patch = projectToasterKitToNativePatch({ deviceState: reopened });
+        expect(patch).toMatchObject({
+            pad6_engine_type: 20,
+            pad6_calibrated_tom_engine: 20,
+            pad7_engine_type: 21,
+            pad7_calibrated_tom_engine: 21,
+            pad8_engine_type: 22,
+            pad8_calibrated_tom_engine: 22,
+        });
+        delete kit.pads[6]?.engineParams.calibrated_tom_engine;
+        expect(projectToasterKitToNativePatch({ deviceState: toToasterKitState(kit) }).pad6_calibrated_tom_engine).toBe(
+            0
+        );
+    });
+
     it('round-trips the Blank Flour crash and ride without changing the engine or chunk ids', () => {
         const original = getToasterPresetDeviceState('init');
         expect(original?.version).toBe(1);
