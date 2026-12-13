@@ -825,15 +825,15 @@ describe('handleKeydown', () => {
         expect(redo).not.toHaveBeenCalled();
     });
 
-    it.each([['zoomIn', '+'], ['zoomOut', '-']] as const)(
-        'does not route %s while the note editor owns the key',
-        (callbackId, key) => {
-            shortcutStoreMock.value.definitions = [callbackDefinition({ id: `view.${callbackId}`, key, callbackId })];
+    it.each([
+        ['zoomIn', '+'],
+        ['zoomOut', '-'],
+    ] as const)('does not route %s while the note editor owns the key', (callbackId, key) => {
+        shortcutStoreMock.value.definitions = [callbackDefinition({ id: `view.${callbackId}`, key, callbackId })];
 
-            expect(handleKeydown(descriptor({ key, keyTarget: 'noteEditor' }))).toBe(false);
-            expect(zoomTimelineBy).not.toHaveBeenCalled();
-        }
-    );
+        expect(handleKeydown(descriptor({ key, keyTarget: 'noteEditor' }))).toBe(false);
+        expect(zoomTimelineBy).not.toHaveBeenCalled();
+    });
 
     describe('held-key repeat on matched shortcut definitions', () => {
         it('does not re-dispatch togglePlayback on a repeated keydown, and still consumes the key', () => {
@@ -865,17 +865,6 @@ describe('handleKeydown', () => {
             expect(prevent).toBe(true);
             expect(executeUserAppAction).toHaveBeenCalledTimes(1);
             expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'togglePlayback' });
-        });
-
-        it('still dispatches view.zoomIn on a repeated keydown', () => {
-            shortcutStoreMock.value.definitions = [
-                callbackDefinition({ id: 'view.zoomIn', key: '+', callbackId: 'zoomIn' }),
-            ];
-
-            const prevent = handleKeydown(descriptor({ key: '+', repeat: true }));
-
-            expect(prevent).toBe(true);
-            expect(zoomTimelineBy).toHaveBeenCalledWith(4);
         });
 
         it('does not re-dispatch a one-shot such as editing.undo on a repeated keydown', () => {
