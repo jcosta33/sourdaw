@@ -545,11 +545,16 @@ test.describe('Toaster kit shelf and sequencer', () => {
 
             const selection = { trackId };
             const { raw, projected } = await requireToasterProject(page, selection);
+            const savedKit = raw.deviceState?.data.kit;
             const expectedPads = kitVoicing.pads;
-            const expectedKit = expectedPads
-                ? { pads: Array.from({ length: 16 }, (_, index) => expectedPads[index] ?? {}) }
-                : kitVoicing;
-            expect(raw.deviceState?.data.kit).toMatchObject({ name, ...expectedKit });
+            if (expectedPads !== undefined) {
+                expect(savedKit).toMatchObject({
+                    name,
+                    pads: Array.from({ length: 16 }, (_, index) => expectedPads[index] ?? {}),
+                });
+            } else {
+                expect(savedKit).toMatchObject({ name, ...kitVoicing });
+            }
             expect(projected.deviceState).toEqual(raw.deviceState);
 
             await chooseProjectDirectory(page);

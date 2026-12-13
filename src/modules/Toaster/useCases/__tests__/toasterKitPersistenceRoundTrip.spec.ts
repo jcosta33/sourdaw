@@ -23,22 +23,24 @@ const DEVICE_ID = 'toaster-1';
 // track the document could actually produce — and so this spec stays on the
 // Arrangement contract barrel instead of reaching into its models.
 function makeToasterTracks(deviceState?: ReturnType<typeof toToasterKitState>): Track[] {
+    const device: Track['devices'][number] = {
+        id: DEVICE_ID,
+        name: 'Toaster',
+        type: 'toaster',
+        bypassed: false,
+        parameterValues: { masterGain: 1 },
+    };
+    if (deviceState !== undefined) {
+        device.deviceState = deviceState;
+    }
+
     return sanitizeTrackSnapshot({
         tracks: [
             {
                 id: 'track-1',
                 name: 'Drums',
                 kind: 'midi',
-                devices: [
-                    {
-                        id: DEVICE_ID,
-                        name: 'Toaster',
-                        type: 'toaster',
-                        bypassed: false,
-                        parameterValues: { masterGain: 1 },
-                        ...(deviceState && { deviceState }),
-                    },
-                ],
+                devices: [device],
             },
         ],
         selectedTrackId: null,
