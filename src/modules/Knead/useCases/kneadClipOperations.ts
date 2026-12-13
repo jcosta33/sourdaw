@@ -34,10 +34,11 @@ export const kneadClipOperations = {
         }
     },
     read(caller: string): Operations {
-        if (registered === null)
+        if (registered === null) {
             throw new Error(
                 `${caller}: Knead clip operations are not registered; call registerSupportingServicePorts() from #/app/registerSupportingServicePorts`
             );
+        }
         return registered;
     },
 };

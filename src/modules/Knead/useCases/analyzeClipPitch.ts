@@ -52,8 +52,10 @@ export async function analyzeClipPitch(clipId: string): Promise<AnalyzeOutcome> 
     const root = operations.captureRootIdentity();
     const epoch = analysisLifecycle.epoch;
     const source = findPitchEditClip(clipId);
-    const ownsState = (): boolean => epoch === analysisLifecycle.epoch && operations.captureRootIdentity() === root;
-    const isCurrent = (): boolean => {
+    function ownsState(): boolean {
+        return epoch === analysisLifecycle.epoch && operations.captureRootIdentity() === root;
+    }
+    function isCurrent(): boolean {
         const current = findPitchEditClip(clipId);
         return (
             ownsState() &&
@@ -61,7 +63,7 @@ export async function analyzeClipPitch(clipId: string): Promise<AnalyzeOutcome> 
             current?.audioBufferId === source?.audioBufferId &&
             (current === null) === (source === null)
         );
-    };
+    }
     const runId = ++analysisLifecycle.nextRunId;
     analysisLifecycle.latestByClip.set(clipId, runId);
 
@@ -71,7 +73,9 @@ export async function analyzeClipPitch(clipId: string): Promise<AnalyzeOutcome> 
         const outcome = await analyzePitchForClip({
             clipId,
             onStart: () => {
-                if (!isCurrent()) return;
+                if (!isCurrent()) {
+                    return;
+                }
                 analysisLifecycle.latestStartedRunId = runId;
                 analysisLifecycle.latestStartedRunProgress = 0;
                 analysisLifecycle.activeProgress.set(runId, { progress: 0, isCurrent });

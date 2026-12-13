@@ -67,21 +67,22 @@ export async function commitPitchEdit({
     const targetClip = findPitchEditClip(clipId);
 
     if (!targetClip?.fileId) {
-        return;
+        return undefined;
     }
 
     const operations = kneadClipOperations.read('commitPitchEdit');
     const rootIdentity = operations.captureRootIdentity();
     const originalFileId = targetClip.fileId;
-    const sourceIsCurrent = (): boolean => {
+    const originalAudioBufferId = targetClip.audioBufferId;
+    function sourceIsCurrent(): boolean {
         const current = findPitchEditClip(clipId);
         return (
             resolveEligibleClipWriteTarget({ clipId }).status === 'eligible' &&
             operations.captureRootIdentity() === rootIdentity &&
             current?.fileId === originalFileId &&
-            current?.audioBufferId === targetClip.audioBufferId
+            current.audioBufferId === originalAudioBufferId
         );
-    };
+    }
     const outputAudioPath = pitchEditOutputAudioPath(clipId, originalFileId);
     // Derived from the output path rather than randomly generated: this runs inside
     // a replicated action, where a fresh uuid would differ per peer. The path is a
@@ -102,7 +103,7 @@ export async function commitPitchEdit({
             inputAudioPath: originalFileId,
             outputAudioPath,
             outputAudioBufferId,
-            audioBufferId: targetClip.audioBufferId,
+            audioBufferId: originalAudioBufferId,
             segments,
             contour,
             retuneSpeedMs,
@@ -114,16 +115,20 @@ export async function commitPitchEdit({
         }
 
         const didSwap = scope(() => {
-            if (operations.captureRootIdentity() !== rootIdentity) return false;
+            if (operations.captureRootIdentity() !== rootIdentity) {
+                return false;
+            }
             return operations.updateAudio(clipId, {
                 kind: 'render',
                 expectedFileId: originalFileId,
-                expectedAudioBufferId: targetClip.audioBufferId,
+                expectedAudioBufferId: originalAudioBufferId,
                 fileId: outputAudioPath,
                 audioBufferId: renderedAudioBufferId,
             });
         });
-        if (!didSwap) return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+        if (!didSwap) {
+            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+        }
 
         // The rendered audio replaces the clip's audio, so the analysis that
         // produced this edit no longer describes it — contour and blobs both go.
@@ -134,9 +139,11 @@ export async function commitPitchEdit({
         scope(() => {
             clearClipPitchAnalysis(clipId);
         });
+        return undefined;
     } catch (error) {
-        if (!renderFinished && !sourceIsCurrent())
+        if (!renderFinished && !sourceIsCurrent()) {
             return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+        }
         // Surface the failure so a failed pitch commit does not look like success:
         // log through the project `logger` facade and notify the user. Rethrow so the
         // dispatch layer records no undo entry for an edit that never landed.
