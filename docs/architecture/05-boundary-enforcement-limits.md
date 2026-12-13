@@ -40,6 +40,13 @@ that is not a string literal is a row too, since nothing can check where it poin
 processor URL and is governed by `worklets/` instead. A specifier built at run time, such as `import(path)`, is
 invisible to any static reader and stays a review matter.
 
+The Electron shutdown watchdog is an inline Node eval worker, outside this browser spawn gate and
+running in its own Node realm. `electron/__tests__/shutdownWatchdog.spec.ts` checks the source passed
+to its constructor for the permitted literal `node:worker_threads` require and rejects representative
+other loader syntax. This small syntax check is not a sandbox or a general dependency-closure proof;
+review new loading forms and capabilities explicitly. `electron/__tests__/shutdown.spec.ts` exercises
+the real worker's synchronous-hang deadline in a subprocess and its cleanup through the timer seam.
+
 ## The six laundering patterns
 
 1. **Type-only imports are invisible.** With `tsPreCompilationDeps` unset, `import type` edges do

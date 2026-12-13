@@ -31,10 +31,19 @@ import {
 import type { Timers } from '../timers.js';
 
 /** A clock that only moves when the test says so. */
-const manualTimers = (): { timers: Timers; fire: () => void; armed: () => number } => {
+const manualTimers = (): {
+    timers: Timers;
+    fire: () => void;
+    armed: () => number;
+    cancel: ReturnType<typeof vi.fn>;
+} => {
     let pending: { callback: () => void; ms: number } | undefined;
     let armedCount = 0;
+    const cancel = vi.fn(() => {
+        pending = undefined;
+    });
     return {
+        cancel,
         armed: () => armedCount,
         fire: () => pending?.callback(),
         timers: {
@@ -42,9 +51,7 @@ const manualTimers = (): { timers: Timers; fire: () => void; armed: () => number
                 armedCount += 1;
                 pending = { callback, ms };
                 return {
-                    cancel: () => {
-                        pending = undefined;
-                    },
+                    cancel,
                 };
             },
         },
@@ -123,37 +130,43 @@ describe('the exit cascade under its deadline', () => {
     });
 
     it('disarms the watchdog when cascade completes successfully', async () => {
-        const { timers } = manualTimers();
+        const { timers, cancel } = manualTimers();
         const disarm = vi.fn();
         const armWatchdog: WatchdogSpawner = vi.fn(() => ({ disarm }));
 
-        await runShutdownWithDeadline({
-            shutdown: () => 'done',
-            timers,
-            armWatchdog,
-        });
+        await expect(
+            runShutdownWithDeadline({
+                shutdown: () => 'done',
+                timers,
+                armWatchdog,
+            })
+        ).resolves.toEqual({ status: 'completed', report: 'done' });
 
+        expect(cancel).toHaveBeenCalledTimes(1);
         expect(disarm).toHaveBeenCalledTimes(1);
     });
 
     it('disarms the watchdog when cascade throws', async () => {
-        const { timers } = manualTimers();
+        const { timers, cancel } = manualTimers();
         const disarm = vi.fn();
         const armWatchdog: WatchdogSpawner = vi.fn(() => ({ disarm }));
 
-        await runShutdownWithDeadline({
-            shutdown: () => {
-                throw new Error('plugin editor crashed');
-            },
-            timers,
-            armWatchdog,
-        });
+        await expect(
+            runShutdownWithDeadline({
+                shutdown: () => {
+                    throw new Error('plugin editor crashed');
+                },
+                timers,
+                armWatchdog,
+            })
+        ).resolves.toEqual({ status: 'failed', reason: 'plugin editor crashed' });
 
+        expect(cancel).toHaveBeenCalledTimes(1);
         expect(disarm).toHaveBeenCalledTimes(1);
     });
 
     it('disarms the watchdog when timer deadline fires', async () => {
-        const { timers, fire } = manualTimers();
+        const { timers, fire, cancel } = manualTimers();
         const disarm = vi.fn();
         const armWatchdog: WatchdogSpawner = vi.fn(() => ({ disarm }));
 
@@ -165,8 +178,23 @@ describe('the exit cascade under its deadline', () => {
 
         expect(disarm).not.toHaveBeenCalled();
         fire();
-        await outcome;
+        await expect(outcome).resolves.toEqual({ status: 'timed-out', deadlineMs: SHUTDOWN_DEADLINE_MS });
 
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(disarm).toHaveBeenCalledTimes(1);
+    });
+
+    it('cleans up after a rejected cascade', async () => {
+        const { timers, cancel } = manualTimers();
+        const disarm = vi.fn();
+        await expect(
+            runShutdownWithDeadline({
+                shutdown: () => Promise.reject(new Error('async failure')),
+                timers,
+                armWatchdog: () => ({ disarm }),
+            })
+        ).resolves.toEqual({ status: 'failed', reason: 'async failure' });
+        expect(cancel).toHaveBeenCalledTimes(1);
         expect(disarm).toHaveBeenCalledTimes(1);
     });
 
@@ -257,23 +285,30 @@ describe('quit cascade synchronous watchdog bound (issue #2096)', () => {
             signal: NodeJS.Signals | null;
             elapsedMs: number;
             stderr: string;
+            stdout: string;
         }>;
     } => {
         const shutdownHref = pathToFileURL(join(import.meta.dirname, '../shutdown.ts')).href;
         const timersHref = pathToFileURL(join(import.meta.dirname, '../timers.ts')).href;
         const script = `
+            const { writeSync } = await import('node:fs');
             const { runShutdownWithDeadline } = await import(${JSON.stringify(shutdownHref)});
             const { systemTimers } = await import(${JSON.stringify(timersHref)});
             await runShutdownWithDeadline({
-                shutdown: () => { ${shutdownBody} },
+                shutdown: () => { writeSync(1, 'entered\\n'); ${shutdownBody} },
                 deadlineMs: ${deadlineMs},
                 timers: systemTimers,
             });
-            process.exit(0);
+            writeSync(1, 'completed\\n');
         `;
         const start = Date.now();
         const child = spawn(process.execPath, ['--import', 'tsx', '-e', script], {
-            stdio: ['ignore', 'ignore', 'pipe'],
+            stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let stdout = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk: string) => {
+            stdout += chunk;
         });
         let stderr = '';
         child.stderr.setEncoding('utf8');
@@ -285,6 +320,7 @@ describe('quit cascade synchronous watchdog bound (issue #2096)', () => {
             signal: NodeJS.Signals | null;
             elapsedMs: number;
             stderr: string;
+            stdout: string;
         }>((resolve, reject) => {
             const timeoutTimer = setTimeout(() => {
                 child.kill('SIGKILL');
@@ -293,7 +329,7 @@ describe('quit cascade synchronous watchdog bound (issue #2096)', () => {
 
             child.on('close', (code, signal) => {
                 clearTimeout(timeoutTimer);
-                resolve({ code, signal, elapsedMs: Date.now() - start, stderr });
+                resolve({ code, signal, elapsedMs: Date.now() - start, stderr, stdout });
             });
         });
         return { child, exitPromise };
@@ -301,17 +337,25 @@ describe('quit cascade synchronous watchdog bound (issue #2096)', () => {
 
     it('bounds a synchronous main-thread hang by terminating the process within the deadline', async () => {
         const { exitPromise } = spawnIsolatedShutdownProcess('while (true) {}', 300);
-        const { code, signal, elapsedMs } = await exitPromise;
+        const { code, signal, elapsedMs, stderr, stdout } = await exitPromise;
 
-        expect(signal === 'SIGKILL' || (code !== null && code !== 0)).toBe(true);
+        expect(stdout).toBe('entered\n');
+        expect(stderr).toBe('');
+        if (process.platform === 'win32') {
+            expect({ code, signal }).toEqual({ code: 1, signal: null });
+        } else {
+            expect({ code, signal }).toEqual({ code: null, signal: 'SIGKILL' });
+        }
         expect(elapsedMs).toBeLessThan(2_000);
     }, 10_000);
 
+    // Natural exit does not distinguish unref from termination; the boundary spec checks delegation.
     it('exits cleanly with code 0 when shutdown completes normally in a subprocess', async () => {
         const { exitPromise } = spawnIsolatedShutdownProcess('return "ok";', 300);
-        const { code, signal, stderr } = await exitPromise;
+        const { code, signal, stderr, stdout } = await exitPromise;
 
         expect(stderr).toBe('');
+        expect(stdout).toBe('entered\ncompleted\n');
         expect(code).toBe(0);
         expect(signal).toBeNull();
     }, 10_000);
