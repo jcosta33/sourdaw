@@ -289,7 +289,7 @@ describe('shipped LevainProcessor event timing', () => {
 
     it.each([
         { name: 'sparse', spans: [1, 63, 63, 1] },
-        { name: 'dense', spans: new Array<number>(QUANTUM).fill(1) },
+        { name: 'dense', spans: Array.from({ length: QUANTUM }, () => 1) },
     ])('keeps CC11 stereo timing and gain with $name render spans', async ({ spans }) => {
         const whole = await renderCc11Change([QUANTUM]);
         const split = await renderCc11Change(spans, true);
