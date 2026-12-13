@@ -2517,6 +2517,22 @@ describe('check-dependency-boundaries', () => {
         );
     });
 
+    it('rejects bare dependencies that resolve to checkout files outside the source inventory', () => {
+        const entry = 'src/infra/archive/workers/entry.ts';
+        withWorkerSpawnFixture(
+            {
+                'src/infra/archive/start.ts': "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: "import 'electron/shutdown';",
+                'electron/shutdown.ts': 'export {};',
+            },
+            (root) => {
+                expect(workerSpawnRowsOf(root)).toEqual([
+                    { type: 'infra-worker-dependency', from: entry, to: 'electron/shutdown.ts' },
+                ]);
+            }
+        );
+    });
+
     it('rejects app helpers and desktop IPC through infra worker helpers', () => {
         const start = 'src/infra/archive/start.ts';
         const entry = 'src/infra/archive/workers/entry.ts';

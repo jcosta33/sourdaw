@@ -2148,11 +2148,15 @@ export function computeWorkerSpawnRows({ files, sourceFileFor, repositoryRoot = 
     }
     const visited = new Set();
     const visit = (absolutePath, chain) => {
-        if (visited.has(absolutePath)) return;
+        if (visited.has(absolutePath)) {
+            return;
+        }
         visited.add(absolutePath);
         const file = filesByPath.get(absolutePath);
         const sourceFile = sourceFileFor(absolutePath);
-        if (!file) return;
+        if (!file) {
+            return;
+        }
         if (!sourceFile) {
             const row = { type: 'infra-worker-dependency', from: file.repoPath, to: '<source unavailable>' };
             rowsByKey.set(keyOf(row), row);
@@ -2202,7 +2206,10 @@ export function computeWorkerSpawnRows({ files, sourceFileFor, repositoryRoot = 
             }
             const target = filesByPath.get(resolved);
             if (!target) {
-                if (localPath) report(localPath, line, 'infra worker dependency is outside the source inventory');
+                const resolvedPath = repositoryRelativePath(repositoryRoot, resolved);
+                if (localPath || (resolvedPath && !/(?:^|\/)node_modules\//.test(resolvedPath))) {
+                    report(localPath ?? resolvedPath, line, 'infra worker dependency is outside the source inventory');
+                }
                 continue;
             }
             if (forbiddenInfraWorkerPath.test(target.repoPath)) {
@@ -2212,7 +2219,9 @@ export function computeWorkerSpawnRows({ files, sourceFileFor, repositoryRoot = 
             visit(resolved, [...chain, `${file.repoPath}:${line}`]);
         }
     };
-    for (const entry of infraRoots) visit(entry, []);
+    for (const entry of infraRoots) {
+        visit(entry, []);
+    }
     return { rows: sortRows(rowsByKey.values()), details };
 }
 
