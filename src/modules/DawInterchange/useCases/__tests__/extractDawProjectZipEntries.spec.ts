@@ -67,20 +67,36 @@ afterEach(() => {
 describe('extractDawProjectZipEntries', () => {
     it.each(['header', 'audio'] as const)('rejects a lost %s reply at the deadline', async (phase) => {
         vi.useFakeTimers();
-        const promise = extractDawProjectZipEntries({ bytes: new Uint8Array([1]), phase, restrictLimits: {} });
+        const controller = new AbortController();
+        const remove = vi.spyOn(controller.signal, 'removeEventListener');
+        const promise = extractDawProjectZipEntries({
+            bytes: new Uint8Array([1]),
+            phase,
+            restrictLimits: {},
+            signal: controller.signal,
+        });
         const outcome = promise.then(
             () => 'resolved',
             (error: Error) => error.message
         );
         const worker = ControlledWorker.instances[0];
-        const stale = worker?.onmessage;
+        assert(worker);
+        const stale = worker.onmessage;
+        assert(stale);
         await vi.advanceTimersByTimeAsync(120_000);
         await Promise.resolve();
         expect(await Promise.race([outcome, Promise.resolve('pending')])).toMatch(/timed out/i);
-        stale?.({ data: { type: 'success', entries: {} } } as MessageEvent<DawProjectZipWorkerResponse>);
-        expect(worker?.terminate).toHaveBeenCalledOnce();
-        expect(worker?.onmessage).toBeNull();
+        expect(worker.terminate).toHaveBeenCalledOnce();
+        expect(worker.onmessage).toBeNull();
+        expect(worker.onerror).toBeNull();
+        expect(worker.onmessageerror).toBeNull();
+        expect(remove).toHaveBeenCalledOnce();
         expect(vi.getTimerCount()).toBe(0);
+        stale({ data: { type: 'success', entries: {} } } as MessageEvent<DawProjectZipWorkerResponse>);
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(worker.terminate).toHaveBeenCalledOnce();
+        expect(remove).toHaveBeenCalledOnce();
         vi.useRealTimers();
     });
 
@@ -125,9 +141,16 @@ describe('extractDawProjectZipEntries', () => {
             const worker = ControlledWorker.instances.at(-1);
             assert(worker);
             const stale = worker.onmessage;
+            assert(stale);
             failure.dispatch(worker);
             expect(await rejected).toContain(failure.expected);
-            stale?.({ data: { type: 'success', entries: {} } } as MessageEvent<DawProjectZipWorkerResponse>);
+            expect(worker.terminate).toHaveBeenCalledOnce();
+            expect(worker.onmessage).toBeNull();
+            expect(worker.onerror).toBeNull();
+            expect(worker.onmessageerror).toBeNull();
+            expect(remove).toHaveBeenCalledOnce();
+            expect(vi.getTimerCount()).toBe(0);
+            stale({ data: { type: 'success', entries: {} } } as MessageEvent<DawProjectZipWorkerResponse>);
             controller.abort();
             await vi.advanceTimersByTimeAsync(120_000);
             expect(worker.terminate).toHaveBeenCalledOnce();
