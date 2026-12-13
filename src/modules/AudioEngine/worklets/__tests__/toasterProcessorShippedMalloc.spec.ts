@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { getToasterPresetDeviceState, prepareOfflineToaster } from '#/modules/Toaster/useCases';
+
 import { TOASTER_PAD_PARAM_IDS } from '../../models/ToasterPadParamIds';
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
@@ -62,6 +64,19 @@ function padParamId(name: string): number {
     return id;
 }
 
+function normalizedDifferenceEnergy(pcm: Float32Array): number {
+    let power = 0;
+    let differences = 0;
+    let previous = 0;
+    for (const sample of pcm) {
+        power += sample ** 2;
+        differences += (sample - previous) ** 2;
+        previous = sample;
+    }
+    expect(power).toBeGreaterThan(0);
+    return differences / power;
+}
+
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -118,6 +133,64 @@ describe('shipped ToasterProcessor parameter-locked hits', () => {
 
         expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
         expect(malloc.count()).toBe(0);
+    });
+
+    it('renders the factory Snap brighter than its neutral Tone lock without allocating', async () => {
+        const malloc = installMallocCounter();
+        const createProcessor = await loadProcessorFactory();
+        const preset = getToasterPresetDeviceState('trap-heavy');
+        if (!preset) {
+            throw new Error('Expected the Trap Dough factory kit');
+        }
+
+        const legacy = structuredClone(preset);
+        const savedKit = legacy.data.kit;
+        if (typeof savedKit !== 'object' || savedKit === null || Array.isArray(savedKit)) {
+            throw new TypeError('Expected a serialized Trap Dough kit');
+        }
+        delete savedKit.percussionShaping;
+
+        const renderSnap = (deviceState: typeof preset, lockTone?: number): Float32Array => {
+            const processor = createProcessor();
+            const channel = new MessageChannel();
+            try {
+                vi.spyOn(channel.port1, 'postMessage').mockImplementation((message: unknown) => {
+                    send(processor, message);
+                });
+                prepareOfflineToaster({ deviceId: 'trap-snap', deviceState, port: channel.port1 });
+                send(processor, {
+                    type: 'scheduledHit',
+                    pad: 5,
+                    velocity: 100,
+                    note: 60,
+                    sampleFrame: 0,
+                    padParams: lockTone === undefined ? [] : [{ id: padParamId('tone'), value: lockTone }],
+                });
+
+                const stereo = makeChannels(2, FRAMES);
+                const pcm = new Float32Array(FRAMES * 24);
+                malloc.reset();
+                for (let frame = 0; frame < pcm.length; frame += FRAMES) {
+                    vi.stubGlobal('currentFrame', frame);
+                    processor.process([], [stereo]);
+                    pcm.set(stereo[0]!, frame);
+                }
+
+                expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+                expect(malloc.count()).toBe(0);
+                expect(pcm.every(Number.isFinite)).toBe(true);
+                return pcm;
+            } finally {
+                send(processor, { type: 'dispose' });
+                channel.port1.close();
+                channel.port2.close();
+            }
+        };
+
+        const authored = renderSnap(preset);
+        const neutral = renderSnap(preset, 0.5);
+        expect(normalizedDifferenceEnergy(authored)).toBeGreaterThan(normalizedDifferenceEnergy(neutral) * 1.03);
+        expect(renderSnap(legacy)).toEqual(neutral);
     });
 
     it('applies Crunch to a circuit sound lock without allocating in the render quantum', async () => {
