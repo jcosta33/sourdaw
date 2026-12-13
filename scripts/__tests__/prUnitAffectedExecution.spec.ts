@@ -11,7 +11,7 @@ import { unitCoverageShardCount } from '../unitCoveragePaths';
 
 const repository = resolve('.');
 const agent = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
-const source = 'src/witness.ts';
+const source = 'src/utils/witness.ts';
 const production = `
 export function witness(): number { return 1; }
 export function ordinaryWitness(): boolean { return true; }
@@ -23,7 +23,7 @@ const testBody = `
 `;
 const affectedSpec = `
 import { appendFileSync } from 'node:fs';
-import { witness } from '../witness';
+import { witness } from '../utils/witness';
 
 function record(label: string): void {
     appendFileSync(process.env.UNIT_TEST_JOURNAL!, label + '\\n');
@@ -91,7 +91,7 @@ function fixture(directory: string) {
             path,
             `
 import { appendFileSync } from 'node:fs';
-import { ordinaryWitness } from '../witness';
+import { ordinaryWitness } from '../utils/witness';
 
 it('keeps its original shard membership', async () => {
     appendFileSync(process.env.UNIT_TEST_JOURNAL!, '${name}\\n');

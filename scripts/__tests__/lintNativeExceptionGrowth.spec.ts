@@ -237,6 +237,7 @@ describe('native growth command against Git merge base', { timeout: 30000 }, () 
         };
         git('init', '-q');
         write('eslint.size-baseline.mjs', 'export const sizeBaselineFiles = [];\n');
+        write('.oxlint-plugins.json', JSON.stringify({ rules: {}, overrides: [] }));
         write('oxlint-quality-baseline.json', '{}');
         write('.oxlintrc.json', JSON.stringify(config()));
         commit('base');

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { relative, sep } from 'node:path';
 
+import { UNIT_SPEC } from './prLintScope.ts';
 import { prUnitTestDurationsMs } from './prUnitTestDurations.ts';
 import { git, parseChangedRecords } from './prValidationScopeCheckout.ts';
 import { unitCoverageShardCount } from './unitCoveragePaths.ts';
@@ -11,7 +12,6 @@ export const PR_UNIT_COVERAGE_SHARD_ENV = 'SOURDAW_PR_UNIT_COVERAGE_SHARD';
 export const PR_UNIT_COVERAGE_SOURCE_HEAD_ENV = 'SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD';
 
 const COMMIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
-const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
 
 /** Reserve one shard for the long Agent acceptance corpus before allocating other specs. */
 const AGENT_ACCEPTANCE_PATH = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
@@ -148,7 +148,7 @@ async function affectedUnitPaths(root: string, sourceHead: string): Promise<Set<
         }
 
         // The isolation bootstrap loads this sequencer before the private checkout has dependencies.
-        const { planPrLint } = await import('./prLintScope.ts');
+        const { planPrLint } = await import('./prLintPlan.ts');
         const plan = planPrLint(root, candidateHead, { checkout, firstParent, diff });
         const paths = records.map(({ path }) => path).sort();
         if (
@@ -182,7 +182,7 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
                 shard.index < 1 ||
                 shard.index > unitCoverageShardCount
             ) {
-                throw new Error('PR unit coverage requires one of six shards');
+                throw new Error(`PR unit coverage requires one of ${unitCoverageShardCount} shards`);
             }
             this.shardIndex = shard.index;
             if (this.sourceHead !== undefined) {
@@ -206,7 +206,7 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
             const shards = partitionSpecs(this.ctx.config.root, files);
             const shard = shards[this.shardIndex - 1];
             if (shard === undefined) {
-                throw new Error('PR unit coverage requires one of six shards');
+                throw new Error(`PR unit coverage did not produce shard ${this.shardIndex}`);
             }
             return shard.specs;
         }

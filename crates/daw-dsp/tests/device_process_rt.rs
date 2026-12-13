@@ -2499,6 +2499,10 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
     instance.set_pad_param(3, "tune", 24.0);
     instance.note_on(2, 100.0, 60);
     instance.note_on(3, 80.0, 60);
+    instance.set_pad_param(5, "engine_type", 6.0);
+    instance.set_pad_param(5, "cymbal_articulation", 1.0);
+    instance.set_pad_param(6, "engine_type", 6.0);
+    instance.set_pad_param(6, "cymbal_articulation", 2.0);
 
     // SAFETY: `process` returns the start of `output_buf`, allocated at
     // `(2 + num_pads * 2) * MAX_BLOCK_SIZE` samples in `ToasterInstance::new`
@@ -2511,6 +2515,8 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
     assert_no_alloc(|| {
         instance.note_on(2, 100.0, 60);
         instance.note_on(3, 80.0, 60);
+        instance.note_on(5, 100.0, 60);
+        instance.note_on(6, 100.0, 60);
         for _ in 0..GUARDED_BLOCKS {
             instance.process(BLOCK as u32);
         }
@@ -2525,7 +2531,8 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
     assert_all_finite(&out, "toaster");
     assert!(
         peak(&out) > 1e-4,
-        "toaster produced silence after four pad triggers"
+        "toaster produced silence with the pads triggered, so the guarded \
+         region did not exercise the pad voices"
     );
 }
 
