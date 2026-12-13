@@ -62,6 +62,8 @@ A write is clamped and quantised by the descriptor's declared law (`clampDeviceP
 
 **Enforced by:** `src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` catches a new write sink (a per-file census; a new sink moves a count, restate the row with its provenance). Clamping and quantising on an existing path is review only.
 
+Proof A/B comparison is a runtime-only listening switch; never persist `ab_bypass`. Saving it could reopen the project with a dry chain. Committed Proof patch edits use Arrangement `persistDevicePatch`; limiter ceiling gestures use the `setDeviceParameter` action.
+
 ### 4. Processors stay real-time safe and isolated
 
 No allocation, locks or blocking on the audio thread. A processor imports nothing from `useCases`, `repositories`, `stores`, `services`, `engine`, `workers`, `presentations`, `src/helpers/` or the desktop bridge. Wasm is instantiated through the structured-cloned module the engine node hands over; the processor compiles nothing.

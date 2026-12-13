@@ -338,7 +338,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // one patch, so a natively carried Proof's module order matches a panel
         // drag instead of hearing only the worklet-bridge reorder message.
         'src/modules/Proof/useCases/proofParamBridge/sendProofChainOrder.ts': 2,
-        'src/modules/Proof/useCases/proofParamBridge/setProofParam.ts': 2,
         'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts': 3,
         // Count provenance: measured 2 in code — the `updateDeviceParam`
         // import plus the single canonical call on the tick path (#746/#760
@@ -485,7 +484,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // write. None of these files still names `setParam` or `setPadParam`;
         // all eight rows retire in one motion.
         // 'src/modules/Proof/useCases/proofParamBridge/helpers.ts': removed (0),
-        // 'src/modules/Proof/useCases/proofParamBridge/setProofParam.ts': removed (0),
+        // 'src/modules/Proof/useCases/proofParamBridge/setProofAbCompare.ts': removed (0),
         // 'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts': removed (0),
         // 'src/modules/Proof/useCases/proofParamBridge/syncDynBands.ts': removed (0),
         // 'src/modules/Proof/useCases/proofParamBridge/syncEqBands.ts': removed (0),
@@ -1510,7 +1509,7 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Levain/useCases/levainParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',
     'src/modules/Proof/useCases/readProofPatchSelectionOwner.ts',
-    'src/modules/Proof/useCases/proofParamBridge/setProofParam.ts',
+    'src/modules/Proof/useCases/proofParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts',
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
     'src/modules/Toaster/useCases/setPadParamImmediate.ts',
@@ -2265,6 +2264,22 @@ describe('device write boundary closure', () => {
 
     it('classifies every production sink by family, path, and exact count', () => {
         expect(() => assertProductionClosure(productionFiles)).not.toThrow();
+    });
+
+    it('rejects a persistence writer added to the Proof A/B operation', () => {
+        const path = 'src/modules/Proof/useCases/proofParamBridge/setProofAbCompare.ts';
+        const source = productionFiles.find((file) => file.path === path);
+        if (!source) {
+            throw new Error(`missing production source: ${path}`);
+        }
+        const files = productionFiles.map((file) =>
+            file === source
+                ? productionSource(path, `${source.source}\npersistDeviceParam('device', 'ab_bypass', 1);`)
+                : file
+        );
+        expect(() => assertProductionClosure(files)).toThrow(
+            `persistence-runtime sink census changed: ${path}: expected 0, received 1`
+        );
     });
 
     it('rejects an immediate device writer added to the classified offline scheduler', () => {
