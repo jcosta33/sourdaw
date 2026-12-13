@@ -69,6 +69,9 @@ pub struct Pad {
     pub soloed: bool,
     /// Persisted pad choice, retained through an engine change or per-hit sound lock.
     pub resonator_tuning: bool,
+    /// The tom whose saved pad volume was already calibrated. Sound locks keep
+    /// the pad's provenance and the final played engine decides whether it applies.
+    pub(super) calibrated_tom_engine: Option<DrumEngineType>,
     pub tune: f32,              // semitones
     pub decay: f32,             // 0-1 normalized
     pub tone: f32,              // 0-1 normalized
@@ -106,6 +109,7 @@ impl Pad {
             muted: false,
             soloed: false,
             resonator_tuning: false,
+            calibrated_tom_engine: None,
             tune: 0.0,
             decay: 0.5,
             tone: 0.5,
@@ -151,6 +155,14 @@ impl Pad {
             "muted" => self.muted = value > 0.5,
             "soloed" => self.soloed = value > 0.5,
             "resonator_tuning" => self.resonator_tuning = value == 1.0,
+            "calibrated_tom_engine" => {
+                self.calibrated_tom_engine = match value {
+                    20.0 => Some(DrumEngineType::Tom808Low),
+                    21.0 => Some(DrumEngineType::Tom808Mid),
+                    22.0 => Some(DrumEngineType::Tom808High),
+                    _ => None,
+                };
+            }
             TUNE => self.tune = value.clamp(-24.0, 24.0),
             DECAY => self.decay = value.clamp(0.0, 1.0),
             TONE => self.tone = value.clamp(0.0, 1.0),
