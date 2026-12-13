@@ -255,7 +255,7 @@ async function captureReopenedToasterDelay(
                         let earlyPeak = 0;
                         let echoPeak = 0;
                         for (let frame = 0; frame < pcm.length; frame++) {
-                            const magnitude = Math.abs(pcm[frame]!);
+                            const magnitude = Math.abs(pcm[frame]);
                             if (frame < tap - tolerance) {
                                 earlyPeak = Math.max(earlyPeak, magnitude);
                             } else {
