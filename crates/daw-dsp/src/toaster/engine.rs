@@ -463,7 +463,7 @@ impl ToasterEngine {
         self.voices[voice_idx].trigger_with_kit_options(
             pad,
             pad_cfg,
-            vel_norm * pad_cfg.volume,
+            vel_norm,
             midi_note,
             self.sample_rate,
             self.voice_options,

@@ -507,11 +507,8 @@
         }
     },
     "scripts/__tests__/supersedePullRequest.spec.ts": {
-        "sourdaw-craft/no-invalid-vitest-expect": {
-            "count": 2
-        },
         "vitest/no-conditional-expect": {
-            "count": 127
+            "count": 125
         }
     },
     "scripts/__tests__/trustedGithubWriteBootstrap.spec.ts": {
@@ -8373,9 +8370,6 @@
         }
     },
     "src/modules/AudioEngine/repositories/audioRecorder/__tests__/removeTrackInputMonitoring.integration.spec.ts": {
-        "sourdaw-craft/no-invalid-vitest-expect": {
-            "count": 2
-        },
         "vitest/no-conditional-expect": {
             "count": 61
         }
@@ -9264,11 +9258,6 @@
     "src/modules/AudioEngine/useCases/livePlayback/__tests__/rearmNativeLiveAutomationWriterInPlace.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 9
-        }
-    },
-    "src/modules/AudioEngine/useCases/livePlayback/__tests__/sendNativeGrinderNeuralPatch.spec.ts": {
-        "sourdaw-craft/no-invalid-vitest-expect": {
-            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/livePlayback/__tests__/stripCarriers.spec.ts": {
@@ -11165,9 +11154,6 @@
         }
     },
     "src/modules/Collaboration/useCases/__tests__/assetTransferRestart.spec.ts": {
-        "sourdaw-craft/no-invalid-vitest-expect": {
-            "count": 1
-        },
         "vitest/no-conditional-expect": {
             "count": 32
         }
@@ -12436,9 +12422,6 @@
         }
     },
     "src/modules/CrdtDocument/repositories/__tests__/automergeRepository.rootInstallation.spec.ts": {
-        "sourdaw-craft/no-invalid-vitest-expect": {
-            "count": 2
-        },
         "vitest/no-conditional-expect": {
             "count": 2
         }

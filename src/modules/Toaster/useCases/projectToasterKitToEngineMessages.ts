@@ -113,6 +113,10 @@ export function projectToasterKitToEngineMessages({
             name: RESONATOR_TUNING_PARAM,
             value: resonatorTuning === 1 ? 1 : 0,
         });
+        if (engineId === undefined) {
+            // No engine-type write will reset a previously loaded cymbal mode.
+            engineParams.cymbal_articulation = 0;
+        }
         for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }

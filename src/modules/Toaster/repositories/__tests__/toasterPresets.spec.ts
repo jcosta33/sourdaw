@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { createDefaultKit } from '../../models/ToasterKit';
+import { type PadState, createDefaultKit } from '../../models/ToasterKit';
 import { TOASTER_PRESETS } from '../toasterPresets';
 
 // Preset ids are the wire-format key used to look up a kit (getToasterPresetKit)
@@ -73,21 +73,33 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('builds Blank Flour from the default kit with the factory name and explicit voicing options', () => {
+    it('builds Blank Flour from the legacy defaults with explicit factory voicing options', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
-        const baseline = createDefaultKit();
-        expect(initPreset).toBeDefined();
-        expect(baseline).not.toHaveProperty('circuitCrunch');
-        expect(baseline).not.toHaveProperty('percussionShaping');
-        expect(baseline).not.toHaveProperty('modalVoicing');
+        const legacyKit = createDefaultKit();
+        const crash = legacyKit.pads[9]!;
+        const ride = legacyKit.pads[10]!;
 
+        expect(initPreset).toBeDefined();
+        expect(legacyKit).not.toHaveProperty('percussionShaping');
+
+        expect(legacyKit).not.toHaveProperty('circuitCrunch');
+        expect(legacyKit).not.toHaveProperty('modalVoicing');
+        expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'resonator_tuning'))).toBe(true);
+        expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
+
+        const pads = legacyKit.pads.map<PadState>((pad) => ({
+            ...pad,
+            engineParams: { ...pad.engineParams, resonator_tuning: 1 },
+        }));
+        pads[9] = { ...crash, engineParams: { ...crash.engineParams, resonator_tuning: 1, cymbal_articulation: 2 } };
+        pads[10] = { ...ride, engineParams: { ...ride.engineParams, resonator_tuning: 1, cymbal_articulation: 1 } };
         expect(initPreset?.kit).toEqual({
-            ...baseline,
+            ...legacyKit,
             name: 'Blank Flour',
             circuitCrunch: true,
             modalVoicing: 'named',
             percussionShaping: true,
-            pads: baseline.pads.map((pad) => ({ ...pad, engineParams: { resonator_tuning: 1 } })),
+            pads,
         });
     });
 

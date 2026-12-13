@@ -202,7 +202,7 @@ export default tseslint.config(
         files: ['tests/e2e/**/*.ts'],
         languageOptions: {
             globals: { ...globals.node, ...globals.browser },
-            parserOptions: { project: './tsconfig.e2e.json', tsconfigRootDir: import.meta.dirname },
+            parserOptions: { project: './tests/tsconfig.json', tsconfigRootDir: import.meta.dirname },
         },
     },
     {

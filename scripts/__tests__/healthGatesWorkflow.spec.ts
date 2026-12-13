@@ -2141,10 +2141,9 @@ function assertCacheRestoreFallsThrough(set: WorkflowSet): void {
 }
 
 // A step-level `if` can skip, and a skipped step fails nothing: the job then
-// succeeds having never run the proof. Only the allowlisted reporters and
-// deploy legs may carry one, each pinned to its exact condition; an allowlist
-// entry that matches no live step is a condition nobody pins any more, so the
-// sweep refuses that too rather than letting the list rot beside the file.
+// succeeds having never run the proof. Only allowlisted steps may carry one,
+// each pinned to its exact condition. The sweep also rejects allowlist entries
+// that do not match a live step.
 function assertUnconditionalSteps(set: WorkflowSet): void {
     const pinned = new Map<string, ConditionalStepPin>(
         CONDITIONAL_STEP_ALLOWLIST.map((entry) => [`${entry.workflow}${entry.job}${entry.step}`, entry] as const)
@@ -4919,6 +4918,32 @@ describe('health gates workflow contract', () => {
             SOURDAW_SHARED_E2E_BUILD: '1',
         });
         expect(stepNamed(shard, 'Run shard').run).toBe('node scripts/prValidationScope.ts run');
+    });
+
+    it.each(['Restore Kokoro fixtures', 'Prefetch Kokoro fixtures'])(
+        'runs %s only for a shard containing the real-model spec',
+        (step) => {
+            const shard = jobAt(heavyWorkflow, 'e2e');
+            expect(stepNamed(shard, step).if).toBe(
+                "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}"
+            );
+        }
+    );
+
+    it('shares the verified Kokoro fixtures directory between restore, prefetch, and the shard', () => {
+        const e2e = jobAt(heavyWorkflow, 'e2e');
+        const fixtureDirectory = '${{ runner.temp }}/kokoro-fixtures';
+        const restore = stepNamed(e2e, 'Restore Kokoro fixtures');
+        expect(restore.uses).toMatch(/^actions\/cache@[a-f0-9]{40}$/);
+        expect(restore.with).toEqual({
+            path: fixtureDirectory,
+            key: "kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}",
+        });
+        const prefetch = stepNamed(e2e, 'Prefetch Kokoro fixtures');
+        expect(prefetch.run).toBe('node scripts/prefetchKokoroFixtures.ts');
+        expect(prefetch['timeout-minutes']).toBe(15);
+        expect(recordAt(prefetch, 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
+        expect(recordAt(stepNamed(e2e, 'Run shard'), 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
     });
 
     it('stops affected browser matrix siblings after a failure and preserves the failed shard report', () => {
