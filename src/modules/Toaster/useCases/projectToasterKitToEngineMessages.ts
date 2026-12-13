@@ -59,13 +59,11 @@ export function projectToasterKitToEngineMessages({
             messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: engineId });
         }
 
-        // The open/closed hi-hat pair share one engine index and are distinguished
-        // by this flag, so it travels with the engine type rather than being
-        // inferred later.
-        if (pad.engineType === 'hihat-open') {
+        // Each hat pair shares an engine ID. Send both articulations so
+        // changing a pad from open to closed resets the stored open flag.
+        if (pad.engineType === 'hihat-open' || pad.engineType === 'hihat-fm-open') {
             messages.push({ type: 'padParam', pad: index, name: 'open', value: 1 });
-        }
-        if (pad.engineType === 'hihat-closed') {
+        } else if (pad.engineType === 'hihat-closed' || pad.engineType === 'hihat-fm-closed') {
             messages.push({ type: 'padParam', pad: index, name: 'open', value: 0 });
         }
 

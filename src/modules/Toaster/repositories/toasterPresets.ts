@@ -110,10 +110,18 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             ...factoryPadsFrom(6),
         ],
     }),
-    kit('lofi-crust', 'Crusty Lo-Fi', 'Lo-fi hip-hop kit — dusty, warm, nostalgic', ['lofi', 'hip-hop', 'vintage'], {
+    kit('lofi-crust', 'Crusty Lo-Fi', 'Hip-hop kit with blended lo-fi FX', ['lofi', 'hip-hop', 'vintage'], {
         pads: [
-            { ...createDefaultPad(0), name: 'Dusty Kick', engineType: 'kick-analog', drive: 3, tone: 0.3 },
-            { ...createDefaultPad(1), name: 'Vinyl Snare', engineType: 'snare-analog', tone: 0.4 },
+            {
+                ...createDefaultPad(0),
+                name: 'Dusty Kick',
+                engineType: 'kick-analog',
+                decay: 0.075,
+                drive: 0.14,
+                tone: 0.3,
+                volume: 0.44,
+            },
+            { ...createDefaultPad(1), name: 'Soft Snare', engineType: 'snare-analog', tone: 0.4, volume: 0.72 },
             {
                 ...createDefaultPad(2),
                 name: 'Soft CH',
@@ -129,6 +137,9 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         ],
         reverbMix: 0.25,
         swing: 0.3,
+        lofiBits: 14,
+        lofiRate: 30000,
+        lofiMix: 0.38,
     }),
     kit('minimal-techno', 'Minimal Rye', 'Stripped-down techno kit', ['techno', 'minimal', 'electronic'], {
         pads: [
@@ -268,12 +279,47 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             ],
         }
     ),
-    kit('acoustic-bread', 'Sourdough Acoustic', 'Acoustic drum kit emulation', ['acoustic', 'natural', 'live'], {
+    kit('acoustic-bread', 'Sourdough Acoustic', 'Synthesized acoustic-style drums', ['acoustic', 'natural', 'live'], {
         pads: [
-            { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.3, tone: 0.4 },
-            { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.5 },
-            { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.5, decay: 0.15 },
-            { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, tone: 0.5, decay: 0.6 },
+            {
+                ...createDefaultPad(0),
+                name: 'Kick',
+                engineType: 'kick-analog',
+                decay: 0.085,
+                tone: 0.47,
+                volume: 0.68,
+                engineParams: { base_freq: 61, pitch_amount: 0.17, pitch_decay: 0.017 },
+            },
+            {
+                ...createDefaultPad(1),
+                name: 'Snare',
+                engineType: 'snare-analog',
+                tune: -1,
+                decay: 0.12,
+                tone: 0.46,
+                volume: 0.7,
+                engineParams: { snappy: 0.78, noise_color: 0.39 },
+            },
+            {
+                ...createDefaultPad(2),
+                name: 'CH',
+                engineType: 'hihat-fm-closed',
+                chokeGroup: 1,
+                tune: 4,
+                tone: 0.57,
+                decay: 0.035,
+                volume: 0.66,
+            },
+            {
+                ...createDefaultPad(3),
+                name: 'OH',
+                engineType: 'hihat-fm-open',
+                chokeGroup: 1,
+                tune: 3,
+                tone: 0.61,
+                decay: 0.36,
+                volume: 0.56,
+            },
             { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'rimshot' },
             ride(5, { decay: 0.8 }),
             { ...createDefaultPad(6), name: 'Floor Tom', engineType: 'tom', tune: -7 },
@@ -319,12 +365,38 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         reverbMix: 0.3,
         reverbDecay: 0.7,
     }),
-    kit('jazz-brush', 'Jazz Crouton', 'Jazz brushes kit — soft, swinging, intimate', ['jazz', 'brush', 'acoustic'], {
+    kit('jazz-brush', 'Jazz Crouton', 'Soft synthesized drums and FM hats', ['jazz', 'brush', 'acoustic'], {
         pads: [
-            { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.2, tone: 0.3, volume: 0.6 },
+            {
+                ...createDefaultPad(0),
+                name: 'Kick',
+                engineType: 'kick-analog',
+                decay: 0.035,
+                tone: 0.28,
+                volume: 0.5,
+                engineParams: { base_freq: 72, pitch_amount: 0.085, pitch_decay: 0.012 },
+            },
             { ...createDefaultPad(1), name: 'Brush', engineType: 'shaker', volume: 0.5, tone: 0.4 },
-            { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, volume: 0.5, tone: 0.4 },
-            { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, volume: 0.4 },
+            {
+                ...createDefaultPad(2),
+                name: 'CH',
+                engineType: 'hihat-fm-closed',
+                chokeGroup: 1,
+                tune: -1,
+                tone: 0.38,
+                decay: 0.018,
+                volume: 0.46,
+            },
+            {
+                ...createDefaultPad(3),
+                name: 'OH',
+                engineType: 'hihat-fm-open',
+                chokeGroup: 1,
+                tune: -1,
+                tone: 0.43,
+                decay: 0.31,
+                volume: 0.4,
+            },
             { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'rimshot', volume: 0.5 },
             ride(5, { decay: 0.7, volume: 0.5 }),
             ...factoryPadsFrom(6),

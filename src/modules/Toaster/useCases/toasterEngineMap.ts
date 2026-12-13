@@ -35,6 +35,8 @@ export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
     // Generic / analog voices (indices 0-12)
     'kick-analog': 0,
     'snare-analog': 1,
+    'hihat-fm-closed': 2,
+    'hihat-fm-open': 2,
     tom: 5,
     cymbal: 6,
     shaker: 11,
