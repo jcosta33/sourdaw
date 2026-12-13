@@ -5,6 +5,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readdirSync,
+    readFileSync,
     readlinkSync,
     rmSync,
     symlinkSync,
@@ -17,13 +18,21 @@ import { fileURLToPath } from 'node:url';
 
 import { cruise, type IConfiguration, type IRegularForbiddenRuleType } from 'dependency-cruiser';
 import extractDepcruiseConfig from 'dependency-cruiser/config-utl/extract-depcruise-config';
-import { parseJsonConfigFileContent, readConfigFile, resolveModuleName, sys } from 'typescript';
+import {
+    createSourceFile,
+    parseJsonConfigFileContent,
+    readConfigFile,
+    resolveModuleName,
+    ScriptTarget,
+    sys,
+} from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import {
     collectCausalEdges,
     compareRows,
     computeModuleTierRows,
+    computeWorkerSpawnRows,
     findContractReexportFindings,
     findMixedTypeValueExports,
     findModelCasingFindings,
@@ -2436,6 +2445,127 @@ describe('check-dependency-boundaries', () => {
         });
     });
 
+    it('checks the transitive infra worker closure while allowing resolvable helpers and packages', () => {
+        const entry = 'src/infra/archive/workers/entry.ts';
+        const helper = 'src/infra/archive/helper/index.ts';
+        const files = {
+            'src/infra/archive/start.ts': "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+            [entry]: "import '../helper';",
+            [helper]: "import '../cycle'; import 'example-package';",
+            'src/infra/archive/cycle.ts': "export * from './helper';",
+            'node_modules/example-package/package.json':
+                '{"name":"example-package","main":"index.js","types":"index.d.ts"}',
+            'node_modules/example-package/index.d.ts': 'export {};',
+            'node_modules/example-package/index.js': 'export {};',
+        };
+        withWorkerSpawnFixture(files, (repositoryRoot) => {
+            expect(findWorkerSpawnState(repositoryRoot).rows).toEqual([]);
+        });
+        withWorkerSpawnFixture({ ...files, [helper]: "export * from '#/app/secret';" }, (repositoryRoot) => {
+            const state = findWorkerSpawnState(repositoryRoot);
+            expect(state.rows).toEqual([{ type: 'infra-worker-dependency', from: helper, to: 'src/app/secret' }]);
+            expect([...state.details.values()][0]).toContain(`${entry}:1 → ${helper}:1 → src/app/secret`);
+        });
+        withWorkerSpawnFixture({ ...files, [helper]: "import('#/modules/Foo/useCases');" }, (repositoryRoot) => {
+            expect(workerSpawnRowsOf(repositoryRoot)).toEqual([
+                { type: 'infra-worker-dependency', from: helper, to: 'src/modules/Foo/useCases' },
+            ]);
+        });
+    });
+
+    it('rejects a selected worker source that cannot be read as an AST', () => {
+        const start = 'src/infra/archive/start.ts';
+        const entry = 'src/infra/archive/workers/entry.ts';
+        withWorkerSpawnFixture(
+            {
+                [start]: "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: 'export {};',
+            },
+            (repositoryRoot) => {
+                const files = [start, entry].map((repoPath) => ({
+                    absolutePath: join(repositoryRoot, repoPath),
+                    repoPath,
+                }));
+                const state = computeWorkerSpawnRows({
+                    files,
+                    repositoryRoot,
+                    sourceFileFor: (path) =>
+                        path === join(repositoryRoot, start)
+                            ? createSourceFile(path, readFileSync(path, 'utf8'), ScriptTarget.Latest, true)
+                            : undefined,
+                });
+                expect(state.rows).toEqual([
+                    { type: 'infra-worker-dependency', from: entry, to: '<source unavailable>' },
+                ]);
+            }
+        );
+    });
+
+    it('checks bare specifiers that resolve back into source instead of treating them as packages', () => {
+        const entry = 'src/infra/archive/workers/entry.ts';
+        withWorkerSpawnFixture(
+            {
+                'src/infra/archive/start.ts': "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: "import 'src/app/secret';",
+                'src/app/secret.ts': 'export {};',
+            },
+            (root) => {
+                expect(workerSpawnRowsOf(root)).toEqual([
+                    { type: 'infra-worker-dependency', from: entry, to: 'src/app/secret.ts' },
+                ]);
+            }
+        );
+    });
+
+    it('rejects app helpers and desktop IPC through infra worker helpers', () => {
+        const start = 'src/infra/archive/start.ts';
+        const entry = 'src/infra/archive/workers/entry.ts';
+        const helper = 'src/infra/archive/helper.ts';
+        withWorkerSpawnFixture(
+            {
+                [start]: "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: "import '../helper';",
+                [helper]: "import '#/helpers/foo'; import '#/utils/desktopBridge'; import '@tauri-apps/api';",
+            },
+            (root) => {
+                expect(workerSpawnRowsOf(root)).toEqual(
+                    expect.arrayContaining([
+                        { type: 'infra-worker-dependency', from: helper, to: 'src/helpers/foo' },
+                        { type: 'infra-worker-dependency', from: helper, to: 'src/utils/desktopBridge' },
+                        { type: 'infra-worker-dependency', from: helper, to: '@tauri-apps/api' },
+                    ])
+                );
+                expect(workerSpawnRowsOf(root)).toHaveLength(3);
+            }
+        );
+    });
+
+    it('rejects unresolved infra worker entries, dependencies and nonliteral dynamic imports', () => {
+        const start = 'src/infra/archive/start.ts';
+        const entry = 'src/infra/archive/workers/entry.ts';
+        withWorkerSpawnFixture({ [start]: "new Worker(new URL('./workers/missing.ts', import.meta.url));" }, (root) => {
+            expect(workerSpawnRowsOf(root)).toEqual([
+                { type: 'worker-spawn', from: start, to: 'src/infra/archive/workers/missing.ts' },
+            ]);
+        });
+        withWorkerSpawnFixture(
+            {
+                [start]: "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: "import './missing'; import 'missing-package'; import(path);",
+            },
+            (root) => {
+                expect(workerSpawnRowsOf(root)).toEqual(
+                    expect.arrayContaining([
+                        { type: 'infra-worker-dependency', from: entry, to: 'src/infra/archive/workers/missing' },
+                        { type: 'infra-worker-dependency', from: entry, to: 'missing-package' },
+                        { type: 'infra-worker-dependency', from: entry, to: '<nonliteral import>' },
+                    ])
+                );
+                expect(workerSpawnRowsOf(root)).toHaveLength(3);
+            }
+        );
+    });
+
     it('should fail a Worker spawned from a file outside a workers/ folder, naming the spawn site', () => {
         withWorkerSpawnFixture({}, (baselineRoot) => {
             const known = workerSpawnRowsOf(baselineRoot);
@@ -2477,6 +2607,7 @@ describe('check-dependency-boundaries', () => {
                     "import FooWorker from '#/modules/Foo/workers/fooWorker?sharedworker';\nexport { FooWorker };\n",
                 'src/infra/archive/extract.ts':
                     "export const e = () => new Worker(new URL('./workers/extractWorker.ts', import.meta.url));\n",
+                'src/infra/archive/workers/extractWorker.ts': 'export {};',
             },
             (repositoryRoot) => {
                 expect(workerSpawnRowsOf(repositoryRoot)).toEqual([]);

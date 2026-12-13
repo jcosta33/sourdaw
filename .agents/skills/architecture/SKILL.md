@@ -88,6 +88,8 @@ I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root 
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 
+Infra worker entries and their local helper closure must resolve and remain independent of `src/app`, `src/modules`, `src/helpers` and desktop IPC. The worker-spawn gate follows helper imports, re-exports and types, rejects nonliteral dynamic imports, and treats packages resolved by the TypeScript source/package resolver as leaves without proving browser runtime compatibility. Keep archive helpers suitable for that worker realm.
+
 ## Anti-patterns
 
 ### CRITICAL — Boundary evasion (malicious compliance)
