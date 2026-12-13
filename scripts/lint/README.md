@@ -206,10 +206,9 @@ ceilings use stock native implementations in `.oxlint-plugins.json`. That pass h
 full previous ESLint scopes, including tooling and debt excluded from `.oxlintrc.json`.
 The core IDs remain valid in inline directives. TypeScript-only ceilings, test and E2E
 exemptions, and every size warning path retain their original ordering and severity.
-The literal native warning paths mirror `eslint.size-baseline.mjs`; the integration
-spec asserts exact equality, so editing the canonical burn-down list requires updating
-the native config in the same change. Warning overrides repeat the complete option tuples:
-Oxlint resets severity-only overrides to rule defaults. Preserve the 600/100/4/20 ceilings,
+The native warning paths are the authoritative size list. The integration spec checks
+the complete warning tuples and the growth check compares membership with the merge base.
+Keep every option in the warning override: Oxlint resets severity-only overrides to rule defaults. Preserve the 600/100/4/20 ceilings,
 blank-line and comment skipping, and IIFE checks alongside warning severity. Warnings
 continue to report instead of being disabled.
 

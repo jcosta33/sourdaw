@@ -100,7 +100,7 @@ export const JOB_NAME_EXPRESSION_PINS: JobPins<string> = {
         e2e: 'End-to-end ${{ matrix.shard }}/12',
         'e2e-coverage': 'End-to-end coverage ${{ matrix.shard }}/12',
     },
-    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/6' },
+    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/8' },
 };
 
 type WorkflowRecord = Readonly<Record<string, unknown>>;

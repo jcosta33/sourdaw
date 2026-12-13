@@ -61,6 +61,7 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
             ...overrides,
             circuitCrunch: true,
             modalVoicing: 'named',
+            percussionShaping: true,
             pads: overrides.pads ?? factoryPadsFrom(0),
         }),
     };
