@@ -1,5 +1,5 @@
-import { awaitTransaction } from '#/infra/storage/awaitIndexedDb';
 import { logger } from '#/infra/logger/appLogger';
+import { awaitTransaction } from '#/infra/storage/awaitIndexedDb';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { libraryStore } from '../../stores/libraryStore';

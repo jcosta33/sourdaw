@@ -1,5 +1,15 @@
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { awaitRequest } from '#/infra/storage/awaitIndexedDb';
+import { FACTORY_SEED_FLAG_KEY } from '#/modules/FactorySynthesis/useCases';
+import { openDb } from '../../repositories/libraryPersistence/helpers';
+import { persistLibraryRoots } from '../../repositories/libraryPersistence/persistLibraryRoots';
+import { persistSamples } from '../../repositories/libraryPersistence/persistSamples';
+import { restoreLibrary } from '../../repositories/libraryPersistence/restoreLibrary';
+import { addLibraryRoot, addSamples, defaultLibraryState, libraryStore } from '../../stores/libraryStore';
+import { disconnectLibraryRoot } from '../connectFolder/disconnectLibraryRoot';
+import { seedFactoryLibrary } from '../seedFactoryLibrary';
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cacheAudioBuffer: vi.fn(),
@@ -23,21 +33,6 @@ vi.mock('#/modules/FactorySynthesis/useCases', async (original) => ({
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('#/utils/desktopBridge', () => ({ isDesktopRuntime: () => false }));
-
-import { awaitRequest } from '#/infra/storage/awaitIndexedDb';
-import { FACTORY_SEED_FLAG_KEY } from '#/modules/FactorySynthesis/useCases';
-import {
-    defaultLibraryState,
-    libraryStore,
-    addLibraryRoot,
-    addSamples,
-    removeLibraryRoot,
-} from '../../stores/libraryStore';
-import { openDb } from '../../repositories/libraryPersistence/helpers';
-import { persistLibraryRoots } from '../../repositories/libraryPersistence/persistLibraryRoots';
-import { persistSamples } from '../../repositories/libraryPersistence/persistSamples';
-import { restoreLibrary } from '../../repositories/libraryPersistence/restoreLibrary';
-import { seedFactoryLibrary } from '../seedFactoryLibrary';
 
 const ctx = {} as AudioContext;
 const userRoot = {
@@ -86,6 +81,11 @@ describe('factory seed persistence', () => {
         resetStore();
         vi.restoreAllMocks();
     });
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
     it.each(['roots', 'samples'])('retries after a %s write fails and preserves user state', async (failedStore) => {
         addLibraryRoot(userRoot);
         addSamples([userSample]);
@@ -166,8 +166,7 @@ describe('factory seed persistence', () => {
     it('keeps a successfully seeded and then disconnected root absent on reload', async () => {
         await seedFactoryLibrary(ctx);
         expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toMatch(/^\d+$/);
-        removeLibraryRoot('factory');
-        await persistSamples();
+        await disconnectLibraryRoot('factory');
         await reload();
         expect(libraryStore.value?.roots).toEqual([]);
     });
