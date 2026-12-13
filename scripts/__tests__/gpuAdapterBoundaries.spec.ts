@@ -19,48 +19,49 @@ function memberName(node: ts.Node): string | undefined {
 }
 
 function isNavigator(node: ts.Node | undefined): boolean {
-    return node !== undefined && ts.isIdentifier(node) && node.text === 'navigator';
+    if (node === undefined) return false;
+    if (ts.isIdentifier(node)) return node.text === 'navigator';
+    return (
+        (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+        ts.isIdentifier(node.expression) &&
+        ['window', 'self', 'globalThis'].includes(node.expression.text) &&
+        memberName(node) === 'navigator'
+    );
 }
 
 // This checks static access to navigator.gpu at its source. It does not resolve
 // shadowed globals, computed keys, or aliases of navigator across statements.
-function accesses(path: string, source: string): string[] {
+function analyze(path: string, source: string): { accesses: string[]; operations: string[] } {
+    if (!source.includes('navigator') && !source.includes('\\')) return { accesses: [], operations: [] };
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
-    const found: string[] = [];
+    const accesses: string[] = [];
+    const foundOperations: string[] = [];
     function visit(node: ts.Node): void {
+        const name = memberName(node);
+        if (name && operations.has(name)) foundOperations.push(name);
         if (
             (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
             isNavigator(node.expression) &&
-            memberName(node) === 'gpu'
+            name === 'gpu'
         ) {
-            found.push('navigator.gpu');
+            accesses.push('navigator.gpu');
         }
         if (ts.isVariableDeclaration(node) && isNavigator(node.initializer) && ts.isObjectBindingPattern(node.name)) {
             for (const element of node.name.elements) {
-                const name = element.propertyName ?? element.name;
-                if ((ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === 'gpu') {
-                    found.push('navigator.gpu');
+                const bindingName = element.propertyName ?? element.name;
+                if ((ts.isIdentifier(bindingName) || ts.isStringLiteral(bindingName)) && bindingName.text === 'gpu') {
+                    accesses.push('navigator.gpu');
                 }
             }
         }
         ts.forEachChild(node, visit);
     }
     visit(file);
-    return found;
+    return { accesses, operations: foundOperations };
 }
 
-// These positive witnesses are restricted to the audited owner files. They do
-// not classify arbitrary same-named properties as GPU access.
-function witnessedOperations(path: string, source: string): string[] {
-    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
-    const found: string[] = [];
-    function visit(node: ts.Node): void {
-        const name = memberName(node);
-        if (name && operations.has(name)) found.push(name);
-        ts.forEachChild(node, visit);
-    }
-    visit(file);
-    return found;
+function accesses(path: string, source: string): string[] {
+    return analyze(path, source).accesses;
 }
 
 function normalizePath(path: string, separator = sep): string {
@@ -83,15 +84,11 @@ function productionFiles(dir: string): string[] {
 }
 
 describe('realm-local GPU adapter access', () => {
-    it('admits the three owning layers and rejects access in other layers', () => {
-        const found = modules
-            .flatMap((module) => productionFiles(`src/modules/${module}`))
-            .flatMap((path) =>
-                accesses(path, readFileSync(path, 'utf8')).map((operation) => ({
-                    path: normalizePath(relative('.', path)),
-                    operation,
-                }))
-            );
+    it.each(modules)('admits realm-local GPU access within %s', (module) => {
+        const files = productionFiles(`src/modules/${module}`).map((path) => ({
+            path: normalizePath(relative('.', path)),
+            ...analyze(path, readFileSync(path, 'utf8')),
+        }));
         const owners = [
             [
                 'src/modules/Arrangement/presentations/renderers/createWebGpuRenderer.ts',
@@ -103,13 +100,14 @@ describe('realm-local GPU adapter access', () => {
             ],
             ['src/modules/BrowserAi/workers/webGpuProbeWorker.ts', ['requestAdapter']],
         ] as const;
-        for (const [path, expected] of owners) {
-            expect(found).toContainEqual({ path, operation: 'navigator.gpu' });
-            expect(witnessedOperations(path, readFileSync(path, 'utf8'))).toEqual(
-                expect.arrayContaining([...expected])
-            );
+        for (const [path, expected] of owners.filter(([path]) => path.startsWith(`src/modules/${module}/`))) {
+            const owner = files.find((file) => file.path === path);
+            expect(owner?.accesses).toContain('navigator.gpu');
+            expect(owner?.operations).toEqual(expect.arrayContaining([...expected]));
         }
-        expect(found.filter(({ path }) => !allowed(path))).toEqual([]);
+        expect(
+            files.filter((file) => file.accesses.length > 0 && !allowed(file.path)).map((file) => file.path)
+        ).toEqual([]);
     });
 
     it.each([
@@ -120,6 +118,10 @@ describe('realm-local GPU adapter access', () => {
         'const { gpu: adapterApi } = navigator; adapterApi.requestAdapter()',
         'const { requestAdapter: acquire } = navigator.gpu',
         'navigator.gpu.getPreferredCanvasFormat()',
+        'window.navigator.gpu.requestAdapter()',
+        'globalThis["navigator"]["gpu"].requestAdapter()',
+        'self.navigator.gpu.requestAdapter()',
+        'navig\\u0061tor.gpu.requestAdapter()',
     ])('recognizes capability acquisition in %s', (source) => {
         expect(accesses('fixture.ts', source)).toContain('navigator.gpu');
     });
@@ -154,7 +156,7 @@ describe('realm-local GPU adapter access', () => {
         ['src/modules/Arrangement/models/example.ts', false],
         ['src/modules/BrowserAi/repositories/probeBroker.ts', false],
     ])('classifies %s', (path, expected) => {
-        const source = 'const gpu = navigator.gpu; gpu.requestAdapter()';
+        const source = 'const gpu = globalThis.navigator.gpu; gpu.requestAdapter()';
         expect(accesses(path, source)).toEqual(['navigator.gpu']);
         expect(allowed(path)).toBe(expected);
     });
