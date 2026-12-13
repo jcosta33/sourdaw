@@ -53,19 +53,24 @@ class Checks(unittest.TestCase):
     def apply(self):
         return r.reconcile(deepcopy(self.live), self.options, lambda n: deepcopy(self.live), self.save)
 
+    def assert_no_writes_on_repeat(self):
+        before = list(self.writes)
+        self.assertEqual(self.apply(), 0)
+        self.assertEqual(self.writes, before)
+
     def test_routes_and_repeat(self):
         for board, kind in [(2, "Bug"), (3, "Enhancement"), (4, "Chore")]:
             self.live = fixture(board)
             self.assertEqual(self.apply(), 3)
             self.assertIn(("Kind", kind), self.writes)
-            self.assertEqual(self.apply(), 0)
+            self.assert_no_writes_on_repeat()
 
     def test_reclassified(self):
         self.apply()
         self.live["milestone"]["title"] = "Reliability & security"
         self.live["labels"] = labels("priority:P1", "status:active", "bug", "test-gap")
         self.assertEqual(self.apply(), 4)
-        self.assertEqual(self.apply(), 0)
+        self.assert_no_writes_on_repeat()
         self.assertIn(("Kind", "Test gap"), self.writes)
 
     def test_delayed_or_duplicate(self):
@@ -119,7 +124,7 @@ class Checks(unittest.TestCase):
         card["fieldValues"] = connection(extra)
         self.assertEqual(self.apply(), 4)
         self.assertIn(extra, card["fieldValues"]["nodes"])
-        self.assertEqual(self.apply(), 0)
+        self.assert_no_writes_on_repeat()
 
     def test_missing_readback_on_only_write(self):
         self.apply()
@@ -140,7 +145,7 @@ class Checks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "restored concurrent active claim"):
             r.reconcile(deepcopy(self.live), self.options, lambda n: deepcopy(self.live), race)
         self.assertEqual(self.writes[-2:], [("Status", "Tracking"), ("Status", "In progress")])
-        self.assertEqual(self.apply(), 0)
+        self.assert_no_writes_on_repeat()
 
     def test_changed_membership_after_write(self):
         self.apply()
@@ -154,6 +159,9 @@ class Checks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "readback mismatch"):
             r.reconcile(deepcopy(self.live), self.options, lambda n: deepcopy(self.live), replace)
         self.assertEqual(self.writes[-1], ("Status", "Tracking"))
+        self.assertEqual(self.apply(), 1)
+        self.assertEqual(self.writes[-1], ("Status", "In progress"))
+        self.assert_no_writes_on_repeat()
 
     def test_epic_with_descriptive_label(self):
         for board, label in [(3, "documentation"), (4, "maintenance")]:
