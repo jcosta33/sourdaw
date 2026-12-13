@@ -102,7 +102,7 @@ describe('getToasterPresetDeviceState', () => {
         }
     });
 
-    it('voices both DnB rides and leaves the Impact cymbal and hats on their original engines', () => {
+    it('voices the DnB rides and keeps Festival Impact distinct from its Crash', () => {
         const dnb = projectToasterKitToNativePatch({ deviceState: getToasterPresetDeviceState('dnb-roller') });
         expect(dnb).toMatchObject({
             pad5_engine_type: 6,
@@ -117,9 +117,36 @@ describe('getToasterPresetDeviceState', () => {
         expect(dnb.pad3_cymbal_articulation).toBeUndefined();
 
         const festival = projectToasterKitToNativePatch({ deviceState: getToasterPresetDeviceState('edm-festival') });
-        expect(festival.pad5_engine_type).toBe(6);
+        expect(festival.pad5_engine_type).toBe(8);
         expect(festival.pad5_cymbal_articulation).toBeUndefined();
         expect(festival.pad9_cymbal_articulation).toBe(2);
+    });
+
+    it('keeps a saved legacy Festival Impact cymbal through a version-1 round trip', () => {
+        const legacy = {
+            version: 1,
+            data: {
+                kit: {
+                    name: 'Festival Loaf',
+                    pads: [
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        { name: 'Impact', engineType: 'cymbal', decay: 0.9, sendReverb: 0.5 },
+                    ],
+                },
+            },
+        };
+        const restored = fromToasterKitState(legacy);
+        expect(restored.pads[5]).toMatchObject({ name: 'Impact', engineType: 'cymbal', decay: 0.9, sendReverb: 0.5 });
+        const saved = toToasterKitState(restored);
+        const reopened = fromToasterKitState(saved);
+        expect(reopened.pads[5]).toEqual(restored.pads[5]);
+        const patch = projectToasterKitToNativePatch({ deviceState: saved });
+        expect(patch.pad5_engine_type).toBe(6);
+        expect(patch.pad5_cymbal_articulation).toBeUndefined();
     });
 
     it('returns null for an unknown preset id', () => {

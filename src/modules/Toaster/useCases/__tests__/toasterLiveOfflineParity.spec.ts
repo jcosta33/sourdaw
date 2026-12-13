@@ -357,8 +357,11 @@ describe('Toaster live/offline parity', () => {
             expect(live).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
             expect(live).toContainEqual({ type: 'param', name: 'voice_calibration', value: calibration });
             expect(live).toContainEqual({ type: 'param', name: 'percussion_shaping', value: shaping });
-            expect(padValue(live, 5, 'engine_type')).toBe(25);
-            expect(padValue(live, 5, 'tone')).toBe(0.9);
+            expect(padValue(live, 5, 'engine_type')).toBe(TOASTER_ENGINE_MAP['fm-perc']);
+            expect(padValue(live, 5, 'tone')).toBe(1);
+            expect(padValue(live, 5, 'mod_amount')).toBe(3);
+            expect(padValue(sent, 5, 'mod_amount')).toBe(3);
+            expect(patch.pad5_mod_amount).toBe(3);
             expect(patch.voice_calibration).toBe(calibration);
             expect(patch.percussion_shaping).toBe(shaping);
             expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, patch);
