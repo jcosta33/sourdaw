@@ -88,19 +88,25 @@ declare global {
     var toasterPadCapture: Promise<PadCapture> | undefined;
 }
 
-async function captureAudition(page: Page, route: Pick<PadRoute, 'padName' | 'childId'>) {
+async function captureAudition(page: Page, route: PadRoute) {
     const button = page.getByRole('button', { name: 'Trigger ' + route.padName, exact: true });
     await expect(button).toBeVisible();
     await button.evaluate(
-        async (element, { entryPath, childId }) => {
+        async (element, { entryPath, childId, parentId, deviceId }) => {
             const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
             const { left, right } = audio.getMasterStereoAnalysers();
             const child = audio.getTrackStrip(childId);
+            const device = audio
+                .getTrackStrip(parentId)
+                ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
             const context = left.context;
-            if (!(context instanceof AudioContext) || !child) {
+            if (!(context instanceof AudioContext) || !child || !device?.toasterControls?.ready) {
                 throw new Error('The Main or the routed Toaster child is unavailable');
             }
             await context.resume();
+            // Isolate the dry path without writing the kit or changing any dry edge.
+            device.toasterControls.setParam('reverb_mix', 0);
+            device.toasterControls.setParam('delay_mix', 0);
 
             // Wait for the mixer and mute node smoothing before arming the hit.
             const settled = context.currentTime + 0.15;
@@ -162,7 +168,7 @@ async function captureAudition(page: Page, route: Pick<PadRoute, 'padName' | 'ch
                 );
             });
         },
-        { entryPath: ENTRY, childId: route.childId }
+        { entryPath: ENTRY, childId: route.childId, parentId: route.parentId, deviceId: route.deviceId }
     );
     await button.click();
     const capture = await page.evaluate(() => globalThis.toasterPadCapture);
@@ -212,14 +218,6 @@ async function expectDryMute(page: Page, route: PadRoute) {
     }
     await editMute(page, route.childId, false);
     return muted;
-}
-
-async function disableKitReturns(page: Page) {
-    for (const name of ['Space', 'Spray']) {
-        const knob = page.getByRole('slider', { name, exact: true });
-        await knob.press('Home');
-        await expect(knob).toHaveAttribute('aria-valuenow', '0');
-    }
 }
 
 async function saveAndReload(page: Page, projectId: string) {
@@ -299,13 +297,17 @@ for (const { toasterIndex, kit, padIndex } of [
         const kitPreset = page.getByRole('button', { name: 'Load kit ' + kit, exact: true });
         await kitPreset.click();
         await expect(kitPreset).toHaveAttribute('aria-pressed', 'true');
-        await disableKitReturns(page);
 
         const fresh = await requirePadRoute(page, toasterIndex, padIndex);
         expect(fresh.midiNote).toBe(50);
         const before = await captureAudition(page, fresh);
+        await testInfo.attach('Fresh PCM witness', {
+            body: JSON.stringify({ fresh, before }),
+            contentType: 'application/json',
+        });
         expectDryTransfer(fresh, before);
         const mutedBefore = await expectDryMute(page, fresh);
+        expect((await requirePadRoute(page, toasterIndex, padIndex)).storedDevice).toEqual(fresh.storedDevice);
 
         await saveAndReload(page, fresh.projectId);
         const restored = await requirePadRoute(page, toasterIndex, padIndex);
