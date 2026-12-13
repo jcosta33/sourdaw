@@ -63,6 +63,44 @@ async function requireToasterProject(page: Page, selection?: { trackId?: string;
     return snapshot;
 }
 
+async function readSavedToasterDevices(
+    page: Page,
+    { projectId, trackId, deviceId }: { projectId: string; trackId: string; deviceId: string }
+) {
+    return page.evaluate(
+        async ({ entryPath, projectId, trackId, deviceId }) => {
+            const { arrangement, crdt }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            type Tracks = NonNullable<typeof arrangement.trackStore.value>;
+            const root = await navigator.storage.getDirectory();
+            const chosen = await root.getDirectoryHandle('chosen-project-directory');
+            const projects = await chosen.getDirectoryHandle('projects');
+            const directory = await projects.getDirectoryHandle(projectId);
+            const files = [];
+            for await (const [name, handle] of directory as AsyncIterable<
+                [string, FileSystemDirectoryHandle | FileSystemFileHandle]
+            >) {
+                if (name.endsWith('.sdaw') && 'getFile' in handle) {
+                    const file = await handle.getFile();
+                    const decoded = await crdt.prepareExternalProjectDocument(
+                        new Uint8Array(await file.arrayBuffer()),
+                        projectId
+                    );
+                    const tracks = decoded.rootMediaSlots.tracks as Tracks;
+                    files.push({
+                        header: await file.slice(0, 4).text(),
+                        device:
+                            tracks.tracks
+                                .find((track) => track.id === trackId)
+                                ?.devices.find((device) => device.id === deviceId) ?? null,
+                    });
+                }
+            }
+            return files;
+        },
+        { entryPath: ENTRY, projectId, trackId, deviceId }
+    );
+}
+
 // Older projects could persist a Toaster before it had any device-state chunk.
 async function restoreLegacyAbsentToasterState(page: Page, trackId: string, deviceId: string): Promise<void> {
     await page.evaluate(
@@ -963,6 +1001,78 @@ test.describe('Toaster kit shelf and sequencer', () => {
             .toEqual({ project: committedProject, latestType: 'setToasterMasterGain' });
     });
 
+    for (const { name, kitVoicing } of [
+        {
+            name: 'Sourdough Acoustic',
+            kitVoicing: {
+                pads: [
+                    { engineParams: { base_freq: 61 } },
+                    { engineParams: { snappy: 0.78 } },
+                    { engineType: 'hihat-fm-closed', chokeGroup: 1 },
+                    { engineType: 'hihat-fm-open', chokeGroup: 1 },
+                ],
+            },
+        },
+        {
+            name: 'Jazz Crouton',
+            kitVoicing: {
+                pads: [
+                    { engineParams: { base_freq: 72 } },
+                    { name: 'Brush' },
+                    { engineType: 'hihat-fm-closed', chokeGroup: 1 },
+                    { engineType: 'hihat-fm-open', chokeGroup: 1 },
+                ],
+            },
+        },
+        { name: 'Crusty Lo-Fi', kitVoicing: { lofiBits: 14, lofiRate: 30000, lofiMix: 0.38 } },
+    ]) {
+        test(`saves and cold-reopens the factory voicing for ${name}`, async ({ page }) => {
+            const { trackId, deviceId, projectId } = await requireToasterProject(page);
+            const kitButton = page.getByRole('button', { name: `Load kit ${name}`, exact: true });
+            await kitButton.click();
+            await expect(kitButton).toHaveAttribute('aria-pressed', 'true');
+
+            const selection = { trackId };
+            const { raw, projected } = await requireToasterProject(page, selection);
+            const savedKit = raw.deviceState?.data.kit;
+            const expectedPads = kitVoicing.pads;
+            if (expectedPads !== undefined) {
+                expect(savedKit).toMatchObject({
+                    name,
+                    pads: Array.from({ length: 16 }, (_, index) => expectedPads[index] ?? {}),
+                });
+            } else {
+                expect(savedKit).toMatchObject({ name, ...kitVoicing });
+            }
+            expect(projected.deviceState).toEqual(raw.deviceState);
+
+            await chooseProjectDirectory(page);
+            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+            await page.getByRole('menuitem', { name: /^Save/ }).click();
+            await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+            expect(await readSavedToasterDevices(page, { projectId, trackId, deviceId })).toContainEqual({
+                header: 'SDAW',
+                device: raw,
+            });
+
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+            await expect
+                .poll(async () => {
+                    const snapshot = await readToasterProject(page, selection);
+                    return (
+                        snapshot && {
+                            projectId: snapshot.projectId,
+                            deviceId: snapshot.deviceId,
+                            raw: snapshot.raw.deviceState,
+                            projected: snapshot.projected.deviceState,
+                        }
+                    );
+                })
+                .toEqual({ projectId, deviceId, raw: raw.deviceState, projected: raw.deviceState });
+        });
+    }
+
     test('the second Toaster replays its Latin Loaf pick and cold-reopens its hand percussion', async ({
         page,
     }, testInfo) => {
@@ -1098,38 +1208,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await page.getByRole('button', { name: 'Project menu', exact: true }).click();
         await page.getByRole('menuitem', { name: /^Save/ }).click();
         await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
-        const binaries = await page.evaluate(
-            async ({ entryPath, projectId, trackId, deviceId }) => {
-                const { arrangement, crdt }: typeof import('./persistedHydrationEntry') = await import(entryPath);
-                type Tracks = NonNullable<typeof arrangement.trackStore.value>;
-                const root = await navigator.storage.getDirectory();
-                const chosen = await root.getDirectoryHandle('chosen-project-directory');
-                const projects = await chosen.getDirectoryHandle('projects');
-                const directory = await projects.getDirectoryHandle(projectId);
-                const files = [];
-                for await (const [name, handle] of directory as AsyncIterable<
-                    [string, FileSystemDirectoryHandle | FileSystemFileHandle]
-                >) {
-                    if (name.endsWith('.sdaw') && 'getFile' in handle) {
-                        const file = await handle.getFile();
-                        const decoded = await crdt.prepareExternalProjectDocument(
-                            new Uint8Array(await file.arrayBuffer()),
-                            projectId
-                        );
-                        const tracks = decoded.rootMediaSlots.tracks as Tracks;
-                        files.push({
-                            header: await file.slice(0, 4).text(),
-                            device:
-                                tracks.tracks
-                                    .find((track) => track.id === trackId)
-                                    ?.devices.find((device) => device.id === deviceId) ?? null,
-                        });
-                    }
-                }
-                return files;
-            },
-            { entryPath: ENTRY, projectId: selected.projectId, trackId: selected.trackId, deviceId: selected.deviceId }
-        );
+        const binaries = await readSavedToasterDevices(page, selected);
         expect(binaries).toContainEqual({ header: 'SDAW', device: selected.raw });
 
         await page.reload({ waitUntil: 'domcontentloaded' });
