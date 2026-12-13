@@ -118,7 +118,11 @@ describe('toasterKitState codec', () => {
     it('calibrates the first six Plain Bread pads only when authoring a new kit', () => {
         const fresh = fromToasterKitState(createDefaultToasterDeviceState());
         expect(fresh.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.475, 0.641, 0.514, 0.514, 0.589, 0.641]);
-        expect(fresh.pads.slice(6).map((pad) => pad.volume)).toEqual(Array(10).fill(0.8));
+        expect(fresh.pads.slice(6, 14).map((pad) => pad.volume)).toEqual(Array(8).fill(0.8));
+        expect(fresh.pads.slice(14).map(({ name, volume }) => ({ name, volume }))).toEqual([
+            { name: 'FM Block', volume: 0.3 },
+            { name: 'FM Bell', volume: 0.52 },
+        ]);
         expect(fromToasterKitState(undefined).pads[0]?.volume).toBe(0.8);
 
         const old = fromToasterKitState({
