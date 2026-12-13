@@ -99,60 +99,53 @@ fn first_hit_uses_pad_decay_before_the_voice_is_triggered() {
 //   lives in `perc808_fixed_voices_keep_their_circuit_fixed_decay` below.
 // ---------------------------------------------------------------------------
 
-const MODAL_ENGINE: usize = DrumEngineType::Modal as usize;
-const CR78_DRUM_ENGINE: usize = DrumEngineType::Cr78Drum as usize;
-const OPEN_HAT_ENGINES: [usize; 2] = [
-    DrumEngineType::HiHat808 as usize,
-    DrumEngineType::HiHat909 as usize,
-];
-const FIXED_DECAY_ENGINES: [usize; 3] = [
-    DrumEngineType::Cowbell808 as usize,
-    DrumEngineType::Clave808 as usize,
-    DrumEngineType::Rimshot808 as usize,
-];
+const MODAL_ENGINE: usize = 7;
+const CR78_DRUM_ENGINE: usize = 27;
+const OPEN_HAT_ENGINES: [usize; 2] = [16, 17];
+const FIXED_DECAY_ENGINES: [usize; 3] = [23, 24, 25];
 
-/// Engine names in dense voice-storage order.
-/// Typed against `DrumEngineType::COUNT` so adding an engine without naming
-/// it here is a compile error, not a silent gap in the sweep below.
-const ENGINE_NAMES: [&str; DrumEngineType::COUNT] = [
-    "Kick",
-    "Snare",
-    "HiHat",
-    "Clap",
-    "Perc",
-    "Tom",
-    "Cymbal",
-    "Modal",
-    "FM Perc",
-    "Cowbell",
-    "Clave",
-    "Shaker",
-    "Rim",
-    "Kick 808",
-    "Kick 909",
-    "Snare 808",
-    "HiHat 808",
-    "HiHat 909",
-    "Clap 808",
-    "Clap 909",
-    "Tom 808 Low",
-    "Tom 808 Mid",
-    "Tom 808 High",
-    "Cowbell 808",
-    "Clave 808",
-    "Rimshot 808",
-    "Maracas 808",
-    "CR-78 Drum",
-    "CR-78 Metallic",
-    "Conga 808 Low",
-    "Conga 808 High",
-    "FM Kick",
+/// Wire IDs and names for the Decay sweep, independent of synth storage order.
+const ENGINE_CASES: [(usize, &str); DrumEngineType::COUNT] = [
+    (0, "Kick"),
+    (1, "Snare"),
+    (2, "HiHat"),
+    (3, "Clap"),
+    (4, "Perc"),
+    (5, "Tom"),
+    (6, "Cymbal"),
+    (7, "Modal"),
+    (8, "FM Perc"),
+    (9, "Cowbell"),
+    (10, "Clave"),
+    (11, "Shaker"),
+    (12, "Rim"),
+    (13, "Kick 808"),
+    (14, "Kick 909"),
+    (15, "Snare 808"),
+    (16, "HiHat 808"),
+    (17, "HiHat 909"),
+    (18, "Clap 808"),
+    (19, "Clap 909"),
+    (20, "Tom 808 Low"),
+    (21, "Tom 808 Mid"),
+    (22, "Tom 808 High"),
+    (23, "Cowbell 808"),
+    (24, "Clave 808"),
+    (25, "Rimshot 808"),
+    (26, "Maracas 808"),
+    (27, "CR-78 Drum"),
+    (28, "CR-78 Metallic"),
+    (32, "Conga 808 Low"),
+    (33, "Conga 808 High"),
+    (34, "Brush"),
+    (35, "Cross Stick"),
+    (FM_KICK_WIRE_ID as usize, "FM Kick"),
 ];
 
 /// One full hit (~427 ms at 48 kHz) on pad 0, concatenated L,R.
-fn render_hit(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> Vec<f32> {
+fn render_hit(wire_id: usize, decay: f32, sample_rate: f32, open: bool) -> Vec<f32> {
     let mut engine = ToasterEngine::new(sample_rate, PADS);
-    engine.set_pad_param(0, "engine_type", engine_type as f32);
+    engine.set_pad_param(0, "engine_type", wire_id as f32);
     if open {
         engine.set_pad_param(0, "open", 1.0);
     }
@@ -170,8 +163,8 @@ fn render_hit(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> V
     out
 }
 
-fn hit_energy(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> f32 {
-    energy(&render_hit(engine_type, decay, sample_rate, open))
+fn hit_energy(wire_id: usize, decay: f32, sample_rate: f32, open: bool) -> f32 {
+    energy(&render_hit(wire_id, decay, sample_rate, open))
 }
 
 /// The gate is a clear response, not a magnitude: the widest declared ranges
@@ -182,20 +175,14 @@ fn hit_energy(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> f
 /// narrow-range engines live in the audit spec.
 #[test]
 fn every_engine_renders_a_longer_tail_at_maximum_decay_than_at_minimum() {
-    for (engine_type, engine_name) in ENGINE_NAMES.iter().enumerate() {
-        if engine_type == MODAL_ENGINE || engine_type == CR78_DRUM_ENGINE {
+    for (wire_id, engine_name) in ENGINE_CASES {
+        if wire_id == MODAL_ENGINE || wire_id == CR78_DRUM_ENGINE {
             continue; // total energy is the wrong observable here; checked below
         }
-        if FIXED_DECAY_ENGINES.contains(&engine_type) {
+        if FIXED_DECAY_ENGINES.contains(&wire_id) {
             continue; // circuit-fixed decay, pinned in its own test below
         }
-        let open = OPEN_HAT_ENGINES.contains(&engine_type);
-        let wire_id = match DrumEngineType::ALL[engine_type] {
-            DrumEngineType::Conga808Low => 32,
-            DrumEngineType::Conga808High => 33,
-            DrumEngineType::FmKick => FM_KICK_WIRE_ID as usize,
-            _ => engine_type,
-        };
+        let open = OPEN_HAT_ENGINES.contains(&wire_id);
         for sample_rate in [44_100.0, 48_000.0] {
             let short = hit_energy(wire_id, 0.0, sample_rate, open);
             let long = hit_energy(wire_id, 1.0, sample_rate, open);
@@ -218,7 +205,10 @@ fn every_engine_renders_a_longer_tail_at_maximum_decay_than_at_minimum() {
 /// change together in that fix.
 #[test]
 fn perc808_fixed_voices_keep_their_circuit_fixed_decay() {
-    for engine_type in FIXED_DECAY_ENGINES {
+    for (engine_type, engine_name) in ENGINE_CASES {
+        if !FIXED_DECAY_ENGINES.contains(&engine_type) {
+            continue;
+        }
         for sample_rate in [44_100.0, 48_000.0] {
             let short = render_hit(engine_type, 0.0, sample_rate, false);
             let long = render_hit(engine_type, 1.0, sample_rate, false);
@@ -227,7 +217,7 @@ fn perc808_fixed_voices_keep_their_circuit_fixed_decay() {
                 energy(&short),
                 "{} at {sample_rate} Hz decays over a fixed constant: \
                  decay 1.0 must not change the render",
-                ENGINE_NAMES[engine_type],
+                engine_name,
             );
             assert_bit_identical(&long, &short);
         }
@@ -257,7 +247,7 @@ fn late_tail_energy(engine_type: usize, decay: f32, sample_rate: f32) -> f32 {
 /// of it overall, so their Decay is read where that shift lands.
 #[test]
 fn modal_and_cr78_drum_decay_fill_the_late_tail() {
-    for engine_type in [MODAL_ENGINE, CR78_DRUM_ENGINE] {
+    for (engine_type, engine_name) in [(MODAL_ENGINE, "Modal"), (CR78_DRUM_ENGINE, "CR-78 Drum")] {
         for sample_rate in [44_100.0, 48_000.0] {
             let short = late_tail_energy(engine_type, 0.0, sample_rate);
             let long = late_tail_energy(engine_type, 1.0, sample_rate);
@@ -265,7 +255,7 @@ fn modal_and_cr78_drum_decay_fill_the_late_tail() {
                 long > short * 4.0,
                 "{} at {sample_rate} Hz must still be ringing late at decay 1.0 \
                  when decay 0.0 has already fallen silent: short={short}, long={long}",
-                ENGINE_NAMES[engine_type],
+                engine_name,
             );
         }
     }

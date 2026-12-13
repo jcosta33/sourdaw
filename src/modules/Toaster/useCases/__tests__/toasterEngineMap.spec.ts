@@ -14,7 +14,7 @@ describe('TOASTER_ENGINE_MAP', () => {
         for (const engine of allEngines) {
             const index = TOASTER_ENGINE_MAP[engine];
             expect(index).toBeGreaterThanOrEqual(0);
-            expect(index <= 33 || engine === 'fm-kick').toBe(true);
+            expect(index).toBeLessThanOrEqual(36);
             expect(index < 29 || index > 31).toBe(true);
             expect(Number.isInteger(index)).toBe(true);
         }
@@ -33,6 +33,13 @@ describe('TOASTER_ENGINE_MAP', () => {
     it('maps CR-78 engines to indices 27-28', () => {
         expect(TOASTER_ENGINE_MAP['cr78-drum']).toBe(27);
         expect(TOASTER_ENGINE_MAP['cr78-metallic']).toBe(28);
+    });
+
+    it('keeps acoustic articulations distinct from the legacy shaker and rimshot', () => {
+        expect(TOASTER_ENGINE_MAP.shaker).toBe(11);
+        expect(TOASTER_ENGINE_MAP.rimshot).toBe(25);
+        expect(TOASTER_ENGINE_MAP.brush).toBe(34);
+        expect(TOASTER_ENGINE_MAP['cross-stick']).toBe(35);
     });
 
     it('maps generic analog voices to indices 0-6', () => {
