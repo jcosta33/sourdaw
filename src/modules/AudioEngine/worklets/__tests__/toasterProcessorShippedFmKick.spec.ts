@@ -107,9 +107,9 @@ it('hydrates a Metallic Grain kit snapshot to pitched, unclipped PCM on a fresh 
     expect(snapshotPcm.every((sample, index) => sample === factoryPcm[index])).toBe(true);
     expect(bodyFrequency(snapshotPcm)).toBeGreaterThan(52);
     expect(bodyFrequency(snapshotPcm)).toBeLessThan(56);
-    expect(peak(snapshotPcm)).toBeGreaterThan(0.15);
+    expect(peak(snapshotPcm)).toBeCloseTo(0.1026, 3);
+    expect(peak(loud)).toBeCloseTo(0.1299, 3);
     expect(peak(loud)).toBeGreaterThan(peak(snapshotPcm) * 1.2);
-    expect(peak(loud)).toBeLessThan(0.5);
     expect(projectToasterKitToNativePatch({ deviceState: snapshotState }).pad0_engine_type).toBe(36);
 });
 
@@ -157,16 +157,23 @@ it('retains 808 playback for a saved pad named FM Kick and for missing kit state
     const { Processor, wasmModule } = await loadWorklet();
     const legacyState = {
         version: 1,
-        data: { kit: { pads: [{ name: 'FM Kick', engineType: 'kick-808', drive: 2 }] } },
+        data: {
+            kit: {
+                name: 'Metallic Grain',
+                masterGain: 0.73,
+                pads: [{ name: 'FM Kick', engineType: 'kick-808', drive: 2 }],
+            },
+        },
     };
-    const render808 = (state: unknown) =>
+    const render808 = (state: unknown, masterGain: number) =>
         renderHit(Processor, wasmModule, state, 100, (postMessage) => {
             postMessage({ type: 'padParam', pad: 0, name: 'engine_type', value: 13 });
+            postMessage({ type: 'param', name: 'master_gain', value: masterGain });
         });
     const legacy = renderHit(Processor, wasmModule, legacyState, 100);
-    const legacyReference = render808(legacyState);
+    const legacyReference = render808(legacyState, 0.73);
     const missingState = renderHit(Processor, wasmModule, undefined, 100);
-    const missingReference = render808(undefined);
+    const missingReference = render808(undefined, 1);
     const emptyState = renderHit(Processor, wasmModule, { version: 1, data: { kit: {} } }, 100);
 
     expect(peak(legacy)).toBeGreaterThan(0.1);
@@ -174,6 +181,9 @@ it('retains 808 playback for a saved pad named FM Kick and for missing kit state
     expect(peak(missingState)).toBeGreaterThan(0.1);
     expect(missingState.every((sample, index) => sample === missingReference[index])).toBe(true);
     expect(missingState.every((sample, index) => sample === emptyState[index])).toBe(true);
-    expect(projectToasterKitToNativePatch({ deviceState: legacyState }).pad0_engine_type).toBe(13);
+    expect(projectToasterKitToNativePatch({ deviceState: legacyState })).toMatchObject({
+        pad0_engine_type: 13,
+        master_gain: 0.73,
+    });
     expect(projectToasterKitToNativePatch({ deviceState: undefined }).pad0_engine_type).toBe(13);
 });

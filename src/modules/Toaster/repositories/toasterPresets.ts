@@ -519,6 +519,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 },
                 ...factoryPadsFrom(6),
             ],
+            masterGain: 0.39,
             reverbMix: 0.3,
             delayMix: 0.15,
             delayTime: 300,

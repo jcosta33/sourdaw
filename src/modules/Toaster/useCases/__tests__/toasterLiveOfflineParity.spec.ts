@@ -225,7 +225,7 @@ describe('Toaster live/offline parity', () => {
         expect(offline.length).toBeGreaterThan(16 * 10);
     });
 
-    it('keeps preset voicing identical across initial load, runtime reload, and offline render', () => {
+    it('keeps Metallic Grain voicing and gain identical across preset load, reload, and export', () => {
         const kit = getToasterPresetKit('fm-metallic');
         if (kit === null) {
             throw new Error('expected the FM preset fixture');
@@ -241,11 +241,15 @@ describe('Toaster live/offline parity', () => {
         loadToasterKitPreset(DEVICE_ID, kit);
 
         const reloaded = captureLiveMessages();
+        const deviceState = toToasterKitState(kit);
+        toasterStore.set({});
         const { port, sent: offline } = makeRecordingPort();
-        prepareOfflineToaster({ deviceId: DEVICE_ID, port });
+        prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
 
         expect(reloaded).toEqual(initial);
         expect(offline).toEqual(initial);
+        expect(initial).toContainEqual({ type: 'param', name: 'master_gain', value: 0.39 });
+        expect(projectToasterKitToNativePatch({ deviceState }).master_gain).toBe(0.39);
         expect(initial).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
         expect(padValue(initial, 0, 'engine_type')).toBe(36);
         expect(padValue(initial, 1, 'mod_ratio')).toBe(2.3);
