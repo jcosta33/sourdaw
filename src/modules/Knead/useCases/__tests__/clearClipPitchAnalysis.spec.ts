@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Clip, updateClipInStore } from '#/modules/Arrangement/stores';
+import { type Clip, type ClipKneadState, updateClipInStore } from '#/modules/Arrangement/stores';
 
 import {
     defaultKneadState,
@@ -73,6 +73,16 @@ function clipState(clipId: string, blobs: NoteBlob[]): KneadClipState {
         formantPreserve: true,
     };
 }
+
+vi.mock('../kneadClipOperations', () => ({
+    kneadClipOperations: {
+        read: () => ({
+            captureRootIdentity: () => 'test-root',
+            updateState: (clipId: string, kneadState: ClipKneadState) =>
+                updateClipInStore(clipId, (clip: Clip) => ({ ...clip, kneadState })),
+        }),
+    },
+}));
 
 describe('clearClipPitchAnalysis', () => {
     beforeEach(() => {

@@ -1,12 +1,13 @@
+import { resolveEligibleClipWriteTarget } from '#/modules/Arrangement/stores';
 import { logger } from '#/infra/logger/appLogger';
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
-import { updateClipInStore } from '#/modules/Arrangement/stores';
 import { commitPitchEdit as renderPitchEdit } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { basename_from_path } from '#/utils/path-basename';
 
 import { type PitchContourSnapshot, type PitchEditSegmentSnapshot } from '../../events/kneadAppActions';
 import { clearClipPitchAnalysis } from '../clearClipPitchAnalysis';
+import { kneadClipOperations } from '../kneadClipOperations';
 
 import { findPitchEditClip } from './findPitchEditClip';
 
@@ -62,14 +63,25 @@ export async function commitPitchEdit({
     contour,
     retuneSpeedMs = 25,
     formantPreserve = false,
-}: CommitPitchEditInput): Promise<void> {
+}: CommitPitchEditInput): Promise<{ status: 'conflict'; reason: string } | void> {
     const targetClip = findPitchEditClip(clipId);
 
     if (!targetClip?.fileId) {
         return;
     }
 
+    const operations = kneadClipOperations.read('commitPitchEdit');
+    const rootIdentity = operations.captureRootIdentity();
     const originalFileId = targetClip.fileId;
+    const sourceIsCurrent = (): boolean => {
+        const current = findPitchEditClip(clipId);
+        return (
+            resolveEligibleClipWriteTarget({ clipId }).status === 'eligible' &&
+            operations.captureRootIdentity() === rootIdentity &&
+            current?.fileId === originalFileId &&
+            current?.audioBufferId === targetClip.audioBufferId
+        );
+    };
     const outputAudioPath = pitchEditOutputAudioPath(clipId, originalFileId);
     // Derived from the output path rather than randomly generated: this runs inside
     // a replicated action, where a fresh uuid would differ per peer. The path is a
@@ -84,6 +96,7 @@ export async function commitPitchEdit({
     // still left the clip pointing at the rendered file.
     const scope = captureAutomergeStorageTransactionScope();
 
+    let renderFinished = false;
     try {
         const { renderedAudioBufferId } = await renderPitchEdit({
             inputAudioPath: originalFileId,
@@ -95,20 +108,22 @@ export async function commitPitchEdit({
             retuneSpeedMs,
             formantPreserve,
         });
+        renderFinished = true;
+        if (!sourceIsCurrent()) {
+            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+        }
 
-        scope(() => {
-            // Both pointers move together, on every platform. `fileId` is the pitch
-            // surface's own record of the source file; `audioBufferId` is what
-            // playback, export, project reload and the next pitch analysis all
-            // resolve — nothing resolves a clip's audio through a path. Leaving it on
-            // the pre-edit buffer made the commit inaudible and left the render
-            // referenced by nothing, so it was never even saved with the project.
-            updateClipInStore(clipId, (clip) => ({
-                ...clip,
+        const didSwap = scope(() => {
+            if (operations.captureRootIdentity() !== rootIdentity) return false;
+            return operations.updateAudio(clipId, {
+                kind: 'render',
+                expectedFileId: originalFileId,
+                expectedAudioBufferId: targetClip.audioBufferId,
                 fileId: outputAudioPath,
                 audioBufferId: renderedAudioBufferId,
-            }));
+            });
         });
+        if (!didSwap) return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
 
         // The rendered audio replaces the clip's audio, so the analysis that
         // produced this edit no longer describes it — contour and blobs both go.
@@ -120,6 +135,8 @@ export async function commitPitchEdit({
             clearClipPitchAnalysis(clipId);
         });
     } catch (error) {
+        if (!renderFinished && !sourceIsCurrent())
+            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
         // Surface the failure so a failed pitch commit does not look like success:
         // log through the project `logger` facade and notify the user. Rethrow so the
         // dispatch layer records no undo entry for an edit that never landed.

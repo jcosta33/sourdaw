@@ -10,6 +10,8 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Clip, type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
+import { updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
+import { kneadClipOperations } from '../../kneadClipOperations';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
@@ -34,6 +36,8 @@ const mockNotificationEventBus = {
 };
 
 const commitPitchEditMock = vi.fn();
+let testRootIdentity = 'root-a';
+const captureTestRootIdentity = (): string => testRootIdentity;
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -167,6 +171,12 @@ function commitAction(clipId: string): Extract<AppAction, { type: 'commitPitchEd
 
 describe('commitPitchEdit through action dispatch', () => {
     beforeEach(() => {
+        testRootIdentity = 'root-a';
+        kneadClipOperations.configure({
+            updateAudio: updateKneadClipAudio,
+            updateState: updateKneadClipState,
+            captureRootIdentity: captureTestRootIdentity,
+        });
         fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();
@@ -337,6 +347,147 @@ describe('commitPitchEdit through action dispatch', () => {
         expect(getFirstClipAudioBufferId()).toBe(RENDERED_BUFFER_ID);
     });
 
+    it('refuses a rendered swap when the source changed during rendering', async () => {
+        let finishRender!: (value: { renderedAudioBufferId: string }) => void;
+        commitPitchEditMock.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finishRender = resolve;
+                })
+        );
+        const pending = executeAppAction(commitAction('c1'));
+        await vi.waitFor(() => expect(commitPitchEditMock).toHaveBeenCalledOnce());
+        const state = trackStore.value!;
+        const track = state.tracks[0]!;
+        trackStore.set({
+            ...state,
+            tracks: [
+                {
+                    ...track,
+                    clips: track.clips.map((clip) =>
+                        clip.id === 'c1'
+                            ? { ...clip, fileId: 'replacement.wav', audioBufferId: 'replacement-buffer' }
+                            : clip
+                    ),
+                },
+            ],
+        });
+        finishRender({ renderedAudioBufferId: RENDERED_BUFFER_ID });
+        await expect(pending).rejects.toThrow();
+        expect(getFirstClipFileId()).toBe('replacement.wav');
+        expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('commits the render while preserving an unrelated edit made during rendering', async () => {
+        let finishRender!: (value: { renderedAudioBufferId: string }) => void;
+        commitPitchEditMock.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finishRender = resolve;
+                })
+        );
+        const pending = executeAppAction(commitAction('c1'));
+        await vi.waitFor(() => expect(commitPitchEditMock).toHaveBeenCalledOnce());
+        const state = trackStore.value!;
+        const track = state.tracks[0]!;
+        trackStore.set({
+            ...state,
+            tracks: [
+                {
+                    ...track,
+                    clips: track.clips.map((clip) =>
+                        clip.id === 'c1' ? { ...clip, name: 'renamed while rendering' } : clip
+                    ),
+                },
+            ],
+        });
+        finishRender({ renderedAudioBufferId: RENDERED_BUFFER_ID });
+        await pending;
+        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({
+            name: 'renamed while rendering',
+            fileId: 'pitch-edits/c1/test_pitch.wav',
+            audioBufferId: RENDERED_BUFFER_ID,
+        });
+        expect(kneadStore.value?.contours.c1).toBeUndefined();
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('does not compensate onto a replacement when an obsolete render rejects', async () => {
+        let rejectRender!: (reason: Error) => void;
+        commitPitchEditMock.mockImplementationOnce(
+            () =>
+                new Promise((_resolve, reject) => {
+                    rejectRender = reject;
+                })
+        );
+        const pending = executeAppAction(commitAction('c1'));
+        await vi.waitFor(() => expect(commitPitchEditMock).toHaveBeenCalledOnce());
+        const state = trackStore.value!;
+        const track = state.tracks[0]!;
+        trackStore.set({
+            ...state,
+            tracks: [
+                {
+                    ...track,
+                    clips: track.clips.map((clip) =>
+                        clip.id === 'c1'
+                            ? { ...clip, fileId: 'replacement.wav', audioBufferId: 'replacement-buffer' }
+                            : clip
+                    ),
+                },
+            ],
+        });
+        rejectRender(new Error('obsolete render failed'));
+        await expect(pending).rejects.toThrow('Pitch edit source changed during rendering');
+        expect(getFirstClipFileId()).toBe('replacement.wav');
+        expect(getFirstClipAudioBufferId()).toBe('replacement-buffer');
+        expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+        expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(mockNotificationEventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it('refuses a render from a prior root even when the new clip has the same source', async () => {
+        let finishRender!: (value: { renderedAudioBufferId: string }) => void;
+        commitPitchEditMock.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finishRender = resolve;
+                })
+        );
+        const pending = executeAppAction(commitAction('c1'));
+        await vi.waitFor(() => expect(commitPitchEditMock).toHaveBeenCalledOnce());
+        testRootIdentity = 'root-b';
+        const newContour = { ...storedContour, sample_rate: 96000 };
+        kneadStore.set({ ...defaultKneadState, contours: { c1: newContour }, clips: { c1: storedClipState } });
+        finishRender({ renderedAudioBufferId: RENDERED_BUFFER_ID });
+        await expect(pending).rejects.toThrow('Pitch edit source changed during rendering');
+        expect(getFirstClipFileId()).toBe('test.wav');
+        expect(getFirstClipAudioBufferId()).toBe('buffer-c1');
+        expect(kneadStore.value?.contours.c1).toEqual(newContour);
+        expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('refuses an inverse for a non-audio target without clearing its analysis', async () => {
+        kneadStore.set({
+            ...defaultKneadState,
+            contours: { c2: storedContour },
+            clips: { c2: { ...storedClipState, clipId: 'c2' } },
+        });
+        const before = trackStore.value;
+        await expect(
+            executeAppAction({
+                type: 'restoreClipFileId',
+                payload: { clipId: 'c2', fileId: 'old.wav', audioBufferId: null, blobs: [] },
+            })
+        ).rejects.toThrow();
+        expect(trackStore.value).toBe(before);
+        expect(kneadStore.value?.contours.c2).toEqual(storedContour);
+        expect(kneadStore.value?.clips.c2?.blobs).toEqual([storedBlob]);
+    });
+
     it('keeps the clip pitch contour when the render fails', async () => {
         commitPitchEditMock.mockRejectedValueOnce(new Error('test error'));
 
@@ -388,6 +539,12 @@ describe('commitPitchEdit storage transaction scope (audit CC-10)', () => {
     let mutations: number;
 
     beforeEach(() => {
+        testRootIdentity = 'root-a';
+        kneadClipOperations.configure({
+            updateAudio: updateKneadClipAudio,
+            updateState: updateKneadClipState,
+            captureRootIdentity: captureTestRootIdentity,
+        });
         fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();
@@ -498,6 +655,12 @@ describe('commitPitchEdit native output path (#3406)', () => {
     }
 
     beforeEach(() => {
+        testRootIdentity = 'root-a';
+        kneadClipOperations.configure({
+            updateAudio: updateKneadClipAudio,
+            updateState: updateKneadClipState,
+            captureRootIdentity: captureTestRootIdentity,
+        });
         fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();

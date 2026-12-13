@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Clip, updateClipInStore } from '#/modules/Arrangement/stores';
+import { type Clip, type ClipKneadState, updateClipInStore } from '#/modules/Arrangement/stores';
 
 import { type KneadPitchBlobSnapshot, type PitchContourSnapshot } from '../../events/kneadAppActions';
 import { defaultKneadState, kneadStore, type KneadClipState } from '../../stores/kneadStore';
@@ -83,6 +83,16 @@ function persistedClipFrom(write: () => void): Clip {
 // The clip's own `kneadState` is what persistence and collaboration read, and it
 // carries only the keys `ClipKneadState` declares (#2571) — the store-shaped
 // state restore rebuilds must be projected down, not mirrored raw.
+vi.mock('../kneadClipOperations', () => ({
+    kneadClipOperations: {
+        read: () => ({
+            captureRootIdentity: () => 'test-root',
+            updateState: (clipId: string, kneadState: ClipKneadState) =>
+                updateClipInStore(clipId, (clip: Clip) => ({ ...clip, kneadState })),
+        }),
+    },
+}));
+
 describe('restoreClipPitchAnalysis', () => {
     beforeEach(() => {
         vi.mocked(updateClipInStore).mockReset();

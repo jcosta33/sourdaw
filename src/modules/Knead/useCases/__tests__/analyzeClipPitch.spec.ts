@@ -2,11 +2,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { kneadStore, defaultKneadState } from '../../stores/kneadStore';
 import { analyzeClipPitch } from '../analyzeClipPitch';
+import { resetKneadForProject } from '../resetKneadForProject';
 import { updateClipKneadState } from '../updateClipKneadState';
 
-const { analyzePitchForClip, updateClipInStore } = vi.hoisted(() => ({
+const { analyzePitchForClip, updateClipInStore, analysisTrackStore, rootState } = vi.hoisted(() => ({
     analyzePitchForClip: vi.fn(),
     updateClipInStore: vi.fn(),
+    analysisTrackStore: {
+        value: {
+            tracks: [] as Array<{
+                clips: Array<{ id: string; type: 'audio' | 'midi'; fileId?: string; audioBufferId?: string }>;
+            }>,
+        },
+    },
+    rootState: { value: 'test-root' },
 }));
 
 type PitchAnalysisInput = {
@@ -60,12 +69,91 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 // when the analysis chain writes project state.
 vi.mock('#/modules/Arrangement/stores', () => ({
     updateClipInStore,
+    trackStore: analysisTrackStore,
+}));
+
+vi.mock('../kneadClipOperations', () => ({
+    kneadClipOperations: {
+        read: () => ({
+            captureRootIdentity: () => rootState.value,
+            updateState: (clipId: string, kneadState: unknown) =>
+                updateClipInStore(clipId, (clip: object) => ({ ...clip, kneadState })),
+        }),
+    },
 }));
 
 describe('analyzeClipPitch', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        rootState.value = 'test-root';
+        analysisTrackStore.value.tracks = [];
         kneadStore.set({ ...defaultKneadState, clips: {}, contours: {} });
+    });
+
+    it('does not publish an old project analysis after Knead resets for a new project', async () => {
+        const deferred = createDeferred<AnalysisOutcome>();
+        let progress!: (value: number) => void;
+        analyzePitchForClip.mockImplementation((input: PitchAnalysisInput) => {
+            input.onStart();
+            progress = input.onProgress;
+            return deferred.promise;
+        });
+        const oldRun = analyzeClipPitch('c1');
+        resetKneadForProject();
+        const freshState = kneadStore.value;
+        progress(0.5);
+        deferred.resolve({ status: 'analyzed', contour: createContour('old-project') });
+        await oldRun;
+        expect(kneadStore.value).toEqual(freshState);
+    });
+
+    it('settles an obsolete same-project source and accepts a fresh analysis', async () => {
+        analysisTrackStore.value.tracks = [
+            { clips: [{ id: 'c1', type: 'audio', fileId: 'old.wav', audioBufferId: 'old' }] },
+        ];
+        const old = createDeferred<AnalysisOutcome>();
+        let progress!: (value: number) => void;
+        analyzePitchForClip.mockImplementationOnce((input: PitchAnalysisInput) => {
+            input.onStart();
+            progress = input.onProgress;
+            return old.promise;
+        });
+        const pending = analyzeClipPitch('c1');
+        analysisTrackStore.value.tracks[0]!.clips[0] = {
+            id: 'c1',
+            type: 'audio',
+            fileId: 'new.wav',
+            audioBufferId: 'new',
+        };
+        progress(0.5);
+        old.resolve({ status: 'analyzed', contour: createContour('old') });
+        await pending;
+        expect(kneadStore.value).toMatchObject({ isAnalyzing: false, analysisProgress: 0, contours: {} });
+        analyzePitchForClip.mockImplementationOnce((input: PitchAnalysisInput) => {
+            input.onStart();
+            return Promise.resolve({ status: 'analyzed', contour: createContour('fresh') });
+        });
+        await analyzeClipPitch('c1');
+        expect(kneadState().contours.c1?.algorithm).toBe('fresh');
+        expect(kneadStore.value).toMatchObject({ isAnalyzing: false, analysisProgress: 1 });
+    });
+
+    it('ignores completion after the active root changes even without a reset', async () => {
+        const old = createDeferred<AnalysisOutcome>();
+        let progress!: (value: number) => void;
+        analyzePitchForClip.mockImplementationOnce((input: PitchAnalysisInput) => {
+            input.onStart();
+            progress = input.onProgress;
+            return old.promise;
+        });
+        const pending = analyzeClipPitch('c1');
+        rootState.value = 'new-root';
+        kneadStore.set({ ...defaultKneadState, contours: {}, clips: {} });
+        const freshState = kneadStore.value;
+        progress(0.5);
+        old.resolve({ status: 'analyzed', contour: createContour('old-root') });
+        await pending;
+        expect(kneadStore.value).toEqual(freshState);
     });
 
     it('populates editable blobs from the analysed contour so the editor is not stuck re-analysing', async () => {

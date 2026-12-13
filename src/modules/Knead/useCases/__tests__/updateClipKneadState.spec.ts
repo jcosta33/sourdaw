@@ -77,6 +77,16 @@ function persistedClipFrom(write: () => void): Clip {
     return persisted!;
 }
 
+vi.mock('../kneadClipOperations', () => ({
+    kneadClipOperations: {
+        read: () => ({
+            captureRootIdentity: () => 'test-root',
+            updateState: (clipId: string, kneadState: unknown) =>
+                updateClipInStore(clipId, (clip: object) => ({ ...clip, kneadState })),
+        }),
+    },
+}));
+
 describe('updateClipKneadState', () => {
     beforeEach(() => {
         updateClipInStore.mockClear();
