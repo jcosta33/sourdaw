@@ -1484,7 +1484,7 @@ fn stream_thread_main(
                 drop(runtime);
                 match reopen_after_invalidation(&request, &stop, original_rate, next_epoch) {
                     ReopenOutcome::Reopened(new_runtime) => {
-                        runtime = new_runtime;
+                        runtime = *new_runtime;
                         on_error(StreamErrorKind::DeviceChanged);
                     }
                     ReopenOutcome::RateChanged => {
@@ -1503,7 +1503,7 @@ fn stream_thread_main(
 }
 
 enum ReopenOutcome {
-    Reopened(StreamRuntime),
+    Reopened(Box<StreamRuntime>),
     RateChanged,
     Stopped,
     Gone,
@@ -1530,7 +1530,7 @@ fn reopen_after_invalidation(
                     }
                     continue;
                 }
-                return ReopenOutcome::Reopened(runtime);
+                return ReopenOutcome::Reopened(Box::new(runtime));
             }
             Err(_) => {
                 if sleep_between_reopen_attempts(stop) {
