@@ -229,6 +229,21 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 timeout: 15_000,
             })
             .toEqual(saved.raw.deviceState);
+        const savedKit = saved.raw.deviceState?.data.kit;
+        expect(savedKit).toBeDefined();
+        await expect
+            .poll(
+                () =>
+                    page.evaluate(
+                        async ({ entryPath, deviceId }) => {
+                            const { toaster }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                            return toaster.toasterStore.value?.[deviceId]?.kit ?? null;
+                        },
+                        { entryPath: ENTRY, deviceId: toaster.deviceId }
+                    ),
+                { timeout: 15_000 }
+            )
+            .toEqual(savedKit);
     });
 
     test('keeps performance columns aligned as kit results and sections change', async ({ page }) => {
