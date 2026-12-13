@@ -90,6 +90,7 @@ it('renders distinct drum bodies and short snap attacks from the factory kit sta
         for (const snap of [cinematicSnap, trapSnap]) {
             expect(rms(snap[channel]!, 50, 100)).toBeLessThan(rms(snap[channel]!, 0, 10) * 0.1);
         }
+        expect(attackDifference(impact[channel]!)).toBeGreaterThan(attackDifference(taiko[channel]!) + 0.15);
         expect(attackDifference(festival[channel]!)).toBeGreaterThan(attackDifference(impact[channel]!) + 0.3);
         expect(attackDifference(cinematicSnap[channel]!)).toBeGreaterThan(attackDifference(trapSnap[channel]!) + 0.15);
     }
