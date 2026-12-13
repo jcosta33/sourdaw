@@ -1,4 +1,11 @@
-import { type DrumEngineType, type PadState, RESONATOR_TUNING_PARAM, type ToasterKit } from '../models/ToasterKit';
+import {
+    BALANCED_TOASTER_VOICES,
+    CALIBRATED_TOM_ENGINE_PARAM,
+    type DrumEngineType,
+    type PadState,
+    RESONATOR_TUNING_PARAM,
+    type ToasterKit,
+} from '../models/ToasterKit';
 
 import { getToasterEngineId } from './toasterEngineMap';
 
@@ -19,6 +26,24 @@ const HI_HAT_OPEN_FLAGS = new Map<DrumEngineType, 0 | 1>([
     ['hihat-closed', 0],
     ['hihat-fm-closed', 0],
 ]);
+
+function projectKitParameterMessages(kit: ToasterKit): ToasterEngineMessage[] {
+    return [
+        { type: 'param', name: 'voice_calibration', value: kit.voiceCalibration === BALANCED_TOASTER_VOICES ? 1 : 0 },
+        { type: 'param', name: 'master_gain', value: kit.masterGain },
+        { type: 'param', name: 'reverb_mix', value: kit.reverbMix },
+        { type: 'param', name: 'reverb_decay', value: kit.reverbDecay },
+        { type: 'param', name: 'delay_time', value: kit.delayTime },
+        { type: 'param', name: 'delay_feedback', value: kit.delayFeedback },
+        { type: 'param', name: 'delay_mix', value: kit.delayMix },
+        { type: 'param', name: 'lofi_bits', value: kit.lofiBits },
+        { type: 'param', name: 'lofi_rate', value: kit.lofiRate },
+        { type: 'param', name: 'lofi_mix', value: kit.lofiMix },
+        // A legacy kit must also reset an engine that last played a new kit.
+        { type: 'param', name: 'circuit_crunch', value: kit.circuitCrunch === true ? 1 : 0 },
+        { type: 'param', name: 'percussion_shaping', value: kit.percussionShaping === true ? 1 : 0 },
+    ];
+}
 
 /**
  * Project a kit into the control writes an engine needs to *be* that kit.
@@ -44,20 +69,7 @@ const HI_HAT_OPEN_FLAGS = new Map<DrumEngineType, 0 | 1>([
 export function projectToasterKitToEngineMessages({
     kit,
 }: ProjectToasterKitToEngineMessagesInput): ToasterEngineMessage[] {
-    const messages: ToasterEngineMessage[] = [
-        { type: 'param', name: 'master_gain', value: kit.masterGain },
-        { type: 'param', name: 'reverb_mix', value: kit.reverbMix },
-        { type: 'param', name: 'reverb_decay', value: kit.reverbDecay },
-        { type: 'param', name: 'delay_time', value: kit.delayTime },
-        { type: 'param', name: 'delay_feedback', value: kit.delayFeedback },
-        { type: 'param', name: 'delay_mix', value: kit.delayMix },
-        { type: 'param', name: 'lofi_bits', value: kit.lofiBits },
-        { type: 'param', name: 'lofi_rate', value: kit.lofiRate },
-        { type: 'param', name: 'lofi_mix', value: kit.lofiMix },
-        // A legacy kit must also reset an engine that last played a new kit.
-        { type: 'param', name: 'circuit_crunch', value: kit.circuitCrunch === true ? 1 : 0 },
-        { type: 'param', name: 'percussion_shaping', value: kit.percussionShaping === true ? 1 : 0 },
-    ];
+    const messages = projectKitParameterMessages(kit);
 
     for (let index = 0; index < kit.pads.length; index++) {
         const pad = kit.pads[index]!;
@@ -123,7 +135,11 @@ export function projectToasterKitToEngineMessages({
 }
 
 function projectPadEngineParams(pad: PadState, engineId: number | undefined): [string, number][] {
-    const { [RESONATOR_TUNING_PARAM]: resonatorTuning, ...engineParams } = pad.engineParams;
+    const {
+        [RESONATOR_TUNING_PARAM]: resonatorTuning,
+        [CALIBRATED_TOM_ENGINE_PARAM]: calibratedTomEngine = 0,
+        ...engineParams
+    } = pad.engineParams;
     if (engineId === undefined) {
         // No engine-type write will reset a previously loaded cymbal mode.
         engineParams.cymbal_articulation = 0;
@@ -134,7 +150,10 @@ function projectPadEngineParams(pad: PadState, engineId: number | undefined): [s
         engineParams.open = 0;
     }
 
-    // An older kit on the same runtime needs an explicit tuning mode of zero,
-    // even when the engine type and saved tune match.
-    return [[RESONATOR_TUNING_PARAM, resonatorTuning === 1 ? 1 : 0], ...Object.entries(engineParams)];
+    // Reset each pad's authored choices even when the next kit has the same engine.
+    return [
+        [RESONATOR_TUNING_PARAM, resonatorTuning === 1 ? 1 : 0],
+        [CALIBRATED_TOM_ENGINE_PARAM, Number.isFinite(calibratedTomEngine) ? calibratedTomEngine : 0],
+        ...Object.entries(engineParams),
+    ];
 }
