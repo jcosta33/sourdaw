@@ -11,7 +11,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Clip, type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
-import { kneadClipOperations } from '../../kneadClipOperations';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
@@ -25,6 +24,7 @@ import {
     type PitchContour,
 } from '../../../stores/kneadStore';
 import { getPitchHandlers } from '../../getPitchHandlers';
+import { kneadClipOperations } from '../../kneadClipOperations';
 import { commitPitchEdit } from '../commitPitchEdit';
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -364,11 +364,12 @@ describe('commitPitchEdit through action dispatch', () => {
             tracks: [
                 {
                     ...track,
-                    clips: track.clips.map((clip) =>
-                        clip.id === 'c1'
-                            ? { ...clip, fileId: 'replacement.wav', audioBufferId: 'replacement-buffer' }
-                            : clip
-                    ),
+                    clips: track.clips.map((clip) => {
+                        if (clip.id !== 'c1') {
+                            return clip;
+                        }
+                        return { ...clip, fileId: 'replacement.wav', audioBufferId: 'replacement-buffer' };
+                    }),
                 },
             ],
         });
@@ -430,11 +431,12 @@ describe('commitPitchEdit through action dispatch', () => {
             tracks: [
                 {
                     ...track,
-                    clips: track.clips.map((clip) =>
-                        clip.id === 'c1'
-                            ? { ...clip, fileId: 'replacement.wav', audioBufferId: 'replacement-buffer' }
-                            : clip
-                    ),
+                    clips: track.clips.map((clip) => {
+                        if (clip.id !== 'c1') {
+                            return clip;
+                        }
+                        return { ...clip, fileId: 'replacement.wav', audioBufferId: 'replacement-buffer' };
+                    }),
                 },
             ],
         });
@@ -445,6 +447,57 @@ describe('commitPitchEdit through action dispatch', () => {
         expect(kneadStore.value?.contours.c1).toEqual(storedContour);
         expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
         expect(undoStore.value?.past).toHaveLength(0);
+        expect(mockNotificationEventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it('refuses a rejected render from a prior root with the same clip source', async () => {
+        let rejectRender!: (reason: Error) => void;
+        commitPitchEditMock.mockImplementationOnce(
+            () =>
+                new Promise((_resolve, reject) => {
+                    rejectRender = reject;
+                })
+        );
+        const pending = executeAppAction(commitAction('c1'));
+        await vi.waitFor(() => expect(commitPitchEditMock).toHaveBeenCalledOnce());
+
+        testRootIdentity = 'root-b';
+        const state = trackStore.value!;
+        const track = state.tracks[0]!;
+        const successorTrackState = {
+            ...state,
+            tracks: [
+                {
+                    ...track,
+                    clips: track.clips.map((clip) => (clip.id === 'c1' ? { ...clip, name: 'successor clip' } : clip)),
+                },
+            ],
+        };
+        trackStore.set(successorTrackState);
+        const successorContour = { ...storedContour, sample_rate: 96000 };
+        const successorClipState = {
+            ...storedClipState,
+            blobs: [{ ...storedBlob, id: 'successor-blob' }],
+            retuneSpeedMs: 80,
+        };
+        const successorKneadState = {
+            ...defaultKneadState,
+            contours: { c1: successorContour },
+            clips: { c1: successorClipState },
+        };
+        kneadStore.set(successorKneadState);
+        const historyBefore = structuredClone(undoStore.value);
+
+        rejectRender(new Error('obsolete render failed'));
+        await expect(pending).rejects.toMatchObject({
+            name: 'AppActionConflictError',
+            reason: 'Pitch edit source changed during rendering',
+        });
+        expect(trackStore.value).toEqual(successorTrackState);
+        expect(getFirstClipFileId()).toBe('test.wav');
+        expect(getFirstClipAudioBufferId()).toBe('buffer-c1');
+        expect(kneadStore.value).toEqual(successorKneadState);
+        expect(undoStore.value).toEqual(historyBefore);
         expect(mockNotificationEventBus.emit).not.toHaveBeenCalled();
     });
 
