@@ -172,8 +172,8 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     }, [deviceId]);
 
     const activePadIndex = state.selectedPadIndex;
-    const capabilityPad = state.kit.pads[activePadIndex] ?? state.kit.pads[0];
-    const capabilities = capabilityPad ? getToasterPadCapabilities(state.kit, capabilityPad) : null;
+    const selectedPad: PadState | undefined = state.kit.pads[activePadIndex] ?? state.kit.pads[0];
+    const capabilities = selectedPad ? getToasterPadCapabilities(state.kit, selectedPad) : null;
     const effectiveTarget =
         (sixteenLevelsTarget === 'tune' && !capabilities?.tune) ||
         (sixteenLevelsTarget === 'decay' && !capabilities?.hit)
@@ -219,7 +219,6 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     // would silence that real runtime case at the type level and then throw on
     // every field access below (AGENTS soundness, Finding #32). Handle it
     // explicitly with a fallback instead of asserting the array is non-empty.
-    const selectedPad: PadState | undefined = kit.pads[selectedPadIndex] ?? kit.pads[0];
     if (!selectedPad) {
         return (
             <Row justify="center" className="toaster-faceplate h-full min-h-0 rounded-[26px] p-6 text-center">

@@ -141,7 +141,7 @@ const variants = [
     [
         'FM override reset order',
         variant('fm-perc', (kit, pad) => {
-            kit.percussionShaping = false;
+            delete kit.percussionShaping;
             kit.pads[pad]!.engineParams = { mod_amount: 2, engine_type: 8 };
         }),
     ],
@@ -156,21 +156,21 @@ const variants = [
     [
         'legacy rim',
         variant('rimshot', (kit) => {
-            kit.percussionShaping = false;
+            delete kit.percussionShaping;
             kit.circuitCrunch = false;
         }),
     ],
     [
         'legacy clave',
         variant('clave', (kit) => {
-            kit.percussionShaping = false;
+            delete kit.percussionShaping;
             kit.circuitCrunch = false;
         }),
     ],
     [
         'legacy FM override',
         variant('fm-perc', (kit, pad) => {
-            kit.percussionShaping = false;
+            delete kit.percussionShaping;
             kit.pads[pad]!.engineParams.mod_amount = 2;
         }),
     ],
@@ -208,7 +208,7 @@ const variants = [
     [
         'legacy FM kick override',
         variant('fm-kick', (kit, pad) => {
-            kit.percussionShaping = false;
+            delete kit.percussionShaping;
             kit.pads[pad]!.engineParams.mod_amount = 2;
         }),
     ],
