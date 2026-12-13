@@ -434,6 +434,7 @@ const e2eRunStep = stepNamed(e2e, 'Run shard');
 const unitFailureWarning = stepNamed(unit, 'Report shard failure');
 const e2eFailureWarning = stepNamed(e2e, 'Report shard failure');
 const unitRun = unitRunStep?.run ?? '';
+const nightlyUnitRun = 'node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6';
 const nightlyReportCheckout = stepNamed(nightlyReport, 'Checkout');
 const nightlyReportStep = stepNamed(nightlyReport, 'Open or update the nightly failure issue');
 const nightlyReportRun = nightlyReportStep?.run ?? '';
@@ -613,12 +614,12 @@ expect(workflow.jobs?.validation?.with?.lint === '${{ needs.scope.outputs.lint }
     'required lint must consume the checkout-bound affected plan');
 expect(workflow.jobs?.validation?.with?.mode === undefined, 'required validation must not select a mode that can skip jobs');
 expect(workflow.jobs?.affected?.uses === './.github/workflows/heavy-gates.yml', 'the PR workflow must call selected browser checks');
-expect(JSON.stringify(workflow.jobs?.affected?.needs) === JSON.stringify(['scope', 'validation', 'e2e-build']),
-    'selected browser checks must wait for scope, validation, and the shared producer');
+expect(JSON.stringify(workflow.jobs?.affected?.needs) === JSON.stringify(['scope', 'e2e-build']),
+    'selected browser checks must wait for scope and the shared producer independently of validation');
 const affectedAdmission = typeof workflow.jobs?.affected?.if === 'string'
     ? workflow.jobs.affected.if.replace(/\s+/gu, ' ')
     : '';
-expect(affectedAdmission === "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && needs.validation.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}",
+expect(affectedAdmission === "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}",
     'selected browser checks must admit a non-draft matching producer result, including the empty-matrix hardware route');
 expect(workflow.jobs?.affected?.with?.matrix === '${{ needs.scope.outputs.matrix }}', 'selected browser checks must use scope matrix');
 expect(workflow.jobs?.affected?.with?.['browser-ai'] === "${{ needs.scope.outputs.browser-ai == 'true' }}", 'hardware proof must use selected scope');
@@ -1063,7 +1064,7 @@ expect(
 );
 expect(!secretScanEnvJson.includes('GITHUB_TOKEN') && !secretScanEnvJson.includes('GITLEAKS_LICENSE'), 'secret scan must not require token or license secrets');
 expect(
-    unitRun === 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6',
+    unitRun === 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8',
     'unit shard must delegate its exact matrix shard through the isolated account context'
 );
 // Exercise the producer rather than searching source: helper metadata must never
@@ -1145,7 +1146,7 @@ expect(
     'required end-to-end jobs must run only the selected validated spec groups'
 );
 expect(
-    stepNamed(nightlyUnit, 'Run shard')?.run === unitRun.replace('coverage-shard', 'shard'),
+    stepNamed(nightlyUnit, 'Run shard')?.run === nightlyUnitRun,
     'nightly unit shard must delegate its exact matrix shard through the same isolated account as the required unit suite'
 );
 expect(
@@ -1348,7 +1349,7 @@ for (const [file, parsed] of Object.entries(workflowsByFile)) {
     }
 }
 expect(
-    stepNamed(nightlyUnit, 'Run shard')?.run === unitRun.replace('coverage-shard', 'shard'),
+    stepNamed(nightlyUnit, 'Run shard')?.run === nightlyUnitRun,
     'nightly unit Run shard must reach the test:run wrapper that applies the census exclusion through the isolated account'
 );
 expect(
@@ -1361,6 +1362,8 @@ expect(
 );
 expectShardFailureWarning(unitFailureWarning, 'unit', 'Unit suite', '2', '${{ matrix.shard }}');
 expectShardFailureWarning(e2eFailureWarning, 'e2e', 'End-to-end', '11', '${{ matrix.id }}');
+expect(e2e?.strategy?.['fail-fast'] === true && nightlyE2e?.strategy?.['fail-fast'] === false,
+    'only the affected browser matrix must stop its remaining siblings after a shard failure');
 expect(
     dependencyReview?.if === 'github.event.pull_request != null',
     'dependency review must gate on the pull request payload, not on the pull_request event, so an approval run can validate the head after any in-flight push run finishes'

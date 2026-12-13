@@ -5,12 +5,11 @@
  * Type-edge cruise: applies architecture boundary rules to `import type` /
  * type-only edges that the value-edge cruise cannot see.
  *
- * Run via `pnpm deps:validate` (third cruise) with its own known-violations baseline.
- * The architecture checker runs this with --no-cache and exact baseline
- * comparison so repaired debt cannot remain silently authorized.
+ * Run via `pnpm deps:validate` (third cruise). The checker uses --no-cache
+ * and requires zero error rows.
  */
 
-const mainConfig = require('./.dependency-cruiser.cjs');
+const mainConfig = require('../../.dependency-cruiser.cjs');
 
 const TYPE_ONLY_RULE_NAMES = new Set([
     'cross-module-index-only',

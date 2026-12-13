@@ -1,5 +1,6 @@
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
+import { describeProtectedClipLocation, describeProtectedTrack } from './describeProtectedTarget';
 import { findTimeOperationProtectionRefusal } from './findTimeOperationRefusal';
 
 /** The clips and tracks an action writes, read from its payload; a target the project does not hold is not judged. */
@@ -11,20 +12,22 @@ export type WriteTargets = {
 };
 
 function findClipProtectionRefusal(clipId: string): string | null {
-    const owner = getTrackStoreState()?.tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const owner = tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
     const clip = owner?.clips.find((candidate) => candidate.id === clipId);
     if (!owner || !clip) {
         return null;
     }
     if (clip.locked) {
-        return `Clip "${clipId}" is locked`;
+        return `${describeProtectedClipLocation(clip, owner, tracks)} is locked`;
     }
-    return owner.frozen === true ? `Track "${owner.id}" is frozen` : null;
+    return owner.frozen === true ? `${describeProtectedTrack(owner, tracks)} is frozen` : null;
 }
 
 function findTrackProtectionRefusal(trackId: string): string | null {
-    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
-    return track?.frozen === true ? `Track "${trackId}" is frozen` : null;
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const track = tracks.find((candidate) => candidate.id === trackId);
+    return track?.frozen === true ? `${describeProtectedTrack(track, tracks)} is frozen` : null;
 }
 
 /**

@@ -404,8 +404,9 @@ Inspect the live non-strict `main` ruleset. Honor squash-only PRs, current-head 
 resolved threads, and GitHub Actions' exact-head `Gate`. Only `pnpm ruleset:harden` may change the
 four approved controls. Keep the shadow status and other CI contexts non-required. Attribute
 unexplained failures to the change or a named pre-existing defect. A filed cause or retry alone
-never clears red. Require the whole `Health gates` workflow on the exact head and fresh review
-after a head change. Unrelated `origin/main` movement alone does not require a merge or stale the
+never clears red. Run blind review alongside CI on the fixed published head. Before approval and
+delivery, require the whole exact-head `Health gates` workflow to succeed. A changed head requires
+fresh CI and review. Unrelated `origin/main` movement alone does not require a merge or stale the
 review. Take main for a real conflict or mergeability requirement, or to acquire the actual fix
 for a blocked Gate under its recovery procedure.
 

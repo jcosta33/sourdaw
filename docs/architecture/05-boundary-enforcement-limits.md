@@ -14,18 +14,18 @@ boundary rule, check it against every row below.
 
 `pnpm deps:validate` (`scripts/check-dependency-boundaries.mjs`) first runs its static source
 guards, then seven gates. Each compares its rows exactly against what it accepts, so repaired debt
-cannot stay silently authorized: six against their own known-violations baselines, and module tiers
-against the reasoned allowances in its manifest ([03 §7.5](./03-typescript-module.md#75-module-tiers)):
+cannot stay silently authorized: five gates require zero rows, the contract re-export gate compares
+its required ledger, and module tiers compare the reasoned allowances in its manifest ([03 §7.5](./03-typescript-module.md#75-module-tiers)):
 
-| Gate                    | Source                                 | Sees                                                    |
-| ----------------------- | -------------------------------------- | ------------------------------------------------------- |
-| main                    | `.dependency-cruiser.cjs`              | value + tagged type-only edges (`tsPreCompilationDeps`) |
-| contract re-export reg. | static `export … from` syntax reader   | re-exports of private folders from contract folders     |
-| module tiers            | `.dependency-cruiser.module-tiers.cjs` | module-pair edges against tiers; module-level cycles    |
-| worker spawns           | static AST reader                      | `new Worker(new URL(…))` and `?worker` targets          |
-| reachability            | `.dependency-cruiser.reachability.cjs` | transitive causal edges                                 |
-| types                   | `.dependency-cruiser.types.cjs`        | type-only-specific duplicate boundary rules             |
-| tests                   | `.dependency-cruiser.tests.cjs`        | test-inclusive barrel boundaries                        |
+| Gate                    | Source                                                   | Sees                                                    |
+| ----------------------- | -------------------------------------------------------- | ------------------------------------------------------- |
+| main                    | `.dependency-cruiser.cjs`                                | value + tagged type-only edges (`tsPreCompilationDeps`) |
+| contract re-export reg. | static `export … from` syntax reader                     | re-exports of private folders from contract folders     |
+| module tiers            | `scripts/boundaries/dependency-cruiser.module-tiers.cjs` | module-pair edges against tiers; module-level cycles    |
+| worker spawns           | static AST reader                                        | `new Worker(new URL(…))` and `?worker` targets          |
+| reachability            | `scripts/boundaries/dependency-cruiser.reachability.cjs` | transitive causal edges                                 |
+| types                   | `scripts/boundaries/dependency-cruiser.types.cjs`        | type-only-specific duplicate boundary rules             |
+| tests                   | `scripts/boundaries/dependency-cruiser.tests.cjs`        | test-inclusive barrel boundaries                        |
 
 ## Worker spawns
 
@@ -45,7 +45,7 @@ invisible to any static reader and stays a review matter.
 1. **Type-only imports are invisible.** With `tsPreCompilationDeps` unset, `import type` edges do
    not exist, so a module can import another module's private model/handler _types_ with zero
    value-edge violations.
-   → **Closed by** the dedicated **types cruise** (`.dependency-cruiser.types.cjs`,
+   → **Closed by** the dedicated **types cruise** (`scripts/boundaries/dependency-cruiser.types.cjs`,
    `tsPreCompilationDeps: 'specify'`), which re-runs the boundary rules against `type-only` edges as
    `<rule>-type-only`, plus ESLint `sourdaw/no-type-only-private-module-import`. A deep type import
    from `src/app`/`src/routes` trips `external-module-contracts-only-type-only`.
@@ -68,7 +68,7 @@ invisible to any static reader and stays a review matter.
 3. **Adapter / bridge-file laundering.** A rule anchored only to a vendor package misses callers
    that reach the same capability _through_ a thin in-repo adapter.
    → **Closed by** widening the rule's `to` target to the adapter itself: `desktop-ipc-only-in-repositories`
-   (`.dependency-cruiser.shared.cjs`) matches `(/@tauri-apps/ | ^src/utils/desktopBridge.ts$)`, so only
+   (`scripts/boundaries/dependency-cruiser.shared.cjs`) matches `(/@tauri-apps/ | ^src/utils/desktopBridge.ts$)`, so only
    module-root `repositories/` and the exact bridge adapter may originate IPC; every other caller of
    the bridge is now an error. The `@tauri-apps` half of that pattern outlived the shell it named and
    stays as a reintroduction guard: the dependency is deleted, so any import of it anywhere is an error.

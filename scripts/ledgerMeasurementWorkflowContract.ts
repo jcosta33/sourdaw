@@ -71,6 +71,11 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/runLint.ts': { kind: 'step', step: 'Lint' },
     'scripts/lintQualityBudget.ts': { kind: 'step', step: 'Lint' },
     'scripts/lintSizeCeilings.ts': { kind: 'step', step: 'Size baseline only shrinks' },
+    'scripts/__tests__/lintNativeExceptionGrowth.spec.ts': {
+        kind: 'excluded',
+        reason: 'uses constructed fixture configs only',
+    },
+    'scripts/lintNativeExceptionGrowth.ts': { kind: 'step', step: 'Size baseline only shrinks' },
     'scripts/checkSizeBaselineShrinks.ts': { kind: 'step', step: 'Size baseline only shrinks' },
     'scripts/check-dependency-boundaries.mjs': { kind: 'step', step: 'Validate the dependency graph' },
     'scripts/__tests__/helpers/lintMigratedRules.ts': { kind: 'helper' },
@@ -89,12 +94,15 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: "imports runLint.ts's argument parser only; opens no ledger",
     },
+    'scripts/__tests__/evidenceClosure.spec.ts': {
+        kind: 'excluded',
+        reason: 'reads synthetic fixture ledgers, not a merged-tree ledger',
+    },
     'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/repositoryToolingPaths.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/agent-campaign/evidenceGateContract.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
-    'eslint.size-baseline.d.mts': { kind: 'excluded', reason: "declares the size baseline module's type" },
     'scripts/lintLedgerCrossing.ts': {
         kind: 'excluded',
         reason: "deliver's admission itself: reads ledgers from git objects to find a crossing, not a check a merge can break",
