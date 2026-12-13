@@ -182,6 +182,28 @@ describe('downloadWhisperModel', () => {
         expect(voiceInputAvailabilityStore.value).toEqual({ hasVerifiedLocalModel: false });
     });
 
+    it('does not install when cancellation arrives during the response body', async () => {
+        const controller = new AbortController();
+        const fetchSpy = vi.fn(() => Promise.resolve(streamingResponse([new Uint8Array([97, 98, 99])])));
+        vi.stubGlobal('fetch', fetchSpy);
+
+        await downloadWhisperModel({
+            downloadConsent: true,
+            signal: controller.signal,
+            onProgress: (progress) => {
+                if (progress > 0) controller.abort();
+            },
+        });
+
+        expect(fetchSpy).toHaveBeenCalledOnce();
+        expect(mocks.storeVerifiedWhisperModel).not.toHaveBeenCalled();
+        expect(mocks.loadCachedWhisperModel).not.toHaveBeenCalled();
+        expect(voiceModelSetupStore.value).toMatchObject({
+            state: 'error',
+            message: expect.stringMatching(/interrupted/),
+        });
+    });
+
     it('reports a native refusal as a retryable error', async () => {
         vi.stubGlobal(
             'fetch',

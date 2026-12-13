@@ -650,6 +650,8 @@
                 "src/modules/AiRuntime/useCases/voiceDictation/loadCachedWhisperModel.ts",
                 "crates/sourdaw-native/src/commands/store_verified_whisper_model.rs",
                 "src/modules/AiRuntime/repositories/voiceInput/whisperModelArtifact.ts",
+                "src/modules/AiRuntime/repositories/voiceInput/fetchWhisperModelBytes.ts",
+                "src/modules/AiRuntime/repositories/voiceInput/sha256WhisperModelBytes.ts",
                 "src/modules/AiRuntime/useCases/voiceInput/downloadWhisperModel.ts",
                 "src/modules/AiRuntime/repositories/voiceNativeAdapter/storeVerifiedWhisperModel.ts"
             ],
@@ -700,6 +702,7 @@
                 "src/modules/BrowserAi/repositories/modelDownloadManager.ts",
                 "src/modules/BrowserAi/repositories/readVerifiedModel.ts",
                 "src/modules/BrowserAi/repositories/sha256ArrayBuffer.ts",
+                "src/modules/BrowserAi/repositories/fetchKokoroVoiceStyle.ts",
                 "src/modules/BrowserAi/useCases/downloadModel.ts",
                 "src/modules/BrowserAi/useCases/initBrowserAi.ts",
                 "src/modules/BrowserAi/useCases/renderKokoroTts.ts",
