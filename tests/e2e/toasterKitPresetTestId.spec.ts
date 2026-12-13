@@ -537,9 +537,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
         },
         { name: 'Crusty Lo-Fi', kitVoicing: { lofiBits: 14, lofiRate: 30000, lofiMix: 0.38 } },
     ]) {
-        test('saves and cold-reopens the factory voicing for ' + name, async ({ page }) => {
+        test(`saves and cold-reopens the factory voicing for ${name}`, async ({ page }) => {
             const { trackId, deviceId, projectId } = await requireToasterProject(page);
-            const kitButton = page.getByRole('button', { name: 'Load kit ' + name, exact: true });
+            const kitButton = page.getByRole('button', { name: `Load kit ${name}`, exact: true });
             await kitButton.click();
             await expect(kitButton).toHaveAttribute('aria-pressed', 'true');
 
