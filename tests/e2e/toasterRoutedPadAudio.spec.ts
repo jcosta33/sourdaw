@@ -58,6 +58,7 @@ async function readPadRoute(page: Page, toasterIndex: number, padIndex: number) 
                 !parentStrip ||
                 !device ||
                 !child ||
+                !kit ||
                 !pad ||
                 !controls?.ready
             ) {
@@ -77,6 +78,12 @@ async function readPadRoute(page: Page, toasterIndex: number, padIndex: number) 
                 liveMasterTrackGain: masterStrip.faderNode.gain.value,
                 mainGain: (transport.transportStore.value?.masterGain ?? 0) / 100,
                 storedDevice: device,
+                wet: {
+                    reverbMix: kit.reverbMix,
+                    delayMix: kit.delayMix,
+                    sendReverb: pad.sendReverb,
+                    sendDelay: pad.sendDelay,
+                },
                 padName: pad.name,
                 midiNote: pad.midiNote,
             };
@@ -93,6 +100,42 @@ async function requirePadRoute(page: Page, toasterIndex: number, padIndex: numbe
     }
     expect(route.childOutputId).toBe(route.parentId);
     return route;
+}
+
+async function commitDryWitnessKit(page: Page, route: PadRoute, padIndex: number) {
+    const { expected, committed } = await page.evaluate(
+        async ({ entryPath, parentId, deviceId, padIndex }) => {
+            const { arrangement, command, crdt }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            type Tracks = NonNullable<typeof arrangement.trackStore.value>;
+            function readDeviceState() {
+                return crdt
+                    .getCrdtDoc<{ tracks: Tracks }>('root')
+                    ?.tracks.tracks.find((track) => track.id === parentId)
+                    ?.devices.find((device) => device.id === deviceId)?.deviceState;
+            }
+
+            const state = readDeviceState();
+            const kit = state?.data.kit;
+            if (!state || !kit || typeof kit !== 'object' || Array.isArray(kit) || !Array.isArray(kit.pads)) {
+                throw new Error('Expected the committed factory kit for the Toaster routing witness');
+            }
+            const pad = kit.pads[padIndex];
+            if (!pad || typeof pad !== 'object' || Array.isArray(pad)) {
+                throw new Error('Expected the committed kit pad for the Toaster routing witness');
+            }
+            const pads = kit.pads.slice();
+            pads[padIndex] = { ...pad, sendReverb: 0, sendDelay: 0 };
+            const expected = {
+                ...state,
+                data: { ...state.data, kit: { ...kit, pads, reverbMix: 0, delayMix: 0 } },
+            };
+            await command.executeAppAction({ type: 'setDeviceState', payload: { deviceId, state: expected } });
+            return { expected, committed: readDeviceState() };
+        },
+        { entryPath: ENTRY, parentId: route.parentId, deviceId: route.deviceId, padIndex }
+    );
+    expect(committed).toEqual(expected);
+    return expected;
 }
 
 type PadRoute = Awaited<ReturnType<typeof requirePadRoute>>;
@@ -119,9 +162,6 @@ async function captureAudition(page: Page, route: PadRoute) {
                 throw new Error('The Main or the routed Toaster child is unavailable');
             }
             await context.resume();
-            // Isolate the dry path without writing the kit or changing any dry edge.
-            device.toasterControls.setParam('reverb_mix', 0);
-            device.toasterControls.setParam('delay_mix', 0);
 
             // Wait for the mixer and mute node smoothing before arming the hit.
             const settled = context.currentTime + 0.15;
@@ -235,6 +275,21 @@ async function expectDryMute(page: Page, route: PadRoute) {
     return muted;
 }
 
+function expectSamePadRoute(current: PadRoute, fresh: PadRoute) {
+    expect(current).toMatchObject({
+        projectId: fresh.projectId,
+        parentId: fresh.parentId,
+        deviceId: fresh.deviceId,
+        childId: fresh.childId,
+        parentGain: fresh.parentGain,
+        childGain: fresh.childGain,
+        masterTrackGain: fresh.masterTrackGain,
+        mainGain: fresh.mainGain,
+        midiNote: fresh.midiNote,
+    });
+    expect(current.storedDevice).toEqual(fresh.storedDevice);
+}
+
 async function playAndStop(page: Page) {
     const play = page.getByTestId('transport-play');
     await expect(play).toHaveAttribute('aria-label', 'Play');
@@ -333,7 +388,13 @@ for (const { toasterIndex, kit, padIndex } of [
         await kitPreset.click();
         await expect(kitPreset).toHaveAttribute('aria-pressed', 'true');
 
+        const factory = await requirePadRoute(page, toasterIndex, padIndex);
+        const dryKit = await commitDryWitnessKit(page, factory, padIndex);
+        await expect
+            .poll(async () => (await readPadRoute(page, toasterIndex, padIndex))?.wet)
+            .toEqual({ reverbMix: 0, delayMix: 0, sendReverb: 0, sendDelay: 0 });
         const fresh = await requirePadRoute(page, toasterIndex, padIndex);
+        expect(fresh.storedDevice.deviceState).toEqual(dryKit);
         expect(fresh.midiNote).toBe(50);
         const before = await captureAudition(page, fresh);
         await testInfo.attach('Fresh PCM witness', {
@@ -346,36 +407,20 @@ for (const { toasterIndex, kit, padIndex } of [
 
         await playAndStop(page);
         const afterPlay = await requirePadRoute(page, toasterIndex, padIndex);
-        expect(afterPlay).toMatchObject({
-            projectId: fresh.projectId,
-            parentId: fresh.parentId,
-            deviceId: fresh.deviceId,
-            childId: fresh.childId,
-            parentGain: fresh.parentGain,
-            childGain: fresh.childGain,
-            masterTrackGain: fresh.masterTrackGain,
-            mainGain: fresh.mainGain,
-        });
+        expectSamePadRoute(afterPlay, fresh);
         const afterFirstPlay = await captureAudition(page, afterPlay);
         expect(afterFirstPlay.sampleRate).toBe(before.sampleRate);
         expectDryTransfer(afterPlay, afterFirstPlay);
 
         await saveAndReload(page, fresh.projectId);
         const restored = await requirePadRoute(page, toasterIndex, padIndex);
-        expect(restored).toMatchObject({
-            projectId: fresh.projectId,
-            parentId: fresh.parentId,
-            deviceId: fresh.deviceId,
-            childId: fresh.childId,
-            parentGain: fresh.parentGain,
-            childGain: fresh.childGain,
-            masterTrackGain: fresh.masterTrackGain,
-            mainGain: fresh.mainGain,
-            midiNote: fresh.midiNote,
-        });
-        expect(restored.storedDevice).toEqual(fresh.storedDevice);
+        expectSamePadRoute(restored, fresh);
         await openToaster(page, restored);
         const after = await captureAudition(page, restored);
+        await testInfo.attach('Reopened PCM witness', {
+            body: JSON.stringify({ restored, after }),
+            contentType: 'application/json',
+        });
         expectDryTransfer(restored, after);
         expect(after.sampleRate).toBe(before.sampleRate);
         for (const [channel, peak] of after.main.entries()) {

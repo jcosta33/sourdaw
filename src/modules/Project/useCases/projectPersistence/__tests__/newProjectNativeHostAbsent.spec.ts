@@ -154,11 +154,11 @@ describe('newProject with the native host absent', () => {
     });
 
     it('completes activation and publishes a workspace-ready project', async () => {
-        const { createTrack } = await vi.importActual<typeof import('#/modules/Arrangement/useCases')>(
-            '#/modules/Arrangement/useCases'
-        );
-        const master = createTrack({ name: 'Master', kind: 'master' });
-        vi.mocked(addTrack).mockReturnValueOnce(master);
+        vi.mocked(addTrack, { partial: true }).mockReturnValueOnce({
+            id: 'master',
+            kind: 'master',
+            outputId: 'hw_out',
+        });
         vi.mocked(projectTrackToLiveStrip).mockReturnValueOnce({
             acceptance: 'accepted',
             application: 'applied',
@@ -186,7 +186,7 @@ describe('newProject with the native host absent', () => {
             captureWitness: captureDurableDocumentWitness,
         });
         expect(stopPlayback).toHaveBeenCalledOnce();
-        expect(projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: master.id });
+        expect(projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: 'master' });
         expect(ensureTrackStrips).not.toHaveBeenCalled();
         expect(resetModuleStoresToDefault).toHaveBeenCalledWith({ createNewMidiProbabilitySeed: true });
     });

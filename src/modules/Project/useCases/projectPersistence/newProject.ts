@@ -235,6 +235,28 @@ function bindFreshUndoHistory(projectId: string | undefined, rootIdentity: strin
     }
 }
 
+function projectFreshMasterStrip(trackId: string, rootIdentity: string | undefined): void {
+    if (rootIdentity === undefined || rootIdentity !== captureProjectRootIdentity()) {
+        return;
+    }
+    // Resolve Master before the first live audition, as the rebuilt graph does
+    // after Play or reopen.
+    const outcome = projectTrackToLiveStrip({ trackId });
+    if (outcome?.acceptance !== 'accepted' || outcome.application !== 'applied') {
+        throw new Error(outcome?.reason ?? `No runtime projection outcome for new Master track ${trackId}`);
+    }
+}
+
+function publishFreshProjectMetadata(name: string): string {
+    const metadata = createFreshProjectMetadata({ name, loading: false, initialized: true });
+    projectStore.set({
+        ...metadata,
+        // The newly published identity is durable only after initial compaction.
+        identityPersistencePending: true,
+    });
+    return metadata.projectId;
+}
+
 /** Populate, publish and make durable the project the authority switch installed. */
 async function commitNewProject({
     name,
@@ -242,11 +264,16 @@ async function commitNewProject({
     rootIdentity,
 }: { name: string } & NewProjectAuthority): Promise<true> {
     let degraded = false;
-    function runCommittedStep<Result>(step: string, operation: () => Result): Result | undefined {
+    function runCommittedStep<Result>(
+        step: string,
+        operation: () => Result,
+        failureScope: 'startup' | 'runtime' = 'startup'
+    ): Result | undefined {
         try {
             return operation();
         } catch (error) {
-            degraded = true;
+            // A live graph refusal does not unbind an otherwise healthy document's undo history.
+            degraded ||= failureScope === 'startup';
             logger.warn(`[newProject] Committed project activation failed during ${step}:`, error);
             return undefined;
         }
@@ -272,31 +299,12 @@ async function commitNewProject({
         flushAutomergeStorageWrites();
         return true;
     });
-    if (master && initialWritesDrained && rootIdentity !== undefined && rootIdentity === captureProjectRootIdentity()) {
-        runCommittedStep('master strip projection', () => {
-            // A strip routed to Master before the first Play must resolve the
-            // same destination as the rebuilt graph after Play or reopen.
-            const outcome = projectTrackToLiveStrip({ trackId: master.id });
-            if (outcome?.acceptance !== 'accepted' || outcome.application !== 'applied') {
-                throw new Error(outcome?.reason ?? `No runtime projection outcome for new Master track ${master.id}`);
-            }
-        });
+    if (master && initialWritesDrained) {
+        runCommittedStep('master strip projection', () => projectFreshMasterStrip(master.id, rootIdentity), 'runtime');
     }
-    let publishedProjectId: string | undefined;
-    runCommittedStep('project metadata publication', () => {
-        const metadata = createFreshProjectMetadata({
-            name,
-            loading: false,
-            initialized: true,
-        });
-        projectStore.set({
-            ...metadata,
-            // Publication barrier: the minted identity is not durable until the
-            // initial compaction below persists it. Cleared only on that success.
-            identityPersistencePending: true,
-        });
-        publishedProjectId = metadata.projectId;
-    });
+    const publishedProjectId = runCommittedStep('project metadata publication', () =>
+        publishFreshProjectMetadata(name)
+    );
     runCommittedStep('project cache removal', removeProjectJson);
     runCommittedStep('undo history reset', clearUndoHistory);
     // Bind the empty history before persistence can stamp it or another edit

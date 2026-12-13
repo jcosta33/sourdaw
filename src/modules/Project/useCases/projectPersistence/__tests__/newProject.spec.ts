@@ -76,12 +76,9 @@ const masterProjection = {
     runtimeRevision: 2,
 } as const;
 
-async function mockCreatedMaster() {
-    const { createTrack } = await vi.importActual<typeof import('#/modules/Arrangement/useCases')>(
-        '#/modules/Arrangement/useCases'
-    );
-    const master = createTrack({ id: 'fresh-master', name: 'Master', kind: 'master' });
-    vi.mocked(addTrack).mockReturnValueOnce(master);
+function mockCreatedMaster() {
+    const master = { id: 'fresh-master', name: 'Master', kind: 'master', outputId: 'hw_out' } as const;
+    vi.mocked(addTrack, { partial: true }).mockReturnValueOnce(master);
     return master;
 }
 
@@ -252,7 +249,7 @@ describe('newProject injectable', () => {
     });
 
     it('should forward to injected collaborators in fresh-project order', async () => {
-        const master = await mockCreatedMaster();
+        const master = mockCreatedMaster();
         const projectAtProjection = vi.fn(() => projectStore.value);
         vi.mocked(projectTrackToLiveStrip).mockImplementationOnce(() => {
             projectAtProjection();
@@ -321,7 +318,7 @@ describe('newProject injectable', () => {
     });
 
     it('skips the Master projection when the initial project writes fail to drain', async () => {
-        await mockCreatedMaster();
+        mockCreatedMaster();
         vi.mocked(flushAutomergeStorageWrites).mockImplementationOnce(() => {
             throw new Error('Initial writes were refused');
         });
@@ -341,17 +338,23 @@ describe('newProject injectable', () => {
             compensation: 'failed',
             reason: 'Master output needs repair',
         },
-    ] as const)('keeps the workspace ready with a $application Master projection', async (outcome) => {
-        await mockCreatedMaster();
-        vi.mocked(projectTrackToLiveStrip).mockReturnValueOnce(outcome);
+    ] as const)(
+        'keeps workspace readiness and undo ownership with a $application Master projection',
+        async (outcome) => {
+            mockCreatedMaster();
+            vi.mocked(projectTrackToLiveStrip).mockReturnValueOnce(outcome);
 
-        await expect(newProject('Degraded project')).resolves.toBe(true);
+            await expect(newProject('Degraded project')).resolves.toBe(true);
 
-        expect(projectTrackToLiveStrip).toHaveBeenCalledOnce();
-        expect(reconcileSessionUndoForProject).not.toHaveBeenCalled();
-        expect(resetMocks.finalize).toHaveBeenCalledOnce();
-        expect(projectStore.value).toMatchObject({ initialized: true, loading: false });
-    });
+            expect(projectTrackToLiveStrip).toHaveBeenCalledOnce();
+            expect(reconcileSessionUndoForProject).toHaveBeenCalledExactlyOnceWith({
+                projectId: projectStore.value?.projectId,
+                captureWitness: captureDurableDocumentWitness,
+            });
+            expect(resetMocks.finalize).toHaveBeenCalledOnce();
+            expect(projectStore.value).toMatchObject({ initialized: true, loading: false });
+        }
+    );
 
     it('awaits material retirement before durable identity removal and history transition', async () => {
         const retirement = createDeferred<void>();
@@ -460,7 +463,7 @@ describe('newProject injectable', () => {
     });
 
     it('does not project the Master or bind history if a different root was installed during material retirement', async () => {
-        await mockCreatedMaster();
+        mockCreatedMaster();
         vi.mocked(clearRuntimeCachedAudioBuffers).mockImplementationOnce(async () => {
             vi.mocked(captureProjectRootIdentity).mockReturnValue('replacement-root');
         });
