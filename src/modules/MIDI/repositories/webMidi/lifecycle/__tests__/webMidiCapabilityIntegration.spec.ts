@@ -129,9 +129,9 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         const { webMidiStore } = await import('../../../../stores/webMidiStore');
         await initWebMidi({ onMidiMessage: vi.fn() });
         const notify = vi.fn();
+        webMidiStore.subscribe(notify);
         let replacement: Promise<boolean> | undefined;
         const unsubscribe = webMidiStore.subscribe(() => {
-            notify();
             unsubscribe();
             replacement = initWebMidi({ onMidiMessage: vi.fn() });
         });
@@ -142,6 +142,7 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         webMidiStore.subscribe(next);
         setState({ enumerationError: 'replacement' });
         expect(next).toHaveBeenCalledOnce();
+        expect(webMidiStore.value?.enumerationError).toBe('replacement');
     });
 
     it('uses the captured native route even when Web MIDI appears after startup', async () => {
