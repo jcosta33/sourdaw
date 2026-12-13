@@ -398,11 +398,14 @@ describe('initial audio pass continuity', () => {
         const seconds = (beat: number) => (beat <= 4 ? beat * 0.5 : 2 + beat - 4);
         expect(coalesceInitialAudioPassSegments(segments, 3.75, 2, seconds)).toEqual([
             { startOffsetBeats: 0, endOffsetBeats: 1, sourceStartSeconds: 0 },
-            segments[2],
+            { startOffsetBeats: 1, endOffsetBeats: 2, sourceStartSeconds: 0.1 },
         ]);
         expect(
             coalesceInitialAudioPassSegments(
-                [{ ...segments[0]! }, { ...segments[1]!, sourceStartSeconds: 0.2 }],
+                [
+                    { startOffsetBeats: 0, endOffsetBeats: 0.25, sourceStartSeconds: 0 },
+                    { startOffsetBeats: 0.25, endOffsetBeats: 1, sourceStartSeconds: 0.2 },
+                ],
                 3.75,
                 2,
                 seconds

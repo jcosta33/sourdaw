@@ -503,7 +503,10 @@ export function coalesceInitialAudioPassSegments(
     let endOffsetBeats = first.endOffsetBeats;
     let nextIndex = 1;
     while (nextIndex < segments.length) {
-        const next = segments[nextIndex]!;
+        const next = segments[nextIndex];
+        if (!next) {
+            break;
+        }
         const elapsed =
             secondsAtBeat(iterationStartBeat + endOffsetBeats) -
             secondsAtBeat(iterationStartBeat + first.startOffsetBeats);
@@ -523,6 +526,20 @@ export function coalesceInitialAudioPassSegments(
         return segments;
     }
     return [{ ...first, endOffsetBeats }, ...segments.slice(nextIndex)];
+}
+
+type CompleteAudioLoopClock = AudioSourceState & {
+    audioLoopStartSeconds: number;
+    audioLoopPassEntrySeconds: number;
+    audioLoopPassOriginBeat: number;
+};
+
+function hasCompleteAudioLoopClock(source: AudioSourceState): source is CompleteAudioLoopClock {
+    return (
+        source.audioLoopStartSeconds !== undefined &&
+        source.audioLoopPassEntrySeconds !== undefined &&
+        source.audioLoopPassOriginBeat !== undefined
+    );
 }
 
 /**
@@ -567,9 +584,12 @@ export function projectAudioLoopPassAnchoredSegments({
             },
         ];
     }
-    const passOrigin = source.audioLoopPassOriginBeat!;
-    const headSource = source.audioLoopPassEntrySeconds!;
-    const resetSource = source.audioLoopStartSeconds!;
+    if (!hasCompleteAudioLoopClock(source)) {
+        return [];
+    }
+    const passOrigin = source.audioLoopPassOriginBeat;
+    const headSource = source.audioLoopPassEntrySeconds;
+    const resetSource = source.audioLoopStartSeconds;
     const advance = resolveClipLoopOriginAdvance({
         ...clip,
         startBeat: passOrigin,

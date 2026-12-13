@@ -146,18 +146,12 @@ function planCanonicalClipBStart(
     return { startBeat: clipB.startBeat, audioSource: unmoved };
 }
 
-/**
- * Clip B's start and, for a canonical audio clip B, its clock after the
- * crossfade retreats it by up to `halfLen`. `audioSource` is absent for a
- * beat-only clip B; `null` when a canonical clock cannot be read.
- */
-export function resolveCrossfadeClipB(
+function captureCrossfadeClockClip(
     clipB: Clip,
     halfLen: number,
+    stretchFactor: number,
     timeline: TempoTimeline
-): { startBeat: number; audioSource?: ClipAudioSourceFields } | null {
-    const stretchFactor = consumedStretchFactor(clipB);
-    let clockClip = clipB;
+): Clip | null {
     if (
         clipB.audioOffsetSeconds === undefined &&
         clipB.type === 'audio' &&
@@ -175,7 +169,25 @@ export function resolveCrossfadeClipB(
         if (!source) {
             return null;
         }
-        clockClip = { ...clipB, ...source };
+        return { ...clipB, ...source };
+    }
+    return clipB;
+}
+
+/**
+ * Clip B's start and, for a canonical audio clip B, its clock after the
+ * crossfade retreats it by up to `halfLen`. `audioSource` is absent for a
+ * beat-only clip B; `null` when a canonical clock cannot be read.
+ */
+export function resolveCrossfadeClipB(
+    clipB: Clip,
+    halfLen: number,
+    timeline: TempoTimeline
+): { startBeat: number; audioSource?: ClipAudioSourceFields } | null {
+    const stretchFactor = consumedStretchFactor(clipB);
+    const clockClip = captureCrossfadeClockClip(clipB, halfLen, stretchFactor, timeline);
+    if (!clockClip) {
+        return null;
     }
     const bound = crossfadeClipBEarliestStart(clockClip, stretchFactor, timeline);
     const requestedStartBeat = Math.max(clipB.startBeat - halfLen, bound);

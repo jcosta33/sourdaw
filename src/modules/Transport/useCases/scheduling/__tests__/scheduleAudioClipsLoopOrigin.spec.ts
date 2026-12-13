@@ -181,30 +181,31 @@ describe('scheduleAudioClips loop-origin anchored passes', () => {
     });
 
     it.each([
-        { entry: 0.25, duration: 4, rampEnd: 2.25 },
-        { entry: 1, duration: 0.25, rampEnd: 1.9375 },
-    ])('schedules a continuous head or a real reset at entry $entry', ({ entry, duration, rampEnd }) => {
-        const sources = scheduleWindow({
-            startBeat: 3.75,
-            endBeat: 12,
-            regionStartBeat: 3.75,
-            regionEndBeat: 12,
-            loopOriginBeat: 4,
-            loopLength: 4,
-            stretchMode: 'repitch',
-            stretchRatio: 2,
-            audioOffsetSeconds: 0,
-            audioLoopStartSeconds: 0.25,
-            audioLoopPassEntrySeconds: entry,
-            audioLoopPassOriginBeat: 4,
-            fadeInBeats: 0.75,
-        });
-        expect(sources[0]!.start).toHaveBeenCalledWith(1.875, 0, duration);
-        expect(createdGains[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, rampEnd);
-        if (entry === 1) {
-            expect(sources[1]!.start).toHaveBeenCalledWith(2, 1, expect.any(Number));
+        { entry: 0.25, duration: 4, rampEnd: 2.25, secondStart: 4, secondOffset: 0.25 },
+        { entry: 1, duration: 0.25, rampEnd: 1.9375, secondStart: 2, secondOffset: 1 },
+    ])(
+        'schedules a continuous head or a real reset at entry $entry',
+        ({ entry, duration, rampEnd, secondStart, secondOffset }) => {
+            const sources = scheduleWindow({
+                startBeat: 3.75,
+                endBeat: 12,
+                regionStartBeat: 3.75,
+                regionEndBeat: 12,
+                loopOriginBeat: 4,
+                loopLength: 4,
+                stretchMode: 'repitch',
+                stretchRatio: 2,
+                audioOffsetSeconds: 0,
+                audioLoopStartSeconds: 0.25,
+                audioLoopPassEntrySeconds: entry,
+                audioLoopPassOriginBeat: 4,
+                fadeInBeats: 0.75,
+            });
+            expect(sources[0]!.start).toHaveBeenCalledWith(1.875, 0, duration);
+            expect(createdGains[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, rampEnd);
+            expect(sources[1]!.start).toHaveBeenCalledWith(secondStart, secondOffset, expect.any(Number));
         }
-    });
+    );
 
     it('starts the region tail and its wrapped head as two contiguous sources per pass', () => {
         const sources = scheduleWindow();
