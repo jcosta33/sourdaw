@@ -5,11 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
-import { stageAndCommitBank, WIDE_ZONE } from './levainZoneTableHarness';
+import { type Deliver, stageAndCommitBank, WIDE_ZONE } from './levainZoneTableHarness';
 
 import type { LevainInstance } from '../../wasm/daw_dsp.js';
-
-import type { Deliver } from './levainZoneTableHarness';
 
 type LevainProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };

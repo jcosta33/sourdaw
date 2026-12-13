@@ -1,6 +1,6 @@
-import type { LevainInstance } from '../wasm/daw_dsp.js';
-
 import { WasmView } from './wasmView';
+
+import type { LevainInstance } from '../wasm/daw_dsp.js';
 
 export class LevainRenderOutput {
     private readonly _outLeftView = new WasmView();
