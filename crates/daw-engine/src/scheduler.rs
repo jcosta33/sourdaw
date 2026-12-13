@@ -28753,8 +28753,12 @@ mod timeline_tests {
     /// A kit patch that reaches all three doors the body has: the machine's own
     /// `master_gain`, one pad's `tune`, and one pad panned hard enough off
     /// centre that the two channels of the render differ.
-    const TOASTER_KIT: &[(&str, f32)] =
-        &[("master_gain", 0.9), ("pad0_tune", 3.0), ("pad5_pan", -0.8)];
+    const TOASTER_KIT: &[(&str, f32)] = &[
+        ("master_gain", 0.9),
+        ("pad0_tune", 3.0),
+        ("pad5_pan", -0.8),
+        ("voice_calibration", 1.0),
+    ];
 
     /// The frames the two parity specs below render. 3000 lands off the run
     /// boundary, so the body must split it into twenty-three whole runs and a
@@ -28779,6 +28783,7 @@ mod timeline_tests {
             instance.set_param("master_gain", 0.9);
             instance.set_pad_param(0, "tune", 3.0);
             instance.set_pad_param(5, "pan", -0.8);
+            instance.set_param("voice_calibration", 1.0);
             instance.note_on(0, 100.0, TOASTER_REFERENCE_MIDI_NOTE);
         }
         if run == TOASTER_PARITY_RIM_RUN {
@@ -28857,6 +28862,31 @@ mod timeline_tests {
             body_left, body_right,
             "the two channels are identical, so the fixture's panned pad never moved and a body \
              that read one channel twice would pass"
+        );
+    }
+
+    #[test]
+    fn a_toaster_percussion_shaping_patch_reaches_the_native_render_and_resets_in_place() {
+        let events = [toaster_hit(TOASTER_PARITY_RIM_NOTE, 0)];
+        let legacy_patch = [("pad5_engine_type", 25.0), ("pad5_tone", 0.9)];
+        let legacy = toaster_render(
+            &mut toaster_body(&legacy_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        assert!(legacy.0.iter().any(|sample| *sample != 0.0));
+
+        let mut body = toaster_body(&legacy_patch);
+        body.load_patch(&toaster_patch(&[("percussion_shaping", 1.0)]));
+        let shaped = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events);
+        assert!(shaped.0.iter().any(|sample| *sample != 0.0));
+        assert_ne!(shaped, legacy);
+
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[("percussion_shaping", 0.0)]));
+        assert_eq!(
+            toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events),
+            legacy
         );
     }
 
@@ -29056,6 +29086,34 @@ mod timeline_tests {
     }
 
     #[test]
+    fn a_toaster_patch_routes_fm_kick_at_neutral_pitch_in_both_midi_banks() {
+        let patch = &[
+            ("pad0_engine_type", 36.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.36),
+            ("pad0_tone", 0.6),
+        ];
+        let reference = render_toaster_reference(TOASTER_PARITY_FRAMES, |run, instance| {
+            if run == 0 {
+                instance.set_pad_param(0, "engine_type", 36.0);
+                instance.set_pad_param(0, "tune", 12.0);
+                instance.set_pad_param(0, "decay", 0.36);
+                instance.set_pad_param(0, "tone", 0.6);
+                instance.note_on(0, f32::from(TOASTER_VELOCITY), 60);
+            }
+        });
+        assert!(reference.0.iter().any(|sample| sample.abs() > 0.15));
+        for note in [36, 60] {
+            let mut body = toaster_body(patch);
+            let actual = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &[toaster_hit(note, 0)]);
+            assert!(
+                actual == reference,
+                "MIDI pad address {note} must preserve the authored FM kick pitch"
+            );
+        }
+    }
+
+    #[test]
     fn a_toaster_patch_renders_the_selected_modal_model() {
         let mut renders = Vec::new();
         for engine_id in [7.0, 29.0, 30.0, 31.0] {
@@ -29081,6 +29139,40 @@ mod timeline_tests {
             );
             renders.push(actual);
         }
+    }
+
+    #[test]
+    fn a_toaster_patch_calibrates_a_named_modal_pad_and_clears_in_place() {
+        const WOODBLOCK: f32 = 30.0;
+        let events = [toaster_hit(40, 0)];
+        let named_only = [("pad4_engine_type", WOODBLOCK), ("pad4_decay", 0.0)];
+        let mut body = toaster_body(&[
+            ("voice_calibration", 1.0),
+            ("pad4_engine_type", WOODBLOCK),
+            ("pad4_decay", 0.0),
+        ]);
+        let balanced = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events);
+        let unscaled = toaster_render(
+            &mut toaster_body(&named_only),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        assert!(unscaled.0.iter().any(|sample| sample.abs() > 1e-5));
+        for (scaled, original) in balanced
+            .0
+            .iter()
+            .chain(&balanced.1)
+            .zip(unscaled.0.iter().chain(&unscaled.1))
+        {
+            assert!((scaled - original * 40.0).abs() < 1e-6);
+        }
+
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[("voice_calibration", 0.0)]));
+        assert_eq!(
+            toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events),
+            unscaled
+        );
     }
 
     /// A `pad<N>_<name>` address names the pad it spells and nothing else.

@@ -195,8 +195,8 @@ describe('sendNativeGrinderNeuralPatch actual receipt drain', () => {
             if (change === 'disposal') {
                 reason = 'Native NAM backend disposed during drain';
             }
-            const rejected = expect(pending).rejects.toThrow(reason);
             try {
+                const rejected = expect(pending).rejects.toThrow(reason);
                 await observed;
                 if (change === 'disposal') {
                     current.dispose();

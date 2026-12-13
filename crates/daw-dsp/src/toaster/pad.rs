@@ -1,8 +1,13 @@
 //! Pad configuration for a single drum pad in the Toaster drum machine.
 
-use super::engines::{modal::ModalPreset, DrumEngineType};
+use super::engines::{
+    cymbal::CymbalArticulation, hihat_909::CYMBAL_SOURCE, modal::ModalPreset, DrumEngineType,
+};
 use crate::params::{DECAY, DRIVE, TONE, TUNE};
 use crate::primitives::{normalized_cutoff_from_hz, normalized_resonance_from_q};
+
+/// Engine selection on the wire, independent of the dense voice index.
+pub const FM_KICK_WIRE_ID: u32 = 36;
 
 /// Number of per-pad parameters the scheduled-hit path can lock — the
 /// `TOASTER_PAD_PARAM_IDS` table (`src/modules/AudioEngine/models/
@@ -69,6 +74,9 @@ pub struct Pad {
     pub soloed: bool,
     /// Persisted pad choice, retained through an engine change or per-hit sound lock.
     pub resonator_tuning: bool,
+    /// The tom whose saved pad volume was already calibrated. Sound locks keep
+    /// the pad's provenance and the final played engine decides whether it applies.
+    pub(super) calibrated_tom_engine: Option<DrumEngineType>,
     pub tune: f32,              // semitones
     pub decay: f32,             // 0-1 normalized
     pub tone: f32,              // 0-1 normalized
@@ -91,7 +99,9 @@ pub struct Pad {
     pub mod_ratio: Option<f32>,
     pub mod_amount: Option<f32>,
     pub feedback: Option<f32>,
+    pub cymbal_articulation: CymbalArticulation,
     pub is_open: bool,
+    pub use_cymbal_buffer: bool,
 }
 
 impl Pad {
@@ -105,6 +115,7 @@ impl Pad {
             muted: false,
             soloed: false,
             resonator_tuning: false,
+            calibrated_tom_engine: None,
             tune: 0.0,
             decay: 0.5,
             tone: 0.5,
@@ -125,7 +136,9 @@ impl Pad {
             mod_ratio: None,
             mod_amount: None,
             feedback: None,
+            cymbal_articulation: CymbalArticulation::Legacy,
             is_open: false,
+            use_cymbal_buffer: false,
         }
     }
 
@@ -139,6 +152,8 @@ impl Pad {
         self.mod_ratio = None;
         self.mod_amount = None;
         self.feedback = None;
+        self.cymbal_articulation = CymbalArticulation::Legacy;
+        self.use_cymbal_buffer = false;
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
@@ -148,6 +163,14 @@ impl Pad {
             "muted" => self.muted = value > 0.5,
             "soloed" => self.soloed = value > 0.5,
             "resonator_tuning" => self.resonator_tuning = value == 1.0,
+            "calibrated_tom_engine" => {
+                self.calibrated_tom_engine = match value {
+                    20.0 => Some(DrumEngineType::Tom808Low),
+                    21.0 => Some(DrumEngineType::Tom808Mid),
+                    22.0 => Some(DrumEngineType::Tom808High),
+                    _ => None,
+                };
+            }
             TUNE => self.tune = value.clamp(-24.0, 24.0),
             DECAY => self.decay = value.clamp(0.0, 1.0),
             TONE => self.tone = value.clamp(0.0, 1.0),
@@ -204,6 +227,12 @@ impl Pad {
                     26 => DrumEngineType::Maracas808,
                     27 => DrumEngineType::Cr78Drum,
                     28 => DrumEngineType::Cr78Metallic,
+                    32 => DrumEngineType::Conga808Low,
+                    33 => DrumEngineType::Conga808High,
+                    // These new IDs leave fractional inputs on their previous fallback.
+                    34 if value == 34.0 => DrumEngineType::Brush,
+                    35 if value == 35.0 => DrumEngineType::CrossStick,
+                    FM_KICK_WIRE_ID if value == FM_KICK_WIRE_ID as f32 => DrumEngineType::FmKick,
                     _ => DrumEngineType::Kick,
                 };
                 // 7 is the original modal route. Every selection replaces
@@ -231,7 +260,11 @@ impl Pad {
             "mod_ratio" => self.mod_ratio = Some(value.clamp(0.5, 16.0)),
             "mod_amount" => self.mod_amount = Some(value.clamp(0.0, 8.0)),
             "feedback" => self.feedback = Some(value.clamp(0.0, 1.0)),
+            "cymbal_articulation" => {
+                self.cymbal_articulation = CymbalArticulation::from_pad_value(value)
+            }
             "open" => self.is_open = value > 0.5,
+            CYMBAL_SOURCE => self.use_cymbal_buffer = value == 1.0,
             _ => {}
         }
     }

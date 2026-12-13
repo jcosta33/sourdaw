@@ -55,7 +55,7 @@ const MICRO_TIMING_OPTIONS: Array<{ value: number; label: string }> = [
     { value: 0.25, label: '+25%' },
 ];
 
-const LEGACY_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
+const BASE_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
     'kick-808',
     'snare-808',
     'clap',
@@ -69,10 +69,11 @@ const LEGACY_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
     'clap-909',
     'hihat-909',
     'fm-perc',
+    'fm-kick',
 ];
 
 const NAMED_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
-    ...LEGACY_SOUND_LOCK_ENGINES,
+    ...BASE_SOUND_LOCK_ENGINES,
     'modal-tabla',
     'modal-bongo',
     'modal-woodblock',
@@ -80,7 +81,7 @@ const NAMED_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
 ];
 
 function getSoundLockEngines(modalVoicing: ToasterKit['modalVoicing']): readonly DrumEngineType[] {
-    return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : LEGACY_SOUND_LOCK_ENGINES;
+    return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : BASE_SOUND_LOCK_ENGINES;
 }
 
 export const StepSequencer = ({

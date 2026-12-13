@@ -29,11 +29,6 @@
                 "tests/**",
                 ".dependency-cruiser-known-violations-contract-reexports.json",
                 ".dependency-cruiser.cjs",
-                ".dependency-cruiser.module-tiers.cjs",
-                ".dependency-cruiser.reachability.cjs",
-                ".dependency-cruiser.shared.cjs",
-                ".dependency-cruiser.tests.cjs",
-                ".dependency-cruiser.types.cjs",
                 ".editorconfig",
                 ".gitignore",
                 ".gitleaksignore",
@@ -59,8 +54,6 @@
                 "components.json",
                 "eslint-suppressions.json",
                 "eslint.config.mjs",
-                "eslint.size-baseline.d.mts",
-                "eslint.size-baseline.mjs",
                 "index.html",
                 "knip.json",
                 "oxlint-quality-baseline.json",
@@ -70,11 +63,9 @@
                 "pnpm-workspace.yaml",
                 "rust-toolchain.toml",
                 "tsconfig.app.json",
-                "tsconfig.e2e.json",
                 "tsconfig.eslint-config.json",
                 "tsconfig.eslint.json",
                 "tsconfig.json",
-                "tsconfig.scripts.json",
                 "vercel.json",
                 "vite-env.d.ts",
                 "vite.config.ts"
@@ -1395,13 +1386,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:d0b4504f68a0c5aa55121741b778d2ff6b531e57584602e4413bf78d3477ae58",
+                "daw-dsp sha256:0c63ce1fab2f396954d2e2ff246c760740fb5a038bdaf95bc49470e8bdb35b4d",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:2d73465ceaf95b3117f90103ff100b57f0a87cffd43802bb0e37e418efa82aa2"
+                "scoring sha256:3eb0e10a741420c314768a1b578b01816e25054c92594939af9f0c0e5bf55ea1"
             ],
             "digests": [
-                "sha256:607bd4adc379b83e2e1c74171ba078c40d9d017c4091a209abebbb156754a8f5:public/wasm/manifest.json"
+                "sha256:375d7fbdd3164b6e1ffcc1d58bb21e5e2d60bc7bf8d96e628e1dcf8e17ff056f:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1952,7 +1943,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "607bd4adc379b83e2e1c74171ba078c40d9d017c4091a209abebbb156754a8f5"
+            "sha256": "375d7fbdd3164b6e1ffcc1d58bb21e5e2d60bc7bf8d96e628e1dcf8e17ff056f"
         }
     ],
     "externalReferences": [

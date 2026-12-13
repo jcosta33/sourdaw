@@ -8,8 +8,9 @@ const agentSpec = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts
 const decoy = 'scripts/__tests__/agentSystemAcceptance.spec.ts';
 const largestMovableSpec = 'scripts/__tests__/oxlintPluginMigration.spec.ts';
 const secondLargestMovableSpec = 'src/modules/AiRuntime/__tests__/mixRecipeRenderLaw.spec.ts';
+const shardCount = 8;
 const coverageArgs = appendUnitShardExclusions([
-    '--shard=1/6',
+    `--shard=1/${shardCount}`,
     '--coverage',
     '--exclude=scripts/__tests__/resourceGuardStorage.spec.ts',
     '--exclude=scripts/__tests__/resourceGuard.spec.ts',
@@ -40,7 +41,7 @@ function probeConfiguredShard(): Probe {
             import { relative, resolve } from 'node:path';
             import { BaseSequencer, createVitest, parseCLI } from 'vitest/node';
 
-            const [args, agentPath, decoyPath, largest, secondLargest] = JSON.parse(process.argv[1]);
+            const [count, args, agentPath, decoyPath, largest, secondLargest] = JSON.parse(process.argv[1]);
             // Vitest normalizes command-line exclusions after parseCLI so they append to config exclusions.
             const { options: { exclude, ...options } } = parseCLI(['vitest', 'run', ...args]);
             const context = await createVitest({ ...options, cliExclude: exclude, watch: false, run: true });
@@ -54,8 +55,8 @@ function probeConfiguredShard(): Probe {
                 const partitions = async (Sequencer, candidates) => {
                     const result = [];
                     const originals = new Set(candidates);
-                    for (const index of [1, 2, 3, 4, 5, 6]) {
-                        context.config.shard = { index, count: 6 };
+                    for (let index = 1; index <= count; index += 1) {
+                        context.config.shard = { index, count };
                         const shard = await new Sequencer(context).shard(candidates);
                         if (shard.some((spec) => !originals.has(spec))) {
                             throw new Error('the sequencer replaced a collected specification object');
@@ -104,16 +105,16 @@ function probeConfiguredShard(): Probe {
                     reordered: await partitions(configured, [...weighted].reverse()),
                     withNewSpec: await partitions(configured, [...weighted, peer(600)]),
                     workerMarker: context.config.env?.SOURDAW_PR_UNIT_COVERAGE_SHARD,
-                    missing: await errorFor(withDecoy.slice(1), { index: 1, count: 6 }),
-                    duplicate: await errorFor([...withDecoy, agent], { index: 1, count: 6 }),
+                    missing: await errorFor(withDecoy.slice(1), { index: 1, count }),
+                    duplicate: await errorFor([...withDecoy, agent], { index: 1, count }),
                     invalidTopology: [],
                 };
                 for (const topology of [
                     undefined,
-                    { index: 1, count: 4 },
-                    { index: 0, count: 6 },
-                    { index: 7, count: 6 },
-                    { index: 1.5, count: 6 },
+                    { index: 1, count: 6 },
+                    { index: 0, count },
+                    { index: count + 1, count },
+                    { index: 1.5, count },
                 ]) {
                     result.invalidTopology.push(await errorFor(withDecoy, topology));
                 }
@@ -122,7 +123,7 @@ function probeConfiguredShard(): Probe {
                 await context.close();
             }
             `,
-            JSON.stringify([coverageArgs, agentSpec, decoy, largestMovableSpec, secondLargestMovableSpec]),
+            JSON.stringify([shardCount, coverageArgs, agentSpec, decoy, largestMovableSpec, secondLargestMovableSpec]),
         ],
         {
             env: { ...process.env, SOURDAW_PR_UNIT_COVERAGE_SHARD: '1' },
@@ -149,7 +150,9 @@ describe('PR unit coverage sequencer', () => {
         const existingShards = new Map(native.flatMap((files, index) => files.map((path) => [path, index] as const)));
         const moved = configured.flatMap((files, index) => files.filter((path) => existingShards.get(path) !== index));
         expect(moved.length).toBeLessThan(native.flat().length / 10);
-        expect(configured.map((files) => files.includes(agentSpec))).toEqual([false, false, false, false, false, true]);
+        expect(configured.map((files) => files.includes(agentSpec))).toEqual(
+            Array.from({ length: shardCount }, (_, index) => index === shardCount - 1)
+        );
     });
 
     it('leaves space for expensive specs and distributes ordinary ones across available shards', () => {
@@ -158,13 +161,12 @@ describe('PR unit coverage sequencer', () => {
         expect(configured[0]).toEqual([largestMovableSpec]);
         expect(configured[1]).toContain(`first:${secondLargestMovableSpec}`);
         expect(configured[2]).toContain(`second:${secondLargestMovableSpec}`);
-        expect(configured[5]).toEqual([agentSpec]);
-        const [fourth = 0, fifth = 0] = configured
-            .slice(3, 5)
+        expect(configured.at(-1)).toEqual([agentSpec]);
+        const ordinaryCounts = configured
+            .slice(3, -1)
             .map((files) => files.filter((path) => path.includes('/fixture')).length);
-        expect(fourth).toBeGreaterThan(100);
-        expect(fifth).toBeGreaterThan(100);
-        expect(Math.abs(fourth - fifth)).toBeLessThanOrEqual(1);
+        expect(Math.min(...ordinaryCounts)).toBeGreaterThan(100);
+        expect(Math.max(...ordinaryCounts) - Math.min(...ordinaryCounts)).toBeLessThanOrEqual(1);
     });
 
     it('keeps assignments stable across collection order and limits movement when an ordinary spec is added', () => {
@@ -184,7 +186,7 @@ describe('PR unit coverage sequencer', () => {
     it('pins only the Agent spec at the exact repository path', () => {
         const { native, configured } = result.decoy;
         expect(configured.flat().toSorted()).toEqual(native.flat().toSorted());
-        expect(configured[5]).toEqual([agentSpec]);
+        expect(configured.at(-1)).toEqual([agentSpec]);
     });
 
     it('keeps the activation marker out of worker subprocesses', () => {
@@ -196,7 +198,7 @@ describe('PR unit coverage sequencer', () => {
         expect(result.duplicate).toBe('PR unit coverage requires exactly one Agent acceptance spec, found 2');
     });
 
-    it('rejects missing, out-of-range, fractional, and non-six shard topology', () => {
-        expect(result.invalidTopology).toEqual(Array(5).fill('PR unit coverage requires one of six shards'));
+    it('rejects missing, out-of-range, fractional, and six-shard topology', () => {
+        expect(result.invalidTopology).toEqual(Array(5).fill('PR unit coverage requires one of 8 shards'));
     });
 });
