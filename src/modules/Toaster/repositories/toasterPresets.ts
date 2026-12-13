@@ -17,6 +17,7 @@ import {
 } from '../models/ToasterKit';
 
 import { createCinematicHits } from './toasterCinematicHits';
+import { createSourdough808AccentPads } from './toasterSourdough808Accents';
 
 export type ToasterKitPreset = {
     id: string;
@@ -72,32 +73,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
     kit('init', 'Blank Flour', 'Empty 16-pad kit — start from scratch', ['init'], {}),
     kit('808-classic', 'Sourdough 808', 'Classic TR-808 electronic kit', ['808', 'classic', 'electronic', 'hip-hop'], {
         pads: [
-            // Trim these six by rendered level to preserve the calibrated percussion below.
-            {
-                ...createDefaultPad(0),
-                name: 'Kick',
-                engineType: 'kick-808',
-                volume: 0.502,
-            },
-            { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-808', volume: 0.634 },
-            {
-                ...createDefaultPad(2),
-                name: 'CH',
-                engineType: 'hihat-closed',
-                chokeGroup: 1,
-                decay: 0.2,
-                volume: 0.502,
-            },
-            {
-                ...createDefaultPad(3),
-                name: 'OH',
-                engineType: 'hihat-open',
-                chokeGroup: 1,
-                decay: 0.7,
-                volume: 0.502,
-            },
-            { ...createDefaultPad(4), name: 'Clap', engineType: 'clap', volume: 0.58 },
-            { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot', volume: 0.634 },
+            ...createSourdough808AccentPads(),
             // The resonators need individual pitch and level calibration to balance with the other percussion.
             {
                 ...createDefaultPad(6),
