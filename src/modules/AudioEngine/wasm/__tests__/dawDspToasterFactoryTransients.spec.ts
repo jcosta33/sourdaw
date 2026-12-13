@@ -13,7 +13,9 @@ const rate = 48_000;
 
 function render(preset: string, pad: number, velocity = 100, tone?: number): Float32Array[] {
     const state = getToasterPresetDeviceState(preset);
-    if (!state) throw new Error(`Missing factory kit ${preset}`);
+    if (!state) {
+        throw new Error(`Missing factory kit ${preset}`);
+    }
     const toaster = new ToasterInstance(rate, 16);
     const channel = new MessageChannel();
     try {
@@ -26,8 +28,9 @@ function render(preset: string, pad: number, velocity = 100, tone?: number): Flo
                 typeof message.name !== 'string' ||
                 !('value' in message) ||
                 typeof message.value !== 'number'
-            )
+            ) {
                 throw new Error('Unexpected Toaster message');
+            }
             if (message.type === 'param') {
                 toaster.set_param(message.name, message.name === 'delay_time' ? message.value / 1000 : message.value);
             } else if (message.type === 'padParam' && 'pad' in message && typeof message.pad === 'number') {
@@ -38,7 +41,9 @@ function render(preset: string, pad: number, velocity = 100, tone?: number): Flo
                     value = tone;
                 }
                 toaster.set_pad_param(message.pad, message.name, value);
-            } else throw new Error('Unexpected Toaster message type');
+            } else {
+                throw new Error('Unexpected Toaster message type');
+            }
         });
         prepareOfflineToaster({ deviceId: 'toaster', deviceState: state, port: channel.port1 });
         toaster.note_on(pad, velocity, 60);
@@ -94,14 +99,18 @@ it('renders distinct drum bodies and short snap attacks from the factory kit sta
         expect(attackDifference(festival[channel]!)).toBeGreaterThan(attackDifference(impact[channel]!) + 0.3);
         expect(attackDifference(cinematicSnap[channel]!)).toBeGreaterThan(attackDifference(trapSnap[channel]!) + 0.15);
     }
-    for (const [preset, pad] of [
+    const fmPads = [
         ['trap-heavy', 5],
         ['edm-festival', 5],
-        ['cinematic-perc', 1],
         ['cinematic-perc', 3],
         ['cinematic-perc', 4],
-    ] as const) {
-        for (const channel of render(preset, pad, 127)) expect(Math.max(...channel.map(Math.abs))).toBeLessThan(1);
-        if (pad !== 1) expect(render(preset, pad, 100, 0.25)[0]).not.toEqual(render(preset, pad)[0]);
+    ] as const;
+    for (const [preset, pad] of [...fmPads, ['cinematic-perc', 1] as const]) {
+        for (const channel of render(preset, pad, 127)) {
+            expect(Math.max(...channel.map(Math.abs))).toBeLessThan(1);
+        }
+    }
+    for (const [preset, pad] of fmPads) {
+        expect(render(preset, pad, 100, 0.25)[0]).not.toEqual(render(preset, pad)[0]);
     }
 });
