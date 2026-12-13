@@ -113,6 +113,46 @@ it('hydrates a Metallic Grain kit snapshot to pitched, unclipped PCM on a fresh 
     expect(projectToasterKitToNativePatch({ deviceState: snapshotState }).pad0_engine_type).toBe(36);
 });
 
+it('shapes a saved FM Kick depth around the center Tone in the shipped worklet', async () => {
+    const { Processor, wasmModule } = await loadWorklet();
+    const renderSnapshot = (tone: number, options: { percussionShaping?: true; amount?: number } = {}) => {
+        const state = {
+            version: 1,
+            data: {
+                kit: {
+                    percussionShaping: options.percussionShaping,
+                    reverbMix: 0,
+                    delayMix: 0,
+                    pads: [
+                        {
+                            engineType: 'fm-kick',
+                            tone,
+                            engineParams: options.amount === undefined ? {} : { mod_amount: options.amount },
+                        },
+                    ],
+                },
+            },
+        };
+        return renderHit(Processor, wasmModule, state, 100);
+    };
+    const samePcm = (actual: Float32Array, expected: Float32Array) =>
+        actual.every((sample, index) => Object.is(sample, expected[index]));
+    const dry = renderSnapshot(0);
+    const legacyCenter = renderSnapshot(0.5, { amount: 2 });
+    const full = renderSnapshot(1);
+    const shaped = { percussionShaping: true, amount: 2 } as const;
+    const center = renderSnapshot(0.5, shaped);
+
+    expect(peak(dry)).toBeGreaterThan(0.1);
+    expect(samePcm(center, dry)).toBe(false);
+    expect(samePcm(center, full)).toBe(false);
+    expect(samePcm(renderSnapshot(0, shaped), dry)).toBe(true);
+    expect(samePcm(center, legacyCenter)).toBe(true);
+    expect(samePcm(renderSnapshot(1, shaped), full)).toBe(true);
+    expect(samePcm(renderSnapshot(0, { amount: 2 }), legacyCenter)).toBe(true);
+    expect(samePcm(renderSnapshot(1, { amount: 2 }), legacyCenter)).toBe(true);
+});
+
 it('retains 808 playback for a saved pad named FM Kick and for missing kit state', async () => {
     const { Processor, wasmModule } = await loadWorklet();
     const legacyState = {

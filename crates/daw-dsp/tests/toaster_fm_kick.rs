@@ -153,30 +153,91 @@ fn fm_kick_tone_adds_two_fm_sidebands_that_decay_faster_than_the_body() {
     }
 }
 
+fn authored_depth_hit(rate: u32, shaping: f32, tone: f32, amount: Option<f32>) -> Vec<f32> {
+    let mut engine = engine_for(rate, FM_KICK_WIRE_ID);
+    engine.set_param("percussion_shaping", shaping);
+    engine.set_pad_param(0, "tone", tone);
+    if let Some(amount) = amount {
+        engine.set_pad_param(0, "mod_amount", amount);
+    }
+    hit(&mut engine, rate, 60, false)
+}
+
 #[test]
-fn fm_kick_preserves_explicit_zero_depth_in_both_percussion_shaping_modes() {
+fn fm_kick_shapes_an_authored_depth_around_center_tone() {
     for rate in [44_100, 48_000] {
-        let mut carrier = engine_for(rate, FM_KICK_WIRE_ID);
-        carrier.set_pad_param(0, "tone", 0.0);
-        let unmodulated = hit(&mut carrier, rate, 60, false);
+        let dry = authored_depth_hit(rate, 0.0, 0.0, None);
+        let center = authored_depth_hit(rate, 0.0, 0.5, Some(2.0));
+        let full = authored_depth_hit(rate, 0.0, 1.0, None);
 
-        for mode in [0.0, 1.0] {
-            let mut engine = engine_for(rate, FM_KICK_WIRE_ID);
-            engine.set_param("percussion_shaping", mode);
-            let modulated = hit(&mut engine, rate, 60, false);
-            assert!(
-                modulated != unmodulated,
-                "without an override, the kick's stock Tone must modulate it"
-            );
-
-            engine.set_pad_param(0, "mod_amount", 0.0);
-            let explicit_zero = hit(&mut engine, rate, 60, false);
+        assert!(peak(&dry) > 0.1);
+        assert!(center != dry && center != full);
+        assert_same_pcm(
+            &authored_depth_hit(rate, 1.0, 0.0, Some(2.0)),
+            &dry,
+            "Tone zero must remove shaped FM depth",
+        );
+        assert_same_pcm(
+            &authored_depth_hit(rate, 1.0, 1.0, Some(2.0)),
+            &full,
+            "Tone one must open the full shaped FM depth",
+        );
+        for (tone, depth) in [(0.25, 1.0), (0.5, 2.0), (0.75, 2.2)] {
             assert_same_pcm(
-                &explicit_zero,
-                &unmodulated,
-                &format!("{rate} Hz, shaping mode {mode}: zero depth must override Tone"),
+                &authored_depth_hit(rate, 1.0, tone, Some(2.0)),
+                &authored_depth_hit(rate, 0.0, 0.5, Some(depth)),
+                &format!("{rate} Hz: shaped Tone {tone} must render depth {depth}"),
             );
         }
+        assert_same_pcm(
+            &authored_depth_hit(rate, 1.0, 0.5, Some(8.0)),
+            &full,
+            "the shaped center must clamp authored depth to the kick maximum",
+        );
+        assert_same_pcm(
+            &authored_depth_hit(rate, 1.0, 0.25, Some(8.0)),
+            &authored_depth_hit(rate, 0.0, 0.5, None),
+            "shaping must use the clamped anchor",
+        );
+
+        for tone in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            assert_same_pcm(
+                &authored_depth_hit(rate, 0.0, tone, Some(2.0)),
+                &center,
+                "legacy authored depth stays fixed across Tone",
+            );
+            assert_same_pcm(
+                &authored_depth_hit(rate, 1.0, tone, None),
+                &authored_depth_hit(rate, 0.0, tone, None),
+                "without an authored depth, Tone uses the existing map",
+            );
+        }
+    }
+}
+
+#[test]
+fn fm_kick_keeps_legacy_zero_dry_and_can_open_shaped_zero() {
+    for rate in [44_100, 48_000] {
+        let dry = authored_depth_hit(rate, 0.0, 0.0, None);
+        let full = authored_depth_hit(rate, 0.0, 1.0, None);
+        for tone in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            assert_same_pcm(
+                &authored_depth_hit(rate, 0.0, tone, Some(0.0)),
+                &dry,
+                "legacy zero depth overrides any Tone",
+            );
+        }
+        assert_same_pcm(
+            &authored_depth_hit(rate, 1.0, 0.5, Some(0.0)),
+            &dry,
+            "an authored zero anchor at center Tone must be dry",
+        );
+        assert!(full != dry);
+        assert_same_pcm(
+            &authored_depth_hit(rate, 1.0, 1.0, Some(0.0)),
+            &full,
+            "bright Tone must open a shaped zero anchor",
+        );
     }
 }
 

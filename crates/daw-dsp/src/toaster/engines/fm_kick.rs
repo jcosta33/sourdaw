@@ -56,9 +56,21 @@ impl FmKickEngine {
             TUNE => self.tune_ratio = 2.0_f32.powf(value / 12.0),
             DECAY => self.decay_s = 0.024 + value * 0.192,
             TONE => self.mod_index = value * MAX_MOD_INDEX,
-            "mod_amount" => self.mod_index = value.min(MAX_MOD_INDEX),
+            "mod_amount" => self.set_authored_mod_amount(value, None),
             _ => {}
         }
+    }
+
+    pub(super) fn set_authored_mod_amount(&mut self, amount: f32, tone: Option<f32>) {
+        let anchor = amount.clamp(0.0, MAX_MOD_INDEX);
+        self.mod_index = match tone {
+            Some(tone) if tone < 0.5 => anchor * (tone.max(0.0) * 2.0),
+            Some(tone) if tone > 0.5 => {
+                let blend = tone.min(1.0) * 2.0 - 1.0;
+                anchor * (1.0 - blend) + MAX_MOD_INDEX * blend
+            }
+            _ => anchor,
+        };
     }
 
     pub fn trigger(&mut self, level: f32, sample_rate: f32) {

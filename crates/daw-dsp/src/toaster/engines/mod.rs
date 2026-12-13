@@ -348,7 +348,7 @@ impl DrumSynthEngine {
     pub(super) fn set_authored_fm_amount(&mut self, amount: f32, percussion_tone: Option<f32>) {
         match self {
             Self::FmPerc(engine) => engine.set_authored_mod_amount(amount, percussion_tone),
-            Self::FmKick(engine) => engine.set_param("mod_amount", amount),
+            Self::FmKick(engine) => engine.set_authored_mod_amount(amount, percussion_tone),
             _ => {}
         }
     }
