@@ -280,7 +280,6 @@ describe('device automation preserves real manual history', () => {
         externalPluginParameterStore.set({ byInstanceId: {} });
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             updateDeviceParam: (...args) => AudioEngine.updateDeviceParam(...args),
             resolveEligibleDeviceWriteTarget,
             getAllTracks: () => trackStore.value?.tracks ?? [],

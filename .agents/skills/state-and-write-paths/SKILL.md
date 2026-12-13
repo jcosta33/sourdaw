@@ -32,6 +32,8 @@ Unclassified state is how DAW truth corrupts: a store field that is half project
 
 Never invent a new category: fit the value or split it.
 
+Fermenter continuous patch controls write project truth through the whole-patch Command path; discrete selectors use `setDeviceParameter` and history. Runtime automation writes only engine state. Inject only the ports each path consumes.
+
 **Why:** two categories “fitting” means the design is mixed; split the value or the owner before coding.
 
 **Enforced by:** review only.
