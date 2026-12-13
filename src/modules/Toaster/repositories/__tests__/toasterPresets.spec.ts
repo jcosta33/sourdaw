@@ -161,6 +161,7 @@ describe('TOASTER_PRESETS', () => {
     it('stores the audible FM voicing controls on metallic pads', () => {
         const metallic = TOASTER_PRESETS.find((preset) => preset.id === 'fm-metallic');
 
+        expect(metallic?.kit.pads[0]).toMatchObject({ name: 'FM Kick', engineType: 'fm-kick', tune: 0 });
         expect(metallic?.kit.pads[1]?.engineParams).toEqual({
             mod_ratio: 2.3,
             mod_amount: 3,

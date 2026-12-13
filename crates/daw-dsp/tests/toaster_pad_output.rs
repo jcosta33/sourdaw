@@ -5,6 +5,7 @@ use daw_dsp::toaster::{
     engine::ToasterEngine,
     engines::{modal::ModalEngine, DrumEngineResources, DrumEngineType},
     pad::Pad,
+    pad::FM_KICK_WIRE_ID,
     voice::DrumVoice,
     ToasterInstance,
 };
@@ -138,6 +139,7 @@ const ENGINE_CASES: [(usize, &str); DrumEngineType::COUNT] = [
     (33, "Conga 808 High"),
     (34, "Brush"),
     (35, "Cross Stick"),
+    (FM_KICK_WIRE_ID as usize, "FM Kick"),
 ];
 
 /// One full hit (~427 ms at 48 kHz) on pad 0, concatenated L,R.

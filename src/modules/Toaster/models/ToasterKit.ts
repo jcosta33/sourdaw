@@ -6,6 +6,7 @@
 export type DrumEngineType =
     // Circuit-faithful 808
     | 'kick-808'
+    | 'fm-kick'
     | 'snare-808'
     | 'hihat-closed'
     | 'hihat-open'
