@@ -176,9 +176,9 @@ async function auditionPad(
     target: Awaited<ReturnType<typeof requireToasterProject>>,
     pad: { index: number; label: string }
 ) {
-    const padTrack = target.otherRows.filter(
-        (track) => track.parentId === target.trackId && track.outputId === target.trackId
-    )[pad.index];
+    const padTrack = target.otherRows
+        .filter((track) => track.parentId === target.trackId && track.outputId === target.trackId)
+        .at(pad.index);
     if (!padTrack) {
         throw new Error('The Toaster pad must have its own routed track');
     }
@@ -226,7 +226,7 @@ async function auditionPad(
             return peak;
         };
         const baselinePeak = readPeak(output);
-        window.toasterPadAudition = new Promise((collect) => {
+        window.toasterPadAudition = new Promise((resolve) => {
             button.addEventListener(
                 'click',
                 () => {
@@ -238,7 +238,7 @@ async function auditionPad(
                             requestAnimationFrame(measure);
                         } else {
                             output.disconnect(analyser);
-                            collect({
+                            resolve({
                                 peak,
                                 baselinePeak,
                                 sampleRate: context.sampleRate,
