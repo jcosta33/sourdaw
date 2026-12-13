@@ -495,7 +495,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         reverbMix: 0.2,
     }),
     kit('fm-metallic', {
-        percussion: METALLIC_PAIR,
+        percussion: [METALLIC_PAIR[0], { ...METALLIC_PAIR[1], volume: 1, pan: 0.4 }],
         pads: [
             { ...createDefaultPad(0), name: 'FM Kick', engineType: 'fm-kick', decay: 0.36, tone: 0.6, drive: 2 },
             {
