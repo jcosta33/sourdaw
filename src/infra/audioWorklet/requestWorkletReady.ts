@@ -4,10 +4,11 @@ export async function requestWorkletReady(
     node: AudioWorkletNode,
     request: object,
     operation: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    readyMessageType?: string
 ): Promise<void> {
     signal?.throwIfAborted();
-    const handshake = createReadyHandshake({ pluginName: operation });
+    const handshake = createReadyHandshake({ pluginName: operation, readyMessageType });
     const onMessage = (event: MessageEvent): void => {
         handshake.onMessage(event);
     };

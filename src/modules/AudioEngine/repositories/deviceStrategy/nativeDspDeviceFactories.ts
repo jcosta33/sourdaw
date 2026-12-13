@@ -17,6 +17,7 @@ import { isToasterDevice, createToasterNode } from '../../engine/ToasterNode';
 import { createTransientShaperNode, isTransientShaperDevice } from '../../engine/TransientShaperNode';
 import { type DeviceRuntimeOfflineFacts } from '../../models/BuiltinDeviceRuntime';
 import { type RuntimeDeviceControlTarget } from '../../models/RuntimeDeviceControl';
+import { registerOfflineWorkletPlan } from '../offlineScheduler/offlineWorkletPlans';
 
 import {
     type DeviceControllerRequest,
@@ -176,6 +177,29 @@ async function createFermenterOfflineNode(ctx: BaseAudioContext): Promise<Native
     return { ...bindChannelReleaseMelodicNotes(node), runtimeFailure: runtimeFailure.promise };
 }
 
+async function createToasterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
+    const runtimeFailure = createRuntimeFailureChannel();
+    const node = await createToasterNode(ctx, undefined, runtimeFailure.report);
+    try {
+        await node.ready;
+    } catch (error) {
+        node.destroy();
+        throw error;
+    }
+    const unregister =
+        node.admitOfflineNotes && ctx instanceof OfflineAudioContext
+            ? registerOfflineWorkletPlan(ctx, node.workletNode, node.admitOfflineNotes)
+            : undefined;
+    return {
+        ...bindPadNotes(node),
+        runtimeFailure: runtimeFailure.promise,
+        destroy() {
+            unregister?.();
+            node.destroy();
+        },
+    };
+}
+
 async function createLevainOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
     const runtimeFailure = createRuntimeFailureChannel();
     const node = await createLevainNode(ctx, undefined, runtimeFailure.report);
@@ -269,7 +293,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'toaster',
         matches: isToasterDevice,
-        create: async (ctx) => bindPadNotes(await createToasterNode(ctx)),
+        create: createToasterOfflineNode,
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {

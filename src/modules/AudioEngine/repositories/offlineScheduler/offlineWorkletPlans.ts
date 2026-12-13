@@ -1,27 +1,43 @@
-import { offlineFaustNotePlans } from './offlineFaustNotePlans';
+type AdmitWorkletPlan = (signal: AbortSignal) => Promise<void>;
+
+const offlineWorkletPlans = new WeakMap<OfflineAudioContext, Map<AudioWorkletNode, AdmitWorkletPlan>>();
+
+export function registerOfflineWorkletPlan(
+    ctx: OfflineAudioContext,
+    node: AudioWorkletNode,
+    prepare: AdmitWorkletPlan
+): () => void {
+    let plans = offlineWorkletPlans.get(ctx);
+    if (plans === undefined) {
+        plans = new Map();
+        offlineWorkletPlans.set(ctx, plans);
+    }
+    plans.set(node, prepare);
+    return () => plans.delete(node);
+}
 
 const claimedContexts = new WeakSet<OfflineAudioContext>();
 
-type NoteAdmissionCancel = {
+type WorkletAdmissionCancel = {
     isCancelled: () => boolean;
     createCancelError: () => Error;
 };
 
-export function prepareOfflineFaustNotes(
+export function prepareOfflineWorkletPlans(
     ctx: OfflineAudioContext,
-    cancelSource: NoteAdmissionCancel
+    cancelSource: WorkletAdmissionCancel
 ): Promise<void> | 'already-claimed' | undefined {
     if (claimedContexts.has(ctx)) {
         return 'already-claimed';
     }
-    const plans = offlineFaustNotePlans.get(ctx);
+    const plans = offlineWorkletPlans.get(ctx);
     if (plans === undefined || plans.size === 0) {
         return undefined;
     }
     // OfflineAudioContext is single-use. Keep this seal even if admission
     // fails, since some nodes may already have accepted the plan.
     claimedContexts.add(ctx);
-    offlineFaustNotePlans.delete(ctx);
+    offlineWorkletPlans.delete(ctx);
     return admit(plans);
 
     async function admit(pending: NonNullable<typeof plans>): Promise<void> {

@@ -480,6 +480,69 @@ describe('ToasterProcessor dispatch paths & process guards', () => {
         vi.stubGlobal('currentFrame', 0);
     });
 
+    it('acknowledges a complete offline plan before dispatching its notes in frame and posting order', async () => {
+        const proc = await loadProcessor();
+        const strike = vi.spyOn(ToasterInstanceMock.prototype, 'note_on');
+        const release = vi.spyOn(ToasterInstanceMock.prototype, 'note_off');
+        try {
+            send(proc, { type: 'init' });
+            send(proc, {
+                type: 'admit-offline-toaster-notes',
+                notes: [
+                    { type: 'noteOn', pad: 5, velocity: 100, note: 60, sampleFrame: 0 },
+                    { type: 'noteOff', pad: 5, sampleFrame: 137 },
+                    { type: 'noteOn', pad: 5, velocity: 91, note: 63, sampleFrame: 137 },
+                ],
+            });
+            expect(proc.port.postMessage).toHaveBeenNthCalledWith(2, { type: 'offline-toaster-notes-admitted' });
+            expect(strike).not.toHaveBeenCalled();
+            expect(release).not.toHaveBeenCalled();
+
+            const output = [new Float32Array(128), new Float32Array(128)];
+            proc.process([], [output]);
+            expect(strike).toHaveBeenCalledExactlyOnceWith(5, 100, 60);
+            expect(release).not.toHaveBeenCalled();
+
+            vi.stubGlobal('currentFrame', 128);
+            proc.process([], [output]);
+            expect(release).toHaveBeenCalledExactlyOnceWith(5);
+            expect(strike).toHaveBeenNthCalledWith(2, 5, 91, 63);
+            expect(release.mock.invocationCallOrder[0]).toBeLessThan(strike.mock.invocationCallOrder[1]!);
+        } finally {
+            strike.mockRestore();
+            release.mockRestore();
+        }
+    });
+
+    it('refuses offline notes after the first quantum even if the browser frame clock still reads zero', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        const output = [new Float32Array(128), new Float32Array(128)];
+        proc.process([], [output]);
+
+        send(proc, {
+            type: 'admit-offline-toaster-notes',
+            notes: [{ type: 'noteOn', pad: 5, velocity: 100, note: 60, sampleFrame: 0 }],
+        });
+        expect(proc.port.postMessage).toHaveBeenNthCalledWith(2, {
+            type: 'error',
+            message: 'Toaster offline notes arrived after rendering started',
+        });
+        expect(proc.process([], [output])).toBe(false);
+        expect(noteOnCalls).toEqual([]);
+    });
+
+    it('admits an empty plan for an initialized Toaster without queuing a hit', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        send(proc, { type: 'admit-offline-toaster-notes', notes: [] });
+
+        expect(proc.port.postMessage).toHaveBeenNthCalledWith(2, { type: 'offline-toaster-notes-admitted' });
+        const output = [new Float32Array(128), new Float32Array(128)];
+        proc.process([], [output]);
+        expect(noteOnCalls).toEqual([]);
+    });
+
     it('ignores messages before init and reports WASM instantiation errors', async () => {
         const proc = await loadProcessor();
         // Before init: every message is dropped (the ready guard).

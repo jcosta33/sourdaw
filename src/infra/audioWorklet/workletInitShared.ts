@@ -237,6 +237,8 @@ export type ReadyHandshakeResult = {
 export type CreateReadyHandshakeInput = {
     /** Human-readable name used in the timeout error message (e.g. 'BacteriaNode'). */
     pluginName: string;
+    /** Success discriminant, defaults to the initialization 'ready' message. */
+    readyMessageType?: string;
     /** Defaults to 10_000 ms — match the original inline value. */
     timeoutMs?: number;
 };
@@ -248,7 +250,7 @@ export type CreateReadyHandshakeInput = {
  * additional caller logic.
  */
 export function createReadyHandshake(input: CreateReadyHandshakeInput): ReadyHandshakeResult {
-    const { pluginName, timeoutMs = DEFAULT_INIT_TIMEOUT_MS } = input;
+    const { pluginName, readyMessageType = 'ready', timeoutMs = DEFAULT_INIT_TIMEOUT_MS } = input;
     let settled = false;
     let resolveFn: (data: Record<string, unknown>) => void = () => {};
     let rejectFn: (reason: Error) => void = () => {};
@@ -278,7 +280,7 @@ export function createReadyHandshake(input: CreateReadyHandshakeInput): ReadyHan
             return 'other';
         }
         const type = (data as { type?: unknown }).type;
-        if (type === 'ready') {
+        if (type === readyMessageType) {
             if (settled) {
                 return 'late';
             }

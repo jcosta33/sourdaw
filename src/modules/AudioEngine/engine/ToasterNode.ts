@@ -6,12 +6,19 @@
  */
 
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
+import { requestWorkletReady } from '#/infra/audioWorklet/requestWorkletReady';
 import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
 import { INIT_SAB_MESSAGE_TYPE } from '#/infra/audioWorklet/workletPortMessages';
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../models/ToasterAutomationParams';
+import {
+    TOASTER_OFFLINE_NOTES_ADMITTED,
+    type AdmitToasterOfflineNotes,
+    type ToasterNoteMessage,
+    type ToasterOfflineNote,
+} from '../models/ToasterOfflineNotes';
 import { TOASTER_PAD_PARAM_IDS } from '../models/ToasterPadParamIds';
 import toasterProcessorUrl from '../worklets/toasterProcessor.ts?worker&url';
 
@@ -141,6 +148,7 @@ export type ToasterNodeResult = {
     disconnect: () => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    admitOfflineNotes?: (signal: AbortSignal) => Promise<void>;
 };
 
 export function isToasterDevice(deviceType: string): boolean {
@@ -190,6 +198,39 @@ export async function createToasterNode(
         return gainNode;
     });
 
+    const offline = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;
+    const offlineLifetime = offline ? new AbortController() : null;
+    let offlineNotes: ToasterOfflineNote[] | null = offline ? [] : null;
+
+    function postNote(note: ToasterNoteMessage): void {
+        if (offlineLifetime === null) {
+            node.port.postMessage(note);
+            return;
+        }
+        if (offlineNotes === null) {
+            throw new Error('Toaster offline note plan is closed');
+        }
+        offlineNotes.push({ ...note, sampleFrame: note.sampleFrame ?? 0 });
+    }
+
+    async function admitOfflineNotes(signal: AbortSignal): Promise<void> {
+        if (offlineLifetime === null || offlineNotes === null) {
+            throw new Error('Toaster offline note plan is closed');
+        }
+        const request: AdmitToasterOfflineNotes = {
+            type: 'admit-offline-toaster-notes',
+            notes: offlineNotes.sort((left, right) => left.sampleFrame - right.sampleFrame),
+        };
+        offlineNotes = null;
+        await requestWorkletReady(
+            node,
+            request,
+            'Toaster offline note admission',
+            AbortSignal.any([signal, offlineLifetime.signal]),
+            TOASTER_OFFLINE_NOTES_ADMITTED
+        );
+    }
+
     let bypassed = false;
     let slot: TelemetrySlot | null =
         typeof SharedArrayBuffer === 'undefined' ? null : telemetryAllocator.allocateSlot();
@@ -215,6 +256,7 @@ export async function createToasterNode(
             return;
         }
         portClosed = true;
+        offlineLifetime?.abort(new Error('Toaster offline processor closed'));
         ctx.removeEventListener('statechange', handleContextStateChange);
         node.onprocessorerror = null;
         node.port.close();
@@ -235,6 +277,7 @@ export async function createToasterNode(
         }
         runtimeFaulted = true;
         releaseTelemetrySlot();
+        offlineLifetime?.abort(new Error(message));
         if (reportToOwner) {
             logger.warn('ToasterNode runtime fault (processor terminated):', message);
             try {
@@ -274,7 +317,7 @@ export async function createToasterNode(
         outputNode,
         noteOn(pad: number, velocity: number, midiNote: number = 60, sampleFrame?: number) {
             if (!bypassed) {
-                node.port.postMessage({
+                postNote({
                     type: 'noteOn',
                     pad,
                     velocity: Math.min(127, Math.max(0, velocity)),
@@ -284,7 +327,7 @@ export async function createToasterNode(
             }
         },
         noteOff(pad: number, sampleFrame?: number) {
-            node.port.postMessage({ type: 'noteOff', pad, sampleFrame });
+            postNote({ type: 'noteOff', pad, sampleFrame });
         },
         scheduleHit({ pad, velocity, midiNote = 60, sampleFrame, padParams, fillCondition }) {
             if (bypassed) {
@@ -386,6 +429,8 @@ export async function createToasterNode(
                 return;
             }
             destroyRequested = true;
+            offlineLifetime?.abort(new Error('Toaster offline processor was disposed'));
+            offlineNotes = null;
             if (!portClosed && ctx.state !== 'closed') {
                 node.port.postMessage({ type: 'resetPadDryRouting' });
             }
@@ -415,5 +460,6 @@ export async function createToasterNode(
             }
         },
         ready: readyPromise,
+        admitOfflineNotes: offline ? admitOfflineNotes : undefined,
     };
 }
