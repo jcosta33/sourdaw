@@ -41,6 +41,7 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'validation.yml',
     'nightly.yml',
     'nightly-evidence-report.yml',
+    'project-fields.yml',
     'quantum-measurements.yml',
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
@@ -196,6 +197,9 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
     },
     'guest-kernel-cache.yml': {
         seed: ['Checkout', 'Refresh signed Ubuntu package metadata', 'Seed the generic guest kernel archive cache'],
+    },
+    'project-fields.yml': {
+        reconcile: ['Checkout trusted main', 'Check project reconciliation', 'Reconcile open issues'],
     },
     'quantum-measurements.yml': {
         measure: [
