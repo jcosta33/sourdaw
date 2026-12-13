@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 
 import { type PadState, createDefaultKit } from '../../models/ToasterKit';
+import { fromToasterKitState } from '../../models/ToasterKitState';
+import { createDefaultToasterDeviceState } from '../../useCases/createDefaultToasterDeviceState';
 import { TOASTER_PRESETS } from '../toasterPresets';
 
 // Preset ids are the wire-format key used to look up a kit (getToasterPresetKit)
@@ -59,7 +61,9 @@ describe('TOASTER_PRESETS', () => {
     it('gives every kit exactly 16 pads addressed by their array index', () => {
         for (const preset of TOASTER_PRESETS) {
             expect(preset.kit.pads).toHaveLength(16);
-            expect(preset.kit.pads.map((pad) => pad.id)).toEqual(Array.from({ length: 16 }, (_, index) => index));
+            expect(preset.kit.pads.map((pad) => [pad.id, pad.midiNote])).toEqual(
+                Array.from({ length: 16 }, (_, index) => [index, 36 + index])
+            );
         }
     });
 
@@ -72,7 +76,7 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('builds Blank Flour from the legacy defaults with explicit factory voicing options', () => {
+    it('shares the new device percussion pair with Blank Flour and preserves the legacy fallback', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
         const legacyKit = createDefaultKit();
         const crash = legacyKit.pads[9]!;
@@ -89,12 +93,21 @@ describe('TOASTER_PRESETS', () => {
         }));
         pads[9] = { ...crash, engineParams: { ...crash.engineParams, resonator_tuning: 1, cymbal_articulation: 2 } };
         pads[10] = { ...ride, engineParams: { ...ride.engineParams, resonator_tuning: 1, cymbal_articulation: 1 } };
+        const authoredPair = fromToasterKitState(createDefaultToasterDeviceState()).pads.slice(14);
+        expect(authoredPair).toMatchObject([
+            { id: 14, midiNote: 50, name: 'FM Block', engineType: 'fm-perc' },
+            { id: 15, midiNote: 51, name: 'FM Bell', engineType: 'fm-perc' },
+        ]);
+        expect(legacyKit.pads.slice(14)).toMatchObject([
+            { id: 14, midiNote: 50, name: 'Perc 1', engineType: 'perc-generic' },
+            { id: 15, midiNote: 51, name: 'Perc 2', engineType: 'perc-generic' },
+        ]);
         expect(initPreset?.kit).toEqual({
             ...legacyKit,
             name: 'Blank Flour',
             circuitCrunch: true,
             modalVoicing: 'named',
-            pads,
+            pads: [...pads.slice(0, 14), ...authoredPair],
         });
     });
 

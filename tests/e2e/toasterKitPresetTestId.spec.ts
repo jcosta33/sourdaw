@@ -100,6 +100,7 @@ async function restoreLegacyAbsentToasterState(page: Page, trackId: string, devi
 
 declare global {
     var toasterAudioProbe: { node: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
+    var toasterPadAudition: Promise<{ peak: number; sampleRate: number }> | undefined;
 }
 
 async function readToasterRuntime(page: Page, deviceId: string) {
@@ -169,6 +170,73 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
     );
 }
 
+async function auditionPad(page: Page, target: { trackId: string; deviceId: string }, label: string) {
+    await expect
+        .poll(() =>
+            page.evaluate(
+                async ({ entryPath, trackId, deviceId }) => {
+                    const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                    return audio.getTrackStrip(trackId)?.deviceNodes.find((device) => device.deviceId === deviceId)
+                        ?.toasterControls?.ready;
+                },
+                { entryPath: ENTRY, ...target }
+            )
+        )
+        .toBe(true);
+    const trigger = page.getByRole('button', { name: `Trigger ${label}`, exact: true });
+    await trigger.evaluate(
+        async (button, { entryPath, trackId, deviceId }) => {
+            const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const device = audio
+                .getTrackStrip(trackId)
+                ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
+            const output = device?.outputNode;
+            if (
+                !device?.nodes.some((node) => node instanceof AudioWorkletNode) ||
+                !output ||
+                !(output.context instanceof AudioContext)
+            ) {
+                throw new Error('Toaster audition requires a live worklet');
+            }
+            const context = output.context;
+            await context.resume();
+            const analyser = context.createAnalyser();
+            analyser.fftSize = 4096;
+            output.connect(analyser);
+            const samples = new Float32Array(analyser.fftSize);
+            window.toasterPadAudition = new Promise((collect) => {
+                button.addEventListener(
+                    'click',
+                    () => {
+                        const end = context.currentTime + 0.75;
+                        let peak = 0;
+                        const measure = () => {
+                            analyser.getFloatTimeDomainData(samples);
+                            for (const sample of samples) {
+                                peak = Math.max(peak, Math.abs(sample));
+                            }
+                            if (context.currentTime < end) {
+                                requestAnimationFrame(measure);
+                            } else {
+                                output.disconnect(analyser);
+                                collect({ peak, sampleRate: context.sampleRate });
+                            }
+                        };
+                        measure();
+                    },
+                    { once: true }
+                );
+            });
+        },
+        { entryPath: ENTRY, ...target }
+    );
+    await trigger.click();
+    const witness = await page.evaluate(() => window.toasterPadAudition);
+    expect(witness?.peak, label).toBeGreaterThan(0.005);
+    expect(witness?.peak, label).toBeLessThan(0.5);
+    return witness;
+}
+
 test.describe('Toaster kit shelf and sequencer', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -188,6 +256,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const load808 = page.getByRole('button', { name: 'Load kit Sourdough 808', exact: true });
 
         await expect(closedHh).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Trigger FM Block', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Trigger FM Bell', exact: true })).toBeVisible();
         await expect(ch).toHaveCount(0);
         await expect(load808).toHaveAttribute('aria-pressed', 'false');
 
@@ -474,7 +544,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
             .toEqual({ project: committedProject, latestType: 'setToasterMasterGain' });
     });
 
-    test('the second Toaster replays its factory kit pick and reopens the saved kit', async ({ page }) => {
+    test('the second Toaster replays its factory kit pick and reopens the saved kit', async ({ page }, testInfo) => {
         const first = await requireToasterProject(page);
         const close = page.getByRole('button', { name: 'Close Toaster', exact: true });
         await close.click();
@@ -504,6 +574,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(before.rawHasChunk).toBe(false);
         expect(before.projectedHasChunk).toBe(false);
         await expect(rye).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByRole('button', { name: 'Trigger Perc 1', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Trigger Perc 2', exact: true })).toBeVisible();
         expect(beforeHistory.latestType).toBe('renameTrack');
 
         await rye.click();
@@ -513,12 +585,23 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(selected.rawHasChunk).toBe(true);
         expect(selected.projectedHasChunk).toBe(true);
         expect(selected.raw).toEqual(selected.projected);
+        expect(selected.raw.deviceState?.data.kit).toHaveProperty(
+            'pads.14',
+            expect.objectContaining({ name: 'FM Tick', midiNote: 50 })
+        );
+        expect(selected.raw.deviceState?.data.kit).toHaveProperty(
+            'pads.15',
+            expect.objectContaining({ name: 'CR-78 Ring', midiNote: 51 })
+        );
         expect(selected.otherRows).toEqual(before.otherRows);
         expect(selected.automation).toEqual(before.automation);
         expect(selected.history.latestType).toBe('setToasterFactoryKit');
         expect(selected.history.latestGroupId).toBeTruthy();
 
-        await page.getByRole('button', { name: 'Trigger Kick', exact: true }).click();
+        const beforeSave = [
+            await auditionPad(page, selected, 'FM Tick'),
+            await auditionPad(page, selected, 'CR-78 Ring'),
+        ];
         expect(await readTarget()).toEqual(selected);
 
         await undo.click();
@@ -584,6 +667,23 @@ test.describe('Toaster kit shelf and sequencer', () => {
             )
             .toEqual({ reopened: saved, latestType: history.latestType, latestGroupId: history.latestGroupId });
 
+        await page
+            .getByRole('grid', { name: /Track list/i })
+            .getByText('Kit history sentinel', { exact: true })
+            .click();
+        const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector' });
+        if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') {
+            await inspectorToggle.click();
+        }
+        await page.getByTestId(`device-card-${selected.deviceId}`).click();
+        const afterReopen = [
+            await auditionPad(page, selected, 'FM Tick'),
+            await auditionPad(page, selected, 'CR-78 Ring'),
+        ];
+        await testInfo.attach('toaster-percussion-audition', {
+            body: JSON.stringify({ beforeSave, afterReopen }, null, 2),
+            contentType: 'application/json',
+        });
         await expect(undo).toBeEnabled();
         await undo.click();
         await expect
