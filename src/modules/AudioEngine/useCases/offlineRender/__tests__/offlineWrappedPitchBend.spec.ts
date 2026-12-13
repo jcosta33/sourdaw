@@ -6,8 +6,8 @@ import * as synthVoices from '#/modules/Synth/useCases';
 import { projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
 import { type NoteExpressionControls } from '../../../engine/noteExpression';
-import { NativeDspDeviceStrategy } from '../../../repositories/deviceStrategy/NativeDspDeviceStrategy';
 import { type NativeDspNode } from '../../../repositories/deviceStrategy/nativeDspDeviceFactories';
+import { NativeDspDeviceStrategy } from '../../../repositories/deviceStrategy/NativeDspDeviceStrategy';
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
 import { schedulePendingSuspends } from '../schedulePendingSuspends';
