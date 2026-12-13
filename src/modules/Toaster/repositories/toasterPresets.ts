@@ -64,27 +64,25 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
     };
 }
 
-// A kit-wide trim would also move the 808's individually calibrated toms, congas and maracas.
-const SOURDOUGH_808_ACCENT_PAD_VOLUME = 0.544;
-
 export const TOASTER_PRESETS: ToasterKitPreset[] = [
     kit('init', 'Blank Flour', 'Empty 16-pad kit — start from scratch', ['init'], {}),
     kit('808-classic', 'Sourdough 808', 'Classic TR-808 electronic kit', ['808', 'classic', 'electronic', 'hip-hop'], {
         pads: [
+            // Trim these six by rendered level to preserve the calibrated percussion below.
             {
                 ...createDefaultPad(0),
                 name: 'Kick',
                 engineType: 'kick-808',
-                volume: SOURDOUGH_808_ACCENT_PAD_VOLUME,
+                volume: 0.502,
             },
-            { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-808', volume: SOURDOUGH_808_ACCENT_PAD_VOLUME },
+            { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-808', volume: 0.634 },
             {
                 ...createDefaultPad(2),
                 name: 'CH',
                 engineType: 'hihat-closed',
                 chokeGroup: 1,
                 decay: 0.2,
-                volume: SOURDOUGH_808_ACCENT_PAD_VOLUME,
+                volume: 0.502,
             },
             {
                 ...createDefaultPad(3),
@@ -92,10 +90,10 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 engineType: 'hihat-open',
                 chokeGroup: 1,
                 decay: 0.7,
-                volume: SOURDOUGH_808_ACCENT_PAD_VOLUME,
+                volume: 0.502,
             },
-            { ...createDefaultPad(4), name: 'Clap', engineType: 'clap', volume: SOURDOUGH_808_ACCENT_PAD_VOLUME },
-            { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot', volume: SOURDOUGH_808_ACCENT_PAD_VOLUME },
+            { ...createDefaultPad(4), name: 'Clap', engineType: 'clap', volume: 0.58 },
+            { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot', volume: 0.634 },
             // The resonators need individual pitch and level calibration to balance with the other percussion.
             {
                 ...createDefaultPad(6),

@@ -105,6 +105,25 @@ describe.each([44_100, 48_000, 96_000])('shipped Toaster six-pad accents at %d H
 });
 
 it.each([
+    { id: 'init', originalKickLevel: 0.74 },
+    { id: '808-classic', originalKickLevel: 0.8 },
+])('keeps the six isolated voices in balance across velocities on $id', ({ id, originalKickLevel }) => {
+    const state = getToasterPresetDeviceState(id);
+    expect(state).not.toBeNull();
+    const patch = projectToasterKitToNativePatch({ deviceState: state });
+    for (const velocity of [36, 80, 127]) {
+        const reductions = SIX_PADS.map((pad) => {
+            const accent = { rate: 48_000, order: [pad], velocity };
+            const originalLevel = pad === 0 ? originalKickLevel : 0.8;
+            const original = measureAccent({ ...patch, [`pad${pad}_volume`]: originalLevel }, accent);
+            const calibrated = measureAccent(patch, accent);
+            return 20 * Math.log10(calibrated.parentRms / original.parentRms);
+        });
+        expect(Math.max(...reductions) - Math.min(...reductions)).toBeLessThan(1);
+    }
+});
+
+it.each([
     { id: 'sp1200-crunch', order: SIX_PADS, routed: SIX_PADS },
     { id: 'glitch-bread', order: SIX_PADS.toReversed(), routed: [0, 1, 2, 4, 5] },
 ])('retains headroom when routed taps bypass the parent lo-fi on $id', ({ id, order, routed }) => {

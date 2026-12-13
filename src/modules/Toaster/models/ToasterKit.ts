@@ -234,8 +234,8 @@ export function withDefaultCymbalArticulation(pad: PadState): PadState {
     return pad;
 }
 
-// Trim the simultaneous accent at the pad source so the crash and ride keep their levels.
-const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.518, 0.56, 0.56, 0.56, 0.56, 0.56];
+// Calibrate the six voices by rendered level so the crash and ride keep their levels.
+const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.475, 0.641, 0.514, 0.514, 0.589, 0.641];
 
 export function withAuthoredDefaultPadVoicing(pad: PadState): PadState {
     const volume = AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES[pad.id];
