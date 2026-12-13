@@ -408,14 +408,21 @@ describe('ToasterProcessor allNotesOff', () => {
             .mockImplementationOnce(() => {
                 throw new Error('late trap');
             });
-        const output = [new Float32Array(128).fill(9), new Float32Array(128).fill(9)];
-        const padOutput = [new Float32Array(128).fill(9), new Float32Array(128).fill(9)];
-        expect(proc.process([[]], [output, padOutput])).toBe(false);
-        expect(output[0]).toEqual(new Float32Array(128));
-        expect(output[1]).toEqual(new Float32Array(128));
-        expect(padOutput[0]).toEqual(new Float32Array(128));
-        expect(padOutput[1]).toEqual(new Float32Array(128));
-        expect(proc.process([[]], [output, padOutput])).toBe(false);
+        const process = vi.spyOn(ToasterInstanceMock.prototype, 'process').mockImplementationOnce(() => {
+            new Float32Array(WASM_HEAP).fill(0.5);
+            return 0;
+        });
+        const outputs = Array.from({ length: 17 }, () => [
+            new Float32Array(128).fill(9),
+            new Float32Array(128).fill(9),
+        ]);
+        expect(proc.process([[]], outputs)).toBe(false);
+        for (const output of outputs) {
+            expect(output[0]).toEqual(new Float32Array(128));
+            expect(output[1]).toEqual(new Float32Array(128));
+        }
+        expect(proc.process([[]], outputs)).toBe(false);
+        expect(process).toHaveBeenCalledOnce();
         expect(postMessage).toHaveBeenCalledExactlyOnceWith({
             type: 'error',
             message: 'Audio processor failed',
