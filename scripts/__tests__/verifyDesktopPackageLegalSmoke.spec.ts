@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
+
 import { expect, it } from 'vitest';
+
 import { validateLegalSmoke } from '../verifyDesktopPackageLegalSmoke.ts';
 
 it('binds the complete exported census and decoded bytes to the observed package', () => {
@@ -39,11 +41,11 @@ it('binds the complete exported census and decoded bytes to the observed package
 });
 
 it('passes the original package hash to a producer and retains only compact receipts', async () => {
-    const { mkdtemp, mkdir, readFile, readdir, rm, writeFile } = await import('node:fs/promises');
+    const { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
-    const { join, resolve } = await import('node:path');
+    const { basename, dirname, join, resolve } = await import('node:path');
     const { spawnSync } = await import('node:child_process');
-    const root = await mkdtemp(join(tmpdir(), 'legal-smoke-test-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'legal-smoke-test-')));
     try {
         await mkdir(join(root, 'release/desktop'), { recursive: true });
         await writeFile(join(root, 'release/desktop/package.AppImage'), 'original package');
@@ -70,19 +72,24 @@ if (process.env.FAIL_PRODUCER) process.exit(1);
 `
         );
         const module = resolve('scripts/verifyDesktopPackageLegalSmoke.ts');
-        const run = (fail: boolean) =>
-            spawnSync(process.execPath, [module, 'appimage', fail ? 'failed-receipts' : 'receipts'], {
+        const run = (fail: boolean) => {
+            const env = { ...process.env, SOURDAW_PACKAGE_HEAD: 'a'.repeat(40) };
+            if (fail) {
+                env.FAIL_PRODUCER = '1';
+            }
+            return spawnSync(process.execPath, [module, 'appimage', fail ? 'failed-receipts' : 'receipts'], {
                 cwd: root,
-                env: { ...process.env, SOURDAW_PACKAGE_HEAD: 'a'.repeat(40), ...(fail ? { FAIL_PRODUCER: '1' } : {}) },
+                env,
                 encoding: 'utf8',
             });
+        };
         expect(run(false).status).toBe(0);
         const observed = JSON.parse(await readFile(join(root, 'observed.json'), 'utf8'));
         expect(observed.mode).toBe('--export-legal');
         expect(observed.sha256).toBe(createHash('sha256').update('original package').digest('hex'));
-        expect(observed.scratch).not.toContain(join(root, 'receipts') + '/');
+        expect(dirname(observed.scratch)).toBe(root);
         expect(await readdir(join(root, 'receipts'))).toEqual(['appimage-legal.json']);
-        expect(await readdir(root)).not.toContain(observed.scratch.split('/').at(-1));
+        expect(await readdir(root)).not.toContain(basename(observed.scratch));
         const evidence = await readFile(join(root, 'receipts/appimage-legal.json'), 'utf8');
         expect(evidence).not.toContain(Buffer.from('notice').toString('base64'));
         const zip = spawnSync(process.execPath, [module, 'zip', 'zip-receipts'], {

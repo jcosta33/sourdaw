@@ -101,10 +101,14 @@ async function runLegalSmoke(format: Format, output: string) {
             try {
                 await copyFile(receiptPath, join(destination, `${format}.json`));
             } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+                    throw error;
+                }
             }
         }
-        if (result.error) throw result.error;
+        if (result.error) {
+            throw result.error;
+        }
         assert(result.status === 0, 'legal export producer failed');
         const receipt = parseJsonWithUniqueKeys<unknown>(await readFile(receiptPath, 'utf8'), 'smoke receipt');
         const payload = await readExport(scratch, `legal-${format}-${sha256}.json`);

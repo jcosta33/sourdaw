@@ -132,6 +132,17 @@ function assertSupportedAttributes(attrs: string[]): void {
     }
 }
 
+function isolatedGitEnvironment(config: string): NodeJS.ProcessEnv {
+    return {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        GIT_CONFIG_GLOBAL: config,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_ATTR_NOSYSTEM: '1',
+        GIT_NO_LAZY_FETCH: '1',
+    };
+}
+
 export async function verifySourceLegal(head: string, checkout = resolve('.')): Promise<ProvenanceFile[]> {
     checkout = await realpath(checkout);
     assert.match(head, /^[0-9a-f]{40}$/u, 'SOURDAW_PACKAGE_HEAD must be a full commit SHA');
@@ -140,14 +151,7 @@ export async function verifySourceLegal(head: string, checkout = resolve('.')): 
     try {
         const config = join(temp, 'empty.gitconfig');
         await writeFile(config, '', { mode: 0o600, flag: 'wx' });
-        const env: NodeJS.ProcessEnv = {
-            PATH: process.env.PATH,
-            SystemRoot: process.env.SystemRoot,
-            GIT_CONFIG_GLOBAL: config,
-            GIT_CONFIG_NOSYSTEM: '1',
-            GIT_ATTR_NOSYSTEM: '1',
-            GIT_NO_LAZY_FETCH: '1',
-        };
+        const env = isolatedGitEnvironment(config);
         assert.equal(
             git(['rev-parse', 'HEAD'], checkout, env).toString().trim(),
             head,
