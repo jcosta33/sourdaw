@@ -473,6 +473,22 @@ export function projectAudioLoopPassSegments(input: AudioLoopPassInput): AudioLo
     );
 }
 
+/** Project playback segments, keeping a drawn first attack on one continuous read. */
+export function projectAudioPlaybackPassSegments(
+    input: AudioLoopPassInput & { isFirstIteration: boolean; fadeInBeats: number }
+): AudioLoopPassSegment[] {
+    const segments = projectAudioLoopPassSegments(input);
+    if (!input.isFirstIteration || !(input.fadeInBeats > 0)) {
+        return segments;
+    }
+    return coalesceInitialAudioPassSegments(
+        segments,
+        input.iterationStartBeat,
+        input.stretchRatio,
+        input.secondsAtBeat
+    );
+}
+
 /** Join only the initial run that reads one continuous source clock. */
 export function coalesceInitialAudioPassSegments(
     segments: AudioLoopPassSegment[],

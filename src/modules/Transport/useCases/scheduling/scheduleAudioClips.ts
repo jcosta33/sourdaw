@@ -8,7 +8,7 @@ import {
     getCompensationDelay,
     getCurrentTime,
 } from '#/modules/AudioEngine/useCases';
-import { coalesceInitialAudioPassSegments, projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import { projectAudioPlaybackPassSegments, projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 import {
     applyGainCurveAnchorsToParam,
     envelopeGainDbToLinear,
@@ -506,7 +506,7 @@ function emitAudioPart(
         }
 
         const secondsAtBeat = (beat: number) => secondsBetweenBeats(changes, 0, beat, transport.tempo);
-        const projectedSegments = projectAudioLoopPassSegments({
+        const passSegments = projectAudioPlaybackPassSegments({
             clip,
             loopLengthBeats: loopLen,
             iterationStartBeat: iterStartBeat,
@@ -514,11 +514,9 @@ function emitAudioPart(
             stretchRatio,
             tempoAtClipStart: clipTempo,
             secondsAtBeat,
+            isFirstIteration: isFirstIter,
+            fadeInBeats: clip.fadeInBeats,
         });
-        const passSegments =
-            isFirstIter && clip.fadeInBeats > 0
-                ? coalesceInitialAudioPassSegments(projectedSegments, iterStartBeat, stretchRatio, secondsAtBeat)
-                : projectedSegments;
 
         // The pass head's time is read before `now`, in the same order
         // the single-source read always used: the two clock reads are
