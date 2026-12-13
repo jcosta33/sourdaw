@@ -117,9 +117,7 @@ export function logReviewRoundFreezeAtThreshold(
             reviews(number),
             comments(number)
         );
-        if (requestChanges >= REVIEW_ROUND_FREEZE_THRESHOLD) {
-            warnReviewRoundsAtThreshold(number, requestChanges, log);
-        }
+        warnReviewRoundsAtThreshold(number, requestChanges, log);
     } catch {
         // Never refuse a repair because the public round history was unreadable.
     }

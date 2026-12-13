@@ -6283,6 +6283,23 @@ describe('fresh reviewer dossier publication', () => {
             });
         }
 
+        it('logs the escalation warning before approval context refuses an unreadable manifest', () => {
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                manifest: { pr: number, baseRefName: 'main', headSha: head },
+                approvalContextReadsManifest: true,
+                publicReviews: requestChangesRounds(REVIEW_ROUND_FREEZE_THRESHOLD),
+            });
+            try {
+                expect(() => publishReview(number, fixture.port)).toThrow(/invalid review bundle context/u);
+                expect(fixture.calls).toContain('approvalContext');
+                expect(fixture.calls).not.toContain('post');
+                expectEscalationWarning(fixture.logs, REVIEW_ROUND_FREEZE_THRESHOLD);
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
         it('publishes a fresh review below the threshold without the escalation warning', () => {
             const fixture = dossierFixture({
                 plan: riskPlan(),
