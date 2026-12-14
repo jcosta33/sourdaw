@@ -29,6 +29,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { arrangementStore, defaultArrangementId } from '#/modules/Project/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
@@ -185,6 +186,18 @@ describe('reverseClip command routes', () => {
             }
         );
         configureAutomergeStoragePort(null);
+        arrangementStore.set({
+            arrangements: [
+                {
+                    id: defaultArrangementId,
+                    name: 'Arrangement 1',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+            activeArrangementId: defaultArrangementId,
+        });
         resetCrdtProjectAuthority('reverse clip batch route');
         removeCrdtDoc('root');
         createCrdtDoc('root');
@@ -207,6 +220,18 @@ describe('reverseClip command routes', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        arrangementStore.set({
+            arrangements: [
+                {
+                    id: defaultArrangementId,
+                    name: 'Arrangement 1',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+            activeArrangementId: defaultArrangementId,
+        });
         flushAutomergeStorageWrites();
         removeCrdtDoc('root');
         configureAutomergeStoragePort(null);
@@ -440,6 +465,63 @@ describe('reverseClip command routes', () => {
             expect(readClip('verse')?.audioBufferId).toMatch(/^reversed-command-/);
             expect(readClip('verse')?.name).toBe('Verse (reversed)');
             expect(getCachedAudioBuffer({ bufferId: '' })).toBeNull();
+        });
+
+        it('refuses a supplied reversed buffer id held only by an inactive arrangement, leaving the cache, clips, and history unchanged', async () => {
+            arrangementStore.set({
+                activeArrangementId: defaultArrangementId,
+                arrangements: [
+                    {
+                        id: defaultArrangementId,
+                        name: 'Arrangement 1',
+                        tracks: { tracks: [], selectedTrackId: null },
+                        automation: { lanes: [] },
+                        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                    },
+                    {
+                        id: 'arr-inactive',
+                        name: 'Arrangement 2',
+                        tracks: {
+                            tracks: [
+                                TrackDummy.create({
+                                    id: 't-inactive',
+                                    clips: [
+                                        ClipDummy.create({
+                                            id: 'ic1',
+                                            trackId: 't-inactive',
+                                            audioBufferId: 'inactive-shared',
+                                        }),
+                                    ],
+                                }),
+                            ],
+                            selectedTrackId: null,
+                        },
+                        automation: { lanes: [] },
+                        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                    },
+                ],
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'inactive-shared' })).toBeNull();
+            const tracksBefore = JSON.stringify(trackStore.value);
+
+            let error: unknown;
+            try {
+                await executeAppAction({
+                    type: 'reverseClip',
+                    payload: { clipId: 'verse', reversedBufferId: 'inactive-shared' },
+                });
+            } catch (err) {
+                error = err;
+            }
+
+            expect(isAppActionConflictError(error)).toBe(true);
+            expect(error).toMatchObject({
+                name: 'AppActionConflictError',
+                message: expect.stringContaining('Audio buffer "inactive-shared" already exists'),
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'inactive-shared' })).toBeNull();
+            expect(JSON.stringify(trackStore.value)).toBe(tracksBefore);
+            expect(undoHistoryStore.value?.past.length).toBe(0);
         });
     });
 });

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { undoHistoryStore } from '#/modules/Command/stores';
+import { arrangementStore, defaultArrangementId } from '#/modules/Project/stores';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 
 import { reverseClip } from '../reverseClip';
@@ -188,6 +189,18 @@ describe('reverseClip', () => {
     });
 
     afterEach(() => {
+        arrangementStore.set({
+            arrangements: [
+                {
+                    id: defaultArrangementId,
+                    name: 'Arrangement 1',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+            activeArrangementId: defaultArrangementId,
+        });
         vi.restoreAllMocks();
     });
 
@@ -1053,6 +1066,118 @@ describe('reverseClip', () => {
         } finally {
             undoHistoryStore.set({ past: [], future: [] });
         }
+    });
+
+    it('refuses a reversedBufferId held by an inactive arrangement and succeeds with a fresh id', () => {
+        const mockClip = { id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' };
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 'track-1', clips: [mockClip] }],
+        });
+        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+            bufferId === 'buf1'
+                ? {
+                      numberOfChannels: 1,
+                      length: 4,
+                      sampleRate: 44100,
+                      getChannelData: vi.fn(() => new Float32Array(4)),
+                  }
+                : null
+        );
+        mocks.updateClip.mockImplementation(
+            (_clipId: string, updater: (candidate: typeof mockClip) => typeof mockClip) => {
+                updater(mockClip);
+                return true;
+            }
+        );
+        mockCtx.createBuffer.mockReturnValue({
+            numberOfChannels: 1,
+            length: 4,
+            getChannelData: vi.fn(() => new Float32Array(4)),
+        });
+        arrangementStore.set({
+            activeArrangementId: defaultArrangementId,
+            arrangements: [
+                {
+                    id: defaultArrangementId,
+                    name: 'Arrangement 1',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+                {
+                    id: 'arr-inactive',
+                    name: 'Arrangement 2',
+                    tracks: {
+                        tracks: [
+                            {
+                                id: 't-inactive',
+                                name: 'Audio Inactive',
+                                kind: 'audio',
+                                muted: false,
+                                soloed: false,
+                                armed: false,
+                                gain: 0.8,
+                                pan: 0,
+                                color: '#ff0000',
+                                clips: [
+                                    {
+                                        id: 'ic1',
+                                        trackId: 't-inactive',
+                                        name: 'Inactive Clip',
+                                        startBeat: 0,
+                                        endBeat: 4,
+                                        type: 'audio',
+                                        audioBufferId: 'inactive-shared',
+                                        fadeInBeats: 0,
+                                        fadeOutBeats: 0,
+                                        gain: 1,
+                                        color: '#ff0000',
+                                        locked: false,
+                                        muted: false,
+                                    },
+                                ],
+                                devices: [],
+                                sends: [],
+                                midiFx: [],
+                                frozen: false,
+                                freezeState: { status: 'unfrozen' },
+                                parentId: null,
+                                collapsed: false,
+                                inputMonitoring: 'auto',
+                                hidden: false,
+                                disabled: false,
+                                height: 80,
+                                outputId: 'master',
+                                automationMode: 'read',
+                                groupId: null,
+                                soloSafe: false,
+                                notes: '',
+                                inputId: null,
+                                activeAlternativeId: 'alt-1',
+                                alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+                                vcaGroupId: null,
+                                midiOutputTrackId: null,
+                                followChordTrack: false,
+                            },
+                        ],
+                        selectedTrackId: null,
+                    },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+        });
+
+        expect(reverseClip('c1', 'inactive-shared')).toBe(false);
+        expect(mockCtx.createBuffer).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.updateClip).not.toHaveBeenCalled();
+        expect(mocks.clearClipPitchAnalysis).not.toHaveBeenCalled();
+
+        expect(reverseClip('c1', 'fresh-id')).toBe(true);
+        expect(mocks.cacheAudioBuffer).toHaveBeenCalledWith(expect.objectContaining({ bufferId: 'fresh-id' }));
+        expect(mocks.updateClip).toHaveBeenCalledOnce();
+        expect(mocks.clearClipPitchAnalysis).toHaveBeenCalledWith('c1');
     });
 
     describe('canonical source entry', () => {
