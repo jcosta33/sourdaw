@@ -34,6 +34,8 @@ type ChordVoicing = {
 type BarWriter = (barIndex: number, relativeStart: number, absoluteStart: number) => MidiNote[];
 
 const BEATS_PER_BAR = 4;
+const REPRISE_RIM_LEAD_IN = SECTION.fadeOutro - BEATS_PER_BAR;
+const WARM_FADE_RIM_END = SECTION.end - BEATS_PER_BAR * 2;
 
 const GROOVE = [
     { name: 'Dusty Pocket', startBeat: SECTION.pocketA, endBeat: SECTION.lanternHook },
@@ -355,6 +357,11 @@ function rimBar(relativeStart: number, velocity: number): MidiNote[] {
     return [hit(pitch, relativeStart + 1, 0.16, velocity), hit(pitch, relativeStart + 3, 0.16, velocity)];
 }
 
+function lateRimVelocity(absoluteStart: number): number {
+    const cycle = Math.floor(absoluteStart / BEATS_PER_BAR) % 4;
+    return cycle === 3 ? 56 : 42 + cycle * 4;
+}
+
 function shakerBar(relativeStart: number, barIndex: number): MidiNote[] {
     const pitch = drumPitch(ACTIVE_TOASTER_PADS.shaker);
     const notes: MidiNote[] = [];
@@ -434,21 +441,30 @@ function addDrumMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): vo
         notesByClipId,
         (barIndex, relativeStart) => rimBar(relativeStart, 60 + (barIndex % 3) * 4)
     );
-    const lateRim = (_barIndex: number, relativeStart: number, absoluteStart: number): MidiNote[] => {
-        if (absoluteStart < 220 || absoluteStart >= 248) {
-            return [];
-        }
-        const cycle = Math.floor(absoluteStart / 4) % 4;
-        return rimBar(relativeStart, cycle === 3 ? 56 : 42 + cycle * 4);
-    };
     addBarSection(
         rim,
         'Late Night Reprise',
         { startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro },
         notesByClipId,
-        lateRim
+        (_barIndex, relativeStart, absoluteStart) => {
+            if (absoluteStart < REPRISE_RIM_LEAD_IN) {
+                return [];
+            }
+            return rimBar(relativeStart, lateRimVelocity(absoluteStart));
+        }
     );
-    addBarSection(rim, 'Warm Fade', { startBeat: SECTION.fadeOutro, endBeat: SECTION.end }, notesByClipId, lateRim);
+    addBarSection(
+        rim,
+        'Warm Fade',
+        { startBeat: SECTION.fadeOutro, endBeat: SECTION.end },
+        notesByClipId,
+        (_barIndex, relativeStart, absoluteStart) => {
+            if (absoluteStart >= WARM_FADE_RIM_END) {
+                return [];
+            }
+            return rimBar(relativeStart, lateRimVelocity(absoluteStart));
+        }
+    );
 
     const shaker = padTrack(tracks, ACTIVE_TOASTER_PADS.shaker);
     addBarSection(

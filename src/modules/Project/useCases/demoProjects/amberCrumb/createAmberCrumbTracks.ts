@@ -44,7 +44,15 @@ export type AmberCrumbTracks = {
     orderedTracks: Track[];
 };
 
-const TOASTER_PANS = [0, -6, 14, 18, -12, 22, -16, 10] as const;
+const TOASTER_PANS = [0, -6, 14, 18, -10, -12, -16, 8, 16, -20, 20, 10, -14, 22, -8, 12] as const;
+
+function panAt(padIndex: number): number {
+    const pan = TOASTER_PANS[padIndex];
+    if (pan === undefined) {
+        throw new Error(`Amber Crumb is missing a pan for Toaster pad ${padIndex}`);
+    }
+    return pan;
+}
 
 function deviceId(track: Track, type: string, role: string): string {
     const device = track.devices.find((candidate) => candidate.type === type);
@@ -74,7 +82,7 @@ function createToasterFolder(buses: AmberCrumbBuses): Pick<AmberCrumbTracks, 'to
             deviceType: 'toaster',
             color: `oklch(0.47 0.055 ${25 + padIndex * 24})`,
             gain: 0.62,
-            pan: TOASTER_PANS[padIndex] ?? 0,
+            pan: panAt(padIndex),
         });
         pad.devices = [];
         pad.outputId = toasterFolder.id;

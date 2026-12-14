@@ -467,6 +467,7 @@ function expectColdReopenPreservesDurableState(): void {
     expect(originalRaw.pitchBendByClipId).toEqual({});
     expect(originalRaw.automationLanes).toHaveLength(8);
     expect(originalRaw.chordTrack.events).toHaveLength(32);
+    expect(originalRaw.chordTrack.enabled, 'persisted chord track enabled').toBe(true);
 
     flushAutomergeStorageWrites();
     const loaded = Automerge.load<RawProjectRoot>(Automerge.save(current));
@@ -744,12 +745,14 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
     for (const slot of groove.slots) {
         expect(slot.timingOffset).toBeCloseTo(0.12 / 0.25, 10);
     }
-    expect(grooveTemplateStore.value?.assignments).toContainEqual({
-        consumerType: 'sequencer',
-        consumerId: 'project',
-        templateId: 'amber-crumb-mpc-swing',
-        amount: 0.64,
-    });
+    expect(grooveTemplateStore.value?.assignments, 'exclusive project groove assignment').toEqual([
+        {
+            consumerType: 'sequencer',
+            consumerId: 'project',
+            templateId: 'amber-crumb-mpc-swing',
+            amount: 0.64,
+        },
+    ]);
     const straightOffbeatSixteenths: number[] = [];
     const doubleBakedSwing: number[] = [];
     for (const track of playableTracks) {
@@ -787,6 +790,7 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         assert.isDefined(cycleChord);
         return [beat, cycleChord[0], cycleChord[1], 8];
     });
+    expect(chordTrackStore.value?.enabled, 'chord track enabled').toBe(true);
     expect(
         chordTrackStore.value?.events.map((event) => [event.beat, event.root, event.quality, event.duration])
     ).toEqual(expectedChords);
