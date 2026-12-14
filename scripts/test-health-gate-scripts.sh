@@ -214,6 +214,7 @@ const workflow = parse(readFileSync(process.env.WORKFLOW_PATH, 'utf8'));
 const validationWorkflow = parse(readFileSync(process.env.VALIDATION_WORKFLOW_PATH, 'utf8'));
 const heavyWorkflow = parse(readFileSync(process.env.HEAVY_WORKFLOW_PATH, 'utf8'));
 const nightly = parse(readFileSync(process.env.NIGHTLY_PATH, 'utf8'));
+const projectFields = parse(readFileSync(`${process.env.REPO_ROOT}/.github/workflows/project-fields.yml`, 'utf8'));
 const hostedQuantumMeasurement = parse(
     readFileSync(`${process.env.REPO_ROOT}/.github/workflows/quantum-measurements.yml`, 'utf8')
 );
@@ -506,6 +507,7 @@ try {
         'validation.yml': validationWorkflow,
         'heavy-gates.yml': heavyWorkflow,
         'nightly.yml': nightly,
+        'project-fields.yml': projectFields,
         'quantum-measurements.yml': hostedQuantumMeasurement,
         'wasm-artifacts.yml': hostedWasm,
         'desktop-package-smoke.yml': desktopPackageSmoke,
@@ -553,6 +555,7 @@ for (const [file, parsed] of [
     ['validation.yml', validationWorkflow],
     ['heavy-gates.yml', heavyWorkflow],
     ['nightly.yml', nightly],
+    ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
@@ -1230,6 +1233,7 @@ for (const [file, parsed] of [
     ['validation.yml', validationWorkflow],
     ['heavy-gates.yml', heavyWorkflow],
     ['nightly.yml', nightly],
+    ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
@@ -1289,6 +1293,7 @@ const workflowsByFile = {
     'validation.yml': validationWorkflow,
     'heavy-gates.yml': heavyWorkflow,
     'nightly.yml': nightly,
+    'project-fields.yml': projectFields,
     'quantum-measurements.yml': hostedQuantumMeasurement,
     'wasm-artifacts.yml': hostedWasm,
     'desktop-package-smoke.yml': desktopPackageSmoke,
@@ -1790,6 +1795,7 @@ for (const [file, parsed] of [
     ['validation.yml', validationWorkflow],
     ['heavy-gates.yml', heavyWorkflow],
     ['nightly.yml', nightly],
+    ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],

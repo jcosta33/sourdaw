@@ -596,6 +596,25 @@ describe('check-dependency-boundaries', () => {
     const ALIASED_VALUE_EDGE = ['local', 'aliased', 'aliased-tsconfig'];
     const ALIASED_TYPE_EDGE = [...ALIASED_VALUE_EDGE, 'type-only'];
 
+    it('keeps private presentation companions behind module and write boundaries', () => {
+        const helper = 'src/modules/Yeast/presentations/helpers/previews/createYeastPreviewPresenter.ts';
+        const renderer = 'src/modules/Yeast/presentations/renderers/createYeastPreviewCanvasRenderer.ts';
+        const ownView = 'src/modules/Yeast/presentations/views/YeastPreviewSurface.tsx';
+        const foreignView = 'src/modules/Other/presentations/views/Other.tsx';
+        const edge = (from: string, to: string): string[] =>
+            rulesReportingEdge(mainConfig, { from, to, dependencyTypes: ALIASED_VALUE_EDGE });
+
+        expect(edge(ownView, helper)).toEqual([]);
+        expect(edge(ownView, renderer)).toEqual([]);
+        expect(edge(foreignView, helper)).toContain('cross-module-index-only');
+        expect(edge(foreignView, renderer)).toContain('cross-module-index-only');
+        expect(
+            edge('src/modules/Yeast/presentations/helpers/rackActions.ts', 'src/modules/Command/useCases/index.ts')
+        ).toEqual([]);
+        expect(edge(helper, 'src/modules/Yeast/repositories/read.ts')).toContain('presentation-no-direct-repositories');
+        expect(edge('src/modules/Yeast/useCases/run.ts', helper)).toContain('business-no-presentations');
+    });
+
     it.each([
         [
             'an own module-root barrel',

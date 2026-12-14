@@ -50,7 +50,9 @@ Inside `src/modules/Arrangement/`, import relatively (`../stores/trackStore`, `.
 
 ### 3. Stores are a public read contract; writes stay with the owner
 
-Foreign modules read a store by subscribing with `useStore` (`#/infra/store/useStore`) or a selector. They never call `store.set` on a foreign store (ESLint `sourdaw/no-foreign-store-write`, **error**); mutations go through the owning module's use cases or `executeAppAction` (`#/modules/Command/useCases`). The owner itself writes a CRDT-backed store only from its handler or use case while an action's transaction is open — canonical rule in `state-and-write-paths` rule 3. A dispatch a person triggered goes through `executeUserAppAction` from the same barrel (canonical: `ui-patterns` rule 8). Leaf components must not import a business store **directly** (**error** `components-no-business-store-access`).
+Foreign modules read a store by subscribing with `useStore` (`#/infra/store/useStore`) or a selector. They never call `store.set` on a foreign store (Oxlint `sourdaw/no-foreign-store-write`, **error**); mutations go through the owning module's use cases or `executeAppAction` (`#/modules/Command/useCases`). The owner itself writes a CRDT-backed store only from its handler or use case while an action's transaction is open — canonical rule in `state-and-write-paths` rule 3. A dispatch a person triggered goes through `executeUserAppAction` from the same barrel (canonical: `ui-patterns` rule 8). Leaf components must not import a business store **directly** (**error** `components-no-business-store-access`).
+
+The scoped Oxlint rule catches named foreign store instances and their local const aliases calling `set` or `update`. It does not prove that an exported function, callback, or wrapper preserves ownership. Review those paths and use narrow owner operations without introducing heavier barrel cycles. See [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
 
 **Why:** global visibility without global mutability keeps undo, CRDT, and invariants in one place.
 
@@ -72,6 +74,8 @@ Modules follow the tier order and form no cycle. `scripts/boundaries/dependency-
 
 ### 5. Leaf components stay dumb; composition shells use barrels
 
+Place module-private display lifecycle coordination and view-side gesture adapters in `presentations/helpers/`, and drawing and hit testing in `presentations/renderers/`. Gesture adapters dispatch through the established action route; business decisions and writes remain in their use cases.
+
 Views and hooks may import foreign contract barrels. Leaf `presentations/components/` and `src/components/` must not reach business stores or useCases **directly** (`components-no-business-store-access`, `components-no-usecase-access`) or **transitively** (`components-no-usecase-transitively`), must not import presentation stores (`components-no-presentation-store-access`), and must not import views (`components-no-view-access`). Shared UI, app, and routes are contract-barrel-only (`external-module-contracts-only`). Same-module presentation code never imports repositories (`presentation-no-direct-repositories`), handlers (`presentation-no-direct-handlers`), services, validators or transformers (`presentation-no-direct-services-validators-transformers`), or `engine/`, `runtime/`, `worklets/` and `workers/` (`presentation-no-engine-runtime-imports`); cross-module private paths are closed by `cross-module-index-only`. The other direction is closed too: non-presentation code never imports `presentations/stores/` or `presentations/context/`, even inside its own module (`presentation-stores-private-even-intra-module`, `presentation-context-private-even-intra-module`). All are **error**.
 
 **Why:** leaf components that own business calls become untestable mini-views and trip the reachability gate.
@@ -85,6 +89,10 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 ### 7. Repositories touch metal; engine does not import repositories
 
 I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
+
+Model artifact HTTP and platform hashing belong in repositories. Keep consent, admission,
+integrity decisions, cancellation and operation state at the use case; an artifact repository may
+validate bytes before admitting them to its own cache.
 
 Repository state projections connect explicitly in lifecycle initialization, own an idempotent subscription, and detach on teardown.
 

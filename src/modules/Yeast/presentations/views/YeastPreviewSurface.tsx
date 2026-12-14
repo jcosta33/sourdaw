@@ -7,10 +7,14 @@ import { type YeastRuntimeStatus } from '../../models/YeastProcessorProjection';
 import { subscribeYeastPreviewRevision } from '../../stores/yeastPreviewRevision';
 import { resetYeastPreviewCapture } from '../../useCases/resetYeastPreviewCapture';
 import { subscribeYeastPreview } from '../../useCases/subscribeYeastPreview';
-import { createYeastPreviewCanvasRenderer } from '../createYeastPreviewCanvasRenderer';
-import { createYeastPreviewPresenter } from '../createYeastPreviewPresenter';
+import { createYeastPreviewPresenter } from '../helpers/previews/createYeastPreviewPresenter';
+import { createYeastPreviewCanvasRenderer } from '../renderers/createYeastPreviewCanvasRenderer';
 
-import type { YeastPreviewFeedback, YeastPreviewScope, YeastPreviewUnavailableReason } from '../YeastPreviewTypes';
+import type {
+    YeastPreviewFeedback,
+    YeastPreviewScope,
+    YeastPreviewUnavailableReason,
+} from '../helpers/previews/YeastPreviewTypes';
 
 function requestPreviewFrame(callback: FrameRequestCallback): number {
     return window.requestAnimationFrame(callback);
