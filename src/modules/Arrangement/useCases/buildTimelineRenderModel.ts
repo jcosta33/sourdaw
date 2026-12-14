@@ -12,6 +12,7 @@ import {
 } from '#/modules/Transport/stores';
 import { getTimeSignatureAtBeat } from '#/modules/Transport/useCases';
 
+import { type TakeLane } from '../models/TakeLane';
 import {
     type TimelineRenderModel,
     type TrackRenderModel,
@@ -40,6 +41,17 @@ import { readShowHiddenTracks } from './timelineEditing/readShowHiddenTracks';
 
 function defaultViewportWidth(): number {
     return typeof window !== 'undefined' ? window.innerWidth : 1920;
+}
+
+function hasAudibleCompProgramme(compLane: TakeLane | undefined): boolean {
+    if (!compLane) {
+        return false;
+    }
+    return (
+        compLane.activeCompRegions.length > 0 ||
+        (compLane.baseGapAudioSources?.length ?? 0) > 0 ||
+        compLane.takes.some((take) => take.selected && take.endBeat > take.startBeat)
+    );
 }
 
 // §143.1 — During recording, buildTimelineRenderModel is called on every
@@ -285,11 +297,7 @@ export function buildTimelineRenderModel(
         const mappedTracks: TrackRenderModel[] = visibleTracks.map((track, index) => {
             const baseHeight = getTimelineTrackHeight(track, trackHeightScale, trackHeightPreview);
             const compLane = takeLaneState?.lanes.find((lane) => lane.trackId === track.id);
-            const hasAudibleProgramme =
-                compLane !== undefined &&
-                (compLane.activeCompRegions.length > 0 ||
-                    (compLane.baseGapAudioSources?.length ?? 0) > 0 ||
-                    compLane.takes.some((take) => take.selected && take.endBeat > take.startBeat));
+            const hasAudibleProgramme = hasAudibleCompProgramme(compLane);
             const programmeByClip = new Map<string, AudioWaveformProgrammePart[]>();
             if (hasAudibleProgramme) {
                 for (const resolved of resolveCompingProgramme(track.id, track.clips, takeLaneState, timeline)) {

@@ -126,4 +126,110 @@ describe('tempoAudioSourceCoverage', () => {
             })
         ).toBe(false);
     });
+
+    it('requires no gap captures when activeCompRegions is empty and all takes are unselected', () => {
+        const document = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 'audio',
+                        activeAlternativeId: 'main',
+                        clips: [
+                            {
+                                id: 'source',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 12,
+                                audioBufferId: 'bursts',
+                                audioOffsetBeats: 8,
+                            },
+                        ],
+                        alternatives: [],
+                    },
+                ],
+            },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'audio',
+                        activeCompRegions: [],
+                        takes: [
+                            {
+                                id: 'unselected',
+                                clipId: 'source',
+                                name: 'Unselected',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: false,
+                                sourceOffsetBeats: 4,
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        const requirements = getTempoAudioSourceRequirements(document);
+        expect(requirements).not.toBeNull();
+        expect(requirements?.gaps).toEqual([]);
+    });
+
+    it('prefers full-span activeCompRegions over a partial selected take and requires no gap captures', () => {
+        const document = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 'audio',
+                        activeAlternativeId: 'main',
+                        clips: [
+                            {
+                                id: 'source',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 12,
+                                audioBufferId: 'bursts',
+                                audioOffsetBeats: 8,
+                            },
+                        ],
+                        alternatives: [],
+                    },
+                ],
+            },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'audio',
+                        activeCompRegions: [{ startBeat: 0, endBeat: 12, takeId: 'full' }],
+                        takes: [
+                            {
+                                id: 'partial-selected',
+                                clipId: 'source',
+                                name: 'Partial Selected',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                                sourceOffsetBeats: 4,
+                            },
+                            {
+                                id: 'full',
+                                clipId: 'source',
+                                name: 'Full',
+                                startBeat: 0,
+                                endBeat: 12,
+                                selected: false,
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        const requirements = getTempoAudioSourceRequirements(document);
+        expect(requirements).not.toBeNull();
+        expect(requirements?.gaps).toEqual([]);
+    });
 });

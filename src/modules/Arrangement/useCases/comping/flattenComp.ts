@@ -138,6 +138,17 @@ function planFlatten(track: Track): FlattenPlan | null {
  * is sequenced around it because a take referencing an affected clip makes that
  * transaction refuse.
  */
+function hasCompSelection(lane: {
+    activeCompRegions: readonly unknown[];
+    baseGapAudioSources?: readonly unknown[];
+    takes: readonly { selected: boolean; startBeat: number; endBeat: number }[];
+}): boolean {
+    if (lane.activeCompRegions.length > 0 || (lane.baseGapAudioSources?.length ?? 0) > 0) {
+        return true;
+    }
+    return lane.takes.some((take) => take.selected && take.endBeat > take.startBeat);
+}
+
 export function flattenComp(trackId: string): boolean {
     const laneState = takeLaneStore.value;
     const lane = laneState?.lanes.find((candidate) => candidate.trackId === trackId);
@@ -150,12 +161,7 @@ export function flattenComp(trackId: string): boolean {
     }
     const laneIndex = laneState.lanes.indexOf(lane);
 
-    const hasSelectedTake = lane.takes.some((take) => take.selected && take.endBeat > take.startBeat);
-
-    if (
-        (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length && !hasSelectedTake) ||
-        track.clips.length === 0
-    ) {
+    if (!hasCompSelection(lane) || track.clips.length === 0) {
         removeTakeLane(lane.id);
         // The entry captures only the removed lane (#4081): replaying a
         // whole-store snapshot on undo erased every later edit to any other lane.

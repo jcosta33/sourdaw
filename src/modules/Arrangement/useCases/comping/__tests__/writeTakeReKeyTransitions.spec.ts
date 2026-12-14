@@ -462,4 +462,49 @@ describe('writeTakeReKeyTransitions', () => {
             ]);
         }
     );
+
+    it('promotes both split fragments when live source is selected: true even if target fragments carry selected: false', () => {
+        const fixture = splitFixture('clip-1', 'track-1');
+        fixture.take.selected = false;
+        fixture.leftTake.selected = false;
+        fixture.rightTake.selected = false;
+        mocks.takeLaneStoreValue.value = {
+            lanes: [{ ...fixture.lane, takes: [{ ...fixture.take, selected: true }] }],
+        };
+        mocks.trackState.value = { tracks: [trackHolding('track-1', ['clip-1', 'clip-1-right'])] };
+
+        applyTakeReKeyTransitions([splitTransition(fixture)]);
+
+        expect(liveLane().takes).toEqual([
+            { ...fixture.leftTake, selected: true },
+            { ...fixture.rightTake, selected: true },
+        ]);
+    });
+
+    it('restores a missing split fragment as selected when its live split sibling survived selected', () => {
+        const fixture = splitFixture('clip-1', 'track-1');
+        const rightLive = { ...fixture.rightTake, selected: true };
+        const lane: TakeLane = { ...createTakeLane('track-1'), takes: [rightLive] };
+        mocks.takeLaneStoreValue.value = { lanes: [lane] };
+        mocks.trackState.value = { tracks: [trackHolding('track-1', ['clip-1', 'clip-1-right'])] };
+
+        restoreTakeReKeyTransitions([
+            {
+                laneId: lane.id,
+                trackId: lane.trackId,
+                takesBefore: [
+                    { ...fixture.leftTake, selected: false },
+                    { ...fixture.rightTake, selected: false },
+                ],
+                takesAfter: [{ ...fixture.rightTake, selected: false }],
+                regionsBefore: [],
+                regionsAfter: [],
+            },
+        ]);
+
+        expect(liveLane().takes).toEqual([
+            { ...fixture.leftTake, selected: true },
+            { ...fixture.rightTake, selected: true },
+        ]);
+    });
 });

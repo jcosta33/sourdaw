@@ -253,6 +253,21 @@ function collectLaneRegions(
     return regions;
 }
 
+function resolveEffectiveTakeSpans(
+    lane: Record<string, unknown> & { takes: unknown[] },
+    regions: { startBeat: number; endBeat: number }[]
+): { startBeat: number; endBeat: number }[] {
+    if (regions.length > 0) {
+        return regions;
+    }
+    const selectedTakes = lane.takes.filter(
+        (take): take is Record<string, unknown> & { startBeat: number; endBeat: number } =>
+            isRecord(take) && take.selected === true && ranged(take) && take.endBeat > take.startBeat
+    );
+    const spans = selectedTakes.map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat }));
+    return spans.sort((a, b) => a.startBeat - b.startBeat);
+}
+
 function collectLaneRequirement(
     lane: unknown,
     laneIds: Set<string>,
@@ -281,16 +296,7 @@ function collectLaneRequirement(
     if (!regions) {
         return false;
     }
-    const effectiveSpans =
-        regions.length > 0
-            ? regions
-            : lane.takes
-                  .filter(
-                      (take): take is Record<string, unknown> & { startBeat: number; endBeat: number } =>
-                          isRecord(take) && take.selected === true && ranged(take) && take.endBeat > take.startBeat
-                  )
-                  .map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat }))
-                  .sort((a, b) => a.startBeat - b.startBeat);
+    const effectiveSpans = resolveEffectiveTakeSpans(lane, regions);
     const tiles = lane.baseGapAudioSources ?? [];
     if (!Array.isArray(tiles) || !tiles.every(isAudioSourceTile) || !hasValidAudioSourceTiles(tiles)) {
         return false;

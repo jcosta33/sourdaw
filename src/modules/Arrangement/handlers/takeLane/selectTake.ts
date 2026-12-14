@@ -18,6 +18,13 @@ function resolveSelection(action: SelectTakeAction, context?: HandlerValidationC
     return projected ? takeLaneSelection.resolve(projected, action) : null;
 }
 
+function isTakeSelectedInSelection(
+    selection: NonNullable<ReturnType<typeof resolveSelection>>,
+    takeId: string | null
+): boolean {
+    return takeId !== null && selection.lane.takes.some((take) => take.id === takeId && take.selected);
+}
+
 function isSelectTakeAction(action: AppAction | null | undefined): action is SelectTakeAction {
     return action?.type === 'selectTake';
 }
@@ -66,7 +73,11 @@ export const handleSelectTake = createHandler<'selectTake'>({
     },
     isNoop: (action) => {
         const selection = resolveSelection(action);
-        return selection !== null && selection.selectedTakeId === action.payload.takeId;
+        return (
+            selection !== null &&
+            (selection.selectedTakeId === action.payload.takeId ||
+                isTakeSelectedInSelection(selection, action.payload.takeId))
+        );
     },
     describe: (action, context) => {
         const selection = resolveSelection(action, context);
@@ -74,7 +85,7 @@ export const handleSelectTake = createHandler<'selectTake'>({
             return { label: 'Select take', inverseAction: null };
         }
         const previousTakeId = selection.selectedTakeId;
-        if (previousTakeId === action.payload.takeId) {
+        if (previousTakeId === action.payload.takeId || isTakeSelectedInSelection(selection, action.payload.takeId)) {
             return { label: 'Select take', inverseAction: null };
         }
         return {

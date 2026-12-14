@@ -342,13 +342,27 @@ describe('resolveTrackClipsWithComping', () => {
         const lane = {
             id: 'lane-1',
             trackId: 't1',
-            takes: [{ id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false }],
+            takes: [
+                {
+                    id: 'take-1',
+                    clipId: 'clip-1',
+                    name: 'Take 1',
+                    startBeat: 0,
+                    endBeat: 8,
+                    selected: false,
+                    sourceOffsetBeats: 4,
+                },
+            ],
             activeCompRegions: [],
         };
-        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8 });
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8, audioBufferId: 'b1' });
+        const clip2 = testClip({ id: 'clip-2', startBeat: 0, endBeat: 8, audioBufferId: 'b2' });
 
-        const resolved = resolveTrackClipsWithComping('t1', [clip1], { lanes: [lane] });
-        expect(resolved.map((c) => c.id)).toEqual(['clip-1']);
+        const resolved = resolveTrackClipsWithComping('t1', [clip1, clip2], { lanes: [lane] });
+        expect(resolved.map((c) => [c.id, c.sourceStartBeat, c.audioOffsetBeats])).toEqual([
+            ['clip-1', 0, undefined],
+            ['clip-2', 0, undefined],
+        ]);
     });
 
     it('plays all selected split fragments and masks competing clips when activeCompRegions is empty', () => {

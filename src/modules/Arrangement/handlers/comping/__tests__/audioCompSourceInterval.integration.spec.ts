@@ -872,11 +872,12 @@ describe('bounded audio comp source promotion', () => {
             lanes: [
                 {
                     ...lane(),
-                    takes: lane().takes.map((take) =>
-                        take.id === 'a'
-                            ? { ...take, selected: true, sourceOffsetBeats: 4 }
-                            : { ...take, selected: false }
-                    ),
+                    takes: lane().takes.map((take) => {
+                        if (take.id === 'a') {
+                            return { ...take, selected: true, sourceOffsetBeats: 4 };
+                        }
+                        return { ...take, selected: false };
+                    }),
                     activeCompRegions: [],
                 },
             ],
@@ -889,10 +890,15 @@ describe('bounded audio comp source promotion', () => {
         });
 
         expect(lane().activeCompRegions).toEqual([expect.objectContaining({ startBeat: 1, endBeat: 2, takeId: 'b' })]);
+        expect(lane().baseGapAudioSources).toBeUndefined();
         const clips = trackStore.value!.tracks[0]!.clips;
         const programme = resolveClipsWithComping('audio', clips);
-        const swiped = programme.find((part) => part.startBeat === 1 && part.endBeat === 2);
-        expect(swiped?.sourceStartBeat).toBe(-8);
+        const leftGap = programme.find((part) => part.id === 'source' && part.startBeat === 0 && part.endBeat === 1);
+        const swiped = programme.find((part) => part.id === 'source' && part.startBeat === 1 && part.endBeat === 2);
+        const rightGap = programme.find((part) => part.id === 'source' && part.startBeat === 2 && part.endBeat === 8);
+        expect(leftGap).toMatchObject({ sourceStartBeat: 0, audioOffsetBeats: 0 });
+        expect(swiped).toMatchObject({ sourceStartBeat: -8, audioOffsetBeats: 9 });
+        expect(rightGap).toMatchObject({ sourceStartBeat: 0, audioOffsetBeats: 2 });
         authority();
     });
 });

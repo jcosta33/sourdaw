@@ -276,12 +276,9 @@ describe('promote take playback integration (#5147)', () => {
 
         await redo();
         const laneAfterRedo = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1')!;
-        expect(
-            laneAfterRedo.takes
-                .filter((t) => t.selected)
-                .sort((a, b) => a.startBeat - b.startBeat)
-                .map((t) => [t.startBeat, t.endBeat])
-        ).toEqual([
+        const selectedAfterRedo = laneAfterRedo.takes.filter((t) => t.selected);
+        selectedAfterRedo.sort((a, b) => a.startBeat - b.startBeat);
+        expect(selectedAfterRedo.map((t) => [t.startBeat, t.endBeat])).toEqual([
             [0, 4],
             [4, 8],
         ]);
@@ -312,5 +309,36 @@ describe('promote take playback integration (#5147)', () => {
         await selectTake('t1', 'take-1');
         expect(resolveClipsWithComping('t1', clipsAfterRedo).map((c) => c.id)).toEqual(['clip-1']);
         expect(resolveTrackClipsWithComping('t1', clipsAfterRedo).map((c) => c.id)).toEqual(['clip-1']);
+
+        await undo();
+        const laneAfterSelectUndo = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1')!;
+        const selectedAfterUndo = laneAfterSelectUndo.takes.filter((t) => t.selected);
+        selectedAfterUndo.sort((a, b) => a.startBeat - b.startBeat);
+        expect(selectedAfterUndo.map((t) => [t.startBeat, t.endBeat])).toEqual([
+            [0, 4],
+            [4, 8],
+        ]);
+        expect(
+            resolveClipsWithComping('t1', clipsAfterRedo).map((c) => [
+                c.startBeat,
+                c.endBeat,
+                c.sourceStartBeat,
+                c.audioOffsetBeats,
+            ])
+        ).toEqual([
+            [0, 4, -4, 4],
+            [4, 8, 0, 8],
+        ]);
+        expect(
+            resolveTrackClipsWithComping('t1', clipsAfterRedo).map((c) => [
+                c.startBeat,
+                c.endBeat,
+                c.sourceStartBeat,
+                c.audioOffsetBeats,
+            ])
+        ).toEqual([
+            [0, 4, -4, 4],
+            [4, 8, 0, 8],
+        ]);
     });
 });

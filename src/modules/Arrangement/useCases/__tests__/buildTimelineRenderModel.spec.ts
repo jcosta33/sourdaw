@@ -1660,4 +1660,74 @@ describe('buildTimelineRenderModel — drag preview offsets', () => {
             }),
         ]);
     });
+
+    it('leaves audioProgramme undefined when activeCompRegions is empty and no take is selected', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio', kind: 'audio' }),
+                    clips: [
+                        clip({ id: 'clip-1', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-1' }),
+                        clip({ id: 'clip-2', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-2' }),
+                    ],
+                    color: '#000',
+                    alternatives: [],
+                    showVariationLanes: false,
+                },
+            ],
+        });
+        takeLaneStoreMock.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                        { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: false },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const model = buildTimelineRenderModel();
+        expect(model.tracks[0]!.clips.every((part) => part.audioProgramme === undefined)).toBe(true);
+    });
+
+    it('prefers activeCompRegions over take.selected in buildTimelineRenderModel', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio', kind: 'audio' }),
+                    clips: [
+                        clip({ id: 'clip-1', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-1' }),
+                        clip({ id: 'clip-2', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-2' }),
+                    ],
+                    color: '#000',
+                    alternatives: [],
+                    showVariationLanes: false,
+                },
+            ],
+        });
+        takeLaneStoreMock.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: true },
+                        { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: false },
+                    ],
+                    activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: 'take-2' }],
+                },
+            ],
+        };
+
+        const model = buildTimelineRenderModel();
+        const mappedClips = model.tracks[0]!.clips;
+        expect(mappedClips.find((c) => c.id === 'clip-1')?.audioProgramme).toEqual([]);
+        expect(mappedClips.find((c) => c.id === 'clip-2')?.audioProgramme).toEqual([
+            expect.objectContaining({ startBeat: 0, endBeat: 8, clipStartTempo: 120 }),
+        ]);
+    });
 });

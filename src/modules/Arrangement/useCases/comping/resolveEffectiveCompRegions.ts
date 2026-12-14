@@ -4,8 +4,7 @@ export function resolveEffectiveCompRegions(lane: Pick<TakeLane, 'activeCompRegi
     if (lane.activeCompRegions.length > 0) {
         return lane.activeCompRegions;
     }
-    return lane.takes
-        .filter((take) => take.selected && take.endBeat > take.startBeat)
-        .sort((left, right) => left.startBeat - right.startBeat)
-        .map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat, takeId: take.id }));
+    const selectedTakes = lane.takes.filter((take) => take.selected && take.endBeat > take.startBeat);
+    const sortedTakes = selectedTakes.sort((left, right) => left.startBeat - right.startBeat);
+    return sortedTakes.map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat, takeId: take.id }));
 }

@@ -327,4 +327,47 @@ describe('handleSelectTake', () => {
         expect(handleSelectTake.undoable).toBe(true);
         expect(handleSelectTake.canReportConflict).toBe(true);
     });
+
+    it('selects all split-group fragments together and restores both on inverse replay', () => {
+        const left = createTake('take-2', false);
+        const right = { ...createTake('take-2:time-delete-right:4:4', false), clipId: 'clip-2-right' };
+        const other = createTake('take-1', true);
+        const lane = { ...createTakeLaneFixture('track-1'), takes: [other, left, right] };
+        seedLanes([lane]);
+
+        const selectAction = {
+            type: 'selectTake' as const,
+            payload: { trackId: 'track-1', takeId: left.id },
+        };
+        const described = handleSelectTake.describe(selectAction);
+        expect(handleSelectTake.execute(selectAction)).toEqual({ status: 'written' });
+        const afterSelect = mocks.takeLaneStoreValue.value!.lanes[0]!;
+        expect(afterSelect.takes.filter((take) => take.selected).map((take) => take.id)).toEqual([left.id, right.id]);
+        expect(
+            handleSelectTake.isNoop?.({
+                type: 'selectTake',
+                payload: { trackId: 'track-1', takeId: right.id },
+            })
+        ).toBe(true);
+
+        const switchAction = {
+            type: 'selectTake' as const,
+            payload: { trackId: 'track-1', takeId: other.id },
+        };
+        const switchDescribed = handleSelectTake.describe(switchAction);
+        expect(handleSelectTake.execute(switchAction)).toEqual({ status: 'written' });
+        expect(
+            mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
+        ).toEqual([other.id]);
+
+        expect(handleSelectTake.execute(switchDescribed.inverseAction!)).toEqual({ status: 'written' });
+        expect(
+            mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
+        ).toEqual([left.id, right.id]);
+
+        expect(handleSelectTake.execute(described.inverseAction!)).toEqual({ status: 'written' });
+        expect(
+            mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
+        ).toEqual([other.id]);
+    });
 });

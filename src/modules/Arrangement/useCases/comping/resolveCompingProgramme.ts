@@ -132,6 +132,24 @@ function resolveSelectedTakeRegion(
     return fragment;
 }
 
+function mapUncompedClips(clips: Clip[]): ResolvedClip[] {
+    return clips.map((context) => ({
+        ...context,
+        regionStartBeat: context.startBeat,
+        regionEndBeat: context.endBeat,
+        // The pass count measures from the loop anchor, not the current
+        // placement: a start trim must not re-roll which passes sound
+        // (#4988). Unanchored clips anchor at their current start, which is
+        // exactly the pre-anchor reading — and a stale anchor from a past
+        // enable is inert while the loop is off.
+        sourceStartBeat: resolveLoopAnchoredStartBeat({
+            startBeat: context.startBeat,
+            loopOriginBeat: context.loopOriginBeat,
+            loopEnabled: context.loopEnabled ?? false,
+        }),
+    }));
+}
+
 /** Private value projection used while materializing a prefix's source owners. */
 export function resolveCompingProgramme(
     trackId: string,
@@ -140,36 +158,16 @@ export function resolveCompingProgramme(
     timeline: TempoTimeline
 ): ResolvedClip[] {
     if (!laneState) {
-        return clips.map((context) => ({
-            ...context,
-            regionStartBeat: context.startBeat,
-            regionEndBeat: context.endBeat,
-            // The pass count measures from the loop anchor, not the current
-            // placement: a start trim must not re-roll which passes sound
-            // (#4988). Unanchored clips anchor at their current start, which is
-            // exactly the pre-anchor reading — and a stale anchor from a past
-            // enable is inert while the loop is off.
-            sourceStartBeat: resolveLoopAnchoredStartBeat({
-                startBeat: context.startBeat,
-                loopOriginBeat: context.loopOriginBeat,
-                loopEnabled: context.loopEnabled ?? false,
-            }),
-        }));
+        return mapUncompedClips(clips);
     }
 
     const lane = laneState.lanes.find((length) => length.trackId === trackId);
-    const effectiveRegions = lane ? resolveEffectiveCompRegions(lane) : [];
-    if (!lane || (effectiveRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
-        return clips.map((context) => ({
-            ...context,
-            regionStartBeat: context.startBeat,
-            regionEndBeat: context.endBeat,
-            sourceStartBeat: resolveLoopAnchoredStartBeat({
-                startBeat: context.startBeat,
-                loopOriginBeat: context.loopOriginBeat,
-                loopEnabled: context.loopEnabled ?? false,
-            }),
-        }));
+    if (!lane) {
+        return mapUncompedClips(clips);
+    }
+    const effectiveRegions = resolveEffectiveCompRegions(lane);
+    if (effectiveRegions.length === 0 && !lane.baseGapAudioSources?.length) {
+        return mapUncompedClips(clips);
     }
 
     const resolved: ResolvedClip[] = [];

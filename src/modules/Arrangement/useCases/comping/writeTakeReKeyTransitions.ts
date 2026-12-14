@@ -12,6 +12,41 @@ import { type TakeReKeyLaneTransition } from './takeReKeyTransition';
 
 export type TakeReKeyWriteDirection = 'apply' | 'restore';
 
+function splitRootTakeId(takeId: string): string {
+    const splitMarker = takeId.indexOf(':time-delete-right:');
+    return splitMarker > 0 ? takeId.slice(0, splitMarker) : takeId;
+}
+
+function resolveRestoredTakeSelected(input: {
+    target: Take;
+    reconciled: readonly Take[];
+    live: readonly Take[];
+    toById: ReadonlyMap<string, Take>;
+    fromIds: ReadonlySet<string>;
+    removedClipCandidates: ReadonlySet<string>;
+    requireLiveClipIds: () => ReadonlySet<string>;
+    hasSelectedTake: boolean;
+}): boolean {
+    const rootId = splitRootTakeId(input.target.id);
+    const reconciledSibling = input.reconciled.find(
+        (candidate) => candidate.id !== input.target.id && splitRootTakeId(candidate.id) === rootId
+    );
+    if (reconciledSibling) {
+        return reconciledSibling.selected;
+    }
+    const liveSibling = input.live.find(
+        (candidate) =>
+            candidate.id !== input.target.id &&
+            splitRootTakeId(candidate.id) === rootId &&
+            (input.toById.has(candidate.id) || input.fromIds.has(candidate.id)) &&
+            (!input.removedClipCandidates.has(candidate.clipId) || input.requireLiveClipIds().has(candidate.clipId))
+    );
+    if (liveSibling) {
+        return liveSibling.selected;
+    }
+    return input.target.selected && !input.hasSelectedTake;
+}
+
 function isModifiedByTransition(take: Take, other: Take): boolean {
     return (
         take.clipId !== other.clipId ||
@@ -113,18 +148,16 @@ function reconcileTransitionTakes(
             }
             if (liveClipIds.has(target.clipId)) {
                 const restored = structuredClone(target);
-                const splitMarker = target.id.lastIndexOf(':time-delete-right:');
-                const sourceId = splitMarker > 0 ? target.id.slice(0, splitMarker) : null;
-                const parentTake =
-                    sourceId === null
-                        ? undefined
-                        : (reconciled.find((candidate) => candidate.id === sourceId) ??
-                          (toById.has(sourceId) ? liveById.get(sourceId) : undefined));
-                if (parentTake) {
-                    restored.selected = target.selected && parentTake.selected;
-                } else {
-                    restored.selected = target.selected && !hasSelectedTake;
-                }
+                restored.selected = resolveRestoredTakeSelected({
+                    target,
+                    reconciled,
+                    live,
+                    toById,
+                    fromIds,
+                    removedClipCandidates,
+                    requireLiveClipIds,
+                    hasSelectedTake,
+                });
                 hasSelectedTake = hasSelectedTake || restored.selected;
                 reconciled.push(restored);
             }
