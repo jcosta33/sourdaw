@@ -3,9 +3,13 @@
  * Plain types describing kit state — no behavior, no framework dependencies.
  */
 
+/** Calibrate the six voices by rendered level so the crash and ride keep their levels. */
+const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.475, 0.641, 0.514, 0.514, 0.589, 0.641] as const;
+
 export type DrumEngineType =
     // Circuit-faithful 808
     | 'kick-808'
+    | 'fm-kick'
     | 'snare-808'
     | 'hihat-closed'
     | 'hihat-open'
@@ -17,6 +21,8 @@ export type DrumEngineType =
     | 'tom-808-low'
     | 'tom-808-mid'
     | 'tom-808-high'
+    | 'conga-808-low'
+    | 'conga-808-high'
     // Circuit-faithful 909
     | 'kick-909'
     | 'clap-909'
@@ -27,10 +33,15 @@ export type DrumEngineType =
     // Generic / analog voices
     | 'kick-analog'
     | 'snare-analog'
+    | 'hihat-fm-closed'
+    | 'hihat-fm-open'
     | 'tom'
     | 'cymbal'
     | 'shaker'
     | 'perc-generic'
+    // Acoustic snare articulations
+    | 'brush'
+    | 'cross-stick'
     // Melodic / textural
     | 'modal-tabla'
     | 'modal-bongo'
@@ -98,8 +109,12 @@ export type MorphState = {
 
 export const DEFAULT_MORPH_STATE: MorphState = { enabled: false, targetPatternId: null, position: 0 };
 
+export const BALANCED_TOASTER_VOICES = 'balanced';
+
 export type ToasterKit = {
     version: number;
+    /** Legacy source levels apply when this choice is absent. */
+    voiceCalibration?: typeof BALANCED_TOASTER_VOICES;
     name: string;
     // Saved kits without this opt-in play all modal engine names as Tabla.
     modalVoicing?: 'named';
@@ -228,6 +243,14 @@ export function withDefaultCymbalArticulation(pad: PadState): PadState {
     return pad;
 }
 
+export function withAuthoredDefaultPadVoicing(pad: PadState): PadState {
+    const volume = AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES[pad.id];
+    if (volume !== undefined) {
+        return { ...pad, volume };
+    }
+    return withDefaultCymbalArticulation(pad);
+}
+
 function createDefaultStep(): Step {
     return {
         active: false,
@@ -302,6 +325,7 @@ export function getValidMorphState(kit: ToasterKit): MorphState {
 export const TOASTER_PAD_COUNT = 16;
 
 export const RESONATOR_TUNING_PARAM = 'resonator_tuning';
+export const CALIBRATED_TOM_ENGINE_PARAM = 'calibrated_tom_engine';
 
 /** Mark authored pads, including those that may later select an 808 engine. */
 export function with808ResonatorTuning(kit: ToasterKit): ToasterKit {

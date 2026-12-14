@@ -24,7 +24,7 @@ const {
     MODULE_ROOT,
     SOURCE_FILE_RE,
     DESKTOP_IPC_ONLY_IN_REPOSITORIES,
-} = require('./.dependency-cruiser.shared.cjs');
+} = require('./dependency-cruiser.shared.cjs');
 
 // from: module-rooted test / __tests__ files (keeps $1$2 for same-module pathNot)
 const FROM_MODULE_TEST = [

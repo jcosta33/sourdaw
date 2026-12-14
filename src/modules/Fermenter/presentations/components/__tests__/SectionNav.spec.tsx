@@ -9,18 +9,30 @@ const SECTION_LABELS: Array<[FermenterSection, string]> = [
     ['env', 'Envelopes'],
     ['mod', 'Modulation'],
     ['fx', 'Effects'],
+    ['layers', 'Layers'],
+    ['flow', 'Signal Flow'],
+    ['scene', 'Scene Morph'],
+    ['spectrum', 'Spectrum'],
 ];
+
+const ID_PREFIX = 'test-fermenter-section';
+const PANEL_ID = 'test-fermenter-panel';
+
+function renderSectionNav(active: FermenterSection, onChange = vi.fn()) {
+    return render(<SectionNav active={active} onChange={onChange} idPrefix={ID_PREFIX} panelId={PANEL_ID} />);
+}
 
 describe('SectionNav', () => {
     it('exposes a named tablist with exactly the active section selected', () => {
-        render(<SectionNav active="filter" onChange={vi.fn()} />);
+        renderSectionNav('filter');
 
         expect(screen.getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
         expect(screen.getAllByRole('tab')).toHaveLength(SECTION_LABELS.length);
         for (const [section, label] of SECTION_LABELS) {
             const tab = screen.getByRole('tab', { name: label });
             expect(tab).toHaveAttribute('aria-selected', String(section === 'filter'));
-            expect(tab).toHaveAttribute('aria-controls', 'fermenter-section-panel');
+            expect(tab).toHaveAttribute('id', `${ID_PREFIX}-${section}`);
+            expect(tab).toHaveAttribute('aria-controls', PANEL_ID);
         }
     });
 
@@ -31,10 +43,14 @@ describe('SectionNav', () => {
             env: 'mint',
             mod: 'peach',
             fx: 'lavender',
+            layers: 'mint',
+            flow: 'cyan',
+            scene: 'lavender',
+            spectrum: 'peach',
         };
 
         for (const [section, label] of SECTION_LABELS) {
-            const { unmount } = render(<SectionNav active={section} onChange={vi.fn()} />);
+            const { unmount } = renderSectionNav(section);
             expect(screen.getByRole('tab', { name: label })).toHaveClass(
                 `bg-[var(--color-accent-${accents[section]})]`,
                 'text-white'
@@ -54,14 +70,14 @@ describe('SectionNav', () => {
 
     it.each(SECTION_LABELS)('routes a %s tab click to onChange with that section id', (section, label) => {
         const onChange = vi.fn();
-        render(<SectionNav active="osc" onChange={onChange} />);
+        renderSectionNav('osc', onChange);
         fireEvent.click(screen.getByRole('tab', { name: label }));
         expect(onChange).toHaveBeenCalledWith(section);
     });
 
     it('uses shared keyboard navigation without changing the section on arrow focus', () => {
         const onChange = vi.fn();
-        render(<SectionNav active="osc" onChange={onChange} />);
+        renderSectionNav('osc', onChange);
         const oscillator = screen.getByRole('tab', { name: 'Oscillator' });
         const filter = screen.getByRole('tab', { name: 'Filter' });
         oscillator.focus();

@@ -5,8 +5,10 @@ import {
 } from '#/modules/FactorySynthesis/useCases';
 
 import { type LibraryRoot } from '../models/LibraryTypes';
+import { hasFactoryLibrarySeedMarker } from '../repositories/libraryPersistence/hasFactoryLibrarySeedMarker';
 import { persistLibraryRoots } from '../repositories/libraryPersistence/persistLibraryRoots';
 import { persistSamples } from '../repositories/libraryPersistence/persistSamples';
+import { writeFactoryLibrarySeedMarker } from '../repositories/libraryPersistence/writeFactoryLibrarySeedMarker';
 import { addLibraryRoot, addSamples, libraryStore, updateLibraryRootStatus } from '../stores/libraryStore';
 
 import { buildFolderTree } from './buildFolderTree';
@@ -37,16 +39,6 @@ function ensureFactoryRoot(fileCount: number): void {
     addLibraryRoot(root, { activate: !libraryStore.value?.activeRootId });
 }
 
-function hasSeededFactoryLibrary(): boolean {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(FACTORY_SEED_FLAG_KEY) !== null;
-}
-
-function markFactoryLibrarySeeded(): void {
-    if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(FACTORY_SEED_FLAG_KEY, String(Date.now()));
-    }
-}
-
 /** First launch: create the factory root and its records, then persist them once. */
 async function seedFactoryRecords(ctx: AudioContext): Promise<void> {
     const samples = await renderFactorySamples(ctx);
@@ -67,7 +59,7 @@ async function seedFactoryRecords(ctx: AudioContext): Promise<void> {
     await persistLibraryRoots();
     await persistSamples();
 
-    markFactoryLibrarySeeded();
+    writeFactoryLibrarySeedMarker(FACTORY_SEED_FLAG_KEY);
 }
 
 /**
@@ -87,7 +79,7 @@ function markRestoredFactoryRootReady(): void {
  * the user disconnected gone.
  */
 export async function seedFactoryLibrary(ctx: AudioContext): Promise<void> {
-    if (!hasSeededFactoryLibrary()) {
+    if (!hasFactoryLibrarySeedMarker(FACTORY_SEED_FLAG_KEY)) {
         await seedFactoryRecords(ctx);
         return;
     }

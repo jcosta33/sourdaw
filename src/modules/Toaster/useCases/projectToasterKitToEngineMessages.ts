@@ -1,4 +1,11 @@
-import { RESONATOR_TUNING_PARAM, type ToasterKit } from '../models/ToasterKit';
+import {
+    BALANCED_TOASTER_VOICES,
+    CALIBRATED_TOM_ENGINE_PARAM,
+    type DrumEngineType,
+    type PadState,
+    RESONATOR_TUNING_PARAM,
+    type ToasterKit,
+} from '../models/ToasterKit';
 
 import { getToasterEngineId } from './toasterEngineMap';
 
@@ -12,6 +19,31 @@ export type ToasterEngineMessage =
 export type ProjectToasterKitToEngineMessagesInput = {
     kit: ToasterKit;
 };
+
+const HI_HAT_OPEN_FLAGS = new Map<DrumEngineType, 0 | 1>([
+    ['hihat-open', 1],
+    ['hihat-fm-open', 1],
+    ['hihat-closed', 0],
+    ['hihat-fm-closed', 0],
+]);
+
+function projectKitParameterMessages(kit: ToasterKit): ToasterEngineMessage[] {
+    return [
+        { type: 'param', name: 'voice_calibration', value: kit.voiceCalibration === BALANCED_TOASTER_VOICES ? 1 : 0 },
+        { type: 'param', name: 'master_gain', value: kit.masterGain },
+        { type: 'param', name: 'reverb_mix', value: kit.reverbMix },
+        { type: 'param', name: 'reverb_decay', value: kit.reverbDecay },
+        { type: 'param', name: 'delay_time', value: kit.delayTime },
+        { type: 'param', name: 'delay_feedback', value: kit.delayFeedback },
+        { type: 'param', name: 'delay_mix', value: kit.delayMix },
+        { type: 'param', name: 'lofi_bits', value: kit.lofiBits },
+        { type: 'param', name: 'lofi_rate', value: kit.lofiRate },
+        { type: 'param', name: 'lofi_mix', value: kit.lofiMix },
+        // A legacy kit must also reset an engine that last played a new kit.
+        { type: 'param', name: 'circuit_crunch', value: kit.circuitCrunch === true ? 1 : 0 },
+        { type: 'param', name: 'percussion_shaping', value: kit.percussionShaping === true ? 1 : 0 },
+    ];
+}
 
 /**
  * Project a kit into the control writes an engine needs to *be* that kit.
@@ -37,20 +69,7 @@ export type ProjectToasterKitToEngineMessagesInput = {
 export function projectToasterKitToEngineMessages({
     kit,
 }: ProjectToasterKitToEngineMessagesInput): ToasterEngineMessage[] {
-    const messages: ToasterEngineMessage[] = [
-        { type: 'param', name: 'master_gain', value: kit.masterGain },
-        { type: 'param', name: 'reverb_mix', value: kit.reverbMix },
-        { type: 'param', name: 'reverb_decay', value: kit.reverbDecay },
-        { type: 'param', name: 'delay_time', value: kit.delayTime },
-        { type: 'param', name: 'delay_feedback', value: kit.delayFeedback },
-        { type: 'param', name: 'delay_mix', value: kit.delayMix },
-        { type: 'param', name: 'lofi_bits', value: kit.lofiBits },
-        { type: 'param', name: 'lofi_rate', value: kit.lofiRate },
-        { type: 'param', name: 'lofi_mix', value: kit.lofiMix },
-        // A legacy kit must also reset an engine that last played a new kit.
-        { type: 'param', name: 'circuit_crunch', value: kit.circuitCrunch === true ? 1 : 0 },
-        { type: 'param', name: 'percussion_shaping', value: kit.percussionShaping === true ? 1 : 0 },
-    ];
+    const messages = projectKitParameterMessages(kit);
 
     for (let index = 0; index < kit.pads.length; index++) {
         const pad = kit.pads[index]!;
@@ -60,14 +79,11 @@ export function projectToasterKitToEngineMessages({
             messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: engineId });
         }
 
-        // The open/closed hi-hat pair share one engine index and are distinguished
-        // by this flag, so it travels with the engine type rather than being
-        // inferred later.
-        if (pad.engineType === 'hihat-open') {
-            messages.push({ type: 'padParam', pad: index, name: 'open', value: 1 });
-        }
-        if (pad.engineType === 'hihat-closed') {
-            messages.push({ type: 'padParam', pad: index, name: 'open', value: 0 });
+        // Each hat pair shares an engine ID. Send both articulations so
+        // changing a pad from open to closed resets the stored open flag.
+        const openFlag = HI_HAT_OPEN_FLAGS.get(pad.engineType);
+        if (openFlag !== undefined) {
+            messages.push({ type: 'padParam', pad: index, name: 'open', value: openFlag });
         }
 
         messages.push({ type: 'padParam', pad: index, name: 'volume', value: pad.volume });
@@ -104,20 +120,7 @@ export function projectToasterKitToEngineMessages({
         messages.push({ type: 'padParam', pad: index, name: 'send_reverb', value: pad.sendReverb });
         messages.push({ type: 'padParam', pad: index, name: 'send_delay', value: pad.sendDelay });
 
-        // This mode is pad provenance. An older kit on the same runtime needs
-        // an explicit zero, even when the engine type and saved tune match.
-        const { [RESONATOR_TUNING_PARAM]: resonatorTuning, ...engineParams } = pad.engineParams;
-        messages.push({
-            type: 'padParam',
-            pad: index,
-            name: RESONATOR_TUNING_PARAM,
-            value: resonatorTuning === 1 ? 1 : 0,
-        });
-        if (engineId === undefined) {
-            // No engine-type write will reset a previously loaded cymbal mode.
-            engineParams.cymbal_articulation = 0;
-        }
-        for (const [name, value] of Object.entries(engineParams)) {
+        for (const [name, value] of projectPadEngineParams(pad, engineId)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }
     }
@@ -129,4 +132,28 @@ export function projectToasterKitToEngineMessages({
     // without it, a NaN a live session silently swallows would reach the DSP on
     // export only, and the export would stop matching the session.
     return messages.filter((message) => Number.isFinite(message.value));
+}
+
+function projectPadEngineParams(pad: PadState, engineId: number | undefined): [string, number][] {
+    const {
+        [RESONATOR_TUNING_PARAM]: resonatorTuning,
+        [CALIBRATED_TOM_ENGINE_PARAM]: calibratedTomEngine = 0,
+        ...engineParams
+    } = pad.engineParams;
+    if (engineId === undefined) {
+        // No engine-type write will reset a previously loaded cymbal mode.
+        engineParams.cymbal_articulation = 0;
+    }
+    // The engine type write leaves articulation in place. A 909 without
+    // an override must sound closed even on a pad that last played open.
+    if (pad.engineType === 'hihat-909' && engineParams.open === undefined) {
+        engineParams.open = 0;
+    }
+
+    // Reset each pad's authored choices even when the next kit has the same engine.
+    return [
+        [RESONATOR_TUNING_PARAM, resonatorTuning === 1 ? 1 : 0],
+        [CALIBRATED_TOM_ENGINE_PARAM, Number.isFinite(calibratedTomEngine) ? calibratedTomEngine : 0],
+        ...Object.entries(engineParams),
+    ];
 }

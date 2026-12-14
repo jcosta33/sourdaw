@@ -86,6 +86,16 @@ function savedKit() {
     return fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
 }
 
+async function loadBlankFlour() {
+    fireEvent.click(screen.getByRole('button', { name: 'Load kit Blank Flour' }));
+    await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Load kit Blank Flour', pressed: true })).toBeInTheDocument();
+        expect(state().kit.circuitCrunch).toBe(true);
+        expect(savedKit().circuitCrunch).toBe(true);
+    });
+    controls.setPadParam.mockClear();
+}
+
 describe('Toaster real controls', () => {
     let disposePersistence: (() => void) | undefined;
     let stopReconciliation: (() => void) | undefined;
@@ -285,6 +295,9 @@ describe('Toaster real controls', () => {
         ['Crunch', 'drive', 0, 0.1, 'ArrowUp'],
     ] as const)('routes Kick %s keyboard step to its pad field', async (label, key, before, after, arrow) => {
         render(<ToasterPanel deviceId={DEVICE} />);
+        if (label === 'Crunch') {
+            await loadBlankFlour();
+        }
         fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
         expect(screen.getByRole('button', { name: 'Pad' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Trigger Kick' })).toHaveAttribute('aria-pressed', 'true');
@@ -299,7 +312,7 @@ describe('Toaster real controls', () => {
             expect(control).toHaveAttribute('aria-valuenow', String(after));
             expect(state().kit.pads[0]?.[key]).toBeCloseTo(after, 5);
             expect(savedKit().pads[0]?.[key]).toBeCloseTo(after, 5);
-            expect(controls.setPadParam).toHaveBeenCalled();
+            expect(controls.setPadParam).toHaveBeenCalledWith(0, key, expect.closeTo(after, 5));
         });
         expect({ ...state().kit.pads[0], [key]: before }).toEqual(previous.pads[0]);
         expect(state().kit.pads.slice(1)).toEqual(previous.pads.slice(1));
@@ -315,5 +328,25 @@ describe('Toaster real controls', () => {
                 expect(controls.setPadParam).toHaveBeenCalledWith(0, 'drive', 0);
             });
         }
+    });
+    it('keeps legacy Kick Crunch focusable and inert without writing the pad', async () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
+        const previous = structuredClone(state().kit);
+        const saved = structuredClone(savedKit());
+        controls.setPadParam.mockClear();
+        const control = screen.getByRole('slider', { name: 'Crunch' });
+        expect(control).toHaveAttribute('aria-disabled', 'true');
+        expect(control).toHaveAttribute('title', 'Crunch is unavailable for this pad sound');
+        expect(control).toHaveAttribute('tabindex', '0');
+        control.focus();
+        expect(control).toHaveFocus();
+        fireEvent.keyDown(control, { key: 'ArrowUp' });
+        fireEvent.keyUp(control, { key: 'ArrowUp' });
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        expect(control).toHaveAttribute('aria-valuenow', '0');
+        expect(state().kit).toEqual(previous);
+        expect(savedKit()).toEqual(saved);
+        expect(controls.setPadParam).not.toHaveBeenCalledWith(0, 'drive', expect.anything());
     });
 });

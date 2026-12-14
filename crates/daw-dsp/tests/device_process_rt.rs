@@ -2537,6 +2537,49 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
 }
 
 #[test]
+fn toaster_brush_and_cross_stick_trigger_and_render_without_allocating() {
+    use daw_dsp::toaster::ToasterInstance;
+
+    for engine_id in [34.0, 35.0] {
+        let mut instance = ToasterInstance::new(SAMPLE_RATE, 1);
+        instance.set_pad_param(0, "engine_type", engine_id);
+        let rendered = assert_no_alloc(|| {
+            instance.note_on(0, 100.0, 60);
+            instance.process(BLOCK as u32)
+        });
+        // SAFETY: the Toaster owns this output buffer for at least BLOCK
+        // frames, and has not processed again since returning the pointer.
+        let out = unsafe { read_output(rendered, BLOCK) };
+        assert_all_finite(&out, "Toaster acoustic articulation");
+        assert!(peak(&out) > 0.001, "engine ID {engine_id} produced silence");
+    }
+}
+
+#[test]
+fn toaster_909_cymbal_hat_allocates_nothing_when_triggered_and_rendered() {
+    use daw_dsp::toaster::ToasterInstance;
+
+    let mut instance = ToasterInstance::new(SAMPLE_RATE, 4);
+    let output = assert_no_alloc(|| {
+        instance.set_pad_param(2, "engine_type", 17.0);
+        instance.set_pad_param(2, "open", 0.0);
+        instance.set_pad_param(2, "cymbal_source", 1.0);
+        instance.set_pad_param(2, "tone", 1.0);
+        instance.note_on(2, 100.0, 60);
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process(BLOCK as u32);
+        }
+        instance.process(BLOCK as u32)
+    });
+
+    // SAFETY: the instance keeps a 4096-sample left-channel buffer and
+    // nothing mutates it after this render.
+    let output = unsafe { read_output(output, BLOCK) };
+    assert_all_finite(&output, "toaster 909 cymbal hat");
+    assert!(peak(&output) > 1e-4);
+}
+
+#[test]
 fn transient_shaper_active_scalar_and_reset_allocate_nothing() {
     let mut effect =
         daw_dsp::toaster::transient::TransientShaperInstance::new(SAMPLE_RATE).unwrap();

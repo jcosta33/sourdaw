@@ -3,7 +3,6 @@ import { type ReactElement, useEffect, useId, useRef, useState, useSyncExternalS
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Cpu, RotateCcw, Save, Shuffle } from 'lucide-react';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -22,12 +21,7 @@ import {
     toFermenterDeviceState,
     type FermenterDeviceStateChunk,
 } from '../../models/FermenterPatchState';
-import {
-    fermenterStore,
-    getFermenterState,
-    setFermenterUiLevel,
-    type FermenterState,
-} from '../../stores/fermenterStore';
+import { fermenterStore, getFermenterState, type FermenterState } from '../../stores/fermenterStore';
 import { applyFermenterMacroMapping } from '../../useCases/applyFermenterMacroMapping';
 import { commitFermenterPatch } from '../../useCases/commitFermenterPatch';
 import { loadFermenterPatchWithAudio } from '../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
@@ -61,12 +55,7 @@ import { OscillatorSection } from '../components/OscillatorSection';
 import { Oscilloscope } from '../components/Oscilloscope';
 import { OutputMeter } from '../components/OutputMeter';
 import { PresetBrowser } from '../components/PresetBrowser';
-import {
-    FERMENTER_SECTION_PANEL_ID,
-    FERMENTER_SECTION_TAB_ID_PREFIX,
-    SectionNav,
-    type FermenterSection,
-} from '../components/SectionNav';
+import { SectionNav, type FermenterSection } from '../components/SectionNav';
 import { SignalFlowView } from '../components/SignalFlowView';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { UnisonSection } from '../components/UnisonSection';
@@ -77,14 +66,6 @@ import { TransformPad } from './TransformPad';
 
 const USER_PATCHES_QUERY_KEY = ['fermenter', 'user-patches'] as const;
 const EMPTY_USER_PATCHES: ReturnType<typeof loadUserPatches> = [];
-
-const LEVELS = [
-    { id: 1, label: 'Play' },
-    { id: 2, label: 'Shape' },
-    { id: 3, label: 'Build' },
-    { id: 4, label: 'Route' },
-    { id: 5, label: 'Lab' },
-] as const;
 
 export { randomizeFermenterPatch as randomizePatch };
 
@@ -178,13 +159,59 @@ function renderEngineControls(patch: FermenterPatch, onParam: (key: string, valu
 
 function SectionContent({
     section,
+    deviceId,
     patch,
     onParam,
+    onSelectFlowSection,
 }: {
     section: FermenterSection;
+    deviceId: string;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
-}): ReactElement {
+    onSelectFlowSection: (section: Extract<FermenterSection, 'osc' | 'filter' | 'fx'>) => void;
+}): ReactElement | null {
+    if (section === 'layers') {
+        return (
+            <LayerStack
+                numLayers={patch.numLayers}
+                activeLayer={patch.activeLayer}
+                layerLevel={patch.layerLevel}
+                layerPan={patch.layerPan}
+                currentEngine={patch.oscEngine}
+                onActiveLayerChange={(value) => onParam('activeLayer', value)}
+                onNumLayersChange={(value) => onParam('numLayers', value)}
+                onLevelChange={(value) => onParam('layerLevel', value)}
+                onPanChange={(value) => onParam('layerPan', value)}
+            />
+        );
+    }
+
+    if (section === 'flow') {
+        return (
+            <SignalFlowView
+                patch={patch}
+                numLayers={patch.numLayers}
+                activeLayer={patch.activeLayer}
+                onSelectSection={onSelectFlowSection}
+            />
+        );
+    }
+
+    if (section === 'spectrum') {
+        return (
+            <Stack gap={2} shrink={false} className="fermenter-window min-w-0 p-3">
+                <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Spectrum</div>
+                <div className="[&>canvas]:max-w-full">
+                    <SpectrumAnalyzer deviceId={deviceId} width={210} height={62} />
+                </div>
+            </Stack>
+        );
+    }
+
+    if (section === 'scene') {
+        return null;
+    }
+
     if (section === 'osc') {
         return (
             <Row align="start" wrap gap={4}>
@@ -366,7 +393,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         hydrateFermenterFromProject(deviceId);
     }, [deviceId, projectParameterValues, projectDeviceState]);
 
-    const { patch, activeVoices, uiLevel } = useStoreSelector(
+    const { patch, activeVoices } = useStoreSelector(
         fermenterStore,
         (state: Record<string, FermenterState> | null) => {
             const s = state ? state[deviceId] : null;
@@ -376,10 +403,9 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
             return {
                 patch: s.patch,
                 activeVoices: s.activeVoices,
-                uiLevel: s.uiLevel,
             };
         },
-        (a, b) => a.patch === b.patch && a.activeVoices === b.activeVoices && a.uiLevel === b.uiLevel
+        (a, b) => a.patch === b.patch && a.activeVoices === b.activeVoices
     );
 
     // User patches come from the TanStack Query cache — never a render-body
@@ -395,6 +421,9 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     });
 
     const [section, setSection] = useState<FermenterSection>('osc');
+    const sectionId = useId();
+    const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
+    const sectionPanelId = `fermenter-${sectionId}-panel`;
     const presetsId = useId();
     const presetsRef = useRef<HTMLElement>(null);
     const [showSave, setShowSave] = useState(false);
@@ -756,21 +785,12 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 className="block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
                 <Row align="center" wrap gap={1} className="py-1">
-                    <Row role="group" aria-label="Editor detail" align="center" wrap gap={0.5}>
-                        {LEVELS.map((level) => (
-                            <DawPluginChip
-                                key={level.id}
-                                active={uiLevel === level.id}
-                                tone="sage"
-                                caps={false}
-                                className="px-1.5"
-                                onClick={() => setFermenterUiLevel(deviceId, level.id)}
-                            >
-                                {level.label}
-                            </DawPluginChip>
-                        ))}
-                    </Row>
-                    <SectionNav active={section} onChange={setSection} />
+                    <SectionNav
+                        active={section}
+                        onChange={setSection}
+                        idPrefix={sectionTabIdPrefix}
+                        panelId={sectionPanelId}
+                    />
                 </Row>
 
                 <div className="grid grid-cols-1 items-start gap-2 @min-[54rem]/fermenter:grid-cols-[minmax(0,1fr)_minmax(0,13rem)_minmax(0,15rem)]">
@@ -782,21 +802,23 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                     >
                         <div
                             role="tabpanel"
-                            id={FERMENTER_SECTION_PANEL_ID}
-                            aria-labelledby={getDawTabId(FERMENTER_SECTION_TAB_ID_PREFIX, section)}
+                            id={sectionPanelId}
+                            aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
                             tabIndex={0}
                         >
-                            <SectionContent section={section} patch={patch} onParam={onParam} />
-                            {uiLevel >= 4 ? (
-                                <div className="mt-3 border-t border-border/15 pt-3">
-                                    <SignalFlowView
-                                        patch={patch}
-                                        numLayers={patch.numLayers}
-                                        activeLayer={patch.activeLayer}
-                                        onSelectSection={(nextSection) => setSection(nextSection as FermenterSection)}
-                                    />
-                                </div>
-                            ) : null}
+                            <SectionContent
+                                section={section}
+                                deviceId={deviceId}
+                                patch={patch}
+                                onParam={onParam}
+                                onSelectFlowSection={(nextSection) => {
+                                    setSection(nextSection);
+                                    document.getElementById(getDawTabId(sectionTabIdPrefix, nextSection))?.focus();
+                                }}
+                            />
+                            <div hidden={section !== 'scene'}>
+                                <TransformPad key={deviceId} deviceId={deviceId} />
+                            </div>
                         </div>
 
                         <Stack gap={1} className="border-t border-border/20 pt-2">
@@ -848,38 +870,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                             <MacroStrip compact values={patch.macros} onChange={setMacro} />
                             <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
                         </Stack>
-
-                        {uiLevel >= 3 ? (
-                            <div className="fermenter-window shrink-0 p-3">
-                                <LayerStack
-                                    numLayers={patch.numLayers}
-                                    activeLayer={patch.activeLayer}
-                                    layerLevel={patch.layerLevel}
-                                    layerPan={patch.layerPan}
-                                    currentEngine={patch.oscEngine}
-                                    onActiveLayerChange={(value) => onParam('activeLayer', value)}
-                                    onNumLayersChange={(value) => onParam('numLayers', value)}
-                                    onLevelChange={(value) => onParam('layerLevel', value)}
-                                    onPanChange={(value) => onParam('layerPan', value)}
-                                />
-                            </div>
-                        ) : null}
-
-                        {uiLevel >= 5 ? (
-                            <>
-                                <div className="fermenter-window shrink-0 p-3">
-                                    <TransformPad deviceId={deviceId} />
-                                </div>
-                                <Stack gap={2} shrink={false} className="fermenter-window p-3">
-                                    <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                                        Spectrum
-                                    </div>
-                                    <div className="[&>canvas]:max-w-full">
-                                        <SpectrumAnalyzer deviceId={deviceId} width={210} height={62} />
-                                    </div>
-                                </Stack>
-                            </>
-                        ) : null}
                     </Stack>
                 </div>
             </Stack>

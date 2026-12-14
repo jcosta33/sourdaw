@@ -2,18 +2,63 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     addTrack: vi.fn(),
-    getTrackStoreState: vi.fn<() => { tracks: { id: string; name?: string; kind?: string }[] } | null>(),
+    captureProjectRootIdentity: vi.fn<() => string>(),
+    getCrdtDoc: vi.fn<() => { tracks: { tracks: object[] } } | undefined>(),
+    projectTrackToLiveStrip: vi.fn(),
+    getTrackStoreState:
+        vi.fn<() => { tracks: { id: string; name?: string; kind?: string; devices?: { type: string }[] }[] } | null>(),
 }));
 
 vi.mock('../../../useCases/addTrack', () => ({ addTrack: mocks.addTrack }));
 vi.mock('../../../useCases/getTrackStoreState', () => ({ getTrackStoreState: mocks.getTrackStoreState }));
 
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
+    captureProjectRootIdentity: mocks.captureProjectRootIdentity,
+    getCrdtDoc: mocks.getCrdtDoc,
+}));
+vi.mock('../../../useCases/projectTrackToLiveStrip', () => ({
+    projectTrackToLiveStrip: mocks.projectTrackToLiveStrip,
+}));
+
 import { handleAddTrack } from '../handleAddTrack';
+
+const padTrack = {
+    id: 'track-pad',
+    kind: 'midi',
+    name: 'Pad',
+    parentId: 'track-folder',
+    outputId: 'track-folder',
+    devices: [],
+};
+const toasterFolder = {
+    id: 'track-folder',
+    name: 'Kit',
+    kind: 'folder',
+    devices: [{ id: 'device-toaster', name: 'Toaster', type: 'toaster', parameterValues: {}, bypassed: false }],
+};
+const padAction = {
+    type: 'addTrack',
+    payload: { id: padTrack.id, kind: 'midi', name: padTrack.name, parentId: padTrack.parentId },
+} as const;
+
+async function executeRoutedPadAdd() {
+    mocks.getTrackStoreState.mockReturnValue({ tracks: [toasterFolder, padTrack] });
+    mocks.addTrack.mockReturnValue(padTrack);
+    const result = await handleAddTrack.execute(structuredClone(padAction));
+    expect(result?.status).toBe('written');
+    if (!result?.afterCommit || !result.afterAmbiguousCommit) {
+        throw new Error('Expected both deferred pad strip effects');
+    }
+    return result;
+}
 
 describe('handleAddTrack', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+        mocks.captureProjectRootIdentity.mockReturnValue('original-root');
+        mocks.getCrdtDoc.mockReturnValue(undefined);
     });
 
     it('is undoable', () => {
@@ -55,6 +100,74 @@ describe('handleAddTrack', () => {
             initialAlternativeId: action.payload.initialAlternativeId,
         });
         expect(trackId).toMatch(/^track-ai-/);
+    });
+
+    it('projects the pad only after its own track and Toaster folder commit', async () => {
+        const result = await executeRoutedPadAdd();
+        expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
+        mocks.getCrdtDoc.mockReturnValue({ tracks: { tracks: [toasterFolder, padTrack] } });
+        mocks.projectTrackToLiveStrip.mockReturnValue({ acceptance: 'accepted', application: 'applied' });
+
+        await result.afterCommit();
+
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: padTrack.id });
+    });
+
+    it.each([
+        { reason: 'no committed root', document: undefined, currentRoot: 'original-root' },
+        {
+            reason: 'the pad was removed',
+            document: { tracks: { tracks: [toasterFolder] } },
+            currentRoot: 'original-root',
+        },
+        {
+            reason: 'the folder no longer hosts a Toaster',
+            document: { tracks: { tracks: [{ ...toasterFolder, devices: [] }, padTrack] } },
+            currentRoot: 'original-root',
+        },
+        {
+            reason: 'the root changed',
+            document: { tracks: { tracks: [toasterFolder, padTrack] } },
+            currentRoot: 'different-root',
+        },
+    ])('skips ambiguous commit projection when $reason', async ({ document, currentRoot }) => {
+        const result = await executeRoutedPadAdd();
+        mocks.getCrdtDoc.mockReturnValue(document);
+        mocks.captureProjectRootIdentity.mockReturnValue(currentRoot);
+
+        await result.afterAmbiguousCommit();
+
+        expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
+    });
+
+    it('keeps ordinary folder-child creation free of audio graph effects', async () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: toasterFolder.id, kind: 'folder', name: 'Folder', devices: [] }, padTrack],
+        });
+        mocks.addTrack.mockReturnValue(padTrack);
+
+        expect(await handleAddTrack.execute(structuredClone(padAction))).toEqual({ status: 'written' });
+        expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
+    });
+
+    it('reports a rejected pad strip as a pending runtime effect', async () => {
+        const result = await executeRoutedPadAdd();
+        mocks.getCrdtDoc.mockReturnValue({ tracks: { tracks: [toasterFolder, padTrack] } });
+        const outcome = { acceptance: 'rejected', application: 'not-applied', reason: 'Parent strip unavailable' };
+        mocks.projectTrackToLiveStrip.mockReturnValue(outcome);
+
+        const failure = {
+            outcome,
+            pendingEffect: {
+                kind: 'runtime-graph',
+                reason: outcome.reason,
+                remediation: 'retry',
+                state: 'pending',
+            },
+        };
+        expect(result.afterCommit).toThrow(expect.objectContaining(failure));
+        expect(result.afterAmbiguousCommit).toThrow(expect.objectContaining(failure));
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledOnce();
     });
 
     it('preserves the default selection behavior for ordinary commands', async () => {

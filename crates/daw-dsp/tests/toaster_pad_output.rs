@@ -5,6 +5,7 @@ use daw_dsp::toaster::{
     engine::ToasterEngine,
     engines::{modal::ModalEngine, DrumEngineResources, DrumEngineType},
     pad::Pad,
+    pad::FM_KICK_WIRE_ID,
     voice::DrumVoice,
     ToasterInstance,
 };
@@ -98,57 +99,53 @@ fn first_hit_uses_pad_decay_before_the_voice_is_triggered() {
 //   lives in `perc808_fixed_voices_keep_their_circuit_fixed_decay` below.
 // ---------------------------------------------------------------------------
 
-const MODAL_ENGINE: usize = DrumEngineType::Modal as usize;
-const CR78_DRUM_ENGINE: usize = DrumEngineType::Cr78Drum as usize;
-const OPEN_HAT_ENGINES: [usize; 2] = [
-    DrumEngineType::HiHat808 as usize,
-    DrumEngineType::HiHat909 as usize,
-];
-const FIXED_DECAY_ENGINES: [usize; 3] = [
-    DrumEngineType::Cowbell808 as usize,
-    DrumEngineType::Clave808 as usize,
-    DrumEngineType::Rimshot808 as usize,
-];
+const MODAL_ENGINE: usize = 7;
+const CR78_DRUM_ENGINE: usize = 27;
+const OPEN_HAT_ENGINES: [usize; 2] = [16, 17];
+const FIXED_DECAY_ENGINES: [usize; 3] = [23, 24, 25];
 
-/// Names for the `engine_type` ids `Pad::set_param` accepts, indexed by id.
-/// Typed against `DrumEngineType::COUNT` so adding an engine without naming
-/// it here is a compile error, not a silent gap in the sweep below.
-const ENGINE_NAMES: [&str; DrumEngineType::COUNT] = [
-    "Kick",
-    "Snare",
-    "HiHat",
-    "Clap",
-    "Perc",
-    "Tom",
-    "Cymbal",
-    "Modal",
-    "FM Perc",
-    "Cowbell",
-    "Clave",
-    "Shaker",
-    "Rim",
-    "Kick 808",
-    "Kick 909",
-    "Snare 808",
-    "HiHat 808",
-    "HiHat 909",
-    "Clap 808",
-    "Clap 909",
-    "Tom 808 Low",
-    "Tom 808 Mid",
-    "Tom 808 High",
-    "Cowbell 808",
-    "Clave 808",
-    "Rimshot 808",
-    "Maracas 808",
-    "CR-78 Drum",
-    "CR-78 Metallic",
+/// Wire IDs and names for the Decay sweep, independent of synth storage order.
+const ENGINE_CASES: [(usize, &str); DrumEngineType::COUNT] = [
+    (0, "Kick"),
+    (1, "Snare"),
+    (2, "HiHat"),
+    (3, "Clap"),
+    (4, "Perc"),
+    (5, "Tom"),
+    (6, "Cymbal"),
+    (7, "Modal"),
+    (8, "FM Perc"),
+    (9, "Cowbell"),
+    (10, "Clave"),
+    (11, "Shaker"),
+    (12, "Rim"),
+    (13, "Kick 808"),
+    (14, "Kick 909"),
+    (15, "Snare 808"),
+    (16, "HiHat 808"),
+    (17, "HiHat 909"),
+    (18, "Clap 808"),
+    (19, "Clap 909"),
+    (20, "Tom 808 Low"),
+    (21, "Tom 808 Mid"),
+    (22, "Tom 808 High"),
+    (23, "Cowbell 808"),
+    (24, "Clave 808"),
+    (25, "Rimshot 808"),
+    (26, "Maracas 808"),
+    (27, "CR-78 Drum"),
+    (28, "CR-78 Metallic"),
+    (32, "Conga 808 Low"),
+    (33, "Conga 808 High"),
+    (34, "Brush"),
+    (35, "Cross Stick"),
+    (FM_KICK_WIRE_ID as usize, "FM Kick"),
 ];
 
 /// One full hit (~427 ms at 48 kHz) on pad 0, concatenated L,R.
-fn render_hit(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> Vec<f32> {
+fn render_hit(wire_id: usize, decay: f32, sample_rate: f32, open: bool) -> Vec<f32> {
     let mut engine = ToasterEngine::new(sample_rate, PADS);
-    engine.set_pad_param(0, "engine_type", engine_type as f32);
+    engine.set_pad_param(0, "engine_type", wire_id as f32);
     if open {
         engine.set_pad_param(0, "open", 1.0);
     }
@@ -166,8 +163,8 @@ fn render_hit(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> V
     out
 }
 
-fn hit_energy(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> f32 {
-    energy(&render_hit(engine_type, decay, sample_rate, open))
+fn hit_energy(wire_id: usize, decay: f32, sample_rate: f32, open: bool) -> f32 {
+    energy(&render_hit(wire_id, decay, sample_rate, open))
 }
 
 /// The gate is a clear response, not a magnitude: the widest declared ranges
@@ -178,17 +175,17 @@ fn hit_energy(engine_type: usize, decay: f32, sample_rate: f32, open: bool) -> f
 /// narrow-range engines live in the audit spec.
 #[test]
 fn every_engine_renders_a_longer_tail_at_maximum_decay_than_at_minimum() {
-    for (engine_type, engine_name) in ENGINE_NAMES.iter().enumerate() {
-        if engine_type == MODAL_ENGINE || engine_type == CR78_DRUM_ENGINE {
+    for (wire_id, engine_name) in ENGINE_CASES {
+        if wire_id == MODAL_ENGINE || wire_id == CR78_DRUM_ENGINE {
             continue; // total energy is the wrong observable here; checked below
         }
-        if FIXED_DECAY_ENGINES.contains(&engine_type) {
+        if FIXED_DECAY_ENGINES.contains(&wire_id) {
             continue; // circuit-fixed decay, pinned in its own test below
         }
-        let open = OPEN_HAT_ENGINES.contains(&engine_type);
+        let open = OPEN_HAT_ENGINES.contains(&wire_id);
         for sample_rate in [44_100.0, 48_000.0] {
-            let short = hit_energy(engine_type, 0.0, sample_rate, open);
-            let long = hit_energy(engine_type, 1.0, sample_rate, open);
+            let short = hit_energy(wire_id, 0.0, sample_rate, open);
+            let long = hit_energy(wire_id, 1.0, sample_rate, open);
             assert!(
                 long > short * 1.2,
                 "{}{} at {sample_rate} Hz must ring longer at decay 1.0 than at 0.0: \
@@ -208,7 +205,10 @@ fn every_engine_renders_a_longer_tail_at_maximum_decay_than_at_minimum() {
 /// change together in that fix.
 #[test]
 fn perc808_fixed_voices_keep_their_circuit_fixed_decay() {
-    for engine_type in FIXED_DECAY_ENGINES {
+    for (engine_type, engine_name) in ENGINE_CASES {
+        if !FIXED_DECAY_ENGINES.contains(&engine_type) {
+            continue;
+        }
         for sample_rate in [44_100.0, 48_000.0] {
             let short = render_hit(engine_type, 0.0, sample_rate, false);
             let long = render_hit(engine_type, 1.0, sample_rate, false);
@@ -217,7 +217,7 @@ fn perc808_fixed_voices_keep_their_circuit_fixed_decay() {
                 energy(&short),
                 "{} at {sample_rate} Hz decays over a fixed constant: \
                  decay 1.0 must not change the render",
-                ENGINE_NAMES[engine_type],
+                engine_name,
             );
             assert_bit_identical(&long, &short);
         }
@@ -247,7 +247,7 @@ fn late_tail_energy(engine_type: usize, decay: f32, sample_rate: f32) -> f32 {
 /// of it overall, so their Decay is read where that shift lands.
 #[test]
 fn modal_and_cr78_drum_decay_fill_the_late_tail() {
-    for engine_type in [MODAL_ENGINE, CR78_DRUM_ENGINE] {
+    for (engine_type, engine_name) in [(MODAL_ENGINE, "Modal"), (CR78_DRUM_ENGINE, "CR-78 Drum")] {
         for sample_rate in [44_100.0, 48_000.0] {
             let short = late_tail_energy(engine_type, 0.0, sample_rate);
             let long = late_tail_energy(engine_type, 1.0, sample_rate);
@@ -255,7 +255,7 @@ fn modal_and_cr78_drum_decay_fill_the_late_tail() {
                 long > short * 4.0,
                 "{} at {sample_rate} Hz must still be ringing late at decay 1.0 \
                  when decay 0.0 has already fallen silent: short={short}, long={long}",
-                ENGINE_NAMES[engine_type],
+                engine_name,
             );
         }
     }
@@ -435,6 +435,29 @@ fn recycled_fm_voice_does_not_inherit_another_pads_voicing() {
     let expected: [f32; FRAMES] = std::array::from_fn(|_| fresh.tick(48_000.0));
 
     assert_bit_identical(&actual, &expected);
+}
+
+#[test]
+fn recycled_808_congas_restart_both_modes_from_the_current_pad() {
+    let resources = DrumEngineResources::new();
+    let mut reused = DrumVoice::new(48_000.0, &resources);
+    for kind in [DrumEngineType::Conga808Low, DrumEngineType::Conga808High] {
+        let mut previous = Pad::new(kind);
+        previous.set_param("tune", 7.0);
+        previous.set_param("decay", 0.9);
+        previous.set_param("tone", 1.0);
+        assert_no_alloc(|| {
+            reused.trigger(0, &previous, 1.0, 60, 48_000.0, true);
+            for _ in 0..FRAMES {
+                let _ = reused.tick(48_000.0);
+            }
+        });
+
+        let pad = Pad::new(kind);
+        let control = voice_hit(&mut DrumVoice::new(48_000.0, &resources), &pad);
+        assert!(energy(&control) > 0.0);
+        assert_bit_identical(&voice_hit(&mut reused, &pad), &control);
+    }
 }
 
 #[test]
@@ -1047,4 +1070,220 @@ fn the_construction_default_groups_the_hi_hat_pair_and_nothing_else() {
             "pad {other} must not be choked by default"
         );
     }
+}
+
+fn render_calibration_window(engine: &mut ToasterEngine, frames: usize) -> Vec<f32> {
+    let mut samples = vec![0.0; frames];
+    let mut right = [0.0; FRAMES];
+    for chunk in samples.chunks_mut(FRAMES) {
+        engine.process_block(chunk, &mut right[..chunk.len()]);
+    }
+    assert!(samples.iter().all(|sample| sample.is_finite()));
+    samples
+}
+
+fn calibration_hit(
+    sample_rate: f32,
+    voice: DrumEngineType,
+    velocity: f32,
+    balanced: bool,
+) -> Vec<f32> {
+    let mut engine = ToasterEngine::new(sample_rate, PADS);
+    engine.set_param("master_gain", 1.0);
+    engine.set_param("voice_calibration", f32::from(u8::from(balanced)));
+    engine.set_pad_param(0, "engine_type", voice as u8 as f32);
+    engine.set_pad_param(0, "volume", 0.8);
+    assert_no_alloc(|| engine.note_on(0, velocity, 60));
+    render_calibration_window(&mut engine, (sample_rate * 0.3) as usize)
+}
+
+fn peak(samples: &[f32]) -> f32 {
+    samples
+        .iter()
+        .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+}
+
+fn rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32).sqrt()
+}
+
+#[test]
+fn voice_calibration_trims_the_circuit_output_after_crunch() {
+    const RATE: f32 = 48_000.0;
+    fn driven_snare(calibration: f32, crunch: f32) -> Vec<f32> {
+        let mut engine = ToasterEngine::new(RATE, PADS);
+        engine.set_param("master_gain", 1.0);
+        engine.set_param("voice_calibration", calibration);
+        engine.set_param("circuit_crunch", crunch);
+        engine.set_pad_param(0, "engine_type", DrumEngineType::Snare808 as u8 as f32);
+        engine.set_pad_param(0, "drive", 10.0);
+        engine.set_pad_param(0, "volume", 0.8);
+        engine.note_on(0, 127.0, 60);
+        render_calibration_window(&mut engine, (RATE * 0.3) as usize)
+    }
+
+    let crunch_only = driven_snare(0.0, 1.0);
+    let balanced_only = driven_snare(1.0, 0.0);
+    let both = driven_snare(1.0, 1.0);
+    assert!(peak(&both) > 0.1);
+    assert!(peak(&both) < peak(&balanced_only));
+    for (sample, crunched) in both.iter().zip(crunch_only) {
+        assert!((sample - crunched * 0.04).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn voice_calibration_scales_crunched_clave_with_or_without_percussion_shaping() {
+    const RATE: f32 = 48_000.0;
+    fn clave(calibration: f32, shaping: f32) -> Vec<f32> {
+        let mut engine = ToasterEngine::new(RATE, PADS);
+        engine.set_param("master_gain", 1.0);
+        engine.set_param("voice_calibration", calibration);
+        engine.set_param("percussion_shaping", shaping);
+        engine.set_param("circuit_crunch", 1.0);
+        engine.set_pad_param(0, "engine_type", DrumEngineType::Clave808 as u8 as f32);
+        engine.set_pad_param(0, "tone", 0.9);
+        engine.set_pad_param(0, "decay", 0.86);
+        engine.set_pad_param(0, "drive", 5.0);
+        engine.set_pad_param(0, "send_reverb", 0.0);
+        engine.set_pad_param(0, "send_delay", 0.0);
+        engine.note_on(0, 112.0, 60);
+        render_calibration_window(&mut engine, (RATE * 0.3) as usize)
+    }
+
+    let unshaped = clave(0.0, 0.0);
+    let shaped = clave(0.0, 1.0);
+    assert!(peak(&unshaped) > 0.1);
+    assert!(peak(&shaped) > 0.1);
+    assert_ne!(shaped, unshaped);
+    for (mode, unscaled) in [(0.0, unshaped), (1.0, shaped)] {
+        let scaled = clave(1.0, mode);
+        for (actual, original) in scaled.iter().zip(unscaled) {
+            assert!((actual - original * 0.06).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn voice_calibration_restores_headroom_and_modal_level_without_flattening_velocity() {
+    for sample_rate in [44_100.0, 48_000.0, 96_000.0] {
+        for voice in [
+            DrumEngineType::Snare808,
+            DrumEngineType::Clave808,
+            DrumEngineType::Modal,
+        ] {
+            let mut previous_rms = 0.0;
+            let mut previous_legacy_rms = 0.0;
+            for velocity in [32.0, 64.0, 100.0, 127.0] {
+                let balanced = calibration_hit(sample_rate, voice, velocity, true);
+                let legacy = calibration_hit(sample_rate, voice, velocity, false);
+                let balanced_peak = peak(&balanced);
+                assert!(
+                    balanced_peak < 0.502,
+                    "{voice:?}, {sample_rate} Hz, velocity {velocity}: {balanced_peak}"
+                );
+                if voice == DrumEngineType::Modal && velocity == 100.0 {
+                    assert!(
+                        (0.063..0.252).contains(&balanced_peak),
+                        "modal audibility at {sample_rate} Hz: {balanced_peak}"
+                    );
+                    assert!(peak(&legacy) < 0.01);
+                }
+                if voice != DrumEngineType::Modal && velocity == 127.0 {
+                    assert!(
+                        peak(&legacy) > 1.0,
+                        "the uncalibrated clipping witness must still reproduce"
+                    );
+                }
+                let current_rms = rms(&balanced);
+                let legacy_rms = rms(&legacy);
+                assert!(current_rms > previous_rms);
+                if previous_rms > 0.0 {
+                    let balanced_step = 20.0 * (current_rms / previous_rms).log10();
+                    let legacy_step = 20.0 * (legacy_rms / previous_legacy_rms).log10();
+                    assert!(
+                        (balanced_step - legacy_step).abs() < 0.1,
+                        "{voice:?}, {sample_rate} Hz, velocity {velocity}"
+                    );
+                }
+                previous_rms = current_rms;
+                previous_legacy_rms = legacy_rms;
+            }
+        }
+    }
+}
+
+#[test]
+fn authored_tom_level_is_used_only_for_the_matching_played_voice() {
+    const RATE: f32 = 48_000.0;
+    const ENGINE_TYPE_ID: u32 = 16;
+    fn hit(engine_type: f32, marker: f32, lock: Option<f32>, calibration: f32) -> Vec<f32> {
+        let mut engine = ToasterEngine::new(RATE, PADS);
+        engine.set_param("master_gain", 1.0);
+        engine.set_param("voice_calibration", calibration);
+        engine.set_pad_param(0, "engine_type", engine_type);
+        engine.set_pad_param(0, "calibrated_tom_engine", marker);
+        engine.set_pad_param(0, "volume", 0.115);
+        engine.set_pad_param(0, "resonator_tuning", 1.0);
+        if let Some(engine_id) = lock {
+            engine.set_pad_param_lock_by_id(0, ENGINE_TYPE_ID, engine_id);
+        }
+        assert_no_alloc(|| engine.note_on(0, 127.0, 60));
+        render_calibration_window(&mut engine, (RATE * 0.3) as usize)
+    }
+
+    const LOW_TOM: f32 = 20.0;
+    const MID_TOM: f32 = 21.0;
+    const CLAVE: f32 = 24.0;
+    let low = hit(LOW_TOM, 0.0, None, 0.0);
+    assert!(peak(&low) > 0.1);
+    assert_bit_identical(&hit(LOW_TOM, LOW_TOM, None, 1.0), &low);
+    assert_bit_identical(&hit(LOW_TOM, LOW_TOM, Some(LOW_TOM), 1.0), &low);
+    assert_bit_identical(
+        &hit(LOW_TOM, LOW_TOM, Some(MID_TOM), 0.0),
+        &hit(MID_TOM, 0.0, None, 0.0),
+    );
+
+    for (marker, lock, expected, gain) in [
+        (0.0, None, LOW_TOM, 0.24),
+        (LOW_TOM + 0.5, None, LOW_TOM, 0.24),
+        (MID_TOM, None, LOW_TOM, 0.24),
+        (LOW_TOM, Some(MID_TOM), MID_TOM, 0.18),
+        (LOW_TOM, Some(CLAVE), CLAVE, 0.06),
+        (CLAVE, Some(CLAVE), CLAVE, 0.06),
+    ] {
+        let actual = hit(LOW_TOM, marker, lock, 1.0);
+        let original = hit(expected, 0.0, None, 0.0);
+        for (scaled, source) in actual.iter().zip(original) {
+            assert!((scaled - source * gain).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn voice_calibration_follows_sound_lock_and_clears_for_the_next_legacy_hit() {
+    const RATE: f32 = 48_000.0;
+    const ENGINE_TYPE_ID: u32 = 16;
+    const CLAVE: f32 = DrumEngineType::Clave808 as u8 as f32;
+    let mut engine = ToasterEngine::new(RATE, PADS);
+    engine.set_param("master_gain", 1.0);
+    engine.set_pad_param(0, "volume", 0.8);
+
+    engine.set_param("voice_calibration", 1.0);
+    engine.set_pad_param_lock_by_id(0, ENGINE_TYPE_ID, CLAVE);
+    assert_no_alloc(|| engine.note_on(0, 127.0, 60));
+    let balanced = render_calibration_window(&mut engine, (RATE * 0.3) as usize);
+    assert_bit_identical(
+        &balanced,
+        &calibration_hit(RATE, DrumEngineType::Clave808, 127.0, true),
+    );
+
+    // Finish any tail before reusing the trigger slot with the legacy patch.
+    render_calibration_window(&mut engine, RATE as usize);
+    engine.set_param("voice_calibration", 0.0);
+    engine.set_pad_param(0, "engine_type", CLAVE);
+    engine.note_on(0, 127.0, 60);
+    let legacy = render_calibration_window(&mut engine, (RATE * 0.3) as usize);
+    let expected = calibration_hit(RATE, DrumEngineType::Clave808, 127.0, false);
+    assert!((peak(&legacy) - peak(&expected)).abs() < 0.01);
 }

@@ -42,6 +42,7 @@ import { areTransientProofReasons } from '../resourceGuardProofReasons';
 import {
     createGuardStorage,
     diskStorageFailure,
+    readStorageOwner,
     reclaimGuardStorage,
     recoverGuardStorage,
     resolveGuardStorageRoot,
@@ -6515,17 +6516,80 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         }
     );
 
-    it('fails closed when the retained foreign-held storage no longer matches its owner record', async () => {
+    const externalBorrower = 'darwin-external-file-holders:pid=42';
+
+    async function runForeignHeldStorage(storageFactory?: StorageFactory) {
         const root = fixture();
-        const { code, result } = await runCli(root, {
-            args: ['-e', 'process.exitCode=0'],
-            storageHost: censusReporting('alive', 'darwin-external-file-holders:pid=42'),
-            storageFactory: tamperedRecord,
+        const fileCensus = vi.fn<NonNullable<CensusHost['fileState']>>((_paths, _pids, report) => {
+            report(externalBorrower);
+            return 'alive';
         });
+        const { code, lines, result } = await runCli(root, {
+            args: [
+                '-e',
+                "require('node:fs').writeFileSync(require('node:path').join(require('node:os').tmpdir(), 'kept'), 'child payload')",
+            ],
+            // The real tree-exit proof runs before this controlled storage census.
+            storageHost: {
+                processCensus: () => ({ rows: [], rawOutput: 'unrelated' }),
+                identityState: ({ pid }) => (pid === process.pid ? 'alive' : 'dead'),
+                fileState: fileCensus,
+            },
+            storageFactory,
+        });
+        const tempDirectory = fileCensus.mock.lastCall?.[0][0];
+        if (tempDirectory === undefined) {
+            throw new Error('guard did not reach the external-holder file census');
+        }
+        const payload = dirname(tempDirectory);
+        expect(result?.code).toBe(0);
+        expect(result?.output).not.toContain('guard cleanup diagnostic:');
+        expect(readFileSync(join(tempDirectory, 'kept'), 'utf8')).toBe('child payload');
+
+        return {
+            code,
+            lines,
+            result,
+            payload,
+            owner: readStorageOwner(payload, basename(payload)),
+            receiptPath: guardFailureReceiptPath(root, 'agent-1-lane'),
+        };
+    }
+
+    it('foreign-held storage owner record matches and the payload is retained', async () => {
+        const { code, lines, result, payload, owner, receiptPath } = await runForeignHeldStorage();
+        expect(owner?.phase).toMatch(/^(spawning|running)$/);
+        expect(code).toBe(0);
+        expect(result?.reason).toBeUndefined();
+        expect(result?.retainedStorage).toEqual({ path: payload, reason: externalBorrower });
+        expect(lines).toContain(
+            `${process.execPath}: warning: guard storage retained, not proved free (${externalBorrower}): ${payload}`
+        );
+        expect(existsSync(receiptPath)).toBe(false);
+    });
+
+    it('foreign-held storage owner record differs and fails closed', async () => {
+        const { code, lines, result, owner, receiptPath } = await runForeignHeldStorage((input) => {
+            const storage = createGuardStorage(input);
+            const ownerPath = join(dirname(storage.tempDirectory), 'owner.json');
+            return {
+                ...storage,
+                release: (treeStopped) => {
+                    const owner = readOwner(storage.tempDirectory);
+                    // A spawned run can be recorded as spawning or running. Both differ from ready.
+                    writeFileSync(ownerPath, `${JSON.stringify({ ...owner, phase: 'ready' })}\n`);
+                    return storage.release(treeStopped);
+                },
+            };
+        });
+        const census = `alive ${externalBorrower}`;
+        expect(owner?.phase).toBe('ready');
         expect(code).toBe(1);
         expect(result?.reason).toBe('leak');
         expect(result?.retainedStorage).toBeUndefined();
-        expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(true);
+        expect(result?.census).toBe(census);
+        expect(lines.some((line) => line.includes('warning: guard storage retained'))).toBe(false);
+        expect(JSON.parse(readFileSync(receiptPath, 'utf8'))).toMatchObject({ reason: 'leak', census });
     });
 
     it('leaves cleanupUnproved unset when the tree exit and storage release are proved', async () => {

@@ -16,6 +16,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 ## Invariants & Traps
 
 - `mapFermenterParamToDspParam` is the single source of truth for translating TypeScript parameter descriptors to Rust DSP engine wire names; never hardcode divergent names on the call site.
+- Continuous patch controls commit through the `setFermenterPatch` Command handler and Arrangement-owned `applyDevicePatchState`; discrete selectors use the `setDeviceParameter` Command and history. Runtime-only automation uses the injected engine writer. Keep the dependency contract limited to ports the bridge consumes.
 - Parameter automation ordinals must align exactly with the Rust `daw-dsp::fermenter` parameter map.
 - Real-time safety: wavetables, impulse responses, and PCM samples must be fully loaded before voice allocation.
 

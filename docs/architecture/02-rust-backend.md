@@ -494,6 +494,10 @@ RT SIDE
 
 ## 8.2 RT rules
 
+Owned objects the callback gives up, including swapped command-ring consumers,
+leave through the retirement path and are destroyed off the callback; see
+[ADR 0020](../../.agents/decisions/0020-deferred-deallocation-off-the-audio-thread.md).
+
 On the RT path, never:
 
 - allocate unpredictably
