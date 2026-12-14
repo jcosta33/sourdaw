@@ -484,7 +484,7 @@ export const LoopStationPanel = (): ReactElement => {
                         </Stack>
 
                         {tracks.map((track) => (
-                            <Stack shrink={false} className="w-44" key={track.id}>
+                            <Stack shrink={false} className="w-52" key={track.id}>
                                 <Row
                                     className="h-6 border-b border-r border-border-hairline px-2 text-[10px] font-medium text-foreground"
                                     style={{
