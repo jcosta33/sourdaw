@@ -191,7 +191,7 @@ describe.each([44_100, 48_000, 96_000])('simultaneous factory overlaps at %d Hz'
             throw new Error('Expected the factory kit to serialize');
         }
         const patch = projectToasterKitToNativePatch({ deviceState: state });
-        const standardOverlap: number[][] = [[0, 1, 2, 4, 14, 15]];
+        const standardOverlap: readonly (readonly number[])[] = [[0, 1, 2, 4, 14, 15]];
         const orders = standardOverlap.concat(EXTRA_OVERLAPS[id] ?? []);
         for (const order of orders) {
             const padOrder = order.join(',');
@@ -199,6 +199,7 @@ describe.each([44_100, 48_000, 96_000])('simultaneous factory overlaps at %d Hz'
             for (const velocity of [32, 64, 100, 127]) {
                 const parent = measureAccent(patch, { rate, order, velocity });
                 const routed = measureAccent(patch, { rate, order, velocity, routed: order });
+                expect(routed.tapRms, `${id} ${padOrder} velocity ${velocity} routed signal`).toBeGreaterThan(0);
                 expect(parent.combinedPeak, `${id} ${padOrder} velocity ${velocity} parent`).toBeLessThan(
                     HEADROOM_PEAK
                 );
