@@ -571,12 +571,11 @@ describe('live/offline null test — the strip itself', () => {
         expectNull(await nullTestFixture(SHARED_FIXTURES.unityStrip));
     });
 
-    it('nulls a strip whose fader is not at unity', async () => {
-        expectNull(await nullTestFixture(SHARED_FIXTURES.faderOffUnity));
-    });
-
-    it('nulls a strip with legal make-up gain', async () => {
-        expectNull(await nullTestFixture(SHARED_FIXTURES.faderBoost));
+    it.each([
+        ['below unity', SHARED_FIXTURES.faderOffUnity],
+        ['legal make-up gain', SHARED_FIXTURES.faderBoost],
+    ])('nulls a strip with %s', async (_name, fixture) => {
+        expectNull(await nullTestFixture(fixture));
     });
 
     it('nulls a strip whose stored gain sits above the fader ceiling', async () => {
