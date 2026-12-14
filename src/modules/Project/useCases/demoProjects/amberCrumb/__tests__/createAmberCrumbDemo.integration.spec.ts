@@ -369,16 +369,22 @@ function expectPlayableMidi(tracks: readonly Track[], toasterFolderId: string): 
     expect(toasterChildren.map((track, siblingIndex) => [siblingIndex, track.name])).toEqual(
         TOASTER_PAD_NAMES.map((name, padIndex) => [padIndex, name])
     );
-    for (const [padIndex, pad] of toasterChildren.entries()) {
+    for (const pad of toasterChildren) {
         expect(pad.devices, `${pad.name}: folder-hosted pads carry no device`).toEqual([]);
         expect(pad.outputId, `${pad.name}: output`).toBe(toasterFolderId);
         expect(pad.parentId, `${pad.name}: parent`).toBe(toasterFolderId);
+    }
+    for (const padName of UNUSED_TOASTER_PADS) {
+        const pad = toasterChildren.find((candidate) => candidate.name === padName);
+        assert.isDefined(pad, padName);
         const pitches = new Set(absoluteNotes(pad).map((note) => note.pitch));
-        if (UNUSED_TOASTER_PADS.has(pad.name)) {
-            expect(pad.clips, `${pad.name}: unused pad`).toHaveLength(0);
-            expect(pitches, `${pad.name}: unused pad`).toEqual(new Set());
-            continue;
-        }
+        expect(pad.clips, `${padName}: unused pad`).toHaveLength(0);
+        expect(pitches, `${padName}: unused pad`).toEqual(new Set());
+    }
+    const usedToasterPads = toasterChildren.filter((pad) => !UNUSED_TOASTER_PADS.has(pad.name));
+    for (const pad of usedToasterPads) {
+        const padIndex = TOASTER_PAD_NAMES.indexOf(pad.name as (typeof TOASTER_PAD_NAMES)[number]);
+        const pitches = new Set(absoluteNotes(pad).map((note) => note.pitch));
         expect(pitches, `${pad.name}: pad pitch`).toEqual(new Set([36 + padIndex]));
     }
 

@@ -1666,6 +1666,12 @@
                 "src/modules/Grinder/useCases/grinderPresets.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/finalizeAmberCrumb.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/restoreAmberCrumbAutomation.ts",
                 "src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts",
                 "src/modules/Project/useCases/getCanonicalTrackRole.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/helpers.ts",
@@ -2690,6 +2696,11 @@
                 "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/restoreAmberCrumbAutomation.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/helpers.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/hipHopTrap.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/lofi.ts",
@@ -2841,6 +2852,7 @@
             "paths": [
                 "src/modules/AiRuntime/models/PresetActions/Presets/Midi.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/finalizeAmberCrumb.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/helpers.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/lofi.ts"
             ]
