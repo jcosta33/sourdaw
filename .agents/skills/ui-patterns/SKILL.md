@@ -39,7 +39,7 @@ Hooks bind presentation to explicit actions and read surfaces. Leaf `presentatio
 
 **Why:** fat hooks and business-aware leaves are untestable mini-use-cases hiding in the React tree.
 
-**Enforced by:** dependency-cruiser `components-no-usecase-access`, `components-no-business-store-access`, and `components-no-usecase-transitively` (`.dependency-cruiser.reachability.cjs`); hook thickness is review only.
+**Enforced by:** dependency-cruiser `components-no-usecase-access`, `components-no-business-store-access`, and `components-no-usecase-transitively` (`scripts/boundaries/dependency-cruiser.reachability.cjs`); hook thickness is review only.
 
 ### 4. Accessibility is part of component design
 
@@ -88,5 +88,5 @@ A dispatch a person triggered — a click, a key, a drop, a menu choice — goes
 - [docs/05-accessibility.md](../../../docs/05-accessibility.md) — a11y patterns for the app.
 - [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — presentation layer placement.
 - `.dependency-cruiser.cjs` — `components-no-*`, `presentation-no-*`, `react-only-in-presentation`.
-- `.dependency-cruiser.reachability.cjs` — `components-no-usecase-transitively`.
+- `scripts/boundaries/dependency-cruiser.reachability.cjs` — `components-no-usecase-transitively`.
 - Review probes for dock allocation, status strips and footer disclosure: `../review-stances/rendered-ui-layout.md`.

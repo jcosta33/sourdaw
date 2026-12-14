@@ -59,7 +59,7 @@ export function getNextClipId(): string {
 
 Apply the [use-case type and export rules](../architecture/SKILL.md#6-use-case-types-stay-private-one-function-per-file) when repairing the public surface.
 
-**Why:** a re-export passes the validator while the consumer still couples to the private symbol under a new path.
+**Why:** a re-export couples the consumer to the private symbol under a new path. The static ledger and scoped Oxlint rule catch supported forms, but a green check is not proof of ownership; see [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
 
 ### 7. One function per use-case file
 
@@ -82,4 +82,4 @@ Multiple features casually mutating shared state destroy undo semantics. Each au
 - [docs/architecture/05-boundary-enforcement-limits.md](../../../docs/architecture/05-boundary-enforcement-limits.md) — laundering patterns and their closures.
 - [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — contract-folder barrels and public surface.
 - `.dependency-cruiser.cjs` + `scripts/check-dependency-boundaries.mjs` — main rules and exact main/reachability/type/test debt ratchet.
-- `.dependency-cruiser.module-tiers.cjs` — module tier manifest for the baseline-free `moduleTiers` gate ([docs/architecture/03-typescript-module.md §7.5](../../../docs/architecture/03-typescript-module.md#75-module-tiers)).
+- `scripts/boundaries/dependency-cruiser.module-tiers.cjs` — module tier manifest for the baseline-free `moduleTiers` gate ([docs/architecture/03-typescript-module.md §7.5](../../../docs/architecture/03-typescript-module.md#75-module-tiers)).

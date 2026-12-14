@@ -31,10 +31,12 @@ import {
     type NotifyPayload,
     type PromptPayload,
 } from '#/utils/Notification/notificationEventBus';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { createDefaultKit } from '../../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
 import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore } from '../../../stores/toasterStore';
+import { createDefaultToasterDeviceState } from '../../../useCases/createDefaultToasterDeviceState';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { stopSequencer } from '../../../useCases/stopSequencer';
@@ -82,6 +84,16 @@ function state() {
 }
 function savedKit() {
     return fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+}
+
+async function loadBlankFlour() {
+    fireEvent.click(screen.getByRole('button', { name: 'Load kit Blank Flour' }));
+    await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Load kit Blank Flour', pressed: true })).toBeInTheDocument();
+        expect(state().kit.circuitCrunch).toBe(true);
+        expect(savedKit().circuitCrunch).toBe(true);
+    });
+    controls.setPadParam.mockClear();
 }
 
 describe('Toaster real controls', () => {
@@ -201,6 +213,64 @@ describe('Toaster real controls', () => {
             expect(toasterStore.value?.[OTHER]).toBe(other);
         }
     );
+    it.each([
+        ['newly authored device', createDefaultToasterDeviceState(), { kind: 'value', value: 1 }, 'named'],
+        ['historical chunkless device', undefined, { kind: 'missing-chunk' }, undefined],
+        ['markerless kit', { version: 1, data: { kit: { name: 'Legacy' } } }, { kind: 'missing-gain' }, undefined],
+    ] as const)('captures and persists Master gain for a %s', async (_label, chunk, before, voicing) => {
+        const snapshot = trackStore.value;
+        if (!snapshot) {
+            throw new Error('Expected tracks');
+        }
+        trackStore.set({
+            ...snapshot,
+            tracks: snapshot.tracks.map((track) => ({
+                ...track,
+                devices: track.devices.map((device) => {
+                    if (device.id !== DEVICE) {
+                        return device;
+                    }
+                    const { deviceState: _deviceState, ...withoutState } = device;
+                    return chunk ? { ...withoutState, deviceState: chunk } : withoutState;
+                }),
+            })),
+        });
+        flushAutomergeStorageWrites();
+        render(<ToasterPanel deviceId={DEVICE} />);
+        const control = screen.getByRole('slider', { name: 'Master' });
+        control.focus();
+        fireEvent.keyDown(control, { key: 'ArrowUp' });
+        fireEvent.keyUp(control, { key: 'ArrowUp' });
+        await waitFor(() => {
+            expect(undoHistoryStore.value?.past).toMatchObject([
+                {
+                    action: {
+                        type: 'setToasterMasterGain',
+                        payload: { before, after: { kind: 'value', value: 1.01 } },
+                    },
+                },
+            ]);
+            expect(savedKit().masterGain).toBeCloseTo(1.01);
+            expect(savedKit().modalVoicing).toBe(voicing);
+            expect(state().kit.modalVoicing).toBe(voicing);
+        });
+        const entry = undoHistoryStore.value?.past[0];
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected a Master gain action in undo history');
+        }
+        expect(JSON.stringify(entry.action)).toContain(`"before":${JSON.stringify(before)}`);
+        const rawKit = trackStore.value?.tracks[0]?.devices[0]?.deviceState?.data.kit;
+        const originalKit = isRecord(chunk?.data.kit) ? chunk.data.kit : {};
+        expect(rawKit).toEqual({ ...originalKit, masterGain: 1.01 });
+
+        fireEvent.click(screen.getByRole('button', { name: /^Pattern$/ }));
+        fireEvent.contextMenu(screen.getByRole('checkbox', { name: /^Kick step 1, off$/ }));
+        expect(screen.getByRole('menuitem', { name: 'kick-808' })).toBeInTheDocument();
+        const modalChoices = screen.queryAllByRole('menuitem', { name: /^modal-/ }).map((item) => item.textContent);
+        expect(modalChoices).toEqual(
+            voicing === 'named' ? ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'] : []
+        );
+    });
     it('filters kits without changing the current pad or kit', () => {
         render(<ToasterPanel deviceId={DEVICE} />);
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Snare' }));
@@ -225,6 +295,9 @@ describe('Toaster real controls', () => {
         ['Crunch', 'drive', 0, 0.1, 'ArrowUp'],
     ] as const)('routes Kick %s keyboard step to its pad field', async (label, key, before, after, arrow) => {
         render(<ToasterPanel deviceId={DEVICE} />);
+        if (label === 'Crunch') {
+            await loadBlankFlour();
+        }
         fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
         expect(screen.getByRole('button', { name: 'Pad' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Trigger Kick' })).toHaveAttribute('aria-pressed', 'true');
@@ -239,7 +312,7 @@ describe('Toaster real controls', () => {
             expect(control).toHaveAttribute('aria-valuenow', String(after));
             expect(state().kit.pads[0]?.[key]).toBeCloseTo(after, 5);
             expect(savedKit().pads[0]?.[key]).toBeCloseTo(after, 5);
-            expect(controls.setPadParam).toHaveBeenCalled();
+            expect(controls.setPadParam).toHaveBeenCalledWith(0, key, expect.closeTo(after, 5));
         });
         expect({ ...state().kit.pads[0], [key]: before }).toEqual(previous.pads[0]);
         expect(state().kit.pads.slice(1)).toEqual(previous.pads.slice(1));
@@ -255,5 +328,25 @@ describe('Toaster real controls', () => {
                 expect(controls.setPadParam).toHaveBeenCalledWith(0, 'drive', 0);
             });
         }
+    });
+    it('keeps legacy Kick Crunch focusable and inert without writing the pad', async () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
+        const previous = structuredClone(state().kit);
+        const saved = structuredClone(savedKit());
+        controls.setPadParam.mockClear();
+        const control = screen.getByRole('slider', { name: 'Crunch' });
+        expect(control).toHaveAttribute('aria-disabled', 'true');
+        expect(control).toHaveAttribute('title', 'Crunch is unavailable for this pad sound');
+        expect(control).toHaveAttribute('tabindex', '0');
+        control.focus();
+        expect(control).toHaveFocus();
+        fireEvent.keyDown(control, { key: 'ArrowUp' });
+        fireEvent.keyUp(control, { key: 'ArrowUp' });
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        expect(control).toHaveAttribute('aria-valuenow', '0');
+        expect(state().kit).toEqual(previous);
+        expect(savedKit()).toEqual(saved);
+        expect(controls.setPadParam).not.toHaveBeenCalledWith(0, 'drive', expect.anything());
     });
 });

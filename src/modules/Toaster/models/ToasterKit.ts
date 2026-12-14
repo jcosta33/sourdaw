@@ -3,9 +3,13 @@
  * Plain types describing kit state — no behavior, no framework dependencies.
  */
 
+/** Calibrate the six voices by rendered level so the crash and ride keep their levels. */
+const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.475, 0.641, 0.514, 0.514, 0.589, 0.641] as const;
+
 export type DrumEngineType =
     // Circuit-faithful 808
     | 'kick-808'
+    | 'fm-kick'
     | 'snare-808'
     | 'hihat-closed'
     | 'hihat-open'
@@ -17,6 +21,8 @@ export type DrumEngineType =
     | 'tom-808-low'
     | 'tom-808-mid'
     | 'tom-808-high'
+    | 'conga-808-low'
+    | 'conga-808-high'
     // Circuit-faithful 909
     | 'kick-909'
     | 'clap-909'
@@ -27,10 +33,15 @@ export type DrumEngineType =
     // Generic / analog voices
     | 'kick-analog'
     | 'snare-analog'
+    | 'hihat-fm-closed'
+    | 'hihat-fm-open'
     | 'tom'
     | 'cymbal'
     | 'shaker'
     | 'perc-generic'
+    // Acoustic snare articulations
+    | 'brush'
+    | 'cross-stick'
     // Melodic / textural
     | 'modal-tabla'
     | 'modal-bongo'
@@ -61,7 +72,7 @@ export type PadState = {
     sendReverb: number; // 0-1
     sendDelay: number; // 0-1
 
-    // Engine-specific params (vary by engine type)
+    // Engine voicing overrides and persisted compatibility choices.
     engineParams: Record<string, number>;
 };
 
@@ -98,14 +109,24 @@ export type MorphState = {
 
 export const DEFAULT_MORPH_STATE: MorphState = { enabled: false, targetPatternId: null, position: 0 };
 
+export const BALANCED_TOASTER_VOICES = 'balanced';
+
 export type ToasterKit = {
     version: number;
+    /** Legacy source levels apply when this choice is absent. */
+    voiceCalibration?: typeof BALANCED_TOASTER_VOICES;
     name: string;
+    // Saved kits without this opt-in play all modal engine names as Tabla.
+    modalVoicing?: 'named';
     pads: PadState[];
     patterns: Pattern[];
     activePatternId: string;
     // Optional for older presets; project hydration supplies the default.
     morph?: MorphState;
+    /** Old kits omit this flag and keep the circuit voices’ original drive behavior. */
+    circuitCrunch?: boolean;
+    /** Old kits omit this flag and keep the original circuit and FM voicing. */
+    percussionShaping?: true;
     swing: number; // 0-1
     masterGain: number; // 0-2
     reverbMix: number; // 0-1
@@ -202,6 +223,34 @@ export function createDefaultPad(index: number): PadState {
     };
 }
 
+const CYMBAL_ARTICULATION = { ride: 1, crash: 2 };
+
+export function withCymbalArticulation(pad: PadState, articulation: keyof typeof CYMBAL_ARTICULATION): PadState {
+    return {
+        ...pad,
+        engineParams: { ...pad.engineParams, cymbal_articulation: CYMBAL_ARTICULATION[articulation] },
+    };
+}
+
+/** Opt the two cymbals in on a newly authored default pad layout. */
+export function withDefaultCymbalArticulation(pad: PadState): PadState {
+    if (pad.id === 9) {
+        return withCymbalArticulation(pad, 'crash');
+    }
+    if (pad.id === 10) {
+        return withCymbalArticulation(pad, 'ride');
+    }
+    return pad;
+}
+
+export function withAuthoredDefaultPadVoicing(pad: PadState): PadState {
+    const volume = AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES[pad.id];
+    if (volume !== undefined) {
+        return { ...pad, volume };
+    }
+    return withDefaultCymbalArticulation(pad);
+}
+
 function createDefaultStep(): Step {
     return {
         active: false,
@@ -274,6 +323,20 @@ export function getValidMorphState(kit: ToasterKit): MorphState {
  * across it would leave pads unreachable or steps with no pad.
  */
 export const TOASTER_PAD_COUNT = 16;
+
+export const RESONATOR_TUNING_PARAM = 'resonator_tuning';
+export const CALIBRATED_TOM_ENGINE_PARAM = 'calibrated_tom_engine';
+
+/** Mark authored pads, including those that may later select an 808 engine. */
+export function with808ResonatorTuning(kit: ToasterKit): ToasterKit {
+    return {
+        ...kit,
+        pads: kit.pads.map((pad) => ({
+            ...pad,
+            engineParams: { ...pad.engineParams, [RESONATOR_TUNING_PARAM]: 1 },
+        })),
+    };
+}
 
 export function createDefaultKit(): ToasterKit {
     const numPads = TOASTER_PAD_COUNT;

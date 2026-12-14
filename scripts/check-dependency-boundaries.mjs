@@ -14,7 +14,7 @@ const {
     MODEL_TEST_SUPPORT_PATH,
     SOURCE_FILE_RE,
     SPEC_FILE_RE,
-} = require('../.dependency-cruiser.shared.cjs');
+} = require('./boundaries/dependency-cruiser.shared.cjs');
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ruleName = 'components-no-usecase-transitively';
@@ -29,28 +29,28 @@ const commonJsSurfaceReason = 'CommonJS module, exports, and require are not ava
 
 const gates = {
     main: {
-        baseline: '.dependency-cruiser-known-violations.json',
+        baseline: null,
     },
     contractReexports: {
         baseline: '.dependency-cruiser-known-violations-contract-reexports.json',
         static: true,
     },
     workerSpawns: {
-        baseline: '.dependency-cruiser-known-violations-worker-spawns.json',
+        baseline: null,
         static: true,
     },
     reachability: {
-        baseline: '.dependency-cruiser-known-violations-reachability.json',
-        config: '.dependency-cruiser.reachability.cjs',
+        baseline: null,
+        config: 'scripts/boundaries/dependency-cruiser.reachability.cjs',
         causal: true,
     },
     types: {
-        baseline: '.dependency-cruiser-known-violations-types.json',
-        config: '.dependency-cruiser.types.cjs',
+        baseline: null,
+        config: 'scripts/boundaries/dependency-cruiser.types.cjs',
     },
     tests: {
-        baseline: '.dependency-cruiser-known-violations-tests.json',
-        config: '.dependency-cruiser.tests.cjs',
+        baseline: null,
+        config: 'scripts/boundaries/dependency-cruiser.tests.cjs',
     },
 };
 
@@ -1733,7 +1733,7 @@ export function findContractReexportFindings(repositoryRoot = root) {
     );
 }
 
-// Module tiers: `.dependency-cruiser.module-tiers.cjs` places every module in a tier and says which
+// Module tiers: `scripts/boundaries/dependency-cruiser.module-tiers.cjs` places every module in a tier and says which
 // tiers it may depend on. File-level `no-circular` cannot see a cycle that runs through many modules,
 // so this gate aggregates imports to module pairs and checks the pairs, not the files.
 //
@@ -1746,7 +1746,7 @@ export function findContractReexportFindings(repositoryRoot = root) {
 // The gate has no baseline file. Its only known rows are the manifest's `allowedCycles` and
 // `acceptedTierEdges`, each carrying its reason, so an allowance is a reviewed manifest change and
 // `--write-baseline` cannot bless a new cycle or edge.
-const moduleTierManifestPath = '.dependency-cruiser.module-tiers.cjs';
+const moduleTierManifestPath = 'scripts/boundaries/dependency-cruiser.module-tiers.cjs';
 const moduleFilePath = /^src\/modules\/([^/]+)(?:\/(.*))?$/;
 const specFilePath = new RegExp(SPEC_FILE_RE, 'i');
 const nonProductionModuleSegment = /(?:^|\/)(?:__tests__|testing|presentations)\//;
@@ -2310,9 +2310,15 @@ function currentRows(gate, cruise) {
     return sortRows((cruise.summary?.violations ?? []).filter((entry) => entry.rule?.severity === 'error'));
 }
 
-function readBaseline(gate) {
-    const baselinePath = resolve(root, gate.baseline);
-    return existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : [];
+function readBaseline(gate, repositoryRoot = root) {
+    if (gate.baseline === null) {
+        return [];
+    }
+    const rows = JSON.parse(readFileSync(resolve(repositoryRoot, gate.baseline), 'utf8'));
+    if (!Array.isArray(rows)) {
+        throw new Error(`Invalid baseline: ${gate.baseline}`);
+    }
+    return rows;
 }
 
 function describeRow(row, rowDetails) {
@@ -2330,10 +2336,18 @@ function printRows(label, rows, rowDetails) {
     }
 }
 
-function validateGate(name, gate, cruise, rowDetails) {
+export function gateVerdict(name, cruise, repositoryRoot = root) {
+    const gate = gates[name];
+    if (!gate) {
+        throw new Error(`Unknown gate: ${name}`);
+    }
     const current = currentRows(gate, cruise);
-    const known = readBaseline(gate);
-    const { novel, stale } = compareRows({ current, known });
+    const known = readBaseline(gate, repositoryRoot);
+    return { current, ...compareRows({ current, known }) };
+}
+
+function validateGate(name, cruise, rowDetails) {
+    const { current, novel, stale } = gateVerdict(name, cruise);
     if (novel.length > 0 || stale.length > 0) {
         printRows('NEW', novel, rowDetails);
         printRows('STALE', stale, rowDetails);
@@ -2342,7 +2356,8 @@ function validateGate(name, gate, cruise, rowDetails) {
 
     const warningCount = (cruise.summary?.violations ?? []).filter((entry) => entry.rule?.severity === 'warn').length;
     const warningSuffix = warningCount > 0 ? `; ${warningCount} warning(s) remain visible` : '';
-    console.log(`✔ ${name}: ${current.length} exact baseline row(s)${warningSuffix}`);
+    const success = name === 'contractReexports' ? `${current.length} exact ledger row(s)` : 'zero errors';
+    console.log(`✔ ${name}: ${success}${warningSuffix}`);
     return true;
 }
 
@@ -2352,9 +2367,9 @@ export function moduleTiersVerdict({ rows, manifest }) {
     return { ok: novel.length === 0 && stale.length === 0, novel, stale };
 }
 
-// moduleTiers has no baseline file to rewrite: its allowances are reviewed manifest entries.
+// Only the contract re-export ledger permits an explicit baseline write.
 export function refusesBaselineWrite(name) {
-    return name === 'moduleTiers';
+    return name !== 'contractReexports';
 }
 
 function validateModuleTiers(moduleTierState, manifest, rowDetails) {
@@ -2375,6 +2390,11 @@ function writeBaseline(name, gate, cruise) {
 }
 
 function main() {
+    const writeIndex = process.argv.indexOf('--write-baseline');
+    if (writeIndex >= 0 && refusesBaselineWrite(process.argv[writeIndex + 1])) {
+        console.error('Only contractReexports has a writable baseline. Fix violations in the owning gate.');
+        process.exit(1);
+    }
     const {
         findings: guardFindings,
         contractReexportRows,
@@ -2403,33 +2423,22 @@ function main() {
         process.exit(1);
     }
 
-    const writeIndex = process.argv.indexOf('--write-baseline');
     if (writeIndex >= 0) {
         const name = process.argv[writeIndex + 1];
-        if (refusesBaselineWrite(name)) {
-            console.error(
-                `moduleTiers has no baseline: its allowances are reviewed entries in ${moduleTierManifestPath}`
-            );
-            process.exit(1);
-        }
-        const gate = gates[name];
-        if (!gate) {
-            console.error(`Choose one baseline: ${Object.keys(gates).join(', ')}`);
-            process.exit(1);
-        }
-        writeBaseline(name, gate, gate.static ? staticRows[name] : runCruise(gate));
+        writeBaseline(name, gates.contractReexports, contractReexportRows);
         return;
     }
 
     let valid = true;
     for (const [name, gate] of Object.entries(gates)) {
         const cruise = gate.static ? staticRows[name] : runCruise(gate);
-        valid = validateGate(name, gate, cruise, rowDetails) && valid;
+        valid = validateGate(name, cruise, rowDetails) && valid;
     }
     const moduleTiersValid = validateModuleTiers(moduleTierState, moduleTierManifest, rowDetails);
     if (!valid) {
-        console.error('\nRefresh only after an intentional debt decision:');
-        console.error('  node scripts/check-dependency-boundaries.mjs --write-baseline <gate>');
+        console.error(
+            '\nFix violations in the owning gate. For an intentional contract re-export ledger change, use --write-baseline contractReexports.'
+        );
     }
     if (!moduleTiersValid) {
         console.error(
