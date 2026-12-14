@@ -1727,7 +1727,7 @@
                 "crates/daw-plugin-host/src/clap_host.rs",
                 "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx",
                 "src/modules/WorkspaceShell/presentations/components/MobileGate.tsx",
-                "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+                "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
                 "src/modules/WorkspaceShell/presentations/views/StatusBar.tsx"
             ],
             "sources": [
@@ -1997,22 +1997,22 @@
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions/categories/general"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/issues"
         },
         {

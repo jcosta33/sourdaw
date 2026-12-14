@@ -857,7 +857,7 @@ They should not become business logic containers.
 
 ### `presentations/helpers/`
 
-Plain functions and constants, neither components nor hooks, that views, hooks, and renderers share: pointer-gesture arithmetic, display constants, and view-model shaping that is too UI-specific for a use case.
+Private presentation companions that views, hooks, and renderers share include pointer-gesture arithmetic, display constants, view-model shaping, and lifecycle coordination for a display. View-side gesture adapters may dispatch guarded user actions through the established action route; business decisions and writes remain in their owning use cases.
 
 - They are presentation code, so the presentation rules apply to them (`presentation-no-direct-services-validators-transformers`, `presentation-no-direct-repositories`, `presentation-no-direct-handlers`, `presentation-no-engine-runtime-imports`). They reach business logic through use cases and store barrels, like hooks.
 - They are private (`cross-module-index-only`).
