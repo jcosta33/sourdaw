@@ -4,33 +4,33 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 export function useClipboardFeedback(text: string) {
     const [feedback, setFeedback] = useState({ text, copied: false });
-    const attempt = useRef(0);
-    const active = useRef(false);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const attemptRef = useRef(0);
+    const activeRef = useRef(false);
+    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     if (feedback.text !== text) {
         setFeedback({ text, copied: false });
     }
 
     useLayoutEffect(() => {
-        active.current = true;
+        activeRef.current = true;
         return () => {
-            active.current = false;
-            attempt.current += 1;
-            if (timer.current !== null) {
-                clearTimeout(timer.current);
-                timer.current = null;
+            activeRef.current = false;
+            attemptRef.current += 1;
+            if (timerRef.current !== null) {
+                clearTimeout(timerRef.current);
+                timerRef.current = null;
             }
         };
     }, [text]);
 
     const copyAsync = async (): Promise<void> => {
-        const id = ++attempt.current;
-        if (timer.current !== null) {
-            clearTimeout(timer.current);
-            timer.current = null;
+        const id = ++attemptRef.current;
+        if (timerRef.current !== null) {
+            clearTimeout(timerRef.current);
+            timerRef.current = null;
         }
         setFeedback({ text, copied: false });
-        const isCurrent = (): boolean => active.current && attempt.current === id;
+        const isCurrent = (): boolean => activeRef.current && attemptRef.current === id;
         const failed = (): void => {
             if (isCurrent()) {
                 notifyUser('Could not copy to the clipboard.', 'error');
@@ -46,9 +46,9 @@ export function useClipboardFeedback(text: string) {
             return;
         }
         setFeedback({ text, copied: true });
-        timer.current = setTimeout(() => {
+        timerRef.current = setTimeout(() => {
             setFeedback({ text, copied: false });
-            timer.current = null;
+            timerRef.current = null;
         }, 2000);
     };
     const copy = (): void => {
