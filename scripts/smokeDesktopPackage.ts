@@ -670,8 +670,8 @@ export async function runDefaultNsisSmoke(receipts: string, effects: LifecycleEf
                     effects
                 )
             );
-            assert.equal(evidence?.launchAndQuit, true, 'default lifecycle did not complete the packed launch');
-            assert.equal(evidence?.removal, true, 'default lifecycle did not complete removal');
+            assert.equal(evidence.launchAndQuit, true, 'default lifecycle did not complete the packed launch');
+            assert.equal(evidence.removal, true, 'default lifecycle did not complete removal');
         } finally {
             await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
         }

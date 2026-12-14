@@ -4,7 +4,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { parseDocument } from 'yaml';
 
-import { admitDefaultLifecycle, OBSERVE, runOwnedLifecycle, validateRegistration } from '../nsisDefaultLifecycle.ts';
+import {
+    admitDefaultLifecycle,
+    OBSERVE,
+    parseObservation,
+    runOwnedLifecycle,
+    validateRegistration,
+} from '../nsisDefaultLifecycle.ts';
 
 const env = {
     GITHUB_ACTIONS: 'true',
@@ -20,6 +26,7 @@ const root = 'C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sourdaw';
 function observation(installed: boolean) {
     return {
         programs: 'C:\\Users\\runneradmin\\AppData\\Local\\Programs',
+        unsafe: false,
         entries: ['CurrentUser', 'LocalMachine'].flatMap((hive) =>
             ['Registry64', 'Registry32'].flatMap((view) =>
                 ['install', 'uninstall'].map((kind) => ({
@@ -48,6 +55,19 @@ describe('default NSIS lifecycle admission', () => {
         for (const key of Object.keys(env)) {
             expect(() => admitDefaultLifecycle('win32', 'x64', { ...env, [key]: 'wrong' })).toThrow();
         }
+    });
+    it('rejects malformed or foreign PowerShell observations', () => {
+        const good = observation(false);
+        expect(parseObservation(good).entries).toHaveLength(8);
+        expect(() => parseObservation({ ...good, unsafe: undefined })).toThrow();
+        expect(() => parseObservation({ ...good, programs: null })).toThrow();
+        for (const field of ['hive', 'view', 'kind', 'exists']) {
+            const entries = good.entries.map((entry, index) =>
+                index === 0 ? { ...entry, [field]: 'foreign' } : entry
+            );
+            expect(() => parseObservation({ ...good, entries })).toThrow();
+        }
+        expect(() => parseObservation({ ...good, entries: null })).toThrow();
     });
     it('rejects preexisting or ambiguous registrations and foreign uninstall commands', () => {
         expect(() => validateRegistration(observation(false), root, false)).not.toThrow();

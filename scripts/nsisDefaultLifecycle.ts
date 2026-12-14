@@ -64,7 +64,7 @@ type Entry = {
     display?: unknown;
     quiet?: unknown;
 };
-type Observation = { programs: string; entries: Entry[]; unsafe?: boolean };
+type Observation = { programs: string; entries: Entry[]; unsafe: boolean };
 
 export function admitDefaultLifecycle(platform: string, arch: string, env: NodeJS.ProcessEnv): void {
     assert.equal(platform, 'win32');
@@ -82,15 +82,52 @@ export function admitDefaultLifecycle(platform: string, arch: string, env: NodeJ
     assert.match(env.SOURDAW_PACKAGE_HEAD ?? '', /^[0-9a-f]{40}$/u);
 }
 
+export function parseObservation(value: unknown): Observation {
+    assert(value !== null && typeof value === 'object', 'invalid registry observation');
+    assert('programs' in value && typeof value.programs === 'string', 'missing known folder');
+    assert('unsafe' in value && typeof value.unsafe === 'boolean', 'missing reparse observation');
+    assert('entries' in value && Array.isArray(value.entries), 'missing registry entries');
+    const entries: unknown[] = value.entries;
+    return {
+        programs: value.programs,
+        unsafe: value.unsafe,
+        entries: entries.map((entry) => {
+            assert(entry !== null && typeof entry === 'object', 'invalid registry entry');
+            assert(
+                'hive' in entry && (entry.hive === 'CurrentUser' || entry.hive === 'LocalMachine'),
+                'invalid registry hive'
+            );
+            assert(
+                'view' in entry && (entry.view === 'Registry64' || entry.view === 'Registry32'),
+                'invalid registry view'
+            );
+            assert(
+                'kind' in entry && (entry.kind === 'install' || entry.kind === 'uninstall'),
+                'invalid registry kind'
+            );
+            assert('exists' in entry && typeof entry.exists === 'boolean', 'invalid registry presence');
+            return {
+                hive: entry.hive,
+                view: entry.view,
+                kind: entry.kind,
+                exists: entry.exists,
+                location: 'location' in entry ? entry.location : undefined,
+                quiet: 'quiet' in entry ? entry.quiet : undefined,
+            };
+        }),
+    };
+}
+
 function observe(): Observation {
     const encoded = Buffer.from(OBSERVE, 'utf16le').toString('base64');
-    return JSON.parse(
+    const parsed: unknown = JSON.parse(
         execFileSync(
             'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
             ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
             { encoding: 'utf8', timeout: 30_000 }
         )
     );
+    return parseObservation(parsed);
 }
 
 export function validateRegistration(observation: Observation, root: string, installed: boolean): void {
@@ -107,8 +144,9 @@ export function validateRegistration(observation: Observation, root: string, ins
                 if (!installed || hive === 'LocalMachine') {
                     assert.equal(entry.exists, false, 'unexpected existing NSIS registration');
                 } else if (entry.exists) {
-                    if (kind === 'install') assert.equal(entry.location, root, 'unexpected install location');
-                    else {
+                    if (kind === 'install') {
+                        assert.equal(entry.location, root, 'unexpected install location');
+                    } else {
                         assert.equal(
                             entry.quiet,
                             `"${win32.join(root, 'Uninstall Sourdaw.exe')}" /currentuser /S`,
@@ -139,7 +177,9 @@ async function exists(path: string): Promise<boolean> {
         await lstat(path);
         return true;
     } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false;
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            return false;
+        }
         throw error;
     }
 }
@@ -197,7 +237,7 @@ export async function runOwnedLifecycle(
     validateRegistration(current, root, true);
     effects.uninstall(uninstaller);
     const deadline = probes.now() + 30_000;
-    while (true) {
+    for (;;) {
         const after = probes.observe();
         assert.equal(after.programs, programs, 'known folder changed');
         assert.equal(after.unsafe, false, 'reparse point in install path');
