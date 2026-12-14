@@ -56,6 +56,8 @@ Foreign modules read a store by subscribing with `useStore` (`#/infra/store/useS
 
 The scoped Oxlint rule catches named foreign store instances and their local const aliases calling `set` or `update`. It does not prove that an exported function, callback, or wrapper preserves ownership. Review those paths and use narrow owner operations without introducing heavier barrel cycles. See [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
 
+Repository state projections connect explicitly in lifecycle initialization, own an idempotent subscription, and detach on teardown.
+
 **Why:** global visibility without global mutability keeps undo, CRDT, and invariants in one place.
 
 ### 4. Dependency direction is UI → business → IO

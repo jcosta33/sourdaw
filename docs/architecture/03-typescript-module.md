@@ -607,6 +607,7 @@ Use cases reach owner-private repositories for storage. An eager store may compo
 - call external APIs
 - remain thin
 - contain no business workflow logic
+- connect state subscriptions explicitly during lifecycle initialization, own the disposer, make repeated initialization idempotent, and detach on teardown
 
 ### Good example
 
