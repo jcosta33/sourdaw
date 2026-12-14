@@ -585,10 +585,6 @@ export function createGuardStorage(input: {
     };
     writeStorageOwner(path, owner);
     let verifiedOwner: StorageOwner = owner;
-    const localReleaseAllowed = (payload: string) =>
-        input.ports.localReleaseAllowed !== undefined
-            ? input.ports.localReleaseAllowed(owner, tempDirectory, join(payload, 'tmp'))
-            : input.ports.sessionState(owner, tempDirectory, join(payload, 'tmp')) === 'dead';
     let claimed: StorageClaim | undefined;
     let observedRemoval = false;
     return {
@@ -619,22 +615,26 @@ export function createGuardStorage(input: {
             }
             // Callers `.catch()` the release, so a failed reclaim must reject rather than throw.
             return new Promise((resolve) => {
-                resolve(
-                    reclaimGuardStorage({
-                        root: input.root,
-                        owner,
-                        reclaimer: input.owner,
-                        // A retry resumes from the claim an earlier attempt moved the payload into.
-                        sourceClaim: claimed,
-                        onRemoved: () => {
-                            observedRemoval = true;
-                        },
-                        onMoved: (claim) => {
-                            claimed = claim;
-                        },
-                        canRemove: (payload) => treeStopped && localReleaseAllowed(payload),
-                    })
-                );
+                const removed = reclaimGuardStorage({
+                    root: input.root,
+                    owner,
+                    reclaimer: input.owner,
+                    // A retry resumes from the claim an earlier attempt moved the payload into.
+                    sourceClaim: claimed,
+                    onRemoved: () => {
+                        observedRemoval = true;
+                    },
+                    onMoved: (claim) => {
+                        claimed = claim;
+                    },
+                    canRemove: (payload) => {
+                        if (input.ports.localReleaseAllowed !== undefined) {
+                            return input.ports.localReleaseAllowed(owner, tempDirectory, join(payload, 'tmp'));
+                        }
+                        return input.ports.sessionState(owner, tempDirectory, join(payload, 'tmp')) === 'dead';
+                    },
+                });
+                resolve(removed);
             });
         },
     };
