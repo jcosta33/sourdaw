@@ -32,6 +32,7 @@
 
 use crate::parameter_events::{
     signal_pending_parameter_flush, PluginParameterEvent, PluginParameterEventQueue,
+    ProcessorReportProducer,
 };
 use crate::traits::{
     HostParameterUpdate, LatencyChangeNotifier, PluginHostRequest, PluginHostRequestNotifier,
@@ -524,7 +525,15 @@ pub struct Vst3HostState {
 
 impl Default for Vst3HostState {
     fn default() -> Self {
-        Self {
+        Self::with_processor_producer().0
+    }
+}
+
+impl Vst3HostState {
+    pub fn with_processor_producer() -> (Self, ProcessorReportProducer) {
+        let (parameter_events, processor_reports) =
+            PluginParameterEventQueue::default_with_processor_producer();
+        let state = Self {
             latency_dirty: AtomicBool::new(false),
             parameter_values_dirty: AtomicBool::new(false),
             parameter_titles_dirty: AtomicBool::new(false),
@@ -535,14 +544,12 @@ impl Default for Vst3HostState {
             latency_notifier: OnceLock::new(),
             request_notifier: OnceLock::new(),
             gestures: ParameterGestureQueue::new(),
-            parameter_events: Arc::new(PluginParameterEventQueue::default()),
+            parameter_events: Arc::new(parameter_events),
             controller_updates: ParameterGestureQueue::new(),
             deferred_messages: std::array::from_fn(|_| DeferredMessage::new()),
-        }
+        };
+        (state, processor_reports)
     }
-}
-
-impl Vst3HostState {
     /// Install the wake fired when this plugin flags a latency change. First
     /// install wins, so the wake cannot be hijacked mid-life.
     pub fn set_latency_notifier(&self, notifier: LatencyChangeNotifier) -> bool {
@@ -685,15 +692,20 @@ impl Vst3HostState {
     /// A non-finite value is refused, as `performEdit` refuses one: it is no
     /// value the controller can hold, and the renderer rejects a whole batch
     /// that carries one, gesture ends with it.
-    pub fn record_processor_output(&self, param_id: ParamID, value: ParamValue, observed: bool) {
+    pub fn record_processor_output(
+        &self,
+        param_id: ParamID,
+        value: ParamValue,
+        observed: bool,
+        processor_reports: &mut ProcessorReportProducer,
+    ) {
         if !value.is_finite() {
             return;
         }
         self.controller_updates.record(param_id, value);
         signal_pending_parameter_flush();
         if observed {
-            self.parameter_events
-                .push_processor_report(PluginParameterEvent::value(param_id, value));
+            processor_reports.push(PluginParameterEvent::value(param_id, value));
         }
     }
 
@@ -1345,16 +1357,29 @@ pub struct Vst3HostContext {
     pub state: std::sync::Arc<Vst3HostState>,
     application: ComWrapper<Vst3HostApplication>,
     handler: ComWrapper<Vst3ComponentHandler>,
+    processor_reports: ProcessorReportProducer,
 }
 
 impl Vst3HostContext {
     pub fn new() -> Self {
-        let state = std::sync::Arc::new(Vst3HostState::default());
+        let (state, processor_reports) = Vst3HostState::with_processor_producer();
+        let state = std::sync::Arc::new(state);
         Self {
             application: ComWrapper::new(Vst3HostApplication),
             handler: ComWrapper::new(Vst3ComponentHandler::new(std::sync::Arc::clone(&state))),
             state,
+            processor_reports,
         }
+    }
+
+    pub fn record_processor_output(
+        &mut self,
+        param_id: ParamID,
+        value: ParamValue,
+        observed: bool,
+    ) {
+        self.state
+            .record_processor_output(param_id, value, observed, &mut self.processor_reports);
     }
 
     /// The `FUnknown` a plugin is `initialize`d with.
@@ -1393,7 +1418,10 @@ impl Default for Vst3HostContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parameter_events::PARAMETER_EVENT_CAPACITY;
+    use std::collections::HashSet;
     use std::sync::{Arc, Mutex};
+
     use vst3::com_scrape_types::Unknown;
     use vst3::Steinberg::kNoInterface;
 
@@ -1558,10 +1586,10 @@ mod tests {
 
     #[test]
     fn a_non_finite_processor_value_reaches_neither_the_controller_nor_the_observers() {
-        let state = Vst3HostState::default();
+        let (state, mut processor_reports) = Vst3HostState::with_processor_producer();
 
         for poison in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            state.record_processor_output(4, poison, true);
+            state.record_processor_output(4, poison, true, &mut processor_reports);
         }
 
         let mut updates = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
@@ -1574,9 +1602,10 @@ mod tests {
     #[test]
     fn the_edit_handler_and_the_processor_report_concurrently_without_losing_an_event() {
         const EACH: u32 = 400;
-        let state = std::sync::Arc::new(Vst3HostState::default());
+        let (state, mut processor_reports) = Vst3HostState::with_processor_producer();
+        let state = std::sync::Arc::new(state);
         let editor = std::sync::Arc::clone(&state);
-        let processor = std::sync::Arc::clone(&state);
+        let state_for_proc = std::sync::Arc::clone(&state);
 
         std::thread::scope(|scope| {
             scope.spawn(move || {
@@ -1586,7 +1615,12 @@ mod tests {
             });
             scope.spawn(move || {
                 for index in 0..EACH {
-                    processor.record_processor_output(2, f64::from(index), true);
+                    state_for_proc.record_processor_output(
+                        2,
+                        f64::from(index),
+                        true,
+                        &mut processor_reports,
+                    );
                 }
             });
         });
@@ -1607,6 +1641,52 @@ mod tests {
         let expected: Vec<f64> = (0..EACH).map(f64::from).collect();
         assert_eq!(lane(1), expected, "every edit, in order");
         assert_eq!(lane(2), expected, "every processor report, in order");
+    }
+
+    #[test]
+    fn concurrent_handler_edits_from_multiple_threads_never_lose_or_corrupt_events() {
+        use std::sync::{Arc, Barrier};
+
+        const THREADS: usize = 2;
+        const EDITS_PER_THREAD: usize = 400;
+        const TOTAL_EDITS: usize = THREADS * EDITS_PER_THREAD;
+
+        let state = Arc::new(Vst3HostState::default());
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let mut handles = vec![];
+
+        for t in 0..THREADS {
+            let h = Vst3ComponentHandler::new(Arc::clone(&state));
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                for i in 0..EDITS_PER_THREAD {
+                    let param_id = (t as u32) * 1000 + (i as u32);
+                    let val = f64::from(i as u32);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and
+                    // `performEdit` takes plain values.
+                    let res = unsafe { h.performEdit(param_id, val) };
+                    assert_eq!(res, kResultOk);
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let mut events = Vec::new();
+        state.parameter_event_queue().drain(&mut events);
+        let dropped = state.parameter_event_queue().take_dropped();
+
+        assert_eq!(events.len() + dropped as usize, TOTAL_EDITS);
+        assert_eq!(events.len(), PARAMETER_EVENT_CAPACITY);
+
+        let mut pairs = HashSet::new();
+        for ev in &events {
+            assert!(pairs.insert((ev.param_id, ev.value.to_bits())));
+        }
+        assert_eq!(pairs.len(), events.len());
     }
 
     thread_local! {
