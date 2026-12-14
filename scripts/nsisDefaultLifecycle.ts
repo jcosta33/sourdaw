@@ -231,11 +231,14 @@ type LifecycleProbes = {
 export async function runOwnedLifecycle(
     candidate: string,
     root: string,
-    programs: string,
+    before: Observation,
     inspect: (binary: string, root: string) => Promise<true>,
     effects: LifecycleEffects,
     probes: LifecycleProbes
 ): Promise<{ launchAndQuit: true; removal: true }> {
+    const programs = before.programs;
+    assert.equal(await probes.exists(root), false, 'default install root already exists');
+    validateRegistration(before, root, false);
     effects.install(candidate);
     const executable = win32.join(root, 'Sourdaw.exe');
     const uninstaller = win32.join(root, 'Uninstall Sourdaw.exe');
@@ -289,9 +292,7 @@ export async function defaultNsisLifecycle(
         ancestor = parent;
     }
     await noReparse(ancestor);
-    assert.equal(await exists(root), false, 'default install root already exists');
-    validateRegistration(before, root, false);
-    return runOwnedLifecycle(candidate, root, before.programs, inspect, effects, {
+    return runOwnedLifecycle(candidate, root, before, inspect, effects, {
         observe,
         exists,
         regular,

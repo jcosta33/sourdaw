@@ -124,10 +124,11 @@ describe('default NSIS lifecycle evidence', () => {
         let installed = false;
         let leaveFiles = false;
         let leaveRegistration = false;
+        let uninstalled = false;
         let now = 0;
         const probes = {
-            observe: () => ({ ...observation(installed || leaveRegistration), unsafe: false }),
-            exists: async () => installed || leaveFiles,
+            observe: () => ({ ...observation(installed || (uninstalled && leaveRegistration)), unsafe: false }),
+            exists: async () => installed || (uninstalled && leaveFiles),
             regular: async () => {
                 events.push('regular');
             },
@@ -140,10 +141,12 @@ describe('default NSIS lifecycle evidence', () => {
             install: () => {
                 events.push('install');
                 installed = true;
+                uninstalled = false;
             },
             uninstall: () => {
                 events.push('uninstall');
                 installed = false;
+                uninstalled = true;
             },
         };
         const launch = async () => {
@@ -151,30 +154,46 @@ describe('default NSIS lifecycle evidence', () => {
             return true as const;
         };
         await expect(
-            runOwnedLifecycle('candidate', root, observation(false).programs, launch, effects, probes)
+            runOwnedLifecycle('candidate', root, observation(false), launch, effects, probes)
         ).resolves.toEqual({ launchAndQuit: true, removal: true });
         expect(events).toEqual(['install', 'regular', 'regular', 'launch', 'regular', 'uninstall']);
         events.length = 0;
         await expect(
-            runOwnedLifecycle(
-                'candidate',
-                root,
-                observation(false).programs,
-                vi.fn<() => Promise<true>>(),
-                effects,
-                probes
-            )
+            runOwnedLifecycle('candidate', root, observation(false), vi.fn<() => Promise<true>>(), effects, probes)
         ).rejects.toThrow('packed launch');
         expect(events).not.toContain('uninstall');
         installed = false;
+        uninstalled = false;
         leaveFiles = true;
-        await expect(
-            runOwnedLifecycle('candidate', root, observation(false).programs, launch, effects, probes)
-        ).rejects.toThrow('did not remove');
+        await expect(runOwnedLifecycle('candidate', root, observation(false), launch, effects, probes)).rejects.toThrow(
+            'did not remove'
+        );
         leaveFiles = false;
         leaveRegistration = true;
-        await expect(
-            runOwnedLifecycle('candidate', root, observation(false).programs, launch, effects, probes)
-        ).rejects.toThrow('did not remove');
+        uninstalled = false;
+        await expect(runOwnedLifecycle('candidate', root, observation(false), launch, effects, probes)).rejects.toThrow(
+            'did not remove'
+        );
+    });
+
+    it('refuses a preexisting registration or occupied root before installation', async () => {
+        const effects = { install: vi.fn(), uninstall: vi.fn() };
+        const probes = {
+            observe: () => observation(false),
+            exists: vi.fn().mockResolvedValue(false),
+            regular: async () => {},
+            now: () => 0,
+            delay: async () => {},
+        };
+        const launch = async () => true as const;
+        await expect(runOwnedLifecycle('candidate', root, observation(true), launch, effects, probes)).rejects.toThrow(
+            'unexpected existing NSIS registration'
+        );
+        expect(effects.install).not.toHaveBeenCalled();
+        probes.exists.mockResolvedValue(true);
+        await expect(runOwnedLifecycle('candidate', root, observation(false), launch, effects, probes)).rejects.toThrow(
+            'default install root already exists'
+        );
+        expect(effects.install).not.toHaveBeenCalled();
     });
 });
