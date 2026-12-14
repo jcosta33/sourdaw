@@ -1,0 +1,430 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const runtimeIo = vi.hoisted(() => ({
+    clearRuntimeCachedAudioBuffers: vi.fn(),
+    compactProject: vi.fn(() => Promise.resolve()),
+    importCachedAudioBuffers: vi.fn(() => Promise.resolve({ persist: () => Promise.resolve(true), publish: () => 0 })),
+    prepareCachedAudioBuffersFromIdb: vi.fn(() => Promise.resolve({ cancel: () => undefined, publish: () => 0 })),
+    resetAudioGraph: vi.fn(),
+    setMasterGainValue: vi.fn(),
+    startCrdtAutoSave: vi.fn(() => () => undefined),
+    unloadPlugin: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        ...actual,
+        clearRuntimeCachedAudioBuffers: runtimeIo.clearRuntimeCachedAudioBuffers,
+        getAudioContext: vi.fn(() => ({})),
+        importCachedAudioBuffers: runtimeIo.importCachedAudioBuffers,
+        prepareCachedAudioBuffersFromIdb: runtimeIo.prepareCachedAudioBuffersFromIdb,
+        resetAudioGraph: runtimeIo.resetAudioGraph,
+        setMasterGainValue: runtimeIo.setMasterGainValue,
+    };
+});
+
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
+    return {
+        ...actual,
+        compactProject: runtimeIo.compactProject,
+        startCrdtAutoSave: runtimeIo.startCrdtAutoSave,
+    };
+});
+
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
+    return { ...actual, unloadPlugin: runtimeIo.unloadPlugin };
+});
+
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Transport/useCases')>();
+    return {
+        ...actual,
+        ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [] })),
+        stopPlayback: vi.fn(() => Promise.resolve()),
+    };
+});
+
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { createEventBus } from '#/infra/events/createEventBus';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
+import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
+import {
+    createTrack,
+    getArrangementHandlers,
+    persistBridgedDeviceParameter,
+    setArrangementEventBus,
+} from '#/modules/Arrangement/useCases';
+import {
+    configureAudioDeviceRuntimeSink,
+    initEngineDeviceCollaborators,
+    readAudioEngine,
+} from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearUndoHistory, redo, resetActionReplayAuthority, undo } from '#/modules/Command/useCases';
+import {
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import {
+    applyImportedProjectData,
+    buildProjectData,
+    newProject,
+    setProjectIdentityTransitionDependencies,
+} from '#/modules/Project/useCases';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
+
+import { toBacteriaModAssignmentsState } from '../../../models/BacteriaModAssignmentsState';
+import { type BacteriaModAssignment } from '../../../models/BacteriaPatch';
+import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
+import { paramBatcher } from '../../../useCases/bacteriaParamBridge/helpers';
+import { selectBacteriaFactoryPreset } from '../../../useCases/bacteriaParamBridge/selectBacteriaFactoryPreset';
+import { setBacteriaBandParamWithAudio } from '../../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
+import { setBacteriaParamWithAudio } from '../../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
+import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
+import { getBacteriaHandlers } from '../../../useCases/getBacteriaHandlers';
+import { initBacteriaModAssignmentsPersistence } from '../../../useCases/initBacteriaModAssignmentsPersistence';
+import { resetBacteriaForProject } from '../../../useCases/resetBacteriaForProject';
+import { BacteriaPanel } from '../BacteriaPanel';
+
+const TRACK = 'guitar';
+const DEVICE = 'bacteria-guitar';
+const SENTINEL = 'bacteria-sentinel';
+const BITCRUSH = 'bac-bitcrush-cascade';
+const ROWS: BacteriaModAssignment[] = [{ sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false }];
+const CORNERS = ['A', 'B', 'C', 'D'] as const;
+
+const scalar = vi.fn<(trackId: string, deviceId: string, key: string, value: number) => void>();
+const persistSpy = vi.fn(persistBridgedDeviceParameter);
+let stopPersistence: () => void = () => undefined;
+let rafCallbacks: FrameRequestCallback[] = [];
+let indexedDb: ReturnType<typeof installTransactionalIndexedDb> | null = null;
+
+function flushRaf(): void {
+    const pending = rafCallbacks.splice(0);
+    for (const callback of pending) {
+        callback(0);
+    }
+}
+
+function watchAudioEngine(): void {
+    const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
+    initEngineDeviceCollaborators();
+    const collaborators = wire.mock.calls[0]?.[0];
+    if (!collaborators) {
+        throw new Error('Expected the AudioEngine parameter receipt wiring');
+    }
+    vi.spyOn(readAudioEngine(), 'updateDeviceParam').mockImplementation((trackId, deviceId, key, value) => {
+        const complete = collaborators.captureParameterWriteReceipt(trackId, deviceId, key).begin();
+        scalar(trackId, deviceId, key, value);
+        complete();
+    });
+}
+
+function device(id: string, parameterValues: Device['parameterValues'], deviceState?: Device['deviceState']): Device {
+    return deviceState === undefined
+        ? { id, type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues }
+        : { id, type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues, deviceState };
+}
+
+function seedBacteriaTrack(devices: Device[]): void {
+    const owner = createTrack({ id: TRACK, name: 'Guitar', kind: 'audio' });
+    trackStore.set({
+        tracks: [{ ...owner, devices }],
+        selectedTrackId: TRACK,
+        ghostClips: [],
+    });
+    flushAutomergeStorageWrites();
+}
+
+function rawDevice(id = DEVICE): Device {
+    flushAutomergeStorageWrites();
+    const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
+    const value = root?.tracks.tracks.flatMap((track) => track.devices).find((candidate) => candidate.id === id);
+    if (!value) {
+        throw new Error(`Expected Bacteria device ${id} in the CRDT root`);
+    }
+    return structuredClone(value);
+}
+
+function expectCapturePopulated(container: HTMLElement, corner: (typeof CORNERS)[number], populated: boolean): void {
+    const button = within(container).getByRole('button', { name: `Capture snapshot ${corner}` });
+    if (populated) {
+        expect(button).toHaveAttribute('aria-description', 'Populated; capturing overwrites the stored snapshot');
+        expect(button).toHaveClass('text-[var(--color-accent-mint)]');
+    } else {
+        expect(button).not.toHaveAttribute('aria-description');
+        expect(button).not.toHaveClass('text-[var(--color-accent-mint)]');
+    }
+}
+
+describe('Bacteria snapshot persistence round-trip', () => {
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        stopPersistence = () => undefined;
+        fillActionDispatchRegisteredPorts();
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
+        setNotificationEventBus(
+            createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()
+        );
+        setArrangementEventBus({ emit: () => Promise.resolve() });
+
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        rafCallbacks = [];
+        vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+            rafCallbacks.push(callback);
+            return rafCallbacks.length;
+        });
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        indexedDb = installTransactionalIndexedDb();
+
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('Bacteria snapshot round-trip');
+        registerCrdtStorageRuntime();
+        registerProjectLifecycle();
+        registerSupportingServicePorts();
+        registerProjectSlotProjections();
+        registerDeviceEnginePorts();
+        fillAudioEngineToken();
+        readAudioEngine().resetGraph();
+        watchAudioEngine();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        bacteriaParameterPersistencePort.configure(persistSpy);
+
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getBacteriaHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+
+        expect(await newProject('Bacteria Snapshot Round Trip')).toBe(true);
+        resetBacteriaForProject();
+
+        const chunk = toBacteriaModAssignmentsState(ROWS);
+        seedBacteriaTrack([
+            device(
+                DEVICE,
+                { mix: 0.5, band0_drive: 25, band0_filterCutoff: 8000 },
+                {
+                    ...chunk,
+                    data: { ...chunk.data, exportMetadata: { label: 'Guitar' } },
+                }
+            ),
+            device(SENTINEL, { mix: 0.42 }),
+        ]);
+        stopPersistence = initBacteriaModAssignmentsPersistence();
+    });
+
+    afterEach(async () => {
+        cleanup();
+        paramBatcher.cancelAll();
+        stopPersistence();
+        stopPersistence = () => undefined;
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
+        readAudioEngine().resetGraph();
+        vi.restoreAllMocks();
+        clearHandlerRegistry();
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        resetBacteriaForProject();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+        await indexedDb?.dispose();
+        indexedDb = null;
+        vi.unstubAllGlobals();
+    });
+
+    it('persists all four captured morph snapshots through JSON export/import and drives fresh XY interpolation', async () => {
+        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+
+        const cornerStates = [
+            { corner: 'A', mix: 0.1, drive: 10, cutoff: 1000 },
+            { corner: 'B', mix: 0.9, drive: 80, cutoff: 4000 },
+            { corner: 'C', mix: 0.3, drive: 40, cutoff: 12000 },
+            { corner: 'D', mix: 0.7, drive: 95, cutoff: 18000 },
+        ] as const;
+
+        for (const state of cornerStates) {
+            act(() => {
+                setBacteriaParamWithAudio(DEVICE, 'mix', state.mix);
+                setBacteriaBandParamWithAudio(DEVICE, 0, 'drive', state.drive);
+                setBacteriaBandParamWithAudio(DEVICE, 0, 'filterCutoff', state.cutoff);
+                flushRaf();
+            });
+            fireEvent.click(screen.getByRole('button', { name: `Capture snapshot ${state.corner}` }));
+        }
+
+        for (const corner of CORNERS) {
+            expectCapturePopulated(container, corner, true);
+        }
+
+        await waitFor(() => {
+            expect(rawDevice(DEVICE).deviceState?.data).toMatchObject({
+                modAssignments: ROWS,
+                exportMetadata: { label: 'Guitar' },
+                snapshots: cornerStates.map((state) => ({
+                    id: state.corner,
+                    name: state.corner,
+                    paramValues: expect.objectContaining({
+                        mix: state.mix,
+                        band0_drive: state.drive,
+                        band0_filterCutoff: state.cutoff,
+                    }),
+                })),
+            });
+        });
+
+        const built = await buildProjectData({ includeAudioBuffers: false });
+        expect(built).not.toBeNull();
+        const parsed: unknown = JSON.parse(JSON.stringify(built!.data));
+
+        cleanup();
+        expect(await applyImportedProjectData({ data: parsed, outgoingProject: 'discard' })).toBe(true);
+        expect(bacteriaStore.value).toEqual({});
+
+        scalar.mockClear();
+        persistSpy.mockClear();
+
+        render(
+            <>
+                <div data-testid="panel-device">
+                    <BacteriaPanel deviceId={DEVICE} />
+                </div>
+                <div data-testid="panel-sentinel">
+                    <BacteriaPanel deviceId={SENTINEL} />
+                </div>
+            </>
+        );
+
+        const devicePanel = screen.getByTestId('panel-device');
+        const sentinelPanel = screen.getByTestId('panel-sentinel');
+
+        for (const corner of CORNERS) {
+            expectCapturePopulated(devicePanel, corner, true);
+            expectCapturePopulated(sentinelPanel, corner, false);
+        }
+
+        const morphPad = devicePanel.querySelector('.cursor-crosshair') as HTMLElement | null;
+        expect(morphPad).not.toBeNull();
+        morphPad!.getBoundingClientRect = () => ({
+            left: 0,
+            top: 0,
+            width: 200,
+            height: 200,
+            right: 200,
+            bottom: 200,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+        });
+
+        // (clientX=40, clientY=80) on 200x200 => x=0.2, y=0.6
+        // Bilinear weights: A=0.32, B=0.08, C=0.48, D=0.12
+        fireEvent.pointerDown(morphPad!, { clientX: 40, clientY: 80, pointerId: 1 });
+        act(() => {
+            flushRaf();
+        });
+
+        const expectedMix = 0.332;
+        const expectedDrive = 40.2;
+        const expectedCutoff = 8560;
+
+        const mixCall = scalar.mock.calls.find(([t, d, key]) => t === TRACK && d === DEVICE && key === 'mix');
+        const driveCall = scalar.mock.calls.find(([t, d, key]) => t === TRACK && d === DEVICE && key === 'band0_drive');
+        const cutoffCall = scalar.mock.calls.find(
+            ([t, d, key]) => t === TRACK && d === DEVICE && key === 'band0_filterCutoff'
+        );
+
+        expect(mixCall?.[3]).toBeCloseTo(expectedMix, 6);
+        expect(driveCall?.[3]).toBeCloseTo(expectedDrive, 6);
+        expect(cutoffCall?.[3]).toBeCloseTo(expectedCutoff, 6);
+
+        const persistedMix = persistSpy.mock.calls.find(([d, key]) => d === DEVICE && key === 'mix');
+        const persistedDrive = persistSpy.mock.calls.find(([d, key]) => d === DEVICE && key === 'band0_drive');
+        const persistedCutoff = persistSpy.mock.calls.find(([d, key]) => d === DEVICE && key === 'band0_filterCutoff');
+
+        expect(persistedMix?.[2]).toBeCloseTo(expectedMix, 6);
+        expect(persistedDrive?.[2]).toBeCloseTo(expectedDrive, 6);
+        expect(persistedCutoff?.[2]).toBeCloseTo(expectedCutoff, 6);
+        expect(scalar).not.toHaveBeenCalledWith(TRACK, SENTINEL, expect.any(String), expect.any(Number));
+    });
+
+    it('leaves default empty corners when importing a legacy device with absent snapshots or deviceState', async () => {
+        seedBacteriaTrack([device(DEVICE, { mix: 0.65 }), device(SENTINEL, { mix: 0.42 })]);
+        const built = await buildProjectData({ includeAudioBuffers: false });
+        expect(built).not.toBeNull();
+        const parsed: unknown = JSON.parse(JSON.stringify(built!.data));
+
+        expect(await applyImportedProjectData({ data: parsed, outgoingProject: 'discard' })).toBe(true);
+        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+
+        for (const corner of CORNERS) {
+            expectCapturePopulated(container, corner, false);
+        }
+        expect(getBacteriaState(DEVICE).patch.snapshots).toEqual([
+            { id: 'A', name: 'A', paramValues: {} },
+            { id: 'B', name: 'B', paramValues: {} },
+            { id: 'C', name: 'C', paramValues: {} },
+            { id: 'D', name: 'D', paramValues: {} },
+        ]);
+    });
+
+    it('preserves captured snapshots in CRDT deviceState and store across factory preset, Undo, and Redo', async () => {
+        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+
+        act(() => {
+            setBacteriaParamWithAudio(DEVICE, 'mix', 0.22);
+            setBacteriaBandParamWithAudio(DEVICE, 0, 'drive', 64);
+            flushRaf();
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Capture snapshot A' }));
+        expectCapturePopulated(container, 'A', true);
+
+        await waitFor(() => {
+            expect(rawDevice(DEVICE).deviceState?.data?.snapshots).toBeDefined();
+        });
+        const capturedSnapshots = structuredClone(getBacteriaState(DEVICE).patch.snapshots);
+        expect(capturedSnapshots[0]?.paramValues).toMatchObject({ mix: 0.22, band0_drive: 64 });
+
+        await act(async () => {
+            await selectBacteriaFactoryPreset(DEVICE, BITCRUSH);
+        });
+        expect(undoStore.value?.past.length).toBeGreaterThanOrEqual(1);
+        expect(rawDevice(DEVICE).deviceState?.data?.snapshots).toEqual(capturedSnapshots);
+        expect(rawDevice(DEVICE).deviceState?.data?.exportMetadata).toEqual({ label: 'Guitar' });
+        expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
+        expectCapturePopulated(container, 'A', true);
+
+        await act(undo);
+        expect(rawDevice(DEVICE).deviceState?.data?.snapshots).toEqual(capturedSnapshots);
+        expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
+        expectCapturePopulated(container, 'A', true);
+
+        await act(redo);
+        expect(rawDevice(DEVICE).deviceState?.data?.snapshots).toEqual(capturedSnapshots);
+        expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
+        expectCapturePopulated(container, 'A', true);
+    });
+});

@@ -197,6 +197,14 @@ Split out (a stance matching one carries that file, not this one): replay agains
     the matching value in the native patch, and an unchanged base pad after a one-hit sound lock.
     Removing the default write must fail the reused-pad PCM comparison in
     `toasterProcessorShipped909Hat.spec.ts`.
+    Bacteria XY morph snapshots captured in the panel (#7031, introduced by #4222 / `120c9e2b41`) stayed in
+    session-only `bacteriaStore` as "UI metadata" with no `deviceState` codec, persistence mirror, or project
+    hydration, so every export/import or reload dropped all four corners while in-memory morphing still passed.
+    Probe: capture distinct globals and active band params across A/B/C/D on a mounted `BacteriaPanel`, JSON
+    round-trip through `buildProjectData` and `applyImportedProjectData`, mount a fresh `BacteriaPanel` beside an
+    isolated sibling instance, verify all four capture chips stay populated, and drive XY interpolation to assert
+    exact bilinear `updateDeviceParam`/`persistDeviceParam` writes; reverting snapshot persistence or hydration must
+    fail `BacteriaPanel.snapshotPersistence.integration.spec.tsx`.
 
 12. **A cold reopen reopens the project's own original before any library or peer (#5778).** Failure: resolving a
     missing asset reads an authorized mapped library or asks a peer although the project already durably owns the

@@ -38,11 +38,12 @@ vi.mock('../hydrateBacteriaModAssignmentsFromProject', () => ({
 
 import { trackStore } from '#/modules/Arrangement/stores';
 
-import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
+import { DEFAULT_PATCH, type BacteriaModAssignment } from '../../models/BacteriaPatch';
 import {
     bacteriaStore,
     getBacteriaState,
     setBacteriaModAssignments,
+    setBacteriaSnapshotValues,
     setBacteriaUiLevel,
     updateBacteriaMeters,
 } from '../../stores/bacteriaStore';
@@ -183,5 +184,141 @@ describe('initBacteriaModAssignmentsPersistence', () => {
             },
             { skipMacroRecording: true }
         );
+    });
+
+    it('commits captured snapshots via setDeviceState while preserving modAssignments and sibling keys', () => {
+        const existingRow = row();
+        const existingSnapshots = DEFAULT_PATCH.snapshots.map((snapshot, index) =>
+            index === 0 ? { ...snapshot, paramValues: { mix: 0.25 } } : snapshot
+        );
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [
+                        {
+                            id: DEVICE_ID,
+                            type: 'bacteria',
+                            deviceState: {
+                                version: 1,
+                                data: {
+                                    modAssignments: [existingRow],
+                                    exportMetadata: { label: 'Guitar' },
+                                },
+                            },
+                        },
+                    ],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+
+        // First sight records baseline without committing.
+        setBacteriaUiLevel(DEVICE_ID, 1);
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+
+        // Capture corner A: must commit snapshots while keeping modAssignments and exportMetadata.
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.25 });
+
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: DEVICE_ID,
+                    state: {
+                        version: 1,
+                        data: {
+                            modAssignments: [existingRow],
+                            exportMetadata: { label: 'Guitar' },
+                            snapshots: existingSnapshots,
+                        },
+                    },
+                },
+            },
+            { skipMacroRecording: true }
+        );
+    });
+
+    it('preserves existing snapshots and sibling keys when modAssignments changes', () => {
+        const existingSnapshots = DEFAULT_PATCH.snapshots.map((snapshot, index) =>
+            index === 1 ? { ...snapshot, paramValues: { mix: 0.8 } } : snapshot
+        );
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [
+                        {
+                            id: DEVICE_ID,
+                            type: 'bacteria',
+                            deviceState: {
+                                version: 1,
+                                data: {
+                                    snapshots: existingSnapshots,
+                                    exportMetadata: { label: 'Bass' },
+                                },
+                            },
+                        },
+                    ],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+
+        setBacteriaUiLevel(DEVICE_ID, 1);
+        mocks.hydrateBacteriaModAssignmentsFromProject.mockReturnValue([]);
+
+        const nextRows = [row({ sourceId: 'macro1', targetParam: 'mix' })];
+        setBacteriaModAssignments(DEVICE_ID, nextRows);
+
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: DEVICE_ID,
+                    state: {
+                        version: 1,
+                        data: {
+                            snapshots: existingSnapshots,
+                            exportMetadata: { label: 'Bass' },
+                            modAssignments: nextRows,
+                        },
+                    },
+                },
+            },
+            { skipMacroRecording: true }
+        );
+    });
+
+    it('skips redundant commits when new snapshots equal what the document already holds', () => {
+        const documentedSnapshots = DEFAULT_PATCH.snapshots.map((snapshot, index) =>
+            index === 0 ? { ...snapshot, paramValues: { mix: 0.45 } } : snapshot
+        );
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [
+                        {
+                            id: DEVICE_ID,
+                            type: 'bacteria',
+                            deviceState: { version: 1, data: { snapshots: documentedSnapshots } },
+                        },
+                    ],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+
+        setBacteriaUiLevel(DEVICE_ID, 1);
+        vi.clearAllMocks();
+
+        // Distinct array/object reference with identical values to the document.
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.45 });
+
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('does not commit snapshots on first sight of a device', () => {
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.6 });
+
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
     });
 });

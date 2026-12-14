@@ -3,7 +3,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION } from '../../models/BacteriaModAssignmentsState';
-import { DEFAULT_PATCH, type BacteriaModAssignment, type BacteriaPatch } from '../../models/BacteriaPatch';
+import {
+    DEFAULT_PATCH,
+    type BacteriaModAssignment,
+    type BacteriaPatch,
+    type BacteriaSnapshot,
+} from '../../models/BacteriaPatch';
+import { BACTERIA_SNAPSHOTS_STATE_VERSION } from '../../models/BacteriaSnapshotsState';
 import {
     bacteriaStore,
     getBacteriaState,
@@ -303,5 +309,67 @@ describe('hydrateBacteriaPatchFromProject', () => {
 
         expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([rowB]);
         expect(mocks.updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('projects morph snapshots from deviceState even when parameterValues is absent', () => {
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.15, band0_drive: 12 } },
+            { id: 'B', name: 'B', paramValues: { mix: 0.85, band0_drive: 88 } },
+            { id: 'C', name: 'C', paramValues: { mix: 0.35, band0_drive: 42 } },
+            { id: 'D', name: 'D', paramValues: { mix: 0.75, band0_drive: 95 } },
+        ];
+        seedProjectDevice(undefined, 'bacteria', {
+            version: BACTERIA_SNAPSHOTS_STATE_VERSION,
+            data: { snapshots: savedSnapshots },
+        });
+
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(savedSnapshots);
+        expect(mocks.updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('preserves existing snapshots when the deviceState chunk omits or malforms snapshots', () => {
+        const existingSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.5 } },
+            ...DEFAULT_PATCH.snapshots.slice(1),
+        ];
+        loadBacteriaPatch(DEVICE_ID, { ...DEFAULT_PATCH, snapshots: existingSnapshots });
+
+        seedProjectDevice({ mix: 0.4 }, 'bacteria', {
+            version: BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION,
+            data: { modAssignments: [row()] },
+        });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(existingSnapshots);
+
+        seedProjectDevice({ mix: 0.4 }, 'bacteria', {
+            version: BACTERIA_SNAPSHOTS_STATE_VERSION,
+            data: { snapshots: 'malformed' },
+        });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(existingSnapshots);
+    });
+
+    it('hydrates coexisting modAssignments and snapshots together and stays referentially stable on repeat', () => {
+        const savedRow = row({ sourceId: 'macro2', targetParam: 'mix', amount: 0.3, bipolar: false });
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.2 } },
+            { id: 'B', name: 'B', paramValues: { mix: 0.8 } },
+            { id: 'C', name: 'C', paramValues: { mix: 0.4 } },
+            { id: 'D', name: 'D', paramValues: { mix: 0.6 } },
+        ];
+        seedProjectDevice({ mix: 0.55 }, 'bacteria', {
+            version: BACTERIA_SNAPSHOTS_STATE_VERSION,
+            data: { modAssignments: [savedRow], snapshots: savedSnapshots },
+        });
+
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        const afterFirst = bacteriaStore.value;
+        expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([savedRow]);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(savedSnapshots);
+
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(bacteriaStore.value).toBe(afterFirst);
     });
 });

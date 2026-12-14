@@ -13,6 +13,7 @@ import {
     type BacteriaRoutingMode,
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
+import { fromBacteriaSnapshotsState, snapshotsEqual } from '../models/BacteriaSnapshotsState';
 import { getBacteriaState, loadBacteriaPatch } from '../stores/bacteriaStore';
 
 import { bacteriaFactoryPatchPublication } from './bacteriaParamBridge/bacteriaFactoryPatchPublication';
@@ -176,6 +177,18 @@ function projectRoutingTable(
     return { ...patch, modAssignments: decoded };
 }
 
+/**
+ * The patch with its XY-morph snapshots replaced by the device's decoded chunk,
+ * or the same patch reference when the chunk is absent or already equal.
+ */
+function projectSnapshots(patch: BacteriaPatch, deviceState: unknown): BacteriaPatch {
+    const decoded = fromBacteriaSnapshotsState(deviceState);
+    if (decoded === null || snapshotsEqual(decoded, patch.snapshots)) {
+        return patch;
+    }
+    return { ...patch, snapshots: decoded };
+}
+
 type FactoryProjection = {
     name: string;
     parameterValues: Record<string, number>;
@@ -223,13 +236,13 @@ function projectDevicePatch(
 ): { patch: BacteriaPatch; routingChanged: boolean } {
     const named = factory && factory.name !== current.name ? { ...current, name: factory.name } : current;
     const routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
-    let patch = routed;
+    let patch = projectSnapshots(routed, device.deviceState);
     let parameterValues = device.parameterValues;
     if (factory) {
         parameterValues = { ...parameterValues, ...factory.parameterValues };
     }
     if (parameterValues) {
-        patch = projectPatchParameters(routed, parameterValues);
+        patch = projectPatchParameters(patch, parameterValues);
     }
     return { patch, routingChanged: factory === undefined && routed !== named };
 }
