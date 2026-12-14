@@ -32,10 +32,11 @@ export function commitManualTake(
     captureEvidence: Parameters<typeof commitRecording>[1],
     stillOwnsCaptureRoot: () => boolean
 ): Promise<void | 'refused'> {
-    const commitOwnedTake = () =>
-        commitRecording(recordedClip, captureEvidence, { shouldExecute: stillOwnsCaptureRoot }).catch(
+    function commitOwnedTake() {
+        return commitRecording(recordedClip, captureEvidence, { shouldExecute: stillOwnsCaptureRoot }).catch(
             (error: unknown) => handleManualRecordingCommitFailure(error, recordedClip.id, stillOwnsCaptureRoot)
         );
+    }
     return Promise.resolve().then(() => {
         // A fork can replace the root after the terminal queues this
         // continuation but before commitRecording places its takes.

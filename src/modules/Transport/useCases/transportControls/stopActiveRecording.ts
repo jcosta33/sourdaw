@@ -10,6 +10,22 @@ import { captureManualRecordingEnd, type ManualRecordingGesture } from './captur
 import { manualClosingBeat } from './manualClosingBeat';
 import { recordingLifecycle } from './recordingLifecycle';
 
+function clearRecordingStatus(): void {
+    const timerId = recordingLifecycle.countInTimerId;
+    if (timerId !== null) {
+        clearTimeout(timerId);
+        recordingLifecycle.setCountInTimerId(null);
+    }
+    updateTransportState({ isRecording: false });
+}
+
+function flushActiveAudio(
+    stillOwns: (() => boolean) | undefined,
+    audioStop: NonNullable<ManualRecordingGesture>['audioStop'] | undefined
+) {
+    return stillOwns ? stopAudioRecording() : stopAudioRecording(audioStop);
+}
+
 /** A failed Record start may close only its own capture; flush and clip closure can admit a successor reentrantly. */
 async function closeActiveRecording(stillOwns?: () => boolean, gesture?: ManualRecordingGesture): Promise<void> {
     if (stillOwns?.() === false) {
@@ -19,7 +35,7 @@ async function closeActiveRecording(stillOwns?: () => boolean, gesture?: ManualR
     recordingLifecycle.noteRecordingStop();
     recordingLifecycle.cancelPendingRecordingStart();
     recordingLifecycle.endRecording();
-    const recordingFlush = stillOwns ? stopAudioRecording() : stopAudioRecording(audioStop);
+    const recordingFlush = flushActiveAudio(stillOwns, audioStop);
     if (stillOwns?.() === false) {
         await recordingFlush;
         return;
@@ -43,13 +59,7 @@ async function closeActiveRecording(stillOwns?: () => boolean, gesture?: ManualR
     }
 
     if (stillOwns?.() !== false) {
-        const timerId = recordingLifecycle.countInTimerId;
-        if (timerId !== null) {
-            clearTimeout(timerId);
-            recordingLifecycle.setCountInTimerId(null);
-        }
-
-        updateTransportState({ isRecording: false });
+        clearRecordingStatus();
     }
     await recordingFlush;
     // The terminal that registers the audio commit runs inside the flush, so

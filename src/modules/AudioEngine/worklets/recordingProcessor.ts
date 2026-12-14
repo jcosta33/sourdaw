@@ -157,19 +157,23 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     this._active = true;
                     break;
                 case 'stop':
-                    if (data.prefixEndFrame !== undefined) {
-                        this.acknowledgePrefixStop(data.prefixEndFrame);
-                    } else if (
-                        data.endFrame === undefined ||
-                        (this._active && this._nextContextFrame !== null && data.endFrame <= this._nextContextFrame)
-                    ) {
-                        this.acknowledgeStop();
-                    } else if (this._active && this._endFrame === undefined) {
-                        this._endFrame = data.endFrame;
-                    }
+                    this.stop(data);
                     break;
             }
         };
+    }
+
+    private stop(data: Extract<RecordingMsg, { type: 'stop' }>): void {
+        if (data.prefixEndFrame !== undefined) {
+            this.acknowledgePrefixStop(data.prefixEndFrame);
+        } else if (
+            data.endFrame === undefined ||
+            (this._active && this._nextContextFrame !== null && data.endFrame <= this._nextContextFrame)
+        ) {
+            this.acknowledgeStop();
+        } else if (this._active && this._endFrame === undefined) {
+            this._endFrame = data.endFrame;
+        }
     }
 
     process(inputs: Float32Array[][]): boolean {

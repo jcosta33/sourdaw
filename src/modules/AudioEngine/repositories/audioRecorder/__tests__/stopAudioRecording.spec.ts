@@ -197,9 +197,8 @@ describe('stopAudioRecording', () => {
         worker: FakeWorker;
         worklet: FakeAudioWorkletNode;
     }> {
-        await expect(startAudioRecording(trackId, onTerminal, undefined, undefined, hasBrowserStopClock)).resolves.toBe(
-            true
-        );
+        const observer = hasBrowserStopClock ? Object.assign(() => {}, { hasBrowserStopClock }) : undefined;
+        await expect(startAudioRecording(trackId, onTerminal, undefined, observer)).resolves.toBe(true);
         await Promise.resolve();
         await Promise.resolve();
         const worker = FakeWorker.last;
@@ -234,11 +233,10 @@ describe('stopAudioRecording', () => {
             sampleZeroContextFrame: 23,
             ...producer,
         });
+        const expectedMessage = workerZero !== 23 ? { type: 'stop', expectedFinalSampleCount: 2 } : { type: 'start' };
+        expect(worker.postMessage).toHaveBeenLastCalledWith(expectedMessage);
         if (workerZero !== 23) {
-            expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'stop', expectedFinalSampleCount: 2 });
             worker.emit(finalized(2, workerZero));
-        } else {
-            expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'start' });
         }
         await stopped;
         expect(onTerminal).toHaveBeenCalledExactlyOnceWith({ kind: 'failed', reason: 'invalid-capture-metadata' });

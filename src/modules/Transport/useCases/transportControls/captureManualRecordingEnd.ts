@@ -30,6 +30,17 @@ export function captureManualRecordingEnd() {
     }
     const context = getAudioContext();
     const now = captureRecordingEnd(undefined, context);
+    const ending = selectManualEnding(now);
+    return (
+        now &&
+        ending && {
+            ending: { ...ending, punchOutBeat: readPendingPunchOutBeat() },
+            audioStop: { context, contextSeconds: now.contextSeconds },
+        }
+    );
+}
+
+function selectManualEnding(now: ReturnType<typeof captureRecordingEnd>) {
     const bound = schedulerSession.automaticPunch?.read();
     let ending = now;
     if (now && bound && bound.status !== 'retired' && bound.status !== 'pending') {
@@ -44,11 +55,5 @@ export function captureManualRecordingEnd() {
             ending = captureRecordingEnd(bound.ending);
         }
     }
-    return (
-        now &&
-        ending && {
-            ending: { ...ending, punchOutBeat: readPendingPunchOutBeat() },
-            audioStop: { context, contextSeconds: now.contextSeconds },
-        }
-    );
+    return ending;
 }

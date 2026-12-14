@@ -157,7 +157,6 @@ describe('pressing Record with punch enabled', () => {
             'track-audio',
             expect.any(Function),
             'dev-3773',
-            expect.any(Function),
             expect.any(Function)
         );
     });

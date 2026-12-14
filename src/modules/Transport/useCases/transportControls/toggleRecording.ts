@@ -447,6 +447,21 @@ function bindManualRecordingOwners(
     }
 }
 
+function createCaptureClockObserver(
+    captureClock: CaptureClock,
+    startToken: number,
+    hasBrowserStopClock: () => boolean
+): NonNullable<Parameters<typeof startAudioRecording>[3]> {
+    return Object.assign(
+        (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) => {
+            if (recordingLifecycle.ownsPendingRecordingStart(startToken)) {
+                captureClock.setReader(readStart);
+            }
+        },
+        { hasBrowserStopClock }
+    );
+}
+
 async function beginActualRecording(
     startToken: number,
     anchorBeat: number | undefined,
@@ -498,15 +513,14 @@ async function beginActualRecording(
                 });
             },
             track.inputId,
-            (readStart) => {
-                if (recordingLifecycle.ownsPendingRecordingStart(startToken)) {
-                    captureClock.setReader(readStart);
-                }
-            },
-            () =>
-                stillOwnsCaptureRoot() &&
-                !captureClock.nativeOwned &&
-                captureClocks.nativeClock.read(ctx).carrier === 'browser'
+            createCaptureClockObserver(
+                captureClock,
+                startToken,
+                () =>
+                    stillOwnsCaptureRoot() &&
+                    !captureClock.nativeOwned &&
+                    captureClocks.nativeClock.read(ctx).carrier === 'browser'
+            )
         );
     });
 

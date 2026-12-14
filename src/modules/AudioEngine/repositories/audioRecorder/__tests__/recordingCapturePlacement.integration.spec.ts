@@ -954,6 +954,7 @@ describe('real recorder first-frame capture placement', () => {
             expect(worker.messages).toEqual(['init', 'start']);
 
             let renderedFrames = 0;
+            let correctedPublication: ReturnType<typeof publication> | undefined;
             const renderThrough = (endFrame: number): void => {
                 while (renderedFrames < endFrame) {
                     const blockLength = Math.min(128, endFrame - renderedFrames);
@@ -972,7 +973,7 @@ describe('real recorder first-frame capture placement', () => {
                         ]);
                     }
                     if (renderedFrames === 5888) {
-                        expect(publication()).toMatchObject({ sampleCount: 6016, correctedQuanta: 1 });
+                        correctedPublication = publication();
                     }
                     renderedFrames += blockLength;
                 }
@@ -993,6 +994,7 @@ describe('real recorder first-frame capture placement', () => {
                 expect(hold).toHaveBeenCalledOnce();
                 // The Stop gesture falls inside the next render quantum.
                 renderThrough(finalizedFrames);
+                expect(correctedPublication).toMatchObject({ sampleCount: 6016, correctedQuanta: 1 });
                 expect(publication()).toMatchObject({
                     sampleCount: finalizedFrames,
                     sampleZeroContextFrame: sampleZero,

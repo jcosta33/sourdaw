@@ -46,18 +46,17 @@ import { waitForRecordingSessions } from './waitForRecordingSessions';
 export { audioRecordingStore };
 export type { AudioRecordingState } from '../../stores/audioRecordingStore';
 
-type CaptureClockObserver = (
+type CaptureClockObserver = ((
     readStart: () =>
         | { status: 'pending' | 'retry' | 'unavailable' }
         | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number }
-) => void;
+) => void) & { readonly hasBrowserStopClock?: () => boolean };
 
 type StartAudioRecording = (
     trackId: string,
     onTerminal: RecordingTerminalCallback,
     inputId?: string | null,
-    onCaptureClock?: CaptureClockObserver,
-    hasBrowserStopClock?: () => boolean
+    onCaptureClock?: CaptureClockObserver
 ) => Promise<boolean>;
 
 export const startAudioRecording: StartAudioRecording = inject({ audioEngine: AudioEngineToken, logger })(
@@ -66,8 +65,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
             trackId: string,
             onTerminal: RecordingTerminalCallback,
             inputId: string | null = null,
-            onCaptureClock?: CaptureClockObserver,
-            hasBrowserStopClock?: () => boolean
+            onCaptureClock?: CaptureClockObserver
         ): Promise<boolean> {
             // One-time maintenance on the repository's first use: temp files a
             // crashed previous run left behind have no session to settle them.
@@ -106,6 +104,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     mediaStream = null;
                     return false;
                 }
+                const hasBrowserStopClock = onCaptureClock?.hasBrowserStopClock;
                 const ctx = audioEngine.context;
                 sourceNode = ctx.createMediaStreamSource(mediaStream);
 
@@ -155,8 +154,10 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     stopFlushTimer: null,
                     producerStopFrameCount: null,
                     tempFile,
-                    ...(hasBrowserStopClock && { manualStop: { context: ctx, hasBrowserClock: hasBrowserStopClock } }),
                 };
+                if (hasBrowserStopClock) {
+                    session.manualStop = { context: ctx, hasBrowserClock: hasBrowserStopClock };
+                }
                 registeredSession = session;
                 activeSessions.set(trackId, session);
                 const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
@@ -206,29 +207,10 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     const manualStop = session.manualStop;
                     const publication = readRecordingPublication(control);
                     if (manualStop?.requestedFrame !== undefined) {
-                        const { prefixEndFrame, prefixFrameCount, sampleZeroContextFrame } = msg;
-                        if (
-                            publication.status !== 'stable' ||
-                            publication.sampleCount !== publishedSampleCount ||
-                            prefixEndFrame !== manualStop.requestedFrame ||
-                            typeof prefixFrameCount !== 'number' ||
-                            !isRecordingSampleCount(prefixFrameCount) ||
-                            prefixFrameCount > publishedSampleCount ||
-                            sampleZeroContextFrame !== publication.sampleZeroContextFrame ||
-                            prefixFrameCount >
-                                Math.max(
-                                    0,
-                                    manualStop.requestedFrame -
-                                        (publication.sampleZeroContextFrame ?? manualStop.requestedFrame)
-                                )
-                        ) {
+                        if (!recordStopPrefix(manualStop, msg, publication, publishedSampleCount)) {
                             settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
                             return;
                         }
-                        manualStop.prefix = {
-                            frameCount: prefixFrameCount,
-                            sampleZeroContextFrame: publication.sampleZeroContextFrame,
-                        };
                     }
                     session.producerStopFrameCount = publishedSampleCount;
                     if (publication.status === 'stable' && publication.correctedQuanta > 0) {
@@ -299,6 +281,31 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+function recordStopPrefix(
+    manualStop: NonNullable<RecordingSession['manualStop']>,
+    msg: { prefixEndFrame?: unknown; prefixFrameCount?: unknown; sampleZeroContextFrame?: unknown },
+    publication: ReturnType<typeof readRecordingPublication>,
+    publishedSampleCount: number
+): boolean {
+    const { prefixEndFrame, prefixFrameCount, sampleZeroContextFrame } = msg;
+    const requestedFrame = manualStop.requestedFrame;
+    if (
+        requestedFrame === undefined ||
+        publication.status !== 'stable' ||
+        publication.sampleCount !== publishedSampleCount ||
+        prefixEndFrame !== requestedFrame ||
+        typeof prefixFrameCount !== 'number' ||
+        !isRecordingSampleCount(prefixFrameCount) ||
+        prefixFrameCount > publishedSampleCount ||
+        sampleZeroContextFrame !== publication.sampleZeroContextFrame ||
+        prefixFrameCount > Math.max(0, requestedFrame - (publication.sampleZeroContextFrame ?? requestedFrame))
+    ) {
+        return false;
+    }
+    manualStop.prefix = { frameCount: prefixFrameCount, sampleZeroContextFrame: publication.sampleZeroContextFrame };
+    return true;
+}
+
 type FinalizedRecordingReceipt = {
     frameCount?: unknown;
     channelCount?: unknown;
@@ -363,6 +370,16 @@ async function readAndDeliver(
         return;
     }
 
+    await deliverValidatedRecording(session, { receipt, prefix }, ctx, ownsSession);
+}
+
+async function deliverValidatedRecording(
+    session: RecordingSession,
+    { receipt, prefix }: { receipt: FinalizedRecording; prefix: NonNullable<RecordingSession['manualStop']>['prefix'] },
+    ctx: AudioContext,
+    ownsSession: () => boolean
+): Promise<void> {
+    const { trackId } = session;
     try {
         const buffer = await readRecordingPcm(
             session,

@@ -6,6 +6,13 @@ import { activeSessions, recordingLifecycleState } from './recordingSession';
 import { settleRecordingSession } from './settleRecordingSession';
 import { waitForRecordingSessions } from './waitForRecordingSessions';
 
+function stopMessage(requestedFrame: number | undefined): { type: string; prefixEndFrame?: number } {
+    if (requestedFrame === undefined) {
+        return { type: 'stop' };
+    }
+    return { type: 'stop', prefixEndFrame: requestedFrame };
+}
+
 export function stopAudioRecording(gesture?: { context: AudioContext; contextSeconds: number }): Promise<void> {
     recordingLifecycleState.startGeneration++;
     const sessions = [...activeSessions.values()];
@@ -28,11 +35,8 @@ export function stopAudioRecording(gesture?: { context: AudioContext; contextSec
             manualStop.requestedFrame = frame;
         }
         armRecordingStopFlushTimer(session);
-        session.recordingNode?.port.postMessage(
-            manualStop?.requestedFrame === undefined
-                ? { type: 'stop' }
-                : { type: 'stop', prefixEndFrame: manualStop.requestedFrame }
-        );
+        const message = stopMessage(manualStop?.requestedFrame);
+        session.recordingNode?.port.postMessage(message);
     }
 
     audioRecordingStore.set({ ...audioRecordingStore.value!, isRecording: false });

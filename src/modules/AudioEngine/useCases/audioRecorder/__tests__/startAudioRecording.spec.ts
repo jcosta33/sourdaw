@@ -88,20 +88,17 @@ describe('startAudioRecording', () => {
         expect(startAudioRecordingRepo).toHaveBeenCalledExactlyOnceWith('track-1', onTerminal, null, onCaptureClock);
     });
 
-    it('forwards a browser Stop ownership predicate as the optional fifth argument', async () => {
+    it('forwards the callable observer with its browser Stop ownership predicate', async () => {
         const onTerminal = vi.fn();
-        const onCaptureClock = vi.fn();
         const hasBrowserStopClock = vi.fn(() => true);
+        const onCaptureClock = Object.assign(vi.fn(), { hasBrowserStopClock });
 
-        await startAudioRecording('track-1', onTerminal, null, onCaptureClock, hasBrowserStopClock);
+        await startAudioRecording('track-1', onTerminal, null, onCaptureClock);
 
-        expect(startAudioRecordingRepo).toHaveBeenCalledExactlyOnceWith(
-            'track-1',
-            onTerminal,
-            null,
-            onCaptureClock,
-            hasBrowserStopClock
-        );
+        expect(startAudioRecordingRepo).toHaveBeenCalledExactlyOnceWith('track-1', onTerminal, null, onCaptureClock);
+        expect(onCaptureClock.hasBrowserStopClock).toBe(hasBrowserStopClock);
+        onCaptureClock();
+        expect(onCaptureClock).toHaveBeenCalledOnce();
     });
 
     describe('mode-respecting listening path', () => {
