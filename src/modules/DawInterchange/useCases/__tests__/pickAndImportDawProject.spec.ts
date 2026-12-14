@@ -14,7 +14,7 @@ import { pickAndImportDawProject } from '../pickAndImportDawProject';
 
 const mocks = vi.hoisted(() => ({
     withdrawals: { count: 0 },
-    transactions: { latestId: 0 },
+    transactions: { latestId: 0, latestPreparedId: 0, activeId: 0 },
     notifyUser: vi.fn(),
     logger: { warn: vi.fn() },
 }));
@@ -52,14 +52,38 @@ vi.mock('../importDawProject', () => ({
 function createMockTransaction() {
     const id = ++mocks.transactions.latestId;
     let abandoned = false;
+    let prepared = false;
     return {
-        prepare: vi.fn(async () => !abandoned && id === mocks.transactions.latestId),
-        activate: vi.fn(() => !abandoned && id === mocks.transactions.latestId),
+        prepare: vi.fn(async () => {
+            if (abandoned || id < mocks.transactions.latestPreparedId) {
+                return false;
+            }
+            mocks.transactions.latestPreparedId = id;
+            prepared = true;
+            return true;
+        }),
+        activate: vi.fn(() => {
+            if (
+                !prepared ||
+                abandoned ||
+                id < mocks.transactions.activeId ||
+                id !== mocks.transactions.latestPreparedId
+            ) {
+                return false;
+            }
+            mocks.transactions.activeId = id;
+            return true;
+        }),
         abandon: vi.fn(() => {
             abandoned = true;
         }),
-        canActivate: vi.fn(() => !abandoned && id >= mocks.transactions.latestId),
-        isCurrent: vi.fn(() => !abandoned && id === mocks.transactions.latestId),
+        canActivate: vi.fn(
+            () => !abandoned && id >= mocks.transactions.activeId && id >= mocks.transactions.latestPreparedId
+        ),
+        isCurrent: vi.fn(
+            () =>
+                !abandoned && id > 0 && id === mocks.transactions.activeId && id === mocks.transactions.latestPreparedId
+        ),
         signal: new AbortController().signal,
     };
 }
@@ -69,6 +93,8 @@ describe('pickAndImportDawProject', () => {
         vi.clearAllMocks();
         mocks.withdrawals.count = 0;
         mocks.transactions.latestId = 0;
+        mocks.transactions.latestPreparedId = 0;
+        mocks.transactions.activeId = 0;
         vi.mocked(runProjectLoadTransaction).mockImplementation(createMockTransaction);
         vi.mocked(saveProjectBeforeReplacement).mockResolvedValue('save-closed-takes');
         vi.mocked(importDawProject).mockResolvedValue({ ok: true, warnings: [] });
@@ -169,7 +195,8 @@ describe('pickAndImportDawProject', () => {
         expect(transaction).toBeDefined();
 
         // Simulate a newer project load superseding this transaction during pre-save.
-        runProjectLoadTransaction();
+        const successor = runProjectLoadTransaction();
+        await successor.prepare();
         save.resolve('save-closed-takes');
 
         await expect(importOperation).resolves.toBe(false);
@@ -190,7 +217,8 @@ describe('pickAndImportDawProject', () => {
         expect(transaction).toBeDefined();
 
         // Simulate a newer project load superseding this transaction while reading bytes.
-        runProjectLoadTransaction();
+        const successor = runProjectLoadTransaction();
+        await successor.prepare();
         read.resolve(new Uint8Array([1, 2, 3]).buffer);
 
         await expect(importOperation).resolves.toBe(false);
@@ -249,7 +277,8 @@ describe('pickAndImportDawProject', () => {
             expect(transaction).toBeDefined();
 
             if (reason === 'superseded') {
-                runProjectLoadTransaction();
+                const successor = runProjectLoadTransaction();
+                await successor.prepare();
             } else {
                 pendingProjectReplacements.withdraw();
             }
@@ -263,4 +292,79 @@ describe('pickAndImportDawProject', () => {
             expect(logger.warn).toHaveBeenCalledWith('[pickAndImportDawProject] file read failure', failure);
         }
     );
+
+    it('refuses file read and import before the second pick finishes pre-save or prepares', async () => {
+        const firstFile = new File([new Uint8Array([1])], 'first.dawproject');
+        const firstReadBuffer = vi.spyOn(firstFile, 'arrayBuffer');
+        const secondFile = new File([new Uint8Array([2, 3])], 'second.dawproject');
+        vi.mocked(pickFiles).mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
+        const firstSave = Promise.withResolvers<'save-closed-takes'>();
+        const secondSave = Promise.withResolvers<'save-closed-takes'>();
+        vi.mocked(saveProjectBeforeReplacement)
+            .mockReturnValueOnce(firstSave.promise)
+            .mockReturnValueOnce(secondSave.promise);
+
+        const firstImport = pickAndImportDawProject();
+        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(1));
+        const firstTransaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
+        expect(firstTransaction).toBeDefined();
+
+        const secondImport = pickAndImportDawProject();
+        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+        const secondTransaction = vi.mocked(runProjectLoadTransaction).mock.results[1]?.value;
+        expect(secondTransaction).toBeDefined();
+        expect(secondTransaction.prepare).not.toHaveBeenCalled();
+
+        firstSave.resolve('save-closed-takes');
+        await expect(firstImport).resolves.toBe(false);
+        expect(firstReadBuffer).not.toHaveBeenCalled();
+        expect(firstTransaction.abandon).toHaveBeenCalledOnce();
+        expect(importDawProject).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+
+        secondSave.resolve('save-closed-takes');
+        await expect(secondImport).resolves.toBe(true);
+        expect(importDawProject).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(importDawProject).mock.calls[0]?.[0]).toMatchObject({
+            fileName: 'second.dawproject',
+            transaction: secondTransaction,
+        });
+    });
+
+    it('refuses delayed file.arrayBuffer() import before the second pick finishes pre-save or prepares', async () => {
+        const firstFile = new File([new Uint8Array([1])], 'first.dawproject');
+        const firstRead = Promise.withResolvers<ArrayBuffer>();
+        const firstReadBuffer = vi.spyOn(firstFile, 'arrayBuffer').mockReturnValueOnce(firstRead.promise);
+        const secondFile = new File([new Uint8Array([2, 3])], 'second.dawproject');
+        vi.mocked(pickFiles).mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
+        const secondSave = Promise.withResolvers<'save-closed-takes'>();
+        vi.mocked(saveProjectBeforeReplacement)
+            .mockResolvedValueOnce('save-closed-takes')
+            .mockReturnValueOnce(secondSave.promise);
+
+        const firstImport = pickAndImportDawProject();
+        await vi.waitFor(() => expect(firstReadBuffer).toHaveBeenCalledOnce());
+        const firstTransaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
+        expect(firstTransaction).toBeDefined();
+
+        const secondImport = pickAndImportDawProject();
+        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+        const secondTransaction = vi.mocked(runProjectLoadTransaction).mock.results[1]?.value;
+        expect(secondTransaction).toBeDefined();
+        expect(secondTransaction.prepare).not.toHaveBeenCalled();
+
+        firstRead.resolve(new Uint8Array([1]).buffer);
+        await expect(firstImport).resolves.toBe(false);
+        expect(firstTransaction.abandon).toHaveBeenCalledOnce();
+        expect(importDawProject).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+
+        secondSave.resolve('save-closed-takes');
+        await expect(secondImport).resolves.toBe(true);
+        expect(importDawProject).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(importDawProject).mock.calls[0]?.[0]).toMatchObject({
+            fileName: 'second.dawproject',
+            transaction: secondTransaction,
+        });
+    });
 });

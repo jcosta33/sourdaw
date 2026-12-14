@@ -533,7 +533,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         await vi.waitFor(() => expect(secondReadBuffer).toHaveBeenCalledOnce());
 
         firstDeferred!.resolve(dawProjectBytes('First Stale', 'First Track', true));
-        await firstImport;
+        await expect(firstImport).resolves.toBe(false);
 
         secondDeferred!.resolve(dawProjectBytes('Second Winner', 'Second Track', false));
         await expect(secondImport).resolves.toBe(true);
@@ -549,6 +549,59 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
             'Second Track',
         ]);
         expect(runtime.commandStores.undoHistoryStore.value?.past).toHaveLength(0);
+        expect(notifications.map((notice) => [notice.level, notice.message])).toEqual([
+            ['success', 'Imported Second Winner (2 tracks)'],
+        ]);
+    });
+
+    it('lets a second pickAndImportDawProject held in pre-save invalidate the first delayed read before prepare', async () => {
+        await seedBaselineProject('Open Baseline', 'Baseline Master');
+        const before = captureAuthority();
+        const {
+            file: firstFile,
+            readBuffer: firstReadBuffer,
+            deferred: firstDeferred,
+        } = createDawProjectFile('first.dawproject', dawProjectBytes('First Stale', 'First Track', true), {
+            delayed: true,
+        });
+        const { file: secondFile } = createDawProjectFile(
+            'second.dawproject',
+            dawProjectBytes('Second Winner', 'Second Track', false)
+        );
+        mocks.pickFiles.mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
+        const secondSave = Promise.withResolvers<'save-closed-takes'>();
+        mocks.saveProjectBeforeReplacement
+            .mockResolvedValueOnce('save-closed-takes')
+            .mockReturnValueOnce(secondSave.promise);
+
+        const firstImport = runtime.picker.pickAndImportDawProject();
+        await vi.waitFor(() => expect(firstReadBuffer).toHaveBeenCalledOnce());
+
+        const secondImport = runtime.picker.pickAndImportDawProject();
+        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+
+        firstDeferred!.resolve(dawProjectBytes('First Stale', 'First Track', true));
+        await expect(firstImport).resolves.toBe(false);
+        expect(notifications).toEqual([]);
+        expect(captureAuthority()).toEqual(before);
+
+        secondSave.resolve('save-closed-takes');
+        await expect(secondImport).resolves.toBe(true);
+
+        flushAutomergeStorageWrites();
+        expect(runtime.projectStores.projectStore.value?.name).toBe('Second Winner');
+        expect(runtime.arrangementStores.trackStore.value?.tracks.map((track) => track.name)).toEqual([
+            'Master',
+            'Second Track',
+        ]);
+        expect(runtime.crdt.getCrdtDoc('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
+            'Master',
+            'Second Track',
+        ]);
+        expect(runtime.commandStores.undoHistoryStore.value?.past).toHaveLength(0);
+        expect(notifications.map((notice) => [notice.level, notice.message])).toEqual([
+            ['success', 'Imported Second Winner (2 tracks)'],
+        ]);
     });
 
     it('keeps the open project intact on Open-Recent withdrawal during pre-save', async () => {

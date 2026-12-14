@@ -64,16 +64,27 @@ function combineMissingAudioWithPartialWarnings(warnings: DawProjectImportWarnin
     }
 }
 
-export async function importDawProject(input: ImportDawProjectInput): ImportDawProjectOutput {
-    const { shouldProceed = () => true, transaction = runProjectLoadTransaction() } = input;
-    const shouldContinue = (): boolean => transaction.canActivate() && shouldProceed();
-    if (!shouldContinue()) {
-        transaction.abandon();
-        return { ok: false, warnings: [] };
-    }
-    let parsed;
+type ProjectLoadTransaction = NonNullable<ImportDawProjectInput['transaction']>;
+type ParsedDawProject = Awaited<ReturnType<typeof parseDawProject>>;
+type DecodedDawProjectAudio = Awaited<ReturnType<typeof decodeDawProjectAssets>>['audioBuffers'];
+type MappedProjectData = ReturnType<typeof mapToProjectData>;
+
+function defaultShouldProceed(): boolean {
+    return true;
+}
+
+async function parseDawProjectSafe(
+    buffer: ArrayBuffer,
+    transaction: ProjectLoadTransaction,
+    shouldContinue: () => boolean
+): Promise<ParsedDawProject | null> {
     try {
-        parsed = await parseDawProject(input.buffer);
+        const parsed = await parseDawProject(buffer);
+        if (!shouldContinue()) {
+            transaction.abandon();
+            return null;
+        }
+        return parsed;
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
         const stillCurrent = shouldContinue();
@@ -82,11 +93,72 @@ export async function importDawProject(input: ImportDawProjectInput): ImportDawP
             notifyUser(`Failed to read DAWproject file: ${message}`, 'error');
         }
         logger.warn('[importDawProject] parse failure', error);
-        return { ok: false, warnings: [] };
+        return null;
     }
+}
 
+function notifyImportOutcome(title: string, trackCount: number, warnings: DawProjectImportWarning[]): void {
+    for (const [index, warning] of warnings.entries()) {
+        notifyUser(warningMessage(warning, index, warnings.length), 'warning');
+    }
+    notifyUser(`Imported ${title} (${String(trackCount)} tracks)`, 'success');
+}
+
+type ApplyAndNotifyInput = {
+    audioBuffers: DecodedDawProjectAudio;
+    outgoingProject: ImportDawProjectInput['outgoingProject'];
+    projectData: MappedProjectData;
+    shouldContinue: () => boolean;
+    shouldProceed: () => boolean;
+    title: string;
+    transaction: ProjectLoadTransaction;
+    warnings: DawProjectImportWarning[];
+};
+
+async function applyAndNotifyDawProject(input: ApplyAndNotifyInput): Promise<boolean> {
+    const { audioBuffers, outgoingProject, projectData, shouldContinue, shouldProceed, title, transaction, warnings } =
+        input;
+    try {
+        // The decoded PCM travels beside the project data rather than inside
+        // it: `projectData.audioBuffers` is the base64 shape a `.sourdaw` file
+        // carries, and nothing here needs to survive JSON (ADR 0013).
+        const ok = await applyImportedProjectData({
+            data: projectData,
+            decodedAudioBuffers: audioBuffers,
+            outgoingProject,
+            shouldProceed,
+            transaction,
+        });
+        if (!ok) {
+            transaction.abandon();
+        }
+        const reportOk = ok && shouldContinue();
+        if (reportOk) {
+            notifyImportOutcome(title, projectData.arrangement.tracks.length, warnings);
+        }
+        return reportOk;
+    } catch (error) {
+        const stillCurrent = shouldContinue();
+        transaction.abandon();
+        if (stillCurrent) {
+            notifyUser('Failed to apply imported DAWproject data', 'error');
+        }
+        logger.warn('[importDawProject] apply failure', error);
+        return false;
+    }
+}
+
+export async function importDawProject(input: ImportDawProjectInput): ImportDawProjectOutput {
+    const { shouldProceed = defaultShouldProceed, transaction = runProjectLoadTransaction() } = input;
+    function shouldContinue(): boolean {
+        return transaction.canActivate() && shouldProceed();
+    }
     if (!shouldContinue()) {
         transaction.abandon();
+        return { ok: false, warnings: [] };
+    }
+    const parsed = await parseDawProjectSafe(input.buffer, transaction, shouldContinue);
+    if (parsed === null) {
         return { ok: false, warnings: [] };
     }
 
@@ -113,36 +185,15 @@ export async function importDawProject(input: ImportDawProjectInput): ImportDawP
     combineMissingAudioWithPartialWarnings(warnings);
     warnings.sort((a, b) => a.sourceOrder - b.sourceOrder);
 
-    try {
-        // The decoded PCM travels beside the project data rather than inside
-        // it: `projectData.audioBuffers` is the base64 shape a `.sourdaw` file
-        // carries, and nothing here needs to survive JSON (ADR 0013).
-        const ok = await applyImportedProjectData({
-            data: projectData,
-            decodedAudioBuffers: audioBuffers,
-            outgoingProject: input.outgoingProject,
-            shouldProceed,
-            transaction,
-        });
-        if (!ok) {
-            transaction.abandon();
-        }
-        const reportOk = ok && shouldContinue();
-        if (reportOk) {
-            const trackCount = projectData.arrangement.tracks.length;
-            for (const [index, warning] of warnings.entries()) {
-                notifyUser(warningMessage(warning, index, warnings.length), 'warning');
-            }
-            notifyUser(`Imported ${parsed.meta.title || input.fileName} (${String(trackCount)} tracks)`, 'success');
-        }
-        return { ok: reportOk, warnings };
-    } catch (error) {
-        const stillCurrent = shouldContinue();
-        transaction.abandon();
-        if (stillCurrent) {
-            notifyUser('Failed to apply imported DAWproject data', 'error');
-        }
-        logger.warn('[importDawProject] apply failure', error);
-        return { ok: false, warnings };
-    }
+    const ok = await applyAndNotifyDawProject({
+        audioBuffers,
+        outgoingProject: input.outgoingProject,
+        projectData,
+        shouldContinue,
+        shouldProceed,
+        title: parsed.meta.title || input.fileName,
+        transaction,
+        warnings,
+    });
+    return { ok, warnings };
 }
