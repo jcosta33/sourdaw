@@ -155,7 +155,7 @@ function createPersistenceDb({ roots = [], handles = [], samples = [], abortWrit
                     if (shouldAbortWrites && mode === 'readwrite') {
                         return;
                     }
-                    setTimeout(() => {
+                    setImmediate(() => {
                         if (mode === 'readwrite') {
                             for (const name of ['roots', 'handles', 'samples'] as const) {
                                 stores[name].rows.clear();
@@ -165,7 +165,7 @@ function createPersistenceDb({ roots = [], handles = [], samples = [], abortWrit
                             }
                         }
                         cb();
-                    }, 0);
+                    });
                 },
                 set onabort(cb: () => void) {
                     if (shouldAbortWrites && mode === 'readwrite') {
@@ -328,15 +328,13 @@ describe('Library Persistence', () => {
                 handles: handleStore,
             };
 
-            // Fire oncomplete as soon as the reconcile attaches its handler, so
-            // the awaited completion Promise resolves regardless of microtask
-            // ordering.
+            // Complete on the next task, after the reconcile request microtasks.
             let completeCb: (() => void) | undefined;
             const tx = {
                 objectStore: (name: string) => stores[name],
                 set oncomplete(cb: () => void) {
                     completeCb = cb;
-                    setTimeout(() => completeCb?.(), 0);
+                    setImmediate(() => completeCb?.());
                 },
                 set onerror(_cb: () => void) {
                     /* unused in the success path */

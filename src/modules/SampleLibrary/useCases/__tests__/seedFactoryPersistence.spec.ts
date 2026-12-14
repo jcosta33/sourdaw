@@ -144,19 +144,9 @@ describe('factory seed persistence', () => {
                 }
                 return request;
             });
-            const result = await Promise.race([
-                seedFactoryLibrary(ctx).then(() => 'settled'),
-                new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 500)),
-            ]);
+            await Promise.all([seedFactoryLibrary(ctx), abortObserved]);
             spy.mockRestore();
             expect(putSucceeded).toBe(true);
-            expect(
-                await Promise.race([
-                    abortObserved.then(() => 'aborted'),
-                    new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 500)),
-                ])
-            ).toBe('aborted');
-            expect(result).toBe('settled');
             expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
             await reload();
             expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toMatch(/^\d+$/);
