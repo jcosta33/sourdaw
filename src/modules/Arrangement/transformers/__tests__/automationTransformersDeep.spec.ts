@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { interpolateAutomationValue, generateShapePoints } from '../automationTransformers';
 
@@ -80,7 +82,19 @@ describe('generateShapePoints', () => {
     });
 
     it('random produces points within the value range across the beat span', () => {
-        const result = generateShapePoints('random', 4, 8, 0.25, 0.75);
+        const ambient = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+        let result: AutomationPoint[];
+        let repeated: AutomationPoint[];
+        try {
+            result = generateShapePoints('random', 4, 8, 0.25, 0.75);
+            ambient.mockReturnValue(0.9);
+            repeated = generateShapePoints('random', 4, 8, 0.25, 0.75);
+        } finally {
+            ambient.mockRestore();
+        }
+        const rng = createSeededRandom(4000);
+        expect(result).toEqual(repeated);
+        expect(result).toEqual(Array.from({ length: 9 }, (_, index) => pt(4 + index / 2, 0.25 + rng() * 0.5)));
         expect(result).toHaveLength(9);
         for (const point of result) {
             expect(point.beat).toBeGreaterThanOrEqual(4);

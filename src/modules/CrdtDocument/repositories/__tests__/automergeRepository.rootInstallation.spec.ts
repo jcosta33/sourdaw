@@ -492,30 +492,37 @@ describe('active root installations', () => {
         repository.onRootInstallation(rootInstalled);
         let current = true;
         const pending = repository.mergeBundle(new Map([['root', save(incoming)]]), { shouldCommit: () => current });
-        let result: Promise<void>;
-        if (authority === 'cancelled') {
-            result = expect(pending).resolves.toEqual({ mergedDocIds: [], newDocIds: [] });
-        } else {
-            result = expect(pending).rejects.toThrow('Document identity changed during merge');
+        async function emitWorkerResult() {
+            const { worker, request } = await deferred.firstRequest;
+            const waiting = Symbol('waiting for worker');
+            await expect(Promise.race([pending, Promise.resolve(waiting)])).resolves.toBe(waiting);
+            if (authority === 'cancelled') {
+                current = false;
+            } else {
+                repository.createChildDoc('branch_successor');
+            }
+            worker.emitMessage({
+                id: request.id,
+                type: 'merged',
+                compacted: [
+                    ['root', save(incoming)],
+                    ['branch_bad', new Uint8Array([1, 2, 3])],
+                ],
+                mergedDocIds: ['root'],
+                newDocIds: ['branch_bad'],
+            });
         }
-        const { worker, request } = await deferred.firstRequest;
         if (authority === 'cancelled') {
-            current = false;
+            await Promise.all([
+                emitWorkerResult(),
+                expect(pending).resolves.toEqual({ mergedDocIds: [], newDocIds: [] }),
+            ]);
         } else {
-            repository.createChildDoc('branch_successor');
+            await Promise.all([
+                emitWorkerResult(),
+                expect(pending).rejects.toThrow('Document identity changed during merge'),
+            ]);
         }
-        worker.emitMessage({
-            id: request.id,
-            type: 'merged',
-            compacted: [
-                ['root', save(incoming)],
-                ['branch_bad', new Uint8Array([1, 2, 3])],
-            ],
-            mergedDocIds: ['root'],
-            newDocIds: ['branch_bad'],
-        });
-
-        await result;
         expect(repository.getDoc('root')).toBe(root);
         expect(repository.hasDoc('branch_bad')).toBe(false);
         expect(rootInstalled).not.toHaveBeenCalled();

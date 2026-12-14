@@ -6,6 +6,13 @@ import {
     applyCanonicalStorageSlotMutation,
     type CanonicalStorageSlotMutation,
 } from './applyCanonicalStorageSlotMutation';
+import {
+    AutomergeStorageFlushError,
+    AutomergeStorageSnapshotTransactionBlockedError,
+    AutomergeStorageTransactionCommittedError,
+    AutomergeStorageTransactionValidationError,
+    AutomergeStorageWriteConflictError,
+} from './automergeStorageErrors';
 import { projectPendingFlush } from './projectPendingFlush';
 import { rebaseDurableFields } from './rebaseDurableFields';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
@@ -90,7 +97,7 @@ type PreparedStorageSet = {
 };
 
 type AutomergeStoragePort = {
-    getSemanticMessage(): string | undefined;
+    getSemanticMessage?(): string | undefined;
     hasDoc(docId: AutomergeStorageDocId): boolean;
     getDoc(docId: AutomergeStorageDocId): AutomergeStorageReadableDoc | undefined;
     /**
@@ -327,6 +334,7 @@ export type AutomergeStorageAdapter<TData> = StorageAdapter<TData> & {
 
 type AutomergeStorageWriteContext = {
     readonly commitOwner: object;
+    readonly messageOptions: { readonly message: string | undefined } | undefined;
     readonly scoped: boolean;
     readonly snapshotTransaction: object | undefined;
 };
@@ -385,6 +393,7 @@ type AutomergeStorageTransactionLifecycle = 'open' | 'committing' | 'committed' 
 
 type ActiveAutomergeStorageTransaction = {
     readonly commitOwner: object;
+    readonly messageOptions: { readonly message: string | undefined } | undefined;
     readonly snapshotTransaction: object | undefined;
     lifecycle: AutomergeStorageTransactionLifecycle;
     readonly publicationMetadata: Map<string, unknown[]>;
@@ -408,6 +417,12 @@ const preparationScopes = new WeakMap<
     }
 >();
 
+function resolveAutomergeStorageMessage(
+    options: { readonly message: string | undefined } | undefined
+): string | undefined {
+    return options === undefined ? getAutomergeStoragePort()?.getSemanticMessage?.() : options.message;
+}
+
 /** Capture exact owner and semantic intent before the handler's first await, without staging a write. */
 export function captureAutomergeStoragePreparationScope(): object | undefined {
     const transaction = activeAutomergeStorageTransaction;
@@ -416,7 +431,10 @@ export function captureAutomergeStoragePreparationScope(): object | undefined {
     }
     assertAutomergeStorageTransactionOpen(transaction);
     const token = Object.freeze({});
-    preparationScopes.set(token, { transaction, message: getAutomergeStoragePort()?.getSemanticMessage() });
+    preparationScopes.set(token, {
+        transaction,
+        message: resolveAutomergeStorageMessage(transaction.messageOptions),
+    });
     return token;
 }
 
@@ -457,47 +475,12 @@ type AutomergeStorageTransactionOutcome<Result> =
 type AutomergeStorageTransactionResult<Result> = AutomergeStorageTransactionControl &
     AutomergeStorageTransactionOutcome<Result>;
 
-class AutomergeStorageFlushError extends Error {
-    readonly committedDocumentCount: number;
-    readonly failure: unknown;
-
-    constructor(failure: unknown, committedDocumentCount: number) {
-        super(failure instanceof Error ? failure.message : 'Failed to flush an Automerge storage write', {
-            cause: failure,
-        });
-        this.name = 'AutomergeStorageFlushError';
-        this.committedDocumentCount = committedDocumentCount;
-        this.failure = failure;
-    }
-}
-
-export class AutomergeStorageTransactionCommittedError extends Error {
-    constructor(cause: unknown) {
-        super('Automerge storage transaction committed before a later document failed', { cause });
-        this.name = 'AutomergeStorageTransactionCommittedError';
-    }
-}
-
-export class AutomergeStorageTransactionValidationError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'AutomergeStorageTransactionValidationError';
-    }
-}
-
-export class AutomergeStorageWriteConflictError extends AutomergeStorageTransactionValidationError {
-    constructor(message: string) {
-        super(message);
-        this.name = 'AutomergeStorageWriteConflictError';
-    }
-}
-
-export class AutomergeStorageSnapshotTransactionBlockedError extends AutomergeStorageWriteConflictError {
-    constructor(docId: AutomergeStorageDocId) {
-        super(`Automerge storage write to ${docId} is blocked by the active snapshot transaction`);
-        this.name = 'AutomergeStorageSnapshotTransactionBlockedError';
-    }
-}
+export {
+    AutomergeStorageSnapshotTransactionBlockedError,
+    AutomergeStorageTransactionCommittedError,
+    AutomergeStorageTransactionValidationError,
+    AutomergeStorageWriteConflictError,
+};
 
 let automergeStoragePort: AutomergeStoragePort | null = null;
 const pendingAutomergeStorageWrites = new Set<PendingAutomergeStorageWrite>();
@@ -1169,11 +1152,13 @@ export function captureAutomergeStorageTransactionScope(): AutomergeStorageTrans
  */
 export function runWithAutomergeStorageTransaction<Result>(
     snapshotTransaction: object | undefined,
-    callback: (scope: AutomergeStorageTransactionScope) => Result
+    callback: (scope: AutomergeStorageTransactionScope) => Result,
+    options?: { readonly message: string | undefined }
 ): AutomergeStorageTransactionResult<Result> {
     const previousTransaction = activeAutomergeStorageTransaction;
     const transaction: ActiveAutomergeStorageTransaction = {
         commitOwner: Object.freeze({}),
+        messageOptions: options === undefined ? undefined : Object.freeze({ message: options.message }),
         lifecycle: 'open',
         snapshotTransaction,
         publicationMetadata: new Map(),
@@ -1514,9 +1499,21 @@ export function countPendingAutomergeStorageWrites(): number {
 
 /** Pending writes from another owner can make projected stores newer than the committed document. */
 export function hasForeignPendingAutomergeStorageWrites(docId: AutomergeStorageDocId): boolean {
-    const currentOwner = getCurrentAutomergeStorageMutationOwner();
+    return hasForeignPendingWritesForOwner(docId, getCurrentAutomergeStorageMutationOwner());
+}
+
+/** Pending writes on `docId` belonging to an owner other than the captured transaction `owner`. */
+export function hasForeignPendingWritesForOwner(docId: AutomergeStorageDocId, owner?: object): boolean {
     return [...pendingAutomergeStorageWrites].some(
-        (pending) => pending.docId === docId && pending.commitOwner !== currentOwner
+        (pending) => pending.docId === docId && pending.commitOwner !== owner
+    );
+}
+
+/** Pending writes staged by the active transaction make projected stores newer than the committed document. */
+export function hasOwnedPendingAutomergeStorageWrites(docId: AutomergeStorageDocId): boolean {
+    const owner = getCurrentAutomergeStorageMutationOwner();
+    return [...pendingAutomergeStorageWrites].some(
+        (pending) => pending.docId === docId && pending.commitOwner === owner
     );
 }
 
@@ -2079,10 +2076,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         );
     };
 
-    const getSemanticMessage = (): string | undefined => {
-        return getAutomergeStoragePort()?.getSemanticMessage();
-    };
-
     const getWriteContext = (): AutomergeStorageWriteContext => {
         if (activeAutomergeStorageTransaction) {
             assertAutomergeStorageTransactionOpen(activeAutomergeStorageTransaction);
@@ -2096,6 +2089,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         unscopedCommitOwner ??= Object.freeze({});
         return {
             commitOwner: unscopedCommitOwner,
+            messageOptions: undefined,
             scoped: false,
             snapshotTransaction: undefined,
         };
@@ -2531,8 +2525,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         context: AutomergeStorageWriteContext,
         initialMetadata: TWriteMetadata | null
     ): AdapterPendingWrite => {
-        // Capture the semantic context while the action is still active. The
-        // first write in this adapter/action group owns its coalesced message.
+        // The first write in this adapter/transaction group owns its coalesced message.
         let pending: AdapterPendingWrite | undefined;
         const getPending = (): AdapterPendingWrite => {
             if (!pending) {
@@ -2613,7 +2606,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             // document (#4109, #5268).
             flushBaseUnknown: committedCacheIsDeferred,
             metadata: initialMetadata,
-            message: getSemanticMessage(),
+            message: resolveAutomergeStorageMessage(context.messageOptions),
             rafId: null,
             revision: cachedRevision,
             scoped: context.scoped,

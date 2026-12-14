@@ -1,20 +1,40 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { UNFROZEN_SNAPSHOT } from '../../useCases/freezeBounce/freezeStateSnapshot';
 import { readSettledFreezeState } from '../../useCases/freezeBounce/readSettledFreezeState';
 import { unfreezeTrack } from '../../useCases/freezeBounce/unfreezeTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
+import { isUnfreezeTrackSessionEntry } from './isUnfreezeTrackSessionEntry';
+import { describeMissingTrack, readPlannedDisplayTrack } from './readPlannedDisplayTrack';
+
+type UnfreezeTrackAction = Extract<AppAction, { type: 'unfreezeTrack' }>;
+
+function findRefusal(action: UnfreezeTrackAction, context?: HandlerValidationContext): string | null {
+    const track = readPlannedDisplayTrack(action.payload.trackId, context);
+    if (track === null) {
+        return describeMissingTrack(action.payload.trackId);
+    }
+    return track.freezeState.status === 'unfrozen' ? `Track "${track.name}" is not frozen` : null;
+}
+
 export const handleUnfreezeTrack = createHandler<'unfreezeTrack'>({
+    validate: (action, context) => findRefusal(action, context) === null,
+    validationRefusalReason: findRefusal,
+    validateSessionEntry: isUnfreezeTrackSessionEntry,
     execute: (action) => {
         unfreezeTrack(action.payload.trackId);
     },
-    describe: (action) => {
+    describe: (action, context) => {
         // Re-freezing is not the inverse: it re-renders the current source and mints a
         // new take, so the undone state is a different buffer with different metadata,
-        // and the take the user actually had is gone. Capture the whole aggregate and
-        // put it back verbatim.
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        // and the take the user actually had is gone. Capture the whole aggregate, as the
+        // earlier actions of the batch leave it, and put it back verbatim.
+        const track = readPlannedDisplayTrack(action.payload.trackId, context);
+        if (!track && context) {
+            throw new Error(describeMissingTrack(action.payload.trackId));
+        }
         if (!track) {
             return { label: 'Unfreeze track', inverseAction: null };
         }

@@ -214,6 +214,16 @@ pub(crate) enum GraphRefusal {
     TimelineOwnedElsewhere,
     TimelineLeaseRequired,
 
+    ClapAuxEndpoint,
+    ClapAuxUnavailable,
+    ClapAuxCapacity,
+    ClapAuxCommonInstrument,
+    ClapAuxDuplicatePort,
+    ClapAuxDisconnectScope,
+    ClapAuxRequiresStopped,
+    ClapAuxStandalone,
+    ClapAuxOffline,
+
     DetectorEndpoint,
     DetectorStale,
     DetectorPort,
@@ -326,6 +336,13 @@ pub(crate) enum GraphRefusal {
         command: &'static str,
         device_id: String,
     },
+    /// A raw channel message was aimed at a device the engine does not host as
+    /// a plugin: a built-in body voices keys alone, so it would take the
+    /// message for something else.
+    NotHostedDevice {
+        command: &'static str,
+        device_id: String,
+    },
     ProbabilityOutOfRange {
         probability: f64,
     },
@@ -355,10 +372,15 @@ pub(crate) enum GraphRefusal {
     /// A scheduled channel message carrying a number MIDI has no room for:
     /// a controller or 7-bit value past 127, a bend past 16383.
     ChannelMessageOutOfRange {
+        command: &'static str,
         what: &'static str,
         value: u16,
         max: u16,
     },
+    /// A release of live holds that names no hold: an empty list releases
+    /// nothing, and an absent one means every hold, so the empty list is a
+    /// producer's mistake rather than a request.
+    NoLiveHoldNamed,
     ClearWindowInverted {
         from_frame: u64,
         to_frame: u64,
@@ -442,6 +464,10 @@ pub(crate) enum GraphRefusal {
         key: String,
     },
     NoStockModulationParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockScalarParameter {
         device_id: String,
         key: String,
     },
@@ -656,6 +682,15 @@ impl fmt::Display for GraphRefusal {
                 f.write_str("Graph batch requires a timeline material lease")
             }
 
+            Self::ClapAuxEndpoint => f.write_str("The CLAP instrument or receiving Bus is absent from the native graph"),
+            Self::ClapAuxCapacity => f.write_str("Only two CLAP auxiliary returns can be connected"),
+            Self::ClapAuxCommonInstrument => f.write_str("Connect both auxiliary returns to outputs on the same activated CLAP instrument"),
+            Self::ClapAuxDuplicatePort => f.write_str("This CLAP output is already assigned to another Bus"),
+            Self::ClapAuxDisconnectScope => f.write_str("Disconnect a CLAP auxiliary return by Bus and current engine incarnation"),
+            Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current mono or stereo output"),
+            Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
+            Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),
+            Self::ClapAuxOffline => f.write_str("Offline rendering does not support CLAP auxiliary returns"),
             Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),
             Self::DetectorStale => f.write_str("Hosted detector endpoint generation or identity is stale"),
             Self::DetectorPort => f.write_str("Hosted detector needs a unique mono auxiliary input on a stereo effect"),
@@ -835,9 +870,22 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "send-midi-control: value {value} is outside 0..={MAX_MIDI_CONTROLLER_VALUE}"
             ),
-            Self::ChannelMessageOutOfRange { what, value, max } => {
-                write!(f, "schedule-midi: {what} {value} is outside 0..={max}")
+            Self::ChannelMessageOutOfRange {
+                command,
+                what,
+                value,
+                max,
+            } => {
+                write!(f, "{command}: {what} {value} is outside 0..={max}")
             }
+            Self::NotHostedDevice { command, device_id } => write!(
+                f,
+                "{command}: device '{device_id}' is not a hosted plugin; a built-in body takes no channel messages"
+            ),
+            Self::NoLiveHoldNamed => f.write_str(
+                "release-live-holds: holds is empty; omit it to release every hold, or name \
+                 at least one of sustain, sostenuto, soft, wheel",
+            ),
             Self::ClearWindowInverted {
                 from_frame,
                 to_frame,
@@ -949,6 +997,9 @@ impl fmt::Display for GraphRefusal {
             }
             Self::NoStockModulationParameter { device_id, key } => {
                 write!(f, "device '{device_id}' has no modulation parameter '{key}'")
+            }
+            Self::NoStockScalarParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock parameter '{key}'")
             }
             Self::KneadUnmapped { device_id, key } => write!(
                 f,

@@ -3489,7 +3489,10 @@ pub fn read_parameters(controller: &ComPtr<IEditController>) -> Vec<PluginParame
                 unit: non_empty(read_string128(&info.units)),
                 is_automatable: info.flags & ParameterFlags_::kCanAutomate != 0
                     && info.flags & ParameterFlags_::kIsReadOnly == 0,
-                display_text: read_parameter_text(controller, info.id, value),
+                // Text is a controller callback per parameter; the caller asks
+                // for it through `read_parameter_text`, outside whatever gate
+                // holds this enumeration.
+                display_text: None,
                 step_count: info.stepCount.max(0) as u32,
                 is_list: info.flags & ParameterFlags_::kIsList != 0,
                 is_read_only: info.flags & ParameterFlags_::kIsReadOnly != 0,

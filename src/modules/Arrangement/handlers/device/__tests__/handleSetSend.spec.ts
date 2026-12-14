@@ -358,6 +358,37 @@ describe('handleSetSend', () => {
         });
     });
 
+    describe('validate on an endpoint that cannot hold a send', () => {
+        const context = (action: Parameters<typeof handleSetSend.describe>[0]) => ({
+            actions: [action],
+            actionIndex: 0,
+        });
+
+        beforeEach(() => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    { id: 'vca-1', kind: 'vca', sends: [] },
+                    { id: 'bus-1', kind: 'bus', sends: [] },
+                ],
+            });
+        });
+
+        it('admits a request that stakes no expectation, leaving execute to report a graceful no-write', () => {
+            const action = { type: 'setSend', payload: { trackId: 'vca-1', busId: 'bus-1', level: 0.5 } } as const;
+
+            expect(handleSetSend.validate?.(action, context(action))).toBe(true);
+        });
+
+        it('refuses a request that stakes an expectation on the send existing', () => {
+            const action = {
+                type: 'setSend',
+                payload: { trackId: 'vca-1', busId: 'bus-1', level: 0.5, expectedLevel: 0.2 },
+            } as const;
+
+            expect(handleSetSend.validate?.(action, context(action))).toBe(false);
+        });
+    });
+
     it('is undoable', () => {
         expect(handleSetSend.undoable).toBe(true);
     });

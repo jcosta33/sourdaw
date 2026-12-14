@@ -2,6 +2,7 @@ import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases';
 import { bytesToBase64 } from '#/utils/base64';
 
+import { type ProjectPcmDurabilitySource } from '../../repositories/project/prepareRegularProjectPcm';
 import { projectDirectory } from '../../repositories/project/projectDirectory';
 import {
     projectDirectoryBinding,
@@ -114,6 +115,7 @@ export type PreparedProjectDirectoryRead = {
     projectName: string;
     createdAt: number;
     decodedAudioBuffers: Record<string, AudioBuffer>;
+    decodedDurabilitySources?: Record<string, ProjectPcmDurabilitySource>;
     frozenAudioBuffers: Record<
         string,
         { sampleRate: number; numberOfChannels: number; channelData: string[]; freezeProjectId: number }
@@ -190,6 +192,7 @@ export async function prepareProjectDirectoryRead(
         projectName: data.meta.name,
         createdAt: data.meta.createdAt,
         decodedAudioBuffers: Object.fromEntries(content.pcm.decoded),
+        decodedDurabilitySources: Object.fromEntries(content.pcm.durabilitySources),
         frozenAudioBuffers,
         media: content.media,
         commitDocument: preparedDocument.commit,

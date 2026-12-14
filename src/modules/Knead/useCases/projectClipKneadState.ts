@@ -29,7 +29,7 @@ function projectKneadBlob(blob: NoteBlob): ClipKneadBlob {
         endTime: blob.endTime,
         pitchCenterCents: blob.pitchCenterCents,
         originalPitchCenterCents: blob.originalPitchCenterCents,
-        pitchCurveCents: blob.pitchCurveCents,
+        pitchCurveCents: [...blob.pitchCurveCents],
         voicedConfidence: blob.voicedConfidence,
     };
 }

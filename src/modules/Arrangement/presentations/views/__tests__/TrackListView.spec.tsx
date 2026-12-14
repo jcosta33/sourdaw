@@ -33,6 +33,9 @@ type EmptyStateMockProps = {
     description: string;
 };
 
+// The tooltip's portal keeps its content out of the grid's row order.
+vi.unmock('#/components/ui/tooltip');
+
 // Mock external dependencies
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(function useStoreMock<Value>(_store: unknown, defaultValue: Value): Value {
@@ -301,10 +304,12 @@ describe('TrackListView', () => {
         expect(screen.getByRole('grid')).toHaveAttribute('aria-label', 'Track list');
     });
 
-    it('should render rows with correct aria-selected', () => {
+    it('renders one outer row per track header with selection on that row', () => {
         renderWithTooltip(<TrackListView />);
-        expect(screen.getByTestId('track-t1')).toHaveAttribute('data-selected', 'true');
-        expect(screen.getByTestId('track-t2')).toHaveAttribute('data-selected', 'false');
+        const rows = screen.getAllByRole('row');
+        expect(rows).toHaveLength(2);
+        expect(rows.map((row) => row.getAttribute('data-track-id'))).toEqual(['t1', 't2']);
+        expect(rows.map((row) => row.getAttribute('aria-selected'))).toEqual(['true', 'false']);
     });
 
     it('should call selectTrack when track is clicked', () => {

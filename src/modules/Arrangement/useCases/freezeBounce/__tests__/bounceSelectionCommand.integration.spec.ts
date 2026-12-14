@@ -3,25 +3,33 @@ import { Buffer } from 'node:buffer';
 import { clone, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { cacheAudioBuffer, getCachedAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
+import {
+    cacheAudioBuffer,
+    configureAudioDeviceRuntimeSink,
+    getCachedAudioBuffer,
+    getCompensationDelay,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { createAutomationLane } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
+    getMacroHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
     redo,
 } from '#/modules/Command/useCases';
-import { actionHistoryStore, getSemanticContext } from '#/modules/CrdtDocument/stores';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -53,6 +61,7 @@ import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { BOUNCE_SOURCE_CHANGED_MESSAGE } from '../bounceAuthorityConstants';
 import { renderTrackOffline } from '../renderOffline';
 
 beforeEach(() => {
@@ -124,6 +133,8 @@ function gateRender() {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    fillAudioEngineToken();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     publicationFault = 'none';
     publicationFaultCalls = 0;
     offlineAllocations = 0;
@@ -159,7 +170,6 @@ beforeEach(() => {
             return doc ? getHeads(doc) : undefined;
         },
         hasDoc: (id) => getCrdtDoc(id) !== undefined,
-        getSemanticMessage: () => getSemanticContext()?.message,
         mutateDoc: ({ docId, changeFn, beforeChange, changedKeys, message, snapshotTransaction }) => {
             if (publicationFault !== 'none') {
                 publicationFaultCalls++;
@@ -267,9 +277,7 @@ describe('selection render admission through typed commands', () => {
             await pending;
             flushAutomergeStorageWrites();
 
-            expect(notifications).toEqual([
-                { message: 'Bounce cancelled because its source changed during rendering.', level: 'warning' },
-            ]);
+            expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
             expect({
                 tracks: rawTracks(),
                 projection: trackStore.value?.tracks,
@@ -383,11 +391,7 @@ describe('selection render admission through typed commands', () => {
         expect(rawTracks()).toEqual(expected);
         expect(undoStore.value?.past).toHaveLength(undoCount!);
         expect(cache).not.toHaveBeenCalled();
-        expect(
-            notifications.some(
-                (notice) => notice.message === 'Bounce cancelled because its source changed during rendering.'
-            )
-        ).toBe(true);
+        expect(notifications.some((notice) => notice.message === BOUNCE_SOURCE_CHANGED_MESSAGE)).toBe(true);
     });
 
     it('admits an ordinary save timestamp during the held render', async () => {
@@ -748,5 +752,84 @@ describe('selection render admission through typed commands', () => {
         await redo();
         flushAutomergeStorageWrites();
         expectPcmEqual(getCachedAudioBuffer({ bufferId: secondId })!.getChannelData(0), secondPcm.getChannelData(0));
+    });
+
+    it('replays a recorded reverse into a fresh buffer and leaves the first reversed audio untouched', async () => {
+        const state = trackStore.value!;
+        const completePeriodClip = (id: string, trackId: string) => {
+            const clip = ClipDummy.create({
+                id,
+                trackId,
+                startBeat: 0,
+                endBeat: 4,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 0,
+            });
+            delete clip.audioOffsetBeats;
+            return clip;
+        };
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(
+                updateFixtureTrack(state.tracks, 'track-1', (track) => ({
+                    ...track,
+                    clips: [completePeriodClip('source', 'track-1')],
+                })),
+                'peer',
+                (track) => ({ ...track, clips: [completePeriodClip('second', 'peer')] })
+            ),
+        });
+        flushAutomergeStorageWrites();
+        registerHandlerMap(getMacroHandlers());
+        await executeAppAction({
+            type: 'reverseClip',
+            payload: { clipId: 'source', reversedBufferId: 'recorded-reversed' },
+        });
+        const firstReversed = getCachedAudioBuffer({ bufferId: 'recorded-reversed' })!;
+        const firstReversedPcm = firstReversed.getChannelData(0).slice();
+        cache.mockClear();
+        macroStore.set({
+            macros: [
+                {
+                    id: 'reverse-macro',
+                    name: 'Reverse',
+                    actions: [
+                        { type: 'reverseClip', payload: { clipId: 'second', reversedBufferId: 'recorded-reversed' } },
+                    ],
+                    createdAt: 0,
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+
+        await executeAppAction({ type: 'playMacro', payload: { macroId: 'reverse-macro' } });
+        flushAutomergeStorageWrites();
+
+        const clips = rawTracks().flatMap((track) => track.clips);
+        const replayedBufferId = clips.find((clip) => clip.id === 'second')?.audioBufferId;
+        expect(clips.find((clip) => clip.id === 'source')?.audioBufferId).toBe('recorded-reversed');
+        expect(replayedBufferId).toBeDefined();
+        expect(replayedBufferId).not.toBe('buffer-1');
+        expect(replayedBufferId).not.toBe('recorded-reversed');
+        expect(cache.mock.calls.map(([input]) => input.bufferId)).toEqual([replayedBufferId]);
+        expect(getCachedAudioBuffer({ bufferId: 'recorded-reversed' })).toBe(firstReversed);
+        expectPcmEqual(firstReversed.getChannelData(0), firstReversedPcm);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(
+            rawTracks()
+                .flatMap((track) => track.clips)
+                .find((clip) => clip.id === 'second')?.audioBufferId
+        ).toBe('buffer-1');
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(
+            rawTracks()
+                .flatMap((track) => track.clips)
+                .find((clip) => clip.id === 'second')?.audioBufferId
+        ).toBe(replayedBufferId);
     });
 });

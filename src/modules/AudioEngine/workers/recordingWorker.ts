@@ -1,12 +1,12 @@
 /// <reference lib="webworker" />
 
-import {
-    isRecordingSampleCount,
-    readRecordingPublication,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
-} from '../models/RecordingRingProtocol';
+import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
+
+import { acquireRingChunk } from '../models/RecordingRingChunk';
+import { isRecordingSampleCount } from '../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/RecordingWavLimits';
+
+import type { RecordingAcquireDiagnostic } from '../models/RecordingRingChunk';
 /**
  * Recording OPFS Worker — drains the SAB ring buffer to an OPFS temp file
  * during capture, then reports the finalized capture metadata to the main
@@ -17,11 +17,11 @@ import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/Recor
  *
  * Port protocol (self.onmessage):
  *   ← { type: 'init',  sab: SharedArrayBuffer, sampleRate: number,
- *       tempFile: string }   (OPFS entry name, minted by the main thread)
+ *       tempFile: string, channelCount?: 1 | 2 }   (OPFS entry name, minted by the main thread)
  *   → { type: 'ready' }
  *   ← { type: 'start' }
  *   ← { type: 'stop'  }
- *   → { type: 'finalized', frameCount: number,
+ *   → { type: 'finalized', frameCount: number, channelCount: 1 | 2,
  *       sampleZeroContextFrame: number | null, sampleRate: number }
  *   → { type: 'error', message: string }                            (on failure)
  *
@@ -37,6 +37,7 @@ const POLL_MS = 50; // drain interval — plenty of margin ahead of worklet writ
  * reservation (before init) sizes its estimates for that rate.
  */
 const DEFAULT_RECORDING_SAMPLE_RATE = 48_000;
+let workerChannelCount: 1 | 2 = 1;
 
 export function canAppendWavSamples(currentSamples: number, appendedSamples: number): boolean {
     return (
@@ -49,21 +50,28 @@ export function canAppendWavSamples(currentSamples: number, appendedSamples: num
 }
 
 /**
- * Build a 44-byte WAV/RIFF header for mono 32-bit IEEE-float PCM.
- *
- * Pure: takes the final sample count and sample rate, returns the header bytes.
- * Exported so the byte layout is verifiable independently of OPFS I/O.
+ * Build a 44-byte WAV/RIFF header for interleaved 32-bit IEEE-float PCM.
+ * The count is scalar samples across all channels. The worker format is set
+ * once at init; callers testing the encoding can pass the channel count.
  */
-export function buildWavHeader(totalSamples: number, sampleRate: number): ArrayBuffer {
+export function buildWavHeader(
+    totalSamples: number,
+    sampleRate: number,
+    channelCount: 1 | 2 = workerChannelCount
+): ArrayBuffer {
     if (!Number.isInteger(totalSamples) || totalSamples < 0 || totalSamples > MAX_MONO_FLOAT32_RIFF_SAMPLES) {
-        throw new RangeError(`WAV sample count ${String(totalSamples)} is outside the mono float32 RIFF range`);
+        throw new RangeError(`WAV sample count ${String(totalSamples)} is outside the float32 RIFF range`);
     }
-    if (!isCaptureSampleRate(sampleRate)) {
+    if ((channelCount !== 1 && channelCount !== 2) || totalSamples % channelCount !== 0) {
+        throw new RangeError('WAV PCM must contain complete mono or stereo frames');
+    }
+    if (!isCaptureSampleRate(sampleRate, channelCount)) {
         throw new RangeError(`WAV sample rate ${String(sampleRate)} is invalid`);
     }
     const header = new ArrayBuffer(WAV_HEADER_BYTES);
     const view = new DataView(header);
-    const dataBytes = totalSamples * 4;
+    const dataBytes = totalSamples * Float32Array.BYTES_PER_ELEMENT;
+    const frameBytes = channelCount * Float32Array.BYTES_PER_ELEMENT;
 
     view.setUint32(0, 0x52494646, false); // "RIFF"
     view.setUint32(4, 36 + dataBytes, true);
@@ -71,122 +79,15 @@ export function buildWavHeader(totalSamples: number, sampleRate: number): ArrayB
     view.setUint32(12, 0x666d7420, false); // "fmt "
     view.setUint32(16, 16, true);
     view.setUint16(20, 3, true); // IEEE float
-    view.setUint16(22, 1, true); // Mono
+    view.setUint16(22, channelCount, true);
     view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 4, true);
-    view.setUint16(32, 4, true);
+    view.setUint32(28, sampleRate * frameBytes, true);
+    view.setUint16(32, frameBytes, true);
     view.setUint16(34, 32, true);
     view.setUint32(36, 0x64617461, false); // "data"
     view.setUint32(40, dataBytes, true);
 
     return header;
-}
-
-/**
- * The result of an acquire-read of the recording ring.
- *
- * `overrun` means the producer lapped this reader before it drained: the
- * requested interval's start was overwritten, so no intact chunk exists.
- * `currentWrite` is the head observed under the acquire fence, for diagnostics.
- */
-export type AcquiredRingChunk =
-    | {
-          status: 'ok';
-          chunk: Uint8Array<ArrayBuffer>;
-          nextReadHead: number;
-          sampleZeroContextFrame: number | null;
-      }
-    | { status: 'overrun'; currentWrite: number }
-    | { status: 'retry' }
-    | { status: 'protocol-error' };
-
-/**
- * Acquire-read of the SPSC ring's currently-published samples.
- *
- * A stable even publication sequence brackets the snapshot. The consumer reads
- * the full cumulative count before and after copying, accepting PCM only when
- * neither the sequence nor count changed. This prevents a producer from
- * overwriting part of an in-flight copy while preserving nonblocking polling.
- *
- * The drained samples are copied into a fresh, `ArrayBuffer`-backed `Uint8Array`
- * (not a view over the `SharedArrayBuffer` ring): `FileSystemWritableFileStream`
- * only accepts non-shared `BufferSource`, and decoupling from the ring lets the
- * producer keep writing while this chunk is in flight to OPFS.
- *
- * If the producer lapped the reader — `writeHead - readFrom` exceeds the ring
- * capacity, i.e. the requested start predates the oldest surviving sample — the
- * interval no longer exists in the ring. Reading it modulo capacity would
- * silently return newer samples in place of the lost history, so the read
- * fails with `overrun` instead of returning duplicated PCM. A read starting
- * exactly at `writeHead - capacity` (the oldest surviving sample) succeeds.
- *
- * Exported so the acquire ordering, wrap-around copy, and overrun detection are
- * testable without OPFS.
- */
-export function acquireRingChunk(ring: Float32Array, control: Int32Array, readFrom: number): AcquiredRingChunk {
-    if (!isRecordingSampleCount(readFrom) || ring.length === 0) {
-        return { status: 'protocol-error' };
-    }
-
-    const before = readRecordingPublication(control);
-    if (before.status !== 'stable') {
-        return before;
-    }
-    const available = before.sampleCount - readFrom;
-    if (available < 0) {
-        return { status: 'protocol-error' };
-    }
-    if (available === 0) {
-        return {
-            status: 'ok',
-            chunk: new Uint8Array(0),
-            nextReadHead: readFrom,
-            sampleZeroContextFrame: before.sampleZeroContextFrame,
-        };
-    }
-    // Lapped reader: sample `readFrom` was overwritten before it could be
-    // drained, so the requested interval is gone. Never read it modulo
-    // capacity — that would present newer samples as the original take.
-    if (available > ring.length) {
-        return { status: 'overrun', currentWrite: before.sampleCount };
-    }
-
-    // Copy out of the ring into an owned, non-shared ArrayBuffer (handles
-    // wrap-around). The backing buffer is allocated explicitly as `ArrayBuffer`
-    // so its static type never widens to `ArrayBufferLike` — that lets the byte
-    // view below satisfy `FileSystemWritableFileStream.write`'s non-shared
-    // `BufferSource` requirement with no `as`-cast.
-    const backing = new ArrayBuffer(available * Float32Array.BYTES_PER_ELEMENT);
-    const samples = new Float32Array(backing);
-    const ringSize = ring.length;
-    for (let index = 0; index < available; index++) {
-        samples[index] = ring[(readFrom + index) % ringSize] ?? 0;
-    }
-
-    const after = readRecordingPublication(control);
-    if (after.status !== 'stable') {
-        return after;
-    }
-    const afterAvailable = after.sampleCount - readFrom;
-    if (afterAvailable < 0) {
-        return { status: 'protocol-error' };
-    }
-    if (afterAvailable > ring.length) {
-        return { status: 'overrun', currentWrite: after.sampleCount };
-    }
-    if (
-        after.sequence !== before.sequence ||
-        after.sampleCount !== before.sampleCount ||
-        after.sampleZeroContextFrame !== before.sampleZeroContextFrame
-    ) {
-        return { status: 'retry' };
-    }
-    return {
-        status: 'ok',
-        chunk: new Uint8Array(backing),
-        nextReadHead: before.sampleCount,
-        sampleZeroContextFrame: before.sampleZeroContextFrame,
-    };
 }
 
 let ring: Float32Array | null = null;
@@ -199,6 +100,8 @@ let headerReserved = false;
 // Set when a ring overrun abandons the take: no further drains run and no
 // finalized receipt is ever produced for the recording.
 let takeAbandoned = false;
+let ringDiagnostics = false;
+let expectedStopCount: number | null = null;
 
 let opfsWritable: FileSystemWritableFileStream | null = null;
 
@@ -208,12 +111,27 @@ let stopRequested = false;
 let initializationPromise: Promise<void> | null = null;
 let drainInFlight: Promise<DrainResult> | null = null;
 
-async function initWorker(sab: SharedArrayBuffer, sampleRate: number, tempFile: string): Promise<void> {
-    if (!isCaptureSampleRate(sampleRate)) {
+async function initWorker(
+    sab: SharedArrayBuffer,
+    sampleRate: number,
+    tempFile: string,
+    options: { channelCount?: 1 | 2; ringDiagnostics?: boolean }
+): Promise<void> {
+    const channelCount = options.channelCount ?? 1;
+    if (channelCount !== 1 && channelCount !== 2) {
+        throw new RangeError('Recording requires mono or stereo PCM');
+    }
+    if (!isCaptureSampleRate(sampleRate, channelCount)) {
         throw new RangeError(`Recording sample rate ${String(sampleRate)} is invalid`);
     }
     control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
     ring = new Float32Array(sab, RECORDING_RING_CONTROL_BYTES);
+    if (ring.length === 0 || ring.length % channelCount !== 0) {
+        throw new RangeError('Recording ring must hold complete PCM frames');
+    }
+    ringDiagnostics = options.ringDiagnostics === true;
+    expectedStopCount = null;
+    workerChannelCount = channelCount;
     localReadHead = 0;
     totalSamplesWritten = 0;
     headerReserved = false;
@@ -229,7 +147,49 @@ async function initWorker(sab: SharedArrayBuffer, sampleRate: number, tempFile: 
 
 type DrainResult = 'drained' | 'empty' | 'retry' | 'failed';
 
-async function drain(): Promise<DrainResult> {
+function getPcmChunkError(chunkSamples: number, totalSamples: number, channelCount: 1 | 2): string | null {
+    if (chunkSamples % channelCount !== 0) {
+        return 'Recording ring contained an incomplete PCM frame; take abandoned';
+    }
+    if (!canAppendWavSamples(totalSamples, chunkSamples)) {
+        return `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`;
+    }
+    return null;
+}
+
+function createAcquireDiagnostic(ringSize: number): RecordingAcquireDiagnostic | undefined {
+    if (!ringDiagnostics) {
+        return undefined;
+    }
+    return {
+        stage: 'preflight',
+        predicate: null,
+        before: { snapshot: null, predicate: null },
+        after: null,
+        readFrom: localReadHead,
+        ringSize,
+        beforeCount: null,
+        afterCount: null,
+    };
+}
+
+function acquireWorkerRing(
+    ring: Float32Array,
+    control: Int32Array,
+    phase: 'poll' | 'final'
+): ReturnType<typeof acquireRingChunk> {
+    const diagnostic = createAcquireDiagnostic(ring.length);
+    const acquired = acquireRingChunk(ring, control, localReadHead, diagnostic ?? ring.length);
+    if (acquired.status === 'protocol-error') {
+        abandonTake(
+            'Recording ring protocol became invalid; take abandoned',
+            diagnostic && { diagnostic, localReadHead, totalSamplesWritten, phase, stopRequested, expectedStopCount }
+        );
+    }
+    return acquired;
+}
+
+async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     if (!ring || !control || !opfsWritable || takeAbandoned) {
         return 'failed';
     }
@@ -243,7 +203,7 @@ async function drain(): Promise<DrainResult> {
     }
 
     // Acquire-read the published samples out of the ring (handles wrap-around).
-    const acquired = acquireRingChunk(ring, control, localReadHead);
+    const acquired = acquireWorkerRing(ring, control, phase);
     if (acquired.status === 'retry') {
         return 'retry';
     }
@@ -254,7 +214,6 @@ async function drain(): Promise<DrainResult> {
         return 'failed';
     }
     if (acquired.status === 'protocol-error') {
-        abandonTake('Recording ring protocol became invalid; take abandoned');
         return 'failed';
     }
     const { chunk, nextReadHead, sampleZeroContextFrame: acquiredSampleZeroContextFrame } = acquired;
@@ -274,10 +233,9 @@ async function drain(): Promise<DrainResult> {
     }
 
     const chunkSamples = chunk.byteLength / Float32Array.BYTES_PER_ELEMENT;
-    if (!canAppendWavSamples(totalSamplesWritten, chunkSamples)) {
-        abandonTake(
-            `Recording exceeds the mono float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`
-        );
+    const chunkError = getPcmChunkError(chunkSamples, totalSamplesWritten, workerChannelCount);
+    if (chunkError !== null) {
+        abandonTake(chunkError);
         return 'failed';
     }
     const nextTotalSamples = totalSamplesWritten + chunkSamples;
@@ -287,11 +245,11 @@ async function drain(): Promise<DrainResult> {
     return 'drained';
 }
 
-async function runDrain(): Promise<DrainResult> {
+async function runDrain(phase: 'poll' | 'final'): Promise<DrainResult> {
     if (drainInFlight) {
         return drainInFlight;
     }
-    const running = drain().catch((error: unknown) => {
+    const running = drain(phase).catch((error: unknown) => {
         abandonTake(`Recording storage write failed: ${error instanceof Error ? error.message : String(error)}`);
         return 'failed' as const;
     });
@@ -311,7 +269,7 @@ async function runDrain(): Promise<DrainResult> {
  * name, and this worker is terminated on 'error' before any removal here
  * could run. Abandoned history is never finalized.
  */
-function abandonTake(message: string): void {
+function abandonTake(message: string, ringReceipt?: object): void {
     if (takeAbandoned) {
         return;
     }
@@ -321,10 +279,11 @@ function abandonTake(message: string): void {
         clearTimeout(pollTimer);
         pollTimer = null;
     }
-    self.postMessage({
-        type: 'error',
-        message,
-    });
+    if (ringReceipt) {
+        self.postMessage({ type: 'error', message, ringReceipt });
+        return;
+    }
+    self.postMessage({ type: 'error', message });
 }
 
 function startPolling(): void {
@@ -336,7 +295,7 @@ function startPolling(): void {
         if (!active) {
             return;
         }
-        await runDrain();
+        await runDrain('poll');
         // A drain can abandon the take (ring overrun); stop the poll loop then.
         if (!active) {
             return;
@@ -353,6 +312,7 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
         return;
     }
     stopRequested = true;
+    expectedStopCount = expectedFinalSampleCount;
     active = false;
     if (pollTimer !== null) {
         clearTimeout(pollTimer);
@@ -364,7 +324,7 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
     if (pendingDrain) {
         await pendingDrain;
     }
-    const finalDrain = await runDrain();
+    const finalDrain = await runDrain('final');
     if (finalDrain === 'retry') {
         abandonTake('Recording ring publication was unstable after the producer stopped; take abandoned');
     }
@@ -396,25 +356,33 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
 
     self.postMessage({
         type: 'finalized',
-        frameCount: totalSamplesWritten,
+        frameCount: totalSamplesWritten / workerChannelCount,
+        channelCount: workerChannelCount,
         sampleZeroContextFrame,
         sampleRate: workerSampleRate,
     });
 }
 
 type WorkerMessage =
-    | { type: 'init'; sab: SharedArrayBuffer; sampleRate: number; tempFile: string }
+    | {
+          type: 'init';
+          sab: SharedArrayBuffer;
+          sampleRate: number;
+          tempFile: string;
+          channelCount?: 1 | 2;
+          ringDiagnostics?: boolean;
+      }
     | { type: 'start' }
     | { type: 'stop'; expectedFinalSampleCount: number };
 
-function isCaptureSampleRate(value: number): boolean {
-    return Number.isInteger(value) && value > 0 && value <= 0x3fff_ffff;
+function isCaptureSampleRate(value: number, channelCount: 1 | 2): boolean {
+    return Number.isInteger(value) && value > 0 && value * channelCount * Float32Array.BYTES_PER_ELEMENT <= 0xffff_ffff;
 }
 
 self.onmessage = ({ data }: MessageEvent<WorkerMessage>): void => {
     switch (data.type) {
         case 'init':
-            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile);
+            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile, data);
             void initializationPromise
                 .then(() => {
                     if (!stopRequested) {

@@ -39,6 +39,7 @@ type BufferComparison = {
     scope: 'packaged-grand-boule-buffer-comparison';
     baselineSha256: string | null;
     requestedFrames: typeof CANDIDATE_BUFFER_FRAMES;
+    requestedReceiverSink: 'none';
     sampleRate: typeof COMPARISON_SAMPLE_RATE;
     diagnostic: 'inconclusive' | 'improved-in-this-pair' | 'failure-reproduced';
     audition: BoundRecord & { observations: AuditionObservations };
@@ -191,6 +192,7 @@ export async function runGrandBouleBufferComparison(
         scope: 'packaged-grand-boule-buffer-comparison',
         baselineSha256: baseline?.sha256 ?? null,
         requestedFrames: CANDIDATE_BUFFER_FRAMES,
+        requestedReceiverSink: 'none',
         sampleRate: COMPARISON_SAMPLE_RATE,
         diagnostic: comparisonDiagnostic(baseline, audition, observations),
         audition,

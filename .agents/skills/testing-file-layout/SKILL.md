@@ -34,7 +34,7 @@ From `useCases/__tests__/addTrack.spec.ts`, import `../addTrack`. For a multi-su
 
 **Why:** a foreign deep import is the same architecture violation in a test that it is in production code.
 
-**Enforced by:** dependency-cruiser (`.dependency-cruiser.tests.cjs`): `cross-module-index-only` and `no-relative-cross-module-imports` for specs inside `src/modules`; `external-tests-contract-only` and `external-tests-no-relative-module-imports` for specs outside `src/modules`.
+**Enforced by:** dependency-cruiser (`scripts/boundaries/dependency-cruiser.tests.cjs`): `cross-module-index-only` and `no-relative-cross-module-imports` for specs inside `src/modules`; `external-tests-contract-only` and `external-tests-no-relative-module-imports` for specs outside `src/modules`.
 
 ### 4. Put shared helpers in their canonical folder
 
@@ -68,5 +68,5 @@ pnpm guard --profile focused -- pnpm test:run path/to/__tests__/file.spec.ts
 ## References
 
 - [docs/06-testing.md](../../../docs/06-testing.md) — Vitest layout, mocks, DI in tests.
-- `.dependency-cruiser.tests.cjs` — test-inclusive barrel rules, ratcheted by `scripts/check-dependency-boundaries.mjs`.
+- `scripts/boundaries/dependency-cruiser.tests.cjs` — test-inclusive barrel rules, ratcheted by `scripts/check-dependency-boundaries.mjs`.
 - Assertion rules for MIDI note correlation, grouped inverse replay, and recording admission moved to `../test-design/SKILL.md` rules 11-13.

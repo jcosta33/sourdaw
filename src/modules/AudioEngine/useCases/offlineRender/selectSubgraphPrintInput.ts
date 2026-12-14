@@ -140,7 +140,9 @@ export function selectSubgraphPrintInput({
             }
             return source.adjustmentLayers
                 .filter((layer) => affectsTrack(layer, track.id, allTrackIds))
-                .map((layer) => takePrinted(layer, listPrintedFieldRefs(readPrintedAdjustmentLayer(layer))));
+                .map((layer) =>
+                    takePrinted(layer, [track.id, ...listPrintedFieldRefs(readPrintedAdjustmentLayer(layer))])
+                );
         }),
         modulators: source.modulators
             .filter((modulator) => modulator.mappings.some((mapping) => memberIds.has(mapping.targetTrackId)))

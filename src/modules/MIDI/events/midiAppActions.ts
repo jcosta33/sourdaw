@@ -291,7 +291,14 @@ export type MidiAppAction =
           };
       }
     | { type: 'removeChordEvent'; payload: { eventId: string } }
-    | { type: 'toggleChordTrack'; payload?: { enabled?: boolean } }
+    | {
+          type: 'toggleChordTrack';
+          /**
+           * An action with no payload flips the live state, and `describe` pins the flip into the action. A payload
+           * must state `enabled`, the wanted state.
+           */
+          payload?: { enabled: boolean };
+      }
     | { type: 'clearChordTrack'; payload?: undefined }
     | {
           type: 'restoreChordTrackState';

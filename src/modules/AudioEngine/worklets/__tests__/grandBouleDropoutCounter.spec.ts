@@ -35,7 +35,8 @@ vi.stubGlobal('registerProcessor', (name: string, proc: new () => GrandBouleProc
     registry.set(name, proc);
 });
 vi.stubGlobal('sampleRate', 48_000);
-vi.stubGlobal('currentFrame', 12_800);
+const FIRST_QUANTUM_FRAME = 12_800;
+let nextQuantumFrame = FIRST_QUANTUM_FRAME;
 
 // Mirrors DROPOUT_IDX in engine/dropoutCounter.ts (worklet stays isolated).
 const BLOCKS_IDX = 0;
@@ -67,8 +68,11 @@ async function loadProcessor(): Promise<GrandBouleProcessorLike> {
     return new Ctor();
 }
 
+/** Render one quantum, advancing `currentFrame` as the render thread does. */
 function renderBlock(proc: GrandBouleProcessorLike): Float32Array[] {
     const output = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+    vi.stubGlobal('currentFrame', nextQuantumFrame);
+    nextQuantumFrame += FRAMES;
     proc.process([], [output]);
     return output;
 }
@@ -82,6 +86,7 @@ describe('GrandBouleProcessor dropout counting (audit RT-10)', () => {
         dropoutSab = new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT);
         dropoutInts = new Int32Array(dropoutSab);
         ring = makeRingSab();
+        nextQuantumFrame = FIRST_QUANTUM_FRAME;
     });
 
     async function readyProcessor(): Promise<GrandBouleProcessorLike> {
@@ -124,7 +129,7 @@ describe('GrandBouleProcessor dropout counting (audit RT-10)', () => {
         expect(Array.from(starved[0]!).every((sample) => sample === 0)).toBe(true);
         expect(Atomics.load(dropoutInts, BLOCKS_IDX)).toBe(1);
         expect(Atomics.load(dropoutInts, SILENT_FRAMES_IDX)).toBe(FRAMES);
-        expect(Atomics.load(dropoutInts, LAST_FRAME_IDX)).toBe(12_800);
+        expect(Atomics.load(dropoutInts, LAST_FRAME_IDX)).toBe(FIRST_QUANTUM_FRAME + FRAMES);
     });
 
     it('does not count intentional sleep when lifecycle and drain-boundary reads straddle publication', async () => {

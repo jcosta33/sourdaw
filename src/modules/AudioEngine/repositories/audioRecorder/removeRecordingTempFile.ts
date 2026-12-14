@@ -6,7 +6,7 @@ import { recordingTempFilesBeingRead, type RecordingSession } from './recordingS
  * Claim removal once on the main thread. An outstanding OPFS read retains the
  * backing and retries retirement when it settles.
  */
-export function removeRecordingTempFile(session: RecordingSession): void {
+export function removeRecordingTempFile(session: Pick<RecordingSession, 'tempFile'>): void {
     const { tempFile } = session;
     if (tempFile === null || recordingTempFilesBeingRead.has(tempFile)) {
         return;

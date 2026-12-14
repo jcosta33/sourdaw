@@ -1,6 +1,14 @@
-import { CLIP_GAIN_LAW, type LevelResolution, resolveLevelFields } from '#/utils/audioLevelLaw';
+import {
+    ADMITTED,
+    assessLevelResolution,
+    CLIP_GAIN_LAW,
+    type LevelAssessment,
+    type LevelResolution,
+    REFUSED_BY_GUARD,
+    resolveLevelFields,
+} from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { clampClipGain } from '../../transformers/clampClipGain';
 import { setClipGain } from '../../useCases/clipEditing/setClipGain';
@@ -26,32 +34,42 @@ function requestedGain(action: SetClipGainAction, currentGain: number): LevelRes
     );
 }
 
+function plannedClipFor(clipId: string, context: HandlerValidationContext) {
+    const clip = findClip(clipId);
+    const plannedClip =
+        clip && getPlannedTrackState(context, clip.trackId)?.clips.find((candidate) => candidate.id === clip.id);
+    return plannedClip ?? clip;
+}
+
+function assessRequest(action: SetClipGainAction, context: HandlerValidationContext): LevelAssessment {
+    // A second `setClipGain` on the same clip in one batch must predict from
+    // what an earlier action in it will leave the clip at: `validate` runs for
+    // every action in the batch before any `execute`, so a live-only read
+    // here would reject a legal compounding batch — including a grouped
+    // undo's own atomic replay of two `setClipGain` inverses — as conflicted.
+    const previousClip = plannedClipFor(action.payload.clipId, context);
+    if (action.payload.expectedGain !== undefined) {
+        if (previousClip === undefined || !Object.is(previousClip.gain, action.payload.expectedGain)) {
+            return REFUSED_BY_GUARD;
+        }
+    }
+    // The linear form has always been admitted without reading the clip, so
+    // it still is; only a decibel request needs a level to resolve against.
+    if (action.payload.gain !== undefined) {
+        return ADMITTED;
+    }
+    if (previousClip === undefined) {
+        return REFUSED_BY_GUARD;
+    }
+    return assessLevelResolution(requestedGain(action, previousClip.gain));
+}
+
 export const handleSetClipGain = createHandler<'setClipGain'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedGain !== undefined,
-    validate: (action, context) => {
-        const clip = findClip(action.payload.clipId);
-        // A second `setClipGain` on the same clip in one batch must predict from
-        // what an earlier action in it will leave the clip at: `validate` runs for
-        // every action in the batch before any `execute`, so a live-only read
-        // here would reject a legal compounding batch — including a grouped
-        // undo's own atomic replay of two `setClipGain` inverses — as conflicted.
-        const plannedClip =
-            clip && getPlannedTrackState(context, clip.trackId)?.clips.find((candidate) => candidate.id === clip.id);
-        const previousClip = plannedClip ?? clip;
-        if (action.payload.expectedGain !== undefined) {
-            if (previousClip === undefined || !Object.is(previousClip.gain, action.payload.expectedGain)) {
-                return false;
-            }
-        }
-        // The linear form has always been admitted without reading the clip, so
-        // it still is; only a decibel request needs a level to resolve against.
-        if (action.payload.gain !== undefined) {
-            return true;
-        }
-        if (previousClip === undefined) {
-            return false;
-        }
-        return requestedGain(action, previousClip.gain).ok;
+    validate: (action, context) => assessRequest(action, context).admitted,
+    validationRefusalReason: (action, context) => {
+        const assessment = assessRequest(action, context);
+        return assessment.admitted ? null : assessment.reason;
     },
     execute: (alpha) => {
         const clip = findClip(alpha.payload.clipId);

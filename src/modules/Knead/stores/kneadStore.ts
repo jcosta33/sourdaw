@@ -1,11 +1,9 @@
 import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 
-const DOC_PREFIX_ROOT = 'root';
+import { isFiniteNumber, isRecord, isSafeRecordKey, sanitizeFiniteNumberArray } from '../models/KneadSanitizeGuards';
 
-type UnknownRecord = {
-    readonly [key: string]: unknown;
-};
+const DOC_PREFIX_ROOT = 'root';
 
 export type NoteBlob = {
     id: string;
@@ -73,18 +71,6 @@ function create_default_knead_state(): KneadStoreState {
     };
 }
 
-function is_unknown_record(value: unknown): value is UnknownRecord {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function is_finite_number(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value);
-}
-
-function is_safe_record_key(key: string): boolean {
-    return key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
-}
-
 function sanitize_active_clip_id(value: unknown): string | null {
     if (typeof value === 'string') {
         return value;
@@ -93,44 +79,28 @@ function sanitize_active_clip_id(value: unknown): string | null {
     return null;
 }
 
-function sanitize_number_array(value: unknown): number[] | null {
-    if (!Array.isArray(value)) {
-        return null;
-    }
-
-    const numbers: number[] = [];
-    for (const item of value) {
-        if (!is_finite_number(item)) {
-            return null;
-        }
-        numbers.push(item);
-    }
-
-    return numbers;
-}
-
 function sanitize_note_blob(value: unknown): NoteBlob | null {
-    if (!is_unknown_record(value)) {
+    if (!isRecord(value)) {
         return null;
     }
 
-    const pitch_curve_cents = sanitize_number_array(value.pitchCurveCents);
+    const pitch_curve_cents = sanitizeFiniteNumberArray(value.pitchCurveCents);
     if (pitch_curve_cents === null) {
         return null;
     }
 
     if (
         typeof value.id !== 'string' ||
-        !is_finite_number(value.startTime) ||
-        !is_finite_number(value.endTime) ||
-        !is_finite_number(value.pitchCenterCents) ||
-        !is_finite_number(value.originalPitchCenterCents) ||
-        !is_finite_number(value.voicedConfidence) ||
-        !is_finite_number(value.driftPercent) ||
-        !is_finite_number(value.vibratoDepthPercent) ||
-        !is_finite_number(value.vibratoRateHz) ||
-        !is_finite_number(value.formantShiftCents) ||
-        !is_finite_number(value.gainDb) ||
+        !isFiniteNumber(value.startTime) ||
+        !isFiniteNumber(value.endTime) ||
+        !isFiniteNumber(value.pitchCenterCents) ||
+        !isFiniteNumber(value.originalPitchCenterCents) ||
+        !isFiniteNumber(value.voicedConfidence) ||
+        !isFiniteNumber(value.driftPercent) ||
+        !isFiniteNumber(value.vibratoDepthPercent) ||
+        !isFiniteNumber(value.vibratoRateHz) ||
+        !isFiniteNumber(value.formantShiftCents) ||
+        !isFiniteNumber(value.gainDb) ||
         typeof value.muted !== 'boolean'
     ) {
         return null;
@@ -170,7 +140,7 @@ function sanitize_note_blobs(value: unknown): NoteBlob[] | null {
 }
 
 function sanitize_knead_clip_state(value: unknown): KneadClipState | null {
-    if (!is_unknown_record(value)) {
+    if (!isRecord(value)) {
         return null;
     }
 
@@ -181,10 +151,10 @@ function sanitize_knead_clip_state(value: unknown): KneadClipState | null {
 
     if (
         typeof value.clipId !== 'string' ||
-        !is_finite_number(value.retuneSpeedMs) ||
-        !is_finite_number(value.toleranceCents) ||
-        !is_finite_number(value.toleranceTimeMs) ||
-        !is_finite_number(value.humanizePercent) ||
+        !isFiniteNumber(value.retuneSpeedMs) ||
+        !isFiniteNumber(value.toleranceCents) ||
+        !isFiniteNumber(value.toleranceTimeMs) ||
+        !isFiniteNumber(value.humanizePercent) ||
         typeof value.formantPreserve !== 'boolean'
     ) {
         return null;
@@ -203,12 +173,12 @@ function sanitize_knead_clip_state(value: unknown): KneadClipState | null {
 
 function sanitize_knead_clip_map(value: unknown): Record<string, KneadClipState> {
     const clips: Record<string, KneadClipState> = {};
-    if (!is_unknown_record(value)) {
+    if (!isRecord(value)) {
         return clips;
     }
 
     for (const [clip_id, clip_candidate] of Object.entries(value)) {
-        if (!is_safe_record_key(clip_id)) {
+        if (!isSafeRecordKey(clip_id)) {
             continue;
         }
 
@@ -222,14 +192,14 @@ function sanitize_knead_clip_map(value: unknown): Record<string, KneadClipState>
 }
 
 function sanitize_pitch_point(value: unknown): PitchPoint | null {
-    if (!is_unknown_record(value)) {
+    if (!isRecord(value)) {
         return null;
     }
 
     if (
-        !is_finite_number(value.time_ms) ||
-        !is_finite_number(value.frequency_hz) ||
-        !is_finite_number(value.confidence) ||
+        !isFiniteNumber(value.time_ms) ||
+        !isFiniteNumber(value.frequency_hz) ||
+        !isFiniteNumber(value.confidence) ||
         typeof value.voiced !== 'boolean'
     ) {
         return null;
@@ -260,7 +230,7 @@ function sanitize_pitch_points(value: unknown): PitchPoint[] | null {
 }
 
 function sanitize_pitch_contour(value: unknown): PitchContour | null {
-    if (!is_unknown_record(value)) {
+    if (!isRecord(value)) {
         return null;
     }
 
@@ -269,7 +239,7 @@ function sanitize_pitch_contour(value: unknown): PitchContour | null {
         return null;
     }
 
-    if (!is_finite_number(value.sample_rate) || !is_finite_number(value.hop_size)) {
+    if (!isFiniteNumber(value.sample_rate) || !isFiniteNumber(value.hop_size)) {
         return null;
     }
 
@@ -291,12 +261,12 @@ function sanitize_pitch_contour(value: unknown): PitchContour | null {
 
 function sanitize_pitch_contour_map(value: unknown): Record<string, PitchContour> {
     const contours: Record<string, PitchContour> = {};
-    if (!is_unknown_record(value)) {
+    if (!isRecord(value)) {
         return contours;
     }
 
     for (const [clip_id, contour_candidate] of Object.entries(value)) {
-        if (!is_safe_record_key(clip_id)) {
+        if (!isSafeRecordKey(clip_id)) {
             continue;
         }
 
@@ -310,7 +280,7 @@ function sanitize_pitch_contour_map(value: unknown): Record<string, PitchContour
 }
 
 function sanitize_crdt_knead_state(value: unknown): KneadStoreState {
-    if (!is_unknown_record(value)) {
+    if (!isRecord(value)) {
         return create_default_knead_state();
     }
 

@@ -2,9 +2,9 @@
 
 ## Watching Health gates
 
-- Wait for the entire `Health gates` workflow on the exact head to conclude `SUCCESS`; a green
-  `Plan required checks` job alone is not the workflow result. A draft fails `Gate` without running
-  the heavy jobs.
+- Observe CI while review runs. Before approval and delivery, require the entire `Health gates`
+  workflow on the exact head to conclude `SUCCESS`. A green `Plan required checks` job alone is
+  not the workflow result. A draft fails `Gate` without running the heavy jobs.
 - Use one observer per PR; back off on read failures or use a connected reader that returns complete
   checks. Job pages can omit results: establish completion from the whole exact-head workflow or a
   complete check rollup, never a green subset, and do not rerun CI because a status read failed.
@@ -13,6 +13,26 @@
   conflicted head, read `gh pr view <pr> --json mergeable` and resolve the reported paths with a push
   before waiting; an `UNKNOWN` answer is GitHub still computing, so check it again rather than
   treating it as a conflict.
+
+## Publication pacing
+
+Run `node scripts/ciPublicationQueue.ts` for a one-shot, read-only snapshot of one recent page of
+pull-request Health gates runs and one page of open pull requests. To inspect reported jobs for a
+run in that sample, use `node scripts/ciPublicationQueue.ts --jobs <run-id>`. The optional job
+sample is for that run's recorded attempt only. Workflow statuses and job statuses are separate:
+a queued or pending workflow does not establish a queued runner job. Check job evidence before
+attributing pending workflow pressure to runners. Jobs report only what GitHub
+has exposed; neither sample measures all runner capacity or proves the repository is idle.
+
+The snapshot compares each run's repository and branch to open PR heads. A matching SHA is current;
+a uniquely associated older SHA is superseded. Missing, ambiguous or incomplete association is
+unknown. Partial pages, unknown statuses, and unavailable data limit the observation. A missing job
+sample differs from a complete empty page. Do not treat this snapshot as a delivery gate or poll it.
+
+When the observed sample shows headroom, publish ready work as usual. When queued jobs show pressure,
+prioritize changes that unblock merges, batch ready fixes for the same head, and consider deferring
+optional churn. If data is unreadable or ambiguous, avoid inferring capacity and use lead judgment.
+These are advisory choices, not author limits, automatic delays, or changes to delivery requirements.
 
 ## Workflow separation
 
@@ -127,6 +147,41 @@ files it replaced, which keeps the chain short; it never deletes objects, packs 
 `commit-graph-chain.lock` serializes concurrent writers, and the loser is reported on one line. A
 failure or timeout of that refresh is reported on one line and never fails a completed delivery.
 
+### Manual test report
+
+Supply the report after final approval. Use the full commit SHA from the build or checkout you
+exercised. Before submitting, check the report against each user-visible behavior changed by the PR.
+Under `tested`, record the action and observed result of each passing check. Under
+`untested`, name each behavior you could not exercise and give its concrete reason. Use an
+empty array for the category with no entries. When every check is unavailable, explain each
+limitation. A failed check returns the change to repair and fresh review.
+
+For example, the following report describes a routing setting whose persistence was checked in
+the app while physical output remained unavailable. Replace the placeholder with the tested SHA.
+
+```json
+{
+    "head": "<full approved commit SHA>",
+    "tested": [
+        {
+            "action": "Selected outputs 3–4 for cue, saved the project and reopened it.",
+            "observed": "The mixer still showed outputs 3–4 for cue.",
+            "outcome": "passed"
+        }
+    ],
+    "untested": [
+        {
+            "behavior": "Listen to the cue mix on outputs 3–4.",
+            "reason": "The available interface exposes only outputs 1–2."
+        }
+    ]
+}
+```
+
+The report becomes public in the PR conversation. Keep its observations concise and suitable for
+the tracker. Retry an interrupted open delivery with the same report for that head. A new head
+requires new observations. Recovery of an already merged PR uses its historical receipt.
+
 ## CI admission
 
 Snapshot-backed CI admission is advisory: successful, failed, pending, absent, cancelled, malformed,
@@ -147,7 +202,7 @@ transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
 
 A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
 base and that a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds. The
-ledgers include the six dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
+ledgers include the contract re-export baseline and historical dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
 which bind the `from` file of each row. A side touches a file by editing it or by changing what a
 ledger records for it, so a ledger-only edit counts; when `main` changed the reachability baseline,
 every pull-request file the reachability gate cruises crosses. A ledger that does not parse as JSON,

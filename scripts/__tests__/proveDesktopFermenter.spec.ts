@@ -16,7 +16,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type Page } from 'playwright';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { runGrandBouleBufferComparison } from '../compareDesktopGrandBouleBuffer.ts';
 import { type EditorFamilyDrive } from '../desktopEditorFamilyEvidence.ts';
@@ -43,7 +44,9 @@ import {
     measureSignalWindow,
     type AuditionObservations,
 } from '../desktopGrandBouleAuditionEvidence.ts';
+import { type captureReferencePair } from '../desktopGrandBouleReferenceTap.ts';
 import { readPayloadIdentity } from '../desktopLatencyRecord.ts';
+import { runGrandBouleReferenceWitness } from '../diagnoseDesktopGrandBouleReference.ts';
 import {
     captureBuildReceipt,
     runEditorWorkspaceProof,
@@ -51,6 +54,7 @@ import {
     runProof,
     runGrandBouleAuditionProof,
     runCrumbsSamplerProof,
+    writeFinalJson,
 } from '../proveDesktopFermenter.ts';
 
 const tempDirs: string[] = [];
@@ -1116,6 +1120,217 @@ describe('packaged editor workspace proof', () => {
     });
 });
 
+describe('bound Grand Boule reference tap startup', () => {
+    async function startWitness(script: string, canonicalFailure = 'reference-continuity-invalid') {
+        const { options, receipt, env } = fixture('1');
+        const canonical = join(options.checkout, 'canonical.json');
+        const canonicalBytes = JSON.stringify({
+            schemaVersion: 1,
+            scope: 'packaged-grand-boule-output-audition',
+            expected: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
+            build: receipt,
+            verdict: 'failed',
+            failureCode: canonicalFailure,
+        });
+        writeFileSync(canonical, canonicalBytes);
+        const observe = vi.fn(async () => {});
+        const compile = vi.fn((_checkout: string, directory: string) => {
+            const helper = join(directory, 'tap-fixture');
+            writeFileSync(helper, `#!/usr/bin/env node\n${script}\n`, { mode: 0o700 });
+            return helper;
+        });
+        const page = {
+            context: () => ({
+                browser: () => ({
+                    newBrowserCDPSession: async () => ({
+                        send: async () => ({ processInfo: [{ type: 'browser', id: process.pid }] }),
+                        detach: async () => {},
+                    }),
+                }),
+            }),
+        } as unknown as Page;
+        const report = await runGrandBouleReferenceWitness(
+            options,
+            canonical,
+            {
+                ...env,
+                RUNNER_ENVIRONMENT: 'github-hosted',
+                GITHUB_EVENT_NAME: 'schedule',
+                GITHUB_REF: 'refs/heads/main',
+            },
+            {
+                hostSupported: true,
+                compile,
+                async drive(_binary, observations, _latency, witness) {
+                    if (!witness) {
+                        throw new Error('missing paired-reference observer');
+                    }
+                    await witness(page, observe);
+                    observations.appQuit = true;
+                },
+            }
+        );
+        const output = join(options.checkout, 'witness.json');
+        writeFinalJson(output, report);
+        return { report, receipt, canonicalBytes, observe, compile, written: readFileSync(output, 'utf8') };
+    }
+
+    it.each([
+        [3, 'process-or-device-validation'],
+        [4, 'process-tap-creation'],
+        [7, 'aggregate-creation'],
+        [8, 'io-proc-start'],
+        [19, 'child-failure'],
+    ])('retains pre-ready exit %i and its startup stage in the bound receipt', async (code, startupFailure) => {
+        const { report, receipt, canonicalBytes, observe, written } = await startWitness(`process.exit(${code});`);
+        expectTypeOf(report.witness).toEqualTypeOf<Awaited<ReturnType<typeof captureReferencePair>> | null>();
+        expectTypeOf(report.canonicalSha256).toEqualTypeOf<string | null>();
+        expectTypeOf(report.unavailable).toEqualTypeOf<string | null>();
+        expect(JSON.parse(written)).toMatchObject({
+            scope: 'packaged-grand-boule-reference-witness',
+            build: receipt,
+            failureCode: null,
+            canonicalSha256: createHash('sha256').update(canonicalBytes).digest('hex'),
+            witness: { state: 'unavailable', reason: 'tap-admission', startupFailure },
+            observations: { appQuit: true },
+        });
+        expect(report).not.toHaveProperty('verdict');
+        expect(observe).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            name: 'process tap stalls',
+            output: 'stage 1\\nstage 2\\n',
+            stage: 'process-tap-creation',
+            trace: [],
+        },
+        {
+            name: 'receiver stalls',
+            output: 'stage 1\\nstage 2\\nstage 3\\nstage 4\\nstage 5\\n',
+            stage: 'receiver-io-proc-start',
+            trace: [],
+        },
+        {
+            name: 'create stalls',
+            stage: 'source-io-proc-start',
+            output: 'stage 1\\nstage 2\\nstage 3\\nstage 4\\ntrace source-create entered 10\\n',
+            trace: [{ operation: 'source-create', phase: 'entered', elapsedMs: 10 }],
+        },
+        {
+            name: 'start stalls after creation',
+            stage: 'source-io-proc-start',
+            output: 'stage 1\\nstage 2\\nstage 3\\nstage 4\\ntrace source-create entered 10\\ntrace source-create returned 11 0\\ntrace source-start entered 12\\n',
+            trace: [
+                { operation: 'source-create', phase: 'entered', elapsedMs: 10 },
+                { operation: 'source-create', phase: 'returned', elapsedMs: 11, status: 0 },
+                { operation: 'source-start', phase: 'entered', elapsedMs: 12 },
+            ],
+        },
+        {
+            name: 'cleanup stalls after source failure',
+            stage: 'source-io-proc-start',
+            output: 'stage 1\\nstage 2\\nstage 3\\nstage 4\\ntrace source-create entered 10\\ntrace source-create returned 11 -50\\ntrace aggregate-destroy entered 12\\n',
+            trace: [
+                { operation: 'source-create', phase: 'entered', elapsedMs: 10 },
+                { operation: 'source-create', phase: 'returned', elapsedMs: 11, status: -50 },
+                { operation: 'aggregate-destroy', phase: 'entered', elapsedMs: 12 },
+            ],
+        },
+    ])(
+        'freezes the pre-ready timeout when $name',
+        async ({ output, stage, trace }) => {
+            const { report, receipt, canonicalBytes, observe, written } = await startWitness(`
+            const output = '${output}';
+            process.stdout.write(output.slice(0, 7));
+            setTimeout(() => {
+                process.stdout.write(output.slice(7));
+                process.stdout.write('trace source-start returned 13');
+            }, 20);
+            process.on('SIGTERM', () => {
+                process.stdout.write(' 0\\nready\\n', () => process.exit(0));
+            });
+            setInterval(() => {}, 1000);
+        `);
+            expect(report.build).toEqual(receipt);
+            expect(JSON.parse(written)).toMatchObject({
+                build: receipt,
+                canonicalSha256: createHash('sha256').update(canonicalBytes).digest('hex'),
+                witness: {
+                    state: 'unavailable',
+                    reason: 'tap-admission',
+                    startupFailure: 'timeout',
+                    lastStartupStage: stage,
+                    startupTrace: trace,
+                },
+            });
+            expect(observe).not.toHaveBeenCalled();
+        },
+        25_000
+    );
+
+    it('retains source and cleanup statuses on a pre-ready exit and ignores malformed records', async () => {
+        const { report, observe } = await startWitness(`
+            process.stdout.write('stage 1\\nstage 2\\nstage 3\\nstage 4\\ntrace source-create entered 1\\ntrace source-create returned 2 0\\ntrace source-start entered 3\\ntrace source-start returned 4 -50\\ntrace source-destroy entered 5\\ntrace source-destroy returned 6 -7\\ntrace source-start entered 5 0\\ntrace source-start returned 6\\ntrace unknown returned 7 0\\nnot ready\\n');
+            process.exitCode = 6;
+        `);
+        expect(report.witness).toEqual({
+            state: 'unavailable',
+            reason: 'tap-admission',
+            startupFailure: 'child-failure',
+            startupTrace: [
+                { operation: 'source-create', phase: 'entered', elapsedMs: 1 },
+                { operation: 'source-create', phase: 'returned', elapsedMs: 2, status: 0 },
+                { operation: 'source-start', phase: 'entered', elapsedMs: 3 },
+                { operation: 'source-start', phase: 'returned', elapsedMs: 4, status: -50 },
+                { operation: 'source-destroy', phase: 'entered', elapsedMs: 5 },
+                { operation: 'source-destroy', phase: 'returned', elapsedMs: 6, status: -7 },
+            ],
+        });
+        expect(observe).not.toHaveBeenCalled();
+    });
+
+    it('starts observation after ready and preserves the existing abnormal-exit result', async () => {
+        const { report, receipt, observe } = await startWitness(
+            "process.stdout.write('stage 1\\nstage 2\\nstage 3\\nstage 4\\nstage 5\\nready\\n'); setInterval(() => {}, 1000);"
+        );
+        expect(report.build).toEqual(receipt);
+        expect(report.witness).toEqual({ state: 'unavailable', reason: 'tap-exit' });
+        expect(observe).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('reads both capture files after a ready helper exits cleanly', async () => {
+        const { report, receipt, observe } = await startWitness(`
+            const { writeFileSync } = require('node:fs');
+            process.on('SIGTERM', () => {
+                writeFileSync(process.argv[4], 'fixture source');
+                writeFileSync(process.argv[5], 'fixture input');
+                process.exit(0);
+            });
+            process.stdout.write('ready\\n');
+            setInterval(() => {}, 1000);
+        `);
+        expect(report.build).toEqual(receipt);
+        expect(report.witness).toMatchObject({
+            state: 'measured',
+            pair: { status: 'inconclusive', reason: 'records-incomplete' },
+        });
+        expect(observe).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('preserves canonical failure admission before compiling or starting a helper', async () => {
+        const { report, receipt, compile, observe } = await startWitness('process.exit(3);', 'driver-failed');
+        expect(report).toMatchObject({
+            build: receipt,
+            unavailable: 'canonical-reference-failure-unavailable',
+            canonicalSha256: null,
+            witness: null,
+        });
+        expect(compile).not.toHaveBeenCalled();
+        expect(observe).not.toHaveBeenCalled();
+    });
+});
+
 describe('bound Grand Boule audition record', () => {
     it.each([
         { unavailable: null, message: 'unexpected decoder failure' },
@@ -1148,30 +1363,65 @@ describe('bound Grand Boule audition record', () => {
         }
     );
 
-    it('retains a bounded trial failure on an admitted failed report', async () => {
-        const { options, env } = fixture();
-        const operationFailure = {
+    const stalledPlayheadRead = {
+        rawText: 'Bars1.1.000',
+        textTruncated: false,
+        parsedBeat: 0,
+        sentNodeMs: 103,
+        receivedNodeMs: 105,
+        rendererMs: 128,
+        documentTimelineMs: 127,
+    };
+    it.each([
+        {
             operation: 'check-scheduled-a3',
             trial: 'held',
             error: 'assertion',
             signal: { measured: 0, threshold: 0.00001 },
-        } as const;
-        const record = await runGrandBouleAuditionProof(options, env, {
-            hostSupported: true,
-            async drive(_binary, observations) {
-                observations.operationFailure = operationFailure;
-                observations.appQuit = true;
-                throw new Error('private driver detail');
+        },
+        {
+            operation: 'advance-playhead',
+            trial: 'held',
+            error: 'assertion',
+            signal: null,
+            restartClock: 'advancing',
+            playheadWait: {
+                reads: 2,
+                changeCount: 0,
+                first: stalledPlayheadRead,
+                last: {
+                    ...stalledPlayheadRead,
+                    sentNodeMs: 155,
+                    receivedNodeMs: 157,
+                    rendererMs: 180,
+                    documentTimelineMs: 177,
+                },
+                changes: [],
             },
-        });
-        expect(record).toMatchObject({
-            verdict: 'failed',
-            failureCode: 'driver-failed',
-            scope: 'packaged-grand-boule-output-audition',
-            observations: { operationFailure, unavailable: null, appQuit: true },
-        });
-        expect(JSON.stringify(record)).not.toContain('private driver detail');
-    });
+        },
+    ] satisfies NonNullable<AuditionObservations['operationFailure']>[])(
+        'retains $operation on an admitted failed report with the exact build binding',
+        async (operationFailure) => {
+            const { options, env, receipt } = fixture();
+            const record = await runGrandBouleAuditionProof(options, env, {
+                hostSupported: true,
+                async drive(_binary, observations) {
+                    observations.operationFailure = operationFailure;
+                    observations.appQuit = true;
+                    throw new Error('private driver detail');
+                },
+            });
+            const json = JSON.stringify(record);
+            expect(JSON.parse(json)).toMatchObject({
+                verdict: 'failed',
+                failureCode: 'driver-failed',
+                scope: 'packaged-grand-boule-output-audition',
+                observations: { operationFailure, unavailable: null, appQuit: true },
+            });
+            expect(record.build).toEqual(receipt);
+            expect(json).not.toContain('private driver detail');
+        }
+    );
     it('keeps a typed thrown capture rejection as unavailable after teardown', async () => {
         const { options, env } = fixture();
         const record = await runGrandBouleAuditionProof(options, env, {
@@ -1302,6 +1552,7 @@ async function comparisonFixture(attempt = '1') {
         verdict: 'failed',
         failureCode: 'reference-continuity-invalid',
     });
+    expect(canonical).not.toHaveProperty('requestedReceiverSink');
     writeFileSync(baseline, JSON.stringify(canonical));
     return { options: { ...options, baseline }, scheduled, canonical, tracked };
 }
@@ -1333,6 +1584,7 @@ describe('scheduled BlackHole buffer comparison', () => {
         expect(record).toMatchObject({
             diagnostic: 'inconclusive',
             scope: 'packaged-grand-boule-buffer-comparison',
+            requestedReceiverSink: 'none',
             audition: { verdict: 'not-run', failureCode: 'invalid-run-identity', build: null },
         });
         expect(record).not.toHaveProperty('verdict');
@@ -1401,6 +1653,7 @@ describe('scheduled BlackHole buffer comparison', () => {
     it.each([
         { change: 'larger buffer', diagnostic: 'improved-in-this-pair', verdict: 'proven', code: null },
         { change: 'unchanged', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: '256 frames', diagnostic: 'inconclusive', verdict: 'proven', code: null },
         { change: 'mixed', diagnostic: 'inconclusive', verdict: 'proven', code: null },
         { change: 'omitted', diagnostic: 'inconclusive', verdict: 'proven', code: null },
         { change: 'wrong callback total', diagnostic: 'inconclusive', verdict: 'proven', code: null },
@@ -1424,7 +1677,11 @@ describe('scheduled BlackHole buffer comparison', () => {
             const bytes = readFileSync(options.baseline);
             const observations = bufferObservation(change === 'unchanged' ? 128 : 512);
             const trace = observations.receiverIntegrity[1]!.upstream!;
-            if (change === 'mixed') {
+            if (change === '256 frames') {
+                for (const arm of observations.receiverIntegrity) {
+                    arm.upstream!.captureBlockSizes[0]!.frames = 256;
+                }
+            } else if (change === 'mixed') {
                 trace.captureBlockSizes = [
                     { frames: 512, callbacks: 99 },
                     { frames: 128, callbacks: 1 },
@@ -1448,6 +1705,7 @@ describe('scheduled BlackHole buffer comparison', () => {
             expect(result).toMatchObject({
                 scope: 'packaged-grand-boule-buffer-comparison',
                 requestedFrames: 512,
+                requestedReceiverSink: 'none',
                 sampleRate: 48000,
                 diagnostic,
                 baselineSha256: createHash('sha256').update(bytes).digest('hex'),

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -110,6 +111,7 @@ function addLateClip(kind: 'audio' | 'midi'): void {
 }
 
 beforeEach(() => {
+    fillAudioEngineToken();
     fillActionDispatchRegisteredPorts();
     vi.mocked(renderTrackOffline).mockReset();
     vi.mocked(notifyUser).mockReset();

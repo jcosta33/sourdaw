@@ -24,6 +24,7 @@ import {
 } from './laneStackForkMarkers.ts';
 import { fail, PR_STATE } from './prContract.ts';
 import { isAncestorCommit, parsePublishWorktrees, resolveAuthorLane, trustedPublishRuntime } from './publishLane.ts';
+import { runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import {
     assertStackAcyclic,
     parseHistoricalPullRequest,
@@ -384,7 +385,14 @@ export function historicalAdmissionShellPort(
         markers: () => readLaneStackForkMarkers(branch, local),
         saveReceipt: (receipt) => installExclusiveJson(`${laneStackPath(primaryRoot, branch)}.admission.json`, receipt),
         // Matching resumptions replace only their exact value; foreign values and duplicates remain visible.
-        addMarker: (fork) => run(gitPath, ['config', '--fixed-value', key, fork, fork], { cwd: lane, env: localEnv }),
+        addMarker: (fork) => {
+            runSharedConfigWrite(() =>
+                run(gitPath, ['config', '--fixed-value', key, fork, fork], {
+                    cwd: lane,
+                    env: sharedConfigWriteEnv(localEnv),
+                })
+            );
+        },
         installDescriptor: (descriptor) => installExclusiveJson(laneStackPath(primaryRoot, branch), descriptor),
         readStack: (ref) => readRegisteredLaneStack(primaryRoot, ref, local),
     };

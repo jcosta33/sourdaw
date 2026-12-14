@@ -2173,6 +2173,18 @@ impl CaptureLifecycleDriver {
         self.render_pcm(frames).map(|_| ())
     }
 
+    pub fn bus_input(&self, id: usize, frames: usize) -> Option<(&[f32], &[f32])> {
+        if frames == 0 || frames > MAX_CALLBACK_FRAMES {
+            return None;
+        }
+        self.renderer
+            .as_ref()?
+            .scheduler
+            .timeline()
+            .bus(id)
+            .map(|bus| bus.fixture_input(frames))
+    }
+
     pub fn render_pcm(&mut self, frames: usize) -> Result<&[f32], CaptureFixtureError> {
         if frames == 0 || frames > MAX_CALLBACK_FRAMES {
             return Err(CaptureFixtureError::FramesOutsideCapacity);
@@ -6092,6 +6104,9 @@ mod device_output_tests {
             self.meter.snapshot().strips().len()
         }
     }
+
+    #[path = "playback_window_tests.rs"]
+    mod playback_window_tests;
 
     /// A track holding one clip with asymmetric material from frame zero —
     /// the smallest schedule whose device output is unmistakably non-zero.

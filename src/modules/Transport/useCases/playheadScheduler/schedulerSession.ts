@@ -114,9 +114,11 @@ export const schedulerSession = {
     // cancellation. Loop wraps and jumps advance this without cancelling the
     // live scheduler generation; restarts/replacements advance both.
     discontinuityEpoch: 0,
+    previewRelocationEpoch: 0,
     /** Timing in force when the scheduler committed the anchor for programme. */
     browserPreviewClock: null as {
-        epoch: number;
+        relocationEpoch: number;
+        loop: { start: number; end: number } | null;
         tempo: number;
         tempoChanges: readonly TempoChange[] | null;
     } | null,

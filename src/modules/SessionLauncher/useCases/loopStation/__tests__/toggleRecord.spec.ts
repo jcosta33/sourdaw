@@ -1,33 +1,125 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type LoopSlot, type LoopStationState } from '../../../stores/loopStationStore';
-import { loopStationStore } from '../../../stores/loopStationStore';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+
+import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
+import { beginLoopStationFirstPass } from '../beginLoopStationFirstPass';
+import { beginLoopStationOverdub } from '../beginLoopStationOverdub';
+import { changeLoopHistory } from '../changeLoopHistory';
+import { clearSlot } from '../clearSlot';
+import { loopSlotAudio } from '../loopSlotAudio';
+import { resetLoopStationForProject } from '../resetLoopStationForProject';
+import { stopAllSlots } from '../stopAllSlots';
+import { stopSlot } from '../stopSlot';
 import { toggleRecord } from '../toggleRecord';
+import { triggerSlot } from '../triggerSlot';
 
-const loopStationStoreMock = vi.hoisted(() => ({
-    value: null as import('../../../stores/loopStationStore').LoopStationState | null,
-    set: vi.fn<(state: import('../../../stores/loopStationStore').LoopStationState) => void>(),
+const audio = vi.hoisted(() => ({
+    buffers: new Map<string, AudioBuffer>(),
+    cacheAudioBuffer: vi.fn(),
+    getAudioContext: vi.fn(),
+    getCompensationDelay: vi.fn(() => 0.003),
+    holdAudioBufferForSession: vi.fn(),
+    getTrackStrip: vi.fn(() => ({})),
+    readNativeClock: vi.fn(),
+    openCachedAudioBufferHold: vi.fn(),
+    playLoopStationBuffer: vi.fn(),
 }));
-
-vi.mock('../../../stores/loopStationStore', () => ({
-    loopStationStore: loopStationStoreMock,
+const notifyUser = vi.hoisted(() => vi.fn());
+vi.mock('#/modules/AudioEngine/useCases', () => ({
+    cacheAudioBuffer: audio.cacheAudioBuffer,
+    createNativeRecordingCaptureClock: () => ({ read: audio.readNativeClock }),
+    getAudioContext: audio.getAudioContext,
+    getCachedAudioBuffer: ({ bufferId }: { bufferId: string }) => audio.buffers.get(bufferId) ?? null,
+    getCompensationDelay: audio.getCompensationDelay,
+    holdAudioBufferForSession: audio.holdAudioBufferForSession,
+    getTrackStrip: audio.getTrackStrip,
+    openCachedAudioBufferHold: audio.openCachedAudioBufferHold,
+    playLoopStationBuffer: audio.playLoopStationBuffer,
+    startLoopStationCapture: vi.fn(),
 }));
-
-function emptyLoopState(): LoopStationState {
-    return {
-        slots: [],
-        sceneCount: 8,
-        activeScene: 0,
-        armed: false,
-        syncToTransport: true,
-        fixedLoopLength: 0,
+vi.mock('#/modules/Arrangement/useCases', () => ({
+    getAllTracks: () => [{ id: 'track-a', kind: 'audio', armed: true, inputId: 'chosen-input' }],
+    projectTrackToLiveStrip: vi.fn(),
+}));
+vi.mock('#/modules/Command/useCases', () => ({ pushUndoEntry: vi.fn() }));
+vi.mock('#/modules/CrdtDocument/useCases', () => ({ captureProjectRootIdentity: () => 'project-root' }));
+const gesture = vi.hoisted(() => ({
+    read: vi.fn(),
+}));
+vi.mock('#/modules/Transport/stores', async () => {
+    const { createStore } = await import('#/infra/store/createStore');
+    const defaultTransportState = {
+        playheadPosition: 0,
+        isPlaying: false,
+        tempo: 120,
+        timeSignatureNumerator: 4,
+        timeSignatureDenominator: 4,
+        isLooping: false,
+        loopStart: 0,
+        loopEnd: 4,
     };
+    const transportStore = createStore({ initialData: defaultTransportState });
+    return {
+        defaultTransportState,
+        DEFAULT_TEMPO_BPM: 120,
+        captureGestureClock: gesture.read,
+        playheadClockRef: { generation: 0 },
+        playheadWrapCountRef: { current: 0 },
+        readNextPhysicalBarBoundary: ({ beat, includeCurrent }: { beat: number; includeCurrent: boolean }) => {
+            const bar = transportStore.value?.timeSignatureNumerator ?? 4;
+            return (includeCurrent ? Math.ceil(beat / bar) : Math.floor(beat / bar) + 1) * bar;
+        },
+        transportStore,
+        tempoMapStore: createStore({ initialData: { changes: [] } }),
+        timeSignatureMapStore: createStore({ initialData: { changes: [] } }),
+    };
+});
+vi.mock('#/modules/Transport/useCases', () => ({
+    beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
+    secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
+}));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser }));
+
+function createBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return {
+        length,
+        sampleRate,
+        duration: length / sampleRate,
+        numberOfChannels: channels,
+        getChannelData: (channel: number) => data[channel]!,
+    } as AudioBuffer;
 }
 
-function baseSlot(overrides: Partial<LoopSlot> = {}): LoopSlot {
+const SAMPLE_RATE = 1_000;
+let contextTime = 23;
+const FIRST_FRAME = { sampleZeroContextFrame: 23_040, sampleRate: SAMPLE_RATE };
+
+type Result =
+    | (typeof FIRST_FRAME & {
+          kind: 'completed';
+          buffer: AudioBuffer;
+          inputLatencySeconds: number;
+          correctedQuanta: number;
+      })
+    | { kind: 'failed'; reason: string };
+
+function capture() {
+    const firstFrame = Promise.withResolvers<typeof FIRST_FRAME>();
+    const terminal = Promise.withResolvers<Result>();
+    const handle = { firstFrame: firstFrame.promise, terminal: terminal.promise, stop: vi.fn(), dispose: vi.fn() };
+    const complete = (buffer = createBuffer(2, 40, SAMPLE_RATE), frame = FIRST_FRAME) => {
+        terminal.resolve({ ...frame, kind: 'completed', buffer, inputLatencySeconds: 0.002, correctedQuanta: 0 });
+    };
+    return { firstFrame, terminal, handle, complete };
+}
+
+function slot(id: string, overrides: Partial<LoopSlot> = {}): LoopSlot {
     return {
-        id: 's1',
-        trackId: 't',
+        id,
+        trackId: 'track-a',
         row: 0,
         column: 0,
         state: 'empty',
@@ -41,178 +133,768 @@ function baseSlot(overrides: Partial<LoopSlot> = {}): LoopSlot {
     };
 }
 
-describe('toggleRecord', () => {
+function readSlot(slotId: string): LoopSlot | undefined {
+    return loopStationStore.value?.slots.find(({ id }) => id === slotId);
+}
+
+const playback = () => ({
+    startFrame: 24_000,
+    sampleRate: SAMPLE_RATE,
+    ready: Promise.resolve(),
+    isSounding: vi.fn(() => true),
+    replaceBuffer: vi.fn(),
+    openOverdubPreview: vi.fn(() => ({
+        prepare: vi.fn().mockResolvedValue(undefined),
+        finish: vi.fn<() => number | undefined>(),
+        dispose: vi.fn(),
+    })),
+    stop: vi.fn(),
+});
+
+function playBase() {
+    const base = createBuffer(2, 40, SAMPLE_RATE);
+    base.getChannelData(0)[12] = 0.4;
+    base.getChannelData(1)[12] = -0.2;
+    audio.buffers.set('base', base);
+    loopStationStore.set({
+        ...loopStationStore.value!,
+        slots: [
+            slot('slot-a', {
+                state: 'stopped',
+                audioBufferId: 'base',
+                layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+            }),
+        ],
+        syncToTransport: true,
+        recordQuantization: 'bar',
+    });
+    transportStore.set({ ...defaultTransportState, isPlaying: true });
+    const live = playback();
+    audio.playLoopStationBuffer.mockReturnValueOnce(live);
+    triggerSlot('slot-a');
+    return { base, live };
+}
+
+function residentBuffer(slotId: string): AudioBuffer {
+    const bufferId = readSlot(slotId)?.audioBufferId;
+    const buffer = bufferId ? audio.buffers.get(bufferId) : undefined;
+    if (!buffer) {
+        throw new Error('Missing resident loop buffer');
+    }
+    return buffer;
+}
+
+function nativeReading(overrides: { admission?: { serial: number }; forwardAuthorized?: boolean } = {}) {
+    return {
+        carrier: 'native',
+        status: 'available',
+        snapshot: {
+            contextSeconds: 22.75,
+            songSeconds: 0.25,
+            loopWraps: 0,
+            admission: { serial: 1 },
+            clockIdentity: 'clock-one',
+            forwardAuthorized: true,
+            geometry: {
+                isLooping: false,
+                loopStart: 0,
+                loopEnd: 3,
+                secondsAtBeat: (beat: number) => beat / 2,
+                beatAtSeconds: (seconds: number) => seconds * 2,
+            },
+            ...overrides,
+        },
+    };
+}
+
+describe('Loop Station first-pass Record', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-    });
-
-    it('advances empty slot to recording', () => {
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [
-                {
-                    id: 's1',
-                    trackId: 't',
-                    row: 0,
-                    column: 0,
-                    state: 'empty',
-                    lengthBeats: 0,
-                    layers: [],
-                    loopCount: 0,
-                    volume: 1,
-                    quantize: true,
-                    fadeBeats: 0.125,
-                },
-            ],
-        };
-
-        toggleRecord('s1');
-
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('recording');
-    });
-
-    it('does not update the store when no session is loaded', () => {
-        loopStationStoreMock.value = null;
-
-        toggleRecord('s1');
-
-        expect(loopStationStore.set).not.toHaveBeenCalled();
-    });
-
-    it('leaves other slots untouched when the id does not match', () => {
-        const untouched = baseSlot({ id: 's1', state: 'playing' });
-        loopStationStoreMock.value = { ...emptyLoopState(), slots: [untouched] };
-
-        toggleRecord('does-not-exist');
-
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]).toEqual(untouched);
-    });
-
-    it('moves a recording slot to playing, capturing the first layer and defaulting length to 4 beats', () => {
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
+        contextTime = 23;
+        audio.readNativeClock.mockReturnValue({ carrier: 'browser' });
+        transportStore.set(defaultTransportState);
+        audio.buffers.clear();
+        audio.getAudioContext.mockReturnValue({
+            sampleRate: SAMPLE_RATE,
+            get currentTime() {
+                return contextTime;
+            },
+            baseLatency: 0.002,
+            outputLatency: 0.001,
+            createBuffer,
+        });
+        audio.cacheAudioBuffer.mockImplementation(({ bufferId, buffer }: { bufferId: string; buffer: AudioBuffer }) => {
+            audio.buffers.set(bufferId, buffer);
+            return bufferId;
+        });
+        audio.holdAudioBufferForSession.mockImplementation(
+            ({ bufferId, buffer }: { bufferId: string; buffer: AudioBuffer }) => {
+                audio.buffers.set(bufferId, buffer);
+            }
+        );
+        audio.openCachedAudioBufferHold.mockImplementation(() => ({ retain: vi.fn(), release: vi.fn() }));
+        audio.playLoopStationBuffer.mockImplementation(playback);
+        loopStationStore.set({
+            slots: [slot('slot-a'), slot('slot-b')],
+            sceneCount: 8,
+            activeScene: 0,
+            armed: true,
+            syncToTransport: false,
             fixedLoopLength: 0,
-            slots: [baseSlot({ state: 'recording' })],
-        };
-
-        toggleRecord('s1');
-
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        const slot = next.slots[0]!;
-        expect(slot.state).toBe('playing');
-        expect(slot.layers).toHaveLength(1);
-        expect(slot.layers[0]!.layerIndex).toBe(0);
-        expect(slot.lengthBeats).toBe(4);
+        });
     });
 
-    it('moves a recording slot to playing using the fixed loop length when one is set', () => {
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            fixedLoopLength: 8,
-            slots: [baseSlot({ state: 'recording' })],
-        };
+    afterEach(resetLoopStationForProject);
 
-        toggleRecord('s1');
+    it.each([false, true])(
+        'queues manual Record and Finish at consecutive 3/4 boundaries (cycle: %s)',
+        async (cycle) => {
+            const input = capture();
+            const startCapture = vi.fn(() => input.handle);
+            injectDependencies(beginLoopStationFirstPass, { startCapture });
+            loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true, recordQuantization: 'bar' });
+            transportStore.set({
+                ...defaultTransportState,
+                isPlaying: true,
+                tempo: 120,
+                timeSignatureNumerator: 3,
+                isLooping: cycle,
+                loopStart: 0,
+                loopEnd: 3,
+            });
+            gesture.read.mockReturnValue({
+                beat: 1,
+                audioTimeSeconds: 23,
+                pendingLoopSeam: null,
+                seamsCrossed: 0,
+            });
 
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.lengthBeats).toBe(8);
+            toggleRecord('slot-a');
+            expect(readSlot('slot-a')).toMatchObject({ state: 'queuedRecord', layers: [] });
+            expect(startCapture).toHaveBeenCalledExactlyOnceWith({
+                slotId: 'slot-a',
+                trackId: 'track-a',
+                inputId: 'chosen-input',
+                startFrame: 24000,
+            });
+            toggleRecord('slot-a');
+            expect(input.handle.stop).not.toHaveBeenCalled();
+
+            const frame = { sampleZeroContextFrame: 24000, sampleRate: SAMPLE_RATE };
+            input.firstFrame.resolve(frame);
+            await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
+            contextTime = 24.375;
+            gesture.read.mockReturnValue({
+                beat: cycle ? 0.75 : 3.75,
+                audioTimeSeconds: 24.375,
+                pendingLoopSeam: null,
+                seamsCrossed: cycle ? 1 : 0,
+            });
+
+            toggleRecord('slot-a');
+            toggleRecord('slot-a');
+            expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25500);
+            expect(readSlot('slot-a')).toMatchObject({ state: 'queuedFinish', layers: [] });
+            input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
+            await vi.waitFor(() => expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3 }));
+            expect(audio.cacheAudioBuffer).toHaveBeenCalledTimes(1);
+            expect(audio.playLoopStationBuffer).not.toHaveBeenCalled();
+            triggerSlot('slot-a');
+            expect(audio.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({
+                buffer: expect.objectContaining({ length: 1500 }),
+                trackId: 'track-a',
+                volume: 1,
+            });
+        }
+    );
+
+    it('looks through an off-grid cycle seam to the next bar that will actually sound', () => {
+        const startCapture = vi.fn(() => capture().handle);
+        injectDependencies(beginLoopStationFirstPass, { startCapture });
+        loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true });
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            timeSignatureNumerator: 3,
+            isLooping: true,
+            loopStart: 0.75,
+            loopEnd: 3.5,
+        });
+        gesture.read.mockReturnValue({
+            beat: 3.25,
+            audioTimeSeconds: 23,
+            pendingLoopSeam: { audioTimeSeconds: 23.125 },
+            seamsCrossed: 0,
+        });
+
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.state).toBe('queuedRecord');
+        expect(startCapture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ startFrame: 24250 }));
     });
 
-    it('moves a playing slot to overdubbing without adding a layer', () => {
-        const layer = { id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [baseSlot({ state: 'playing', layers: [layer] })],
-        };
+    it('leaves a slot empty when a cycle contains no physical bar line', () => {
+        const startCapture = vi.fn(() => capture().handle);
+        injectDependencies(beginLoopStationFirstPass, { startCapture });
+        loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true });
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            timeSignatureNumerator: 3,
+            isLooping: true,
+            loopStart: 0.5,
+            loopEnd: 2.5,
+        });
+        gesture.read.mockReturnValue({ beat: 1.25, audioTimeSeconds: 23, pendingLoopSeam: null, seamsCrossed: 0 });
 
-        toggleRecord('s1');
-
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('overdubbing');
-        expect(next.slots[0]!.layers).toEqual([layer]);
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.state).toBe('empty');
+        expect(startCapture).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledTimes(1);
     });
 
-    it('adds a new layer and returns to playing when overdubbing finishes', () => {
-        const layer = { id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [baseSlot({ state: 'overdubbing', layers: [layer] })],
-        };
+    it.each(['waiting for native', 'no forward authorization', 'browser hold'])(
+        'refuses a queued Record with %s',
+        (kind) => {
+            const startCapture = vi.fn(() => capture().handle);
+            injectDependencies(beginLoopStationFirstPass, { startCapture });
+            loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true });
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            gesture.read.mockReturnValue({ beat: 1, audioTimeSeconds: null, pendingLoopSeam: null, seamsCrossed: 0 });
+            if (kind === 'waiting for native') {
+                audio.readNativeClock.mockReturnValue({ carrier: 'native', status: 'unavailable' });
+            } else if (kind === 'no forward authorization') {
+                audio.readNativeClock.mockReturnValue(nativeReading({ forwardAuthorized: false }));
+            }
 
-        toggleRecord('s1');
+            toggleRecord('slot-a');
+            expect(readSlot('slot-a')?.state).toBe('empty');
+            expect(startCapture).not.toHaveBeenCalled();
+        }
+    );
 
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('playing');
-        expect(next.slots[0]!.layers).toHaveLength(2);
-        expect(next.slots[0]!.layers[1]!.layerIndex).toBe(1);
+    it('dates both native boundaries through the admitted recorder correlation', async () => {
+        const input = capture();
+        const startCapture = vi.fn(() => input.handle);
+        injectDependencies(beginLoopStationFirstPass, { startCapture });
+        loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, timeSignatureNumerator: 3 });
+        audio.readNativeClock.mockReturnValue(nativeReading());
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.state).toBe('queuedRecord');
+        expect(startCapture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ startFrame: 24000 }));
+
+        const frame = { sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE };
+        contextTime = 24.375;
+        input.firstFrame.resolve(frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
+        toggleRecord('slot-a');
+        expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25500);
+        input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3 }));
+        expect(gesture.read).not.toHaveBeenCalled();
     });
 
-    it('resumes a stopped slot to playing, keeping its recorded layers', () => {
-        const layer = { id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [baseSlot({ state: 'stopped', layers: [layer] })],
-        };
+    it('discards a queued Finish when its native admission is replaced before publication', async () => {
+        const input = capture();
+        injectDependencies(beginLoopStationFirstPass, { startCapture: vi.fn(() => input.handle) });
+        loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, timeSignatureNumerator: 3 });
+        audio.readNativeClock.mockReturnValue(nativeReading());
+        toggleRecord('slot-a');
+        const frame = { sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE };
+        contextTime = 24.375;
+        input.firstFrame.resolve(frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.state).toBe('queuedFinish');
 
-        toggleRecord('s1');
-
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('playing');
-        expect(next.slots[0]!.layers).toEqual([layer]);
+        audio.readNativeClock.mockReturnValue(nativeReading({ admission: { serial: 2 } }));
+        input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('empty'));
+        expect(input.handle.dispose).toHaveBeenCalledTimes(1);
+        expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
     });
 
-    it('restarts recording on a stopped slot with zero layers rather than resuming to playing (F5)', () => {
-        // Regression for F5: stopSlot maps recording -> stopped unconditionally,
-        // so a slot stopped mid-first-recording is 'stopped' with layers: [].
-        // That is behaviourally 'empty' (nothing recorded), so Record should
-        // start recording — not promote to 'playing' with nothing to play, and
-        // not leave the slot unchanged either (Record has no disabled guard,
-        // unlike Play/Undo, so an unchanged 'stopped' would strand the cell:
-        // every future Record press is a silent no-op and only Clear escapes).
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [baseSlot({ state: 'stopped', layers: [], lengthBeats: 0 })],
-        };
+    it('discards a queued browser take when the same roll reanchors away from its selected bar', async () => {
+        const input = capture();
+        injectDependencies(beginLoopStationFirstPass, { startCapture: vi.fn(() => input.handle) });
+        loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, timeSignatureNumerator: 3 });
+        gesture.read.mockReturnValue({ beat: 1, audioTimeSeconds: 23, pendingLoopSeam: null, seamsCrossed: 0 });
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.state).toBe('queuedRecord');
 
-        toggleRecord('s1');
-
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('recording');
-        expect(next.slots[0]!.layers).toEqual([]);
+        gesture.read.mockReturnValue({ beat: 12, audioTimeSeconds: 24, pendingLoopSeam: null, seamsCrossed: 0 });
+        input.firstFrame.resolve({ sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE });
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('empty'));
+        expect(input.handle.dispose).toHaveBeenCalledTimes(1);
     });
 
-    it('recovers a stop-during-first-recording slot through the full Record sequence (F5)', () => {
-        // End-to-end regression: add a slot, stop it mid-first-recording
-        // (zero layers), then drive Record repeatedly and confirm the slot is
-        // not stranded — it must retrace the same path as a genuinely empty
-        // slot: recording -> playing (layer 1) -> overdubbing -> playing
-        // (layer 2), with no press ever returning the state unchanged.
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [baseSlot({ state: 'stopped', layers: [], lengthBeats: 0 })],
+    it.each(['parked', 'sync off', 'global off', 'slot off'])(
+        'starts a free recording with quantization %s',
+        (policy) => {
+            const startCapture = vi.fn(() => capture().handle);
+            injectDependencies(beginLoopStationFirstPass, { startCapture });
+            loopStationStore.set({
+                ...loopStationStore.value!,
+                syncToTransport: policy !== 'sync off',
+                recordQuantization: policy === 'global off' ? 'off' : 'bar',
+                slots: [slot('slot-a', { quantize: policy !== 'slot off' })],
+            });
+            transportStore.set({ ...defaultTransportState, isPlaying: policy !== 'parked' });
+            toggleRecord('slot-a');
+            expect(readSlot('slot-a')?.state).toBe('waiting');
+            expect(startCapture).toHaveBeenCalledExactlyOnceWith({
+                slotId: 'slot-a',
+                trackId: 'track-a',
+                inputId: 'chosen-input',
+            });
+            expect(gesture.read).not.toHaveBeenCalled();
+        }
+    );
+
+    it('retires a queued Record on transport teardown before a stale input can displace its successor', async () => {
+        const old = capture();
+        const successor = capture();
+        const startCapture = vi.fn().mockReturnValueOnce(old.handle).mockReturnValueOnce(successor.handle);
+        injectDependencies(beginLoopStationFirstPass, { startCapture });
+        loopStationStore.set({ ...loopStationStore.value!, syncToTransport: true, recordQuantization: 'bar' });
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        gesture.read.mockReturnValue({ beat: 1, audioTimeSeconds: 23, pendingLoopSeam: null, seamsCrossed: 0 });
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.state).toBe('queuedRecord');
+
+        transportStore.set(defaultTransportState);
+        expect(readSlot('slot-a')?.state).toBe('empty');
+        expect(old.handle.dispose).toHaveBeenCalledTimes(1);
+        toggleRecord('slot-a');
+        old.firstFrame.resolve(FIRST_FRAME);
+        old.complete();
+        await old.handle.terminal;
+        expect(readSlot('slot-a')).toMatchObject({ state: 'waiting', layers: [] });
+        expect(successor.handle.dispose).not.toHaveBeenCalled();
+        expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+    });
+
+    it('waits for the first worklet frame, caches compensated real PCM, and replays the same held buffer', async () => {
+        const input = capture();
+        const startCapture = vi.fn(() => input.handle);
+        injectDependencies(beginLoopStationFirstPass, { startCapture });
+        const source = createBuffer(2, 40, SAMPLE_RATE);
+        source.getChannelData(0)[16] = 0.8;
+        source.getChannelData(1)[19] = -0.6;
+
+        toggleRecord('slot-a');
+        expect(startCapture).toHaveBeenCalledExactlyOnceWith({
+            slotId: 'slot-a',
+            trackId: 'track-a',
+            inputId: 'chosen-input',
+        });
+        expect(readSlot('slot-a')).toMatchObject({ state: 'waiting', layers: [] });
+        expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+        input.firstFrame.resolve(FIRST_FRAME);
+        await input.handle.firstFrame;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
+
+        toggleRecord('slot-a');
+        toggleRecord('slot-a');
+        expect(input.handle.stop).toHaveBeenCalledTimes(1);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'finishing', layers: [] });
+        expect(audio.playLoopStationBuffer).not.toHaveBeenCalled();
+        input.complete(source);
+        await input.handle.terminal;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('playing'));
+
+        const committed = readSlot('slot-a');
+        expect(committed).toMatchObject({ state: 'playing', lengthBeats: 0.08, layers: [{ layerIndex: 0 }] });
+        const bufferId = committed?.audioBufferId;
+        const buffer = bufferId && audio.buffers.get(bufferId);
+        if (!buffer) {
+            throw new Error('The committed slot did not own resident PCM');
+        }
+        expect(buffer.length).toBe(40);
+        // 2 ms base + 1 ms output + 3 ms track alignment + 2 ms input at 1 kHz.
+        expect(buffer.getChannelData(0)[8]).toBeCloseTo(0.8);
+        expect(buffer.getChannelData(1)[11]).toBeCloseTo(-0.6);
+        expect(audio.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({ trackId: 'track-a', buffer, volume: 1 });
+        const firstPlayback = audio.playLoopStationBuffer.mock.results[0]?.value as ReturnType<typeof playback>;
+        stopSlot('slot-a');
+        expect(firstPlayback.stop).toHaveBeenCalledTimes(1);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'stopped', audioBufferId: bufferId });
+        triggerSlot('slot-a');
+        expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({ trackId: 'track-a', buffer, volume: 1 });
+        expect(audio.playLoopStationBuffer).toHaveBeenCalledTimes(2);
+    });
+
+    it('ignores a late grant and terminal after Stop while a successor owns the slot', async () => {
+        const old = capture();
+        const current = capture();
+        injectDependencies(beginLoopStationFirstPass, {
+            startCapture: vi.fn().mockReturnValueOnce(old.handle).mockReturnValueOnce(current.handle),
+        });
+
+        toggleRecord('slot-a');
+        stopSlot('slot-a');
+        expect(old.handle.dispose).toHaveBeenCalledTimes(1);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });
+        toggleRecord('slot-a');
+        old.firstFrame.resolve(FIRST_FRAME);
+        old.complete();
+        await Promise.all([old.handle.firstFrame, old.handle.terminal]);
+
+        expect(readSlot('slot-a')).toMatchObject({ state: 'waiting', layers: [] });
+        expect(current.handle.stop).not.toHaveBeenCalled();
+        expect(current.handle.dispose).not.toHaveBeenCalled();
+        expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+    });
+
+    it('finalizes only one slot while another continues and cancels its terminal on Clear', async () => {
+        const first = capture();
+        const second = capture();
+        injectDependencies(beginLoopStationFirstPass, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(second.handle),
+        });
+        toggleRecord('slot-a');
+        toggleRecord('slot-b');
+        first.firstFrame.resolve(FIRST_FRAME);
+        second.firstFrame.resolve(FIRST_FRAME);
+        await Promise.all([first.handle.firstFrame, second.handle.firstFrame]);
+        await vi.waitFor(() => {
+            expect(readSlot('slot-a')?.state).toBe('recording');
+            expect(readSlot('slot-b')?.state).toBe('recording');
+        });
+        toggleRecord('slot-a');
+        expect(first.handle.stop).toHaveBeenCalledTimes(1);
+        expect(second.handle.stop).not.toHaveBeenCalled();
+        expect(readSlot('slot-b')?.state).toBe('recording');
+
+        clearSlot('slot-a');
+        first.complete();
+        await first.handle.terminal;
+        expect(first.handle.dispose).toHaveBeenCalledTimes(1);
+        expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });
+        stopAllSlots();
+        expect(second.handle.dispose).toHaveBeenCalledTimes(1);
+        expect(readSlot('slot-b')).toMatchObject({ state: 'empty', layers: [] });
+    });
+
+    it('returns to empty and announces a failed or too-short pass without publishing a buffer', async () => {
+        const rejected = capture();
+        const short = capture();
+        injectDependencies(beginLoopStationFirstPass, {
+            startCapture: vi.fn().mockReturnValueOnce(rejected.handle).mockReturnValueOnce(short.handle),
+        });
+        toggleRecord('slot-a');
+        rejected.firstFrame.reject(new Error('Permission denied'));
+        rejected.terminal.resolve({ kind: 'failed', reason: 'Permission denied' });
+        await expect(rejected.handle.firstFrame).rejects.toThrow('Permission denied');
+        await rejected.handle.terminal;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('empty'));
+
+        toggleRecord('slot-a');
+        short.firstFrame.resolve(FIRST_FRAME);
+        await short.handle.firstFrame;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
+        toggleRecord('slot-a');
+        short.complete(createBuffer(2, 4, SAMPLE_RATE));
+        await short.handle.terminal;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('empty'));
+
+        expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });
+        expect(notifyUser).toHaveBeenCalledTimes(2);
+        expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(audio.playLoopStationBuffer).not.toHaveBeenCalled();
+    });
+
+    it('restarts a legacy stopped slot with zero layers and cancels its pending capture on project reset', async () => {
+        loopStationStore.set({ ...loopStationStore.value!, slots: [slot('slot-a', { state: 'stopped' })] });
+        const input = capture();
+        injectDependencies(beginLoopStationFirstPass, { startCapture: vi.fn(() => input.handle) });
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')).toMatchObject({ state: 'waiting', layers: [] });
+        resetLoopStationForProject();
+        input.firstFrame.resolve(FIRST_FRAME);
+        input.complete();
+        await Promise.all([input.handle.firstFrame, input.handle.terminal]);
+        expect(input.handle.dispose).toHaveBeenCalledTimes(1);
+        expect(readSlot('slot-a')).toBeUndefined();
+        expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+    });
+
+    it.each(['clear', 'reset'] as const)(
+        'retains multi-wrap overdub history until %s releases both holds',
+        async (operation) => {
+            const { base, live } = playBase();
+            const input = capture();
+            const startCapture = vi.fn(() => input.handle);
+            injectDependencies(beginLoopStationOverdub, { startCapture });
+            const originalOwner = loopSlotAudio.get('slot-a');
+            const preDubLayers = structuredClone(readSlot('slot-a')?.layers);
+            expect(preDubLayers).toHaveLength(1);
+            const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+            const recorded = createBuffer(2, 80, SAMPLE_RATE);
+            recorded.getChannelData(0).set([0.2], 12);
+            recorded.getChannelData(0).set([0.1], 52);
+            recorded.getChannelData(1).set([0.1], 12);
+            recorded.getChannelData(1).set([-0.2], 52);
+
+            toggleRecord('slot-a', 50);
+            expect(readSlot('slot-a')?.state).toBe('overdubbing');
+            expect(startCapture).toHaveBeenCalledExactlyOnceWith({
+                slotId: 'slot-a',
+                trackId: 'track-a',
+                inputId: 'chosen-input',
+                prepareLivePreview: expect.any(Function),
+            });
+            expect(live.stop).not.toHaveBeenCalled();
+
+            live.isSounding.mockReturnValue(false);
+            toggleRecord('slot-a');
+            expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+            live.isSounding.mockReturnValue(true);
+            expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith();
+            expect(live.replaceBuffer).not.toHaveBeenCalled();
+            toggleRecord('slot-a', 0);
+            expect(startCapture).toHaveBeenCalledTimes(1);
+
+            // Stopping may reveal the first processor frame before the terminal PCM arrives.
+            input.firstFrame.resolve(frame);
+            input.complete(recorded, frame);
+            await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+            const committedLayers = structuredClone(readSlot('slot-a')?.layers);
+            const owner = loopSlotAudio.get('slot-a');
+            expect(owner).toBe(originalOwner);
+            if (owner?.kind !== 'loop' || !owner.history) {
+                throw new Error('The loop has no retained pre-overdub PCM');
+            }
+            const snapshot = audio.buffers.get(owner.history.bufferId);
+            if (!snapshot) {
+                throw new Error('Missing snapshot buffer');
+            }
+            const mixed = audio.buffers.get(owner.bufferId);
+            expect(snapshot).not.toBe(base);
+            expect(snapshot).not.toBe(mixed);
+            expect(owner.bufferId).not.toBe('base');
+            expect(mixed?.getChannelData(0)[12]).toBeCloseTo(0.3);
+            expect(mixed?.getChannelData(1)[12]).toBeCloseTo(-0.2);
+            expect(snapshot.getChannelData(0)).toEqual(base.getChannelData(0));
+            expect(snapshot.getChannelData(1)).toEqual(base.getChannelData(1));
+            expect(live.replaceBuffer).toHaveBeenCalledExactlyOnceWith(mixed);
+
+            changeLoopHistory('slot-a', 'undo');
+            expect(readSlot('slot-a')?.layers).toEqual(preDubLayers);
+            expect(residentBuffer('slot-a')).toBe(snapshot);
+            expect(live.replaceBuffer).toHaveBeenLastCalledWith(snapshot);
+            changeLoopHistory('slot-a', 'redo');
+            expect(readSlot('slot-a')?.layers).toEqual(committedLayers);
+            expect(live.replaceBuffer).toHaveBeenLastCalledWith(mixed);
+            stopSlot('slot-a');
+            changeLoopHistory('slot-a', 'undo');
+            expect(readSlot('slot-a')?.layers).toEqual(preDubLayers);
+            expect(residentBuffer('slot-a')).toBe(snapshot);
+            triggerSlot('slot-a');
+            expect(readSlot('slot-a')?.layers).toEqual(preDubLayers);
+            expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
+                trackId: 'track-a',
+                buffer: snapshot,
+                volume: 1,
+            });
+            const current = loopSlotAudio.get('slot-a');
+            if (current?.kind !== 'loop' || !current.history) {
+                throw new Error('Missing retained loop history');
+            }
+            const currentHold = current.cacheHold;
+            const alternateHold = current.history.cacheHold;
+            expect(currentHold.release).not.toHaveBeenCalled();
+            expect(alternateHold.release).not.toHaveBeenCalled();
+            if (operation === 'clear') {
+                clearSlot('slot-a');
+            } else {
+                resetLoopStationForProject();
+            }
+            expect(currentHold.release).toHaveBeenCalledExactlyOnceWith();
+            expect(alternateHold.release).toHaveBeenCalledExactlyOnceWith();
+            expect(loopSlotAudio.has('slot-a')).toBe(false);
+        }
+    );
+
+    it('retains history across an aborted later Dub and permits retry after a failed swap', async () => {
+        const { live } = playBase();
+        const first = capture();
+        const later = capture();
+        injectDependencies(beginLoopStationOverdub, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(later.handle),
+        });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        toggleRecord('slot-a');
+        first.firstFrame.resolve(frame);
+        await first.handle.firstFrame;
+        toggleRecord('slot-a');
+        first.complete(createBuffer(2, 80, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.overdubHistory).toBe('undo'));
+        const committed = readSlot('slot-a')?.audioBufferId;
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.overdubHistory).toBe('pending');
+        changeLoopHistory('slot-a', 'undo');
+        expect(readSlot('slot-a')?.audioBufferId).toBe(committed);
+        stopAllSlots();
+        expect(later.handle.dispose).toHaveBeenCalledTimes(1);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'stopped', overdubHistory: 'undo' });
+        triggerSlot('slot-a');
+        const replay = loopSlotAudio.get('slot-a');
+        if (replay?.kind !== 'loop' || !replay.playing) {
+            throw new Error('Missing playback');
+        }
+        const active = replay.playing;
+        vi.mocked(active.replaceBuffer).mockImplementationOnce(() => {
+            throw new Error('replacement failed');
+        });
+        changeLoopHistory('slot-a', 'undo');
+        expect(readSlot('slot-a')).toMatchObject({ audioBufferId: committed, overdubHistory: 'undo' });
+        changeLoopHistory('slot-a', 'undo');
+        expect(readSlot('slot-a')?.overdubHistory).toBe('redo');
+        expect(live.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the prior loop and releases speculative holds if snapshot caching fails', async () => {
+        const { base, live } = playBase();
+        const input = capture();
+        injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => input.handle) });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        toggleRecord('slot-a');
+        input.firstFrame.resolve(frame);
+        await input.handle.firstFrame;
+        toggleRecord('slot-a');
+        audio.holdAudioBufferForSession.mockImplementationOnce(() => {
+            throw new Error('cache unavailable');
+        });
+        input.complete(createBuffer(2, 80, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(input.handle.dispose).toHaveBeenCalledTimes(1));
+        expect(readSlot('slot-a')).toMatchObject({ audioBufferId: 'base', state: 'playing' });
+        expect(audio.buffers.get('base')).toBe(base);
+        expect(live.replaceBuffer).not.toHaveBeenCalled();
+        expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).not.toHaveBeenCalled();
+        expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledTimes(1);
+        expect(audio.openCachedAudioBufferHold.mock.results[2]?.value.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('replaces history only when a later Dub commits over the current audio', async () => {
+        const { base } = playBase();
+        const first = capture();
+        const second = capture();
+        injectDependencies(beginLoopStationOverdub, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(second.handle),
+        });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        const commit = async (input: ReturnType<typeof capture>, value: number) => {
+            toggleRecord('slot-a');
+            input.firstFrame.resolve(frame);
+            await input.handle.firstFrame;
+            toggleRecord('slot-a');
+            const pcm = createBuffer(2, 80, SAMPLE_RATE);
+            pcm.getChannelData(0).fill(value);
+            pcm.getChannelData(1).fill(-value);
+            input.complete(pcm, frame);
         };
+        await commit(first, 0.1);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+        const firstLayers = structuredClone(readSlot('slot-a')?.layers);
+        const firstMix = residentBuffer('slot-a');
+        expect(firstMix.getChannelData(0)).not.toEqual(base.getChannelData(0));
+        await commit(second, 0.2);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(3));
+        changeLoopHistory('slot-a', 'undo');
+        const restored = residentBuffer('slot-a');
+        expect(readSlot('slot-a')?.layers).toEqual(firstLayers);
+        expect(restored.getChannelData(0)).toEqual(firstMix.getChannelData(0));
+        expect(restored.getChannelData(1)).toEqual(firstMix.getChannelData(1));
+    });
 
-        toggleRecord('s1');
-        let next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('recording');
-        loopStationStoreMock.value = next;
+    it.each(['stop', 'clear', 'reset'])(
+        'disposes only the old capture and ignores its late PCM after %s',
+        async (operation) => {
+            const { base, live } = playBase();
+            const old = capture();
+            const next = capture();
+            const startCapture = vi.fn().mockReturnValueOnce(old.handle).mockReturnValueOnce(next.handle);
+            injectDependencies(beginLoopStationOverdub, { startCapture });
+            const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+            toggleRecord('slot-a');
+            old.firstFrame.resolve(frame);
+            await old.handle.firstFrame;
+            toggleRecord('slot-a');
 
-        toggleRecord('s1');
-        next = vi.mocked(loopStationStore.set).mock.calls[1]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('playing');
-        expect(next.slots[0]!.layers).toHaveLength(1);
-        loopStationStoreMock.value = next;
+            if (operation === 'stop') {
+                stopSlot('slot-a');
+                triggerSlot('slot-a');
+            } else {
+                if (operation === 'clear') {
+                    clearSlot('slot-a');
+                } else {
+                    resetLoopStationForProject();
+                }
+                playBase();
+            }
+            expect(old.handle.dispose).toHaveBeenCalledExactlyOnceWith();
+            expect(live.stop).toHaveBeenCalledExactlyOnceWith();
+            toggleRecord('slot-a');
+            old.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
+            await old.handle.terminal;
+            expect(readSlot('slot-a')).toMatchObject({ state: 'overdubbing', audioBufferId: 'base' });
+            expect(readSlot('slot-a')?.layers).toHaveLength(1);
+            expect(next.handle.dispose).not.toHaveBeenCalled();
+            expect(next.handle.stop).not.toHaveBeenCalled();
+            expect(live.replaceBuffer).not.toHaveBeenCalled();
+            expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+            expect(audio.buffers.get('base') === base).toBe(operation === 'stop');
+        }
+    );
 
-        toggleRecord('s1');
-        next = vi.mocked(loopStationStore.set).mock.calls[2]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('overdubbing');
-        loopStationStoreMock.value = next;
+    it('keeps the existing loop playing when overdub feedback is outside its range', () => {
+        playBase();
+        const startCapture = vi.fn(() => capture().handle);
+        injectDependencies(beginLoopStationOverdub, { startCapture });
+        for (const invalid of [-1, 101, Number.NaN]) {
+            toggleRecord('slot-a', invalid);
+        }
+        expect(startCapture).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledTimes(3);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+    });
 
-        toggleRecord('s1');
-        next = vi.mocked(loopStationStore.set).mock.calls[3]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('playing');
-        expect(next.slots[0]!.layers).toHaveLength(2);
+    it('keeps the exact loop playing and its hold intact through input and scheduling failures', async () => {
+        const { base, live } = playBase();
+        const rejected = capture();
+        const swapFailed = capture();
+        const startCapture = vi.fn().mockReturnValueOnce(rejected.handle).mockReturnValueOnce(swapFailed.handle);
+        injectDependencies(beginLoopStationOverdub, { startCapture });
+        const owner = loopSlotAudio.get('slot-a');
+        toggleRecord('slot-a');
+        rejected.firstFrame.reject(new Error('Input permission denied'));
+        rejected.terminal.resolve({ kind: 'failed', reason: 'Input permission denied' });
+        await vi.waitFor(() => expect(rejected.handle.dispose).toHaveBeenCalledTimes(1));
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+        expect(loopSlotAudio.get('slot-a')).toBe(owner);
+        expect(live.replaceBuffer).not.toHaveBeenCalled();
+
+        toggleRecord('slot-a');
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        swapFailed.firstFrame.resolve(frame);
+        await swapFailed.handle.firstFrame;
+        toggleRecord('slot-a');
+        live.replaceBuffer.mockImplementationOnce(() => {
+            throw new Error('The new source failed to start');
+        });
+        swapFailed.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(swapFailed.handle.dispose).toHaveBeenCalledTimes(1));
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+        expect(readSlot('slot-a')?.layers).toHaveLength(1);
+        expect(loopSlotAudio.get('slot-a')).toBe(owner);
+        expect(audio.buffers.get('base')).toBe(base);
+        expect(live.stop).not.toHaveBeenCalled();
+        expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).not.toHaveBeenCalled();
+        expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledExactlyOnceWith();
+        expect(audio.openCachedAudioBufferHold.mock.results[2]?.value.release).toHaveBeenCalledExactlyOnceWith();
     });
 });

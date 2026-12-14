@@ -53,3 +53,9 @@ src/modules/ContentBrowser/presentations/views/Sidebar/__tests__/SamplesTab.spec
    `src/modules/Arrangement/presentations/views/__tests__/`. Remove the marker input's mouse-down propagation
    guard to fail “allows native mouse selection in the marker input without moving the marker”. These cases
    observe focus, selection and action dispatch. Chromium supplies physical keypresses and real replay.
+7. **A focused resize separator loses navigation to the open virtual keyboard (#5962).** Runs: CI; the
+   reviewer reads the affected end-to-end job running `tests/e2e/mixerDockResize.spec.ts` on the head.
+   Focus the Mixer separator with the virtual keyboard open and drive Arrow Down, Home and End. Compare
+   the rendered dock height and its announced value after each key. Removing the focusable-separator
+   navigation allowance from the virtual keyboard's capture handler must fail the both-open case.
+   Check in source that the allowance is limited to arrows and Home/End so other keys retain their owners.

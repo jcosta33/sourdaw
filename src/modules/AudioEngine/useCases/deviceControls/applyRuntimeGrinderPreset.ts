@@ -1,5 +1,5 @@
 import { type RuntimeGrinderPresetInput } from '../../models/RuntimeGrinderPreset';
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 import { sendNativeGrinderNeuralPatch } from '../livePlayback/sendNativeGrinderNeuralPatch';
 
 import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
@@ -21,7 +21,7 @@ export async function applyRuntimeGrinderPreset({
     web,
     native,
 }: GrinderPresetPlaybackInput): Promise<void> {
-    const browser = audioEngine.applyGrinderPreset(trackId, deviceId, web);
+    const browser = readAudioEngine().applyGrinderPreset(trackId, deviceId, web);
     const carried = nativeBuiltinWriteTarget(trackId, deviceId);
     if (carried) {
         await Promise.all([browser, sendNativeGrinderNeuralPatch({ kind: 'write', trackId, deviceId, ...native })]);

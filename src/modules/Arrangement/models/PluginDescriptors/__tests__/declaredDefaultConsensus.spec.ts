@@ -839,8 +839,8 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
         moduleDir: 'src/modules/Knead',
         patchSources: [],
         noPatchReason:
-            'Knead has no `models/` directory at all — the module is handlers, stores and use cases — and no ' +
-            'device-owned parameters, so there are no descriptor defaults to compare.',
+            'Knead has no device-owned DSP descriptor parameters — its `models/` exports are clip-level ' +
+            'pitch-correction and note-blob defaults plus sanitize guards, not descriptor defaults.',
         noPanelReason: 'Knead has no `presentations/` directory; its controls live in the shared mixer strip.',
     },
 };
@@ -1061,6 +1061,16 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
         reason:
             'Measurement output — the detected pitch before anything has been measured. Shares no key with the ' +
             "Tuner's three descriptor parameters.",
+    },
+    {
+        file: 'src/modules/Knead/models/KneadClipDefaults.ts',
+        exportName: 'DEFAULT_KNEAD_CLIP_SETTINGS',
+        reason: 'Clip-level pitch-correction defaults held on clip state, not device-owned DSP descriptor parameters.',
+    },
+    {
+        file: 'src/modules/Knead/models/KneadClipDefaults.ts',
+        exportName: 'DEFAULT_NOTE_BLOB_TUNING',
+        reason: 'Per-note-blob tuning defaults held inside clip blobs, not device-owned DSP descriptor parameters.',
     },
 ];
 
