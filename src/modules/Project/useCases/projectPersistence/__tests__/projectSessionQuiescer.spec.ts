@@ -249,7 +249,7 @@ describe('projectSessionQuiescer — deferred graph repair after teardown failur
         let rejectRepair!: (err: Error) => void;
         mocks.repairRuntimeGraphFromProject.mockImplementationOnce(
             () =>
-                new Promise<void>((_, reject) => {
+                new Promise<void>((_resolve, reject) => {
                     rejectRepair = reject;
                     repairStarted();
                 })
