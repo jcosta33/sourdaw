@@ -9326,9 +9326,6 @@
         }
     },
     "src/modules/AudioEngine/useCases/livePlayback/projectLiveMidiProgramme.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         },
@@ -17123,7 +17120,7 @@
             "count": 1
         },
         "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Toaster/presentations/views/__tests__/ToasterControlKeyboard.integration.spec.tsx": {
