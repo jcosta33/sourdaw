@@ -608,6 +608,30 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(rejoined[1]!.playbackRate.value).toBe(0.5);
             expect(steadyWindow(playback, 9.6)).toEqual([]);
         });
+
+        it('re-emits a stretch ratio reverted back after its retired key was superseded', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 2 })];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 0.5 })];
+            const slowed = steadyWindow(playback, 8.4);
+            expect(slowed).toHaveLength(1);
+            expectStart(slowed[0], { when: 4.2, offset: 0.1, duration: 0.9 });
+            expect(slowed[0]!.playbackRate.value).toBe(0.5);
+
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 2 })];
+            const reverted = steadyWindow(playback, 8.8);
+
+            expectStoppedAt(slowed[0]!, 4.405);
+            expect(reverted).toHaveLength(1);
+            expectStart(reverted[0], { when: 4.4, offset: 0.8, duration: 3.2 });
+            expect(reverted[0]!.playbackRate.value).toBe(2);
+            expect(playback.active).toHaveLength(1);
+            expect(steadyWindow(playback, 9.2)).toEqual([]);
+        });
     });
 
     describe('a cut on one track rejoins its replacement on another', () => {
@@ -653,6 +677,24 @@ describe('scheduleAudioClips — comp parts', () => {
             vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
                 bufferId === 'buf-1' ? original : decoded
             );
+
+            expect(steadyWindow(playback, 9.9)).toEqual([]);
+        });
+
+        it('does not pull a never-emitted part forward when a retired part is muted after onended', () => {
+            const playback = newPlayback();
+            const otherClip = compPart(9.8, 10, 6, { id: 'clip-2', audioBufferId: 'buf-2' });
+            resolvedParts.value = [compPart(8, 9.6, 0), otherClip];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+            sources[0]!.onended?.();
+
+            const original = getCachedAudioBuffer({ bufferId: 'buf-1' });
+            const decoded = { duration: 20 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-1' ? original : decoded
+            );
+            resolvedParts.value = [compPart(8, 9.6, 0, { muted: true }), otherClip];
 
             expect(steadyWindow(playback, 9.9)).toEqual([]);
         });
