@@ -9,13 +9,13 @@ async function runRestore(): Promise<void> {
         if (grinderNeuralLibraryStore.value?.hydrated) {
             return;
         }
-        setGrinderNeuralLibraryState({ loading: true, error: null });
+        setGrinderNeuralLibraryState({ loading: true, error: null, restoreError: null });
         let result: Awaited<ReturnType<typeof restoreGrinderNeuralLibraryResult>>;
         try {
             result = await restoreGrinderNeuralLibraryResult();
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            setGrinderNeuralLibraryState({ loading: false, error: message });
+            setGrinderNeuralLibraryState({ loading: false, error: message, restoreError: message });
             throw error;
         }
 
@@ -27,6 +27,7 @@ async function runRestore(): Promise<void> {
                 hydrated: true,
                 loading: false,
                 error: result.error.message,
+                restoreError: result.error.message,
                 entries: [],
             });
             return;
@@ -36,6 +37,7 @@ async function runRestore(): Promise<void> {
             hydrated: true,
             loading: false,
             error: null,
+            restoreError: null,
             entries: result.entries,
         });
     });

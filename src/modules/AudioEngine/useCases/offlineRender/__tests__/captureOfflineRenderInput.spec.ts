@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, grinderNeuralLibraryStore } from '#/modules/Grinder/stores';
 import { projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
@@ -79,12 +80,13 @@ describe('captureOfflineRenderInput', () => {
 
     afterEach(() => {
         grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     it('does not throw on cold boot for a Grinder carrying NAM digest words, omits nativeDevices, and populates instruments', () => {
         const capturedInstrument = vi.fn(async () => {});
         const captureOfflineInstrument = vi.fn(() => capturedInstrument);
-        setAudioDeviceRuntimeSink({ captureOfflineInstrument });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), captureOfflineInstrument });
 
         const captured = captureOfflineRenderInput(
             { durationBeats: 4, sampleRate: 48_000 },
@@ -109,7 +111,10 @@ describe('captureOfflineRenderInput', () => {
 
     it('skips synchronous native projection for partial digests (Digest1..3 without Digest0), including bypassed/muted tracks and mixed case', () => {
         const capturedInstrument = vi.fn(async () => {});
-        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: vi.fn(() => capturedInstrument),
+        });
 
         for (const scenario of [
             {
@@ -155,7 +160,10 @@ describe('captureOfflineRenderInput', () => {
 
     it('skips synchronous native projection for a legacy scalar-only imported Grinder without digest words', () => {
         const capturedInstrument = vi.fn(async () => {});
-        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: vi.fn(() => capturedInstrument),
+        });
 
         const captured = captureOfflineRenderInput(
             { durationBeats: 4, sampleRate: 48_000 },
@@ -174,7 +182,10 @@ describe('captureOfflineRenderInput', () => {
 
     it('still captures nativeDevices for a built-in Grinder (positive control)', () => {
         const capturedInstrument = vi.fn(async () => {});
-        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: vi.fn(() => capturedInstrument),
+        });
 
         const captured = captureOfflineRenderInput(
             { durationBeats: 4, sampleRate: 48_000 },
@@ -193,7 +204,10 @@ describe('captureOfflineRenderInput', () => {
 
     it('keeps a reverted built-in Grinder carrying stale additive digest words in nativeDevices', () => {
         const capturedInstrument = vi.fn(async () => {});
-        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: vi.fn(() => capturedInstrument),
+        });
 
         const captured = captureOfflineRenderInput(
             { durationBeats: 4, sampleRate: 48_000 },
@@ -218,7 +232,10 @@ describe('captureOfflineRenderInput', () => {
 
     it('keeps a Grinder with incomplete or non-finite legacy scalar keys in nativeDevices instead of forcing Web Audio', () => {
         const capturedInstrument = vi.fn(async () => {});
-        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: vi.fn(() => capturedInstrument),
+        });
 
         const scenarios: readonly { id: string; type?: string; parameterValues: Record<string, number> }[] = [
             {

@@ -13,6 +13,7 @@ import { parseGrinderNamFile } from '../../services/parseGrinderNamFile';
 import {
     DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
     grinderNeuralLibraryStore,
+    setGrinderNeuralLibraryState,
 } from '../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, replaceGrinderProjectParameters, setGrinderParam } from '../../stores/grinderStore';
 import { captureOfflineGrinder } from '../captureOfflineGrinder';
@@ -395,6 +396,77 @@ describe('prepareOfflineGrinder', () => {
 
         await expect(
             prepareOfflineGrinder({ deviceId: 'grinder-legacy-absent', captured, applyPatch })
+        ).resolves.toBeUndefined();
+        expect(applyPatch).not.toHaveBeenCalled();
+    });
+
+    it('fails fast on cold boot and repeat renders for a legacy scalar-only imported Grinder when IndexedDB restore fails', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const legacyParams = makeLegacyScalarOnlyParams(entry);
+        mocks.restoreGrinderNeuralLibraryResult.mockResolvedValueOnce({
+            ok: false,
+            error: { code: 'permission_denied', message: 'Storage access was denied.' },
+        });
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-legacy-restore-failed',
+            device: { parameterValues: legacyParams },
+        });
+        const applyPatch = vi.fn();
+
+        // Cold boot: IndexedDB restore fails, so offline prepare must fail fast rather than silently rendering scalar substitute.
+        await expect(
+            prepareOfflineGrinder({ deviceId: 'grinder-legacy-restore-failed', captured, applyPatch })
+        ).rejects.toThrow(/Imported Grinder NAM content is unavailable.*Storage access was denied/);
+        expect(applyPatch).not.toHaveBeenCalled();
+        expect(restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1);
+
+        // Repeat render after hydrated: true (even after UI error banner clears) must continue to fail fast instead of returning early.
+        setGrinderNeuralLibraryState({ error: null });
+        await expect(
+            prepareOfflineGrinder({ deviceId: 'grinder-legacy-restore-failed', captured, applyPatch })
+        ).rejects.toThrow(/Imported Grinder NAM content is unavailable.*Storage access was denied/);
+        expect(applyPatch).not.toHaveBeenCalled();
+        expect(restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1);
+    });
+
+    it('resolves cleanly on cold boot and repeat renders for a legacy scalar-only imported Grinder when restore succeeds with an empty library', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const legacyParams = makeLegacyScalarOnlyParams(entry);
+        mocks.restoreGrinderNeuralLibraryResult.mockResolvedValueOnce({ ok: true, entries: [] });
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-legacy-empty-ok',
+            device: { parameterValues: legacyParams },
+        });
+        const applyPatch = vi.fn();
+
+        await expect(
+            prepareOfflineGrinder({ deviceId: 'grinder-legacy-empty-ok', captured, applyPatch })
+        ).resolves.toBeUndefined();
+        expect(grinderNeuralLibraryStore.value?.restoreError).toBeNull();
+        await expect(
+            prepareOfflineGrinder({ deviceId: 'grinder-legacy-empty-ok', captured, applyPatch })
+        ).resolves.toBeUndefined();
+        expect(restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1);
+        expect(applyPatch).not.toHaveBeenCalled();
+    });
+
+    it('resolves cleanly for a legacy scalar-only imported Grinder when a non-restore UI error is present and restoreError is null', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [],
+            error: 'Failed to import neural model',
+            restoreError: null,
+        });
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-legacy-ui-error-only',
+            device: { parameterValues: makeLegacyScalarOnlyParams(entry) },
+        });
+        const applyPatch = vi.fn();
+
+        await expect(
+            prepareOfflineGrinder({ deviceId: 'grinder-legacy-ui-error-only', captured, applyPatch })
         ).resolves.toBeUndefined();
         expect(applyPatch).not.toHaveBeenCalled();
     });

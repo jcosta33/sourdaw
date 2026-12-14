@@ -45,6 +45,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -185,6 +186,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -509,6 +511,7 @@ describe('GrinderPanel', () => {
             loading: true,
             importing: true,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -533,6 +536,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
 
@@ -638,6 +642,7 @@ describe('GrinderPanel', () => {
             loading: true,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
         setProjectTracks([grinderTrack(importedParams)]);
@@ -651,6 +656,7 @@ describe('GrinderPanel', () => {
                 loading: false,
                 importing: false,
                 error: null,
+                restoreError: null,
                 entries: [entry],
             });
         });

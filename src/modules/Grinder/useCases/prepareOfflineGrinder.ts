@@ -1,6 +1,7 @@
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 
 import {
+    GRINDER_NAM_UNAVAILABLE_REASON,
     needsGrinderNeuralLibraryRestore,
     resolveGrinderImportedNeuralPatch,
 } from '../models/GrinderNeuralModelContent';
@@ -17,7 +18,8 @@ type PrepareOfflineGrinderInput = {
 };
 
 function formatUnavailableError(reason: string): Error {
-    const libraryError = grinderNeuralLibraryStore.value?.error;
+    const state = grinderNeuralLibraryStore.value;
+    const libraryError = state?.restoreError ?? state?.error;
     if (libraryError) {
         return new Error(`${reason}: ${libraryError}`);
     }
@@ -59,6 +61,10 @@ export async function prepareOfflineGrinder({
 
     const resolved = await resolveWithColdRestore(state.parameterValues, signal);
     if (resolved.status === 'none') {
+        const restoreError = grinderNeuralLibraryStore.value?.restoreError;
+        if (restoreError) {
+            throw new Error(`${GRINDER_NAM_UNAVAILABLE_REASON}: ${restoreError}`);
+        }
         return;
     }
     if (resolved.status === 'unavailable') {

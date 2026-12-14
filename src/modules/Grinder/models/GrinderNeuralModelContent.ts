@@ -12,7 +12,7 @@ import {
 } from './GrinderNeuralProfileParams';
 import { type GrinderImportedNeuralModel, type GrinderNeuralProfile } from './GrinderPatch';
 
-const UNAVAILABLE_REASON = 'Imported Grinder NAM content is unavailable in the neural library';
+export const GRINDER_NAM_UNAVAILABLE_REASON = 'Imported Grinder NAM content is unavailable in the neural library';
 const AMBIGUOUS_REASON = 'Imported Grinder NAM identity is ambiguous in the neural library';
 
 type ResolvedGrinderImportedNeuralAudioPatch = Readonly<{
@@ -75,7 +75,7 @@ function resolveCandidateMatches(
 ): GrinderImportedNeuralPatchResolution {
     if (matches.length === 0) {
         if (carriesDigest) {
-            return { status: 'unavailable', reason: UNAVAILABLE_REASON };
+            return { status: 'unavailable', reason: GRINDER_NAM_UNAVAILABLE_REASON };
         }
         return { status: 'none' };
     }
@@ -84,7 +84,7 @@ function resolveCandidateMatches(
     }
     const firstWithModel = matches.find((entry) => Boolean(entry.profile.model));
     if (!firstWithModel?.profile.model) {
-        return { status: 'unavailable', reason: UNAVAILABLE_REASON };
+        return { status: 'unavailable', reason: GRINDER_NAM_UNAVAILABLE_REASON };
     }
     const modelJson = grinderNeuralModelJson(firstWithModel.profile.model);
     if (matches.some((entry) => !entry.profile.model || grinderNeuralModelJson(entry.profile.model) !== modelJson)) {
@@ -113,7 +113,7 @@ export function resolveGrinderImportedNeuralPatch(
     if (carriesDigest) {
         const digest = recordProfile?.modelDigest;
         if (!digest) {
-            return { status: 'unavailable', reason: UNAVAILABLE_REASON };
+            return { status: 'unavailable', reason: GRINDER_NAM_UNAVAILABLE_REASON };
         }
         const matches = libraryEntries.filter((entry) => canonicalEntryDigest(entry) === digest);
         return resolveCandidateMatches(matches, true);

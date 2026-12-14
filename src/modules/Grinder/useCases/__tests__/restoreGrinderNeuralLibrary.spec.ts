@@ -34,6 +34,7 @@ describe('restoreGrinderNeuralLibrary use case', () => {
 
         const state = grinderNeuralLibraryStore.value;
         expect(state?.error).toBe('Storage access was denied.');
+        expect(state?.restoreError).toBe('Storage access was denied.');
         expect(state?.entries).toEqual([]);
         expect(state?.loading).toBe(false);
         expect(state?.hydrated).toBe(true);
@@ -76,6 +77,7 @@ describe('restoreGrinderNeuralLibrary use case', () => {
 
         const state = grinderNeuralLibraryStore.value;
         expect(state?.error).toBeNull();
+        expect(state?.restoreError).toBeNull();
         expect(state?.entries.map((entry) => entry.id)).toEqual(['imported-1']);
         expect(state?.hydrated).toBe(true);
     });
@@ -163,6 +165,7 @@ describe('restoreGrinderNeuralLibrary use case', () => {
         expect(grinderNeuralLibraryStore.value?.loading).toBe(false);
         expect(grinderNeuralLibraryStore.value?.hydrated).toBe(false);
         expect(grinderNeuralLibraryStore.value?.error).toBe('IndexedDB transaction aborted');
+        expect(grinderNeuralLibraryStore.value?.restoreError).toBe('IndexedDB transaction aborted');
 
         restoreMock.mockResolvedValueOnce({ ok: true, entries: [] });
         await restoreGrinderNeuralLibrary();
@@ -170,6 +173,7 @@ describe('restoreGrinderNeuralLibrary use case', () => {
         expect(grinderNeuralLibraryStore.value?.hydrated).toBe(true);
         expect(grinderNeuralLibraryStore.value?.loading).toBe(false);
         expect(grinderNeuralLibraryStore.value?.error).toBeNull();
+        expect(grinderNeuralLibraryStore.value?.restoreError).toBeNull();
     });
 
     it('deduplicates concurrent restore calls onto one shared promise even when IndexedDB rejects', async () => {
