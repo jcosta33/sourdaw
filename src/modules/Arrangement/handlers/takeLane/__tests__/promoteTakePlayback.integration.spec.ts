@@ -8,9 +8,9 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { resolveTrackClipsWithComping } from '#/modules/AudioEngine/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
-import { resolveTrackClipsWithComping } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
 import {
@@ -34,9 +34,9 @@ import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { createTrack } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { selectTake } from '../../../useCases/comping/selectTake';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { resolveClipsWithComping } from '../../../useCases/resolveComping';
-import { selectTake } from '../../../useCases/comping/selectTake';
 
 let stopBridge: () => void = () => undefined;
 
