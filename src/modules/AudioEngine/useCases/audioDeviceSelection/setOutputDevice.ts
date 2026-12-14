@@ -2,10 +2,9 @@ import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { audioDeviceStore } from '../../stores/audioDeviceStore';
 import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 import { isNativeProgrammeOutputOwned } from '../livePlayback/isNativeProgrammeOutputOwned';
-
-import { audioDeviceStore } from '../../stores/audioDeviceStore';
 
 type AudioContextWithSinkId = AudioContext & {
     setSinkId?: (deviceId: string) => Promise<void>;

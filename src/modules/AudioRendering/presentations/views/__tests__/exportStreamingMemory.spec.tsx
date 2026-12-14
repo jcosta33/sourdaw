@@ -19,8 +19,8 @@ import {
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 
-import { ExportDialog } from '../ExportDialog';
 import { loadExportSettings } from '../../../useCases/loadExportSettings';
+import { ExportDialog } from '../ExportDialog';
 
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);

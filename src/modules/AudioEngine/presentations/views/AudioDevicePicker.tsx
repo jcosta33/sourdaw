@@ -9,8 +9,8 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 
-import { getAudioDevices, type AudioDeviceInfo } from '../../useCases/audioDeviceSelection/getAudioDevices';
 import { audioDeviceStore } from '../../stores/audioDeviceStore';
+import { getAudioDevices, type AudioDeviceInfo } from '../../useCases/audioDeviceSelection/getAudioDevices';
 import { setInputDevice } from '../../useCases/audioDeviceSelection/setInputDevice';
 import { setOutputDevice } from '../../useCases/audioDeviceSelection/setOutputDevice';
 

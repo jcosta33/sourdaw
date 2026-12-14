@@ -2,7 +2,6 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { audioDeviceStore } from '../../../stores/audioDeviceStore';
-
 import { AudioDevicePicker } from '../AudioDevicePicker';
 
 const mockGetAudioDevices = vi.fn(() =>
