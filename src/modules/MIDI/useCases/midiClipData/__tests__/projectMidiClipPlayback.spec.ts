@@ -179,4 +179,13 @@ describe('projectMidiClipPlayback', () => {
         expect(playedFromBeatEight(6, 6, 0)).toEqual(uncut);
         expect(playedFromBeatEight(6, 2, -4)).toEqual(uncut);
     });
+    it('places a looped note and controller at the same non-dyadic content beat on bit-identical beats for export', () => {
+        const played = projectMidiClipPlayback({
+            notes: [kick(0.1166875, 0.25)],
+            controlChanges: [{ id: 'mod', controller: 1, value: 64, beat: 0.1166875, channel: 0 }],
+            clip: { id: 'clip', startBeat: 0.3, endBeat: 4.3, loopEnabled: true, loopLength: 2 },
+        });
+
+        expect(played.controlChanges.map((cc) => cc.beat)).toEqual(played.notes.map((note) => note.startBeat));
+    });
 });

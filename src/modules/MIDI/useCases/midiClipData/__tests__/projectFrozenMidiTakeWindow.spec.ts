@@ -649,4 +649,71 @@ describe('frozen MIDI take in a looping comp fragment', () => {
             ['e', 16.75, 0.25],
         ]);
     });
+
+    describe('frozen MIDI take window non-dyadic boundaries', () => {
+        it('plays a closing pedal lift on fragment [0, 0.1) with sourceEntryBeat 0.05 despite float sum drift', () => {
+            const base = source();
+            const lift = { id: 'lift', controller: 64, value: 0, channel: 0, beat: 0.15 };
+            const beatOffset = 0 - 0.05;
+            expect(0.1 - beatOffset + beatOffset).not.toBe(0.1);
+
+            const result = projectFrozenMidiTakeWindow({
+                source: {
+                    ...base,
+                    sourceEntryBeat: 0.05,
+                    sourceEndBeat: 0.15,
+                    phaseHeadBeat: 0,
+                    rows: {
+                        notes: { present: true, value: [] },
+                        controlChanges: { present: true, value: [lift] },
+                        pitchBends: { present: true, value: [] },
+                    },
+                },
+                fragment: { startBeat: 0, endBeat: 0.1 },
+                absoluteOccurrenceIndex: 0,
+                fromBeat: 0,
+                toBeat: 0.1,
+            });
+
+            expect(result?.closingControlChanges).toEqual([{ ...lift, beat: 0.1 }]);
+        });
+
+        it('places head note, head CC, carried CC and synthetic RPN on exact fragment head 0.05 with sourceEntryBeat 0.2', () => {
+            const base = source();
+            expect(0.2 + (0.05 - 0.2)).not.toBe(0.05);
+
+            const result = projectFrozenMidiTakeWindow({
+                source: {
+                    ...base,
+                    sourceEntryBeat: 0.2,
+                    sourceEndBeat: 1.15,
+                    phaseHeadBeat: 0.05,
+                    rows: {
+                        notes: {
+                            present: true,
+                            value: [{ id: 'head-note', pitch: 60, startBeat: 0.2, duration: 0.5, velocity: 100 }],
+                        },
+                        controlChanges: {
+                            present: true,
+                            value: [
+                                { id: 'rpn-msb', controller: 101, value: 0, channel: 0, beat: 0.05 },
+                                { id: 'rpn-lsb', controller: 100, value: 0, channel: 0, beat: 0.05 },
+                                { id: 'data-msb', controller: 6, value: 12, channel: 0, beat: 0.05 },
+                                { id: 'carried', controller: 64, value: 127, channel: 0, beat: 0.1 },
+                                { id: 'head-cc', controller: 1, value: 64, channel: 0, beat: 0.2 },
+                            ],
+                        },
+                        pitchBends: { present: true, value: [] },
+                    },
+                },
+                fragment: { startBeat: 0.05, endBeat: 1 },
+                absoluteOccurrenceIndex: 0,
+                fromBeat: 0.05,
+                toBeat: 1,
+            });
+
+            expect(result?.notes.map((n) => [n.id, n.startBeat])).toEqual([['head-note', 0.05]]);
+            expect(result?.controlChanges.map((cc) => cc.beat)).toEqual([0.05, 0.05, 0.05, 0.05, 0.05, 0.05]);
+        });
+    });
 });

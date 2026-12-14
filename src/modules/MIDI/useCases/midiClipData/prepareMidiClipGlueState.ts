@@ -12,6 +12,8 @@ import { snapshotMidiClipData } from './snapshotMidiClipData';
 type MidiGlueSource = {
     beatOffset: number;
     clipId: string;
+    timelineEndBeat?: number;
+    timelineStartBeat?: number;
     visibleEndBeat: number;
     visibleStartBeat: number;
 };
@@ -54,9 +56,10 @@ function compareCodeUnits(left: string, right: string): number {
  */
 function closingLineBeatOf(sources: readonly MidiGlueSource[], index: number): number {
     const source = sources[index]!;
-    const ownEnd = source.visibleEndBeat + source.beatOffset;
+    const ownEnd = source.timelineEndBeat ?? source.visibleEndBeat + source.beatOffset;
     const next = sources[index + 1];
-    return next ? Math.min(ownEnd, next.visibleStartBeat + next.beatOffset) : ownEnd;
+    const nextStart = next ? (next.timelineStartBeat ?? next.visibleStartBeat + next.beatOffset) : undefined;
+    return nextStart !== undefined ? Math.min(ownEnd, nextStart) : ownEnd;
 }
 
 function hasIdentityDependentProbability(note: MidiNote): boolean {
@@ -78,6 +81,8 @@ export function prepareMidiClipGlueState({
         sources.some(
             (source) =>
                 !Number.isFinite(source.beatOffset) ||
+                (source.timelineStartBeat !== undefined && !Number.isFinite(source.timelineStartBeat)) ||
+                (source.timelineEndBeat !== undefined && !Number.isFinite(source.timelineEndBeat)) ||
                 !Number.isFinite(source.visibleStartBeat) ||
                 !Number.isFinite(source.visibleEndBeat) ||
                 source.visibleEndBeat <= source.visibleStartBeat
@@ -126,7 +131,7 @@ export function prepareMidiClipGlueState({
             return null;
         }
         const closingLineBeat = closingLineBeatOf(sources, sourceIndex);
-        const glueBeat = source.visibleStartBeat + source.beatOffset;
+        const glueBeat = source.timelineStartBeat ?? source.visibleStartBeat + source.beatOffset;
         const projected = projectMidiClipWindow({
             notes: sourceNotes,
             controlChanges,

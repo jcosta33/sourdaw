@@ -1087,4 +1087,57 @@ describe('prepareMidiClipGlueState', () => {
             expect(target?.data.controlChanges.value.map(({ id }) => id)).toEqual(['pedal']);
         });
     });
+    it('places closing lift, synthetic RPN, carried CC, head CC and head note at exact owner start 0.05 with midiOffsetBeats 0.2', () => {
+        expect(0.2 + (0.05 - 0.2)).not.toBe(0.05);
+        mocks.state.value = {
+            notesByClipId: {
+                'source-b': [{ id: 'head-note', pitch: 60, startBeat: 0.2, duration: 0.5, velocity: 100 }],
+            },
+            ccByClipId: {
+                'source-a': [{ id: 'lift-a', controller: 64, value: 0, beat: 0.05, channel: 0 }],
+                'source-b': [
+                    { id: 'rpn-msb', controller: 101, value: 0, beat: 0.1, channel: 0 },
+                    { id: 'rpn-lsb', controller: 100, value: 0, beat: 0.1, channel: 0 },
+                    { id: 'data-msb', controller: 6, value: 12, beat: 0.1, channel: 0 },
+                    { id: 'carried-pedal', controller: 64, value: 127, beat: 0.15, channel: 0 },
+                    { id: 'head-cc', controller: 1, value: 64, beat: 0.2, channel: 0 },
+                ],
+            },
+            pitchBendByClipId: {},
+        };
+
+        const plan = prepareMidiClipGlueState({
+            sources: [
+                {
+                    clipId: 'source-a',
+                    beatOffset: 0,
+                    timelineStartBeat: 0,
+                    timelineEndBeat: 0.05,
+                    visibleStartBeat: 0,
+                    visibleEndBeat: 0.05,
+                },
+                {
+                    clipId: 'source-b',
+                    beatOffset: 0.05 - 0.2,
+                    timelineStartBeat: 0.05,
+                    timelineEndBeat: 1,
+                    visibleStartBeat: 0.2,
+                    visibleEndBeat: 1.15,
+                },
+            ],
+            targetClipId: 'target',
+        });
+
+        const targetData = plan?.next.clips.at(-1)?.data;
+        expect(targetData?.notes.value.map((n) => [n.id, n.startBeat])).toEqual([['head-note', 0.05]]);
+        expect(targetData?.controlChanges.value.map((cc) => [cc.id, cc.beat])).toEqual([
+            ['lift-a', 0.05],
+            ['cc-glue:target:1:rpn-0', 0.05],
+            ['cc-glue:target:1:rpn-1', 0.05],
+            ['cc-glue:target:1:rpn-2', 0.05],
+            ['cc-glue:target:1:rpn-3', 0.05],
+            ['carried-pedal', 0.05],
+            ['head-cc', 0.05],
+        ]);
+    });
 });

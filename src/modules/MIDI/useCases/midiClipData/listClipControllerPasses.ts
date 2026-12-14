@@ -1,4 +1,4 @@
-import { resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
+import { resolveClipLoopAnchorGeometry, resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
@@ -90,6 +90,8 @@ type ControllerPassContext = {
     loopLengthBeats: number;
     lastPassIndex: number;
     regionStartBeat: number;
+    entryOffsetBeat: number;
+    firstPassStartBeat: number;
     regionEntryBeats: number;
     headOnSeam: boolean;
     headFollowsAPass: boolean;
@@ -101,6 +103,8 @@ function appendIterationWindows(
         loopLengthBeats,
         lastPassIndex,
         regionStartBeat,
+        entryOffsetBeat,
+        firstPassStartBeat,
         regionEntryBeats,
         headOnSeam,
         headFollowsAPass,
@@ -117,10 +121,10 @@ function appendIterationWindows(
     // head window when the pass reaches it, the entry window otherwise.
     const hasWrappedSegment = regionEntryBeats > 0 && passSpanBeats > headSegmentEndBeats;
     const entryWindow: ClipControllerPass = {
-        beatOffset: iterationStartBeat - (regionStartBeat + regionEntryBeats),
+        beatOffset: iterationStartBeat - entryOffsetBeat,
         timelineStartBeat: iterationStartBeat,
-        visibleStartBeat: regionStartBeat + regionEntryBeats,
-        visibleEndBeat: regionStartBeat + regionEntryBeats + headSegmentEndBeats,
+        visibleStartBeat: entryOffsetBeat,
+        visibleEndBeat: entryOffsetBeat + headSegmentEndBeats,
         closingLineBeat: isClosingPass && !hasWrappedSegment ? clip.endBeat : undefined,
     };
     if (iteration > 0 && headOnSeam) {
@@ -134,7 +138,9 @@ function appendIterationWindows(
     }
     passes.push(entryWindow);
     if (hasWrappedSegment) {
-        const wrappedStartBeat = iterationStartBeat + headSegmentEndBeats;
+        const wrappedStartBeat = headOnSeam
+            ? iterationStartBeat + headSegmentEndBeats
+            : firstPassStartBeat + (iteration + 1) * loopLengthBeats;
         const wrappedWindow: ClipControllerPass = {
             beatOffset: wrappedStartBeat - regionStartBeat,
             timelineStartBeat: wrappedStartBeat,
@@ -180,12 +186,26 @@ export function listClipControllerPasses(
         loopOriginBeat: clip.loopOriginBeat,
         loopEnabled: clip.loopEnabled ?? false,
     });
-    const regionStartBeat = midiOffsetBeats - loopAdvanceBeats;
-    const regionEntryBeats =
-        ((loopAdvanceBeats % expansion.loopLengthBeats) + expansion.loopLengthBeats) % expansion.loopLengthBeats;
-    // Classify a fresh restart on the note pass grid without shifting controller windows or their rows.
-    const headOnSeam =
-        regionEntryBeats <= SAME_BEAT_TOLERANCE || expansion.loopLengthBeats - regionEntryBeats <= SAME_BEAT_TOLERANCE;
+    const {
+        remainderBeats: regionEntryBeats,
+        headOnSeam,
+        firstPassStartBeat,
+        regionStartBeat,
+        entryOffsetBeat,
+    } = loopAdvanceBeats === 0
+        ? {
+              remainderBeats: 0,
+              headOnSeam: true,
+              firstPassStartBeat: clip.startBeat,
+              regionStartBeat: midiOffsetBeats,
+              entryOffsetBeat: midiOffsetBeats,
+          }
+        : resolveClipLoopAnchorGeometry({
+              clipStartBeat: clip.startBeat,
+              midiOffsetBeats,
+              loopLengthBeats: expansion.loopLengthBeats,
+              loopAdvanceBeats,
+          });
     // A head cut a whole loop or more past the anchor (a Delete Time over the
     // head, a split's right fragment, a deep start trim) opens on material the
     // loop already ran through, so the clip begins with what that pass left;
@@ -198,6 +218,8 @@ export function listClipControllerPasses(
         loopLengthBeats: expansion.loopLengthBeats,
         lastPassIndex,
         regionStartBeat,
+        entryOffsetBeat,
+        firstPassStartBeat,
         regionEntryBeats,
         headOnSeam,
         headFollowsAPass,

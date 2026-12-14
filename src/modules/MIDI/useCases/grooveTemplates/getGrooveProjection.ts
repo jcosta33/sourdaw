@@ -1,9 +1,14 @@
-import { isBeatInClipLoopWindow, resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
+import {
+    isBeatInClipLoopWindow,
+    resolveClipLoopAnchorGeometry,
+    resolveClipLoopOriginAdvance,
+} from '#/utils/clipLoopOrigin';
 import {
     loopPassGrooveDisplacedNoteStartBeat,
     loopPassNoteEndBeat,
     loopPassNoteOverflowBeats,
-    loopPassNoteStartBeat,
+    loopPassProducedNoteStartBeat,
+    placeClipContentBeat,
 } from '#/utils/loopPassNoteSegments';
 
 import { type GrooveTemplateState } from '../../stores/grooveTemplateStore';
@@ -148,7 +153,7 @@ function segmentLoopPass<Event extends ClipMidiEvent>(
     { startBeat, durationBeats, loopLengthBeats, eventsAreAbsolute }: LoopPassInterval
 ): ProjectedSegment<Event>[] {
     const { iterationStartBeat } = source;
-    const wrappedStartBeat = loopPassNoteStartBeat(startBeat, iterationStartBeat, loopLengthBeats);
+    const wrappedStartBeat = loopPassProducedNoteStartBeat(startBeat, iterationStartBeat, loopLengthBeats);
     const firstEndBeat = loopPassNoteEndBeat(wrappedStartBeat, durationBeats, iterationStartBeat, loopLengthBeats);
     const firstSegments = createProjectedSegment(source, wrappedStartBeat, firstEndBeat, 0);
     const overflowBeats = loopPassNoteOverflowBeats(
@@ -211,6 +216,15 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
         const loopAdvanceBeats = eventsAreAbsolute
             ? 0
             : resolveClipLoopOriginAdvance({ startBeat: clipStartBeat, loopOriginBeat, loopEnabled });
+        const anchorGeometry =
+            !eventsAreAbsolute && loopEnabled && loopLengthBeats > 0 && loopAdvanceBeats !== 0
+                ? resolveClipLoopAnchorGeometry({
+                      clipStartBeat,
+                      midiOffsetBeats,
+                      loopLengthBeats,
+                      loopAdvanceBeats,
+                  })
+                : undefined;
 
         // Order law (#5198 review): the committed clip groove displaces a
         // stored start FIRST and the loop window below reads the GROOVED
@@ -238,9 +252,27 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
             ) {
                 return [];
             }
-            const absoluteStartBeat = eventsAreAbsolute
-                ? event.startBeat
-                : iterationStartBeat + relativeStartBeat + loopAdvanceBeats;
+            let absoluteStartBeat: number;
+            if (eventsAreAbsolute) {
+                absoluteStartBeat = event.startBeat;
+            } else if (!anchorGeometry) {
+                absoluteStartBeat = placeClipContentBeat(event.startBeat, iterationStartBeat, midiOffsetBeats);
+            } else if (anchorGeometry.headOnSeam || event.startBeat >= anchorGeometry.entryOffsetBeat) {
+                const passIndex = Math.round(
+                    (iterationStartBeat - anchorGeometry.firstPassStartBeat) / loopLengthBeats
+                );
+                absoluteStartBeat = placeClipContentBeat(
+                    event.startBeat,
+                    clipStartBeat + passIndex * loopLengthBeats,
+                    anchorGeometry.entryOffsetBeat
+                );
+            } else {
+                absoluteStartBeat = placeClipContentBeat(
+                    event.startBeat,
+                    iterationStartBeat,
+                    anchorGeometry.regionStartBeat
+                );
+            }
             const placedEvent = { ...event, startBeat: absoluteStartBeat };
             const [sequencerProjected = event] = event.sequencerGrooveApplied
                 ? [placedEvent]

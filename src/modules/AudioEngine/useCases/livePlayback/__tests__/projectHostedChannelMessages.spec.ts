@@ -256,6 +256,25 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
         });
     }
 
+    it('orders a closing-line lift ahead of another clip’s head press on the same frame even when clips arrive out of start order', () => {
+        const projectClipControllers: OfflineClipControllerProjector = ({ clip: playing }) =>
+            playing.id === 'clip-0' ? [move(0, 1, true)] : [move(127, 1, false)];
+        const messages = projectHostedChannelMessages({
+            clips: [resolved(1), resolved(0)],
+            source: {
+                ccByClipId: {},
+                pitchBendByClipId: {},
+                projectClipControllers,
+                projectChannelBend: null,
+            },
+            projectBeatToSeconds: identityBeatToSeconds,
+            sampleRate: SAMPLE_RATE,
+            span: { startSeconds: 0, endSeconds: 10 },
+        });
+
+        expect(messages).toEqual([control(1, 0, PEDAL, 0), control(1, 0, PEDAL, 127)]);
+    });
+
     it('B4: two moves ascending by one ulp inside one frame keep their written times', () => {
         const messages = messagesFor([[move(1, 4), move(2, 4.000000000000001)]]);
 
@@ -613,5 +632,47 @@ describe('a clip head and the clip before it, through the live projection (#7685
         expect(events.map(label)).toEqual(['cc1:64', 'on60', 'off60', 'cc1:64', 'on60', 'off60']);
         expect(events[3]?.time).toBe(events[4]?.time);
         expect(events[0]?.time).toBe(events[1]?.time);
+    });
+
+    it('places a controller and a note on one content beat straddling a sample boundary in a loop at one instant, controller first', () => {
+        const fixture: Fixture = { name: 'loop sample boundary', tempo: 120, changes: [], offset: 0, start: 0.3 };
+        const looped = clip({
+            id: 'clip-loop',
+            startBeat: fixture.start,
+            endBeat: fixture.start + 4,
+            midiOffsetBeats: fixture.offset,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        const events = hostedEvents(fixture, [looped], {
+            notes: { 'clip-loop': [{ id: 'n', pitch: 60, startBeat: 0.1166875, duration: 0.25, velocity: 100 }] },
+            controllers: { 'clip-loop': [{ id: 'mod', controller: 1, value: 64, beat: 0.1166875, channel: 0 }] },
+        });
+
+        expect(events.map(label)).toEqual(['cc1:64', 'on60', 'off60', 'cc1:64', 'on60', 'off60']);
+        expect(events[0]?.time).toBe(events[1]?.time);
+        expect(events[3]?.time).toBe(events[4]?.time);
+    });
+
+    it('emits closing lift then head press on the same frame when abutting clips are given out of start order', () => {
+        const fixture = undershoots[0]!;
+        const { start, offset } = fixture;
+        const { clips } = abutting(fixture);
+        const [first, second] = clips;
+
+        const events = hostedEvents(fixture, [second!, first!], {
+            controllers: {
+                'clip-a': [sustain('a-down', 0, 127), sustain('a-up', CLIP_BEATS, 0)],
+                'clip-b': [sustain('b-down', offset, 127)],
+            },
+        });
+
+        expect(events.map(label)).toEqual(['cc64:127', 'cc64:0', 'cc64:127']);
+        expect(events.map((event) => event.time)).toEqual([
+            secondsOf(fixture, start - CLIP_BEATS),
+            secondsOf(fixture, start),
+            secondsOf(fixture, start),
+        ]);
     });
 });

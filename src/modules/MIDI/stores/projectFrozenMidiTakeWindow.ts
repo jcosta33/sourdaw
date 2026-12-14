@@ -93,12 +93,14 @@ function sourceWindowAt(
     endBeat: number
 ): SourceWindow | null {
     const beatOffset = anchorBeat - source.sourceEntryBeat;
-    const visibleStartBeat = Math.max(startBeat - beatOffset, source.readStartBeat ?? -Infinity);
+    const requestedStartBeat = startBeat - beatOffset;
+    const visibleStartBeat = Math.max(requestedStartBeat, source.readStartBeat ?? -Infinity);
     const visibleEndBeat = Math.min(endBeat - beatOffset, source.readEndBeat ?? Infinity);
     if (visibleStartBeat >= visibleEndBeat) {
         return null;
     }
-    return { beatOffset, timelineStartBeat: visibleStartBeat + beatOffset, visibleStartBeat, visibleEndBeat };
+    const timelineStartBeat = visibleStartBeat === requestedStartBeat ? startBeat : visibleStartBeat + beatOffset;
+    return { beatOffset, timelineStartBeat, visibleStartBeat, visibleEndBeat };
 }
 
 function projectWindowNotes(notes: readonly MidiNote[], window: SourceWindow): MidiNoteWindowRow[] {
@@ -309,7 +311,10 @@ export function projectFrozenMidiTakeWindow({
     if (!window) {
         return { ...empty, notes: folded };
     }
-    if (visibleEndBeat === fragment.endBeat && window.visibleEndBeat + window.beatOffset === fragment.endBeat) {
+    if (
+        visibleEndBeat === fragment.endBeat &&
+        Math.abs(window.visibleEndBeat + window.beatOffset - fragment.endBeat) <= SAME_BEAT_TOLERANCE
+    ) {
         window.closingLineBeat = fragment.endBeat;
     }
     const projected = projectMidiClipWindow({
@@ -324,7 +329,7 @@ export function projectFrozenMidiTakeWindow({
         source,
         absoluteOccurrenceIndex,
         window.visibleStartBeat,
-        window.visibleStartBeat + window.beatOffset
+        window.timelineStartBeat
     );
     collectProjectedControllersAndBends(source, window, { projected, synthetic }, { collectController, collectBend });
     return {

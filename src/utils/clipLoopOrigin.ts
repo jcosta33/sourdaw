@@ -68,6 +68,50 @@ type ClipLoopedOffsetInput = Readonly<{
     configuredLoopLengthBeats: number | undefined;
 }>;
 
+/** Positive phase inside `[0, divisor)`, avoiding `+ divisor` rounding noise when already nonnegative. */
+export function positiveLoopModulo(value: number, divisor: number): number {
+    const phase = value % divisor;
+    if (phase < 0) {
+        return (phase + divisor) % divisor;
+    }
+    return phase === 0 ? 0 : phase;
+}
+
+export type ClipLoopAnchorGeometry = Readonly<{
+    remainderBeats: number;
+    headOnSeam: boolean;
+    firstPassStartBeat: number;
+    regionStartBeat: number;
+    entryOffsetBeat: number;
+}>;
+
+/**
+ * Shared anchor-pass geometry for note and controller loop projections:
+ * entry window offset, anchor-grid first pass start, and wrapped region start.
+ */
+export function resolveClipLoopAnchorGeometry({
+    clipStartBeat,
+    midiOffsetBeats,
+    loopLengthBeats,
+    loopAdvanceBeats,
+}: {
+    clipStartBeat: number;
+    midiOffsetBeats: number;
+    loopLengthBeats: number;
+    loopAdvanceBeats: number;
+}): ClipLoopAnchorGeometry {
+    const remainderBeats = positiveLoopModulo(loopAdvanceBeats, loopLengthBeats);
+    const headOnSeam =
+        remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
+        loopLengthBeats - remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+    const headPastSeamBeats = headOnSeam ? 0 : remainderBeats;
+    const firstPassStartBeat = clipStartBeat - headPastSeamBeats;
+    const regionStartBeat = midiOffsetBeats - loopAdvanceBeats;
+    const wholeLoops = Math.round((loopAdvanceBeats - remainderBeats) / loopLengthBeats);
+    const entryOffsetBeat = wholeLoops === 0 ? midiOffsetBeats : midiOffsetBeats - wholeLoops * loopLengthBeats;
+    return { remainderBeats, headOnSeam, firstPassStartBeat, regionStartBeat, entryOffsetBeat };
+}
+
 /**
  * The content offset a looped clip stores: `offsetBeats` itself while the loop
  * is off, and its phase inside `[0, loopLength)` while the loop is on — the
@@ -95,11 +139,7 @@ export function resolveLoopedOffsetBeats({
     });
     // `%` is exact, so a figure already inside the loop keeps its exact value; only a negative phase is lifted.
     // Adding the loop length to a phase that needs no lift would leave float noise the writers shift rows by.
-    const phase = offsetBeats % loopLengthBeats;
-    if (phase < 0) {
-        return (phase + loopLengthBeats) % loopLengthBeats;
-    }
-    return phase === 0 ? 0 : phase;
+    return positiveLoopModulo(offsetBeats, loopLengthBeats);
 }
 
 /**
@@ -384,7 +424,7 @@ export function resolveClipLoopPassGrid({
     if (advanceBeats === 0 || !(loopLengthBeats > 0)) {
         return { firstPassStartBeat: startBeat, passCount: iterationCount, passesAheadOfAnchor: 0 };
     }
-    const remainderBeats = ((advanceBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
+    const remainderBeats = positiveLoopModulo(advanceBeats, loopLengthBeats);
     const headOnSeam =
         remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
         loopLengthBeats - remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
