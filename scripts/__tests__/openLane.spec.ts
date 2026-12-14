@@ -21,7 +21,6 @@ import {
     laneDirectoryName,
     openLane,
     parseOpenLaneArgs,
-    FIRST_INSTALL_COMMAND,
     runAuthorIdentityStamp,
     runCli,
     shellCli,
@@ -37,6 +36,9 @@ import { runSharedConfigWrite } from '../sharedGitConfig.ts';
 import { readLaneStack, writeLaneStack } from '../stackedLanes.ts';
 
 import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';
+
+const EXPECTED_FIRST_INSTALL_LINE =
+    'install dependencies before pnpm scripts: node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile';
 
 /**
  * `lane:open` is the one delivery script that must never touch GitHub: it runs before the issue
@@ -466,11 +468,7 @@ describe('guidance at lane opening', () => {
         const lane = openLane('fix', undefined, 'quiet', 'glm-5.3', f.port);
 
         expect(f.git('rev-parse', 'fix/quiet')).toBe(f.head);
-        expect(logs).toEqual([
-            'authoring model: glm-5.3',
-            `install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`,
-            lane,
-        ]);
+        expect(logs).toEqual(['authoring model: glm-5.3', EXPECTED_FIRST_INSTALL_LINE, lane]);
     });
 
     it('keeps equal CRLF checkouts quiet even though the committed blobs use LF', () => {
@@ -485,11 +483,7 @@ describe('guidance at lane opening', () => {
         const lane = openLane('fix', undefined, 'crlf', 'glm-5.3', f.port);
 
         expect(readFileSync(join(lane, 'AGENTS.md'), 'utf8')).toBe('Root guidance.\r\n');
-        expect(logs).toEqual([
-            'authoring model: glm-5.3',
-            `install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`,
-            lane,
-        ]);
+        expect(logs).toEqual(['authoring model: glm-5.3', EXPECTED_FIRST_INSTALL_LINE, lane]);
     });
 
     it('warns when fetched main has new guidance even with a clean primary', () => {
@@ -511,7 +505,7 @@ describe('guidance at lane opening', () => {
                 `differs from the opened lane at ${JSON.stringify(path)}. Read AGENTS.md and applicable nested AGENTS.md and .agents/skills Markdown at ${head} in ${JSON.stringify(lane)}`
             ),
             'claim the issue before starting work: pnpm issue:claim 12',
-            `install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`,
+            EXPECTED_FIRST_INSTALL_LINE,
             lane,
         ]);
         expect(logs.join('\n')).not.toContain('Additional private fixture guidance.');
@@ -746,7 +740,7 @@ describe('lane open', () => {
         expect(logs).toEqual([
             'authoring model: glm-5.3',
             'claim the issue before starting work: pnpm issue:claim 12',
-            `install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`,
+            EXPECTED_FIRST_INSTALL_LINE,
             path,
         ]);
         expect(calls.some((call) => call.includes('gh'))).toBe(false);
@@ -755,7 +749,9 @@ describe('lane open', () => {
     it('prints the guarded direct-Node first-install command before the final path line while keeping path last', () => {
         const { port, logs } = fakePort();
         const path = openLane('fix', 12, 'work', 'glm-5.3', port);
-        expect(logs.at(-2)).toBe(`install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`);
+        expect(logs.at(-2)).toBe(
+            'install dependencies before pnpm scripts: node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile'
+        );
         expect(logs.at(-1)).toBe(path);
     });
 
@@ -788,11 +784,7 @@ describe('lane open', () => {
         expect(calls).toContain('add:/repo/.agents/worktrees/fix--cleanup:fix/cleanup');
         expect(calls).toContain('model:fix/cleanup:glm-5.3');
         expect(calls).toContain('lock:/repo/.agents/worktrees/fix--cleanup');
-        expect(logs).toEqual([
-            'authoring model: glm-5.3',
-            `install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`,
-            path,
-        ]);
+        expect(logs).toEqual(['authoring model: glm-5.3', EXPECTED_FIRST_INSTALL_LINE, path]);
     });
 
     it('gives an issue lane and an issueless lane different directories', () => {
@@ -872,7 +864,7 @@ describe('lane open', () => {
         ]);
         expect(logs).toEqual([
             'authoring model: glm-5.3-flash',
-            `install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`,
+            EXPECTED_FIRST_INSTALL_LINE,
             '/repo/.agents/worktrees/fix--cleanup',
         ]);
     });
@@ -1486,11 +1478,7 @@ describe('lane open records the authoring model', () => {
         const path = openLane('fix', undefined, 'flash', 'glm-5.3-flash', port);
 
         expect(calls).toContain('model:fix/flash:glm-5.3-flash');
-        expect(logs).toEqual([
-            'authoring model: glm-5.3-flash',
-            `install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`,
-            path,
-        ]);
+        expect(logs).toEqual(['authoring model: glm-5.3-flash', EXPECTED_FIRST_INSTALL_LINE, path]);
     });
 
     it('persists branch.<branch>.sourdaw-author-model in the primary root next to stack lineage', () => {
