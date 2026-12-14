@@ -28,6 +28,7 @@ import { createFreshProjectMetadata } from '../createFreshProjectMetadata';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { markOutgoingProjectDirtyAfterAbort } from './helpers/markOutgoingProjectDirtyAfterAbort';
+import { retainedProjectTransition } from './helpers/retainedProjectTransition';
 import {
     resetCrdtProjectWithTransportStopped,
     type OutgoingProjectDisposition,
@@ -56,21 +57,13 @@ type NewProjectAuthority = Pick<ReplacedProject, 'finalize'> & {
 type ActivateNewProjectInput = {
     name: string;
     outgoingProject: OutgoingProjectDisposition;
-    previousTransientState: Pick<ProjectStoreState, 'initialized' | 'loading'> | null;
     shouldProceed: () => boolean;
     transaction: ProjectLoadTransaction;
 };
 
-function failNewProjectActivation({
-    previousTransientState,
-    transaction,
-}: Pick<ActivateNewProjectInput, 'previousTransientState' | 'transaction'>): void {
+function failNewProjectActivation({ transaction }: Pick<ActivateNewProjectInput, 'transaction'>): void {
     if (transaction.isCurrent() || transaction.canActivate()) {
-        const project = projectStore.value;
-        if (project && previousTransientState) {
-            projectStore.set({ ...project, ...previousTransientState });
-            // A take the replacement's stop committed while `loading` hid it
-            // from `markDirty` belongs to the project that stays open.
+        if (retainedProjectTransition.restoreAfterAbort()) {
             markOutgoingProjectDirtyAfterAbort();
         }
     }
@@ -117,7 +110,8 @@ async function settleAbandonedNewProjectReset(replaced: ReplacedProject | null):
 function restorePreviousProjectRuntime(): void {
     let stripsRestored = false;
     try {
-        stripsRestored = ensureTrackStrips().status === 'ready';
+        stripsRestored =
+            retainedProjectTransition.runWithoutOutgoingEditTracking(() => ensureTrackStrips()).status === 'ready';
     } catch (error) {
         logger.warn('[newProject] Previous audio graph restoration failed:', error);
     }
@@ -168,7 +162,6 @@ async function prepareNewProjectSwitch({
 async function switchToNewProject({
     name,
     outgoingProject,
-    previousTransientState,
     shouldProceed,
     transaction,
 }: ActivateNewProjectInput): Promise<NewProjectAuthority | null> {
@@ -185,7 +178,7 @@ async function switchToNewProject({
     try {
         const audioReady = await prepareNewProjectSwitch({ shouldProceed, transaction });
         if (audioReady === null) {
-            failNewProjectActivation({ previousTransientState, transaction });
+            failNewProjectActivation({ transaction });
             transaction.abandon();
             return null;
         }
@@ -194,17 +187,17 @@ async function switchToNewProject({
         try {
             await stopPlayback();
             if (!shouldContinue()) {
-                failNewProjectActivation({ previousTransientState, transaction });
+                failNewProjectActivation({ transaction });
                 return null;
             }
             stopActiveAutoSave();
             previousPersistenceStopped = true;
             graphTeardownStarted = true;
-            resetAudioGraph();
+            retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
             await unloadPluginsBeforeProjectSwitch();
             if (!shouldContinue()) {
                 restorePreviousProjectRuntime();
-                failNewProjectActivation({ previousTransientState, transaction });
+                failNewProjectActivation({ transaction });
                 return null;
             }
             // The reset refuses a transport rolling at the switch itself, and
@@ -223,10 +216,11 @@ async function switchToNewProject({
                 // previous project is intact and this is an ordinary abort.
                 logger.warn(`[newProject] Project reset refused (${reset.reason})`);
                 restorePreviousProjectRuntime();
-                failNewProjectActivation({ previousTransientState, transaction });
+                failNewProjectActivation({ transaction });
                 return null;
             }
             replaced = reset;
+            retainedProjectTransition.commitAuthority();
             // Point of no return: the fresh project owns the document now, so
             // the old project's latched pedals can no longer be replayed.
             forgetProjectLatchedPedals();
@@ -244,7 +238,7 @@ async function switchToNewProject({
         if (graphTeardownStarted || previousPersistenceStopped) {
             restorePreviousProjectRuntime();
         }
-        failNewProjectActivation({ previousTransientState, transaction });
+        failNewProjectActivation({ transaction });
         transaction.abandon();
         return null;
     }
@@ -407,11 +401,8 @@ export function newProject(
 ): Promise<boolean> {
     const transaction = runProjectLoadTransaction();
     const currentProject = projectStore.value;
-    const previousTransientState = currentProject
-        ? { initialized: currentProject.initialized, loading: currentProject.loading }
-        : null;
     if (currentProject) {
-        projectStore.set({ ...currentProject, loading: true, initialized: false });
+        retainedProjectTransition.claimLoading(currentProject, { loading: true, initialized: false });
     }
-    return activateNewProject({ name, outgoingProject, previousTransientState, shouldProceed, transaction });
+    return activateNewProject({ name, outgoingProject, shouldProceed, transaction });
 }

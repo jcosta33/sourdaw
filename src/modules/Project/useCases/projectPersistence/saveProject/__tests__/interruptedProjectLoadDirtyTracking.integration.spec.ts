@@ -737,6 +737,138 @@ describe('interrupted project load dirty tracking', () => {
         });
     });
 
+    describe('ordinary outgoing edits during pre-switch waits and overlapping replacements', () => {
+        it('marks the surviving project dirty when an ordinary edit lands during a pre-switch wait before abort', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            mockPrepareCachedAudioBuffersFromIdb.mockClear();
+            const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            mockPrepareCachedAudioBuffersFromIdb.mockReturnValueOnce(bufferRead.promise);
+
+            const replacement = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({
+                    name: INCOMING_PROJECT_NAME,
+                    trackId: 'incoming-track',
+                    trackName: INCOMING_TRACK_NAME,
+                }),
+                transaction: loadTransaction(),
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+            editTheArrangement();
+            expect(projectStore.value?.dirty).toBe(false);
+
+            bufferRead.reject(new Error('idb buffer read failed'));
+            await expect(replacement).resolves.toEqual({ status: 'aborted' });
+
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+        });
+
+        it('keeps the incoming project clean when an ordinary edit landed during a pre-switch wait before commit', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            mockPrepareCachedAudioBuffersFromIdb.mockClear();
+            const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            mockPrepareCachedAudioBuffersFromIdb.mockReturnValueOnce(bufferRead.promise);
+
+            const replacement = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({
+                    name: INCOMING_PROJECT_NAME,
+                    trackId: 'incoming-track',
+                    trackName: INCOMING_TRACK_NAME,
+                }),
+                transaction: loadTransaction(),
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+            editTheArrangement();
+            bufferRead.resolve({ cancel: vi.fn(), publish: vi.fn() });
+
+            await expect(replacement).resolves.toMatchObject({ status: 'committed' });
+            expect(projectStore.value).toMatchObject({
+                name: INCOMING_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: false,
+            });
+        });
+
+        it('restores original ready flags when overlapping replaceProjectData requests both abort', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            mockPrepareCachedAudioBuffersFromIdb.mockClear();
+            const firstRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            const secondRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            mockPrepareCachedAudioBuffersFromIdb
+                .mockReturnValueOnce(firstRead.promise)
+                .mockReturnValueOnce(secondRead.promise);
+
+            let firstSuperseded = false;
+            let firstAbandoned = false;
+            const firstTx: ProjectLoadTransaction = {
+                prepare: () => Promise.resolve(true),
+                activate: () => !firstSuperseded && !firstAbandoned,
+                abandon: () => {
+                    firstAbandoned = true;
+                },
+                canActivate: () => !firstSuperseded && !firstAbandoned,
+                isCurrent: () => !firstSuperseded && !firstAbandoned,
+                signal: new AbortController().signal,
+            };
+
+            let secondAbandoned = false;
+            const secondTx: ProjectLoadTransaction = {
+                prepare: () => {
+                    firstSuperseded = true;
+                    return Promise.resolve(true);
+                },
+                activate: () => !secondAbandoned,
+                abandon: () => {
+                    secondAbandoned = true;
+                },
+                canActivate: () => !secondAbandoned,
+                isCurrent: () => !secondAbandoned,
+                signal: new AbortController().signal,
+            };
+
+            const first = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({ name: 'First Incoming', trackId: 't1', trackName: 'T1' }),
+                transaction: firstTx,
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+            const second = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({ name: 'Second Incoming', trackId: 't2', trackName: 'T2' }),
+                transaction: secondTx,
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(2));
+
+            firstRead.resolve(null);
+            await expect(first).resolves.toEqual({ status: 'aborted' });
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false });
+
+            secondRead.reject(new Error('second read failed'));
+            await expect(second).resolves.toEqual({ status: 'aborted' });
+
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: false,
+            });
+
+            editTheArrangement();
+            expect(projectStore.value?.dirty).toBe(true);
+        });
+    });
+
     /**
      * A take that a replacement's own stop commits lands while `loading` is
      * true, so `markDirty` ignores it. Whether that leaves the project dirty

@@ -1,5 +1,7 @@
 import { countSettledTakes } from '#/modules/Transport/useCases';
 
+import { retainedProjectTransition } from './retainedProjectTransition';
+
 /**
  * The settled-take count the open project owes nothing for: read at the
  * snapshot of its last successful save, moved up when the user chose to
@@ -18,6 +20,7 @@ function markSavedThrough(settledCount: number): void {
     if (settledCount > savedThroughCount) {
         savedThroughCount = settledCount;
     }
+    retainedProjectTransition.clearPendingOutgoingEdit();
 }
 
 export const unsavedClosedTakes = {

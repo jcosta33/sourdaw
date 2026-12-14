@@ -12,6 +12,7 @@ import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
 
 import { setAutoSaveHandle } from './autoSaveHandle';
 import { markOutgoingProjectDirtyAfterAbort } from './markOutgoingProjectDirtyAfterAbort';
+import { retainedProjectTransition } from './retainedProjectTransition';
 import {
     replaceCrdtProjectWithTransportStopped,
     type OutgoingProjectDisposition,
@@ -48,7 +49,8 @@ type SwitchState = {
 function restorePreviousAudioGraph(): void {
     let stripsRestored = false;
     try {
-        stripsRestored = ensureTrackStrips().status === 'ready';
+        stripsRestored =
+            retainedProjectTransition.runWithoutOutgoingEditTracking(() => ensureTrackStrips()).status === 'ready';
     } catch (error) {
         logger.error(new Error('[loadProject] Previous audio graph restoration failed', { cause: error }));
     }
@@ -107,8 +109,9 @@ function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransact
         state.previousTransientState &&
         shouldRestoreTransientState(state.previousTransientState, state.claimedProjectState, project, current)
     ) {
-        projectStore.set({ ...project, ...state.previousTransientState });
-        markOutgoingProjectDirtyAfterAbort();
+        if (retainedProjectTransition.restoreAfterAbort()) {
+            markOutgoingProjectDirtyAfterAbort();
+        }
     }
     if (explicit && state.graphTeardownStarted) {
         restorePreviousAudioGraph();
@@ -146,7 +149,7 @@ async function teardownBeforeDirectorySwitch(
         }
     }
     onGraphTeardownStarted();
-    resetAudioGraph();
+    retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
     if (explicit) {
         await unloadPluginsBeforeProjectSwitch();
         if (!canProceedBeforeSwitch()) {
@@ -161,16 +164,11 @@ function claimLoadingTransition(state: SwitchState): void {
     // current offsets, so working-view persistence can flush before the
     // authority switch resets root projections.
     const outgoingProjectState = projectStore.value;
-    if (!outgoingProjectState || outgoingProjectState.loading) {
+    if (!outgoingProjectState || (outgoingProjectState.loading && !retainedProjectTransition.hasActiveClaim())) {
         return;
     }
-    state.previousTransientState = {
-        initialized: outgoingProjectState.initialized,
-        loading: outgoingProjectState.loading,
-    };
-    const claimedState = { ...outgoingProjectState, loading: true };
-    state.claimedProjectState = claimedState;
-    projectStore.set(claimedState);
+    state.previousTransientState = retainedProjectTransition.claimLoading(outgoingProjectState, { loading: true });
+    state.claimedProjectState = projectStore.value;
     state.loadingSetByThisLoad = true;
 }
 
@@ -261,6 +259,7 @@ export async function switchToDirectoryDocument({
             throw new Error(`[loadProject] Project directory replacement refused (${reset.reason})`);
         }
         state.replaced = reset;
+        retainedProjectTransition.commitAuthority();
         forgetProjectLatchedPedals();
         return { status: 'replaced', replaced: reset, loadingSetByThisLoad: state.loadingSetByThisLoad };
     } catch (error) {

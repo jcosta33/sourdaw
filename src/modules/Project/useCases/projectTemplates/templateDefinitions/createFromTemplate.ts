@@ -9,6 +9,8 @@ import { settleProjectSwitchPluginTeardown, unloadPluginsBeforeProjectSwitch } f
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 
 import { projectStore } from '../../../stores/projectStore';
+import { markOutgoingProjectDirtyAfterAbort } from '../../projectPersistence/helpers/markOutgoingProjectDirtyAfterAbort';
+import { retainedProjectTransition } from '../../projectPersistence/helpers/retainedProjectTransition';
 import { setAutoSaveHandle } from '../../projectPersistence/helpers/autoSaveHandle';
 import { markProjectDurabilityPending } from '../../projectPersistence/helpers/markProjectDurabilityPending';
 import {
@@ -28,13 +30,14 @@ import { templates } from './helpers';
 
 function restoreAudioGraph(templateId: string): void {
     try {
-        resetAudioGraph();
+        retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
     } catch (error) {
         logger.warn(`[createFromTemplate] Failed to reset graph while recovering "${templateId}":`, error);
     }
     let stripsRestored = false;
     try {
-        stripsRestored = ensureTrackStrips().status === 'ready';
+        stripsRestored =
+            retainedProjectTransition.runWithoutOutgoingEditTracking(() => ensureTrackStrips()).status === 'ready';
     } catch (error) {
         logger.warn(`[createFromTemplate] Failed to rebuild graph while recovering "${templateId}":`, error);
     }
@@ -83,6 +86,14 @@ async function finalizeTemplatePersistence(templateId: string, replaced: Replace
     restorePersistence();
 }
 
+function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): void {
+    if (transaction.isCurrent() || transaction.canActivate()) {
+        if (retainedProjectTransition.restoreAfterAbort()) {
+            markOutgoingProjectDirtyAfterAbort();
+        }
+    }
+}
+
 /** Prepare and activate the template's transition unless a newer one or the caller withdrew it. */
 async function activateTemplateTransition(
     templateId: string,
@@ -92,6 +103,7 @@ async function activateTemplateTransition(
     const prepared = await transaction.prepare();
     const activated = prepared && shouldProceed() && transaction.activate();
     if (!activated) {
+        restoreRetainedProjectOnAbort(transaction);
         transaction.abandon();
         // Every false return here silently kicks the user back to the
         // LaunchScreen with a generic toast — without this line the field
@@ -146,17 +158,19 @@ export async function createFromTemplate(
         await stopPlayback();
         if (!shouldContinue()) {
             logger.info(`[createFromTemplate] superseded during stopPlayback for "${templateId}"`);
+            restoreRetainedProjectOnAbort(transaction);
             releaseRuntimeTransition();
             return false;
         }
         stopActiveAutoSave();
         persistenceStopped = true;
         graphWasReset = true;
-        resetAudioGraph();
+        retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
         await unloadPluginsBeforeProjectSwitch();
         if (!shouldContinue()) {
             restoreAudioGraph(templateId);
             restorePersistence();
+            restoreRetainedProjectOnAbort(transaction);
             releaseRuntimeTransition();
             return false;
         }
@@ -176,10 +190,12 @@ export async function createFromTemplate(
             logger.warn(`[createFromTemplate] Project reset refused for "${templateId}" (${reset.reason})`);
             restoreAudioGraph(templateId);
             restorePersistence();
+            restoreRetainedProjectOnAbort(transaction);
             releaseRuntimeTransition();
             return false;
         }
         replaced = reset;
+        retainedProjectTransition.commitAuthority();
         // Point of no return: the template owns the document now, so the
         // previous project's latched pedals can no longer be replayed. Above
         // this line `restoreAudioGraph` still puts the old graph back.
@@ -220,7 +236,6 @@ export async function createFromTemplate(
         releaseRuntimeTransition();
         return true;
     } catch (error) {
-        transaction.abandon();
         // Past the authority switch there is nothing to restore: the previous
         // project is out of the stores, and restarting autosave would compact
         // the half-built template over it on disk.
@@ -230,6 +245,10 @@ export async function createFromTemplate(
         if (persistenceStopped && !authorityReplaced) {
             restorePersistence();
         }
+        if (!authorityReplaced) {
+            restoreRetainedProjectOnAbort(transaction);
+        }
+        transaction.abandon();
         releaseRuntimeTransition?.();
         // The reset marker is settled on every path past the switch. A failed
         // build leaves the replacement non-durable and finalization is what

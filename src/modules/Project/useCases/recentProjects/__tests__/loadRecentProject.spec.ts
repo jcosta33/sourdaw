@@ -9,6 +9,8 @@ import {
 import { compactProject, resetCrdtProject, startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
@@ -23,6 +25,7 @@ import { loadProject } from '../../projectPersistence/loadProject';
 import { prepareProjectDirectoryRead } from '../../projectPersistence/projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectPersistence/projectIdentityTransitionDependencies';
 import { saveProject } from '../../projectPersistence/saveProject/saveProject';
+import { initProjectDirtyTracking } from '../../projectPersistence/saveProject/initProjectDirtyTracking';
 import { loadRecentProject } from '../loadRecentProject';
 
 const documentIdentity = vi.hoisted(() => ({ epoch: 0 }));
@@ -1046,6 +1049,43 @@ describe('loadRecentProject', () => {
                 configurable: true,
                 value: previousPicker,
             });
+        }
+    });
+
+    it('reflects an ordinary outgoing edit made during a pre-switch wait when the recent load fails', async () => {
+        vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+        const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => number } | null>();
+        vi.mocked(prepareCachedAudioBuffersFromIdb).mockReturnValueOnce(bufferRead.promise);
+
+        projectStore.set({
+            ...structuredClone(defaultProjectStoreState),
+            name: 'Outgoing Project',
+            loading: false,
+            initialized: true,
+            dirty: false,
+        });
+        trackStore.set(structuredClone(defaultTrackState));
+        const stopDirtyTracking = initProjectDirtyTracking();
+        try {
+            const loading = loadRecentProject('failing-recent');
+            await vi.waitFor(() => expect(prepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+            trackStore.set({ ...structuredClone(defaultTrackState), selectedTrackId: 'edited-track' });
+            tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+            expect(projectStore.value?.dirty).toBe(false);
+
+            bufferRead.reject(new Error('idb buffer read failed'));
+
+            await expect(loading).resolves.toBe('failed');
+            expect(projectStore.value).toMatchObject({
+                name: 'Outgoing Project',
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+        } finally {
+            stopDirtyTracking();
         }
     });
 });

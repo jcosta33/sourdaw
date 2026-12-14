@@ -33,6 +33,7 @@ import {
     type ReplacedProject,
 } from './resetCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './resetModuleStoresToDefault';
+import { retainedProjectTransition } from './retainedProjectTransition';
 import { projectLoadEpoch, type ProjectLoadTransaction } from './runProjectLoadTransaction';
 import { stopActiveAutoSave } from './stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './verifyAudioBufferReferences';
@@ -71,7 +72,8 @@ function logPreparationFailure(context: ReplaceProjectDataInput['context'], erro
 function restorePreviousAudioGraph(context: ReplaceProjectDataInput['context']): void {
     let stripsRestored = false;
     try {
-        stripsRestored = ensureTrackStrips().status === 'ready';
+        stripsRestored =
+            retainedProjectTransition.runWithoutOutgoingEditTracking(() => ensureTrackStrips()).status === 'ready';
     } catch (error) {
         logger.error(new Error(`[${context}] Previous audio graph restoration failed`, { cause: error }));
     }
@@ -97,22 +99,22 @@ export async function replaceProjectData({
 }: ReplaceProjectDataInput): Promise<ProjectReplacementResult> {
     let cancelPreparedStoredCandidate: (() => void) | undefined;
     const currentProject = projectStore.value;
-    // Captured before the load claims the flags, so an abort can hand the
-    // previous session back exactly as it was. Every abort returning through
+    // Claim the flags once before the load proceeds so an abort can hand the
+    // previous session back exactly as it was (`retainedProjectTransition`
+    // keeps the first transition's original flags if an overlapping replacement
+    // supersedes while `loading` is already true). Every abort returning through
     // `abortProjectReplacement` has left the previous session intact: none has
     // published any of the incoming project (hydration happens only in the
     // committed batch), and the audio-graph teardown abort rebuilds the previous
     // graph via `restorePreviousAudioGraph`. Mirrors `newProject`'s
-    // `previousTransientState` / `failNewProjectActivation` pair.
+    // `retainedProjectTransition.claimLoading` / `failNewProjectActivation` pair.
     //
     // The one exception is a throw *after* the CRDT authority switch, which is
     // not an abort at all — the previous session no longer exists to restore,
     // and `restorePreviousAudioGraph` is a no-op there because the projection
     // reset has already emptied the track store. That path returns through
     // `failProjectReplacement` instead.
-    const previousTransientState = currentProject
-        ? { initialized: currentProject.initialized, loading: currentProject.loading }
-        : null;
+    //
     // Claiming and restoring are one decision and need the same predicate. Every
     // caller allocates its transaction before a long await — `loadRecentProject`
     // before the project JSON read, `pickAndImportProjectFile` before
@@ -127,7 +129,7 @@ export async function replaceProjectData({
     // returns false once a newer one is active — so skipping the write never
     // skips it for a load that goes on to publish.
     if (currentProject && transaction.canActivate() && (shouldProceed === undefined || shouldProceed())) {
-        projectStore.set({ ...currentProject, loading: true, initialized: false });
+        retainedProjectTransition.claimLoading(currentProject, { loading: true, initialized: false });
     }
 
     function abortProjectReplacement(): ProjectReplacementResult {
@@ -150,9 +152,7 @@ export async function replaceProjectData({
         // two, so `isCurrent()` implies `canActivate()`. `newProject.ts:31`
         // carries that dead disjunct; left alone, it is not this PR's file.
         if (transaction.canActivate()) {
-            const project = projectStore.value;
-            if (project && previousTransientState) {
-                projectStore.set({ ...project, ...previousTransientState });
+            if (retainedProjectTransition.restoreAfterAbort()) {
                 // `markDirty` ignored the edits this window committed into the
                 // outgoing project; it is the open project again, so account for them.
                 markOutgoingProjectDirtyAfterAbort();
@@ -265,7 +265,7 @@ export async function replaceProjectData({
             releaseRuntimeTransition();
             return abortProjectReplacement();
         }
-        resetAudioGraph();
+        retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
         await unloadPluginsBeforeProjectSwitch();
         if (!transaction.isCurrent() || (shouldProceed !== undefined && !shouldProceed())) {
             restorePreviousAudioGraph(context);
@@ -340,6 +340,7 @@ export async function replaceProjectData({
             return abortProjectReplacement();
         }
         replaced = reset;
+        retainedProjectTransition.commitAuthority();
         // Point of no return: the loaded project now owns the document, so the
         // pedals latched under the old one can never be replayed back into it.
         forgetProjectLatchedPedals();
