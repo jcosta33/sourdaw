@@ -80,6 +80,32 @@ describe('handleWebMidiChannelPressure', () => {
         });
     });
 
+    it('preserves the active note’s pitchBendRangeSemitones when posting pressure', () => {
+        const key = createWebMidiNoteKey(3, 62);
+        activeNotes.set(key, {
+            channel: 3,
+            note: 62,
+            trackId: 'source-track',
+            instrumentTrackId: 'instrument-track',
+            startTime: 0,
+            startBeat: 0,
+            pitchBend: 4096,
+            pitchBendRangeSemitones: 12,
+        });
+        channelToNote.set(3, key);
+
+        handleWebMidiChannelPressure(3, 96);
+
+        expect(apply_note_expression).toHaveBeenCalledWith({
+            trackId: 'instrument-track',
+            note: 62,
+            channel: 3,
+            expression: { pitchBend: 4096, pressure: 96, slide: undefined },
+            bendRangeSemitones: 12,
+            sampleFrame: LIVE_DISPATCH_FRAME,
+        });
+    });
+
     it('does not reach the instrument when no note owns the channel', () => {
         handleWebMidiChannelPressure(5, 96);
 
