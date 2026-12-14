@@ -14,6 +14,7 @@ export function createAuthoredPercussionPad(index: number, voicing: PercussionVo
     return { ...createDefaultPad(index), ...voicing, engineParams: structuredClone(voicing.engineParams ?? {}) };
 }
 
+// A short block and longer bell give the starter kit contrasting pitched accents.
 const STARTER_PAIR: PercussionPair = [
     {
         name: 'FM Block',

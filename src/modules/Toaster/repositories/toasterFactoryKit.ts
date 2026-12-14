@@ -123,8 +123,9 @@ const FACTORY_KIT_METADATA = {
         description: 'Latin percussion — salsa, bossa, samba rhythms',
         tags: ['latin', 'salsa', 'bossa'],
     },
-};
+} as const;
 
+// A short low block anchors the brighter, longer ping in analog kits.
 export const ANALOG_PAIR: PercussionPair = [
     {
         name: 'Low FM Block',
@@ -147,6 +148,20 @@ export const ANALOG_PAIR: PercussionPair = [
     },
 ];
 
+// A short block supplies a distinct delayed accent in House Bread.
+export const HOUSE_FM_BLOCK: PercussionVoicing = {
+    name: 'FM Block',
+    engineType: 'fm-perc',
+    tune: -3,
+    decay: 0.005,
+    tone: 0.2,
+    volume: 0.29,
+    filterCutoff: 5700,
+    sendDelay: 0.15,
+    engineParams: { base_freq: 840, mod_ratio: 2.42 },
+};
+
+// A crisp tick cuts through club and breakbeat patterns.
 export const FM_TICK: PercussionVoicing = {
     name: 'FM Tick',
     engineType: 'fm-perc',
@@ -157,11 +172,13 @@ export const FM_TICK: PercussionVoicing = {
     engineParams: { base_freq: 650, mod_ratio: 5.25 },
 };
 
+// The dry tick contrasts with a sustained metallic ring.
 export const CLUB_PAIR: PercussionPair = [
     FM_TICK,
     { name: 'CR-78 Ring', engineType: 'cr78-metallic', tune: -3, decay: 0.38, volume: 0.82 },
 ];
 
+// A low tom adds body beneath the higher percussion taps.
 export const LOW_DRUM: PercussionVoicing = {
     name: 'Low Drum',
     engineType: 'tom',
@@ -172,6 +189,7 @@ export const LOW_DRUM: PercussionVoicing = {
     engineParams: { base_freq: 155 },
 };
 
+// A muted wood tap and low drum fill complementary registers.
 export const SAMPLED_PAIR: PercussionPair = [
     {
         name: 'FM Wood Tap',
@@ -186,8 +204,10 @@ export const SAMPLED_PAIR: PercussionPair = [
     LOW_DRUM,
 ];
 
+// The tick and low drum separate high transient from low body in breaks.
 export const BREAKS_PAIR: PercussionPair = [FM_TICK, LOW_DRUM];
 
+// A low FM knock gives the high metallic ring a contrasting attack.
 export const METALLIC_PAIR: PercussionPair = [
     {
         name: 'FM Knock',
@@ -201,6 +221,7 @@ export const METALLIC_PAIR: PercussionPair = [
     { name: 'CR-78 Ring', engineType: 'cr78-metallic', tune: 7, decay: 0.65, volume: 0.76 },
 ];
 
+// A subdued tom and ringing chime leave space in softer kits.
 export const SOFT_PAIR: PercussionPair = [
     {
         name: 'Soft Tom',
@@ -223,6 +244,7 @@ export const SOFT_PAIR: PercussionPair = [
     },
 ];
 
+// Two short FM taps suggest distinct wood and bell accents.
 export const HAND_PAIR: PercussionPair = [
     {
         name: 'FM Wood Tap',
@@ -245,6 +267,7 @@ export const HAND_PAIR: PercussionPair = [
     },
 ];
 
+// A dark, short rattle adds texture without competing with the main shaker.
 export const FILTERED_RATTLE: PercussionVoicing = {
     name: 'Filtered Rattle',
     engineType: 'shaker',

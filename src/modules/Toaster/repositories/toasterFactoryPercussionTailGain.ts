@@ -1,5 +1,6 @@
 import type { ToasterKit } from '../models/ToasterKit';
 
+// The starter pair uses the 0.4 factor that passed the measured overlap sweep.
 export const DEFAULT_TOASTER_TAIL_GAIN = 0.4;
 
 /** Keep factory tail pairs balanced when they sound with the core accent. */

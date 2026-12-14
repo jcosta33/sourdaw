@@ -8,6 +8,7 @@ import {
 
 import { DEFAULT_TOASTER_TAIL_GAIN, withFactoryPercussionTailGain } from './toasterFactoryPercussionTailGain';
 
+// Overlap sweeps at 44.1, 48 and 96 kHz set pair gains while preserving their balance.
 const FACTORY_ACCENT_GAINS: Record<string, number> = {
     init: DEFAULT_TOASTER_TAIL_GAIN,
     '808-classic': 0.5,
