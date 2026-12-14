@@ -276,8 +276,12 @@ narration, inventories, check-status links, role announcements, hash footers, an
 provenance. Disclose material failed, skipped, or incomplete verification in approvals,
 delivery summaries, and closing comments. Skip closing comments that only repeat merged state.
 
-When the review freeze refuses fresh publication, respin the change as one consolidated PR and use
-`pr:supersede` after its replacement merges. Repairs and confirmations remain available. For an owner-released obsolete
+Reaching the review-round escalation threshold (`REVIEW_ROUND_FREEZE_THRESHOLD`, ten reviewer
+`REQUEST_CHANGES` rounds) emits an advisory warning in `review:prepare`, `review:repair`, and
+`review:publish` without blocking further reviews. Do not silently respin or open a replacement PR
+to bypass the threshold. Explain what is going wrong on the pull request to the user and ask the
+user to decide whether further review rounds are allowed, or whether to respin the change as one
+consolidated PR and use `pr:supersede` after its replacement merges. Repairs and confirmations remain available. For an owner-released obsolete
 PR without a truthful merged replacement, use `pr:retire` with its required retirement record.
 For defects reaching `main`, fix or hand off under [Ownership](#ownership), trace the introducing
 PR and missing, mis-tiered, or mis-prompted stance, and record the escape in every standing stance

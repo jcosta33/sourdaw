@@ -12,7 +12,6 @@ import {
 import { type DeviceStateChunkSnapshot } from '#/modules/Arrangement/events';
 import {
     defaultTrackState,
-    persistDeviceParam,
     resolveEligibleDeviceWriteTarget,
     takeLaneStore,
     trackStore,
@@ -372,7 +371,6 @@ function createFermenterConflictFixture(): DivergedFixture {
             const productionDependencies = {
                 clampDeviceParameterValue,
                 getAllTracks,
-                persistDeviceParam,
                 persistDevicePatch,
                 resolveEligibleDeviceWriteTarget,
                 updateDeviceParam,

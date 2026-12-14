@@ -26,6 +26,7 @@ describe('toasterKitState codec', () => {
         ]);
         expect(authored.modalVoicing).toBe('named');
         expect(authored.percussionShaping).toBe(true);
+        expect(authored.pads[13]?.engineParams.hand_percussion_articulation).toBe(4);
         expect(authored).not.toHaveProperty('circuitCrunch');
         expect(toToasterKitState(authored)).toEqual(created);
 
@@ -45,6 +46,9 @@ describe('toasterKitState codec', () => {
             expect(reopened).not.toHaveProperty('circuitCrunch');
             expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
             expect(reopened.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
+            expect(reopened.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'hand_percussion_articulation'))).toBe(
+                true
+            );
         }
         const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
         expect(legacy.pads[0]?.tune).toBe(-5);
@@ -115,11 +119,20 @@ describe('toasterKitState codec', () => {
         expect(toToasterKitState(fromToasterKitState(unknown)).data.kit).not.toHaveProperty('voiceCalibration');
     });
 
-    it('calibrates the first six Plain Bread pads only when authoring a new kit', () => {
+    it('calibrates Plain Bread accents only when authoring a new kit', () => {
         const fresh = fromToasterKitState(createDefaultToasterDeviceState());
         expect(fresh.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.475, 0.641, 0.514, 0.514, 0.589, 0.641]);
-        expect(fresh.pads.slice(6).map((pad) => pad.volume)).toEqual(Array(10).fill(0.8));
+        expect(fresh.pads.slice(6, 14).map((pad) => pad.volume)).toEqual(Array(8).fill(0.8));
+        expect(fresh.pads[14]?.name).toBe('FM Block');
+        expect(fresh.pads[14]?.volume).toBeCloseTo(0.12, 10);
+        expect(fresh.pads[15]?.name).toBe('FM Bell');
+        expect(fresh.pads[15]?.volume).toBeCloseTo(0.208, 10);
         expect(fromToasterKitState(undefined).pads[0]?.volume).toBe(0.8);
+        expect(
+            fromToasterKitState(undefined)
+                .pads.slice(14)
+                .map((pad) => pad.volume)
+        ).toEqual([0.8, 0.8]);
 
         const old = fromToasterKitState({
             version: 1,
@@ -127,6 +140,7 @@ describe('toasterKitState codec', () => {
         });
         const restored = fromToasterKitState(toToasterKitState(old));
         expect(restored.masterGain).toBe(1);
+        expect(restored.pads.slice(14).map((pad) => pad.volume)).toEqual([0.8, 0.8]);
         expect(restored.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.74, 0.8, 0.8, 0.8, 0.8, 0.8]);
     });
 

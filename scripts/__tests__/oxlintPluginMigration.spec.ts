@@ -1461,6 +1461,35 @@ describe('production Oxlint public-plugin migration', () => {
         expect(valid.text).toBe('module.exports = { value: 1 };\n');
     }, 180_000);
 
+    it('enforces renamed store writes and repository re-exports through production wiring', () => {
+        const filename = 'src/modules/Example/useCases/example.ts';
+        const fixtures = [
+            {
+                rule: 'sourdaw/no-foreign-store-write',
+                invalid:
+                    "import { transportStore as foreign } from '#/modules/Transport/stores';\nconst alias = foreign;\nalias.update((value) => value);\n",
+                valid: "import { transportStore as foreign } from '#/modules/Transport/stores';\nconst alias = foreign;\nalias.getSnapshot();\n",
+            },
+            {
+                rule: 'sourdaw/no-usecase-repository-reexport',
+                invalid: "export { read as load } from '../repositories/read';\n",
+                valid: "import { read } from '../repositories/read';\n\nexport function load() {\n    return read();\n}\n",
+            },
+        ];
+        for (const fixture of fixtures) {
+            const rejected = lintMigratedRules(fixture.invalid, filename);
+            expect(rejected.status, rejected.output).toBe(1);
+            expect(
+                rejected.messages
+                    .filter((message) => message.ruleId === fixture.rule)
+                    .map((message) => message.severity)
+            ).toEqual(['error']);
+            const accepted = lintMigratedRules(fixture.valid, filename);
+            expect(accepted.status, accepted.output).toBe(0);
+            expect(accepted.messages.filter((message) => message.ruleId === fixture.rule)).toEqual([]);
+        }
+    }, 60_000);
+
     it('applies the production Oxlint custom rules to invalid and valid TypeScript', () => {
         expect(lintMigratedRules('enum Fruit { Apple }\n').messages.map((message) => message.ruleId)).toContain(
             'sourdaw/no-enum'
@@ -1572,6 +1601,21 @@ describe('production Oxlint public-plugin migration', () => {
                 .filter((message) => message.ruleId === 'sourdaw/no-type-assertion-escape')
                 .map((message) => message.message)
         ).toEqual([messages.noAsNever]);
+    }, 180_000);
+
+    it('admits private type companions and retains the function export limit', () => {
+        for (const folder of ['useCases', 'repositories']) {
+            const filename = `src/modules/Example/${folder}/companion.ts`;
+            const diagnostics = (source: string) =>
+                lintMigratedRules(source, filename).messages.filter(
+                    (message) => message.ruleId === 'sourdaw/no-multiple-function-exports'
+                );
+            expect(diagnostics('export type Shape = { id: string };')).toEqual([]);
+            expect(diagnostics('export function run() {}')).toEqual([]);
+            expect(
+                diagnostics('export function run() {} export function other() {}').map((message) => message.severity)
+            ).toEqual(['error']);
+        }
     }, 180_000);
 
     it('preserves custom rule diagnostics through the loaded plugin', async () => {

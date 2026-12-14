@@ -202,6 +202,85 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'stopped', publishedSampleCount: 12 });
     });
 
+    it.each([
+        { cutoff: 96, retained: 0 },
+        { cutoff: 256, retained: 128 },
+        { cutoff: 300, retained: 172 },
+        { cutoff: 410, retained: 256 },
+        { cutoff: 300.5, retained: null },
+    ])(
+        'immediately settles the mono Stop prefix at frame $cutoff after correcting a stale label',
+        ({ cutoff, retained }) => {
+            const { sab, control } = makeSab(256);
+            const sideband = new Int32Array(
+                new SharedArrayBuffer(RECORDING_DIAGNOSTIC.words * Int32Array.BYTES_PER_ELEMENT)
+            );
+            send(proc, { type: 'init', sab, trackStopPrefix: true, ringDiagnosticSab: sideband.buffer });
+            send(proc, { type: 'start' });
+            vi.stubGlobal('currentFrame', 128);
+            proc.process([[new Float32Array(128).fill(0.25)]]);
+            proc.process([[new Float32Array(128).fill(-0.5)]]);
+
+            send(proc, { type: 'stop', prefixEndFrame: cutoff });
+            vi.stubGlobal('currentFrame', 384);
+            proc.process([[new Float32Array(128).fill(1)]]);
+            expect(readRecordingPublication(control)).toMatchObject({ sampleCount: 256, correctedQuanta: 1 });
+            expect(readRecordingProducerDiagnostic(sideband)).toBeNull();
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 256,
+                prefixEndFrame: cutoff,
+                prefixFrameCount: retained,
+                sampleZeroContextFrame: 128,
+            });
+        }
+    );
+
+    it.each([
+        { cutoff: 255, observedFrame: 384 },
+        { cutoff: 256, observedFrame: 384 },
+        { cutoff: 257, observedFrame: 384 },
+        { cutoff: 448, observedFrame: 384 },
+        { cutoff: 256, observedFrame: 64 },
+    ])(
+        'refuses Stop at frame $cutoff after the next quantum was labeled $observedFrame',
+        ({ cutoff, observedFrame }) => {
+            const { sab, control } = makeSab(256);
+            send(proc, { type: 'init', sab, trackStopPrefix: true });
+            send(proc, { type: 'start' });
+            vi.stubGlobal('currentFrame', 128);
+            expect(proc.process([[new Float32Array(128).fill(0.25)]])).toBe(true);
+            vi.stubGlobal('currentFrame', observedFrame);
+            expect(proc.process([[new Float32Array(128).fill(-0.5)]])).toBe(false);
+
+            send(proc, { type: 'stop', prefixEndFrame: cutoff });
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(128);
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 128,
+                prefixEndFrame: cutoff,
+                prefixFrameCount: null,
+                sampleZeroContextFrame: 128,
+            });
+        }
+    );
+
+    it('acknowledges the last mono count and leaves the ring invalid when Stop asks for no prefix', () => {
+        const { sab, control } = makeSab(256);
+        send(proc, { type: 'init', sab, trackStopPrefix: true });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 128);
+        expect(proc.process([[new Float32Array(128).fill(0.25)]])).toBe(true);
+        vi.stubGlobal('currentFrame', 384);
+        expect(proc.process([[new Float32Array(128).fill(-0.5)]])).toBe(false);
+
+        send(proc, { type: 'stop' });
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(128);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'stopped', publishedSampleCount: 128 });
+    });
+
     it('rejects a timed mono window if the first input arrived after its start frame', () => {
         const { sab, control } = makeSab(8);
         send(proc, { type: 'init', sab });

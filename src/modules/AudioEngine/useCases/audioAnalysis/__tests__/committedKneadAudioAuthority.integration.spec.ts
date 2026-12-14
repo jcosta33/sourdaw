@@ -181,6 +181,11 @@ beforeAll(async () => {
     database = installTransactionalIndexedDb();
     vi.stubGlobal('AudioBuffer', MockAudioBuffer);
     runtime = await importRuntime();
+    runtime.knead.kneadClipOperations.configure({
+        updateAudio: runtime.arrangement.updateKneadClipAudio,
+        updateState: runtime.arrangement.updateKneadClipState,
+        captureRootIdentity: runtime.crdt.captureProjectRootIdentity,
+    });
     runtime.projections.registerProjectSlotProjections();
     // Preinitialise the same unmodified generated module the production adapter
     // imports; its normal async init then returns this real realm singleton.

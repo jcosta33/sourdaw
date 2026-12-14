@@ -25,7 +25,11 @@ import { formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSumma
 import { parseReviewDocument } from '../reviewDocumentParser.ts';
 import { prepareReviewDossierPublication } from '../reviewPublicationBinding.ts';
 import { parseReviewRiskPlan } from '../reviewRiskPolicy.ts';
-import { REVIEW_ROUND_FREEZE_THRESHOLD } from '../reviewRoundEscalation.ts';
+import {
+    REVIEW_ROUND_FREEZE_THRESHOLD,
+    reviewRoundEscalationWarning,
+    reviewRoundFreezeFlag,
+} from '../reviewRoundEscalation.ts';
 
 /**
  * Fixture teardown. `rmSync` retries because the real-git case's tree can still be settling when the
@@ -296,32 +300,29 @@ describe('review prepare', () => {
         [REVIEW_ROUND_FREEZE_THRESHOLD - 1, false],
         [REVIEW_ROUND_FREEZE_THRESHOLD, true],
         [REVIEW_ROUND_FREEZE_THRESHOLD + 1, true],
-    ])('logs the freeze flag after %s request-changes rounds, naming the freeze once reached', (rounds, frozen) => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-'));
-        const { port, logs } = fakePort(root);
-        port.reviews = () =>
-            Array.from({ length: rounds }, (_, index) => ({
-                id: index + 1,
-                state: 'CHANGES_REQUESTED',
-                commitId: 'headsha',
-                actorNodeId: REVIEWER_BOT_NODE_ID,
-                body: 'round',
-            }));
-        port.reviewComments = () => [];
-        try {
-            prepareReview(42, port);
-            expect(logs).toContain(
-                `review-round-freeze:42:request-changes=${rounds}:threshold=${REVIEW_ROUND_FREEZE_THRESHOLD}`
-            );
-            expect(
-                logs.includes(
-                    'review-round-freeze:42:frozen; review:publish will refuse, respin the change as a fresh PR'
-                )
-            ).toBe(frozen);
-        } finally {
-            removeTempRoot(root);
+    ])(
+        'logs the freeze flag after %s request-changes rounds and the escalation warning once reached',
+        (rounds, escalated) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-'));
+            const { port, logs } = fakePort(root);
+            port.reviews = () =>
+                Array.from({ length: rounds }, (_, index) => ({
+                    id: index + 1,
+                    state: 'CHANGES_REQUESTED',
+                    commitId: 'headsha',
+                    actorNodeId: REVIEWER_BOT_NODE_ID,
+                    body: 'round',
+                }));
+            port.reviewComments = () => [];
+            try {
+                prepareReview(42, port);
+                expect(logs).toContain(reviewRoundFreezeFlag(42, rounds));
+                expect(logs.includes(reviewRoundEscalationWarning(42, rounds))).toBe(escalated);
+            } finally {
+                removeTempRoot(root);
+            }
         }
-    });
+    );
 
     it('pins the trusted executing closure to the entry local-import graph', () => {
         const entryFile = join(import.meta.dirname, '..', 'prepareReviewEntry.ts');
