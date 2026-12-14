@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstat, stat } from 'node:fs/promises';
-import { win32 } from 'node:path';
+import { copyFile, lstat, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve, win32 } from 'node:path';
+
+import { emptyDiagnostics, printDiagnostics } from './desktopLatencyDiagnostics.ts';
+import { sha256 } from './packagedLegalPayload.ts';
+import { FORMATS, inspectInstalledPackage, withFreshHarnessPlugin, writeReceipt } from './smokeDesktopPackage.ts';
 
 const GUID = 'cb2ec773-9238-5261-b518-4ba3b6543c76';
 
@@ -130,30 +135,42 @@ function observe(): Observation {
     return parseObservation(parsed);
 }
 
+function validateEntry(
+    entries: Entry[],
+    hive: string,
+    view: string,
+    kind: string,
+    root: string,
+    installed: boolean
+): void {
+    const matches = entries.filter((entry) => entry.hive === hive && entry.view === view && entry.kind === kind);
+    assert.equal(matches.length, 1, 'registry observation must be unambiguous');
+    const entry = matches[0];
+    assert(entry !== undefined);
+    if (!installed || hive === 'LocalMachine') {
+        assert.equal(entry.exists, false, 'unexpected existing NSIS registration');
+        return;
+    }
+    if (!entry.exists) {
+        return;
+    }
+    if (kind === 'install') {
+        assert.equal(entry.location, root, 'unexpected install location');
+        return;
+    }
+    assert.equal(
+        entry.quiet,
+        `"${win32.join(root, 'Uninstall Sourdaw.exe')}" /currentuser /S`,
+        'unexpected quiet uninstall command'
+    );
+}
+
 export function validateRegistration(observation: Observation, root: string, installed: boolean): void {
     assert.equal(observation.entries.length, 8, 'expected every registry hive and view');
     for (const hive of ['CurrentUser', 'LocalMachine']) {
         for (const view of ['Registry64', 'Registry32']) {
             for (const kind of ['install', 'uninstall']) {
-                const matches = observation.entries.filter(
-                    (entry) => entry.hive === hive && entry.view === view && entry.kind === kind
-                );
-                assert.equal(matches.length, 1, 'registry observation must be unambiguous');
-                const entry = matches[0];
-                assert(entry !== undefined);
-                if (!installed || hive === 'LocalMachine') {
-                    assert.equal(entry.exists, false, 'unexpected existing NSIS registration');
-                } else if (entry.exists) {
-                    if (kind === 'install') {
-                        assert.equal(entry.location, root, 'unexpected install location');
-                    } else {
-                        assert.equal(
-                            entry.quiet,
-                            `"${win32.join(root, 'Uninstall Sourdaw.exe')}" /currentuser /S`,
-                            'unexpected quiet uninstall command'
-                        );
-                    }
-                }
+                validateEntry(observation.entries, hive, view, kind, root, installed);
             }
         }
     }
@@ -281,4 +298,62 @@ export async function defaultNsisLifecycle(
         delay: () => new Promise((resolve) => setTimeout(resolve, 500)),
         now: Date.now,
     });
+}
+
+export async function runDefaultNsisSmoke(receipts: string, effects: LifecycleEffects): Promise<void> {
+    admitDefaultLifecycle(process.platform, process.arch, process.env);
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    assert.match(head, /^[0-9a-f]{40}$/u);
+    assert.equal(head, process.env.SOURDAW_PACKAGE_HEAD, 'checkout differs from the requested head');
+    const diagnostics = emptyDiagnostics();
+    let artifact: { name: string; sha256: string } | undefined;
+    let status: 'failed' | 'passed' = 'failed';
+    try {
+        const output = resolve('release/desktop');
+        const names = (await readdir(output)).filter((name) => name.endsWith(FORMATS.nsis.extension));
+        assert.equal(names.length, 1, 'expected exactly one NSIS candidate');
+        const name = names[0];
+        assert(name !== undefined);
+        const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sourdaw-package-')));
+        try {
+            const copy = join(scratch, name);
+            await copyFile(join(output, name), copy);
+            artifact = { name, sha256: await sha256(copy) };
+            const evidence = await withFreshHarnessPlugin((pluginPath) =>
+                defaultNsisLifecycle(
+                    copy,
+                    async (binary, root) => {
+                        const inspection = await inspectInstalledPackage(
+                            binary,
+                            root,
+                            scratch,
+                            FORMATS.nsis,
+                            undefined,
+                            false,
+                            pluginPath,
+                            diagnostics
+                        );
+                        return inspection.launchCompleted;
+                    },
+                    effects
+                )
+            );
+            assert.equal(evidence.launchAndQuit, true, 'default lifecycle did not complete the packed launch');
+            assert.equal(evidence.removal, true, 'default lifecycle did not complete removal');
+        } finally {
+            await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
+        }
+        status = 'passed';
+    } finally {
+        printDiagnostics(diagnostics);
+        await writeReceipt(receipts, 'nsis-default-lifecycle', {
+            status,
+            artifact,
+            requestedHead: process.env.SOURDAW_PACKAGE_HEAD,
+            observedHead: head,
+            ...(status === 'passed'
+                ? { defaultInstall: true, launchAndQuit: true, registeredQuietUninstall: true, removal: true }
+                : {}),
+        });
+    }
 }

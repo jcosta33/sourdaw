@@ -95,6 +95,7 @@ describe('default NSIS lifecycle evidence', () => {
         const step = workflow.jobs.packages.steps.find(
             (entry: { name?: string }) => entry.name === 'Verify default Windows NSIS install and uninstall'
         );
+        expect(step.run).toContain("import { runDefaultNsisSmoke } from './scripts/nsisDefaultLifecycle.ts';");
         expect(step.run).toContain('await runDefaultNsisSmoke(process.argv[2], {');
         expect(step.run).toContain("install: (candidate) => run(candidate, ['/S'])");
         expect(step.run).toContain("uninstall: (uninstaller) => run(uninstaller, ['/currentuser', '/S'])");

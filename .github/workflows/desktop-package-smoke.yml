@@ -131,7 +131,7 @@ jobs:
           node --input-type=module - "$RUNNER_TEMP/desktop-package-smoke" <<'NODE'
           import assert from 'node:assert/strict';
           import { spawnSync } from 'node:child_process';
-          import { runDefaultNsisSmoke } from './scripts/smokeDesktopPackage.ts';
+          import { runDefaultNsisSmoke } from './scripts/nsisDefaultLifecycle.ts';
           const run = (binary, args) => {
             const result = spawnSync(binary, args, { stdio: 'inherit', timeout: 300000, shell: false });
             if (result.error) throw result.error;

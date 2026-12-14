@@ -30,7 +30,6 @@ import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
 import { ELECTRON_RUNTIME_CONTRACT, MACOS_MINIMUM_SYSTEM_VERSION } from './electronRuntimeContract.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
 import { launchPackagedApp, step, type PackagedAppOutput } from './packagedAppSession.ts';
-import { admitDefaultLifecycle, defaultNsisLifecycle, type LifecycleEffects } from './nsisDefaultLifecycle.ts';
 import {
     captureLegalPayload,
     publishSelectedLegalPayload,
@@ -170,7 +169,7 @@ async function withInstalledPackage(
     }
 }
 
-async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string) => Promise<Result>): Promise<Result> {
+export async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string) => Promise<Result>): Promise<Result> {
     const source = await realpath(harnessPluginDestination(process.platform, homedir(), process.env.LOCALAPPDATA));
     // A fresh path under the authorized root forces a real scan even if another format populated the registry.
     const root = await mkdtemp(join(dirname(source), 'package-smoke-'));
@@ -447,10 +446,10 @@ export function directAppImageReceipt(
     } as const;
 }
 
-async function writeReceipt<T extends { status: ReceiptStatus; artifact: PackageArtifact | undefined }>(
+export async function writeReceipt<Receipt extends { status: ReceiptStatus; artifact: PackageArtifact | undefined }>(
     directory: string,
     name: string,
-    receipt: T
+    receipt: Receipt
 ): Promise<void> {
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, `${name}.json`), `${JSON.stringify(receipt, null, 2)}\n`);
@@ -479,7 +478,7 @@ async function prepareLegalSource(exportLegal: boolean, expectedDigest: string |
     return sourceSnapshot;
 }
 
-async function inspectInstalledPackage(
+export async function inspectInstalledPackage(
     binary: string,
     expectedRoot: string,
     scratch: string,
@@ -629,64 +628,6 @@ async function main(): Promise<void> {
     if (exportLegal) {
         assert(legalPayload !== undefined, 'legal payload was not captured');
         await publishSelectedLegalPayload(receipts, head, format, target, artifact, legalPayload);
-    }
-}
-
-export async function runDefaultNsisSmoke(receipts: string, effects: LifecycleEffects): Promise<void> {
-    admitDefaultLifecycle(process.platform, process.arch, process.env);
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    assert.match(head, /^[0-9a-f]{40}$/u);
-    assert.equal(head, process.env.SOURDAW_PACKAGE_HEAD, 'checkout differs from the requested head');
-    const diagnostics = emptyDiagnostics();
-    let artifact: PackageArtifact | undefined;
-    let status: ReceiptStatus = 'failed';
-    try {
-        const output = resolve('release/desktop');
-        const names = (await readdir(output)).filter((name) => name.endsWith(FORMATS.nsis.extension));
-        assert.equal(names.length, 1, 'expected exactly one NSIS candidate');
-        const name = names[0];
-        assert(name !== undefined);
-        const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sourdaw-package-')));
-        try {
-            const copy = join(scratch, name);
-            await copyFile(join(output, name), copy);
-            artifact = { name, sha256: await sha256(copy) };
-            const evidence = await withFreshHarnessPlugin((pluginPath) =>
-                defaultNsisLifecycle(
-                    copy,
-                    async (binary, root) => {
-                        const inspection = await inspectInstalledPackage(
-                            binary,
-                            root,
-                            scratch,
-                            FORMATS.nsis,
-                            undefined,
-                            false,
-                            pluginPath,
-                            diagnostics
-                        );
-                        return inspection.launchCompleted;
-                    },
-                    effects
-                )
-            );
-            assert.equal(evidence.launchAndQuit, true, 'default lifecycle did not complete the packed launch');
-            assert.equal(evidence.removal, true, 'default lifecycle did not complete removal');
-        } finally {
-            await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
-        }
-        status = 'passed';
-    } finally {
-        printDiagnostics(diagnostics);
-        await writeReceipt(receipts, 'nsis-default-lifecycle', {
-            status,
-            artifact,
-            requestedHead: process.env.SOURDAW_PACKAGE_HEAD,
-            observedHead: head,
-            ...(status === 'passed'
-                ? { defaultInstall: true, launchAndQuit: true, registeredQuietUninstall: true, removal: true }
-                : {}),
-        });
     }
 }
 
