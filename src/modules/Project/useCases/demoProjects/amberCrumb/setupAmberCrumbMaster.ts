@@ -48,12 +48,11 @@ export function setupAmberCrumbMaster(masterTrack: Track): string {
     if (proofIndex < 0) {
         throw new Error('The lo-fi master chain requires Proof');
     }
-    masterTrack.devices = [
-        ...masterTrack.devices.slice(0, proofIndex).map((device) => (device.type === 'gluten' ? warmGlue : device)),
-        widener,
-        ...masterTrack.devices.slice(proofIndex, proofIndex + 1),
-        crust,
-        ...masterTrack.devices.slice(proofIndex + 1),
-    ];
+    const beforeProof = masterTrack.devices
+        .slice(0, proofIndex)
+        .map((device) => (device.type === 'gluten' ? warmGlue : device));
+    const proof = masterTrack.devices.slice(proofIndex, proofIndex + 1);
+    const afterProof = masterTrack.devices.slice(proofIndex + 1);
+    masterTrack.devices = [...beforeProof, widener, ...proof, crust, ...afterProof];
     return widener.id;
 }

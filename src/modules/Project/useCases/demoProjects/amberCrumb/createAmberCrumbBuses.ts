@@ -15,14 +15,17 @@ export type AmberCrumbBuses = {
     tapeDelayDeviceId: string;
 };
 
-function createSharedSpaces() {
-    const springBus = createBus({
+function createSpringRoom(): Track {
+    return createBus({
         name: 'Spring Room',
         color: 'oklch(0.54 0.08 55)',
         gain: 0.56,
         devices: [{ type: 'faust-spring-reverb', name: 'Spring Room', params: {} }],
     });
-    const tapeDelayBus = createBus({
+}
+
+function createTapeEcho(): Track {
+    return createBus({
         name: 'Tape Echo',
         color: 'oklch(0.56 0.09 185)',
         gain: 0.48,
@@ -34,7 +37,10 @@ function createSharedSpaces() {
             },
         ],
     });
-    const dustBus = createBus({
+}
+
+function createDustBus(): Track {
+    return createBus({
         name: 'Dust Bus',
         color: 'oklch(0.48 0.09 35)',
         gain: 0.52,
@@ -43,6 +49,7 @@ function createSharedSpaces() {
                 type: 'bacteria',
                 name: 'Bacteria Dust',
                 params: {
+                    globalRouting: 1,
                     mix: 0.72,
                     bandCount: 3,
                     crossoverFreq1: 220,
@@ -76,11 +83,10 @@ function createSharedSpaces() {
             },
         ],
     });
-    return { springBus, tapeDelayBus, dustBus };
 }
 
-function createSectionBuses() {
-    const drumsBus = createBus({
+function createDrumsBus(): Track {
+    return createBus({
         name: 'Drums Bus',
         color: 'oklch(0.52 0.11 30)',
         gain: 0.68,
@@ -106,6 +112,7 @@ function createSectionBuses() {
                 type: 'bacteria',
                 name: 'Tape Crunch',
                 params: {
+                    globalRouting: 1,
                     mix: 0.28,
                     bandCount: 2,
                     crossoverFreq1: 300,
@@ -120,7 +127,10 @@ function createSectionBuses() {
             },
         ],
     });
-    const keysBus = createBus({
+}
+
+function createKeysBus(): Track {
+    return createBus({
         name: 'Keys Bus',
         color: 'oklch(0.62 0.11 85)',
         gain: 0.64,
@@ -142,7 +152,10 @@ function createSectionBuses() {
             },
         ],
     });
-    const textureBus = createBus({
+}
+
+function createTextureBus(): Track {
+    return createBus({
         name: 'Texture Bus',
         color: 'oklch(0.56 0.08 270)',
         gain: 0.56,
@@ -169,7 +182,6 @@ function createSectionBuses() {
             },
         ],
     });
-    return { drumsBus, keysBus, textureBus };
 }
 
 function bacteriaDeviceId(dustBus: Track): string {
@@ -189,11 +201,17 @@ function requireTapeDelayDeviceId(tapeDelayBus: Track): string {
 }
 
 export function createAmberCrumbBuses(): AmberCrumbBuses {
-    const shared = createSharedSpaces();
+    const springBus = createSpringRoom();
+    const tapeDelayBus = createTapeEcho();
+    const dustBus = createDustBus();
     return {
-        ...shared,
-        ...createSectionBuses(),
-        dustBacteriaDeviceId: bacteriaDeviceId(shared.dustBus),
-        tapeDelayDeviceId: requireTapeDelayDeviceId(shared.tapeDelayBus),
+        springBus,
+        tapeDelayBus,
+        dustBus,
+        drumsBus: createDrumsBus(),
+        keysBus: createKeysBus(),
+        textureBus: createTextureBus(),
+        dustBacteriaDeviceId: bacteriaDeviceId(dustBus),
+        tapeDelayDeviceId: requireTapeDelayDeviceId(tapeDelayBus),
     };
 }
