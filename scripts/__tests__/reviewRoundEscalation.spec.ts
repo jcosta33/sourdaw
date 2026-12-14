@@ -119,16 +119,15 @@ describe('reviewRoundEscalationWarning', () => {
     });
 
     it('names the pull request, the observed count, and the threshold on one line', () => {
-        const observed = REVIEW_ROUND_FREEZE_THRESHOLD + 3;
-        const warning = reviewRoundEscalationWarning(PR, observed);
+        const warning = reviewRoundEscalationWarning(PR, 13);
         expect(warning).not.toContain('\n');
-        expect(warning).toContain(`PR #${PR}`);
-        expect(warning).toContain(String(observed));
-        expect(warning).toContain(String(REVIEW_ROUND_FREEZE_THRESHOLD));
-        expect(warning).toContain('Do not silently open a replacement pull request to bypass this limit.');
-        expect(warning).toContain('Tell the user what is going wrong on the pull request');
-        expect(warning).toContain('ask the user to decide whether further review rounds are allowed');
-        expect(warning).toContain('respin and supersede this pull request');
+        expect(warning).toBe(
+            'review-round-escalation: PR #42 has taken 13 reviewer request-changes rounds, ' +
+                'at or above the threshold 10. ' +
+                'Do not silently open a replacement pull request to bypass this limit. ' +
+                'Tell the user what is going wrong on the pull request and ask the user to decide whether ' +
+                'further review rounds are allowed, or whether to respin and supersede this pull request.'
+        );
     });
 });
 

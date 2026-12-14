@@ -6467,20 +6467,21 @@ describe('fresh reviewer dossier publication', () => {
             'publishes when %s throws and logs an unreadable round history',
             (reader) => {
                 const fixture = dossierFixture({ plan: riskPlan() });
+                const readerFailure = 'boom: sensitive reader stderr';
                 if (reader === 'publicReviews') {
                     fixture.port.publicReviews = () => {
-                        throw new Error('unreadable');
+                        throw new Error(readerFailure);
                     };
                 } else {
                     fixture.port.publicReviewComments = () => {
-                        throw new Error('unreadable');
+                        throw new Error(readerFailure);
                     };
                 }
                 try {
                     expect(publishReview(number, fixture.port)).toBe(99);
                     expect(fixture.calls).toContain('post');
                     expect(fixture.logs).toContain(reviewRoundFreezeFlag(number, 'unreadable'));
-                    expect(fixture.logs).not.toContain('unreadable');
+                    expect(fixture.logs.some((line) => line.includes('sensitive reader stderr'))).toBe(false);
                     expectNoEscalationWarning(fixture.logs);
                 } finally {
                     removeTemporaryDirectory(fixture.root);
