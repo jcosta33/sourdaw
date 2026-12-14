@@ -173,6 +173,9 @@ static TEMPORARY_FILE_NONCE: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedScanRegistry {
     pub schema_version: u32,
+    /// Monotonic document generation incremented on every successful persist.
+    #[serde(default)]
+    pub(crate) generation: u64,
     /// The lookup table verbatim: one row per key activation resolves, which is
     /// both the path hash and the CLAP descriptor id of every scanned CLAP
     /// plugin. Ordered, so a rewrite that changed nothing produces the same
@@ -200,6 +203,7 @@ pub struct PersistedScanRegistry {
 #[derive(Serialize)]
 struct PersistedScanRegistryRef<'a> {
     schema_version: u32,
+    generation: u64,
     entries: &'a BTreeMap<String, PersistedPluginEntry>,
     quarantine: &'a BTreeMap<String, PersistedQuarantineEntry>,
     scan_consumption: &'a BTreeMap<String, PersistedScanConsumption>,
@@ -235,6 +239,8 @@ struct PersistedScanRegistryRef<'a> {
 #[derive(Default, Deserialize)]
 struct KeyedColumns {
     schema_version: u32,
+    #[serde(default)]
+    generation: u64,
     #[serde(default)]
     entries: Option<serde_json::Value>,
     #[serde(default)]
@@ -361,6 +367,9 @@ pub struct PersistedPluginEntry {
     /// until the user scanned by hand.
     #[serde(default)]
     pub file_identity: Option<FileIdentity>,
+    /// Document generation at which this row was last written by `persist`.
+    #[serde(default)]
+    pub(crate) written_generation: u64,
 }
 
 impl PersistedPluginEntry {
@@ -456,22 +465,32 @@ impl CompletedScanScope {
 /// let grow for the life of the process.
 #[derive(Debug, Default)]
 struct PendingRemovals {
-    roots: BTreeSet<PathBuf>,
-    paths: BTreeSet<PathBuf>,
+    roots: BTreeMap<PathBuf, u64>,
+    paths: BTreeMap<PathBuf, u64>,
 }
 
 impl PendingRemovals {
-    fn record(&mut self, scope: &CompletedScanScope) {
+    fn record(&mut self, scope: &CompletedScanScope, cutoff_generation: u64) {
         if scope.complete {
-            self.roots.extend(scope.authorized_roots.iter().cloned());
+            for root in &scope.authorized_roots {
+                let cutoff = self.roots.entry(root.clone()).or_insert(cutoff_generation);
+                *cutoff = (*cutoff).max(cutoff_generation);
+            }
             let roots = &self.roots;
-            self.paths
-                .retain(|path| !roots.iter().any(|root| path.starts_with(root)));
+            self.paths.retain(|path, path_cutoff| {
+                !roots.iter().any(|(root, root_cutoff)| {
+                    path.starts_with(root) && *root_cutoff >= *path_cutoff
+                })
+            });
             return;
         }
         for path in &scope.scanned_paths {
-            if !self.roots.iter().any(|root| path.starts_with(root)) {
-                self.paths.insert(path.clone());
+            let covered_by_root = self.roots.iter().any(|(root, root_cutoff)| {
+                path.starts_with(root) && *root_cutoff >= cutoff_generation
+            });
+            if !covered_by_root {
+                let cutoff = self.paths.entry(path.clone()).or_insert(cutoff_generation);
+                *cutoff = (*cutoff).max(cutoff_generation);
             }
         }
     }
@@ -480,8 +499,18 @@ impl PendingRemovals {
         self.roots.is_empty() && self.paths.is_empty()
     }
 
-    fn keeps(&self, path: &Path) -> bool {
-        !self.paths.contains(path) && !self.roots.iter().any(|root| path.starts_with(root))
+    fn keeps(&self, path: &Path, row_generation: u64) -> bool {
+        if self
+            .paths
+            .get(path)
+            .is_some_and(|cutoff| row_generation <= *cutoff)
+        {
+            return false;
+        }
+        !self
+            .roots
+            .iter()
+            .any(|(root, cutoff)| path.starts_with(root) && row_generation <= *cutoff)
     }
 
     fn clear(&mut self) {
@@ -496,6 +525,14 @@ struct StoredRegistry {
     /// boot step, and re-reading it later would resurrect entries a completed
     /// scan has since removed.
     hydrated: bool,
+    /// Highest document generation observed from disk or written by this process.
+    last_known_generation: u64,
+    /// Document generation of this process's last successful persist.
+    last_written_generation: u64,
+    /// In-memory epoch bumped on hydration, completed-scan removals, and persist
+    /// state transitions so unlocked reads in `adopt_entry_written_elsewhere`
+    /// cannot commit across a concurrent persist or removal.
+    snapshot_epoch: u64,
     /// What this process last read from, or wrote to, the file: the rows the
     /// file carried, the rows adopted from it since, and the rows this process
     /// has written, minus the rows a completed scan removed. Rows hydration
@@ -511,6 +548,9 @@ struct StoredRegistry {
     entries: BTreeMap<String, PersistedPluginEntry>,
     /// The `entries` keys this process has decided about and not yet written:
     /// rows it scanned and rows a completed scan here removed.
+    ///
+    /// Note that completed-scan removals are bounded in `pending_removals` by
+    /// generation rather than tombstoned here.
     ///
     /// The scan runs in a separate process with its own store, so the file
     /// gains rows after this process hydrated. Writing `entries` back whole
@@ -739,6 +779,8 @@ impl PluginRegistryStore {
         stored.entries = document.entries;
         stored.quarantine = document.quarantine;
         stored.scan_consumption = document.scan_consumption;
+        stored.last_known_generation = stored.last_known_generation.max(document.generation);
+        stored.snapshot_epoch = stored.snapshot_epoch.saturating_add(1);
 
         let unchanged_entries: Vec<(String, PluginRegistryEntry)> = stored
             .entries
@@ -787,42 +829,93 @@ impl PluginRegistryStore {
         scan_policy: &PluginScanPolicy,
         plugin_id: &str,
     ) {
+        self.adopt_entry_written_elsewhere_inner(plugin_registry, scan_policy, plugin_id, || {});
+    }
+
+    #[cfg(test)]
+    fn adopt_entry_written_elsewhere_after_disk_read(
+        &self,
+        plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
+        scan_policy: &PluginScanPolicy,
+        plugin_id: &str,
+        after_disk_read: impl FnOnce(),
+    ) {
+        self.adopt_entry_written_elsewhere_inner(
+            plugin_registry,
+            scan_policy,
+            plugin_id,
+            after_disk_read,
+        );
+    }
+
+    fn adopt_entry_written_elsewhere_inner(
+        &self,
+        plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
+        scan_policy: &PluginScanPolicy,
+        plugin_id: &str,
+        after_disk_read: impl FnOnce(),
+    ) {
+        const MAX_ADOPTION_ATTEMPTS: usize = 4;
+
         let Some(location) = self.location.as_deref() else {
             return;
         };
-        if self.has_unwritten_decision(plugin_id) {
-            return;
-        }
-        let Some(document) = read_registry_document(location) else {
-            return;
-        };
-        let Some(entry) = document.entries.get(plugin_id) else {
-            return;
-        };
+        let mut after_disk_read = Some(after_disk_read);
 
-        let mut stored = self.lock_stored();
-        if stored.entries_touched.contains(plugin_id) {
+        for _ in 0..MAX_ADOPTION_ATTEMPTS {
+            let start_epoch = {
+                let stored = self.lock_stored();
+                if stored.entries_touched.contains(plugin_id) {
+                    return;
+                }
+                stored.snapshot_epoch
+            };
+            let Some(document) = read_registry_document(location) else {
+                return;
+            };
+            let Some(entry) = document.entries.get(plugin_id) else {
+                return;
+            };
+            if let Some(hook) = after_disk_read.take() {
+                hook();
+            }
+
+            let mut stored = self.lock_stored();
+            if stored.snapshot_epoch != start_epoch {
+                continue;
+            }
+            if document.generation < stored.last_written_generation {
+                return;
+            }
+            if stored.entries_touched.contains(plugin_id) {
+                return;
+            }
+            let quarantined = stored.quarantine.contains_key(&entry.plugin.path)
+                || document.quarantine.contains_key(&entry.plugin.path);
+            // A completed scan here found this plugin gone and the file does not
+            // say so yet; persist removes the row, so adopting it now would undo
+            // the scan. A quarantined row survives a scan, as in `persist`.
+            if !quarantined
+                && !stored
+                    .pending_removals
+                    .keeps(Path::new(&entry.plugin.path), entry.written_generation)
+            {
+                return;
+            }
+            stored.entries.insert(plugin_id.to_string(), entry.clone());
+            if quarantined || !entry_is_still_the_scanned_file(entry, scan_policy) {
+                return;
+            }
+            plugin_registry
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(plugin_id.to_string())
+                .or_insert_with(|| entry.as_registry_entry());
             return;
         }
-        let quarantined = stored.quarantine.contains_key(&entry.plugin.path)
-            || document.quarantine.contains_key(&entry.plugin.path);
-        // A completed scan here found this plugin gone and the file does not
-        // say so yet; persist removes the row, so adopting it now would undo
-        // the scan. A quarantined row survives a scan, as in `persist`.
-        if !quarantined && !stored.pending_removals.keeps(Path::new(&entry.plugin.path)) {
-            return;
-        }
-        stored.entries.insert(plugin_id.to_string(), entry.clone());
-        if quarantined || !entry_is_still_the_scanned_file(entry, scan_policy) {
-            return;
-        }
-        plugin_registry
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .entry(plugin_id.to_string())
-            .or_insert_with(|| entry.as_registry_entry());
     }
 
+    #[cfg(test)]
     fn has_unwritten_decision(&self, plugin_id: &str) -> bool {
         self.lock_stored().entries_touched.contains(plugin_id)
     }
@@ -913,10 +1006,21 @@ impl PluginRegistryStore {
     /// that decision. Every other key answers from the file's quarantine column,
     /// read fresh: the scan runs in another process, and a binary it quarantined
     /// after this process hydrated must not load here on the strength of an
-    /// older view. When the column cannot be read — no file, an unreadable or
-    /// foreign one — the answer is this process's own record, so a read failure
-    /// can only keep a quarantine in force, never lift one.
+    /// older view.
+    /// Only when the registry file does not exist (`NotFound`) does this fall
+    /// back to this process's in-memory record. Any existing file that cannot
+    /// be read, is malformed or oversized, uses another schema, or lacks the
+    /// quarantine column refuses the load with a distinct verification-failure
+    /// reason rather than failing open.
     pub fn quarantine_in_force(&self, path: &Path) -> Option<PersistedQuarantineEntry> {
+        self.quarantine_in_force_within_byte_bound(path, MAX_REGISTRY_FILE_BYTES)
+    }
+
+    fn quarantine_in_force_within_byte_bound(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+    ) -> Option<PersistedQuarantineEntry> {
         let key = path.display().to_string();
         let location = {
             let stored = self.lock_stored();
@@ -925,9 +1029,44 @@ impl PluginRegistryStore {
                 _ => return stored.quarantine.get(&key).cloned(),
             }
         };
-        match read_quarantine_column(location) {
-            Some(column) => column.get(&key).cloned(),
-            None => self.lock_stored().quarantine.get(&key).cloned(),
+        let verification_refusal = |reason: String| {
+            Some(PersistedQuarantineEntry {
+                path: key.clone(),
+                reason,
+                quarantined_at_ms: 0,
+            })
+        };
+        match read_registry_file_contents_within_byte_bound::<QuarantineColumn>(location, max_bytes)
+        {
+            RegistryFileContents::Missing => self.lock_stored().quarantine.get(&key).cloned(),
+            RegistryFileContents::Unreadable(error) => verification_refusal(format!(
+                "Cannot verify plugin quarantine: cannot read {}: {error}",
+                location.display()
+            )),
+            RegistryFileContents::Malformed => verification_refusal(format!(
+                "Cannot verify plugin quarantine: {} is malformed",
+                location.display()
+            )),
+            RegistryFileContents::PastByteBound => verification_refusal(format!(
+                "Cannot verify plugin quarantine: {} exceeds the maximum registry size",
+                location.display()
+            )),
+            RegistryFileContents::Parsed(column)
+                if column.schema_version != SCAN_REGISTRY_SCHEMA_VERSION =>
+            {
+                verification_refusal(format!(
+                    "Cannot verify plugin quarantine: {} uses unsupported schema version {}",
+                    location.display(),
+                    column.schema_version
+                ))
+            }
+            RegistryFileContents::Parsed(column) => match column.quarantine {
+                Some(column) => column.get(&key).cloned(),
+                None => verification_refusal(format!(
+                    "Cannot verify plugin quarantine: {} is missing the quarantine column",
+                    location.display()
+                )),
+            },
         }
     }
 
@@ -1109,8 +1248,14 @@ impl PluginRegistryStore {
     /// this one hydrated: a row this view never held is still a row for a
     /// plugin this scan found gone.
     pub fn apply_completed_scan_removals(&self, scope: CompletedScanScope) {
+        let disk_generation = self
+            .location
+            .as_deref()
+            .and_then(read_registry_generation)
+            .unwrap_or(0);
         let mut guard = self.lock_stored();
         let stored = &mut *guard;
+        let cutoff_generation = disk_generation.max(stored.last_known_generation);
         let removed: Vec<String> = stored
             .entries
             .iter()
@@ -1122,12 +1267,13 @@ impl PluginRegistryStore {
             .collect();
         for key in removed {
             stored.entries.remove(&key);
-            stored.entries_touched.insert(key);
+            stored.entries_touched.remove(&key);
         }
         stored.resolutions.clear();
         if self.location.is_some() {
-            stored.pending_removals.record(&scope);
+            stored.pending_removals.record(&scope, cutoff_generation);
         }
+        stored.snapshot_epoch = stored.snapshot_epoch.saturating_add(1);
     }
 
     /// Write these scan rows to the file, merged over what the file already
@@ -1213,6 +1359,7 @@ impl PluginRegistryStore {
                 file_size_bytes: fingerprint.size_bytes,
                 file_modified_ms: fingerprint.modified_ms,
                 file_identity: Some(fingerprint.identity),
+                written_generation: 0,
             };
             *bundle_position += 1;
             for key in &row.keys {
@@ -1226,6 +1373,7 @@ impl PluginRegistryStore {
                 .entries_touched
                 .extend(scanned_this_session.keys().cloned());
             stored.entries.extend(scanned_this_session);
+            stored.snapshot_epoch = stored.snapshot_epoch.saturating_add(1);
         }
 
         // Taken before `stored`, never under it: the other process can hold
@@ -1264,10 +1412,20 @@ impl PluginRegistryStore {
         // clear survives a persist from this one.
         // `scan_consumption` is keyed the same way and merged the same way.
         let RegistryFileRead {
+            generation: on_disk_generation,
             entries: on_disk_entries,
             mut quarantine,
             mut scan_consumption,
         } = on_disk;
+        let next_generation = on_disk_generation
+            .max(stored.last_known_generation)
+            .saturating_add(1);
+        let touched_keys: Vec<String> = stored.entries_touched.iter().cloned().collect();
+        for key in touched_keys {
+            if let Some(entry) = stored.entries.get_mut(&key) {
+                entry.written_generation = next_generation;
+            }
+        }
         overlay_touched_keys(
             &mut quarantine,
             &stored.quarantine,
@@ -1296,6 +1454,7 @@ impl PluginRegistryStore {
             location,
             &PersistedScanRegistryRef {
                 schema_version: SCAN_REGISTRY_SCHEMA_VERSION,
+                generation: next_generation,
                 entries: &entries,
                 quarantine: &quarantine,
                 scan_consumption: &scan_consumption,
@@ -1310,6 +1469,9 @@ impl PluginRegistryStore {
                 stored.quarantine_touched.clear();
                 stored.scan_consumption_touched.clear();
                 stored.pending_removals.clear();
+                stored.last_known_generation = next_generation;
+                stored.last_written_generation = next_generation;
+                stored.snapshot_epoch = stored.snapshot_epoch.saturating_add(1);
             }
             Err(error) => eprintln!("[Plugin] Could not save the plugin scan registry: {error}"),
         }
@@ -1731,8 +1893,10 @@ fn read_within_byte_bound<T: DeserializeOwned>(
 enum RegistryFileContents<T> {
     /// No file: the first-run state.
     Missing,
-    /// A file this build cannot use: malformed, or past the byte bound.
-    Unusable,
+    /// A file that failed to deserialize as valid JSON for `T`.
+    Malformed,
+    /// A file that exceeded the byte bound.
+    PastByteBound,
     /// A file that is there and could not be read.
     Unreadable(std::io::Error),
     Parsed(T),
@@ -1740,6 +1904,13 @@ enum RegistryFileContents<T> {
 
 /// Read one shape out of the registry file, under the byte bound.
 fn read_registry_file_contents<T: DeserializeOwned>(location: &Path) -> RegistryFileContents<T> {
+    read_registry_file_contents_within_byte_bound(location, MAX_REGISTRY_FILE_BYTES)
+}
+
+fn read_registry_file_contents_within_byte_bound<T: DeserializeOwned>(
+    location: &Path,
+    max_bytes: u64,
+) -> RegistryFileContents<T> {
     let file = match File::open(location) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1747,16 +1918,16 @@ fn read_registry_file_contents<T: DeserializeOwned>(location: &Path) -> Registry
         }
         Err(error) => return RegistryFileContents::Unreadable(error),
     };
-    match read_within_byte_bound(file, MAX_REGISTRY_FILE_BYTES) {
+    match read_within_byte_bound(file, max_bytes) {
         BoundedRead::Parsed(value) => RegistryFileContents::Parsed(value),
-        BoundedRead::Malformed => RegistryFileContents::Unusable,
+        BoundedRead::Malformed => RegistryFileContents::Malformed,
         BoundedRead::Unreadable(error) => RegistryFileContents::Unreadable(error),
         BoundedRead::PastByteBound => {
             eprintln!(
                 "[Plugin] Ignoring an oversized plugin scan registry at {}",
                 location.display()
             );
-            RegistryFileContents::Unusable
+            RegistryFileContents::PastByteBound
         }
     }
 }
@@ -1766,7 +1937,8 @@ fn read_bounded_registry_file<T: DeserializeOwned>(location: &Path) -> Option<T>
     match read_registry_file_contents(location) {
         RegistryFileContents::Parsed(value) => Some(value),
         RegistryFileContents::Missing
-        | RegistryFileContents::Unusable
+        | RegistryFileContents::Malformed
+        | RegistryFileContents::PastByteBound
         | RegistryFileContents::Unreadable(_) => None,
     }
 }
@@ -1780,12 +1952,20 @@ struct QuarantineColumn {
     quarantine: Option<BTreeMap<String, PersistedQuarantineEntry>>,
 }
 
-/// The file's current quarantine column, or nothing when the file holds none
-/// this build can read.
-fn read_quarantine_column(location: &Path) -> Option<BTreeMap<String, PersistedQuarantineEntry>> {
-    read_bounded_registry_file::<QuarantineColumn>(location)
-        .filter(|column| column.schema_version == SCAN_REGISTRY_SCHEMA_VERSION)
-        .and_then(|column| column.quarantine)
+#[derive(Deserialize)]
+struct DocumentGeneration {
+    schema_version: u32,
+    #[serde(default)]
+    generation: u64,
+}
+
+fn read_registry_generation(location: &Path) -> Option<u64> {
+    match read_registry_file_contents::<DocumentGeneration>(location) {
+        RegistryFileContents::Parsed(doc) if doc.schema_version == SCAN_REGISTRY_SCHEMA_VERSION => {
+            Some(doc.generation)
+        }
+        _ => None,
+    }
 }
 
 /// The keyed columns of whatever is on disk now, at this build's own schema,
@@ -1824,15 +2004,16 @@ fn read_registry_file(location: &Path) -> Result<RegistryFileRead, std::io::Erro
             })
         }
         RegistryFileContents::Unreadable(error) => return Err(error),
-        RegistryFileContents::Parsed(_) | RegistryFileContents::Unusable => {
-            return Ok(RegistryFileRead::default())
-        }
+        RegistryFileContents::Parsed(_)
+        | RegistryFileContents::Malformed
+        | RegistryFileContents::PastByteBound => return Ok(RegistryFileRead::default()),
     };
     let entries = match (columns.entries, columns.quarantine.is_some()) {
         (Some(rows), true) => parse_entries_within_bound(location, rows),
         _ => None,
     };
     Ok(RegistryFileRead {
+        generation: columns.generation,
         entries,
         quarantine: columns.quarantine.unwrap_or_default(),
         scan_consumption: columns.scan_consumption,
@@ -1842,6 +2023,7 @@ fn read_registry_file(location: &Path) -> Result<RegistryFileRead, std::io::Erro
 /// What one read of the registry file yielded; see [`read_registry_file`].
 #[derive(Default)]
 struct RegistryFileRead {
+    generation: u64,
     entries: Option<BTreeMap<String, PersistedPluginEntry>>,
     quarantine: BTreeMap<String, PersistedQuarantineEntry>,
     scan_consumption: BTreeMap<String, PersistedScanConsumption>,
@@ -1881,7 +2063,9 @@ fn remove_rows_of_completed_scans(
     entries.retain(|key, entry| {
         stored.entries_touched.contains(key)
             || quarantine.contains_key(&entry.plugin.path)
-            || stored.pending_removals.keeps(Path::new(&entry.plugin.path))
+            || stored
+                .pending_removals
+                .keeps(Path::new(&entry.plugin.path), entry.written_generation)
     });
 }
 
@@ -3463,6 +3647,7 @@ mod tests {
                     file_size_bytes: 10,
                     file_modified_ms: 0,
                     file_identity: None,
+                    written_generation: 0,
                 },
             );
         }
@@ -3470,6 +3655,7 @@ mod tests {
             test_root.root.join(REGISTRY_FILE_NAME),
             serde_json::to_vec(&PersistedScanRegistry {
                 schema_version: SCAN_REGISTRY_SCHEMA_VERSION,
+                generation: 0,
                 entries,
                 quarantine: BTreeMap::new(),
                 scan_consumption: BTreeMap::new(),
@@ -4062,6 +4248,7 @@ mod tests {
                 device: u64::MAX,
                 file: u64::MAX,
             }),
+            written_generation: 0,
         };
         let row_bytes = serde_json::to_vec(&entry)
             .expect("a persisted row should serialize")
@@ -4398,5 +4585,316 @@ mod tests {
             next_launch.last_known_entry("yyyy0002").is_some(),
             "the decision kept pending is written by the next persist"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quarantine_in_force_refuses_when_registry_file_is_unreadable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let test_root = TestRegistryRoot::create("registry-quarantine-in-force-unreadable");
+        let plugin_path = test_root.write_plugin_file("Hostile.clap", b"clap-bytes");
+        let session = test_root.store();
+        session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        let scan_process = test_root.store();
+        scan_process.quarantine_failure(
+            &plugin_path,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+        scan_process.persist(&[]);
+
+        let location = test_root.root.join(REGISTRY_FILE_NAME);
+        fs::set_permissions(&location, fs::Permissions::from_mode(0o000))
+            .expect("the registry should become unreadable");
+        assert!(
+            File::open(&location).is_err(),
+            "the registry must be unreadable for this test to observe anything"
+        );
+        let refusal = session.quarantine_in_force(&plugin_path);
+        fs::set_permissions(&location, fs::Permissions::from_mode(0o644))
+            .expect("the registry should become readable again");
+
+        let refusal = refusal.expect("an existing unreadable registry file must refuse the load");
+        assert!(
+            refusal.reason.contains("Cannot verify plugin quarantine"),
+            "refusal should carry a distinct verification failure reason, got: {}",
+            refusal.reason
+        );
+    }
+
+    #[test]
+    fn quarantine_in_force_refuses_when_registry_file_is_malformed_or_missing_column() {
+        let test_root = TestRegistryRoot::create("registry-quarantine-in-force-malformed");
+        let plugin_path = test_root.write_plugin_file("Hostile.clap", b"clap-bytes");
+        let session = test_root.store();
+        session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        test_root
+            .store()
+            .persist(&one_row(&plugin_path, "aaaa1111"));
+        let location = test_root.root.join(REGISTRY_FILE_NAME);
+
+        fs::write(&location, b"{not valid json").expect("malformed JSON should write");
+        let malformed = session
+            .quarantine_in_force(&plugin_path)
+            .expect("a malformed registry file must refuse the load");
+        assert!(
+            malformed.reason.contains("Cannot verify plugin quarantine"),
+            "unexpected malformed reason: {}",
+            malformed.reason
+        );
+
+        fs::write(
+            &location,
+            format!(r#"{{"schema_version":{SCAN_REGISTRY_SCHEMA_VERSION},"entries":{{}}}}"#),
+        )
+        .expect("missing-quarantine JSON should write");
+        let missing_col = session
+            .quarantine_in_force(&plugin_path)
+            .expect("a file missing the quarantine column must refuse the load");
+        assert!(
+            missing_col
+                .reason
+                .contains("Cannot verify plugin quarantine"),
+            "unexpected missing-column reason: {}",
+            missing_col.reason
+        );
+
+        fs::write(
+            &location,
+            br#"{"schema_version":999,"entries":{},"quarantine":{}}"#,
+        )
+        .expect("wrong-schema JSON should write");
+        let wrong_schema = session
+            .quarantine_in_force(&plugin_path)
+            .expect("a file with an unsupported schema version must refuse the load");
+        assert!(
+            wrong_schema
+                .reason
+                .contains("Cannot verify plugin quarantine"),
+            "unexpected wrong-schema reason: {}",
+            wrong_schema.reason
+        );
+    }
+
+    #[test]
+    fn quarantine_in_force_refuses_when_registry_file_is_oversized() {
+        let test_root = TestRegistryRoot::create("registry-quarantine-in-force-oversized");
+        let plugin_path = test_root.write_plugin_file("Hostile.clap", b"clap-bytes");
+        let session = test_root.store();
+        session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        let location = test_root.root.join(REGISTRY_FILE_NAME);
+        fs::write(
+            &location,
+            br#"{"schema_version":6,"entries":{},"quarantine":{}}"#,
+        )
+        .expect("registry file should write");
+
+        let refusal = session
+            .quarantine_in_force_within_byte_bound(&plugin_path, 8)
+            .expect("an oversized registry file must refuse the load");
+        assert!(
+            refusal.reason.contains("Cannot verify plugin quarantine"),
+            "unexpected oversized reason: {}",
+            refusal.reason
+        );
+    }
+
+    #[test]
+    fn quarantine_in_force_falls_back_to_memory_when_registry_file_is_missing() {
+        let test_root = TestRegistryRoot::create("registry-quarantine-in-force-missing");
+        let quarantined_path = test_root.write_plugin_file("Hostile.clap", b"clap-bytes");
+        let healthy_path = test_root.write_plugin_file("Healthy.clap", b"clap-bytes-2");
+        let store = test_root.store();
+        store.quarantine_failure(
+            &quarantined_path,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+        store.persist(&[]);
+        let location = test_root.root.join(REGISTRY_FILE_NAME);
+        fs::remove_file(&location).expect("registry file should be removed");
+
+        let in_memory = store
+            .quarantine_in_force(&quarantined_path)
+            .expect("missing file should fall back to in-memory quarantine");
+        assert_eq!(in_memory.reason, "Plugin scan helper timed out");
+        assert!(
+            store.quarantine_in_force(&healthy_path).is_none(),
+            "missing file with no in-memory quarantine should allow load"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_persist_with_pending_removals_does_not_drop_rows_written_later_by_another_process()
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let test_root = TestRegistryRoot::create("registry-failed-persist-keeps-later-sibling");
+        let gone_path = test_root.write_plugin_file("Gone.clap", b"clap-bytes");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&gone_path, "aaaa1111"));
+
+        let session = test_root.store();
+        session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        fs::remove_file(&gone_path).expect("gone plugin should be removed");
+        session.apply_completed_scan_removals(removing_every_row_under(&test_root));
+
+        fs::set_permissions(&test_root.root, fs::Permissions::from_mode(0o555))
+            .expect("the registry directory should become read-only");
+        session.persist(&[]);
+        fs::set_permissions(&test_root.root, fs::Permissions::from_mode(0o755))
+            .expect("the registry directory should become writable again");
+
+        let late_path = test_root.write_plugin_file("Late.clap", b"clap-bytes-late");
+        other_process.persist(&one_row(&late_path, "bbbb2222"));
+
+        session.persist(&[]);
+
+        let next_launch = test_root.store();
+        next_launch.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        assert!(
+            next_launch.last_known_entry("aaaa1111").is_none(),
+            "pre-scan gone row must still be removed"
+        );
+        assert!(
+            next_launch.last_known_entry("bbbb2222").is_some(),
+            "row written by another process after scan completion must survive failed persist retry"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_persist_does_not_drop_a_key_reinstalled_later_by_another_process() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let test_root = TestRegistryRoot::create("registry-failed-persist-reinstalled-key");
+        let plugin_path = test_root.write_plugin_file("Reverb.clap", b"v1");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&plugin_path, "aaaa1111"));
+
+        let session = test_root.store();
+        session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        session.apply_completed_scan_removals(removing_every_row_under(&test_root));
+
+        fs::set_permissions(&test_root.root, fs::Permissions::from_mode(0o555))
+            .expect("the registry directory should become read-only");
+        session.persist(&[]);
+        fs::set_permissions(&test_root.root, fs::Permissions::from_mode(0o755))
+            .expect("the registry directory should become writable again");
+
+        test_root.write_plugin_file("Reverb.clap", b"v2-reinstalled");
+        other_process.persist(&one_row(&plugin_path, "aaaa1111"));
+
+        session.persist(&[]);
+
+        let next_launch = test_root.store();
+        next_launch.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        let entry = next_launch
+            .last_known_entry("aaaa1111")
+            .expect("reinstalled row written after scan completion must survive");
+        assert_eq!(entry.file_size_bytes, b"v2-reinstalled".len() as u64);
+    }
+
+    #[test]
+    fn a_row_written_by_another_process_between_apply_removals_and_persist_survives() {
+        let test_root = TestRegistryRoot::create("registry-concurrent-write-after-removals");
+        let gone_path = test_root.write_plugin_file("Gone.clap", b"clap-bytes");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&gone_path, "aaaa1111"));
+
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+        fs::remove_file(&gone_path).expect("gone plugin should be removed");
+        session.apply_completed_scan_removals(removing_every_row_under(&test_root));
+
+        let late_path = test_root.write_plugin_file("Late.clap", b"clap-bytes-late");
+        other_process.persist(&one_row(&late_path, "bbbb2222"));
+
+        session.adopt_entry_written_elsewhere(
+            &session_registry,
+            &test_root.scan_policy(),
+            "bbbb2222",
+        );
+        assert!(
+            session.last_known_entry("bbbb2222").is_some(),
+            "row written after scan completion should be adoptable"
+        );
+
+        session.persist(&[]);
+
+        let next_launch = test_root.store();
+        next_launch.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        assert!(next_launch.last_known_entry("aaaa1111").is_none());
+        assert!(
+            next_launch.last_known_entry("bbbb2222").is_some(),
+            "row written between apply_completed_scan_removals and persist must survive"
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_does_not_reinstate_pre_removal_row_after_concurrent_persist() {
+        let test_root = TestRegistryRoot::create("registry-adopt-toctou-removal");
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+
+        let plugin_path = test_root.write_plugin_file("Reverb.clap", b"clap-bytes");
+        test_root
+            .store()
+            .persist(&one_row(&plugin_path, "aaaa1111"));
+
+        session.adopt_entry_written_elsewhere_after_disk_read(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+            || {
+                session.apply_completed_scan_removals(removing_every_row_under(&test_root));
+                session.persist(&[]);
+            },
+        );
+
+        assert!(
+            session.last_known_entry("aaaa1111").is_none(),
+            "stale pre-removal row must not be reinstated into stored.entries"
+        );
+        assert!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .is_none(),
+            "stale pre-removal row must not be reinstated into plugin_registry"
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_does_not_overwrite_newer_row_after_concurrent_persist() {
+        let test_root = TestRegistryRoot::create("registry-adopt-toctou-overwrite");
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+
+        let plugin_path = test_root.write_plugin_file("Reverb.clap", b"v1");
+        test_root
+            .store()
+            .persist(&one_row(&plugin_path, "aaaa1111"));
+
+        session.adopt_entry_written_elsewhere_after_disk_read(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+            || {
+                test_root.write_plugin_file("Reverb.clap", b"v2-longer");
+                session.persist(&one_row(&plugin_path, "aaaa1111"));
+            },
+        );
+
+        let entry = session
+            .last_known_entry("aaaa1111")
+            .expect("the newer persisted row must remain");
+        assert_eq!(entry.file_size_bytes, b"v2-longer".len() as u64);
     }
 }
