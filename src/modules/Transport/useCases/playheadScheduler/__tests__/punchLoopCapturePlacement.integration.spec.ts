@@ -2059,6 +2059,88 @@ describe('punch audio capture loop placement', () => {
         expectProjectProjection();
     });
 
+    it.each([
+        { admission: 'dated', dating: 'lost' },
+        { admission: 'dated', dating: 'advancing' },
+        { admission: 'pending', dating: 'lost' },
+    ] as const)(
+        'keeps a punch opened before beat zero ($admission at admission, $dating at Stop)',
+        async ({ admission, dating }) => {
+            vi.stubGlobal('indexedDB', new IDBFactory());
+            vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+            const ensureDurable = vi.spyOn(audioBufferCache, 'ensureDurable');
+            hardware.now = 51;
+            hardware.latencySeconds = 0.025;
+            // Native has rendered beat zero, but it is still 25 ms from presentation.
+            hardware.nativeTimingUnavailable = admission === 'pending';
+            hardware.nativePresentationLead = 0.025;
+            hardware.nativeCursorBeat = (now) => Math.max(0, (now - 51.025) * 2);
+            await executeAppAction({ type: 'setPunchIn', payload: { beat: 0 } }, { skipUndo: true });
+            await executeAppAction({ type: 'setPunchOut', payload: { beat: 4 } }, { skipUndo: true });
+            await executeAppAction({ type: 'togglePunch' }, { skipUndo: true });
+            transportStore.set({ ...transportStore.value!, isLooping: false, isPlaying: true, playheadPosition: 0 });
+            playheadClockRef.beat = 0;
+            playheadClockRef.audioTimeSeconds = 51;
+            playheadPositionRef.current = 0;
+            startPlayheadScheduler();
+            await tick(0);
+            expect(hardware.starts).toBe(1);
+            expect(hardware.zeroFrame).toBe(51 * hardware.sampleRate);
+            const clipId = activeRecordingRef.current[0]!;
+            const rawTake = getCrdtDoc<Project>('root')
+                ?.takeLanes.lanes.find((row) => row.trackId === TRACK_ID)
+                ?.takes.find((take) => take.clipId === clipId);
+            expect(rawTake).toBeDefined();
+
+            hardware.now = 51.375;
+            hardware.nativeTimingUnavailable = false;
+            if (admission === 'pending') {
+                await tick(0);
+                flushAutomergeStorageWrites();
+                expect(lane().takes).toMatchObject([{ id: rawTake!.id, clipId, startBeat: 0, endBeat: 0 }]);
+            }
+            expect(recordingLifecycle.readNativeCaptureClock()).toMatchObject({
+                carrier: 'native',
+                status: 'available',
+                snapshot: { contextSeconds: 51.4 },
+            });
+            hardware.nativeStampUnavailable = dating === 'lost';
+            hardware.now = 51.875;
+            await stopPlayback();
+
+            const clip = recordedClips()[0]!;
+            expect(clip).toMatchObject({ id: clipId, startBeat: 0, muted: dating === 'lost' });
+            expect(clip.audioBufferId).toEqual(expect.any(String));
+            const pcm = audioBufferCache.get(clip.audioBufferId!);
+            expect(pcm).toBe(hardware.buffer);
+            expect(pcm?.length).toBe(42000);
+            expect(pcm?.getChannelData(0)[0]).toBe(0);
+            expect(pcm?.getChannelData(0)[41999]).toBe(41999);
+            expect(lane().takes).toEqual([
+                { id: rawTake!.id, clipId, name: 'Take 1', startBeat: 0, endBeat: clip.endBeat, selected: false },
+            ]);
+            if (dating === 'lost') {
+                expect(clip.endBeat).toBe(1.75);
+                expect(clip.audioOffsetBeats).toBe(0);
+                expect(notifyUser).toHaveBeenCalledWith(
+                    'Audio kept as a muted recording. Align it before playback, then save your project.',
+                    'warning'
+                );
+                expect(ensureDurable.mock.settledResults).toEqual([
+                    { type: 'fulfilled', value: expect.objectContaining({ status: 'durable' }) },
+                ]);
+            } else {
+                expect(clip.endBeat).toBeCloseTo(1.65, 10);
+                expect(clip.audioOffsetBeats).toBeCloseTo(0.1, 10);
+                expect(ensureDurable).not.toHaveBeenCalled();
+            }
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+            expectProjectProjection();
+            reloadSavedRecordingGeometryWithLiveHistory();
+            expect(recordedClips()).toEqual([clip]);
+        }
+    );
+
     it('keeps full PCM muted when only a later edited epoch can be dated', async () => {
         hardware.now = 51;
         hardware.latencySeconds = 0;

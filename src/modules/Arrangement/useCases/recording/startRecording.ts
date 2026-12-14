@@ -62,6 +62,9 @@ function stageRecording(
         // Native audio capture can join a different audible phase from the
         // browser/MIDI scheduler. Retain the entry and clock as one pair.
         const trackRecordBeat = trackRecordingBeat(track.kind, recordBeat, audioClock);
+        // The signed audio entry still dates the PCM. Keep the provisional
+        // clip and take on the project timeline so they survive projection.
+        const startBeat = track.kind === 'audio' && audioClock ? Math.max(0, trackRecordBeat) : trackRecordBeat;
         if (recordingOverdubMidiTargets(track, recordBeat, transportState).length > 0) {
             continue;
         }
@@ -71,8 +74,8 @@ function stageRecording(
             id: clipId,
             trackId: track.id,
             name: `Recording ${recordClipId}`,
-            startBeat: trackRecordBeat,
-            endBeat: trackRecordBeat,
+            startBeat,
+            endBeat: startBeat,
             type: track.kind === 'midi' ? 'midi' : 'audio',
             fadeInBeats: 0,
             fadeOutBeats: 0,
@@ -99,8 +102,8 @@ function stageRecording(
             trackId: track.id,
             clipId,
             name: `Take ${takeNum}`,
-            startBeat: trackRecordBeat,
-            endBeat: trackRecordBeat,
+            startBeat,
+            endBeat: startBeat,
         };
         if (track.kind === 'midi') {
             takeInput.recordingPassIndex = 0;
