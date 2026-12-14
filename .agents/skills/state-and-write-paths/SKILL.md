@@ -30,7 +30,7 @@ Unclassified state is how DAW truth corrupts: a store field that is half project
 | Async fetch/cache | Server/query results                                                                                 | TanStack Query or equivalent — not business writes         |
 | Telemetry         | Published meter readings, playhead display, underruns, CPU load (accumulators stay engine state)     | Runtime/relay layer — never fed back into truth            |
 
-Never invent a new category: fit the value or split it.
+Never invent a new category: fit the value or split it. Keep an observable runtime store in its owner’s `stores/` layer, private unless a foreign read contract is needed. Unsubscribed browser preferences belong in an owning repository behind use cases; a disposable store adds no observable state.
 
 Fermenter continuous patch controls write project truth through the whole-patch Command path; discrete selectors use `setDeviceParameter` and history. Runtime automation writes only engine state. Inject only the ports each path consumes.
 
