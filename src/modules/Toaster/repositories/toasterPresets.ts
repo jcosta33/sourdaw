@@ -20,9 +20,9 @@ import {
 
 import { ACOUSTIC_LOFI_PADS } from './toasterAcousticLofiPads';
 import { createCinematicHits } from './toasterCinematicHits';
+import { DEFAULT_TOASTER_TAIL_GAIN, withFactoryPercussionTailGain } from './toasterFactoryPercussionTailGain';
 import { createRye909Pads } from './toasterRye909Pads';
 import { createSourdough808AccentPads } from './toasterSourdough808Accents';
-import { DEFAULT_TOASTER_TAIL_GAIN, withFactoryPercussionTailGain } from './toasterFactoryPercussionTailGain';
 
 export type ToasterKitPreset = {
     id: string;
