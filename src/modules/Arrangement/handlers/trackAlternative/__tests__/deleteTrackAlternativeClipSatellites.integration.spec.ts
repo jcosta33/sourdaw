@@ -151,6 +151,7 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { __resetGainEnvelopesForTest, getEnvelope, setEnvelope } from '../../../stores/gainEnvelopeStore';
 import { warpStateStore } from '../../../stores/warpStates';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { toggleInlineEditing } from '../../../useCases/clipEditing/toggleInlineEditing';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -414,6 +415,150 @@ describe('deleteTrackAlternative retires the clips the alternative held (#6633)'
         await undo();
         expectSeededState();
         expect(notifyUserMock).not.toHaveBeenCalled();
+    });
+
+    it('preserves peer clips added to active collection after inactive alternative deletion on undo/redo (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-new',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'New Peer Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        const trackA = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackA.clips.map((clip) => clip.id)).toEqual(['live', 'peer-new']);
+        expect(JSON.stringify(getCrdtDoc('root'))).toContain('peer-new');
+
+        const undone = await undo();
+        expect(undone.headConsumed).toBe(true);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expectClipDataPresent('c');
+        expect(JSON.stringify(getCrdtDoc('root'))).toContain('peer-new');
+
+        await redo();
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1']);
+        expectClipDataRetired('c');
+
+        await undo();
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips.map((c) => c.id)).toEqual([
+            'live',
+            'peer-new',
+        ]);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+    });
+
+    it('refuses undo of active alternative deletion when a peer added a clip to the promoted collection (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-new',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'New Peer Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        const before = snapshotRetirementState();
+
+        const refused = await undo();
+        expect(refused.headConsumed).toBe(false);
+        expect(snapshotRetirementState()).toEqual(before);
+    });
+
+    it('refuses redo of inactive alternative deletion when the deleted alternative was edited before redo (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await undo();
+        await executeAppAction(
+            { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual', skipUndo: true }
+        );
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'peer-alt2',
+                    trackId: 'a',
+                    startBeat: 8,
+                    endBeat: 12,
+                    name: 'Peer Alt2 Clip',
+                    type: 'midi',
+                },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+        await executeAppAction(
+            { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual', skipUndo: true }
+        );
+        const before = snapshotRetirementState();
+
+        await redo();
+        expect(snapshotRetirementState()).toEqual(before);
+        const trackAfterRedo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackAfterRedo.alternatives.find((alt) => alt.id === 'alt-2')!.clips.map((clip) => clip.id)).toContain(
+            'peer-alt2'
+        );
+    });
+
+    it('allows undo and redo of active alternative deletion after toggling inline editing on a promoted clip (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+            { source: 'manual' }
+        );
+        toggleInlineEditing('c', true);
+
+        expect((await undo()).headConsumed).toBe(true);
+        await redo();
+        expectClipDataRetired('live');
+    });
+
+    it('preserves surviving alternative rename on undo of inactive alternative deletion (#7018)', async () => {
+        await executeAppAction(
+            { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            {
+                type: 'renameTrackAlternative',
+                payload: { trackId: 'a', alternativeId: 'alt-1', name: 'Renamed Alt 1' },
+            },
+            { source: 'manual', skipUndo: true }
+        );
+
+        expect((await undo()).headConsumed).toBe(true);
+        const trackAfterUndo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expect(trackAfterUndo.alternatives.find((alt) => alt.id === 'alt-1')!.name).toBe('Renamed Alt 1');
     });
 
     it("retires only the active alternative's live clips, never a clip its stale copy names on another track", async () => {
