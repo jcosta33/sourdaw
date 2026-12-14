@@ -22,8 +22,8 @@ import { CollaborationBlock } from '../components/CollaborationBlock';
 import { CollaborationStatusRow } from '../components/CollaborationStatusRow';
 import { InviteCodeRow } from '../components/InviteCodeRow';
 import { PeerPresenceRow } from '../components/PeerPresenceRow';
-import { useCollaborationState } from '../hooks/useCollaborationState';
 import { useClipboardFeedback } from '../hooks/useClipboardFeedback';
+import { useCollaborationState } from '../hooks/useCollaborationState';
 
 import { QrInvite } from './QrInvite';
 
