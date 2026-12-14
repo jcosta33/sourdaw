@@ -1,6 +1,7 @@
 import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -25,7 +26,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { dbToGain, gainToDb } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
@@ -149,6 +150,7 @@ function seedProject({ trackGain: gain = 0.8, withSend = true }: { trackGain?: n
 describe('decibel arguments on level-bearing commands', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         setNotificationEventBus(createEventBus<NotificationEvents>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('decibel command arguments');
@@ -185,6 +187,7 @@ describe('decibel arguments on level-bearing commands', () => {
         automationStore.set({ lanes: [] });
         vcaGroupStore.set({ groups: [] });
         transportStore.set(defaultTransportState);
+        tempoMapStore.set({ changes: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
@@ -735,6 +738,131 @@ describe('decibel arguments on level-bearing commands', () => {
 
         expect(refusal).toContain("above this control's ceiling of 0.0 dB");
         expect(sendLevel()).toBeUndefined();
+    });
+
+    describe('through the batch route, a refused level request names the handler reason', () => {
+        const CEILING = "above this control's ceiling of";
+
+        it.each([
+            {
+                label: 'setTrackGain',
+                action: {
+                    type: 'setTrackGain',
+                    payload: { trackId: TRACK_ID, expectedGain: 0.8, gainDb: 12 },
+                } satisfies AppAction,
+                reason: `${CEILING} 6.0 dB`,
+            },
+            {
+                label: 'setMasterGain',
+                action: { type: 'setMasterGain', payload: { gainDb: 12 } } satisfies AppAction,
+                reason: `${CEILING} 6.0 dB`,
+            },
+            {
+                label: 'setClipGain',
+                action: { type: 'setClipGain', payload: { clipId: CLIP_ID, gainDb: 12 } } satisfies AppAction,
+                reason: `${CEILING} 6.0 dB`,
+            },
+            {
+                label: 'setSend',
+                action: {
+                    type: 'setSend',
+                    payload: { trackId: TRACK_ID, busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+                reason: `${CEILING} 0.0 dB`,
+            },
+            {
+                label: 'addSend',
+                setup: () => seedProject({ withSend: false }),
+                action: {
+                    type: 'addSend',
+                    payload: { trackId: TRACK_ID, busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+                reason: `${CEILING} 0.0 dB`,
+            },
+        ])('$label', async ({ setup, action, reason }) => {
+            setup?.();
+
+            const result = await executeAppActionBatch([action]);
+
+            expect(result.status).toBe('conflicted');
+            expect(result).toMatchObject({ reason: expect.stringContaining(reason) });
+        });
+
+        it('setTempo inside a tempo ramp', async () => {
+            tempoMapStore.set({
+                changes: [
+                    { id: 'tc-a', beat: 0, tempo: 90, curve: 'linear' },
+                    { id: 'tc-b', beat: 8, tempo: 130, curve: 'instant' },
+                ],
+            });
+            transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
+
+            const result = await executeAppActionBatch([{ type: 'setTempo', payload: { bpm: 111 } }]);
+
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('the playhead is inside a tempo ramp'),
+            });
+        });
+
+        // Each request is out of range for the level law AND refused by a guard in front of it
+        // (a stale expectation, an existing send). The guard is the real cause, so the batch
+        // must keep the generic text rather than blame the level.
+        it.each([
+            {
+                label: 'setTrackGain with a stale expectedGain',
+                action: {
+                    type: 'setTrackGain',
+                    payload: { trackId: TRACK_ID, expectedGain: 0.1, gainDb: 12 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'setMasterGain with a stale expectedPercent',
+                action: { type: 'setMasterGain', payload: { expectedPercent: 10, gainDb: 12 } } satisfies AppAction,
+            },
+            {
+                label: 'setClipGain with a stale expectedGain',
+                action: {
+                    type: 'setClipGain',
+                    payload: { clipId: CLIP_ID, expectedGain: 0.1, gainDb: 12 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'setSend with a stale expectedLevel',
+                action: {
+                    type: 'setSend',
+                    payload: { trackId: TRACK_ID, busId: BUS_ID, expectedLevel: 0.1, levelDb: 3 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'addSend onto a send that already exists',
+                action: {
+                    type: 'addSend',
+                    payload: { trackId: TRACK_ID, busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'setClipGain on a clip that does not exist',
+                action: {
+                    type: 'setClipGain',
+                    payload: { clipId: 'missing-clip', gainDb: 12 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'addSend from a track that does not exist',
+                action: {
+                    type: 'addSend',
+                    payload: { trackId: 'missing-track', busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+            },
+        ])('keeps the generic text for $label', async ({ action }) => {
+            const result = await executeAppActionBatch([action]);
+
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: `Action conflicts with current project state: ${action.type}`,
+            });
+        });
     });
 
     // The lane holds linear amplitudes and already draws 0.5 at beat 1.

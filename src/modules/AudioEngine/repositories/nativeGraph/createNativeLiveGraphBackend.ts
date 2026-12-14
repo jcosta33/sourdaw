@@ -79,6 +79,12 @@ export type NativeLiveGraphBackendDeps = Readonly<{
      * nothing.
      */
     acquireNativeSampleBank?: AcquireNativeSampleBank;
+    /**
+     * Told after every batch the engine applied, except a whole-topology
+     * replacement, which starts a session rather than continuing one. It must
+     * not await anything this backend is still applying.
+     */
+    onBatchApplied?: () => void;
 }>;
 
 /**
@@ -339,10 +345,21 @@ function createNativeRollBatch(transport: NativeRollTransport): AudioGraphComman
     return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
 }
 
+function announceApplied(
+    onBatchApplied: (() => void) | undefined,
+    batch: AudioGraphCommandBatch,
+    result: AudioGraphApplyResult
+): AudioGraphApplyResult {
+    if (result.application === 'applied' && !batch.replaceTopology) {
+        onBatchApplied?.();
+    }
+    return result;
+}
+
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
-    const material = nativeTimelineMaterialLeases.createConsumer(transport, deps.materialOwner);
+    const material = nativeTimelineMaterialLeases.createConsumer(transport, deps.materialOwner, 'live');
     /**
      * This instance's own name in {@link claimedNativeSampleBankKeysByBackend},
      * suffixed with a per-instance token rather than reused as the public
@@ -402,6 +419,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                             finalizeTransport = undefined;
                             admittedBatch = createNativeRollBatch(finalize());
                         }
+                        material.assertCurrent(claim);
                         raw = await transport.applyGraphCommands({
                             batch: serializeAudioGraphCommandBatch(admittedBatch, claim),
                         });
@@ -435,15 +453,16 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
         get disposed(): boolean {
             return disposed;
         },
-        apply(batch: AudioGraphCommandBatch): Promise<AudioGraphApplyResult> {
-            return apply(batch);
+        async apply(batch: AudioGraphCommandBatch): Promise<AudioGraphApplyResult> {
+            return announceApplied(deps.onBatchApplied, batch, await apply(batch));
         },
         /** A single roll's final position and carrier handoff, after material preparation. */
-        rollAtFinalAdmission(
+        async rollAtFinalAdmission(
             positionSeconds: number,
             finalize: () => NativeRollTransport
         ): Promise<AudioGraphApplyResult> {
-            return apply(createNativeRollBatch({ positionSeconds }), finalize);
+            const batch = createNativeRollBatch({ positionSeconds });
+            return announceApplied(deps.onBatchApplied, batch, await apply(batch, finalize));
         },
 
         dispose(): void {

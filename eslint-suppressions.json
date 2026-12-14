@@ -14,39 +14,11 @@
       "count": 1
     }
   },
-  "src/components/daw/Fader.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 4
-    }
-  },
-  "src/components/daw/RotaryKnob.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 3
-    }
-  },
-  "src/components/daw/ValueField.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    }
-  },
-  "src/components/daw/visualizers/DelayTaps.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    }
-  },
   "src/components/daw/visualizers/EQCurve.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
     },
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
-    },
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/components/daw/visualizers/FilterResponse.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
       "count": 1
     }
   },
@@ -375,11 +347,6 @@
       "count": 1
     }
   },
-  "src/modules/Crust/presentations/views/CrustPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
@@ -450,7 +417,7 @@
   },
   "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
     "no-void": {
-      "count": 3
+      "count": 2
     }
   },
   "src/modules/Levain/presentations/components/MicBlendSlider.tsx": {
@@ -522,16 +489,6 @@
       "count": 2
     }
   },
-  "src/modules/Onboarding/useCases/isOnboardingCompleted.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/modules/Onboarding/useCases/markOnboardingCompleted.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/modules/Project/presentations/views/ArrangementSelector.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
@@ -565,16 +522,6 @@
     }
   },
   "src/modules/Proof/presentations/components/ProofEqCurve.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "src/modules/Proof/presentations/views/ProofPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
-  "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1
     }
@@ -619,11 +566,6 @@
   "src/modules/SampleLibrary/repositories/libraryPersistence/restoreLibrary.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "src/modules/SampleLibrary/useCases/seedFactoryLibrary.ts": {
-    "no-restricted-syntax": {
-      "count": 2
     }
   },
   "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
@@ -833,11 +775,6 @@
   "src/modules/WorkspaceShell/presentations/components/agentWorkspace/AgentRunHistorySection.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1
-    }
-  },
-  "src/modules/WorkspaceShell/presentations/hooks/useAppInitialization.ts": {
-    "no-restricted-syntax": {
-      "count": 2
     }
   },
   "src/modules/WorkspaceShell/presentations/hooks/useNativeApplicationMenu.ts": {

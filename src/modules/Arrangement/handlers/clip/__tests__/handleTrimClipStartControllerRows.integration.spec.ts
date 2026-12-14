@@ -23,12 +23,14 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, type MidiNote, type MidiStoreState, midiStore } from '#/modules/MIDI/stores';
+import { defaultMidiStoreState, type MidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { projectChannelBend, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

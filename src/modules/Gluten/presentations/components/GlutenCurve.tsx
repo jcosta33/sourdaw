@@ -253,8 +253,13 @@ export const GlutenCurve = ({
         }
 
         const rect = canvas.getBoundingClientRect();
+        if (rect.height <= 0) {
+            return;
+        }
+
         const plotH = height - 20;
-        const yRatio = (event.clientY - rect.top - 10) / plotH;
+        const logicalY = ((event.clientY - rect.top) / rect.height) * height;
+        const yRatio = (logicalY - 10) / plotH;
         const db = DB_MAX - yRatio * (DB_MAX - DB_MIN);
         const next = Math.max(-60, Math.min(0, db));
         draggedThreshold.current = next;
@@ -291,8 +296,8 @@ export const GlutenCurve = ({
             ref={canvasRef}
             width={width}
             height={height}
-            style={{ width, height, cursor: onThresholdChange ? 'grab' : undefined }}
-            className="rounded-[16px] border border-white/8"
+            style={{ width, aspectRatio: width / height, cursor: onThresholdChange ? 'grab' : undefined }}
+            className="block h-auto max-w-full rounded-[16px] border border-white/8"
             aria-label="Gluten compressor transfer curve"
             role="img"
             onPointerDown={handlePointerDown}

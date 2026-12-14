@@ -19,9 +19,9 @@ Project truth is an Automerge document, not a pile of stores. One write path fee
 
 ### 1. Every project mutation goes through `executeAppAction`
 
-Each action executes inside an Automerge storage transaction and carries a semantic context (`setSemanticContext` from CrdtDocument) that labels its Automerge change. No project-truth write outside this path — not "temporary", not "internal". A dispatch a person triggered enters through `executeUserAppAction` rather than a bare `executeAppAction` call (canonical: `ui-patterns` rule 8); programmatic, agent, and handler dispatch use `executeAppAction` directly.
+Each action executes inside an Automerge storage transaction and owns the message that labels its Automerge change, including writes re-entered after an await and captured preparation. No project-truth write outside this path — not "temporary", not "internal". A dispatch a person triggered enters through `executeUserAppAction` rather than a bare `executeAppAction` call (canonical: `ui-patterns` rule 8); programmatic, agent, and handler dispatch use `executeAppAction` directly.
 
-Undo is not Automerge history. It is an inverse-action stack beside the document: an undoable handler's `describe()` runs before `execute()` and returns the inverse `AppAction`; after the transaction commits, `executeAppAction` pushes the pair onto `undoStore`, and `undo` replays the inverse through `executeAppAction` with `skipUndo`, so an undo is itself an ordinary document write. State the document does not hold (audio buffers, for example) gets a callback entry through `pushUndoEntry`. The semantic context only labels the change; `actionHistoryStore` holds labelled entries without inverses and never serves as the undo log.
+Undo is not Automerge history. It is an inverse-action stack beside the document: an undoable handler's `describe()` runs before `execute()` and returns the inverse `AppAction`; after the transaction commits, `executeAppAction` pushes the pair onto `undoStore`, and `undo` replays the inverse through `executeAppAction` with `skipUndo`, so an undo is itself an ordinary document write. State the document does not hold (audio buffers, for example) gets a callback entry through `pushUndoEntry`. The transaction message only labels the change; `actionHistoryStore` holds labelled entries without inverses and never serves as the undo log.
 
 **Why:** a write that skips the transaction is invisible to undo, persistence, and merge — three features lost for the price of one shortcut. An inverse is captured only by the handler that knows the state it overwrites; no document history can reconstruct it after the fact.
 
@@ -63,7 +63,7 @@ A CRDT-backed (projected or Automerge-persisted) store is written only by its ow
 
 **Why:** a write outside the owner's transaction bypasses rule 1: the document, undo, persistence, and collaboration never see it.
 
-**Enforced by:** ESLint `sourdaw/no-foreign-store-write` (error) for foreign stores only; an owner's write outside a transaction is review only.
+**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (error) for foreign stores within the [state rule's scope](../state-and-write-paths/SKILL.md#2-one-owner-per-authoritative-write); an owner's write outside a transaction is review only.
 
 ### 5. The document holds serializable truth only
 
@@ -99,7 +99,7 @@ Transport, session, and presence belong to the Collaboration module; the documen
 
 ### 9. Merges converge automatically; meaning does not
 
-Automerge guarantees convergence of concurrent edits. It does not guarantee sensible undo or reviewable history. Sensible undo comes from the inverse each undoable handler's `describe()` returns (rule 1); readable history comes from the action's semantic context and its label. When adding an action, return an exact inverse from `describe()` and write the label you would want in a history view.
+Automerge guarantees convergence of concurrent edits. It does not guarantee sensible undo or reviewable history. Sensible undo comes from the inverse each undoable handler's `describe()` returns (rule 1); readable history comes from the action's transaction message. When adding an action, return an exact inverse from `describe()` and write the label you would want in a history view.
 
 **Why:** convergence without semantics yields a technically-consistent document nobody can explain.
 

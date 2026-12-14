@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
     forgetLatchedLiveMidiControls,
     noteLiveMidiControl,
@@ -8,16 +11,15 @@ import {
 import { externalLatencyRegistry } from '../../latencyCompensation/compensation/externalLatencyRegistry';
 import { resetAudioGraph } from '../resetAudioGraph';
 
-const resetGraphMock = vi.hoisted(() => vi.fn());
+const resetGraphMock = vi.fn();
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        resetGraph: resetGraphMock,
-    },
-}));
+const audioEngine = {
+    resetGraph: resetGraphMock,
+} satisfies Partial<AudioEngine>;
 
 describe('resetAudioGraph', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         externalLatencyRegistry.clear();
         forgetLatchedLiveMidiControls();
         resetGraphMock.mockClear();

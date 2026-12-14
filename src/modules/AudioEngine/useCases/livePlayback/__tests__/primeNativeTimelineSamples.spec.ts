@@ -46,6 +46,8 @@ vi.mock('../../../repositories/nativeGraph/nativeTimelineSamplePool', () => ({
 }));
 vi.mock('../../../stores/audioBufferCache', () => ({
     audioBufferCache: {
+        readRuntimeMaterialPublication: (id: string, buffer: AudioBuffer) =>
+            mocks.audioBuffers.get(id) === buffer ? 1 : undefined,
         get: (id: string) => mocks.audioBuffers.get(id),
         has: (id: string) => mocks.audioBuffers.has(id),
         set: () => undefined,

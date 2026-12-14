@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const get_track_strip = vi.hoisted(() => vi.fn());
 
-vi.mock('../engineAccess/getAudioContext', () => ({
-    audioEngine: { getTrackStrip: get_track_strip },
+vi.mock('../engineAccess/readAudioEngine', () => ({
+    readAudioEngine: () => ({ getTrackStrip: get_track_strip }),
 }));
 
 const { applyNoteExpression } = await import('../noteExpression/applyNoteExpression');

@@ -107,6 +107,7 @@ import { ProjectMutationRefusedBanner } from '../components/ProjectMutationRefus
 import { useActiveDevicePanel, type ActiveDevicePanel } from '../hooks/useActiveDevicePanel';
 import { useAppEventHandlers } from '../hooks/useAppEventHandlers';
 import { useAppInitialization } from '../hooks/useAppInitialization';
+import { useBottomDockResize } from '../hooks/useBottomDockResize';
 import { useEngineFallbackNotice } from '../hooks/useEngineFallbackNotice';
 import { useNativeApplicationMenu } from '../hooks/useNativeApplicationMenu';
 import { useProjectLoadFailure } from '../hooks/useProjectLoadFailure';
@@ -259,6 +260,7 @@ function ActiveDeviceEditor({
             {...accent}
             otherSurfaceOwnsEscape={otherSurfaceOwnsDevicePanelEscape}
             geometry={geometry}
+            openingPointer={panel.openingPointer}
             setGeometry={setGeometry}
             onClose={onClose}
         >
@@ -340,8 +342,6 @@ const BOTTOM_TABS: readonly DawTabStripItem<BottomTabValue>[] = [
 const BOTTOM_TAB_ID_PREFIX = 'bottom-dock-tab';
 const BOTTOM_TABPANEL_ID = 'bottom-dock-tabpanel';
 
-const EDITOR_MIN_HEIGHT = 280;
-const MIXER_MIN_HEIGHT = 120;
 // Outlasts LaunchScreen's 650 ms exit fade.
 const LAUNCH_EXIT_UNMOUNT_MS = 700;
 
@@ -374,8 +374,6 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
         chatPanelOpen,
         sidebarWidth,
         inspectorWidth,
-        mixerHeight,
-        editorHeight = 360,
         chatPanelWidth: chatWidth,
         aiPanelWidth: aiWidth,
         virtualKeyboardOpen,
@@ -419,6 +417,14 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
         setBottomTabState({ value, selectedClipId });
     };
     const activeBottomTab = bottomTab;
+    const centerColumnRef = useRef<HTMLDivElement>(null);
+    const bottomDockSeparatorRef = useRef<HTMLDivElement>(null);
+    const keyboardSeparatorRef = useRef<HTMLDivElement>(null);
+    const bottomDock = useBottomDockResize(activeBottomTab, workspaceState, arrangementMinimumHeight, {
+        columnRef: centerColumnRef,
+        mixerSeparatorRef: bottomDockSeparatorRef,
+        keyboardSeparatorRef,
+    });
     const [requestedAgentRun, setRequestedAgentRun] = useState<{ runId: string } | null>(null);
     const reviewAgentRun = (runId: string): void => {
         setRequestedAgentRun({ runId });
@@ -541,8 +547,7 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
     }, [mixerOpen, selectedClipId]);
 
     // ─── Panel dimension setters (persisted via workspace store) ───
-    type DimKey =
-        'sidebarWidth' | 'inspectorWidth' | 'chatPanelWidth' | 'aiPanelWidth' | 'mixerHeight' | 'editorHeight';
+    type DimKey = 'sidebarWidth' | 'inspectorWidth' | 'chatPanelWidth' | 'aiPanelWidth';
     const makeDimSetter = (key: DimKey, current: number) => (fn: (prev: number) => number) =>
         updateWorkspaceState({ [key]: fn(current) });
 
@@ -550,8 +555,6 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
     const setInspectorWidth = makeDimSetter('inspectorWidth', inspectorWidth);
     const setChatWidth = makeDimSetter('chatPanelWidth', chatWidth);
     const setAiWidth = makeDimSetter('aiPanelWidth', aiWidth);
-    const setMixerHeight = makeDimSetter('mixerHeight', mixerHeight);
-    const setEditorHeight = makeDimSetter('editorHeight', editorHeight);
 
     // §47.3 — Sidebar / Inspector / Chat / Ai panels render symmetrically on
     // both sides of the main content. Prior to this helper, each panel was
@@ -867,6 +870,7 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         dock and the keyboard on a short
                         screen) does this column scroll, as the last resort. */}
                     <Stack
+                        ref={centerColumnRef}
                         grow
                         className="min-w-0 overflow-x-hidden overflow-y-auto"
                         style={{ minWidth: MIN_ARRANGE_COLUMN_WIDTH }}
@@ -886,25 +890,14 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         {mixerOpen ? (
                             <>
                                 <DragResizeHandle
+                                    ref={bottomDockSeparatorRef}
                                     side="top"
-                                    aria-label={
-                                        activeBottomTab === 'editor' ? 'Resize editor panel' : 'Resize mixer panel'
-                                    }
-                                    onResize={(d) => {
-                                        if (activeBottomTab === 'editor') {
-                                            setEditorHeight((h) => Math.max(EDITOR_MIN_HEIGHT, h + d));
-                                        } else {
-                                            setMixerHeight((h) => Math.max(MIXER_MIN_HEIGHT, h + d));
-                                        }
-                                    }}
+                                    {...bottomDock.separatorProps}
                                 />
                                 <DawPanelSurface
                                     tone="dock"
                                     className="shrink contain-strict overflow-hidden"
-                                    style={{
-                                        height: activeBottomTab === 'editor' ? editorHeight : mixerHeight,
-                                        minHeight: activeBottomTab === 'editor' ? EDITOR_MIN_HEIGHT : MIXER_MIN_HEIGHT,
-                                    }}
+                                    style={bottomDock.style}
                                 >
                                     {/* Bottom panel tab bar */}
                                     <DawHeaderBand compact className="flex items-center gap-0.5 px-2 py-0.5">
@@ -946,6 +939,7 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         {virtualKeyboardOpen ? (
                             <>
                                 <DragResizeHandle
+                                    ref={keyboardSeparatorRef}
                                     side="top"
                                     aria-label="Resize virtual keyboard"
                                     onResize={(d) => {

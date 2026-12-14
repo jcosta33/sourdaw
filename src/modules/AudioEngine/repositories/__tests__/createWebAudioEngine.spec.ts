@@ -544,6 +544,23 @@ function createTrackStripInitialization(
     };
 }
 
+describe('Cue output lifetime', () => {
+    it('retires an admitted Cue when the public context is replaced', async () => {
+        const original = createMockAudioContext();
+        Object.assign(original.destination, { maxChannelCount: 4 });
+        const engine = createAudioEngine(asAudioContext(original));
+        const intent = engine.beginAudioPreviewIntent();
+        expect(engine.admitCuePreview(intent)).toBe(true);
+        const replacement = createMockAudioContext();
+        expect(Reflect.set(engine, 'context', asAudioContext(replacement))).toBe(true);
+        expect(intent.signal.aborted).toBe(true);
+        expect(engine.getCueAvailability()).toBe('unavailable');
+        expect(engine.auditionMainOutput).toBe(replacement.destination);
+        expect(engine.resolveCuePreview(intent)).toBeNull();
+        await engine.dispose();
+    });
+});
+
 describe('AudioEngine', () => {
     let engine: AudioEngineTopologyTestHarness;
     let mockCtx: MockAudioContext;

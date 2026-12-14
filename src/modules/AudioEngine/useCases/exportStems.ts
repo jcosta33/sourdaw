@@ -8,6 +8,7 @@ import { sidechainStore } from '#/modules/Routing/stores';
 
 import { createExportError } from '../errors/ExportError';
 import { isFaustDeviceExportError } from '../errors/FaustDeviceExportError';
+import { isOfflineCompensatedDeviceDroppedError } from '../errors/OfflineCompensatedDeviceDroppedError';
 import { isOfflineDeviceLatencyMismatchError } from '../errors/OfflineDeviceLatencyMismatchError';
 import { isOfflineGrinderSetupError } from '../errors/OfflineGrinderSetupError';
 import { clampRenderFrameCount } from '../repositories/clampRenderFrameCount';
@@ -36,6 +37,7 @@ import { endExportCancellationScope } from './offlineRender/endExportCancellatio
 import { isCancelRequested } from './offlineRender/isCancelRequested';
 import { planPrintedLatencyFrames } from './offlineRender/planPrintedLatencyFrames';
 import { prepareOfflineContext } from './offlineRender/prepareOfflineContext';
+import { refuseUnsupportedClapAuxReturn } from './offlineRender/refuseUnsupportedClapAuxReturn';
 import { renderInSegments } from './offlineRender/renderInSegments';
 import { resolveHistoryAwareRenderContext } from './offlineRender/resolveHistoryAwareRenderContext';
 import { resolveOfflineDeviceLatency } from './offlineRender/resolveOfflineDeviceLatency';
@@ -96,7 +98,8 @@ function isDeviceRefusal(error: unknown): boolean {
     return (
         isFaustDeviceExportError(error) ||
         isOfflineGrinderSetupError(error) ||
-        isOfflineDeviceLatencyMismatchError(error)
+        isOfflineDeviceLatencyMismatchError(error) ||
+        isOfflineCompensatedDeviceDroppedError(error)
     );
 }
 
@@ -201,6 +204,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             projectClipControllers,
             projectChannelBend,
         } = renderContext;
+        refuseUnsupportedClapAuxReturn(tracks);
         const stems = new Map<string, AudioBuffer>();
         // FX-9 — read once; each stem then plans only the routes that key a device
         // it actually renders.
@@ -334,7 +338,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 // module registered afterwards is registered too late.
                 await prepareOfflineContext({
                     offlineCtx,
-                    tracks: groupedTracks,
+                    tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
                     onWarning,
                 });
                 for (const groupedTrack of groupedTracks) {

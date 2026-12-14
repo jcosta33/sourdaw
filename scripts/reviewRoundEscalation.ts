@@ -1,15 +1,15 @@
 /**
- * The hard bound on the reviewer change-request repair loop (ADR 0054): once a pull request's public
- * history holds `REVIEW_ROUND_FREEZE_THRESHOLD` reviewer `REQUEST_CHANGES` rounds, no fresh reviewer
- * publication is admitted on it, whatever the bundle carries. No caller document lifts the freeze;
- * the change is respun as a fresh pull request. The repair and confirmation paths are never gated,
- * so unresolved threads always stay resolvable.
+ * The advisory escalation on the reviewer change-request loop (ADR 0070): once a pull request's
+ * public history holds `REVIEW_ROUND_FREEZE_THRESHOLD` reviewer `REQUEST_CHANGES` rounds,
+ * `review:prepare`, `review:repair`, and `review:publish` warn the agent. The warning never blocks
+ * a later review. The agent tells the user what is going wrong and asks whether further review
+ * rounds are allowed. It does not silently open a replacement pull request to bypass the threshold.
  *
- * Pure by construction: counting takes data, never a live session.
+ * Pure by construction: counting takes data, never a live session. The repair reader swallows an
+ * unreadable history so a repair is never refused.
  */
 
 import { REVIEWER_BOT_NODE_ID } from './githubAppIdentity.ts';
-import { fail } from './prContract.ts';
 import {
     reconstructReviewRounds,
     type PublicReview,
@@ -38,8 +38,8 @@ function reviewerRequestChangesReviewIds(reconstruction: ReviewReconstruction): 
 }
 
 /**
- * The reviewer request-changes rounds the public history holds, the one count every freeze reader
- * uses. A dismissed reviewer review that owns an inline comment still counts: `review:publish`
+ * The reviewer request-changes rounds the public history holds, the one count every escalation
+ * reader uses. A dismissed reviewer review that owns an inline comment still counts: `review:publish`
  * refuses an approval with comments and a request for changes without one, so only a request for
  * changes leaves that shape, and dismissing it must not lower the count. A dismissed comment-less
  * review is an approval a later push made stale, and stays uncounted.
@@ -68,20 +68,35 @@ export function reviewRoundFreezeFlag(number: number, observed: number | 'unread
     return `review-round-freeze:${number}:request-changes=${observed}:threshold=${REVIEW_ROUND_FREEZE_THRESHOLD}`;
 }
 
-/** Refuses a fresh reviewer publication on a pull request that has reached the freeze. */
-export function assertReviewRoundsBelowFreeze(number: number, observedCount: number): void {
-    if (observedCount < REVIEW_ROUND_FREEZE_THRESHOLD) {
-        return;
-    }
-    fail(
-        `review round freeze: PR #${number} has taken ${observedCount} reviewer request-changes rounds, at or above the freeze threshold ${REVIEW_ROUND_FREEZE_THRESHOLD}; ` +
-            'no further reviewer publication is admitted. Respin the change as one consolidated fresh pull request, ' +
-            `then close this one with pnpm pr:supersede ${number} once the replacement merges`
+/** One line telling the agent to escalate to the user instead of bypassing the threshold. */
+export function reviewRoundEscalationWarning(number: number, observedCount: number): string {
+    return (
+        `review-round-escalation: PR #${number} has taken ${observedCount} reviewer request-changes rounds, ` +
+        `at or above the threshold ${REVIEW_ROUND_FREEZE_THRESHOLD}. ` +
+        'Do not silently open a replacement pull request to bypass this limit. ' +
+        'Tell the user what is going wrong on the pull request and ask the user to decide whether ' +
+        'further review rounds are allowed, or whether to respin and supersede this pull request.'
     );
 }
 
 /**
- * Logs the freeze flag when the observed reviewer request-changes rounds reach the threshold.
+ * Logs the freeze flag and the escalation warning once the observed count reaches the threshold.
+ * Below the threshold it logs nothing. It never throws.
+ */
+export function warnReviewRoundsAtThreshold(
+    number: number,
+    observedCount: number,
+    log: (message: string) => void
+): void {
+    if (observedCount < REVIEW_ROUND_FREEZE_THRESHOLD) {
+        return;
+    }
+    log(reviewRoundFreezeFlag(number, observedCount));
+    log(reviewRoundEscalationWarning(number, observedCount));
+}
+
+/**
+ * Logs the escalation warning when the observed reviewer request-changes rounds reach the threshold.
  * Advisory by design: the repair path must never refuse on an unreadable public history, so both a
  * missing reader and a failed reconstruction are swallowed rather than thrown.
  */
@@ -102,9 +117,7 @@ export function logReviewRoundFreezeAtThreshold(
             reviews(number),
             comments(number)
         );
-        if (requestChanges >= REVIEW_ROUND_FREEZE_THRESHOLD) {
-            log(reviewRoundFreezeFlag(number, requestChanges));
-        }
+        warnReviewRoundsAtThreshold(number, requestChanges, log);
     } catch {
         // Never refuse a repair because the public round history was unreadable.
     }

@@ -43,7 +43,7 @@ credentials after the check. When the primary check fails, report the blocker.
 
 1. Check `git worktree list` and `gh pr list --state open --json number,headRefName,files` for an
    existing claim or overlap. Inspect live diffs and trace changed inputs to generated fields.
-   Apply root [lane limits and overlap rules](../../../AGENTS.md#delivery).
+   Apply root [lane overlap rules](../../../AGENTS.md#delivery).
 2. Open `pnpm lane:open [issue] [slug] --type <type> --model <model>` with the
    author's actual model. For a host-selected location, add `--path <absolute-checkout-path>`
    and attach the printed checkout. Omitting the option uses `.agents/worktrees/`. The command
@@ -73,6 +73,8 @@ Use the [author brief](#author-brief) and satisfy the native PR requirements in 
 
 ### d. Publish
 
+For an advisory queue snapshot before publishing, see [publication pacing](references/delivery-checks.md#publication-pacing).
+
 From the primary, run `pnpm lane:publish <issue | --lane <absolute-path>>`. A new PR requires
 `--summary "<what changed and why>"` and `--test "<how to verify and what to expect>"`.
 Use `--lane` to disambiguate lanes for an issue. Use `--relates` for a slice that leaves its issue
@@ -81,19 +83,25 @@ open. The author must commit a conventional subject and a clean lane before publ
 Write for a teammate outside the session. A product change with any handwritten path under
 `src/modules/`, `src/components/`, or `electron/` teaches what to do in the app and what to see or
 hear. Put a launch in the step that uses it. For internal work, show the tool's observable result.
+A GitHub-hosted screenshot beside a written step can help the reader find a control or recognize a result.
 Only test-only changes name specs. [Titles, body rules and refusals](references/lane-publication.md#titles-and-pull-request-bodies)
 
-### e. Wait for push checks and mergeability
+### e. Start CI observation
 
-Use one observer per PR. Require the whole exact-head `Health gates` workflow to conclude
-`SUCCESS`. Check `gh pr view <pr> --json mergeable`. Wait out `UNKNOWN`, and resolve
-`CONFLICTING` in your lane and publish before waiting for a run. Back off on read failures.
+Use one observer per PR for the published head. Check `gh pr view <pr> --json headRefOid,mergeable`.
+Wait out `UNKNOWN`, and resolve `CONFLICTING` in your lane and publish before waiting for a run.
+Start [the review round](#f-review-round) while CI runs. Continue independent work in other ready
+lanes while either result is pending. Back off on read failures and follow
+[Gate recovery](#recovering-a-blocked-gate) for a failed required check.
 [Checks and conflict diagnostics](references/delivery-checks.md#watching-health-gates)
 
 ### f. Review round
 
 From the primary, run `pnpm review:prepare <pr>` and use the printed bundle path. It binds the
-head, base and merge base and includes merge-base contracts. Re-prepare when context changes.
+head, base and merge base and includes merge-base contracts. Verify that the bundle names the
+published head under observation. Keep that head fixed for the round. If the head changes, prepare
+a new bundle, observe CI for the new head and start a fresh round. Re-prepare when base context
+changes.
 
 Read `manifest.json` and use `contracts/AGENTS.md` as the root policy. When a source it references
 is absent from `contracts/`, resolve the link from the referring file's original repository path
@@ -139,7 +147,7 @@ when the broader outcome was unobserved.
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
   zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
-- Confirm the exact head still passes the applicable exact-head review in [step f](#f-review-round)
+- Confirm CI and the completed review round in [step f](#f-review-round) bind the same live head
   and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
 ### j. Publish the review
@@ -166,9 +174,32 @@ Only after publishing a validated blocker:
 
 ### l. Gate and deliver
 
+#### Manually validate the reviewed changes
+
+After the final review round and approval, the agent responsible for delivery must manually
+test each changed behavior it can exercise on the approved head. Start with the PR's How to
+test steps and cover any changed behavior they omit. Use the normal entry point with tools
+available in the environment. For example, perform the edited workflow in the app, invoke a
+changed command with representative input, or follow revised instructions as a reader would.
+
+For each check, compare the observed result with the expected result. Record what you tried
+and what happened in the manual test report for the pre-merge PR comment. If part of the change cannot be exercised, name
+that part and the concrete limitation, and continue with the feasible checks. A passing suite
+or a written test plan alone does not establish a manual result.
+
+If a check reveals a defect in the change, hold delivery and return to review and repair.
+Repeat manual validation after the revised head passes review.
+
+#### Deliver the approved head
+
+Before submitting the report, compare it with the approved PR diff. For each user-visible behavior
+the PR changes, record what you tried and what happened, or explain why you could not test it.
+
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
-run `pnpm deliver <pr>`. It validates the live head, review authorization and resolved threads and
-squash-merges into `main` as the author App.
+run `pnpm deliver <pr> --manual-test-report '<json>'`. Supply the approved head SHA and the
+checks you actually performed. The author App posts the report in the delivery receipt on the PR
+and verifies the receipt before the squash merge.
+[Report fields and an example](references/delivery-checks.md#manual-test-report)
 
 #### Validation order
 

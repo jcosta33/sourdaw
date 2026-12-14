@@ -1,3 +1,6 @@
+import { sha256 } from '@noble/hashes/sha2';
+import { bytesToHex } from '@noble/hashes/utils';
+
 const DATABASE_NAME = 'sourdaw-collaboration-original-assets';
 const DATABASE_VERSION = 6;
 export const ASSET_STORE = 'assets';
@@ -525,8 +528,13 @@ function isPromotionRecoveryRecord(value: unknown): value is PromotionRecoveryRe
 }
 
 async function hashBlob(blob: Blob): Promise<string> {
-    const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-    return `sha256:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+    const digest = sha256.create();
+    const windowBytes = 256 * 1024;
+    for (let start = 0; start < blob.size; start += windowBytes) {
+        const end = Math.min(start + windowBytes, blob.size);
+        digest.update(new Uint8Array(await blob.slice(start, end).arrayBuffer()));
+    }
+    return `sha256:${bytesToHex(digest.digest())}`;
 }
 
 /** Construct the bounded IndexedDB record/transaction adapter. */

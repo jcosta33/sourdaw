@@ -240,15 +240,13 @@ otherwise read as vacuously perfect with nothing left to have gotten wrong.
 ## Evidence manifest
 
 `evidence/agent-campaign/manifest.json` is the machine-readable record of what each requirement's
-verification runs against. Schema version 1 carries:
+verification runs against. Schema version 2 carries:
 
-- `schemaVersion` — `1`.
+- `schemaVersion` — `2`.
 - `campaign` — the campaign identity the manifest belongs to.
 - `thresholds` — this document's repository-relative path and the SHA-256 of its bytes.
-- `capabilityInventory` — the source that publishes the agent protocol contracts, and the canonical
-  digest of the value that source returns.
-- `census` — the canonical digest of the contract ids and the executable command names, taken
-  together.
+- `capabilityInventory` — the source that publishes the agent protocol contracts, and the path of
+  the committed capability inventory file, without its digest.
 - `environment` — the paths of the resolution inputs every run observes, without digests. Their
   bytes move with ordinary dependency work, so what a run resolved against belongs to that run's
   record rather than to the manifest.
@@ -317,18 +315,29 @@ the suite declares it.
 reaches first, or `manual` for a suite whose verification is not a runnable command. The runner
 refuses to execute a `manual` suite.
 
-`capabilityInventory.digest` and `census.digest` are values of the running application, not of any
-file. They are evaluated where the application's `#/` module alias resolves — under the test runner,
-by `src/app/__tests__/agentCampaignBaseline.spec.ts`, which fails when the recorded digest and the
-live value differ. The generator cannot evaluate them, so it carries the recorded values forward
-unless they are supplied explicitly.
+`evidence/agent-campaign/capability-inventory.txt` is the committed capability inventory: one line
+per entry, sorted, with no header, count or aggregate digest. A contract line is
+`contract <id> <digest>`, the canonical digest of that contract without its operations. An operation
+line is `operation <contract id> <name> <version> <availability>`; the `command` contract's
+operations are the executable commands. Registering, retiring or changing one entry therefore edits
+one line, so changes to entries that are not neighbours in sort order merge without a re-stamp,
+which a single manifest digest could not allow. Because the file is keyed and sorted, it does not
+freeze the order in which contracts are published or a contract lists its operations;
+`normalizeExternalClientContract` and `getAgentProductionReadiness` look contracts up by id, not by
+position. The inventory is a value of the running application, evaluated where the `#/` module alias
+resolves: `src/app/__tests__/agentCampaignBaseline.spec.ts` compares the live inventory with the
+committed file and fails naming every added, removed and changed entry, and fails on a missing or
+empty file. `pnpm test:run src/app/__tests__/agentCampaignBaseline.spec.ts --update` regenerates the
+file. Outside CI a plain run of that spec also writes the file when it is missing, and the non-empty
+case fails that run; in CI a missing file is never written. The manifest names the file rather than
+pinning its digest, so the runner never evaluates the application.
 
 The runner writes one record per executed gate to `evidence/agent-campaign/records/<id>.json`. A
-record names the suite, its task, the command, the commit the run integrated, the capability
-inventory digest, the fixture and environment digests the run observed, the closure it observed
-(each closure file with its digest, and one digest over that sorted list; null for a blocked run),
-its start time, duration, exit code, and outcome (`passed`, `failed`, or `blocked`). Records are run output, not source: they
-are not committed.
+record names the suite, its task, the command, the commit the run integrated, the SHA-256 of the
+capability inventory file's bytes, the fixture and environment digests the run observed, the
+closure it observed (each closure file with its digest, and one digest over that sorted list; null
+for a blocked run), its start time, duration, exit code, and outcome (`passed`, `failed`, or
+`blocked`). Records are run output, not source: they are not committed.
 
 ## Runner
 
@@ -339,7 +348,8 @@ Produce each suite's record first, including the AC-054 acceptance record. Run s
 `--release` after the per-suite runs so it can evaluate their exact-revision evidence together.
 
 - No mode flag — validate the manifest's structure, then compare the threshold and fixture digests
-  against the live tree. Print each problem; exit 1 when any exists.
+  against the live tree and require the capability inventory file. Print each problem; exit 1 when
+  any exists.
 - `--task <id> --gate <id>` — validate, then select the gate. A gate that is not one of that task's
   gates is refused. A stale threshold or gate-fixture digest refuses the run and prints each stale
   path, because a suite verified against drifted inputs proves nothing about this tree. An
@@ -350,7 +360,8 @@ Produce each suite's record first, including the AC-054 acceptance record. Run s
   Otherwise it writes the record with the environment digests and closure the run observed, and
   exits with the command's status.
 - `--release` — validate, then require, for every suite, a record whose integrated commit is the
-  current `HEAD`, whose recorded fixture digests match the manifest, whose recorded environment
+  current `HEAD`, whose recorded capability inventory digest matches the live file's bytes, whose
+  recorded fixture digests match the manifest, whose recorded environment
   digests match the live tree, whose recorded closure matches the closure derived from the live
   tree, and whose outcome is `passed`. A closure mismatch blocks once per drifted file and names
   it; a record without a closure blocks. It never runs a suite. It prints one
@@ -360,9 +371,8 @@ Produce each suite's record first, including the AC-054 acceptance record. Run s
   entries require a scenario spec in the AC-056 command and withdrawn entries require a recorded
   decision without test evidence. Both dispositions retain the exact-HEAD suite record requirement.
 - `--write` — regenerate the manifest from the live tree, to refresh digests after a legitimate
-  fixture change. It is the only mode that writes the manifest.
-  `--capability-digest` and `--census-digest` supply the two application-evaluated digests; without
-  them the generator carries forward the values already recorded.
+  fixture change. It is the only mode that writes the manifest. It takes no application-evaluated
+  input and refuses when the capability inventory file is missing.
 
 A verify command may itself invoke the runner on the gate that runs it. The runner carries the gates
 active in its process tree and short-circuits a re-entered gate after validating the manifest and the

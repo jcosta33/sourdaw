@@ -31,6 +31,8 @@ export type ProjectedClipPitchBend = MidiPitchBendWindowRow & {
      * a head cut mid-loop carries from that pass).
      */
     recordedBeat: number;
+    /** A carry sounded again at an interior loop restart, where it acts as a new move. */
+    replayedAtLoopRestart?: true;
 };
 
 type RecordedPitchBend = MidiPitchBendWindowRow & Pick<ProjectedClipPitchBend, 'recordedContentBeat'>;
@@ -45,7 +47,8 @@ type RecordedPitchBend = MidiPitchBendWindowRow & Pick<ProjectedClipPitchBend, '
  * A carry sits on its pass head, so a window opening mid-clip emits none; a caller that needs the
  * bend in force at a beat reads the window `(-inf, beat)` and takes the last move. A carry still
  * says where its row was recorded (`recordedBeat`), so a caller can tell a move made before a
- * note's own bend from one made after it.
+ * note's own bend from one made after it. A carry played again when the source rewinds inside
+ * a clip also marks the fresh arrival. Its recorded position still determines its bend range.
  *
  * Bend is a continuous position like CC1, so it has no closing line: a row exactly on the clip
  * end is dropped, nothing of the clip is left to bend, and the last bend before it stays in
@@ -93,11 +96,15 @@ function placeBend(
     window: ClipControllerPass,
     recordedBeatOffset: number
 ): ProjectedClipPitchBend {
-    return {
+    const placed: ProjectedClipPitchBend = {
         ...bend,
         contentBeat: bend.beat - window.beatOffset,
         recordedBeat: bend.recordedContentBeat + recordedBeatOffset,
     };
+    if (window.restartsLoop && bend.recordedContentBeat < window.visibleStartBeat) {
+        placed.replayedAtLoopRestart = true;
+    }
+    return placed;
 }
 
 function priorPassBeatOffset(window: ClipControllerPass): number {

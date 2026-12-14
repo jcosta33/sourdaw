@@ -53,6 +53,11 @@ const placedClipSources = vi.hoisted(() => ({
 }));
 
 vi.mock('../../useCases/engineAccess/getAudioContext', async () => {
+    const { readAudioEngine } = await import('../../useCases/engineAccess/readAudioEngine');
+    return { getAudioContext: () => readAudioEngine().context };
+});
+
+vi.mock('../../useCases/engineAccess/readAudioEngine', async () => {
     const { createAudioBuffer } = await import('./preparedAudioBufferTestSupport');
     const { createAudioPreviewIntents } = await import('../../services/audioPreview/createAudioPreviewIntents');
     const intents = createAudioPreviewIntents();
@@ -64,13 +69,11 @@ vi.mock('../../useCases/engineAccess/getAudioContext', async () => {
         createBuffer: (_numberOfChannels: number, length: number, sampleRate: number): AudioBuffer =>
             createAudioBuffer({ length, sampleRate }),
     };
-    return {
-        getAudioContext: () => context as unknown as AudioContext,
-        audioEngine: {
-            context: context as unknown as AudioContext,
-            beginAudioPreviewIntent: () => intents.beginOrdinary(),
-        },
+    const engine = {
+        context: context as unknown as AudioContext,
+        beginAudioPreviewIntent: () => intents.beginOrdinary(),
     };
+    return { readAudioEngine: () => engine };
 });
 
 vi.mock('../../useCases/scheduling/createBufferSource', async () => {

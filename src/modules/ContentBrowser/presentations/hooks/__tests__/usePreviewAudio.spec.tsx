@@ -2,7 +2,8 @@ import { renderHook, act, waitFor, cleanup } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
-import * as engineApi from '#/modules/AudioEngine/useCases';
+import * as barrelApi from '#/modules/AudioEngine/useCases';
+import { auditionOutputStore } from '#/modules/ControlRoom/stores';
 
 import { usePreviewAudio } from '../usePreviewAudio';
 
@@ -89,9 +90,10 @@ const webAudio = vi.hoisted(() => {
         state: 'running',
         sampleRate: 48_000,
         currentTime: 0,
-        destination: {},
+        destination: { maxChannelCount: 2, channelCount: 2, channelInterpretation: 'speakers' },
         createAnalyser: silentNode,
         createChannelSplitter: silentNode,
+        createChannelMerger: silentNode,
         resume: vi.fn().mockResolvedValue(undefined),
         close: vi.fn().mockResolvedValue(undefined),
         createBufferSource: current.createBufferSource,
@@ -132,13 +134,20 @@ function previewBuffer(): AudioBuffer {
     return webAudio.buffer();
 }
 
+// The engine every test drives, built once over the spec's stubbed AudioContext and registered per test.
+const engineApi = { ...barrelApi, audioEngine: barrelApi.createAudioEngine() };
 type Engine = typeof engineApi.audioEngine;
 const fixture: { engine: Engine | null } = { engine: engineApi.audioEngine };
 let mockContext: ReturnType<typeof webAudio.freshNodes>;
 
 describe('usePreviewAudio', () => {
     beforeEach(() => {
+        engineApi.registerAudioEngine(engineApi.audioEngine);
         vi.restoreAllMocks();
+        auditionOutputStore.set('main');
+        Object.assign(webAudio.ctx.destination, { maxChannelCount: 2 });
+        engineApi.audioEngine.setCueNativeOwned(false);
+        engineApi.audioEngine.refreshCueOutput();
         // Retire the actual ordinary/exclusive lifetime before fresh node evidence is installed.
         engineApi.audioEngine.resetGraph();
         engineApi.audioEngine.setAudioPreviewProgrammeSuppressed(false);
@@ -163,11 +172,100 @@ describe('usePreviewAudio', () => {
         vi.unstubAllGlobals();
     });
 
+    it('refuses a Cue route without its engine admission before allocating a source', () => {
+        const previewIntent = barrelApi.beginAudioPreviewIntent();
+        const result = barrelApi.playAudioBufferPreview({
+            buffer: previewBuffer(),
+            intent: previewIntent,
+            route: 'cue',
+            onEnded: vi.fn(),
+        });
+        expect(result).toBeNull();
+        expect(previewIntent.signal.aborted).toBe(true);
+        expect(mockContext.ctx.createBufferSource).not.toHaveBeenCalled();
+    });
+
+    it('retires a pending Cue decode on native takeover and never starts it on Main', async () => {
+        Object.assign(webAudio.ctx.destination, { maxChannelCount: 4 });
+        engineApi.audioEngine.refreshCueOutput();
+        auditionOutputStore.set('cue');
+        const held = Promise.withResolvers<AudioBuffer>();
+        mockContext.ctx.decodeAudioData.mockReturnValueOnce(held.promise);
+        const { result } = renderHook(() => usePreviewAudio());
+        let pending: Promise<void> | undefined;
+        act(() => {
+            const request = result.current.library.begin();
+            if (!request) {
+                throw new Error('Expected Cue admission');
+            }
+            pending = request.playFile('old', { arrayBuffer: async () => new ArrayBuffer(4) } as File);
+        });
+        await waitFor(() => expect(mockContext.ctx.decodeAudioData).toHaveBeenCalledTimes(1));
+        act(() => engineApi.audioEngine.setCueNativeOwned(true));
+        await act(async () => {
+            held.resolve(previewBuffer());
+            await pending;
+        });
+        expect(mockContext.source.start).not.toHaveBeenCalled();
+        expect(result.current.playingId).toBeNull();
+        expect(engineApi.audioEngine.getCueAvailability()).toBe('native');
+    });
+
+    it('stops an active Cue preview when the selected pair changes', () => {
+        Object.assign(webAudio.ctx.destination, { maxChannelCount: 4 });
+        engineApi.audioEngine.refreshCueOutput();
+        auditionOutputStore.set('cue');
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => {
+            const request = result.current.library.begin();
+            if (!request) {
+                throw new Error('Expected Cue admission');
+            }
+            request.play('cue', previewBuffer());
+        });
+        expect(result.current.playingId).toBe('cue');
+        act(() => auditionOutputStore.set('main'));
+        expect(mockContext.source.stop).toHaveBeenCalledTimes(1);
+        expect(result.current.playingId).toBeNull();
+    });
+
+    it('keeps a non-Library preview playing across pair and eligibility changes until another gesture', () => {
+        Object.assign(webAudio.ctx.destination, { maxChannelCount: 4 });
+        engineApi.audioEngine.refreshCueOutput();
+        expect(engineApi.audioEngine.getCueAvailability()).toBe('available');
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => result.current.play('other', previewBuffer()));
+        expect(result.current.playingId).toBe('other');
+        expect(mockContext.source.stop).not.toHaveBeenCalled();
+        act(() => auditionOutputStore.set('cue'));
+        act(() => engineApi.audioEngine.setCueNativeOwned(true));
+        expect(engineApi.audioEngine.getCueAvailability()).toBe('native');
+        expect(result.current.playingId).toBe('other');
+        expect(mockContext.source.stop).not.toHaveBeenCalled();
+        act(() => auditionOutputStore.set('main'));
+        act(() => {
+            const request = result.current.library.begin();
+            if (!request) {
+                throw new Error('Expected Main admission');
+            }
+            request.play('library', previewBuffer());
+        });
+        expect(mockContext.source.stop).toHaveBeenCalledTimes(1);
+        expect(mockContext.sources[1]?.start).toHaveBeenCalledTimes(1);
+        expect(result.current.playingId).toBe('library');
+    });
+
     it('uses the selected Library level without changing the generic preview default', () => {
         const { result } = renderHook(() => usePreviewAudio());
         expect(result.current.library.gain).toBe(0.7);
         act(() => result.current.library.setGain(0.25));
-        act(() => result.current.library.play('library', previewBuffer()));
+        act(() => {
+            const request = result.current.library.begin();
+            if (!request) {
+                throw new Error('Expected Library admission');
+            }
+            request.play('library', previewBuffer());
+        });
         expect(mockContext.gain.gain.value).toBe(0.25);
         act(() => result.current.play('other', previewBuffer()));
         expect(mockContext.gain.gain.value).toBe(0.7);
@@ -180,7 +278,11 @@ describe('usePreviewAudio', () => {
         const file = { arrayBuffer: async () => new ArrayBuffer(4) } as File;
         let pending!: Promise<void>;
         act(() => {
-            pending = result.current.library.playFile('library', file);
+            const request = result.current.library.begin();
+            if (!request) {
+                throw new Error('Expected Library admission');
+            }
+            pending = request.playFile('library', file);
         });
         await waitFor(() => expect(mockContext.ctx.decodeAudioData).toHaveBeenCalledTimes(1));
         act(() => result.current.library.setGain(0));
@@ -208,7 +310,11 @@ describe('usePreviewAudio', () => {
             dispose: vi.fn(),
         });
         await act(async () => {
-            result.current.library.play('library', previewBuffer(), schedule);
+            const request = result.current.library.begin();
+            if (!request) {
+                throw new Error('Expected Library admission');
+            }
+            request.play('library', previewBuffer(), schedule);
         });
         expect(mockContext.source.start).toHaveBeenCalledWith(4, 0);
         act(() => result.current.library.setGain(0));
@@ -229,7 +335,11 @@ describe('usePreviewAudio', () => {
         const file = { arrayBuffer: async () => new ArrayBuffer(4) } as File;
         let pending!: Promise<void>;
         act(() => {
-            pending = result.current.library.playFile('old', file);
+            const request = result.current.library.begin();
+            if (!request) {
+                throw new Error('Expected Library admission');
+            }
+            pending = request.playFile('old', file);
         });
         await waitFor(() => expect(mockContext.ctx.decodeAudioData).toHaveBeenCalledTimes(1));
         act(() => result.current.library.stop());
@@ -243,7 +353,7 @@ describe('usePreviewAudio', () => {
     });
 
     it('validates preview gain and retires the setter with its engine intent', () => {
-        const preview = engineApi.playAudioBufferPreview({ buffer: previewBuffer(), gain: 0.7, onEnded: vi.fn() });
+        const preview = barrelApi.playAudioBufferPreview({ buffer: previewBuffer(), gain: 0.7, onEnded: vi.fn() });
         if (!preview) {
             throw new Error('Expected admitted preview');
         }
@@ -322,7 +432,7 @@ describe('usePreviewAudio', () => {
             expect(first?.stop).toHaveBeenCalledExactlyOnceWith(stepFrame / sampleRate);
             expect(second?.stop).toHaveBeenCalledExactlyOnceWith(endFrame / sampleRate);
             expect(gain.gain.value).toBe(0.7);
-            expect(gain.connect).toHaveBeenCalledWith(ctx.destination);
+            expect(gain.connect).toHaveBeenCalledWith(engineApi.audioEngine.auditionMainOutput);
 
             act(() => {
                 if (cancel === 'supersede') {
@@ -402,7 +512,7 @@ describe('usePreviewAudio', () => {
             const { source } = mockContext;
             const dispose = vi.fn();
             const onEnded = vi.fn();
-            const playback = engineApi.playAudioBufferPreview({
+            const playback = barrelApi.playAudioBufferPreview({
                 buffer: previewBuffer(),
                 onEnded,
                 schedule: ({ stop }) => {
@@ -435,7 +545,7 @@ describe('usePreviewAudio', () => {
         });
 
         expect(() =>
-            engineApi.playAudioBufferPreview({
+            barrelApi.playAudioBufferPreview({
                 buffer: previewBuffer(),
                 onEnded,
                 schedule: () => ({
@@ -831,7 +941,7 @@ describe('usePreviewAudio', () => {
             original = { ...intent, ready: ready.promise, release: vi.fn(intent.release) };
             return original;
         });
-        const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+        const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
         let currentContract = true;
         preset.render.mockResolvedValueOnce({ buffer: previewBuffer(), isCurrent: () => currentContract });
         const { result } = renderHook(() => usePreviewAudio());
@@ -876,7 +986,7 @@ describe('usePreviewAudio', () => {
             ...beginOriginal(),
             ready: ready.promise,
         }));
-        const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+        const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
         preset.render.mockResolvedValueOnce({ buffer: previewBuffer(), isCurrent: () => true });
         const { result } = renderHook(() => usePreviewAudio());
         act(() => result.current.play('a', { kind: 'preset', presetId: 'a' }));
@@ -934,7 +1044,7 @@ describe('usePreviewAudio', () => {
                 ...beginOriginal(),
                 ready: ready.promise,
             }));
-            const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+            const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
             preset.render.mockResolvedValueOnce({ buffer: previewBuffer(), isCurrent: () => true });
             const { result, unmount } = renderHook(() => usePreviewAudio());
             act(() => result.current.play('a', { kind: 'preset', presetId: 'a' }));
@@ -987,7 +1097,7 @@ describe('usePreviewAudio', () => {
             original = { ...beginOriginal(), ready: ready.promise };
             return original;
         });
-        const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+        const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
         preset.render.mockResolvedValueOnce({ buffer: previewBuffer(), isCurrent: () => true });
         const { result } = renderHook(() => usePreviewAudio());
         act(() => result.current.play('a', { kind: 'preset', presetId: 'a' }));
@@ -1023,7 +1133,7 @@ describe('usePreviewAudio', () => {
                 ...beginOriginal(),
                 ready: ready.promise,
             }));
-            const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+            const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
             preset.render.mockReturnValueOnce(held.promise);
             const { result } = renderHook(() => usePreviewAudio());
             act(() => result.current.play('a', { kind: 'preset', presetId: 'a' }));

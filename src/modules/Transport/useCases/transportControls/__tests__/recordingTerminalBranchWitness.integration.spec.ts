@@ -1,6 +1,7 @@
 import { clone as cloneAutomergeDoc, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
@@ -269,6 +270,7 @@ async function startAudioRecordingGesture(): Promise<void> {
 
 describe('recording terminal publishes only under its captured root (issue #5289)', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('recording terminal branch witness');
         removeCrdtDoc('root');

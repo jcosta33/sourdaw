@@ -7,10 +7,16 @@ import { type QuarantinedPlugin, type ScannedPlugin } from '../../models/Scanned
 export type PluginParameter = {
     id: number;
     name: string;
-    value: number;
-    default_value: number;
-    min_value: number;
-    max_value: number;
+    /**
+     * The four numbers are `f64` host-side and `serde_json` sends a NaN or an
+     * infinity as `null`, so they are typed as the wire answers. The absence is
+     * resolved once, at the boundary that owns the DTO
+     * (`toExternalPluginParameters`), to a non-finite number.
+     */
+    value: number | null;
+    default_value: number | null;
+    min_value: number | null;
+    max_value: number | null;
     /**
      * The host declares this `Option<String>`, and a format that reports no unit
      * for a parameter sends `null`. Typed as the wire actually answers, so the
