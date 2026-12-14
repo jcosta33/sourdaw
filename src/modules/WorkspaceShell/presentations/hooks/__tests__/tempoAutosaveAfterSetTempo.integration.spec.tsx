@@ -28,7 +28,7 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/SampleLibrary/useCases')>()),
-    restoreLibrary: vi.fn().mockResolvedValue(undefined),
+    restoreLibrary: vi.fn().mockResolvedValue('restored'),
     seedFactoryLibrary: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('#/modules/Synth/useCases', async (importOriginal) => ({
