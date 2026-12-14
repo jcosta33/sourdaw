@@ -27,6 +27,20 @@ its required ledger, and module tiers compare the reasoned allowances in its man
 | types                   | `scripts/boundaries/dependency-cruiser.types.cjs`        | type-only-specific duplicate boundary rules             |
 | tests                   | `scripts/boundaries/dependency-cruiser.tests.cjs`        | test-inclusive barrel boundaries                        |
 
+## Module direction and runtime coupling
+
+Trace the invoking code, the imported export and the operation it reaches to establish where
+responsibility and runtime coupling live. The module tiers gate excludes edges with a
+presentation endpoint; views and hooks can read foreign store barrels and call owner operations,
+while shell use cases can compose core contracts. A core use case reading shell state reverses that
+direction and can also close a core module cycle. The main `business-no-presentations` rule checks
+the separate core-to-presentation direction that tiers exclude. Inspect presentation-inclusive
+cycles too; a green core graph does not prove they are absent.
+
+When sharing an Arrangement operation, expose a narrow Arrangement-owned operation through its
+contract path, preserve the allowed dependency direction, and keep shell callers out of its runtime
+dependencies. A reverse shell dependency can close a cycle.
+
 ## Worker spawns
 
 `new Worker(new URL('./x.ts', import.meta.url))` is a URL reference, not an import, so dependency-cruiser
@@ -46,6 +60,13 @@ the source inventory. Packages resolved by
 TypeScript are leaves. Browser bundle and runtime compatibility are established separately. Keep shared
 archive helpers independent of application code. Cycles are visited once. Public worklets and Electron
 are outside this closure check.
+
+The Electron shutdown watchdog is an inline Node eval worker, outside this browser spawn gate and
+running in its own Node realm. `electron/__tests__/shutdownWatchdog.spec.ts` checks the source passed
+to its constructor for the permitted literal `node:worker_threads` require and rejects representative
+other loader syntax. This small syntax check is not a sandbox or a general dependency-closure proof;
+review new loading forms and capabilities explicitly. `electron/__tests__/shutdown.spec.ts` exercises
+the real worker's synchronous-hang deadline in a subprocess and its cleanup through the timer seam.
 
 ## The six laundering patterns
 

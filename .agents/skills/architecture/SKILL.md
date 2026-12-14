@@ -16,6 +16,8 @@ description: >-
 
 A leaked boundary — presentation importing a foreign repository, a use case importing `presentations/`, a model climbing into the engine — surfaces months later as cascading rewrites and RT-unsafe paths.
 
+Keep high-frequency runtime telemetry separate from authoritative or editable state. Local presentation subscribers need a genuinely read-only surface containing only the telemetry they consume; do not project it by subscribing to a mixed store.
+
 ## Core rules
 
 ### 1. Cross-module imports only through contract-folder barrels
@@ -100,6 +102,14 @@ I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root 
 Model artifact HTTP and platform hashing belong in repositories. Keep consent, admission,
 integrity decisions, cancellation and operation state at the use case; an artifact repository may
 validate bytes before admitting them to its own cache.
+
+Renderers may acquire WebGPU adapters and canvas formats in the realm owning their
+canvas. They report failed device admission before canvas context acquisition to
+their caller for fallback. Dedicated workers may acquire their own adapters.
+BrowserAi hardware admission stays in its worker and rejects unavailable, fallback,
+or unverified adapters and unavailable devices.
+The Metering WebGPU spectrum factory returns null on admission failure. Analysis
+Panel uses the normal Canvas spectrum separately.
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 

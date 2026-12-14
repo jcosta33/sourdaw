@@ -64,6 +64,12 @@ There is **no** binding-generation pipeline — Cargo does not regenerate fronte
 
 **Why:** serialization mismatches are invisible to a mental model and only surface at the compiler or the parity spec.
 
+### Node worker realms
+
+The inline Electron shutdown watchdog runs in a separate Node realm. Keep its dependencies limited
+to the documented worker contract and update its focused constructor and subprocess checks when it
+changes; see [worker spawns](../../../docs/architecture/05-boundary-enforcement-limits.md#worker-spawns).
+
 ## Out of scope
 
 Module-boundary, barrel, and use-case layout rules (architecture skills). Plugin-host internals beyond "hosting is native" — see `plugin-hosting`.
