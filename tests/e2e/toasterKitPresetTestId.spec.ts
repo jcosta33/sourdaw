@@ -1523,7 +1523,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
             .poll(
                 async () => {
                     const snapshot = await readTarget();
-                    if (!snapshot) return null;
+                    if (!snapshot) {
+                        return null;
+                    }
                     const { history: _reopenedHistory, ...reopened } = snapshot;
                     return reopened;
                 },
@@ -1535,7 +1537,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
             .locator(`[role="row"][data-track-id="${selected.trackId}"]`)
             .click();
         const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector' });
-        if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') await inspectorToggle.click();
+        if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') {
+            await inspectorToggle.click();
+        }
         await page.getByTestId(`device-card-${selected.deviceId}`).click();
         const afterReopen = [await auditionPad(page, selected, fmTick), await auditionPad(page, selected, ring)];
         await testInfo.attach('toaster-percussion-audition', {
