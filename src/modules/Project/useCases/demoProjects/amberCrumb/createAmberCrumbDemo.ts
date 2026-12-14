@@ -6,7 +6,7 @@ import { setupAmberCrumbMaster } from './setupAmberCrumbMaster';
 
 /**
  * Amber Crumb — 84 BPM D Dorian, 64 bars of swung boom-bap lo-fi.
- * Sixteen editable MIDI tracks center on a folder-hosted Toaster kit, an amped
+ * Twenty-four editable MIDI tracks center on a 16-pad Toaster kit, an amped
  * Rhodes, felt Grand Boule, and granular textures.
  */
 export async function createAmberCrumbDemo(): Promise<void> {

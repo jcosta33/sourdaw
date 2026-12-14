@@ -12,6 +12,7 @@ export type AmberCrumbBuses = {
     keysBus: Track;
     textureBus: Track;
     dustBacteriaDeviceId: string;
+    tapeDelayDeviceId: string;
 };
 
 function createSharedSpaces() {
@@ -173,11 +174,20 @@ function bacteriaDeviceId(dustBus: Track): string {
     return bacteria.id;
 }
 
+function requireTapeDelayDeviceId(tapeDelayBus: Track): string {
+    const tapeDelay = tapeDelayBus.devices.find((device) => device.type === 'faust-tape-delay');
+    if (tapeDelay === undefined) {
+        throw new Error('Amber Crumb requires the Faust tape delay on Tape Echo');
+    }
+    return tapeDelay.id;
+}
+
 export function createAmberCrumbBuses(): AmberCrumbBuses {
     const shared = createSharedSpaces();
     return {
         ...shared,
         ...createSectionBuses(),
         dustBacteriaDeviceId: bacteriaDeviceId(shared.dustBus),
+        tapeDelayDeviceId: requireTapeDelayDeviceId(shared.tapeDelayBus),
     };
 }

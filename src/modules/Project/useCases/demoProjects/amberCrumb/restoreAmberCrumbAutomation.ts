@@ -85,7 +85,7 @@ function performanceAutomation(tracks: AmberCrumbTracks): AutomationLane[] {
         }),
         automation({
             track: tracks.feltPiano,
-            parameterId: 'masterGain',
+            parameterId: `${tracks.feltPianoDeviceId}:masterGain`,
             parameterName: 'Felt Piano Dynamics',
             minValue: 0,
             maxValue: 1,
@@ -121,7 +121,7 @@ function spaceAutomation(tracks: AmberCrumbTracks): AutomationLane[] {
         }),
         automation({
             track: tracks.tapeDelayBus,
-            parameterId: 'feedback',
+            parameterId: `${tracks.tapeDelayDeviceId}:feedback`,
             parameterName: 'Tape Echo Feedback',
             minValue: 0,
             maxValue: 0.85,

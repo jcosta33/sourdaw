@@ -42,7 +42,7 @@ import {
     type MidiStoreState,
 } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
-import { sidechainStore } from '#/modules/Routing/stores';
+import { defaultSidechainStoreState, sidechainStore, type SidechainStoreState } from '#/modules/Routing/stores';
 import {
     defaultTransportState,
     timeSignatureMapStore,
@@ -73,18 +73,36 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 
 const ARRANGEMENT_END = 256;
-const SWING = 0.055;
 
-const TOASTER_PADS = [
-    ['Toaster Kick', 0],
-    ['Toaster Snare', 1],
-    ['Toaster Closed HH', 2],
-    ['Toaster Open HH', 3],
-    ['Toaster Clap', 4],
-    ['Toaster Rim', 5],
-    ['Toaster Low Tom', 6],
-    ['Toaster Cowbell', 11],
+const TOASTER_PAD_NAMES = [
+    'Toaster Kick',
+    'Toaster Snare',
+    'Toaster Closed HH',
+    'Toaster Open HH',
+    'Toaster Clap',
+    'Toaster Rim',
+    'Toaster Low Tom',
+    'Toaster Mid Tom',
+    'Toaster Hi Tom',
+    'Toaster Crash',
+    'Toaster Ride',
+    'Toaster Cowbell',
+    'Toaster Clave',
+    'Toaster Shaker',
+    'Toaster Perc 1',
+    'Toaster Perc 2',
 ] as const;
+
+const UNUSED_TOASTER_PADS = new Set([
+    'Toaster Mid Tom',
+    'Toaster Hi Tom',
+    'Toaster Crash',
+    'Toaster Ride',
+    'Toaster Cowbell',
+    'Toaster Clave',
+    'Toaster Perc 1',
+    'Toaster Perc 2',
+]);
 
 const FLAGSHIP_DEVICE_TYPES = [
     'toaster',
@@ -140,6 +158,7 @@ type RawProjectRoot = {
     grooveTemplates: RawGrooveTemplateState;
     arrangements: ArrangementStoreState;
     timeSignatureMap?: TimeSignatureMapStoreState;
+    sidechainRoutes: SidechainStoreState;
 };
 
 type DurableSnapshotInput = {
@@ -154,6 +173,7 @@ type DurableSnapshotInput = {
     grooveTemplates: GrooveTemplateState;
     arrangements: ArrangementStoreState;
     timeSignatureMap: TimeSignatureMapStoreState;
+    sidechainRoutes: SidechainStoreState;
 };
 
 function cloneDurableTracks(tracks: readonly Track[]): Track[] {
@@ -235,6 +255,7 @@ function durableSnapshot(input: DurableSnapshotInput) {
         grooveTemplates,
         arrangements: structuredClone(input.arrangements),
         timeSignatureMap: structuredClone(input.timeSignatureMap),
+        sidechainRoutes: structuredClone(input.sidechainRoutes),
     };
 }
 
@@ -257,6 +278,7 @@ function rawDurableSnapshot(doc: Automerge.Doc<RawProjectRoot>) {
         },
         arrangements: raw.arrangements,
         timeSignatureMap: raw.timeSignatureMap ?? { changes: [] },
+        sidechainRoutes: raw.sidechainRoutes,
     });
 }
 
@@ -274,6 +296,7 @@ function projectedDurableSnapshot() {
         grooveTemplates: grooveTemplateStore.value ?? defaultGrooveTemplateState,
         arrangements: arrangementStore.value ?? defaultArrangementStoreState,
         timeSignatureMap: timeSignatureMapStore.value ?? { changes: [] },
+        sidechainRoutes: sidechainStore.value ?? defaultSidechainStoreState,
     });
 }
 
@@ -290,6 +313,7 @@ function emptyDurableProjection() {
         grooveTemplates: defaultGrooveTemplateState,
         arrangements: defaultArrangementStoreState,
         timeSignatureMap: { changes: [] },
+        sidechainRoutes: defaultSidechainStoreState,
     });
 }
 
@@ -305,18 +329,13 @@ function expectFourFourMeter(): void {
     ]);
 }
 
-function isSwungOffbeatSixteenth(beat: number): boolean {
-    const straight = beat - SWING;
-    const wrapped = ((straight % 0.5) + 0.5) % 0.5;
-    return Math.abs(wrapped - 0.25) < 1e-6;
-}
-
 function expectPlayableMidi(tracks: readonly Track[], toasterFolderId: string): void {
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
-    expect(playableTracks).toHaveLength(16);
-    const swungOnsets: number[] = [];
+    expect(playableTracks).toHaveLength(24);
     for (const track of playableTracks) {
-        expect(track.clips, `${track.name}: clips`).not.toHaveLength(0);
+        if (track.clips.length === 0) {
+            continue;
+        }
         const notes = absoluteNotes(track);
         expect(notes, `${track.name}: notes`).not.toHaveLength(0);
         for (const clip of track.clips) {
@@ -337,24 +356,40 @@ function expectPlayableMidi(tracks: readonly Track[], toasterFolderId: string): 
                 ).toBeLessThanOrEqual(clip.startBeat + clipDuration);
             }
         }
-        for (const note of notes) {
-            if (isSwungOffbeatSixteenth(note.absoluteStart)) {
-                swungOnsets.push(note.absoluteStart);
-            }
-        }
     }
-    expect(swungOnsets, 'swung offbeat sixteenth onsets').not.toHaveLength(0);
 
-    for (const [trackName, padIndex] of TOASTER_PADS) {
-        const pad = playableTracks.find((track) => track.name === trackName);
-        assert.isDefined(pad, trackName);
-        expect(pad.devices, `${trackName}: folder-hosted pads carry no device`).toEqual([]);
-        expect(pad.outputId, `${trackName}: output`).toBe(toasterFolderId);
-        expect(pad.parentId, `${trackName}: parent`).toBe(toasterFolderId);
-        expect(new Set(absoluteNotes(pad).map((note) => note.pitch)), `${trackName}: pad pitch`).toEqual(
-            new Set([36 + padIndex])
-        );
+    const toasterChildren = tracks.filter((track) => track.parentId === toasterFolderId);
+    expect(toasterChildren.map((track, siblingIndex) => [siblingIndex, track.name])).toEqual(
+        TOASTER_PAD_NAMES.map((name, padIndex) => [padIndex, name])
+    );
+    for (const [padIndex, pad] of toasterChildren.entries()) {
+        expect(pad.devices, `${pad.name}: folder-hosted pads carry no device`).toEqual([]);
+        expect(pad.outputId, `${pad.name}: output`).toBe(toasterFolderId);
+        expect(pad.parentId, `${pad.name}: parent`).toBe(toasterFolderId);
+        const pitches = new Set(absoluteNotes(pad).map((note) => note.pitch));
+        if (UNUSED_TOASTER_PADS.has(pad.name)) {
+            expect(pad.clips, `${pad.name}: unused pad`).toHaveLength(0);
+            expect(pitches, `${pad.name}: unused pad`).toEqual(new Set());
+            continue;
+        }
+        expect(pitches, `${pad.name}: pad pitch`).toEqual(new Set([36 + padIndex]));
     }
+
+    const clipsNamed = (name: string) => {
+        const pad = toasterChildren.find((track) => track.name === name);
+        assert.isDefined(pad, name);
+        return pad.clips.map((clip) => clip.name);
+    };
+    expect(clipsNamed('Toaster Rim')).toEqual(['Rain on Glass', 'Tape Drop', 'Late Night Reprise', 'Warm Fade']);
+    expect(clipsNamed('Toaster Shaker')).toEqual(['Rain on Glass', 'Amber Hook', 'Tape Drop', 'Late Night Reprise']);
+    expect(clipsNamed('Toaster Clap')).toEqual(['Amber Hook', 'Late Night Reprise']);
+    const clap = toasterChildren.find((track) => track.name === 'Toaster Clap');
+    assert.isDefined(clap, 'Toaster Clap');
+    const clapBarBeats = absoluteNotes(clap).map((note) => {
+        const barBeat = ((note.absoluteStart % 4) + 4) % 4;
+        return Math.round(barBeat * 4) / 4;
+    });
+    expect(new Set(clapBarBeats), 'Toaster Clap accents').toEqual(new Set([1, 2.75, 3]));
 }
 
 async function expectRealMidiEditCanBeUndone(clipId: string): Promise<void> {
@@ -412,8 +447,11 @@ function expectColdReopenPreservesDurableState(): void {
     for (const key of Object.keys(originalProjection) as Array<keyof typeof originalProjection>) {
         expect(originalRaw[key], `initial raw CRDT ${key} matches its projection`).toEqual(originalProjection[key]);
     }
-    expect(originalRaw.tracks).toHaveLength(26);
-    expect(originalRaw.tracks.filter((track) => track.kind === 'midi')).toHaveLength(16);
+    expect(originalRaw.tracks).toHaveLength(34);
+    expect(originalRaw.tracks.filter((track) => track.kind === 'midi')).toHaveLength(24);
+    expect(originalRaw.sidechainRoutes.routes, 'Kick Duck sidechain route survives in the raw document').toHaveLength(
+        1
+    );
     expect(
         originalRaw.tracks.flatMap((track) => track.devices).filter((device) => device.type === 'levain')
     ).toHaveLength(1);
@@ -472,9 +510,9 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
     expect(projectStore.value).toMatchObject({ name: 'Amber Crumb', keyRoot: 2, scaleName: 'dorian' });
     expect(transportStore.value).toMatchObject({ tempo: 84, loopEnd: ARRANGEMENT_END, isLooping: true });
     expectFourFourMeter();
-    expect(ARRANGEMENT_END * (60 / 84)).toBeCloseTo(182.86, 2);
 
     const tracks = trackStore.value?.tracks ?? [];
+    expect(tracks).toHaveLength(34);
     const trackByName = new Map(tracks.map((track) => [track.name, track]));
     expect(tracks.map((track) => [track.name, track.kind])).toEqual([
         ['Master', 'master'],
@@ -492,7 +530,15 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Toaster Clap', 'midi'],
         ['Toaster Rim', 'midi'],
         ['Toaster Low Tom', 'midi'],
+        ['Toaster Mid Tom', 'midi'],
+        ['Toaster Hi Tom', 'midi'],
+        ['Toaster Crash', 'midi'],
+        ['Toaster Ride', 'midi'],
         ['Toaster Cowbell', 'midi'],
+        ['Toaster Clave', 'midi'],
+        ['Toaster Shaker', 'midi'],
+        ['Toaster Perc 1', 'midi'],
+        ['Toaster Perc 2', 'midi'],
         ['Bass & Keys', 'folder'],
         ['Warm Sub Bass', 'midi'],
         ['Amped Rhodes', 'midi'],
@@ -529,7 +575,7 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         {
             type: 'toaster',
             name: 'Toaster',
-            parameterValues: { masterGain: 1.1, reverbMix: 0.14, delayMix: 0.06, swing: 0.08 },
+            parameterValues: { masterGain: 1.1, reverbMix: 0.14, delayMix: 0.06, swing: 0 },
         },
     ]);
     expect(toasterFolder.sends).toEqual([
@@ -645,10 +691,11 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
     });
     expect(actualAutomation, 'all automation lanes and complete ordered points').toEqual(expectedAutomation);
     for (const lane of automationStore.value?.lanes ?? []) {
-        const separator = lane.parameterId.indexOf(':');
-        if (separator < 0) {
+        if (lane.parameterId === 'gain' || lane.parameterId === 'pan') {
             continue;
         }
+        const separator = lane.parameterId.indexOf(':');
+        expect(separator, `${lane.parameterName} scopes its device`).toBeGreaterThanOrEqual(0);
         const track = tracks.find((candidate) => candidate.id === lane.trackId);
         assert.isDefined(track, lane.parameterName);
         const device = track.devices.find((candidate) => candidate.id === lane.parameterId.slice(0, separator));
@@ -681,7 +728,7 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
     ]);
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
     const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
-    expect(new Set(vcaMembership).size).toBe(16);
+    expect(new Set(vcaMembership).size).toBe(24);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 
     const groove = grooveTemplateStore.value?.templates.find((template) => template.id === 'amber-crumb-mpc-swing');
@@ -703,19 +750,56 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         templateId: 'amber-crumb-mpc-swing',
         amount: 0.64,
     });
-    const expectedChordCycle = [
+    const straightOffbeatSixteenths: number[] = [];
+    const doubleBakedSwing: number[] = [];
+    for (const track of playableTracks) {
+        for (const note of absoluteNotes(track)) {
+            const fraction = ((note.absoluteStart % 1) + 1) % 1;
+            if (Math.abs(fraction - 0.25) < 1e-6 || Math.abs(fraction - 0.75) < 1e-6) {
+                straightOffbeatSixteenths.push(note.absoluteStart);
+            }
+            if (Math.abs(fraction - 0.305) < 1e-4 || Math.abs(fraction - 0.805) < 1e-4) {
+                doubleBakedSwing.push(note.absoluteStart);
+            }
+        }
+    }
+    expect(straightOffbeatSixteenths, 'straight 16th offbeats under amber-crumb-mpc-swing').not.toHaveLength(0);
+    expect(doubleBakedSwing, 'groove owns swing, so MIDI stays off the +0.055 grid').toHaveLength(0);
+    const mainChordCycle = [
         [2, 'min9'],
         [7, '7'],
         [0, 'maj7'],
         [9, 'min7'],
     ] as const;
+    const tapeDropChords = [
+        [144, 10, 'maj7'],
+        [152, 9, 'min7'],
+        [160, 7, 'min7'],
+        [168, 9, '7'],
+    ] as const;
     const expectedChords = Array.from({ length: 32 }, (_, index) => {
-        const [root, quality] = expectedChordCycle[index % expectedChordCycle.length]!;
-        return [index * 8, root, quality, 8];
+        const beat = index * 8;
+        const tapeChord = tapeDropChords.find((chord) => chord[0] === beat);
+        if (tapeChord) {
+            return [beat, tapeChord[1], tapeChord[2], 8];
+        }
+        const cycleChord = mainChordCycle[index % mainChordCycle.length];
+        assert.isDefined(cycleChord);
+        return [beat, cycleChord[0], cycleChord[1], 8];
     });
     expect(
         chordTrackStore.value?.events.map((event) => [event.beat, event.root, event.quality, event.duration])
     ).toEqual(expectedChords);
+    expect(
+        chordTrackStore.value?.events
+            .filter((event) => event.beat >= 144 && event.beat < 176)
+            .map((event) => [event.beat, event.root, event.quality])
+    ).toEqual([
+        [144, 10, 'maj7'],
+        [152, 9, 'min7'],
+        [160, 7, 'min7'],
+        [168, 9, '7'],
+    ]);
 
     expectPlayableMidi(tracks, toasterFolder.id);
 

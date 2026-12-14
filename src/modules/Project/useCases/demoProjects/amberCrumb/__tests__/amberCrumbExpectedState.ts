@@ -68,6 +68,7 @@ export const AMBER_CRUMB_EXPECTED_AUTOMATION = [
         trackName: 'Felt Grand Boule',
         parameterId: 'masterGain',
         parameterName: 'Felt Piano Dynamics',
+        deviceType: 'grand-boule',
         minValue: 0,
         maxValue: 1,
         points: [
@@ -100,6 +101,7 @@ export const AMBER_CRUMB_EXPECTED_AUTOMATION = [
         trackName: 'Tape Echo',
         parameterId: 'feedback',
         parameterName: 'Tape Echo Feedback',
+        deviceType: 'faust-tape-delay',
         minValue: 0,
         maxValue: 0.85,
         points: [

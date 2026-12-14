@@ -8,7 +8,7 @@ import { setChordProgression } from '../../projectTemplates/templateHelpers/setC
 import { setGroove } from '../../projectTemplates/templateHelpers/setGroove';
 import { templateDeviceContent } from '../../projectTemplates/templateHelpers/templateDeviceContent';
 
-import { HARMONY, SECTION, TOTAL_BEATS } from './amberCrumbConstants';
+import { harmonyAtBeat, SECTION, TOTAL_BEATS } from './amberCrumbConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { AmberCrumbTracks } from './createAmberCrumbTracks';
@@ -63,10 +63,12 @@ function addArrangementStructure(): void {
 }
 
 function setMusicalTiming(): void {
-    setChordProgression({
-        chords: HARMONY.map(({ root, quality, duration }) => ({ root, quality, duration })),
-        repeatUntilBeat: TOTAL_BEATS,
-    });
+    const chords: Parameters<typeof setChordProgression>[0]['chords'] = [];
+    for (let beat = 0; beat < TOTAL_BEATS; beat += 8) {
+        const { root, quality, duration } = harmonyAtBeat(beat);
+        chords.push({ root, quality, duration });
+    }
+    setChordProgression({ chords, repeatUntilBeat: TOTAL_BEATS });
     setGroove({
         id: 'amber-crumb-mpc-swing',
         name: 'MPC-60 Pocket 64%',

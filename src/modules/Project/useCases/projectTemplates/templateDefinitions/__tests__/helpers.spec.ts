@@ -60,6 +60,8 @@ describe('helpers', () => {
             executionBoundary: 'app-action',
         });
         expect(demos[3]?.description).toContain('84 BPM D-Dorian boom-bap');
+        expect(demos[3]?.description).toContain('24 editable MIDI tracks');
+        expect(demos[3]?.description).toContain('16-pad Toaster kit + 8 bass, keys, and texture parts');
         expect(typeof demos[3]?.create).toBe('function');
     });
 });

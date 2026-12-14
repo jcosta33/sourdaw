@@ -8,7 +8,7 @@ import { templateDeviceContent } from '../../projectTemplates/templateHelpers/te
 import { applyPreset } from '../demoUtils/applyPreset';
 
 import { createAmberCrumbBuses } from './createAmberCrumbBuses';
-import { BPM, TOASTER_PAD_INDICES, TOTAL_BEATS } from './amberCrumbConstants';
+import { BPM, TOTAL_BEATS } from './amberCrumbConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { AmberCrumbBuses } from './createAmberCrumbBuses';
@@ -27,7 +27,9 @@ export type AmberCrumbTracks = {
     keysBus: Track;
     textureBus: Track;
     dustBacteriaDeviceId: string;
+    tapeDelayDeviceId: string;
     rhodesGrinderDeviceId: string;
+    feltPianoDeviceId: string;
     subSidechainId: string;
     toasterFolder: Track;
     toasterPads: ToasterPadTrack[];
@@ -59,25 +61,28 @@ function createToasterFolder(buses: AmberCrumbBuses): Pick<AmberCrumbTracks, 'to
         buildDevice({
             type: 'toaster',
             name: 'Toaster',
-            params: { masterGain: 1.1, reverbMix: 0.14, delayMix: 0.06, swing: 0.08 },
+            params: { masterGain: 1.1, reverbMix: 0.14, delayMix: 0.06, swing: 0 },
         }),
     ];
     addSend({ from: toasterFolder, to: buses.springBus, level: 0.14 });
     addSend({ from: toasterFolder, to: buses.dustBus, level: 0.22 });
     const padNames = templateDeviceContent.read('createAmberCrumbDemo').defaultPadNames();
-    const toasterPads = TOASTER_PAD_INDICES.map((padIndex, index) => {
+    const toasterPads = padNames.slice(0, 16).map((padName, padIndex) => {
         const pad = createInstrumentTrack({
-            name: `Toaster ${padNames[padIndex] ?? `Pad ${padIndex + 1}`}`,
+            name: `Toaster ${padName}`,
             parentId: toasterFolder.id,
             deviceType: 'toaster',
-            color: `oklch(0.47 0.055 ${25 + index * 24})`,
+            color: `oklch(0.47 0.055 ${25 + padIndex * 24})`,
             gain: 0.62,
-            pan: TOASTER_PANS[index] ?? 0,
+            pan: TOASTER_PANS[padIndex] ?? 0,
         });
         pad.devices = [];
         pad.outputId = toasterFolder.id;
         return { track: pad, padIndex };
     });
+    if (toasterPads.length !== 16) {
+        throw new Error('Amber Crumb requires all 16 Toaster pads');
+    }
     return { toasterFolder, toasterPads };
 }
 
@@ -186,7 +191,10 @@ function createAmpedRhodes(
     return { ampedRhodes, rhodesGrinderDeviceId: deviceId(ampedRhodes, 'grinder', 'Rhodes amp') };
 }
 
-function createFeltPiano(parentId: string, buses: AmberCrumbBuses): Track {
+function createFeltPiano(
+    parentId: string,
+    buses: AmberCrumbBuses
+): Pick<AmberCrumbTracks, 'feltPiano' | 'feltPianoDeviceId'> {
     const feltPiano = createInstrumentTrack({
         name: 'Felt Grand Boule',
         parentId,
@@ -206,7 +214,7 @@ function createFeltPiano(parentId: string, buses: AmberCrumbBuses): Track {
     feltPiano.outputId = buses.keysBus.id;
     addSend({ from: feltPiano, to: buses.springBus, level: 0.28 });
     addSend({ from: feltPiano, to: buses.tapeDelayBus, level: 0.18 });
-    return feltPiano;
+    return { feltPiano, feltPianoDeviceId: deviceId(feltPiano, 'grand-boule', 'Felt Grand Boule') };
 }
 
 function createFmBells(parentId: string, buses: AmberCrumbBuses): Track {
@@ -337,7 +345,7 @@ export function createAmberCrumbTracks(): AmberCrumbTracks {
     const keysFolder = createFolder({ name: 'Bass & Keys', color: 'oklch(0.62 0.1 85)', collapsed: false });
     const bass = createSubBass(keysFolder.id, masterTrack.id);
     const rhodes = createAmpedRhodes(keysFolder.id, buses);
-    const feltPiano = createFeltPiano(keysFolder.id, buses);
+    const { feltPiano, feltPianoDeviceId } = createFeltPiano(keysFolder.id, buses);
     const fmBells = createFmBells(keysFolder.id, buses);
     const karplusPluck = createKarplusPluck(keysFolder.id, buses);
     const textureFolder = createFolder({
@@ -355,6 +363,7 @@ export function createAmberCrumbTracks(): AmberCrumbTracks {
         ...bass,
         ...rhodes,
         feltPiano,
+        feltPianoDeviceId,
         fmBells,
         karplusPluck,
         celloWarmth,

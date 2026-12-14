@@ -4,7 +4,7 @@ import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 import { syncArrangement } from '../demoUtils/syncArrangement';
 
-import { BRIDGE_HARMONY, HARMONY, SECTION, TOTAL_BEATS } from './amberCrumbConstants';
+import { ACTIVE_TOASTER_PADS, harmonyAtBeat, SECTION, TOTAL_BEATS } from './amberCrumbConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
@@ -34,18 +34,6 @@ type ChordVoicing = {
 type BarWriter = (barIndex: number, relativeStart: number, absoluteStart: number) => MidiNote[];
 
 const BEATS_PER_BAR = 4;
-const SWING = 0.055;
-
-const PAD = {
-    kick: 0,
-    snare: 1,
-    closedHat: 2,
-    openHat: 3,
-    rim: 4,
-    shaker: 5,
-    tom: 6,
-    perc: 11,
-} as const;
 
 const GROOVE = [
     { name: 'Dusty Pocket', startBeat: SECTION.pocketA, endBeat: SECTION.lanternHook },
@@ -204,15 +192,8 @@ function entryAt<TValue>(values: readonly TValue[], index: number, label: string
     return value;
 }
 
-function swung(beat: number): number {
-    if (beat % 0.5 === 0.25) {
-        return beat + SWING;
-    }
-    return beat;
-}
-
 function hit(pitch: number, beat: number, duration: number, velocity: number): MidiNote {
-    return note(pitch, swung(beat), duration, velocity);
+    return note(pitch, beat, duration, velocity);
 }
 
 function drumPitch(padIndex: number): number {
@@ -228,10 +209,7 @@ function padTrack(tracks: AmberCrumbTracks, padIndex: number): Track {
 }
 
 function voicingAt(beat: number): ChordVoicing {
-    if (beat >= SECTION.tapeBreak && beat < SECTION.finalPocket) {
-        return entryAt(BRIDGE_HARMONY, Math.floor((beat - SECTION.tapeBreak) / 8), 'bridge chord');
-    }
-    return entryAt(HARMONY, Math.floor((beat % 32) / 8), 'harmony chord');
+    return harmonyAtBeat(beat);
 }
 
 function eventsToNotes(events: readonly ScoredNote[], origin: number): MidiNote[] {
@@ -325,7 +303,7 @@ function shakerVelocity(step: number, barIndex: number): number {
 }
 
 function kickBar(relativeStart: number, barIndex: number): MidiNote[] {
-    const pitch = drumPitch(PAD.kick);
+    const pitch = drumPitch(ACTIVE_TOASTER_PADS.kick);
     if (barIndex % 4 === 3) {
         return [
             hit(pitch, relativeStart, 0.22, 112),
@@ -342,7 +320,7 @@ function kickBar(relativeStart: number, barIndex: number): MidiNote[] {
 }
 
 function snareBar(relativeStart: number, barIndex: number): MidiNote[] {
-    const pitch = drumPitch(PAD.snare);
+    const pitch = drumPitch(ACTIVE_TOASTER_PADS.snare);
     return [
         hit(pitch, relativeStart + 1, 0.2, 92 + (barIndex % 4) * 2),
         hit(pitch, relativeStart + 3, 0.2, 94 + (barIndex % 4) * 2),
@@ -352,7 +330,7 @@ function snareBar(relativeStart: number, barIndex: number): MidiNote[] {
 }
 
 function closedHatBar(relativeStart: number, barIndex: number): MidiNote[] {
-    const pitch = drumPitch(PAD.closedHat);
+    const pitch = drumPitch(ACTIVE_TOASTER_PADS.closedHat);
     const steps = entryAt(CLOSED_HAT_BARS, barIndex % CLOSED_HAT_BARS.length, 'closed hat bar');
     return steps.map((step) => hit(pitch, relativeStart + step, 0.08, hatVelocity(step, barIndex)));
 }
@@ -361,7 +339,7 @@ function sparseHatBar(relativeStart: number, barIndex: number): MidiNote[] {
     if (barIndex < 4) {
         return [];
     }
-    const pitch = drumPitch(PAD.closedHat);
+    const pitch = drumPitch(ACTIVE_TOASTER_PADS.closedHat);
     return [0.5, 1.5, 2.5, 3.5].map((step) => hit(pitch, relativeStart + step, 0.1, 46 + (barIndex % 2) * 8));
 }
 
@@ -369,16 +347,16 @@ function openHatBar(relativeStart: number, barIndex: number): MidiNote[] {
     if (barIndex % 2 !== 1) {
         return [];
     }
-    return [hit(drumPitch(PAD.openHat), relativeStart + 3.5, 0.28, 58 + (barIndex % 3) * 5)];
+    return [hit(drumPitch(ACTIVE_TOASTER_PADS.openHat), relativeStart + 3.5, 0.28, 58 + (barIndex % 3) * 5)];
 }
 
 function rimBar(relativeStart: number, velocity: number): MidiNote[] {
-    const pitch = drumPitch(PAD.rim);
+    const pitch = drumPitch(ACTIVE_TOASTER_PADS.rim);
     return [hit(pitch, relativeStart + 1, 0.16, velocity), hit(pitch, relativeStart + 3, 0.16, velocity)];
 }
 
 function shakerBar(relativeStart: number, barIndex: number): MidiNote[] {
-    const pitch = drumPitch(PAD.shaker);
+    const pitch = drumPitch(ACTIVE_TOASTER_PADS.shaker);
     const notes: MidiNote[] = [];
     for (let stepIndex = 0; stepIndex < 16; stepIndex += 1) {
         const step = stepIndex / 4;
@@ -391,7 +369,7 @@ function tomFill(relativeStart: number, barIndex: number): MidiNote[] {
     if (barIndex % 8 !== 7) {
         return [];
     }
-    const pitch = drumPitch(PAD.tom);
+    const pitch = drumPitch(ACTIVE_TOASTER_PADS.lowTom);
     return [
         hit(pitch, relativeStart + 2.5, 0.2, 58),
         hit(pitch, relativeStart + 3.25, 0.16, 66),
@@ -399,42 +377,44 @@ function tomFill(relativeStart: number, barIndex: number): MidiNote[] {
     ];
 }
 
-function percBar(relativeStart: number, barIndex: number): MidiNote[] {
-    if (barIndex % 2 !== 0) {
-        return [];
+function clapBar(relativeStart: number, barIndex: number): MidiNote[] {
+    const pitch = drumPitch(ACTIVE_TOASTER_PADS.clap);
+    const accent = 62 + (barIndex % 4) * 4;
+    if (barIndex % 2 === 0) {
+        return [hit(pitch, relativeStart + 2.75, 0.12, accent - 10), hit(pitch, relativeStart + 3, 0.16, accent)];
     }
-    return [hit(drumPitch(PAD.perc), relativeStart + 2.75, 0.16, 56 + (barIndex % 4) * 4)];
+    return [hit(pitch, relativeStart + 1, 0.16, accent), hit(pitch, relativeStart + 3, 0.16, accent + 4)];
 }
 
 function addDrumMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
-    const kick = padTrack(tracks, PAD.kick);
+    const kick = padTrack(tracks, ACTIVE_TOASTER_PADS.kick);
     addGroove(kick, notesByClipId, (barIndex, relativeStart) => kickBar(relativeStart, barIndex));
     addBarSection(
         kick,
         'Tape Drop',
         { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket },
         notesByClipId,
-        (_barIndex, relativeStart) => [hit(drumPitch(PAD.kick), relativeStart, 0.24, 104)]
+        (_barIndex, relativeStart) => [hit(drumPitch(ACTIVE_TOASTER_PADS.kick), relativeStart, 0.24, 104)]
     );
 
-    addGroove(padTrack(tracks, PAD.snare), notesByClipId, (barIndex, relativeStart) =>
+    addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.snare), notesByClipId, (barIndex, relativeStart) =>
         snareBar(relativeStart, barIndex)
     );
-    addGroove(padTrack(tracks, PAD.closedHat), notesByClipId, (barIndex, relativeStart) =>
+    addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.closedHat), notesByClipId, (barIndex, relativeStart) =>
         closedHatBar(relativeStart, barIndex)
     );
     addBarSection(
-        padTrack(tracks, PAD.closedHat),
+        padTrack(tracks, ACTIVE_TOASTER_PADS.closedHat),
         'Tape Drop',
         { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket },
         notesByClipId,
         (barIndex, relativeStart) => sparseHatBar(relativeStart, barIndex)
     );
-    addGroove(padTrack(tracks, PAD.openHat), notesByClipId, (barIndex, relativeStart) =>
+    addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.openHat), notesByClipId, (barIndex, relativeStart) =>
         openHatBar(relativeStart, barIndex)
     );
 
-    const rim = padTrack(tracks, PAD.rim);
+    const rim = padTrack(tracks, ACTIVE_TOASTER_PADS.rim);
     addBarSection(
         rim,
         'Rain on Glass',
@@ -470,7 +450,7 @@ function addDrumMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): vo
     );
     addBarSection(rim, 'Warm Fade', { startBeat: SECTION.fadeOutro, endBeat: SECTION.end }, notesByClipId, lateRim);
 
-    const shaker = padTrack(tracks, PAD.shaker);
+    const shaker = padTrack(tracks, ACTIVE_TOASTER_PADS.shaker);
     addBarSection(
         shaker,
         'Rain on Glass',
@@ -483,11 +463,13 @@ function addDrumMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): vo
         { name: 'Tape Drop', startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket },
         { name: 'Late Night Reprise', startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro },
     ]);
-    addGroove(padTrack(tracks, PAD.tom), notesByClipId, (barIndex, relativeStart) => tomFill(relativeStart, barIndex));
+    addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.lowTom), notesByClipId, (barIndex, relativeStart) =>
+        tomFill(relativeStart, barIndex)
+    );
     addGroove(
-        padTrack(tracks, PAD.perc),
+        padTrack(tracks, ACTIVE_TOASTER_PADS.clap),
         notesByClipId,
-        (barIndex, relativeStart) => percBar(relativeStart, barIndex),
+        (barIndex, relativeStart) => clapBar(relativeStart, barIndex),
         [
             { name: 'Amber Hook', startBeat: SECTION.lanternHook, endBeat: SECTION.tapeBreak },
             { name: 'Late Night Reprise', startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro },
