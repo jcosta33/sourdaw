@@ -64,7 +64,10 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: { subscribeCueAvailability: () => () => {}, getCueAvailability: () => mocks.cueAvailability },
+    readAudioEngine: () => ({
+        subscribeCueAvailability: () => () => {},
+        getCueAvailability: () => mocks.cueAvailability,
+    }),
     cacheAudioBuffer: vi.fn(),
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,

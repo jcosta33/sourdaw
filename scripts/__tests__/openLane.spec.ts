@@ -23,7 +23,6 @@ import {
     parseOpenLaneArgs,
     runAuthorIdentityStamp,
     runCli,
-    runSharedConfigWrite,
     shellCli,
     shellPort,
     type OpenLaneCli,
@@ -33,6 +32,7 @@ import { guardFailureReceiptPath, laneBranchName } from '../prContract.ts';
 import { pruneTarget, shellPort as pruneShellPort } from '../pruneLane.ts';
 import { parseWorktrees, shellPort as removalShellPort, strandLane } from '../removeLane.ts';
 import { detectAuthorLane, writeGuardFailureReceipt, type DetectedLane } from '../resourceGuard.ts';
+import { runSharedConfigWrite } from '../sharedGitConfig.ts';
 import { readLaneStack, writeLaneStack } from '../stackedLanes.ts';
 
 import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';

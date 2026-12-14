@@ -7,10 +7,7 @@ import { type ReactElement } from 'react';
 
 import { DawTabStrip, type DawTabStripItem } from '#/components/daw/DawTabStrip';
 
-export type FermenterSection = 'osc' | 'filter' | 'env' | 'mod' | 'fx';
-
-export const FERMENTER_SECTION_PANEL_ID = 'fermenter-section-panel';
-export const FERMENTER_SECTION_TAB_ID_PREFIX = 'fermenter-section';
+export type FermenterSection = 'osc' | 'filter' | 'env' | 'mod' | 'fx' | 'layers' | 'flow' | 'scene' | 'spectrum';
 
 const SECTIONS: readonly DawTabStripItem<FermenterSection>[] = [
     { id: 'osc', label: 'Oscillator', activeClassName: 'bg-[var(--color-accent-lavender)] text-white' },
@@ -18,23 +15,29 @@ const SECTIONS: readonly DawTabStripItem<FermenterSection>[] = [
     { id: 'env', label: 'Envelopes', activeClassName: 'bg-[var(--color-accent-mint)] text-white' },
     { id: 'mod', label: 'Modulation', activeClassName: 'bg-[var(--color-accent-peach)] text-white' },
     { id: 'fx', label: 'Effects', activeClassName: 'bg-[var(--color-accent-lavender)] text-white' },
+    { id: 'layers', label: 'Layers', activeClassName: 'bg-[var(--color-accent-mint)] text-white' },
+    { id: 'flow', label: 'Signal Flow', activeClassName: 'bg-[var(--color-accent-cyan)] text-white' },
+    { id: 'scene', label: 'Scene Morph', activeClassName: 'bg-[var(--color-accent-lavender)] text-white' },
+    { id: 'spectrum', label: 'Spectrum', activeClassName: 'bg-[var(--color-accent-peach)] text-white' },
 ];
 
 type SectionNavProps = {
     active: FermenterSection;
     onChange: (section: FermenterSection) => void;
+    idPrefix: string;
+    panelId: string;
 };
 
-export const SectionNav = ({ active, onChange }: SectionNavProps): ReactElement => (
+export const SectionNav = ({ active, onChange, idPrefix, panelId }: SectionNavProps): ReactElement => (
     <DawTabStrip
         label="Fermenter sections"
-        idPrefix={FERMENTER_SECTION_TAB_ID_PREFIX}
-        panelId={FERMENTER_SECTION_PANEL_ID}
+        idPrefix={idPrefix}
+        panelId={panelId}
         items={SECTIONS}
         activeId={active}
         onChange={onChange}
         className="max-w-full"
-        scrollerClassName="flex-wrap overflow-visible"
+        scrollerClassName="pr-1"
         tabClassName="h-6 rounded px-1 py-0.5 text-[length:var(--text-metadata)] font-medium text-muted-foreground hover:text-foreground"
     />
 );

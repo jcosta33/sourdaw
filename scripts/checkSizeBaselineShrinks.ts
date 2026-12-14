@@ -16,12 +16,16 @@ import {
     findSizeBaselineGrowth,
     GENERATED_SIZE_EXEMPTIONS,
     parseSizeBaselineFilesText,
+    parseNativeSizeBaseline,
+    readNativeSizeBaseline,
+    SIZE_PLUGIN_CONFIG_PATH,
     parseSizeCeilingsText,
     SIZE_CEILINGS_PATH,
 } from './lintSizeCeilings.ts';
 
 const BASE_REF = 'refs/remotes/origin/main';
 const BASELINE_PATH = 'eslint.size-baseline.mjs';
+const NATIVE_CONFIG = '.oxlintrc.json';
 const COMPLEXITY_RULE = 'eslint/complexity';
 function git(root: string, args: string[]): string {
     return execFileSync('git', args, {
@@ -64,31 +68,18 @@ function readHeadCeilings(root: string): Record<string, number> {
     return existsSync(path) ? parseSizeCeilingsText(readFileSync(path, 'utf8')) : {};
 }
 
-/** A seam for hosts whose module resolver cannot import a file outside its root (a spec's temporary repository). */
-export type ModuleLoader = (absolutePath: string) => Promise<unknown>;
-
-const importModule: ModuleLoader = (absolutePath) => import(pathToFileURL(absolutePath).href);
-
-/**
- * The head's list is the module's evaluated export, exactly what eslint.config.mjs imports, so no
- * expression form (concat, push, a decoy comment) can hide an entry from the comparison. An empty list is a
- * full burn-down. The import is cached per path, so each root is read once per process.
- */
-async function readHeadBaselineFiles(root: string, load: ModuleLoader): Promise<string[]> {
-    const loaded = await load(resolve(root, BASELINE_PATH));
-    const files: unknown =
-        typeof loaded === 'object' && loaded !== null ? Reflect.get(loaded, 'sizeBaselineFiles') : undefined;
-    if (!Array.isArray(files) || !files.every((entry): entry is string => typeof entry === 'string')) {
-        throw new Error(`${BASELINE_PATH} must export sizeBaselineFiles as an array of strings.`);
+function readBaseBaselineFiles(root: string, mergeBase: string): string[] {
+    if (existsAtCommit(root, mergeBase, BASELINE_PATH)) {
+        return parseSizeBaselineFilesText(git(root, ['show', `${mergeBase}:${BASELINE_PATH}`]));
     }
-    return files;
+    return parseNativeSizeBaseline(git(root, ['show', `${mergeBase}:${SIZE_PLUGIN_CONFIG_PATH}`]));
 }
 
-/** Compares the working tree's baseline and ceilings with the merge base's; returns one message per finding. */
-export async function checkSizeBaselineShrinks(root: string, load: ModuleLoader = importModule): Promise<string[]> {
+/** Compares the current native warning list with the authoritative list at the merge base. */
+export function checkSizeBaselineShrinks(root: string): string[] {
     const mergeBase = resolveMergeBase(root);
-    const baseFiles = parseSizeBaselineFilesText(git(root, ['show', `${mergeBase}:${BASELINE_PATH}`]));
-    const headFiles = await readHeadBaselineFiles(root, load);
+    const baseFiles = readBaseBaselineFiles(root, mergeBase);
+    const headFiles = readNativeSizeBaseline(root);
     const growth = findSizeBaselineGrowth(
         { baselineFiles: baseFiles, ceilings: readBaseCeilings(root, mergeBase) },
         { baselineFiles: headFiles, ceilings: readHeadCeilings(root) },
@@ -183,7 +174,25 @@ export function isEntryModule(moduleUrl: string, entry: string | undefined): boo
 
 export async function runSizeBaselineCheck(root: string): Promise<number> {
     try {
-        const findings = [...(await checkSizeBaselineShrinks(root)), ...(await checkQualityBudgetShrinks(root))];
+        const mergeBase = resolveMergeBase(root);
+        const nativeAtBase = existsAtCommit(root, mergeBase, NATIVE_CONFIG);
+        const nativeAtHead = existsSync(resolve(root, NATIVE_CONFIG));
+        if (!nativeAtBase && nativeAtHead) {
+            throw new Error(`${NATIVE_CONFIG}: absent at merge base; cannot verify exemptions.`);
+        }
+        let nativeFindings: string[] = [];
+        if (nativeAtBase) {
+            const { findNativeExceptionGrowth } = await import('./lintNativeExceptionGrowth.ts');
+            nativeFindings = findNativeExceptionGrowth(
+                git(root, ['show', `${mergeBase}:${NATIVE_CONFIG}`]),
+                readFileSync(resolve(root, NATIVE_CONFIG), 'utf8')
+            );
+        }
+        const findings = [
+            ...checkSizeBaselineShrinks(root),
+            ...(await checkQualityBudgetShrinks(root)),
+            ...nativeFindings,
+        ];
         if (findings.length > 0) {
             process.stderr.write(`${findings.join('\n')}\n`);
             return 1;

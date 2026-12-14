@@ -19,11 +19,7 @@ import {
     setAutomationMode,
 } from '#/modules/Arrangement/useCases';
 import * as AudioEngine from '#/modules/AudioEngine/useCases';
-import {
-    audioEngine,
-    configureAudioDeviceRuntimeSink,
-    isDeviceCarriedByNativeSession,
-} from '#/modules/AudioEngine/useCases';
+import { configureAudioDeviceRuntimeSink, isDeviceCarriedByNativeSession } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     createAutomationLane,
@@ -79,6 +75,7 @@ beforeEach(() => {
 
 registerDeviceEnginePorts();
 registerProjectSlotProjections();
+const audioEngine = AudioEngine.readAudioEngine();
 
 // Engine clocks, carrier admission and terminal engine I/O are controlled.
 // Runtime parameter routing, scheduler teardown, Command, macro capture,
@@ -283,7 +280,6 @@ describe('device automation preserves real manual history', () => {
         externalPluginParameterStore.set({ byInstanceId: {} });
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             updateDeviceParam: (...args) => AudioEngine.updateDeviceParam(...args),
             resolveEligibleDeviceWriteTarget,
             getAllTracks: () => trackStore.value?.tracks ?? [],

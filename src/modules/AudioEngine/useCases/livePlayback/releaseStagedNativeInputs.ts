@@ -4,6 +4,7 @@ import { type createNativeLiveGraphBackend } from '../../repositories/nativeGrap
 
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
+import { clearPendingLiveHoldReleases } from './clearPendingLiveHoldReleases';
 import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
@@ -15,6 +16,7 @@ function retainFailedInputRelease(
     trackIds: readonly string[]
 ): void {
     claimCarriedStrips(new Set());
+    clearPendingLiveHoldReleases();
     disarmNativeLiveAutomationWriter();
     disarmNativeLiveMidiWriter();
     stopNativeEnginePlayheadFeed();

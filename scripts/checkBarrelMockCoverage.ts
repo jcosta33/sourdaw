@@ -202,7 +202,7 @@ const exemptions: ReadonlyArray<ExemptionRow> = [
     {
         spec: 'src/modules/Transport/useCases/__tests__/ensureTrackStrips.spec.ts',
         barrel: '#/modules/Arrangement/stores',
-        missingKeys: ['clipSelectionStore', 'updateClipInStore'],
+        missingKeys: ['clipSelectionStore'],
         reason: "Reachable via this spec's graph but never read by its tests (verified passing).",
     },
     {

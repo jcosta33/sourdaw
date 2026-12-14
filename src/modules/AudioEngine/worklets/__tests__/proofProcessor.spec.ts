@@ -26,7 +26,7 @@ type Range = readonly [number, number];
  * It is read rather than imported for the reason
  * `declaredRangeVsKnobTravel.spec.ts` reads its tables the same way: a spec
  * reaching into another module's `models/` is a deep cross-module import, and
- * `.dependency-cruiser.tests.cjs` refuses it — `cross-module-index-only`
+ * the test-inclusive dependency cruise refuses it — `cross-module-index-only`
  * admits only `useCases`, `events`, `stores` and `presentations/views`
  * barrels, and no Proof barrel re-exports this constant.
  */
@@ -173,6 +173,7 @@ vi.stubGlobal('registerProcessor', (name: string, proc: new (...args: unknown[])
     registry.set(name, proc);
 });
 vi.stubGlobal('sampleRate', 48000);
+vi.stubGlobal('currentFrame', 0);
 
 // --- WASM module mock ------------------------------------------------------
 // A heap large enough for the in/out scratch pointers the processor maps.
@@ -708,6 +709,12 @@ describe('ProofProcessor message handling & process guards', () => {
             .mocked(proc.port.postMessage)
             .mock.calls.filter((c) => (c[0] as { type?: string }).type === 'error');
         expect(errors).toHaveLength(1);
+        expect(errors[0]?.[0]).toEqual({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
         // Fault path ran passthrough after the trap.
         expect(out[0]![0]).toBeCloseTo(0.5, 6);
     });

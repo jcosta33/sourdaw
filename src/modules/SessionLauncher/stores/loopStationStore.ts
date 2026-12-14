@@ -47,6 +47,7 @@ export type LoopSlot = {
     lengthBeats: number;
     /** Resident cache identity for the committed loop. */
     audioBufferId?: string;
+    overdubHistory?: 'undo' | 'redo' | 'pending';
     /** Overdub layers */
     layers: LoopLayer[];
     /** Number of times the loop has repeated */

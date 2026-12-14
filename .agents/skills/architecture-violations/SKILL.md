@@ -21,7 +21,11 @@ Establish the architecture so the code flows through the right boundary. Never: 
 
 **Why:** the architecture encodes non-negotiable DAW constraints. A green check that re-introduces the hazard — now invisible — is a regression.
 
-For cycles and upward tier edges, follow [architecture rule 4](../architecture/SKILL.md#core-rules) for gate scope, tier ownership, and reasoned manifest allowances. Check the presentation-inclusive module graph when the dependency can close through a view or other presentation code. That cycle can escape both the file-level `no-circular` check and the `moduleTiers` gate.
+For cycles and upward tier edges, follow [architecture rule 4](../architecture/SKILL.md#core-rules) for gate scope, tier ownership, and reasoned manifest allowances. Check the presentation-inclusive module graph when the dependency can close through a view or other presentation code. That cycle can escape both the file-level `no-circular` check and the `moduleTiers` gate. Trace the invoking code, imported export and operation it reaches to establish responsibility and runtime coupling: views and hooks may read foreign stores and call owner operations, while shell composition can read core contracts. Core code must not gain a reverse shell dependency. Route shared Arrangement operations through narrow Arrangement-owned paths without a runtime dependency back to their shell callers.
+
+Runtime-computed imports of bundled or public assets require an output boundary, not just a source import check.
+The decoder Vite build verifies the copied glue and its WASM sibling; desktop
+release proof compares the packaged renderer to that same build output.
 
 ### 2. A boundary is only real if responsibility changes across it
 
@@ -59,7 +63,7 @@ export function getNextClipId(): string {
 
 Apply the [use-case type and export rules](../architecture/SKILL.md#6-use-case-types-stay-private-one-function-per-file) when repairing the public surface.
 
-**Why:** a re-export passes the validator while the consumer still couples to the private symbol under a new path.
+**Why:** a re-export couples the consumer to the private symbol under a new path. The static ledger and scoped Oxlint rule catch supported forms, but a green check is not proof of ownership; see [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
 
 ### 7. One function per use-case file
 
@@ -82,4 +86,4 @@ Multiple features casually mutating shared state destroy undo semantics. Each au
 - [docs/architecture/05-boundary-enforcement-limits.md](../../../docs/architecture/05-boundary-enforcement-limits.md) — laundering patterns and their closures.
 - [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — contract-folder barrels and public surface.
 - `.dependency-cruiser.cjs` + `scripts/check-dependency-boundaries.mjs` — main rules and exact main/reachability/type/test debt ratchet.
-- `.dependency-cruiser.module-tiers.cjs` — module tier manifest for the baseline-free `moduleTiers` gate ([docs/architecture/03-typescript-module.md §7.5](../../../docs/architecture/03-typescript-module.md#75-module-tiers)).
+- `scripts/boundaries/dependency-cruiser.module-tiers.cjs` — module tier manifest for the baseline-free `moduleTiers` gate ([docs/architecture/03-typescript-module.md §7.5](../../../docs/architecture/03-typescript-module.md#75-module-tiers)).

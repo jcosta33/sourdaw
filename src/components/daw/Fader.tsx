@@ -140,19 +140,19 @@ export const Fader = ({
     const draggingRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const trackRef = useRef<HTMLDivElement>(null);
-    const startY = useRef(0);
-    const startValue = useRef(value);
+    const startYRef = useRef(0);
+    const startValueRef = useRef(value);
     /** The latest value emitted during the gesture — the one the finalizer commits. */
-    const currentValue = useRef(value);
+    const currentValueRef = useRef(value);
     /**
      * Whether this gesture emitted at least one transient sample. A drag that
      * moves away and returns to its start pixel still moved the cap and drove
-     * the engine with transient samples along the way — `currentValue` landing
+     * the engine with transient samples along the way — `currentValueRef` landing
      * back on the value the gesture began from does not mean nothing
      * happened, so the finalizer cannot use value equality to decide whether
      * to settle.
      */
-    const hasEmittedTransient = useRef(false);
+    const hasEmittedTransientRef = useRef(false);
     /** audit M-082: the id of the captured pointer, so a finalizer that has no event can still release it. */
     const activePointerIdRef = useRef<number | null>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
@@ -190,10 +190,10 @@ export const Fader = ({
         // at least one transient sample, not when the final value differs from the
         // start: a drag that moves away and returns to its start pixel still drove
         // the engine through transients and must still settle project truth, even
-        // though `currentValue` lands back on the value the gesture began from. A
+        // though `currentValueRef` lands back on the value the gesture began from. A
         // bare click on the cap emits no transient and therefore stays a no-op.
-        if (hasEmittedTransient.current) {
-            onChange(currentValue.current, false);
+        if (hasEmittedTransientRef.current) {
+            onChange(currentValueRef.current, false);
         }
         if (pointerId === null || !rootRef.current) {
             return;
@@ -214,7 +214,7 @@ export const Fader = ({
     // transient-aware caller is not writing it.
     useLayoutEffect(() => {
         if (!draggingRef.current) {
-            currentValue.current = value;
+            currentValueRef.current = value;
         }
     }, [value]);
 
@@ -250,7 +250,7 @@ export const Fader = ({
         }
         // A second pointer (touch or pen; a mouse cannot repeat a pointerdown
         // under capture) pressing while a drag is already open must not reset
-        // this gesture: it would clear `hasEmittedTransient` and steal
+        // this gesture: it would clear `hasEmittedTransientRef` and steal
         // `activePointerIdRef`, so the open pointer's later moves keep driving
         // the engine but its release finalizes with the flag cleared and never
         // settles. The already-captured pointer keeps the gesture exclusively.
@@ -265,7 +265,7 @@ export const Fader = ({
         activePointerIdRef.current = event.pointerId;
         draggingRef.current = true;
         setIsDragging(true);
-        hasEmittedTransient.current = false;
+        hasEmittedTransientRef.current = false;
 
         const capEl = event.currentTarget.querySelector('[data-role="fader-cap"]');
         const isCapClick = capEl?.contains(event.target as Node);
@@ -275,14 +275,14 @@ export const Fader = ({
             const percent = 1 - (event.clientY - rect.top) / rect.height;
             const newValue = clampAndSnap(faderPositionToValue(percent, min, max, valueScale));
             onChange(newValue, true);
-            hasEmittedTransient.current = true;
-            currentValue.current = newValue;
-            startValue.current = newValue;
-            startY.current = event.clientY;
+            hasEmittedTransientRef.current = true;
+            currentValueRef.current = newValue;
+            startValueRef.current = newValue;
+            startYRef.current = event.clientY;
         } else {
-            currentValue.current = value;
-            startValue.current = value;
-            startY.current = event.clientY;
+            currentValueRef.current = value;
+            startValueRef.current = value;
+            startYRef.current = event.clientY;
         }
     };
 
@@ -296,20 +296,20 @@ export const Fader = ({
         if (!draggingRef.current || event.pointerId !== activePointerIdRef.current) {
             return;
         }
-        const deltaY = startY.current - event.clientY;
+        const deltaY = startYRef.current - event.clientY;
         const currentStep = event.shiftKey ? fineStep : step;
         const travelDelta = (deltaY / height) * (event.shiftKey ? 0.1 : 1);
         let newValue: number;
         if (valueScale === 'linear') {
-            newValue = startValue.current + travelDelta * (max - min);
+            newValue = startValueRef.current + travelDelta * (max - min);
         } else {
-            const startPosition = faderValueToPosition(startValue.current, min, max, valueScale);
+            const startPosition = faderValueToPosition(startValueRef.current, min, max, valueScale);
             newValue = faderPositionToValue(startPosition + travelDelta, min, max, valueScale);
         }
         newValue = Math.round(newValue / currentStep) * currentStep;
         const clamped = clampAndSnap(newValue);
-        currentValue.current = clamped;
-        hasEmittedTransient.current = true;
+        currentValueRef.current = clamped;
+        hasEmittedTransientRef.current = true;
         onChange(clamped, true);
     };
 
@@ -387,7 +387,7 @@ export const Fader = ({
         }
         // A keypress is a whole gesture, so it commits directly — there is no
         // transient phase to settle.
-        currentValue.current = nextValue;
+        currentValueRef.current = nextValue;
         onChange(nextValue, false);
     };
 

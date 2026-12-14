@@ -323,7 +323,7 @@ async function readColdState(page: Page, bufferId?: string, wav?: Buffer) {
 async function captureRestoredAudio(page: Page) {
     await page.evaluate(async (entry) => {
         const { audio }: HydrationEntry = await import(entry);
-        const { context, masterAnalyser } = audio.audioEngine;
+        const { context, masterAnalyser } = audio.readAudioEngine();
         const source = `class Tap extends AudioWorkletProcessor {
             process(inputs) {
                 const samples = inputs[0][0] ?? [];
@@ -461,7 +461,7 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     await expect.poll(async () => (await readColdState(page)).position, { timeout: 25_000 }).toBeGreaterThanOrEqual(21);
     const clock = await page.evaluate(async (entry) => {
         const { audio, transport }: HydrationEntry = await import(entry);
-        const { context } = audio.audioEngine;
+        const { context } = audio.readAudioEngine();
         return {
             frame: Math.floor(context.currentTime * context.sampleRate),
             beat: transport.playheadPositionRef.current,

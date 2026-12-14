@@ -16,10 +16,11 @@ import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegrat
 import { measureTruePeak } from '#/utils/audioMetering/measureTruePeak';
 
 import { type ExportByteWriter } from '../../../models/ExportAudioSource';
+import { loadExportSettings } from '../../../useCases/loadExportSettings';
 import * as normalizationUseCase from '../../../useCases/normalizeExportBuffer';
 import { renderToClip } from '../../../useCases/renderToClip';
+import { saveExportSettings } from '../../../useCases/saveExportSettings';
 import { ExportDialog } from '../ExportDialog';
-import { loadExportSettings, saveExportSettings } from '../exportSettings';
 
 type TrackStoreSubscribe = (typeof import('#/modules/Arrangement/stores'))['trackStore']['subscribe'];
 
@@ -355,7 +356,7 @@ vi.mock('#/modules/Automation/stores', () => ({
 
 // Export assertions spy through the `mocks.*` bindings below; every other
 // AudioEngine key in this factory is an unread graph-coverage stub (`vi.fn()`
-// and `audioEngine: {}`).
+// and `AudioEngineToken: {}`).
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
@@ -430,7 +431,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
@@ -476,6 +477,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -628,11 +632,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     isNativeProjectRuntimeAvailable: vi.fn(() => true),
 }));
 
-// Partial mock: only the load/save pair is stubbed. The module also exports the
-// export-format constants the dialog renders, and replacing it wholesale meant
-// every new constant silently arrived as undefined.
-vi.mock('../exportSettings', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../exportSettings')>()),
+vi.mock('../../../useCases/loadExportSettings', () => ({
     loadExportSettings: vi.fn(() => ({
         formats: ['wav'],
         sampleRate: 44100,
@@ -641,6 +641,9 @@ vi.mock('../exportSettings', async (importOriginal) => ({
         dither: 'random',
         normalization: 'off',
     })),
+}));
+
+vi.mock('../../../useCases/saveExportSettings', () => ({
     saveExportSettings: vi.fn(),
 }));
 

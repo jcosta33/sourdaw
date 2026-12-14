@@ -1,7 +1,7 @@
 /**
  * GPU-accelerated spectrum analyzer using WebGPU when available,
  * falling back to Canvas 2D FFT visualization.
- * Part of the Level 5 (Lab) experience.
+ * Part of the Spectrum task.
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
@@ -124,5 +124,13 @@ export const SpectrumAnalyzer = ({ deviceId, width = 240, height = 80 }: Spectru
         }
     }, [buffer, width, height]);
 
-    return <canvas ref={canvasRef} style={{ width, height }} className="rounded-md" />;
+    return (
+        <canvas
+            ref={canvasRef}
+            role="img"
+            aria-label="Spectrum analyzer"
+            style={{ width, height }}
+            className="rounded-md"
+        />
+    );
 };

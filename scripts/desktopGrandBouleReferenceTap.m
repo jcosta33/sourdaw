@@ -9,8 +9,45 @@
 #import <unistd.h>
 #import <signal.h>
 #import <stdint.h>
+#import <time.h>
 
 enum { MaxFrames = 48000 * 16, MaxBlocks = 8192 };
+// The launcher classifies these exit codes only before the ready sentinel.
+enum TapStartupExit {
+    ProcessOrDeviceValidation = 3,
+    ProcessTapCreation = 4,
+    AggregateCreation = 7,
+    IOProcStart = 8,
+    CaptureAllocation = 9,
+};
+// Keep the ordered startup markers in sync with STARTUP_STAGES in the launcher.
+enum TapStartupStage {
+    ValidatingProcessAndDevice = '1',
+    CreatingProcessTap = '2',
+    CreatingAggregate = '3',
+    StartingSourceIOProc = '4',
+    StartingReceiverIOProc = '5',
+};
+
+static void reportStartupStage(enum TapStartupStage stage) {
+    printf("stage %c\n", stage);
+    fflush(stdout);
+}
+
+// Monotonic milliseconds relative to helper startup, emitted only on the control thread.
+static uint64_t startupOriginMs;
+static uint64_t monotonicMs(void) {
+    return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000;
+}
+static void traceEntered(const char *operation) {
+    printf("trace %s entered %llu\n", operation, (unsigned long long)(monotonicMs() - startupOriginMs));
+    fflush(stdout);
+}
+static void traceReturned(const char *operation, OSStatus status) {
+    printf("trace %s returned %llu %d\n", operation, (unsigned long long)(monotonicMs() - startupOriginMs), (int)status);
+    fflush(stdout);
+}
+
 typedef struct {
     uint64_t hostNs;
     double sampleTime;
@@ -124,20 +161,49 @@ static OSStatus disableOutput(AudioObjectID device, AudioDeviceIOProcID proc) {
 
 static OSStatus startInput(Input *input, AudioObjectID device, Capture *capture, bool disableDeviceOutput) {
     input->device = device;
+    if (!disableDeviceOutput) {
+        traceEntered("source-create");
+    }
     OSStatus status = AudioDeviceCreateIOProcID(device, captureInput, capture, &input->proc);
+    if (!disableDeviceOutput) {
+        traceReturned("source-create", status);
+    }
     if (status != noErr) return status;
     if (disableDeviceOutput) {
         status = disableOutput(device, input->proc);
         if (status != noErr) return status;
     }
+    if (!disableDeviceOutput) {
+        traceEntered("source-start");
+    }
     status = AudioDeviceStart(device, input->proc);
+    if (!disableDeviceOutput) {
+        traceReturned("source-start", status);
+    }
     input->running = status == noErr;
     return status;
 }
 
-static bool endInput(Input *input) {
-    OSStatus stoppedStatus = input->running ? AudioDeviceStop(input->device, input->proc) : noErr;
-    OSStatus destroyedStatus = input->proc ? AudioDeviceDestroyIOProcID(input->device, input->proc) : noErr;
+static bool endInput(Input *input, bool trace, const char *stopOperation, const char *destroyOperation) {
+    OSStatus stoppedStatus = noErr, destroyedStatus = noErr;
+    if (input->running) {
+        if (trace) {
+            traceEntered(stopOperation);
+        }
+        stoppedStatus = AudioDeviceStop(input->device, input->proc);
+        if (trace) {
+            traceReturned(stopOperation, stoppedStatus);
+        }
+    }
+    if (input->proc) {
+        if (trace) {
+            traceEntered(destroyOperation);
+        }
+        destroyedStatus = AudioDeviceDestroyIOProcID(input->device, input->proc);
+        if (trace) {
+            traceReturned(destroyOperation, destroyedStatus);
+        }
+    }
     return stoppedStatus == noErr && destroyedStatus == noErr;
 }
 
@@ -174,34 +240,39 @@ static bool writeCapture(const char *path, const Capture *capture) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        startupOriginMs = monotonicMs();
+        reportStartupStage(ValidatingProcessAndDevice);
         if (argc != 5) return 2;
         char *end = NULL;
         long pid = strtol(argv[1], &end, 10);
         if (*end || pid <= 1 || pid > INT32_MAX) return 2;
         char processPath[PROC_PIDPATHINFO_MAXSIZE];
-        if (proc_pidpath((pid_t)pid, processPath, sizeof(processPath)) <= 0 || strcmp(processPath, argv[2])) return 3;
+        if (proc_pidpath((pid_t)pid, processPath, sizeof(processPath)) <= 0 || strcmp(processPath, argv[2])) return ProcessOrDeviceValidation;
         AudioObjectID target = processObject((pid_t)pid);
         AudioObjectID inputId = systemDevice(kAudioHardwarePropertyDefaultInputDevice);
         AudioObjectID outputId = systemDevice(kAudioHardwarePropertyDefaultOutputDevice);
         NSString *uid = stringProperty(outputId, kAudioDevicePropertyDeviceUID);
         if (!target || !uid || inputId != outputId ||
             ![stringProperty(inputId, kAudioObjectPropertyName) isEqualToString:@"BlackHole 2ch"] ||
-            !stereo48k(inputId)) return 3;
+            !stereo48k(inputId)) return ProcessOrDeviceValidation;
 
+        reportStartupStage(CreatingProcessTap);
         CATapDescription *description = [[CATapDescription alloc] initWithProcesses:@[@(target)]
                                                                        andDeviceUID:uid
                                                                          withStream:0];
         description.privateTap = YES;
         description.muteBehavior = CATapUnmuted;
         AudioObjectID tap = kAudioObjectUnknown;
-        if (AudioHardwareCreateProcessTap(description, &tap) != noErr) return 4;
+        if (AudioHardwareCreateProcessTap(description, &tap) != noErr) return ProcessTapCreation;
         AudioObjectID aggregate = kAudioObjectUnknown;
         Input source = {0}, receiver = {0};
         Capture *sourceCapture = allocateCapture();
         Capture *inputCapture = allocateCapture();
-        int result = 4;
         NSString *tapUID = stringProperty(tap, kAudioTapPropertyUID);
+        int result = tapUID ? CaptureAllocation : ProcessTapCreation;
         if (tapUID && sourceCapture && inputCapture) {
+            reportStartupStage(CreatingAggregate);
+            result = AggregateCreation;
             NSDictionary *settings = @{
                 @kAudioAggregateDeviceNameKey: @"Sourdaw Grand Boule observer",
                 @kAudioAggregateDeviceUIDKey: [[NSUUID UUID] UUIDString],
@@ -210,23 +281,46 @@ int main(int argc, const char *argv[]) {
                 @kAudioAggregateDeviceTapListKey: @[@{@kAudioSubTapUIDKey: tapUID}]
             };
             if (AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef)settings, &aggregate) == noErr &&
-                stereo48k(aggregate) && startInput(&source, aggregate, sourceCapture, false) == noErr &&
-                startInput(&receiver, inputId, inputCapture, true) == noErr) {
-                signal(SIGTERM, stopCapture);
-                signal(SIGINT, stopCapture);
-                puts("ready");
-                fflush(stdout);
-                for (uint32_t elapsed = 0; elapsed < 1500 && !stopped; elapsed++) {
-                    [NSThread sleepForTimeInterval:0.01];
+                stereo48k(aggregate)) {
+                result = IOProcStart;
+                reportStartupStage(StartingSourceIOProc);
+                if (startInput(&source, aggregate, sourceCapture, false) == noErr) {
+                    reportStartupStage(StartingReceiverIOProc);
+                    if (startInput(&receiver, inputId, inputCapture, true) == noErr) {
+                        result = 0;
+                    }
                 }
-                result = 0;
             }
         }
-        bool receiverClosed = endInput(&receiver);
-        bool sourceClosed = endInput(&source);
+        if (result == 0) {
+            signal(SIGTERM, stopCapture);
+            signal(SIGINT, stopCapture);
+            puts("ready");
+            fflush(stdout);
+            for (uint32_t elapsed = 0; elapsed < 1500 && !stopped; elapsed++) {
+                [NSThread sleepForTimeInterval:0.01];
+            }
+        }
+        bool traceCleanup = result != 0;
+        bool receiverClosed = endInput(&receiver, traceCleanup, "receiver-stop", "receiver-destroy");
+        bool sourceClosed = endInput(&source, traceCleanup, "source-stop", "source-destroy");
         if (!receiverClosed || !sourceClosed) _Exit(6);
-        if (aggregate) AudioHardwareDestroyAggregateDevice(aggregate);
-        AudioHardwareDestroyProcessTap(tap);
+        if (aggregate) {
+            if (traceCleanup) {
+                traceEntered("aggregate-destroy");
+            }
+            OSStatus status = AudioHardwareDestroyAggregateDevice(aggregate);
+            if (traceCleanup) {
+                traceReturned("aggregate-destroy", status);
+            }
+        }
+        if (traceCleanup) {
+            traceEntered("tap-destroy");
+        }
+        OSStatus tapStatus = AudioHardwareDestroyProcessTap(tap);
+        if (traceCleanup) {
+            traceReturned("tap-destroy", tapStatus);
+        }
         if (result == 0 && (!writeCapture(argv[3], sourceCapture) || !writeCapture(argv[4], inputCapture))) result = 5;
         free(inputCapture);
         free(sourceCapture);

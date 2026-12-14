@@ -704,6 +704,29 @@ impl NoteZones {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct VibratoSettings {
+    pub depth_cents: f32,
+    pub rate_hz: f32,
+    pub onset_delay: f32,
+}
+
+#[derive(Default)]
+struct VibratoProjection {
+    start_phase: f32,
+    frames: usize,
+    rate: f32,
+    semitones: f32,
+}
+
+fn advance_vibrato_phase(phase: f32, rate: f32, frames: usize, sample_rate: f32) -> f32 {
+    let mut phase = phase + rate * (frames as f32) / sample_rate;
+    if phase >= 1.0 {
+        phase -= phase.floor();
+    }
+    phase
+}
+
 /// A single levain voice that renders one active note.
 /// Heavier than a synth voice: reads one stream per loaded mic position,
 /// crossfades dynamic layers, and runs a per-voice envelope. Every mic
@@ -796,6 +819,7 @@ pub struct LevainVoice {
     /// Per-voice vibrato depth scale (around 1.0), from the per-note
     /// humanization: players dig into vibrato differently.
     pub vibrato_depth_scale: f32,
+    vibrato_projection: VibratoProjection,
     /// Per-note humanized tuning offset in semitones, applied through the
     /// same pitch-modulation slot as vibrato and MPE bend so the three sum
     /// instead of fighting over `speed`.
@@ -861,6 +885,7 @@ impl LevainVoice {
             vibrato_phase: 0.0,
             vibrato_rate_scale: 1.0,
             vibrato_depth_scale: 1.0,
+            vibrato_projection: VibratoProjection::default(),
             humanize_tune_semitones: 0.0,
             pending_samples: 0,
             realism_attack_pending: false,
@@ -1231,17 +1256,6 @@ impl LevainVoice {
         self.layer_gain_secondary = secondary;
     }
 
-    /// Advance this voice's vibrato LFO by one block and write the
-    /// resulting pitch modulation into the playback. Called once per
-    /// block by the engine — keeping it block-rate (≈ every 2.7 ms at
-    /// 48 kHz / 128) is plenty fast for a 5 Hz LFO and avoids paying for
-    /// `sin`/`exp2` per audio sample.
-    ///
-    /// `depth_cents` and `base_rate_hz` come from the engine's shared
-    /// vibrato config (typically driven by CC2). Each voice multiplies
-    /// the rate by its own `vibrato_rate_scale` and uses its own phase
-    /// so the section sounds like independent players, not one player
-    /// chorused.
     pub fn update_vibrato_block(
         &mut self,
         depth_cents: f32,
@@ -1250,69 +1264,90 @@ impl LevainVoice {
         sample_rate: f32,
         block_size: usize,
     ) {
+        self.project_vibrato(
+            VibratoSettings {
+                depth_cents,
+                rate_hz: base_rate_hz,
+                onset_delay: onset_delay_secs,
+            },
+            block_size,
+            sample_rate,
+        );
+    }
+
+    /// Project the LFO to the end of the quantum and hold that modulation.
+    pub(super) fn project_vibrato(
+        &mut self,
+        settings: VibratoSettings,
+        frames: usize,
+        sample_rate: f32,
+    ) {
         if !self.active {
             return;
         }
-        // MPE per-note bend rides the same pitch-modulation slot as vibrato
-        // (audit MD-2), so a bent note still vibratos and a vibrato-less patch
-        // still bends.
-        let humanized_bend = self.expr_bend_semitones + self.humanize_tune_semitones;
-        let mics = self.mic_count;
-        if depth_cents < 0.1 || base_rate_hz <= 0.0 {
-            for (playback, outgoing) in self.playback[..mics]
-                .iter_mut()
-                .zip(self.crossfade_playback[..mics].iter_mut())
-            {
-                playback.apply_pitch_mod(humanized_bend);
-                outgoing.apply_pitch_mod(humanized_bend);
-            }
-            for (layer, attached) in self.layer_secondary[..mics]
-                .iter_mut()
-                .zip(&self.layer_attached[..mics])
-            {
-                if *attached {
-                    layer.apply_pitch_mod(humanized_bend);
-                }
-            }
+
+        let start_phase = self.vibrato_phase;
+        let mut projection = VibratoProjection {
+            start_phase,
+            frames,
+            ..VibratoProjection::default()
+        };
+        if settings.depth_cents >= 0.1 && settings.rate_hz > 0.0 {
+            projection.rate = (settings.rate_hz * self.vibrato_rate_scale).max(0.1);
+            self.vibrato_phase =
+                advance_vibrato_phase(start_phase, projection.rate, frames, sample_rate);
+            let time_since_on = self.samples_since_on as f32 / sample_rate;
+            let onset_gain = if settings.onset_delay > 0.0 {
+                (time_since_on / settings.onset_delay).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let lfo = (self.vibrato_phase * std::f32::consts::TAU).sin();
+            let effective_depth = settings.depth_cents * self.vibrato_depth_scale;
+            projection.semitones = (effective_depth / 100.0) * onset_gain * lfo;
+        }
+        self.vibrato_projection = projection;
+        self.apply_render_pitch();
+    }
+
+    pub(super) fn reproject_vibrato(&mut self, settings: VibratoSettings, remaining: usize) {
+        if !self.active {
             return;
         }
 
-        let effective_rate = (base_rate_hz * self.vibrato_rate_scale).max(0.1);
-        let time_since_on = self.samples_since_on as f32 / sample_rate;
-        let onset_gain = if onset_delay_secs > 0.0 {
-            (time_since_on / onset_delay_secs).clamp(0.0, 1.0)
+        // A real CC2 change replaces only the unrendered part of the last
+        // projection. Splits with unchanged CC2 never get here.
+        let previous = &self.vibrato_projection;
+        self.vibrato_phase = advance_vibrato_phase(
+            previous.start_phase,
+            previous.rate,
+            previous.frames.saturating_sub(remaining),
+            self.sample_rate,
+        );
+        self.project_vibrato(settings, remaining, self.sample_rate);
+    }
+
+    pub(super) fn apply_render_pitch(&mut self) {
+        // Pitch bend, humanization and vibrato share one modulation slot.
+        let humanized_bend = self.expr_bend_semitones + self.humanize_tune_semitones;
+        let vibrato_enabled = self.vibrato_projection.rate > 0.0;
+        let semitones = if vibrato_enabled {
+            self.vibrato_projection.semitones + humanized_bend
         } else {
-            1.0
+            humanized_bend
         };
+        let mics = self.mic_count;
 
-        // Advance phase by exactly one block — block_size samples at
-        // sample_rate Hz of LFO time.
-        self.vibrato_phase += effective_rate * (block_size as f32) / sample_rate;
-        // Cheap wrap (block_size << sample_rate so phase grows slowly).
-        if self.vibrato_phase >= 1.0 {
-            self.vibrato_phase -= self.vibrato_phase.floor();
-        }
-
-        let lfo = (self.vibrato_phase * std::f32::consts::TAU).sin();
-        let effective_depth = depth_cents * self.vibrato_depth_scale;
-        let semitones = (effective_depth / 100.0) * onset_gain * lfo + humanized_bend;
-
-        for playback in self.playback[..mics].iter_mut() {
+        for playback in &mut self.playback[..mics] {
             playback.apply_pitch_mod(semitones);
         }
-        // The crossfade-in playback (active during legato transitions)
-        // must follow the same vibrato so it lines up phase-coherently
-        // with the primary stream.
-        if self.crossfading {
-            for outgoing in self.crossfade_playback[..mics].iter_mut() {
+        if !vibrato_enabled || self.crossfading {
+            for outgoing in &mut self.crossfade_playback[..mics] {
                 outgoing.apply_pitch_mod(semitones);
             }
         }
-        // The CC1 dynamic layer is blended into every mic position for the
-        // life of the note, so it must ride the same combined modulation —
-        // otherwise it reads as a second, detuned voice under the bent one
-        // (#4843). Its base_speed stays its own layer recording's; only the
-        // modulation rides on top.
+        // Each attached dynamic layer keeps its own base speed, but follows
+        // the same relative pitch as its primary stream (#4843).
         for (layer, attached) in self.layer_secondary[..mics]
             .iter_mut()
             .zip(&self.layer_attached[..mics])
@@ -1621,17 +1656,21 @@ impl VoicePool {
     /// `channel` at `note` (audit MD-2). Addressing by note alone would also
     /// bend a still-ringing release tail at that pitch, or the other member
     /// channel of a genuine MPE same-pitch overlap.
-    pub fn set_note_expression(
+    pub(super) fn set_note_expression(
         &mut self,
         note: u8,
         channel: u8,
         bend_semitones: f32,
         pressure: f32,
         slide: f32,
+        refresh_pitch: bool,
     ) {
         for voice in self.voices.iter_mut() {
             if voice.active && voice.held && voice.note == note && voice.channel == channel {
                 voice.set_expression(bend_semitones, pressure, slide);
+                if refresh_pitch {
+                    voice.apply_render_pitch();
+                }
             }
         }
     }

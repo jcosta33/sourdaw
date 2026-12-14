@@ -78,7 +78,7 @@ function resolveInjectedDependency(key: string, rawDependency: unknown): unknown
     ) {
         resolved = rawDependency;
     } else if (rawDependency instanceof DependencyToken) {
-        resolved = Container.get(rawDependency as DependencyKey<unknown>);
+        resolved = Container.get(rawDependency);
     } else if (registrations.has(rawDependency as DependencyKey<unknown>)) {
         resolved = Container.get(rawDependency as DependencyKey<unknown>);
     } else {
