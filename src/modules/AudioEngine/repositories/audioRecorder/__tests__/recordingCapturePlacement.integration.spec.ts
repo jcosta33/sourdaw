@@ -227,7 +227,7 @@ let worker: {
     onmessage: ((event: { data: unknown }) => void) | null;
     sab: SharedArrayBuffer | null;
     messages: string[];
-    finalized: FinalizedRecordingWorkerMessage | null;
+    readFinalized: () => FinalizedRecordingWorkerMessage | null;
 };
 const pendingAnimationFrames = new Map<number, FrameRequestCallback>();
 let nextAnimationFrame = 0;
@@ -516,7 +516,12 @@ describe('real recorder first-frame capture placement', () => {
                     if (data.type === 'init' && data.sab) {
                         this.sab = data.sab;
                         this.tempFile = data.tempFile ?? null;
-                        worker = this;
+                        worker = {
+                            onmessage: this.onmessage,
+                            sab: this.sab,
+                            messages: this.messages,
+                            readFinalized: () => this.finalized,
+                        };
                     }
                     if (data.type === 'stop' && this.sab && this.tempFile) {
                         const captured = publication(this.sab);
@@ -994,14 +999,14 @@ describe('real recorder first-frame capture placement', () => {
                     correctedQuanta: 1,
                 });
                 expect(worker.messages).toEqual(['init', 'start']);
-                expect(worker.finalized).toBeNull();
+                expect(worker.readFinalized()).toBeNull();
                 expect(hardware.recordingBackings.has(tempFile)).toBe(false);
             } finally {
                 hold.mock.calls[0]?.[0]();
             }
             expect(worker.messages).toEqual(['init', 'start', 'stop']);
             expect(session.producerStopFrameCount).toBe(finalizedFrames);
-            expect(worker.finalized).toEqual({
+            expect(worker.readFinalized()).toEqual({
                 type: 'finalized',
                 channelCount: 1,
                 frameCount: finalizedFrames,

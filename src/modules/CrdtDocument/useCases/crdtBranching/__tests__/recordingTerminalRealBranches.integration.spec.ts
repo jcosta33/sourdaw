@@ -94,7 +94,8 @@ const mocks = vi.hoisted(() => {
                 trackId: string,
                 callback: RecordingTerminal,
                 inputId: string | null | undefined,
-                register: CaptureRegistrar
+                register: CaptureRegistrar,
+                shouldStop: () => boolean
             ) => Promise<boolean>
         >((_trackId, callback, _inputId, register) => {
             terminal = callback;
@@ -307,6 +308,7 @@ async function openRecording(): Promise<string> {
             TRACK_ID,
             expect.any(Function),
             null,
+            expect.any(Function),
             expect.any(Function)
         );
         expect(clips()).toHaveLength(1);
