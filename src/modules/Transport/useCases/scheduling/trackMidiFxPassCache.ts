@@ -9,7 +9,7 @@ import type { resolveMidiWindowClips } from './resolveMidiWindowClips';
 type Track = NonNullable<(typeof trackStore)['value']>['tracks'][number];
 type Clip = ReturnType<typeof resolveMidiWindowClips>[number];
 type Pass = {
-    track: Track;
+    track: Partial<Pick<Track, 'midiFx'>>;
     clip: Clip;
     midiState: MidiStoreState;
     notes: readonly ScheduledMidiNote[];
@@ -66,7 +66,9 @@ export function trackMidiFxPass(
     { track, clip, midiState, notes, absoluteOccurrenceIndex, relativeOccurrenceIndex }: Pass
 ): readonly ScheduledMidiNote[] {
     const chain = track.midiFx;
-    if (!chain || chain.length === 0) return notes;
+    if (!chain || chain.length === 0) {
+        return notes;
+    }
     const source = clip.midiTakeSource ?? midiState.notesByClipId[clip.id] ?? notes;
     const clipId = clip.midiTakeSource?.sourceClipId ?? clip.id;
     const geometry = clip.midiTakeSource
