@@ -5,9 +5,9 @@ import {
     PROJECT_XML_ENTRY_NAME,
     PROJECT_XML_ENTRY_PATH,
 } from '../models/DawProjectEntryNames';
+import { extractDawProjectZipEntries } from '../repositories/extractDawProjectZipEntries';
 
 import { DAW_PROJECT_ZIP_LIMITS } from './dawProjectZipLimits';
-import { extractDawProjectZipEntries } from '../repositories/extractDawProjectZipEntries';
 
 export type DawProjectZipContents = {
     projectXml: string;
