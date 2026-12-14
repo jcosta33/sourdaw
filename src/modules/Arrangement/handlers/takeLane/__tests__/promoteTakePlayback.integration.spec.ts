@@ -31,8 +31,7 @@ import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
-import { type TakeLane } from '../../../models/TakeLane';
-import { createTrack, type Track } from '../../../models/Track';
+import { createTrack } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
@@ -173,12 +172,12 @@ describe('promote take playback integration (#5147)', () => {
     });
 
     it('Test 4: Automerge persistence round-trip', async () => {
-        const clips = trackStore.value!.tracks[0]!.clips;
-
         await selectTake('t1', 'take-2');
         flushAutomergeStorageWrites();
         const root = getCrdtDoc('root');
-        if (!root) throw new Error('Expected root doc');
+        if (!root) {
+            throw new Error('Expected root doc');
+        }
         const loaded = Automerge.load(Automerge.save(root));
         replaceCrdtDocInLineage({ id: 'root', doc: loaded });
         projectCrdtToStores({ resetProjections: true });

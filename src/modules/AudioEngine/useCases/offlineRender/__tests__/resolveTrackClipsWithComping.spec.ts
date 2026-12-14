@@ -104,6 +104,34 @@ describe('resolveTrackClipsWithComping', () => {
             })
         ).toThrow('Invalid MIDI take recording pass index');
     });
+
+    it('resolves promoted take playback with offset/sourceOffsetBeats when activeCompRegions is empty', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                {
+                    id: 'take-rec',
+                    clipId: 'rec',
+                    name: 'Take Rec',
+                    startBeat: 0,
+                    endBeat: 4,
+                    sourceOffsetBeats: 4,
+                    selected: true,
+                },
+            ],
+            activeCompRegions: [],
+            baseGapAudioSources: [],
+        };
+        const clip = testClip({ id: 'rec', startBeat: 0, endBeat: 8, type: 'audio' });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip], { lanes: [lane] });
+
+        expect(resolved.map((c) => [c.startBeat, c.endBeat, c.sourceStartBeat, c.audioOffsetBeats])).toEqual([
+            [0, 4, -4, 4],
+            [4, 8, 0, 4],
+        ]);
+    });
     it('returns clip bounds as region and source bounds when the lane store is empty', () => {
         mocks.takeLaneStoreValue.value = null;
 

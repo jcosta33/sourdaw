@@ -91,6 +91,39 @@ describe('resolveClipsWithComping', () => {
         ]);
     });
 
+    it('resolves promoted take playback with offset/sourceOffsetBeats when activeCompRegions is empty', () => {
+        mocks.takeLaneStoreValue.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        {
+                            id: 'take-rec',
+                            clipId: 'rec',
+                            name: 'Take Rec',
+                            startBeat: 0,
+                            endBeat: 4,
+                            sourceOffsetBeats: 4,
+                            selected: true,
+                        },
+                    ],
+                    activeCompRegions: [],
+                    baseGapAudioSources: [],
+                },
+            ],
+        };
+
+        const out = resolveClipsWithComping('t1', [
+            testClip({ id: 'rec', startBeat: 0, endBeat: 8, audioBufferId: 'buf-rec' }),
+        ]);
+
+        expect(out.map((c) => [c.startBeat, c.endBeat, c.sourceStartBeat, c.audioOffsetBeats])).toEqual([
+            [0, 4, -4, undefined],
+            [4, 8, 0, undefined],
+        ]);
+    });
+
     it('skips regions whose take is missing and regions whose source clip is absent', () => {
         mocks.takeLaneStoreValue.value = {
             lanes: [
