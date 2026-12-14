@@ -3287,8 +3287,6 @@ impl HostedRecovery {
     ) -> Result<PluginInstance, PluginCommandError> {
         let runtime = &self.runtime;
         let engine_plugin_id = self.engine_plugin_id;
-        let parameter_value =
-            |parameter: &PluginParameter| (parameter.id, parameter.value.to_bits());
         let cached_values_before_read: Vec<_> = if engine_plugin_id.is_some() {
             let engine_plugins = state
                 .engine_plugins
@@ -3297,7 +3295,13 @@ impl HostedRecovery {
             engine_plugins
                 .get(&instance_id.0)
                 .filter(|resident| Arc::ptr_eq(&resident.runtime, runtime))
-                .map(|resident| resident.parameters.iter().map(parameter_value).collect())
+                .map(|resident| {
+                    resident
+                        .parameters
+                        .iter()
+                        .map(|parameter| (parameter.id, parameter.value.to_bits()))
+                        .collect()
+                })
                 .unwrap_or_default()
         } else {
             Vec::new()
@@ -3344,23 +3348,14 @@ impl HostedRecovery {
                 PluginControlError::Refused(refusal) => PluginCommandError::Control(refusal),
             })?;
         runtime.fill_parameter_text(&mut instance.parameters, PARAMETER_TEXT_BUDGET);
-        if let Some((cached, has_pending_writes)) = self.claim(state, document, instance_id).await?
-        {
-            // A host write may arrive and drain during the bounded text
-            // pass. Its changed cache values still outrank the earlier poll.
-            let cache_still_matches = cached
-                .iter()
-                .map(parameter_value)
-                .eq(cached_values_before_read);
-            let mut parameters =
-                if read_live_parameters && !has_pending_writes && cache_still_matches {
-                    with_unchanged_text_carried(&cached, &instance.parameters)
-                } else {
-                    cached
-                };
-            merge_parameter_text(&mut parameters, &instance.parameters);
-            instance.parameters = parameters;
-        }
+        self.claim(
+            state,
+            document,
+            instance_id,
+            &mut instance.parameters,
+            read_live_parameters.then_some(cached_values_before_read.as_slice()),
+        )
+        .await?;
         Ok(instance)
     }
 
@@ -3369,7 +3364,9 @@ impl HostedRecovery {
         state: &AppState,
         document: &HostedPluginDocument,
         instance_id: &PluginInstanceId,
-    ) -> Result<Option<(Vec<PluginParameter>, bool)>, PluginCommandError> {
+        parameters: &mut Vec<PluginParameter>,
+        cached_values_before_read: Option<&[(u32, u64)]>,
+    ) -> Result<(), PluginCommandError> {
         let Self {
             runtime,
             engine_plugin_id,
@@ -3385,13 +3382,13 @@ impl HostedRecovery {
             .plugins
             .lock()
             .map_err(PluginCommandError::lock("plugins"))?;
-        let engine_plugins = state
+        let mut engine_plugins = state
             .engine_plugins
             .lock()
             .map_err(PluginCommandError::lock("engine_plugins"))?;
-        let cached_parameters = match (
+        let engine_resident = match (
             plugins.get(&instance_id.0),
-            engine_plugins.get(&instance_id.0),
+            engine_plugins.get_mut(&instance_id.0),
         ) {
             (Some(resident), None)
                 if engine_plugin_id.is_none() && Arc::ptr_eq(&resident.plugin, &runtime) =>
@@ -3402,10 +3399,7 @@ impl HostedRecovery {
                 if Some(resident.engine_plugin_id) == engine_plugin_id
                     && Arc::ptr_eq(&resident.runtime, &runtime) =>
             {
-                Some((
-                    resident.parameters.clone(),
-                    runtime.has_pending_parameter_writes(),
-                ))
+                Some(resident)
             }
             _ => {
                 return Err(PluginCommandError::NoInstance {
@@ -3430,8 +3424,24 @@ impl HostedRecovery {
                 instance_id: instance_id.0.clone(),
             });
         }
+        if let Some(resident) = engine_resident {
+            // A host write can arrive and drain during the bounded text pass.
+            // Keep the resident values if the poll lost authority.
+            let cache_still_matches = cached_values_before_read.is_some_and(|before| {
+                resident
+                    .parameters
+                    .iter()
+                    .map(|parameter| (parameter.id, parameter.value.to_bits()))
+                    .eq(before.iter().copied())
+            });
+            if cache_still_matches && !runtime.has_pending_parameter_writes() {
+                resident.parameters = with_unchanged_text_carried(&resident.parameters, parameters);
+            }
+            merge_parameter_text(&mut resident.parameters, parameters);
+            parameters.clone_from(&resident.parameters);
+        }
         receipt.owner = document.clone();
-        Ok(cached_parameters)
+        Ok(())
     }
 }
 
@@ -6029,9 +6039,10 @@ mod tests {
                         vec![0],
                         false,
                     );
-                    fixture.set_engine_owned_command_fixture_parameters(vec![plugin_parameter(
-                        7, 0.25,
-                    )]);
+                    fixture.set_engine_owned_command_fixture_parameters(vec![
+                        plugin_parameter(7, 0.25),
+                        plugin_parameter(8, 0.4),
+                    ]);
                     fixture.observe_engine_owned_command_fixture_vendor_calls(Box::new(
                         move || {
                             if flag.swap(false, std::sync::atomic::Ordering::Relaxed) {
@@ -6075,11 +6086,10 @@ mod tests {
         let live_runtime = engine_fixture_runtime(&state, "instance");
         live_runtime
             .with_control(Duration::from_secs(2), |plugin| {
-                plugin.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
-                    7,
-                    0.9,
-                    "vendor value",
-                )])
+                plugin.set_engine_owned_command_fixture_parameters(vec![
+                    parameter_with_text(7, 0.9, "vendor value"),
+                    plugin_parameter(8, 0.4),
+                ])
             })
             .expect("the vendor can change its own value while the renderer is absent");
         assert!(!live_runtime.has_pending_parameter_writes());
@@ -6128,6 +6138,27 @@ mod tests {
         assert_eq!(
             read_plugin_state_chunk("sibling", &state).unwrap(),
             vec![57]
+        );
+        crate::block_on_test(set_plugin_parameter(
+            PluginInstanceId("instance".into()),
+            8,
+            0.6,
+            &state,
+        ))
+        .unwrap();
+        assert!(live_runtime.has_pending_parameter_writes());
+        let current_parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("instance".into()),
+            &state,
+        ))
+        .unwrap();
+        assert_eq!(
+            current_parameters
+                .iter()
+                .map(|parameter| (parameter.id, parameter.value))
+                .collect::<Vec<_>>(),
+            [(7, 0.9), (8, 0.6)],
+            "a pending host write keeps both the adopted vendor value and the new host value"
         );
         assert_eq!(constructions.load(std::sync::atomic::Ordering::Relaxed), 2);
         let loaded = activate(&current, &wanted, "aaaa1111", "new-instance").unwrap();
