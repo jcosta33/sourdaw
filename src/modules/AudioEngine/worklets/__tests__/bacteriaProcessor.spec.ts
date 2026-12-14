@@ -9,6 +9,7 @@ import {
     resetGrowableMemory,
     type GrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
+import { expectFaultContinuity, expectMonoProcessing } from './effectContinuityHarness';
 
 // BacteriaProcessor message handling (init/init-sab/param, PARAM_MAP mapping,
 // latency-change reporting), process() guard/passthrough/fault paths, and the
@@ -433,13 +434,12 @@ describe('BacteriaProcessor process & telemetry', () => {
         }
     });
 
-    it('returns early when input has fewer than 2 channels', async () => {
+    it('returns early when disconnected', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         resetRecording();
         const output = stereo(FRAMES, 0);
-        // Mono input (< 2 channels).
-        proc.process([[new Float32Array(FRAMES).fill(0.5)]], [output]);
+        proc.process([[]], [output]);
         for (const sample of output[0]!) {
             expect(sample).toBe(0);
         }
@@ -496,14 +496,45 @@ describe('BacteriaProcessor process & telemetry', () => {
         resetRecording();
         const output = stereo(FRAMES, 0);
         // Two-channel input whose right channel is undefined → synthesized from
-        // the left channel via `input[1] ?? in0`. (input.length >= 2 clears the
-        // channel-count guard, and the absent channel exercises the fallback.)
+        // the left channel via `input[1] ?? in0`.
         proc.process([[new Float32Array(FRAMES).fill(0.25), undefined] as unknown as Float32Array[]], [output]);
         for (const sample of output[0]!) {
             expect(sample).toBeCloseTo(0.25, 6);
         }
         for (const sample of output[1]!) {
             expect(sample).toBeCloseTo(0.25, 6);
+        }
+    });
+
+    it('processes a single connected channel as dual mono', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const left = new Float32Array(memory.buffer, IN_LEFT_PTR, 128);
+        const right = new Float32Array(memory.buffer, IN_RIGHT_PTR, 128);
+        const process = vi.spyOn(BacteriaInstanceMock.prototype, 'process');
+        try {
+            expectMonoProcessing(proc, left, right);
+            expect(process).toHaveBeenCalledTimes(3);
+        } finally {
+            process.mockRestore();
+        }
+    });
+
+    it('keeps passing fresh dry blocks after one terminal fault without re-entering WASM', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const process = vi.spyOn(BacteriaInstanceMock.prototype, 'process');
+        try {
+            expectFaultContinuity(proc, (enabled) => {
+                processShouldThrow = enabled;
+            });
+            expect(process).toHaveBeenCalledTimes(1);
+            const errors = vi
+                .mocked(proc.port.postMessage)
+                .mock.calls.filter(([message]) => (message as { type?: string }).type === 'error');
+            expect(errors).toHaveLength(1);
+        } finally {
+            process.mockRestore();
         }
     });
 
@@ -536,8 +567,7 @@ describe('BacteriaProcessor process & telemetry', () => {
         proc.process([stereo(FRAMES, 0.4)], [stereo(FRAMES, 0)]);
         processShouldThrow = false;
 
-        // After fault, process returns early (not ready path does not passthrough
-        // in bacteria — it just returns true). Params are also dropped now.
+        // Faulted processors also drop parameter changes.
         const callsBefore = paramCalls.length;
         send(proc, { type: 'param', name: 'threshold', value: 0.5 });
         expect(paramCalls.length).toBe(callsBefore);
