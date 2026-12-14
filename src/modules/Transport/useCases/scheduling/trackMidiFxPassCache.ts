@@ -17,20 +17,21 @@ type Pass = {
     relativeOccurrenceIndex?: number;
 };
 type Results = WeakMap<object, WeakMap<object, Map<string, readonly ScheduledMidiNote[]>>>;
-export type MidiFxWindow = { current: Results; previous: Results };
+type MidiFxWindow = { current: Results; previous: Results };
 
 let bounds: readonly [number, number] | undefined;
 let current: Results = new WeakMap();
 let previous: Results = new WeakMap();
 
 /** Retain all candidates from two windows, including Yeast's widened lookbehind. */
-export function trackMidiFxWindow(fromBeat: number, toBeat: number): MidiFxWindow {
+export function trackMidiFxWindow(fromBeat: number, toBeat: number): (pass: Pass) => readonly ScheduledMidiNote[] {
     if (bounds?.[0] !== fromBeat || bounds[1] !== toBeat) {
         previous = current;
         current = new WeakMap();
         bounds = [fromBeat, toBeat];
     }
-    return { current, previous };
+    const window = { current, previous };
+    return (pass) => trackMidiFxPass(window, pass);
 }
 
 function resultsFor(
@@ -41,13 +42,7 @@ function resultsFor(
     return results.get(source)?.get(chain);
 }
 
-function saveResult(
-    results: Results,
-    source: object,
-    chain: object,
-    key: string,
-    result: readonly ScheduledMidiNote[]
-): void {
+function ensureResults(results: Results, source: object, chain: object): Map<string, readonly ScheduledMidiNote[]> {
     let chains = results.get(source);
     if (!chains) {
         chains = new WeakMap();
@@ -58,10 +53,10 @@ function saveResult(
         passes = new Map();
         chains.set(chain, passes);
     }
-    passes.set(key, result);
+    return passes;
 }
 
-export function trackMidiFxPass(
+function trackMidiFxPass(
     window: MidiFxWindow,
     { track, clip, midiState, notes, absoluteOccurrenceIndex, relativeOccurrenceIndex }: Pass
 ): readonly ScheduledMidiNote[] {
@@ -71,9 +66,10 @@ export function trackMidiFxPass(
     }
     const source = clip.midiTakeSource ?? midiState.notesByClipId[clip.id] ?? notes;
     const clipId = clip.midiTakeSource?.sourceClipId ?? clip.id;
-    const geometry = clip.midiTakeSource
-        ? [relativeOccurrenceIndex, clip.startBeat, clip.endBeat, clip.loopEnabled, clip.loopLength]
-        : [];
+    const geometry: (number | boolean | undefined)[] = [];
+    if (clip.midiTakeSource) {
+        geometry.push(relativeOccurrenceIndex, clip.startBeat, clip.endBeat, clip.loopEnabled, clip.loopLength);
+    }
     const key = JSON.stringify([
         clipId,
         midiState.probabilitySeed,
@@ -84,7 +80,7 @@ export function trackMidiFxPass(
     const found =
         resultsFor(window.current, source, chain)?.get(key) ?? resultsFor(window.previous, source, chain)?.get(key);
     if (found) {
-        saveResult(window.current, source, chain, key, found);
+        ensureResults(window.current, source, chain).set(key, found);
         return found;
     }
     const result = applyTrackMidiFx({
@@ -95,6 +91,6 @@ export function trackMidiFxPass(
         absoluteOccurrenceIndex,
         selectProbability: shouldPlayMidiEvent,
     });
-    saveResult(window.current, source, chain, key, result);
+    ensureResults(window.current, source, chain).set(key, result);
     return result;
 }

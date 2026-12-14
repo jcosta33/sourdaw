@@ -88,8 +88,7 @@ import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
 import { selectMidiNotesForLoopWindow } from './selectMidiNotesForLoopWindow';
 import { takeHeldNoteExpression } from './takeHeldNoteExpression';
-
-import { trackMidiFxPass, trackMidiFxWindow } from './trackMidiFxPassCache';
+import { trackMidiFxWindow } from './trackMidiFxPassCache';
 
 import type { PreparedInitialMidiWindow } from './prepareInitialMidiWindow';
 import type { LiveYeastNote } from './processLiveYeastTrackBlock';
@@ -1034,7 +1033,7 @@ export async function scheduleMidiNotes(
                     : loopPassGrid.firstPassStartBeat + iter * loopLen;
                 const yeastRouteId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
                 const applyPassMidiFx = (passNotes: readonly ScheduledMidiNote[]) =>
-                    trackMidiFxPass(midiFxWindow, {
+                    midiFxWindow({
                         track,
                         clip,
                         midiState,
