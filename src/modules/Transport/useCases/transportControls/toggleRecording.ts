@@ -770,7 +770,12 @@ export function toggleRecording(): void {
             logger.warn(new Error('Audio engine resume failed on count-in', { cause: error }));
             notifyUser('Audio is still suspended — click anywhere to enable sound.', 'warning');
         });
-        ensureTrackStrips();
+        const strips = ensureTrackStrips();
+        if (strips.status === 'failed') {
+            logger.warn(`Count-in recording rejected: ${strips.reason}`);
+            notifyUser(`Recording could not start: ${strips.reason}. Try again.`, 'error');
+            return;
+        }
 
         const countIn: CountIn = {
             beats: countInBeats,
