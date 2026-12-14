@@ -35,6 +35,8 @@
                 ".gitleaks.toml",
                 ".node-version",
                 ".oxlint-plugins.json",
+                ".oxlint-preflight-native.json",
+                ".oxlint-preflight-quality.json",
                 ".oxlint-quality.json",
                 ".oxlintrc.json",
                 ".prettierignore",
