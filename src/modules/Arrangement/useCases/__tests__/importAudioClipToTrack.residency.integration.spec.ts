@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
     configureAutomergeStoragePort,
@@ -52,6 +53,10 @@ import { createTrack } from '../createTrack';
 import { getArrangementHandlers } from '../getArrangementHandlers';
 import { importAudioClipToTrack } from '../importAudioClipToTrack';
 import { importAudioFile } from '../importAudioFile';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const decoding = { decode: vi.fn<AudioContext['decodeAudioData']>() };
 

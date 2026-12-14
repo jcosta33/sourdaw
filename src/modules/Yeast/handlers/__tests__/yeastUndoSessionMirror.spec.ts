@@ -1,6 +1,7 @@
 import { change, from, load, save, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -75,6 +76,7 @@ describe('Yeast undo session mirror (#2111)', () => {
     let cleanupReopenedGraph: (() => void) | null = null;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         cleanupReopenedGraph = null;
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         undoHistoryStore.set({ past: [], future: [] });
@@ -162,6 +164,9 @@ describe('Yeast undo session mirror (#2111)', () => {
             await import('#/infra/store/storage/createAutomergeStorage');
         const { setActiveYeastDevice: freshPin, yeastStore: freshYeastStore } = await import('../../stores/yeastStore');
         const { undo: freshUndo } = await import('#/modules/Command/useCases');
+        const { fillActionDispatchRegisteredPorts: fillFreshPorts } =
+            await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        fillFreshPorts();
 
         document = from({});
         freshConfigurePort({
@@ -254,6 +259,9 @@ describe('Yeast undo session mirror (#2111)', () => {
             yeastStore: freshYeastStore,
             readYeastRack: freshReadRack,
         } = await import('../../stores/yeastStore');
+        const { fillActionDispatchRegisteredPorts: fillFreshPorts } =
+            await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        fillFreshPorts();
 
         document = load<RootDocument>(savedProject);
         freshConfigurePort({

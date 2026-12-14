@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -42,6 +43,10 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const { createMockAudioContext } = await vi.hoisted(async () => {
     const { createMockAudioContext } = await import('#/helpers/__tests__/audioContext.mock');
@@ -364,7 +369,6 @@ describe('typed created-device binding Command workflow', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         resetAiWorkflowCommandPreflightFixture();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         setNotificationEventBus({ emit: () => Promise.resolve(), on: () => () => undefined });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
@@ -108,6 +109,7 @@ describe('projection cost per CRDT change (audit CC-1)', () => {
     });
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         automergeRepository.createProject('cost-measurement');
         // Drain the deferred writes each store seeded at module init so the
         // measured window contains only the change under test.

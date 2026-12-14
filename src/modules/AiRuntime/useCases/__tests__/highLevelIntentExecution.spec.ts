@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { Container } from '#/infra/di/Container';
 import {
@@ -80,6 +81,7 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
+import { advertisedAnswerSchema } from './answerWireFixture';
 import {
     BLUES_CLIP_END_BEAT,
     BLUES_CLIP_START_BEAT,
@@ -96,11 +98,21 @@ import {
     GENERATED_CLIP_ID,
     GENERATED_TRACK_ID,
     proposeDiscoveredCalls,
+    readCreativeInterpretationCatalog,
     scriptProviderTurns,
+    selectCreativeInterpretationCall,
     type ScriptedTurn,
     searchCalls,
 } from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn, nonAcousticMetricIntakeTurn } from './metricGoalWorkflowFixture';
+import {
+    literalMetricIntakeTurn,
+    nonAcousticMetricIntakeTurn,
+    readMetricPublication,
+} from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -254,10 +266,9 @@ function durablePhraseNotes() {
     return getCrdtDoc<{ midi?: NonNullable<typeof midiStore.value> }>('root')?.midi?.notesByClipId[PHRASE_CLIP_ID];
 }
 
-function durablePhraseDevices() {
-    return getCrdtDoc<{ tracks?: { tracks: Track[] } }>('root')?.tracks?.tracks.find(
-        (track) => track.id === PHRASE_TRACK_ID
-    )?.devices;
+function durablePhraseDevices(trackId = PHRASE_TRACK_ID) {
+    return getCrdtDoc<{ tracks?: { tracks: Track[] } }>('root')?.tracks?.tracks.find((track) => track.id === trackId)
+        ?.devices;
 }
 
 function selectPhraseNotes(noteIds: string[]) {
@@ -561,6 +572,64 @@ async function commitScriptedToneChange(track: Track) {
     return { confirmation, deviceId, receipt: readAcceptedReceipt(confirmation) };
 }
 
+const DISTORTION_DRIVE = 'dist-drive';
+const DISTORTION_MIX = 'dist-mix';
+
+function distortion(id: string, name: string, drive: number): Track['devices'][number] {
+    return {
+        id,
+        name,
+        type: 'builtin-distortion',
+        bypassed: false,
+        parameterValues: { [DISTORTION_DRIVE]: drive, [DISTORTION_MIX]: 0.65, 'dist-tone': 2800, 'dist-output': -4 },
+    };
+}
+
+function scriptDistortionProcessing(
+    track: Track,
+    deviceId: string,
+    settings: Record<string, number>,
+    intake: ScriptedTurn
+) {
+    const name = 'setDeviceParameter';
+    const commands = Object.entries(settings).map(([paramId, value]) => ({
+        name,
+        arguments: { deviceId, paramId, value },
+    }));
+    return scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
+        intake,
+        () => [catalogDiscoveryCall([name])],
+        (message) => {
+            assertDiscoveredCommandSchemas(message, [name]);
+            return [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        commands,
+                        plan: {
+                            semantic: { classification: 'simple', uncertainty: [] },
+                            objective: 'Adjust Drive and Dry/Wet on this Distortion device.',
+                            constraints: [],
+                            scope: {
+                                targetIds: [track.id, deviceId, ...Object.keys(settings)],
+                                targetRanges: [],
+                                protectedTargetIds: [],
+                                protectedRanges: [],
+                            },
+                            capabilityIds: [name],
+                            assetIds: [],
+                            alternatives: [],
+                            validationStrategy: ['Preserve all other device settings.'],
+                            stoppingConditions: ['Stop if the device changed.'],
+                        },
+                    },
+                },
+            ];
+        },
+        () => [],
+    ]);
+}
+
 describe('high-level intent execution', () => {
     beforeEach(async () => {
         // Dependency resolutions are cached per invoker for the process lifetime (src/infra/di/
@@ -616,7 +685,6 @@ describe('high-level intent execution', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         clearMidiTransformRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();
@@ -989,6 +1057,171 @@ describe('high-level intent execution', () => {
         expect(durablePhraseNotes()).toEqual(acceptedNotes);
         expect(durablePhraseDevices()).toEqual(acceptedDevices);
         expect(undoStore.value?.past).toEqual(firstUndo);
+    });
+
+    it('scopes less distorted to the accepted device and requires explicit controls when the acoustic objective is unsupported', async () => {
+        seedMidiPhrase();
+        const motif = getCreatedTracks()[0];
+        if (!motif) {
+            throw new Error('Expected the seeded motif track');
+        }
+        const original = distortion('motif-distortion', 'Motif Crunch', 20);
+        trackStore.set({
+            tracks: [{ ...motif, devices: [...motif.devices, original] }],
+            selectedTrackId: motif.id,
+            ghostClips: [],
+        });
+
+        const initialPrompt = 'Set Electric piano Motif Crunch Drive to 56 and Dry/Wet to 0.8, leaving Tone unchanged.';
+        const initialSettings = { [DISTORTION_DRIVE]: 56, [DISTORTION_MIX]: 0.8 };
+        const initialRequests = scriptDistortionProcessing(
+            motif,
+            original.id,
+            initialSettings,
+            literalMetricIntakeTurn
+        );
+        await sendChatMessage(initialPrompt);
+        expect(initialRequests.length).toBeGreaterThan(0);
+        const initialReply = chatStore.value?.messages.at(-1);
+        expect(getConfirmationId(), initialReply?.error ?? initialReply?.content).not.toBe('');
+        const first = requireConfirmation();
+        expect(first.actions).toMatchObject(
+            Object.entries(initialSettings).map(([paramId, value]) => ({
+                type: 'setDeviceParameter',
+                payload: { deviceId: original.id, paramId, value, expectedTrackId: motif.id },
+            }))
+        );
+        await expect(confirmPendingChatActions({ confirmationId: first.id })).resolves.toEqual({ status: 'executed' });
+        const receipt = readAcceptedReceipt(first);
+        const accepted: typeof original = {
+            ...original,
+            parameterValues: { ...original.parameterValues, ...initialSettings },
+        };
+        expect(durablePhraseDevices()).toEqual([...motif.devices, accepted]);
+
+        const competing = distortion('motif-saturation', 'Stage Saturation', 67);
+        const other = createTrack({ id: 'other-distortion-track', kind: 'midi', name: 'Other Keys' });
+        other.devices.push(distortion('other-distortion', 'Distortion', 48));
+        const acceptedDevices = [...motif.devices, competing, accepted];
+        trackStore.set({
+            tracks: [{ ...motif, devices: acceptedDevices }, other],
+            selectedTrackId: motif.id,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        const otherDevices = structuredClone(durablePhraseDevices(other.id));
+        const acceptedNotes = structuredClone(durablePhraseNotes());
+        const acceptedRevision = captureProjectRevision();
+        expect(durablePhraseDevices()).toEqual(acceptedDevices);
+        expect(otherDevices).toEqual(other.devices);
+        const beforeFollowUp = chatStore.value?.messages.length;
+        const softerSettings = { [DISTORTION_DRIVE]: 32, [DISTORTION_MIX]: 0.55 };
+        const followUpRequests = scriptDistortionProcessing(
+            motif,
+            original.id,
+            softerSettings,
+            (message, providerView) => {
+                const { thread } = readCapturedThread([message]);
+                expect(thread).toMatchObject({
+                    requests: [{ value: initialPrompt, trust: 'untrusted_user_string', truncated: false }],
+                    pendingProposal: null,
+                    lastCommit: {
+                        runId: first.runId,
+                        receiptIds: [receipt.receiptIdentity],
+                        standing: 'standing',
+                        commands: Object.entries(initialSettings).map(([paramId, value]) => ({
+                            name: 'setDeviceParameter',
+                            targetTrackId: motif.id,
+                            arguments: { deviceId: original.id, paramId, value },
+                        })),
+                    },
+                });
+                const interpretation = selectCreativeInterpretationCall({
+                    catalog: readCreativeInterpretationCatalog(message, providerView),
+                    modeId: 'edit',
+                    targetObjectIds: [motif.id],
+                    dimensions: ['processing'],
+                });
+                const schema = advertisedAnswerSchema(providerView);
+                const unsupported = readMetricPublication({ function: schema }).find(
+                    (candidate) => candidate.kind === 'unsupported'
+                );
+                if (!unsupported?.id) {
+                    throw new Error('Expected an advertised unsupported acoustic objective');
+                }
+                return [
+                    {
+                        ...interpretation,
+                        arguments: {
+                            ...interpretation.arguments,
+                            answer: null,
+                            metricIntent: {
+                                kind: 'perceptual',
+                                uncertainty: 'none',
+                                objectives: [
+                                    {
+                                        objectiveId: unsupported.id,
+                                        scopeCandidateId: null,
+                                        referenceScopeCandidateId: null,
+                                        rangeCandidateId: null,
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                ];
+            }
+        );
+
+        await sendChatMessage('less distorted');
+        expect(followUpRequests.length).toBeGreaterThan(0);
+        const followUpMessages = chatStore.value?.messages.slice(beforeFollowUp);
+        expect(followUpMessages?.at(0)).toMatchObject({ role: 'user', content: 'less distorted' });
+        const second = requireConfirmation();
+        expect(second.id, followUpMessages?.at(-1)?.error ?? followUpMessages?.at(-1)?.content).not.toBe(first.id);
+        expect(second.runId).not.toBe(first.runId);
+        expect(second.projectRevision).toBe(acceptedRevision);
+        const expectedEdits = Object.entries(softerSettings).map(([paramId, value]) => ({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: original.id,
+                paramId,
+                value,
+                expectedTrackId: motif.id,
+                expectedValue: accepted.parameterValues[paramId],
+            },
+        }));
+        expect(second.actions).toMatchObject(expectedEdits);
+        expect(metricGoalStateCodec(second.approvalSnapshot.metricGoalState)).toMatchObject({
+            authorities: [{ kind: 'perceptual', goals: [{ source: { kind: 'unsupported' } }] }],
+            proofs: [],
+        });
+        await expect(confirmPendingChatActions({ confirmationId: second.id })).resolves.toEqual({
+            status: 'failed',
+            reason: 'Compatible actual baseline and preview measurements are missing for the frozen subjects, range or logical step.',
+        });
+        expect(durablePhraseDevices()).toEqual(acceptedDevices);
+        expect(durablePhraseDevices(other.id)).toEqual(otherDevices);
+        expect(durablePhraseNotes()).toEqual(acceptedNotes);
+
+        scriptDistortionProcessing(motif, original.id, softerSettings, literalMetricIntakeTurn);
+        await sendChatMessage(
+            'Set Electric piano Motif Crunch Drive to 32 and Dry/Wet to 0.55, leaving Tone unchanged.'
+        );
+        const explicit = requireConfirmation();
+        expect(explicit.id).not.toBe(second.id);
+        expect(explicit.actions).toMatchObject(expectedEdits);
+        expect(durablePhraseDevices()).toEqual(acceptedDevices);
+        await expect(confirmPendingChatActions({ confirmationId: explicit.id })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(durablePhraseDevices()).toEqual([
+            ...motif.devices,
+            competing,
+            { ...original, parameterValues: { ...original.parameterValues, ...softerSettings } },
+        ]);
+        expect(durablePhraseDevices(other.id)).toEqual(otherDevices);
+        expect(durablePhraseNotes()).toEqual(acceptedNotes);
     });
 
     it.each([

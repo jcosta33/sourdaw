@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillUndoReplayPreparationPort } from '../../__tests__/fillRegisteredPorts';
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { moveHistoryToStep } from '../moveHistoryToStep';
 import { REDO_NOT_APPLIED } from '../redoResult';
@@ -85,6 +86,7 @@ function notAppliedCallbackEntry(id: string): CallbackUndoEntry {
 
 describe('moveHistoryToStep via the Undo History panel path', () => {
     beforeEach(() => {
+        fillUndoReplayPreparationPort();
         mocks.executeAppAction.mockReset();
         mocks.executeAppAction.mockResolvedValue(undefined);
         mocks.undoTreeMoveTo.mockReset();

@@ -214,6 +214,20 @@ pub(crate) enum GraphRefusal {
     TimelineOwnedElsewhere,
     TimelineLeaseRequired,
 
+    DetectorEndpoint,
+    DetectorStale,
+    DetectorPort,
+    DetectorUnavailable,
+    DetectorDuplicate,
+    DetectorRequiresStopped,
+    DetectorArrival,
+    DetectorScheduledOnly,
+    DetectorOfflinePort,
+    DetectorOfflineVst3,
+    DetectorVst3Standalone,
+    DetectorVst3Busy,
+    DetectorVst3Setup(String),
+
     PreviewTargetOffStrip,
     PreviewTargetNotGrandBoule,
     PreviewIncarnationUnavailable,
@@ -221,6 +235,10 @@ pub(crate) enum GraphRefusal {
     PreviewLiveOnly,
     PreviewNoteOutOfRange,
     PreviewVelocityOutOfRange,
+    InputMonitorLiveOnly,
+    InputMonitorNeedsCarriedTrack {
+        track_id: String,
+    },
 
     NamAdmission(NamAdmissionError),
     NamPayloadLimit,
@@ -411,9 +429,32 @@ pub(crate) enum GraphRefusal {
         device_id: String,
         key: String,
     },
+    NoStockEqParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockFilterParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockGainParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockModulationParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockScalarParameter {
+        device_id: String,
+        key: String,
+    },
     KneadUnmapped {
         device_id: String,
         key: String,
+    },
+    HostedInstanceAlreadyInChain {
+        instance_id: String,
     },
     HostedInstanceNotAttached {
         device_id: String,
@@ -463,6 +504,23 @@ pub(crate) enum GraphRefusal {
     ClipGainNegative,
     FadeInBeforeStart,
     FadeOutAfterEnd,
+    ClipWindowFrameInvalid {
+        field: &'static str,
+        value: f64,
+    },
+    ClipWindowEmpty {
+        from_frame: u64,
+        to_frame: u64,
+    },
+    ClipWindowPastParent {
+        to_frame: u64,
+        parent_length: u64,
+    },
+    ClipWindowSampleRate {
+        window_rate: f64,
+        engine_rate: f32,
+    },
+    ClipWindowWithEnvelope,
 
     PcmNotWholeFrames {
         pcm_len: usize,
@@ -602,6 +660,22 @@ impl fmt::Display for GraphRefusal {
                 f.write_str("Graph batch requires a timeline material lease")
             }
 
+            Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),
+            Self::DetectorStale => f.write_str("Hosted detector endpoint generation or identity is stale"),
+            Self::DetectorPort => f.write_str("Hosted detector needs a unique mono auxiliary input on a stereo effect"),
+            Self::DetectorUnavailable => f.write_str("Hosted detector target could not be inspected on the control path"),
+            Self::DetectorDuplicate => f.write_str("A hosted detector route is already connected"),
+            Self::DetectorRequiresStopped => f.write_str("Hosted detector edits require a settled stopped transport"),
+            Self::DetectorArrival => f.write_str("Hosted detector route cannot align this arrival path"),
+            Self::DetectorScheduledOnly => {
+                f.write_str("Hosted detector routing requires scheduled inputs without capture monitoring")
+            }
+            Self::DetectorOfflineVst3 => f.write_str("Offline rendering does not support VST3 detector routes"),
+            Self::DetectorVst3Standalone => f.write_str("VST3 detector setup requires a standalone graph batch"),
+            Self::DetectorVst3Busy => f.write_str("VST3 detector setup and graph publication require exclusive admission"),
+            Self::DetectorVst3Setup(reason) => write!(f, "VST3 detector setup failed: {reason}"),
+            Self::DetectorOfflinePort => f.write_str("Offline CLAP instance could not resolve the detector input"),
+
             Self::PreviewTargetOffStrip => {
                 f.write_str("Grand Boule preview target is not on the requested strip")
             }
@@ -615,6 +689,10 @@ impl fmt::Display for GraphRefusal {
                 f.write_str("Grand Boule preview target generation is stale")
             }
             Self::PreviewLiveOnly => f.write_str(GRAND_BOULE_PREVIEW_LIVE_ONLY),
+            Self::InputMonitorLiveOnly => f.write_str("Track input monitoring needs a live audio device"),
+            Self::InputMonitorNeedsCarriedTrack { track_id } => {
+                write!(f, "Track '{track_id}' needs a carried native rack to monitor input")
+            }
             Self::PreviewNoteOutOfRange => {
                 f.write_str("Grand Boule preview note must be in A0 through C8")
             }
@@ -864,10 +942,28 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "device '{device_id}' has no Transient Shaper parameter '{key}'"
             ),
+            Self::NoStockEqParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock EQ parameter '{key}'")
+            }
+            Self::NoStockFilterParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock Filter parameter '{key}'")
+            }
+            Self::NoStockGainParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock Gain parameter '{key}'")
+            }
+            Self::NoStockModulationParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no modulation parameter '{key}'")
+            }
+            Self::NoStockScalarParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock parameter '{key}'")
+            }
             Self::KneadUnmapped { device_id, key } => write!(
                 f,
                 "device '{device_id}' carries parameter '{key}', which knead does not map"
             ),
+            Self::HostedInstanceAlreadyInChain { instance_id } => {
+                write!(f, "Hosted instance '{instance_id}' is already placed on a strip")
+            }
             Self::HostedInstanceNotAttached {
                 device_id,
                 instance_id,
@@ -952,6 +1048,37 @@ impl fmt::Display for GraphRefusal {
             Self::FadeOutAfterEnd => {
                 f.write_str("schedule-clip: fadeOut begins after the clip ends")
             }
+            Self::ClipWindowFrameInvalid { field, value } => write!(
+                f,
+                "schedule-clip: window {field} {value} refused — a window frame must be a whole, \
+                 non-negative engine frame"
+            ),
+            Self::ClipWindowEmpty {
+                from_frame,
+                to_frame,
+            } => write!(
+                f,
+                "schedule-clip: window [{from_frame}, {to_frame}) holds no frame"
+            ),
+            Self::ClipWindowPastParent {
+                to_frame,
+                parent_length,
+            } => write!(
+                f,
+                "schedule-clip: window ends at frame {to_frame}, past its parent clip's \
+                 {parent_length} frames"
+            ),
+            Self::ClipWindowSampleRate {
+                window_rate,
+                engine_rate,
+            } => write!(
+                f,
+                "schedule-clip: window frames counted at {window_rate} Hz cannot be placed on an \
+                 engine running at {engine_rate} Hz"
+            ),
+            Self::ClipWindowWithEnvelope => f.write_str(
+                "schedule-clip: a windowed clip carries a gain envelope the native wire cannot play",
+            ),
 
             Self::PcmNotWholeFrames { pcm_len, channels } => write!(
                 f,

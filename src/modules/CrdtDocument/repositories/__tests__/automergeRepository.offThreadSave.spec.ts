@@ -1,4 +1,4 @@
-import { clone, getHeads, load, loadIncremental } from '@automerge/automerge';
+import { clone, from, getHeads, load, loadIncremental, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -17,16 +17,18 @@ type AutomergeRepository = typeof import('../automergeRepository').automergeRepo
 
 type WorkerExchange = {
     compactRequests: CompactShadowRequest[];
+    loadRetainShadows: Array<boolean | undefined>;
     /** Exactly what the worker put on the wire for the last `compactShadow`. */
     lastCompactedBundle: BundleEntry[];
 };
 
 /** Answers `loadBundle` and `compactShadow` the way the real worker would. */
 function serveWorker(): WorkerExchange {
-    const exchange: WorkerExchange = { compactRequests: [], lastCompactedBundle: [] };
+    const exchange: WorkerExchange = { compactRequests: [], loadRetainShadows: [], lastCompactedBundle: [] };
 
     ControlledWorker.onPostMessage = (worker, request) => {
         if (request.type === 'loadBundle') {
+            exchange.loadRetainShadows.push(request.retainShadow);
             queueMicrotask(() => respondToLoad(worker, request));
             return;
         }
@@ -289,5 +291,46 @@ describe('AutomergeRepository off-thread full save (CC-8)', () => {
 
         expect(exchange.compactRequests[1]?.removedDocIds).toEqual(['branch_temp']);
         expect([...bundle.keys()]).toEqual(['root']);
+    });
+
+    it('keeps a warmed outgoing worker replica intact when prepareLoad decodes a candidate bundle', async () => {
+        const exchange = serveWorker();
+        const automergeRepository = await loadRepositoryFromWorker();
+        const incomingBundle = new Map([['root', save(from<ProjectDoc>({ incomingOnly: true }))]]);
+
+        const prepared = await automergeRepository.prepareLoad({ bundle: incomingBundle });
+        expect(prepared).not.toBeNull();
+        expect(exchange.loadRetainShadows).toEqual([true, false]);
+
+        automergeRepository.changeDoc('root', (doc: ProjectDoc) => {
+            doc.stillOutgoing = true;
+        });
+        const bundle = await automergeRepository.saveAllOffThread();
+
+        expect(exchange.compactRequests).toHaveLength(1);
+        expect(exchange.compactRequests[0]?.deltas.map(([id]) => id)).toEqual(['root']);
+        expect(exchange.compactRequests[0]?.seeds).toEqual([]);
+        expect(load<ProjectDoc>(bundle.get('root')!)).toMatchObject({ seed: true, stillOutgoing: true });
+    });
+
+    it('clears shadowHeads on installPrepared so the next off-thread save reseeds the worker from main thread', async () => {
+        const exchange = serveWorker();
+        const automergeRepository = await loadRepositoryFromWorker();
+        await automergeRepository.saveAllOffThread();
+        expect(exchange.compactRequests).toHaveLength(1);
+
+        const incomingBundle = new Map([['root', save(from<ProjectDoc>({ incomingOnly: true }))]]);
+        const prepared = await automergeRepository.prepareLoad({ bundle: incomingBundle });
+        if (!prepared) {
+            throw new Error('Expected prepared incoming bundle');
+        }
+        automergeRepository.installPrepared(prepared);
+
+        const bundle = await automergeRepository.saveAllOffThread();
+
+        // Reseeded via `loadBundle` with `retainShadow: true`, never `compactShadow` against stale outgoing heads.
+        expect(exchange.compactRequests).toHaveLength(1);
+        expect(exchange.loadRetainShadows).toEqual([true, false, true]);
+        expect(load<ProjectDoc>(bundle.get('root')!)).toEqual({ incomingOnly: true });
     });
 });

@@ -2,27 +2,22 @@ import { resolveLiveInputNoteReceiver } from './resolveLiveInputNoteReceiver';
 
 import type { Device, Track } from '#/modules/Arrangement/stores';
 
-/**
- * The Crumbs sampler's device type, mirroring `CrumbsDescriptor`'s `id` and the
- * native mapper's own `CRUMBS_DEVICE_TYPE`.
- */
-const CRUMBS_DEVICE_TYPE = 'builtin-crumbs';
-
 export type NativeNoteSinkDependencies = Readonly<{
     /** Whether the engine holds a body for this device this session — proof it has something to sound. */
     isDeviceCarriedByNativeSession: (trackId: string, deviceId: string) => boolean;
     /**
-     * Whether that body takes notes: true for a built-in whose body takes
-     * notes; a hosted device is admitted by its instance identity instead.
+     * Whether a carried built-in takes notes: true for the Crumbs sampler and
+     * for a built-in whose body takes notes; a hosted device is admitted by its
+     * instance identity instead.
      */
-    soundsNativeNotes: (deviceType: string) => boolean;
+    takesCarriedNativeNotes: (deviceType: string) => boolean;
 }>;
 
 /**
  * The first device in chain order the session carries and that takes notes —
  * hosted (`externalInstanceId` is set), or the track's receiving built-in
- * instrument (`resolveLiveInputNoteReceiver`) when it is Crumbs or a built-in
- * whose type sounds notes. A carried built-in effect is not a sink: the session
+ * instrument (`resolveLiveInputNoteReceiver`) when its type takes carried
+ * notes (Crumbs, or a built-in whose type sounds notes). A carried built-in effect is not a sink: the session
  * can hold a body for it without that body ever taking a note.
  *
  * A built-in sink is the receiver and no other built-in, so the engine voices
@@ -44,7 +39,7 @@ export function resolveNativeNoteSink(instrumentTrack: Track, deps: NativeNoteSi
         (device) =>
             deps.isDeviceCarriedByNativeSession(instrumentTrack.id, device.id) &&
             (device.externalInstanceId !== undefined ||
-                (device === receiver && (device.type === CRUMBS_DEVICE_TYPE || deps.soundsNativeNotes(device.type))))
+                (device === receiver && deps.takesCarriedNativeNotes(device.type)))
     );
     return carriedDevice ?? null;
 }

@@ -33,19 +33,6 @@ import {
     setClipAudioAssetStager,
     setTimeOperationDependencies,
     setVcaRuntimeProjectionDependencies,
-    getDeviceContractVersionForCommand,
-    getDeviceTypesForCommandDeviceIds,
-    reserveNextTrackColorForCommand,
-    admitRecordingMidiNoteOn,
-    admitRecordingMidiNoteOff,
-    admitRecordingMidiExpression,
-    findOpenRecordingMidiAdmission,
-    findOpenRecordingMidiMemberAdmission,
-    getRecordingMidiAdmission,
-    retireRecordingMidiAdmission,
-    takeOwnsRecordingRoot,
-    recordingMidiSourceBeatAt,
-    isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
 import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import {
@@ -86,38 +73,26 @@ import {
     commandBatchPreflightPort,
     commandBatchPreviewPort,
     configureCommandBatchIdempotency,
-    commandDeviceVersionsPort,
     executeUserAppAction,
     getExecutableAppActionGroundingCatalog,
     registerProductionCommandHandlers,
-    productionBriefAdmissionPort,
-    setActionHistoryMetadataPort,
-    commandProjectRevisionPort,
     commandProjectDivergencePort,
     getVersionedCommandBatchCommitDisposition,
-    commandTrackDefaultsPort,
     commandRuntimeRepairPort,
     setCommandEventBus,
     syncActionReplayMetadata,
     resetActionReplayAuthority,
-    stampSessionUndoWitness,
 } from '#/modules/Command/useCases';
 import { setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
 import {
-    agentProjectInspectionPort,
+    captureProjectRootIdentity,
     initBranchState,
-    captureProjectRevision,
-    settledProjectRevisionMatchesLiveIgnoringSaveWrites,
     inspectAgentProjectDivergence,
     createCommandPreviewWorkspace,
     createCommandRecoveryWorkspace,
-    markActionHistoryEntryReverted,
-    recordActionHistoryEntries,
-    recordActionHistoryEntry,
+    subscribeToActiveRootInstallations,
     subscribeToPublishedActionHistory,
-    clearActionHistory as clearCrdtActionHistory,
     registerCrdtStorageRuntime,
-    sessionUndoWitnessStampPort,
 } from '#/modules/CrdtDocument/useCases';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import {
@@ -127,7 +102,7 @@ import {
 } from '#/modules/Crumbs/useCases';
 import { updateCrustMeters, deleteCrustMeters } from '#/modules/Crust/stores';
 import { setFermenterTelemetry } from '#/modules/Fermenter/stores';
-import { setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
+import { findFermenterDevice, setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { updateGlutenMeters, deleteGlutenMeters } from '#/modules/Gluten/stores';
 import { initGrandBouleDocumentReconciliation } from '#/modules/GrandBoule/useCases';
 import { updateGrinderTelemetry } from '#/modules/Grinder/stores';
@@ -144,17 +119,11 @@ import {
     destroyWebMidi,
     setWebMidiRealtimeProcessor,
     setWebMidiRuntimeEventBus,
-    setRecordingMidiAdmissionPort,
 } from '#/modules/MIDI/useCases';
-import {
-    getExternalPluginContractVersionForCommand,
-    registerReleasedStripReportSink,
-} from '#/modules/PluginHost/useCases';
+import { registerReleasedStripReportSink } from '#/modules/PluginHost/useCases';
 import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
-    productionBriefActionBatchAdmission,
-    subscribeToProductionBriefChanges,
     initGrooveTemplateDirtyTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
@@ -162,19 +131,18 @@ import {
 } from '#/modules/Project/useCases';
 import { clearProofMeters, updateProofMeters } from '#/modules/Proof/stores';
 import { registerProofDevice, unregisterProofDevice, syncFullPatch } from '#/modules/Proof/useCases';
+import { resetLoopStationForProject, stopLoopsForRemovedTrack } from '#/modules/SessionLauncher/useCases';
 import { setSetlistEventBus } from '#/modules/Setlist/useCases';
 import {
     initToasterKitPersistence,
     initToasterSubscribers,
     setToasterGrooveAssignmentExecutor,
 } from '#/modules/Toaster/useCases';
-import { setGestureClockSource } from '#/modules/Transport/stores';
 import {
     getTransportState,
     prepareTimelineMapTimeOperation,
     prepareTimelineMapStateRestore,
     isValidTimelineMapStateRestorePlan,
-    readNativeEngineCursorBeats,
     setStopPlaybackCallback,
     reconcileVcaRuntimeGain,
     stopPlayback,
@@ -187,10 +155,7 @@ import { configureYeastRuntime, processRealtimeMidiInput, teardownYeastRuntime }
 import { logCapabilities } from '#/utils/capabilities';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import {
-    captureAgentProjectInspectionState,
-    captureCommandBatchPreflightState,
-} from './captureCommandBatchPreflightState';
+import { captureCommandBatchPreflightState } from './captureCommandBatchPreflightState';
 import { composeGrandBoule } from './composeGrandBoule';
 import { configureAudioEngineRuntime } from './configureAudioEngineRuntime';
 import { configureOfflineRenderProjections } from './configureOfflineRenderProjections';
@@ -207,10 +172,12 @@ import { nativeModAssignments } from './nativeModAssignments';
 import { acquireNativeSampleBank, nativeSampleBankKey } from './nativeSampleBanks';
 import { prepareOfflineDeviceSetup, captureOfflineDeviceSetup } from './prepareOfflineDeviceSetup';
 import { projectNativeDeviceState } from './projectNativeDeviceState';
+import { registerCommandPorts } from './registerCommandPorts';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerGlobalErrorHandlers } from './registerGlobalErrorHandlers';
 import { registerKernelPorts } from './registerKernelPorts';
+import { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';
 import { registerProjectLifecycle } from './registerProjectLifecycle';
 import { registerProjectSlotProjections } from './registerProjectSlotProjections';
 import { registerSupportingServicePorts } from './registerSupportingServicePorts';
@@ -230,18 +197,9 @@ function registerCorePorts(): void {
     registerDeviceEnginePorts();
     registerSupportingServicePorts();
     registerKernelPorts();
+    registerLiveMidiInputPorts();
     configureCommandBatchIdempotency({ canExecute: canExecuteCommandBatch });
-    setActionHistoryMetadataPort({
-        record: recordActionHistoryEntry,
-        recordBatch: recordActionHistoryEntries,
-        markReverted: markActionHistoryEntryReverted,
-        clear: clearCrdtActionHistory,
-    });
-    sessionUndoWitnessStampPort.setProvider(stampSessionUndoWitness);
-    productionBriefAdmissionPort.setGuard(productionBriefActionBatchAdmission.capture);
-    productionBriefAdmissionPort.setSubscription(subscribeToProductionBriefChanges);
-    commandProjectRevisionPort.setProvider(captureProjectRevision);
-    commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(settledProjectRevisionMatchesLiveIgnoringSaveWrites);
+    registerCommandPorts();
     configureAudioEngineRuntime();
     commandBatchPreflightPort.setProvider(captureCommandBatchPreflightState);
     // AiRuntime publishes the capability catalog and imports Project, so capability
@@ -250,17 +208,10 @@ function registerCorePorts(): void {
     // The same manifest, so an external client is offered the operations this
     // build actually publishes and hears the rest as deferred.
     externalClientManifestPort.setProvider(getAgentProtocolManifest);
-    agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
     commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
     commandBatchPreviewPort.setProvider(createCommandPreviewWorkspace);
     commandBatchPreviewPort.setRecoveryProvider(createCommandRecoveryWorkspace);
     commandRuntimeRepairPort.setProvider(repairRuntimeGraphFromProject);
-    commandDeviceVersionsPort.setDeviceTypeResolver(getDeviceTypesForCommandDeviceIds);
-    commandDeviceVersionsPort.setResolver(
-        (deviceType) =>
-            getDeviceContractVersionForCommand(deviceType) ?? getExternalPluginContractVersionForCommand(deviceType)
-    );
-    commandTrackDefaultsPort.setTrackColorProvider(reserveNextTrackColorForCommand);
     subscribeToPublishedActionHistory({
         onHistory: syncActionReplayMetadata,
         onRootReplaced: resetActionReplayAuthority,
@@ -317,18 +268,6 @@ function wireModuleEventBuses(): void {
 
 function wireMidiAndNotificationBuses(): void {
     setWebMidiRuntimeEventBus({ eventBus });
-    setRecordingMidiAdmissionPort({
-        admitRecordingMidiNoteOn,
-        admitRecordingMidiNoteOff,
-        admitRecordingMidiExpression,
-        findOpenRecordingMidiAdmission,
-        findOpenRecordingMidiMemberAdmission,
-        getRecordingMidiAdmission,
-        retireRecordingMidiAdmission,
-        takeOwnsRecordingRoot,
-        recordingMidiSourceBeatAt,
-        isRecordingMidiInputExcluded,
-    });
     setNotificationEventBus(eventBus);
     // Storage adapters cannot resolve `notifyUser` before this line: `inject`
     // caches the closure it builds on first call, and an unregistered token
@@ -430,15 +369,6 @@ function configureDeviceControlDependencies(): void {
         getCompensationDelay,
     });
 
-    // Gesture timestamping reads the audio clock at the event's own instant and
-    // follows the native engine's cursor while that engine is the audible
-    // transport; Transport's stores stay leaf modules, so the reads are injected
-    // here (see `gestureClockSource.ts`).
-    setGestureClockSource({
-        getAudioTimeSeconds: () => getAudioContext().currentTime,
-        readNativeCursorBeats: () => readNativeEngineCursorBeats(),
-    });
-
     setModulationDependencies({
         updateDeviceParam,
         getPluginParamRange: (deviceType, paramId) => {
@@ -462,6 +392,7 @@ function configureDeviceControlDependencies(): void {
         setTrackPanArrangement,
         setDeviceParameter,
         setFermenterMappedParam,
+        findFermenterDevice,
         recordAutomationValue,
         getTransportIsPlaying: () => getTransportState()?.isPlaying ?? false,
         getTransportPlayheadPosition: () => getTransportState()?.playheadPosition ?? 0,
@@ -631,6 +562,15 @@ function startDeviceStateSubscribers(): void {
 }
 
 function startProjectObservers(): void {
+    eventBus.on('track.removed', stopLoopsForRemovedTrack);
+    let loopStationRoot = captureProjectRootIdentity();
+    subscribeToActiveRootInstallations(() => {
+        const installedRoot = captureProjectRootIdentity();
+        if (installedRoot !== loopStationRoot) {
+            loopStationRoot = installedRoot;
+            resetLoopStationForProject();
+        }
+    });
     initStalenessDetection();
     initTimelineViewReconciliation();
 

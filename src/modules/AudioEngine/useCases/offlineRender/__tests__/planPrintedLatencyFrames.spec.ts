@@ -6,8 +6,8 @@ import { planPrintedLatencyFrames } from '../planPrintedLatencyFrames';
 
 const SAMPLE_RATE = 44_100;
 
-/** A session 250 ms deep through `deepest`; `plain` is held back that long and carries no latency of its own. */
-function latencyReading(): LatencyCompensationInput {
+/** A session `depthMs` deep through `deepest`; `plain` is held back that long and carries no latency of its own. */
+function latencyReading(depthMs = 250): LatencyCompensationInput {
     const track = (id: string, deviceIds: string[]) => ({
         id,
         outputId: 'hw_out',
@@ -23,7 +23,7 @@ function latencyReading(): LatencyCompensationInput {
     return {
         tracks: [track('plain', []), track('deepest', ['deepest-device'])],
         routes: [],
-        deviceLatencyMs: new Map([['deepest-device', 250]]),
+        deviceLatencyMs: new Map([['deepest-device', depthMs]]),
     };
 }
 
@@ -50,6 +50,24 @@ describe('planPrintedLatencyFrames', () => {
         expect(frames).toBe(Math.round(0.25 * SAMPLE_RATE));
         expect(onWarning).not.toHaveBeenCalled();
     });
+
+    it.each([
+        { depthMs: 6, exactFrames: 264.6, frames: 265 },
+        { depthMs: 6.2, exactFrames: 273.42, frames: 273 },
+    ])(
+        'rounds a $depthMs ms delay, $exactFrames frames at 44.1 kHz, to the nearest frame ($frames)',
+        ({ depthMs, frames }) => {
+            const planned = planPrintedLatencyFrames({
+                trackId: 'plain',
+                latency: latencyReading(depthMs),
+                sampleRate: SAMPLE_RATE,
+                baseFrameCount: 88_200,
+                onWarning,
+            });
+
+            expect(planned).toBe(frames);
+        }
+    );
 
     it('is zero for a strip that is already the deepest of a session with no latency', () => {
         const frames = planPrintedLatencyFrames({

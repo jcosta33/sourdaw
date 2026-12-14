@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -33,6 +34,10 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { projectOfflineAudioClipPlaybacks } from '../../../useCases/offlineRender/projectOfflineAudioClipPlaybacks';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type Root = {
     tracks: Pick<TrackStoreState, 'tracks'>;

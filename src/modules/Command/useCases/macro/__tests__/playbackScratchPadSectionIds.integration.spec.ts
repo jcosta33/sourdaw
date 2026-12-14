@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { Container } from '#/infra/di/Container';
@@ -34,6 +35,10 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { playMacro } from '../playback';
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 // A capture mints the pad section ids its later edits name. A replayed capture
 // mints fresh ones, so playback must map each recorded pad id onto the id the

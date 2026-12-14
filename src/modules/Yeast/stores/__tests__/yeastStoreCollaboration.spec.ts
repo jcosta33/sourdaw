@@ -1,6 +1,7 @@
 import { change, clone, from, getHeads, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -88,6 +89,10 @@ function createBaseline(state: YeastState): Doc<RootDocument> {
     flushAutomergeStorageWrites();
     return peer.getDoc();
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('Yeast collaboration storage', () => {
     afterEach(() => {

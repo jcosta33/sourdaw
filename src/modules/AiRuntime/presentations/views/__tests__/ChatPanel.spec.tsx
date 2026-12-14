@@ -228,7 +228,7 @@ const { recoverAgentRunPendingEffects } = await import('../../../useCases/recove
 const { agentRunStore } = await import('#/modules/AiRuntime/stores/agentRunStore');
 const { clearPendingActionConfirmations, pendingActionConfirmationStore, proposePendingActionConfirmation } =
     await import('../../../stores/pendingActionConfirmationStore');
-const { appendChatMessage } = await import('#/modules/AiRuntime/stores/chatStore');
+const { appendChatMessage, clearChatMessages } = await import('#/modules/AiRuntime/stores/chatStore');
 const { agentSectionRenderArtifactStore } = await import('#/modules/AudioRendering/stores');
 const { capabilityStore, isWebGpuAvailable } = await import('#/modules/BrowserAi/stores');
 const { toggleChat } = await import('#/modules/AiRuntime/useCases/aiPanelActions/toggleChat');
@@ -432,10 +432,20 @@ describe('ChatPanel', () => {
         expect(screen.getByText(/Say something to get the dough rising/)).toBeInTheDocument();
     });
 
-    it('should render clear chat button', () => {
-        render(<ChatPanel />);
-        const clearButton = screen.getByRole('button', { name: 'Clear chat history' });
-        expect(clearButton).toBeInTheDocument();
+    it('clears saved creative context after a reload leaves the chat transcript empty', () => {
+        const storageKey = 'sourdaw-creative-thread-session';
+        sessionStorage.setItem(storageKey, 'saved creative context');
+        try {
+            render(<ChatPanel />);
+            expect(screen.getByText('The kitchen is quiet')).toBeInTheDocument();
+            const clearButton = screen.getByRole('button', { name: 'Clear chat history' });
+            expect(clearButton).toBeEnabled();
+            fireEvent.click(clearButton);
+            expect(clearChatMessages).toHaveBeenCalled();
+            expect(sessionStorage.getItem(storageKey)).toBeNull();
+        } finally {
+            sessionStorage.removeItem(storageKey);
+        }
     });
 
     it('should render close chat button', () => {

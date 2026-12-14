@@ -66,6 +66,10 @@ async function openProjectWithCachedStereoClip() {
         { notifyUser },
         { registerProjectLifecycle },
         { registerSupportingServicePorts },
+        { configureProjectOriginalMediaPort },
+        { fillCommandRegisteredPorts },
+        { fillCrdtDocumentRegisteredPorts },
+        { fillTransportRegisteredPorts },
     ] = await Promise.all([
         import('#/modules/AudioEngine/useCases'),
         import('#/modules/AudioEngine/stores'),
@@ -83,6 +87,10 @@ async function openProjectWithCachedStereoClip() {
         import('#/utils/Notification/notifyUser'),
         import('#/app/registerProjectLifecycle'),
         import('#/app/registerSupportingServicePorts'),
+        import('#/app/configureProjectOriginalMediaPort'),
+        import('#/app/__tests__/fillCommandRegisteredPorts'),
+        import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+        import('#/app/__tests__/fillTransportRegisteredPorts'),
     ]);
     injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
     const context = audioEngine.context as AudioContext & { createBuffer: typeof createAudioBuffer };
@@ -99,6 +107,10 @@ async function openProjectWithCachedStereoClip() {
     resetCrdtProjectAuthority('Continuation');
     registerProjectLifecycle();
     registerSupportingServicePorts();
+    configureProjectOriginalMediaPort();
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+    fillTransportRegisteredPorts();
     resetModuleStoresToDefault();
     projectStore.set({
         ...createFreshProjectMetadata({ name: 'Continuation', loading: false, initialized: true }),

@@ -91,6 +91,87 @@ describe('ProcessorParams', () => {
         ]);
     });
 
+    it('shows and edits saved Arpeggiator settings before and after a parameter refresh', () => {
+        const retainedParams = { rate_denom: 16, octave_range: 3, octave_direction: 2, velocity_mode: 1 };
+        const { onSetParam, onCommand, rerender } = renderFor('arpeggiator', {
+            processorId: 'arp-saved',
+            params: {
+                ...retainedParams,
+                gate: 1.2,
+                swing: 0.34,
+                fixed_velocity: 92,
+                restart_mode: 0,
+            },
+        });
+        const rate = screen.getByRole('slider', { name: 'Rate' });
+        const gate = screen.getByRole('slider', { name: 'Gate' });
+        const swing = screen.getByRole('slider', { name: 'Swing' });
+        const octaves = screen.getByRole('slider', { name: 'Octaves' });
+        const fixedVelocity = screen.getByRole('slider', { name: 'Fixed Vel' });
+        expect(rate).toHaveAttribute('aria-valuenow', '16');
+        expect(gate).toHaveAttribute('aria-valuenow', '1.2');
+        expect(swing).toHaveAttribute('aria-valuenow', '0.34');
+        expect(octaves).toHaveAttribute('aria-valuenow', '3');
+        expect(fixedVelocity).toHaveAttribute('aria-valuenow', '92');
+        expect(screen.getByRole('combobox', { name: 'Oct Dir' })).toHaveDisplayValue('Up-Down');
+        expect(screen.getByRole('combobox', { name: 'Vel Mode' })).toHaveDisplayValue('Fixed');
+        expect(screen.getByRole('combobox', { name: 'Restart' })).toHaveDisplayValue('Free');
+        expect(onSetParam).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(rate, { key: 'ArrowDown' });
+        fireEvent.keyDown(gate, { key: 'ArrowUp' });
+        fireEvent.keyDown(swing, { key: 'ArrowDown' });
+        fireEvent.keyDown(octaves, { key: 'ArrowUp' });
+        fireEvent.keyDown(fixedVelocity, { key: 'ArrowDown' });
+        selectChange('Oct Dir', 'Down');
+        selectChange('Vel Mode', 'Random');
+        selectChange('Restart', 'On Bar');
+
+        expect(onSetParam.mock.calls).toEqual([
+            ['arp-saved', 'rate_denom', 15, false],
+            ['arp-saved', 'gate', 1.21, false],
+            ['arp-saved', 'swing', 0.33, false],
+            ['arp-saved', 'octave_range', 4, false],
+            ['arp-saved', 'fixed_velocity', 91, false],
+            ['arp-saved', 'octave_direction', 1],
+            ['arp-saved', 'velocity_mode', 2],
+            ['arp-saved', 'restart_mode', 2],
+        ]);
+
+        onSetParam.mockClear();
+        rerender(
+            <ProcessorParams
+                processorId="arp-saved"
+                processorType="arpeggiator"
+                params={{ ...retainedParams, gate: 0.63, fixed_velocity: 71, restart_mode: 1 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+
+        expect(screen.getByRole('slider', { name: 'Gate' })).toBe(gate);
+        expect(gate).toHaveAttribute('aria-valuenow', '0.63');
+        expect(swing).toHaveAttribute('aria-valuenow', '0');
+        expect(fixedVelocity).toHaveAttribute('aria-valuenow', '71');
+        expect(screen.getByRole('combobox', { name: 'Restart' })).toHaveDisplayValue('On Note');
+        expect(rate).toHaveAttribute('aria-valuenow', '16');
+        expect(octaves).toHaveAttribute('aria-valuenow', '3');
+        expect(screen.getByRole('combobox', { name: 'Oct Dir' })).toHaveDisplayValue('Up-Down');
+        expect(screen.getByRole('combobox', { name: 'Vel Mode' })).toHaveDisplayValue('Fixed');
+        expect(onSetParam).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(gate, { key: 'ArrowDown' });
+        fireEvent.keyDown(swing, { key: 'ArrowUp' });
+        fireEvent.keyDown(fixedVelocity, { key: 'ArrowUp' });
+        selectChange('Restart', 'Free');
+        expect(onSetParam.mock.calls).toEqual([
+            ['arp-saved', 'gate', 0.62, false],
+            ['arp-saved', 'swing', 0.01, false],
+            ['arp-saved', 'fixed_velocity', 72, false],
+            ['arp-saved', 'restart_mode', 0],
+        ]);
+    });
+
     it('routes Chord Memory Learn and Clear All through the command callback', () => {
         const { onSetParam, onCommand } = renderFor('chordMemory');
 
@@ -134,6 +215,55 @@ describe('ProcessorParams', () => {
         const { onSetParam } = renderFor('chord');
         selectChange('Chord', 'Maj7');
         expect(onSetParam).toHaveBeenCalledWith('p1', 'chord_type', 7);
+    });
+
+    it('shows and edits saved Chord Generator voicing and strum settings across a parameter refresh', () => {
+        const retainedParams = { chord_type: 8, strum_direction: 1 };
+        const { onSetParam, onCommand, rerender } = renderFor('chord', {
+            processorId: 'chord-saved',
+            params: { ...retainedParams, voicing: 2, strum_ms: 27 },
+        });
+        const strum = screen.getByRole('slider', { name: 'Strum' });
+        expect(screen.getByRole('combobox', { name: 'Chord' })).toHaveDisplayValue('Min7');
+        expect(screen.getByRole('combobox', { name: 'Voicing' })).toHaveDisplayValue('Drop 3');
+        expect(strum).toHaveAttribute('aria-valuenow', '27');
+        expect(screen.getByRole('combobox', { name: 'Strum Dir' })).toHaveDisplayValue('Down');
+        expect(onSetParam).not.toHaveBeenCalled();
+
+        selectChange('Voicing', 'Spread');
+        fireEvent.keyDown(strum, { key: 'Home' });
+        selectChange('Strum Dir', 'Up');
+
+        expect(onSetParam.mock.calls).toEqual([
+            ['chord-saved', 'voicing', 3],
+            ['chord-saved', 'strum_ms', 0, false],
+            ['chord-saved', 'strum_direction', 0],
+        ]);
+
+        onSetParam.mockClear();
+        rerender(
+            <ProcessorParams
+                processorId="chord-saved"
+                processorType="chord"
+                params={{ ...retainedParams, voicing: 1, strum_ms: 43 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+
+        expect(screen.getByRole('slider', { name: 'Strum' })).toBe(strum);
+        expect(strum).toHaveAttribute('aria-valuenow', '43');
+        expect(screen.getByRole('combobox', { name: 'Voicing' })).toHaveDisplayValue('Drop 2');
+        expect(screen.getByRole('combobox', { name: 'Chord' })).toHaveDisplayValue('Min7');
+        expect(screen.getByRole('combobox', { name: 'Strum Dir' })).toHaveDisplayValue('Down');
+        expect(onSetParam).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(strum, { key: 'ArrowDown' });
+        selectChange('Voicing', 'Close');
+        expect(onSetParam.mock.calls).toEqual([
+            ['chord-saved', 'strum_ms', 42, false],
+            ['chord-saved', 'voicing', 0],
+        ]);
     });
 
     it('renders the scale quantizer controls and routes root/scale/remap changes', () => {
@@ -221,10 +351,90 @@ describe('ProcessorParams', () => {
         expect(selectOptionTexts('Feel')).toEqual(['Tight', 'Loose', 'Drunk', 'Rushed', 'Laid Back']);
     });
 
+    it('shows saved humanizer feel and timing settings and routes their edits', () => {
+        const { onSetParam } = renderFor('humanizer', {
+            processorId: 'humanizer-saved',
+            params: { preset: 2, timing_sigma_ms: 7.5, vel_sigma: 14, timing_mean_ms: -3.5 },
+        });
+
+        const feel = screen.getByRole('combobox', { name: 'Feel' });
+        const timing = screen.getByRole('slider', { name: 'Time Jitter' });
+        const velocity = screen.getByRole('slider', { name: 'Vel Jitter' });
+        const offset = screen.getByRole('slider', { name: 'Offset' });
+
+        expect(feel).toHaveDisplayValue('Drunk');
+        expect(timing).toHaveAttribute('aria-valuenow', '7.5');
+        expect(velocity).toHaveAttribute('aria-valuenow', '14');
+        expect(offset).toHaveAttribute('aria-valuenow', '-3.5');
+
+        fireEvent.keyDown(timing, { key: 'ArrowUp' });
+        fireEvent.keyDown(velocity, { key: 'ArrowDown' });
+        fireEvent.keyDown(offset, { key: 'ArrowUp' });
+        fireEvent.change(feel, { target: { value: '4' } });
+
+        expect(onSetParam.mock.calls).toEqual([
+            ['humanizer-saved', 'timing_sigma_ms', 8, false],
+            ['humanizer-saved', 'vel_sigma', 13, false],
+            ['humanizer-saved', 'timing_mean_ms', -3, false],
+            ['humanizer-saved', 'preset', 4],
+        ]);
+    });
+
     it('renders the note filter controls and routes the invert toggle', () => {
         const { onSetParam } = renderFor('filter');
         selectChange('Invert', 'On');
         expect(onSetParam).toHaveBeenCalledWith('p1', 'invert', 1);
+    });
+
+    it('shows the saved note filter ranges and settles each range edit on its own parameter', () => {
+        const onSetParam = vi.fn();
+        const onCommand = vi.fn();
+        const { rerender } = render(
+            <ProcessorParams
+                processorId="filter-saved"
+                processorType="filter"
+                params={{ note_min: 36, note_max: 94, vel_min: 12, vel_max: 103 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+
+        const low = screen.getByRole('slider', { name: 'Low' });
+        const high = screen.getByRole('slider', { name: 'High' });
+        const velocityMin = screen.getByRole('slider', { name: 'Vel Min' });
+        const velocityMax = screen.getByRole('slider', { name: 'Vel Max' });
+
+        expect(low).toHaveAttribute('aria-valuenow', '36');
+        expect(high).toHaveAttribute('aria-valuenow', '94');
+        expect(velocityMin).toHaveAttribute('aria-valuenow', '12');
+        expect(velocityMax).toHaveAttribute('aria-valuenow', '103');
+
+        fireEvent.keyDown(low, { key: 'ArrowUp' });
+        fireEvent.keyDown(high, { key: 'ArrowDown' });
+        fireEvent.keyDown(velocityMin, { key: 'ArrowUp' });
+        fireEvent.keyDown(velocityMax, { key: 'ArrowDown' });
+
+        expect(onSetParam.mock.calls).toEqual([
+            ['filter-saved', 'note_min', 37, false],
+            ['filter-saved', 'note_max', 93, false],
+            ['filter-saved', 'vel_min', 13, false],
+            ['filter-saved', 'vel_max', 102, false],
+        ]);
+
+        onSetParam.mockClear();
+        rerender(
+            <ProcessorParams
+                processorId="filter-saved"
+                processorType="filter"
+                params={{ note_min: 0, note_max: 0, vel_min: 12, vel_max: 103 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+
+        expect(high).toHaveAttribute('aria-valuenow', '0');
+        fireEvent.keyDown(high, { key: 'ArrowUp' });
+        expect(onSetParam.mock.calls).toEqual([['filter-saved', 'note_max', 1, false]]);
     });
 
     it('renders the transposer controls', () => {

@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -36,6 +38,8 @@ const DEVICE = 'fermenter-keyboard';
 
 describe('Fermenter real controls', () => {
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);

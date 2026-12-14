@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -156,6 +157,7 @@ function projectedSelectionSource() {
 
 describe('silent bake guard', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         clearHandlerRegistry();
         registerHandlerMap({ restoreFreezeState: handleRestoreFreezeState });

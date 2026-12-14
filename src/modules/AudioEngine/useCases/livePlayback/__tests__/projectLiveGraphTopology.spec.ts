@@ -19,6 +19,7 @@ import { type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack as createTrackFromProjectDefaults } from '#/modules/Arrangement/useCases';
 
 import { type AudioGraphClipPlayback, type AudioGraphCommand } from '../../../models/AudioGraphBackend';
+import { serializeAudioGraphCommand } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
 import { type LiveGraphProgramme } from '../projectLiveGraphProgramme';
 import { projectLiveGraphTopology, type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
 
@@ -110,7 +111,7 @@ function createTrack(overrides?: Partial<Track>): Track {
 function createDevice(overrides: Partial<Device> & { id: string }): Device {
     return {
         name: overrides.id,
-        type: 'builtin-filter',
+        type: 'builtin-flanger',
         bypassed: false,
         parameterValues: {},
         ...overrides,
@@ -500,7 +501,7 @@ describe('projectLiveGraphTopology', () => {
         // costing the session every strip it has. The clips still go.
         const commands = project({
             stripTracks: [
-                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-filter' })] }),
+                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-flanger' })] }),
             ],
             programme: programmeFor(['audio-1']),
         });
@@ -579,6 +580,70 @@ describe('projectLiveGraphTopology', () => {
         ).toBe(true);
     });
 
+    it('carries the saved Delay and Bitcrusher controls in a native mixed strip', () => {
+        const commands = project({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    devices: [
+                        createDevice({
+                            id: 'crush',
+                            type: 'builtin-bitcrusher',
+                            parameterValues: { 'crush-bits': 3, 'crush-rate': 2.5, 'crush-mix': 0.6 },
+                        }),
+                        createDevice({
+                            id: 'plugin',
+                            type: 'external-plugin',
+                            externalPluginId: 'clap:reverb',
+                            externalInstanceId: 'i1',
+                        }),
+                        createDevice({
+                            id: 'delay',
+                            type: 'builtin-delay',
+                            parameterValues: {
+                                'delay-time': 125.5,
+                                'delay-feedback': 0.45,
+                                'delay-lowcut': 240,
+                                'delay-highcut': 8000,
+                                'delay-mix': 0.8,
+                            },
+                        }),
+                    ],
+                }),
+            ],
+            programme: programmeFor(['audio-1']),
+            attachedInstanceIds: new Set(['i1']),
+        });
+
+        const creation = stripCreation(commands, 'audio-1');
+        expect(creation?.kind).toBe('create-track-strip');
+        if (creation?.kind !== 'create-track-strip') {
+            throw new Error('Expected native audio strip');
+        }
+
+        expect(serializeAudioGraphCommand(creation)).toMatchObject({
+            contributesAudio: true,
+            devices: [
+                {
+                    id: 'crush',
+                    type: 'builtin-bitcrusher',
+                    parameterValues: { bits: 3, rate: 2.5, mix: 0.6 },
+                },
+                {
+                    id: 'plugin',
+                    type: 'external-plugin',
+                    externalPluginId: 'clap:reverb',
+                    externalInstanceId: 'i1',
+                },
+                {
+                    id: 'delay',
+                    type: 'builtin-delay',
+                    parameterValues: { time_ms: 125.5, feedback: 0.45, lowcut_hz: 240, highcut_hz: 8000, mix: 0.8 },
+                },
+            ],
+        });
+    });
+
     it('keeps a strip whose external plugin the engine has not taken off contributing audio', () => {
         const commands = project({
             stripTracks: [
@@ -603,7 +668,7 @@ describe('projectLiveGraphTopology', () => {
         expect(creation?.kind === 'create-track-strip' && creation.contributesAudio).toBe(false);
     });
 
-    it('judges the whole chain, so an attached plugin cannot carry a WASM device past the mapper', () => {
+    it('judges the whole chain, so an attached plugin cannot carry a web-only device past the mapper', () => {
         const commands = project({
             stripTracks: [
                 createTrack({
@@ -616,7 +681,7 @@ describe('projectLiveGraphTopology', () => {
                             externalPluginId: 'clap:reverb',
                             externalInstanceId: 'i1',
                         }),
-                        createDevice({ id: 'dev-3', type: 'builtin-filter' }),
+                        createDevice({ id: 'dev-3', type: 'builtin-flanger' }),
                     ],
                 }),
             ],
@@ -669,6 +734,36 @@ describe('projectLiveGraphTopology', () => {
         expect(creation?.kind === 'create-track-strip' && creation.contributesAudio).toBe(false);
     });
 
+    it('stages an authorized input-only rack with its hosted insert until native capture is ready', () => {
+        const commands = project({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    devices: [
+                        createDevice({
+                            id: 'effect',
+                            type: 'external-plugin',
+                            externalPluginId: 'test-plugin',
+                            externalInstanceId: 'instance',
+                        }),
+                    ],
+                }),
+            ],
+            attachedInstanceIds: new Set(['instance']),
+            monitor: 'audible',
+            inputMonitoredTrackIds: new Set(['audio-1']),
+            nativeMonitoredTrackIds: new Set(['audio-1']),
+        });
+
+        expect(commands[0]).toEqual({ kind: 'set-monitor-shadow', shadowed: true });
+        expect(stripCreation(commands, 'audio-1')).toMatchObject({
+            kind: 'create-track-strip',
+            contributesAudio: true,
+            devices: [{ id: 'effect', externalInstanceId: 'instance' }],
+        });
+        expect(commands).toContainEqual({ kind: 'set-track-input-monitoring', trackId: 'audio-1', enabled: true });
+    });
+
     it('keeps a strip routed through a bus it cannot build off contributing audio', () => {
         const commands = project({
             stripTracks: [
@@ -676,7 +771,7 @@ describe('projectLiveGraphTopology', () => {
                 createTrack({
                     id: 'bus-1',
                     kind: 'bus',
-                    devices: [createDevice({ id: 'dev-1', type: 'builtin-filter' })],
+                    devices: [createDevice({ id: 'dev-1', type: 'builtin-flanger' })],
                 }),
             ],
             programme: programmeFor(['audio-1']),
@@ -692,7 +787,7 @@ describe('projectLiveGraphTopology', () => {
         const commands = project({
             stripTracks: [
                 createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'knead' })] }),
-                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-2', type: 'builtin-filter' })] }),
+                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-2', type: 'builtin-flanger' })] }),
             ],
             programme: programmeFor(['audio-1', 'audio-2']),
             monitor: 'audible',
@@ -712,7 +807,7 @@ describe('projectLiveGraphTopology', () => {
         const commands = project({
             stripTracks: [
                 createTrack({ id: 'audio-1' }),
-                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-1', type: 'builtin-filter' })] }),
+                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-1', type: 'builtin-flanger' })] }),
             ],
             programme: programmeFor(['audio-1', 'audio-2']),
         });
@@ -760,7 +855,7 @@ describe('projectLiveGraphTopology', () => {
     it('drops a frozen strip’s device chain, because its bake already carries the processing', () => {
         const commands = project({
             stripTracks: [
-                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-filter' })] }),
+                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-autopan' })] }),
             ],
             programme: programmeFor(['audio-1'], ['audio-1']),
         });

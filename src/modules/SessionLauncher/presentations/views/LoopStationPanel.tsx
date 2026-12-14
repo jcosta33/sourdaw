@@ -9,8 +9,10 @@ import { LED } from '#/components/daw/LED';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
+import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { playheadPositionRef, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { cn } from '#/utils/Styles/cn';
@@ -28,7 +30,6 @@ import { setFixedLoopLength } from '../../useCases/loopStation/setFixedLoopLengt
 import { stopAllSlots } from '../../useCases/loopStation/stopAllSlots';
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { toggleArm } from '../../useCases/loopStation/toggleArm';
-import { toggleRecord } from '../../useCases/loopStation/toggleRecord';
 import { toggleSync } from '../../useCases/loopStation/toggleSync';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
 import { undoLastLayer } from '../../useCases/loopStation/undoLastLayer';
@@ -45,7 +46,9 @@ const emptyLoopState: LoopStationState = {
 
 const SLOT_STATE_VARIANT: Record<LoopSlotState, 'cyan' | 'mint' | 'amber' | 'red'> = {
     empty: 'cyan',
+    waiting: 'cyan',
     recording: 'red',
+    finishing: 'amber',
     overdubbing: 'red',
     playing: 'mint',
     stopped: 'amber',
@@ -53,7 +56,9 @@ const SLOT_STATE_VARIANT: Record<LoopSlotState, 'cyan' | 'mint' | 'amber' | 'red
 
 const SLOT_STATE_LABEL: Record<LoopSlotState, string> = {
     empty: 'Empty',
+    waiting: 'Waiting',
     recording: 'Rec',
+    finishing: 'Finishing',
     overdubbing: 'Dub',
     playing: 'Play',
     stopped: 'Stop',
@@ -69,10 +74,21 @@ function getSlotBackgroundClass(state: LoopSlotState): string {
     return 'bg-surface-inset';
 }
 
-type TrackRef = { id: string; name: string; color: string | null };
+type TrackRef = { id: string; name: string; color: string | null; canStartCapture: boolean };
 
-function toTrackRef(track: { id: string; name: string; color?: string | null }): TrackRef {
-    return { id: track.id, name: track.name, color: track.color ?? null };
+function toTrackRef(track: {
+    id: string;
+    name: string;
+    kind: string;
+    armed: boolean;
+    color?: string | null;
+}): TrackRef {
+    return {
+        id: track.id,
+        name: track.name,
+        color: track.color ?? null,
+        canStartCapture: track.kind === 'audio' && track.armed,
+    };
 }
 
 function getSlot(slots: LoopSlot[], trackId: string, row: number): LoopSlot | undefined {
@@ -145,6 +161,7 @@ const LoopSlotProgressReadout = ({
 
 type LoopStationSlotCellProps = {
     trackId: string;
+    canStartCapture: boolean;
     row: number;
     slot: LoopSlot | undefined;
     numerator: number;
@@ -153,6 +170,7 @@ type LoopStationSlotCellProps = {
 
 const LoopStationSlotCell = ({
     trackId,
+    canStartCapture,
     row,
     slot,
     numerator,
@@ -180,6 +198,12 @@ const LoopStationSlotCell = ({
     const variant = SLOT_STATE_VARIANT[slot.state];
     const stateLabel = SLOT_STATE_LABEL[slot.state];
     const hasContent = slot.layers.length > 0 || slot.state !== 'empty';
+    const showRecord =
+        canStartCapture ||
+        slot.state === 'waiting' ||
+        slot.state === 'recording' ||
+        slot.state === 'finishing' ||
+        slot.layers.length > 0;
 
     return (
         <div
@@ -198,22 +222,30 @@ const LoopStationSlotCell = ({
                 </span>
             </Row>
             <Row gap={0.5}>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-5"
-                    aria-label={`Record or overdub slot ${row + 1}`}
-                    onClick={() => toggleRecord(slot.id)}
-                >
-                    <Circle
-                        className={cn(
-                            'size-2.5',
-                            slot.state === 'recording' || slot.state === 'overdubbing'
-                                ? 'fill-[var(--color-state-record)] text-[var(--color-state-record)]'
-                                : 'text-text-primary'
-                        )}
-                    />
-                </Button>
+                {showRecord ? (
+                    <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="size-5"
+                        aria-label={`Record or overdub slot ${row + 1}`}
+                        disabled={slot.state === 'finishing'}
+                        onClick={() => {
+                            void executeUserAppAction({ type: 'toggleLoopRecord', payload: { slotId: slot.id } }).catch(
+                                (error: unknown) =>
+                                    logger.error(new Error('Loop Station Record action failed', { cause: error }))
+                            );
+                        }}
+                    >
+                        <Circle
+                            className={cn(
+                                'size-2.5',
+                                slot.state === 'recording' || slot.state === 'overdubbing'
+                                    ? 'fill-[var(--color-state-record)] text-[var(--color-state-record)]'
+                                    : 'text-text-primary'
+                            )}
+                        />
+                    </Button>
+                ) : null}
                 <Button
                     variant="ghost"
                     size="icon-xs"
@@ -438,6 +470,7 @@ export const LoopStationPanel = (): ReactElement => {
                                     <LoopStationSlotCell
                                         key={row}
                                         trackId={track.id}
+                                        canStartCapture={track.canStartCapture}
                                         row={row}
                                         slot={getSlot(loopState.slots, track.id, row)}
                                         numerator={transport.timeSignatureNumerator}

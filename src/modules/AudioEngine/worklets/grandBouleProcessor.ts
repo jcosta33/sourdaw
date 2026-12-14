@@ -5,7 +5,8 @@
  * SharedArrayBuffer ring. This processor consumes them on the audio thread.
  *
  * Messages from main thread:
- *   { type: 'init', sab: SharedArrayBuffer }
+ *   { type: 'init', sab: SharedArrayBuffer, dropoutSab?, syncSab?, countPreRollStarvation? }
+ *   { type: 'dispose' } | { type: 'shutdown' } | { type: 'engineError' }
  *
  * SAB layout:
  *   [0] writeHead, [1] readHead, [2] render request generation,
@@ -55,7 +56,23 @@ type GrandBouleMsg =
           syncSab?: SharedArrayBuffer;
           countPreRollStarvation?: boolean;
       }
+    | { type: 'dispose' }
+    | { type: 'shutdown' }
     | { type: 'engineError' };
+
+function isTerminalMessage(msg: GrandBouleMsg): boolean {
+    return msg.type === 'dispose' || msg.type === 'engineError' || msg.type === 'shutdown';
+}
+
+function silenceOutput(outputs: Float32Array[][]): void {
+    const output = outputs[0];
+    if (!output) {
+        return;
+    }
+    for (let channel = 0; channel < output.length; channel++) {
+        output[channel]?.fill(0);
+    }
+}
 
 /**
  * Acquire-read one block of stereo frames from the SPSC ring into `out0`/`out1`.
@@ -116,7 +133,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
     _rightRing: Float32Array | null = null;
     _ringFrames = 0;
     _ready = false;
-    _failed = false;
+    _disposed = false;
     /** Shared dropout counters (audit RT-10); null when the host supplied none. */
     _dropoutInts: Int32Array | null = null;
     /** Shared consumer-offset slot the engine worker schedules notes against. */
@@ -148,10 +165,14 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
         super();
         this.port.onmessage = (event: MessageEvent<GrandBouleMsg>) => {
             const msg = event.data;
-            if (msg.type === 'engineError') {
-                this._failed = true;
-                this.port.close();
-            } else if (!this._ready) {
+            if (this._disposed) {
+                return;
+            }
+            if (isTerminalMessage(msg)) {
+                this._terminate();
+                return;
+            }
+            if (msg.type === 'init' && !this._ready) {
                 if (msg.dropoutSab) {
                     this._dropoutInts = new Int32Array(msg.dropoutSab);
                 }
@@ -162,6 +183,24 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
                 this._initSab(msg.sab);
             }
         };
+    }
+
+    _terminate(): void {
+        if (this._disposed) {
+            return;
+        }
+        this._disposed = true;
+        this._ready = false;
+        this._controlInts = null;
+        this._leftRing = null;
+        this._rightRing = null;
+        this._ringFrames = 0;
+        this._dropoutInts = null;
+        this._syncInts = null;
+        this._hasDelivered = false;
+        this._countPreRoll = false;
+        this.port.onmessage = null;
+        this.port.close();
     }
 
     /**
@@ -222,7 +261,8 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-        if (this._failed) {
+        if (this._disposed) {
+            silenceOutput(outputs);
             return false;
         }
         if (!this._ready || !this._controlInts || !this._leftRing || !this._rightRing) {

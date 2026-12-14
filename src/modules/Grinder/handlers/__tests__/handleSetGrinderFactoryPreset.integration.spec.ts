@@ -1,6 +1,7 @@
 import { change, clone, getHeads, getObjectId, load, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -146,6 +147,7 @@ function makeAction(): GrinderFactoryPresetAction {
 describe('Grinder Rectifier project command', () => {
     const sync = vi.fn();
     beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => {} });
         setNotificationEventBus(createEventBus<NotificationEvents>());

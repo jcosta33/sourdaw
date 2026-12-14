@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import {
@@ -29,6 +31,11 @@ import { downloadMidiFile } from '../../useCases/exportMidiFile';
 import { readMidiFile } from '../../useCases/importMidiFile';
 
 import '../midiImportWorker';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 const mocks = vi.hoisted(() => ({
     downloadBlob: vi.fn(),

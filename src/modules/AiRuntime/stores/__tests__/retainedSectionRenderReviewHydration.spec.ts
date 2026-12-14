@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { type RenderProjectSectionJobSnapshot } from '#/modules/AudioRendering/events';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -123,6 +125,8 @@ function evictReviewOwnerAndRestart(): void {
 
 describe('retained section render review hydration', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         agentRunLifecycle.clear();
         clearHandlerRegistry();
         registerHandlerMap(getAudioRenderingHandlers());

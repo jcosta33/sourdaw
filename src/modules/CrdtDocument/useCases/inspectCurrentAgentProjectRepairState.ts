@@ -17,20 +17,18 @@ import { captureProjectRevision } from './captureProjectRevision';
  * hold the project.
  */
 export function inspectCurrentAgentProjectRepairState(): AgentProjectRepairState | null {
-    if (!agentProjectInspectionPort.isConfigured()) {
-        return null;
-    }
     const projectDocument = automergeRepository.getDoc<Record<string, unknown>>(DOC_PREFIX_ROOT);
     if (!projectDocument) {
         return null;
     }
+    const inspect = agentProjectInspectionPort.inspector();
     const rawProjectionLosses = findAutomergeStorageRawProjectionLosses({
         docId: DOC_PREFIX_ROOT,
         document: projectDocument,
     });
     const inspection = (() => {
         try {
-            return agentProjectInspectionPort.inspect({ projectDocument, targetIds: [] });
+            return inspect({ projectDocument, targetIds: [] });
         } catch {
             return null;
         }

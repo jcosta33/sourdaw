@@ -1,7 +1,9 @@
 import { type RecordingSession } from './recordingSession';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 
-export function cleanupNodesForRecordingSession(session: RecordingSession): void {
+export function cleanupNodesForRecordingSession(
+    session: Pick<RecordingSession, 'recordingNode' | 'sourceNode' | 'mediaStream'>
+): void {
     if (session.recordingNode) {
         session.recordingNode.port.onmessage = null;
         session.recordingNode.disconnect();

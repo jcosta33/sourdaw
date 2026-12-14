@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
@@ -55,6 +56,10 @@ import {
 import { landProjectEdit } from './landProjectEdit';
 import { configureMetricGoalProject, metricGoalAudioBuffer, resetMetricGoalProject } from './metricGoalWorkflowFixture';
 import { seedSavableProject, writeProjectSave, moveTrackFader } from './projectSaveFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -245,7 +250,7 @@ function scriptPlanningTurns(turns: readonly ScriptedPlanningTurn[]): ProviderRe
         if (turn === undefined) {
             throw new Error(`Expected at most ${String(turns.length)} provider turns`);
         }
-        return { status: 'complete', toolCalls: turn(request) };
+        return { status: 'complete', toolCalls: turn(request), proposal: null };
     });
     return requests;
 }

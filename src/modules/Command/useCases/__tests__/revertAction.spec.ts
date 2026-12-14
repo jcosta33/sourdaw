@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillProductionBriefAdmissionPort, fillUndoReplayPreparationPort } from '../../__tests__/fillRegisteredPorts';
 import {
     AppActionCommittedError,
     AppActionConflictError,
@@ -13,6 +14,11 @@ import {
 import { undoStore } from '../../stores/undoStore';
 import { getActionReplayStatus } from '../getActionReplayStatus';
 import { revertAction } from '../revertAction';
+
+beforeEach(() => {
+    fillProductionBriefAdmissionPort();
+    fillUndoReplayPreparationPort();
+});
 
 type TestHistoryEntry = {
     id: string;

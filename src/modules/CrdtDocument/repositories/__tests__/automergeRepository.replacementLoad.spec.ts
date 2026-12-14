@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+
 import { TransactionalPersistence } from '../../testing/transactionalPersistence';
 import { compactProject } from '../../useCases/compactProject';
 import { loadCrdtProject } from '../../useCases/loadCrdtProject';
@@ -63,6 +65,7 @@ async function loadRootOnlyProject(): Promise<void> {
  */
 describe('AutomergeRepository replacement load authority', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         ControlledWorker.reset();
         vi.stubGlobal('Worker', ControlledWorker);
         mocks.openDatabase.mockReset();

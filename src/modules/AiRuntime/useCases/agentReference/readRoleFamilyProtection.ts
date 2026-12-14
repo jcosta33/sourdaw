@@ -7,6 +7,7 @@ import { findAgentReferenceNameSpans } from './findAgentReferenceNameSpans';
 import { findNamedRoleFamilies } from './findNamedRoleFamilies';
 import { PHRASED_ROLES } from './phrasedRoles';
 import { CONNECTIVE_WORDS, KIND_NOUNS, protectionObjectForms, type Token } from './protectionObjectForms';
+import { STATED_NAME_FORMS } from './readStatedNaming';
 
 /** The kind nouns a role family word may carry ("the drum tracks", "the vocal bus"). */
 const FAMILY_KIND_NOUNS: ReadonlySet<string> = new Set([
@@ -42,7 +43,7 @@ export type RoleTrackIds = (predicate: { roleFamily: SemanticCommandListRoleFami
 function readRolePhrase(words: readonly string[]): string | undefined {
     const phrase = words.join(' ');
     return PHRASED_ROLES.find((role) =>
-        findAgentReferenceNameSpans(phrase, role, 'with-number-forms', []).some(
+        findAgentReferenceNameSpans(phrase, role, STATED_NAME_FORMS, []).some(
             (span) => span.start === 0 && span.end === phrase.length
         )
     );

@@ -68,7 +68,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The thread's messages from the oldest of its last `THREAD_CONTEXT_MAX_TURNS` requests onward. */
-function readThreadWindow(messages: readonly ChatMessage[]): readonly ChatMessage[] {
+export function readThreadWindow(messages: readonly ChatMessage[]): readonly ChatMessage[] {
     const requestIndexes = messages.flatMap((message, index) => (message.role === 'user' ? [index] : []));
     if (requestIndexes.length <= THREAD_CONTEXT_MAX_TURNS) {
         return messages;
@@ -161,7 +161,10 @@ function deltasOfPreview(preview: MeasuredPreview | undefined): ThreadMeasuredDe
  * group in neither (a later edit emptied `future`, the size cap or a cleared history dropped
  * `past`), and a batch with no revert group, whose entries the history never holds by group.
  */
-function readStanding(receipt: AgentRunReceipt, sources: ThreadContextSources): ThreadCommitStanding {
+export function readThreadCommitStanding(
+    receipt: AgentRunReceipt,
+    sources: Pick<ThreadContextSources, 'pastGroupIds' | 'futureGroupIds'>
+): ThreadCommitStanding {
     const groupId = receipt.revertGroupId;
     if (groupId === null) {
         return 'unknown';
@@ -217,7 +220,7 @@ function readConfirmedCommit(
         confirmationId: confirmation.id,
         ...interpretationForRun(run, confirmation.creativeAuthorityIds),
         receiptIds: [receipt.receiptIdentity],
-        standing: readStanding(receipt, sources),
+        standing: readThreadCommitStanding(receipt, sources),
         commands: commandsOfSnapshot(confirmation.approvalSnapshot),
         measuredDeltas: deltasOfPreview(confirmation.approvalSnapshot.measuredPreview),
     };
@@ -246,7 +249,7 @@ function readDirectCommit(message: ChatMessage, sources: ThreadContextSources): 
         batchId,
         ...interpretationForRun(run, run?.creativeAuthorityIds),
         receiptIds: [receipt.receiptIdentity],
-        standing: readStanding(receipt, sources),
+        standing: readThreadCommitStanding(receipt, sources),
         commands: (group?.actions ?? []).map((action) => ({ name: action.actionType, label: action.label })),
         measuredDeltas: [],
     };

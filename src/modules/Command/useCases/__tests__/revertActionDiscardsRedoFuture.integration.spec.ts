@@ -25,6 +25,7 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
@@ -37,6 +38,10 @@ import { revertAction } from '../revertAction';
 import { syncActionReplayMetadata } from '../syncActionReplayMetadata';
 import { undo } from '../undo';
 import { undoReplayPreparationPort } from '../undoReplayPreparationPort';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Issue 6692: an out-of-order revert from the action history is a new edit, so a
 // later redo must not replay an undone relative forward (reorderSection) over the
@@ -91,7 +96,6 @@ describe('revertAction discards the redo future once its inverse lands', () => {
     });
 
     afterEach(() => {
-        undoReplayPreparationPort.setProvider(null);
         unsubscribeFromHistory();
         unsubscribeFromHistory = () => undefined;
         clearActionHistory();

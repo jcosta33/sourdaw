@@ -16,13 +16,13 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { type ActionHandler, type AppAction, type HandlerAfterCommit } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandBatchPreviewPort } from '../commandBatchPreviewPort';
 import { commandProjectDivergencePort } from '../commandProjectDivergencePort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
-import { commandTrackDefaultsPort } from '../commandTrackDefaultsPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
 import { executeAppActionBatch } from '../executeAppActionBatch';
@@ -184,6 +184,10 @@ function createHandler<Action extends AppAction>(input: {
     };
 }
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 describe('command execution outcome vocabulary', () => {
     describe('published terminal statuses', () => {
         it('pins the canonical batch terminal statuses', () => {
@@ -247,7 +251,6 @@ describe('command execution outcome vocabulary', () => {
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
             productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
-            commandTrackDefaultsPort.setTrackColorProvider(null);
             clearHandlerRegistry();
         });
 
@@ -599,7 +602,6 @@ describe('command execution outcome vocabulary', () => {
         afterEach(() => {
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
-            commandProjectRevisionPort.setProvider(null);
             productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
             clearHandlerRegistry();
         });

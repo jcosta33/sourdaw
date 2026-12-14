@@ -264,6 +264,9 @@ impl FormantFilter {
     /// `resonance` here controls the Q scaling (higher = more resonant formants).
     #[inline]
     pub fn process(&mut self, input: f32, morph: f32, resonance: f32, sample_rate: f32) -> f32 {
+        let sample_rate = sample_rate.max(1.0);
+        let max_freq = sample_rate * 0.45;
+        let min_freq = 20.0_f32.min(max_freq);
         let morph = morph.clamp(0.0, 3.999);
         let idx = morph as usize;
         let frac = morph - idx as f32;
@@ -276,30 +279,31 @@ impl FormantFilter {
         };
 
         let mut out = 0.0f32;
-        let q_scale = 0.5 + resonance * 0.3; // resonance affects bandwidth
+        let q_scale = (0.5 + resonance.max(0.0) * 0.3).max(0.1); // resonance affects bandwidth
 
         for f in 0..3 {
             // Interpolate formant parameters between adjacent vowels
-            let freq = FORMANT_FREQS[idx][f] * (1.0 - frac) + FORMANT_FREQS[next][f] * frac;
+            let freq = (FORMANT_FREQS[idx][f] * (1.0 - frac) + FORMANT_FREQS[next][f] * frac)
+                .clamp(min_freq, max_freq);
             let bw = (FORMANT_BW[idx][f] * (1.0 - frac) + FORMANT_BW[next][f] * frac) / q_scale;
             let gain = FORMANT_GAIN[idx][f] * (1.0 - frac) + FORMANT_GAIN[next][f] * frac;
 
-            // 2nd-order bandpass biquad (peaking EQ style)
+            // RBJ constant-0dB-peak 2nd-order bandpass biquad
             let w0 = core::f32::consts::TAU * freq / sample_rate;
             let cos_w0 = w0.cos();
             let sin_w0 = w0.sin();
-            let alpha = sin_w0 * (freq / bw).max(0.1) * 0.5; // Q = freq/bw
+            let q = (freq / bw.max(1.0)).max(0.1);
+            let alpha = sin_w0 / (2.0 * q);
 
             let a0_inv = 1.0 / (1.0 + alpha);
-            let b1 = 0.0;
             let b0 = alpha * a0_inv;
             let a1 = -2.0 * cos_w0 * a0_inv;
             let a2 = (1.0 - alpha) * a0_inv;
 
-            // Direct form II transposed
+            // Direct form II transposed (b1 = 0, b2 = -b0)
             let y = b0 * driven + self.bp[f][0];
-            self.bp[f][0] = b1 * driven - a1 * y + self.bp[f][1];
-            self.bp[f][1] = -b0 * driven - a2 * y; // b2 = -b0 for bandpass
+            self.bp[f][0] = flush_denormal(-a1 * y + self.bp[f][1]);
+            self.bp[f][1] = flush_denormal(-b0 * driven - a2 * y);
 
             out += y * gain;
         }
@@ -407,7 +411,7 @@ impl Default for Ms20Filter {
     }
 }
 
-/// Oberheim SEM filter — 12dB/oct state variable with continuous LP→BP→Notch→HP morph.
+/// Oberheim SEM filter — 12dB/oct state variable with continuous LP→Notch→HP morph.
 /// Gentler slope than Moog, creamy character from internal soft-clipping.
 #[derive(Clone)]
 pub struct SemFilter {
@@ -434,8 +438,8 @@ impl SemFilter {
         self.ic2eq = 0.0;
     }
 
-    /// Process one sample. `morph` controls filter character:
-    /// 0.0=LP, 0.25=BP(low), 0.5=Notch, 0.75=BP(high), 1.0=HP
+    /// Process one sample. `morph` sweeps continuously across:
+    /// 0.0 = LP, 0.5 = Notch (LP + HP), 1.0 = HP.
     #[inline]
     pub fn process(
         &mut self,
@@ -445,8 +449,11 @@ impl SemFilter {
         morph: f32,
         sample_rate: f32,
     ) -> f32 {
-        let g = (core::f32::consts::PI * cutoff.clamp(20.0, 20000.0) / sample_rate).tan();
-        let k = 2.0 - resonance.clamp(0.0, 2.0); // invert: high resonance = low damping
+        let sample_rate = sample_rate.max(1.0);
+        let max_cutoff = (sample_rate * 0.45).min(20_000.0);
+        let min_cutoff = 20.0_f32.min(max_cutoff);
+        let g = (core::f32::consts::PI * cutoff.clamp(min_cutoff, max_cutoff) / sample_rate).tan();
+        let k = 1.0 / resonance.clamp(0.5, 20.0);
 
         let x = if self.drive > 0.001 {
             fast_tanh(input * (1.0 + self.drive))
@@ -454,19 +461,21 @@ impl SemFilter {
             input
         };
 
-        // SVF core (same as TPT but we extract all outputs)
+        // TPT SVF core (same topology as SvfFilter and Ms20Filter)
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let a2 = g * a1;
+        let a3 = g * a2;
         let v3 = x - self.ic2eq;
-        let v1 = (self.ic1eq * k + v3) / (1.0 + k * g + g * g);
-        let v2 = self.ic2eq + g * v1;
+        let v1 = a1 * self.ic1eq + a2 * v3;
+        let v2 = self.ic2eq + a2 * self.ic1eq + a3 * v3;
         self.ic1eq = flush_denormal(2.0 * v1 - self.ic1eq);
         self.ic2eq = flush_denormal(2.0 * v2 - self.ic2eq);
 
-        // All four outputs
         let lp = v2;
         let hp = x - k * v1 - v2;
         let notch = lp + hp; // notch = LP + HP
 
-        // Continuous morph
+        // Continuous LP → Notch → HP morph
         let m = morph.clamp(0.0, 1.0);
         if m <= 0.5 {
             let t = m * 2.0;
@@ -486,7 +495,30 @@ impl Default for SemFilter {
 
 #[cfg(test)]
 mod tests {
-    use super::Ms20Filter;
+    use super::{FormantFilter, Ms20Filter, SemFilter};
+
+    fn measure_sine_peak(
+        mut render_sample: impl FnMut(f32) -> f32,
+        freq: f32,
+        sample_rate: f32,
+    ) -> f32 {
+        let settle_frames = 8_192;
+        let measure_frames = 4_096;
+        let phase_inc = core::f32::consts::TAU * freq / sample_rate;
+        let mut peak = 0.0_f32;
+        for frame in 0..(settle_frames + measure_frames) {
+            let input = (frame as f32 * phase_inc).sin();
+            let output = render_sample(input);
+            assert!(
+                output.is_finite(),
+                "filter diverged to {output} at frame {frame} for {freq} Hz"
+            );
+            if frame >= settle_frames {
+                peak = peak.max(output.abs());
+            }
+        }
+        peak
+    }
 
     #[test]
     fn ms20_state_remains_finite_after_near_zero_excitation() {
@@ -507,5 +539,214 @@ mod tests {
             peak < 1e-6,
             "near-zero excitation grew to {peak}; the filter state is unstable"
         );
+    }
+
+    #[test]
+    fn sem_filter_remains_finite_and_bounded_across_legal_resonances_and_cutoffs() {
+        let sample_rate = 44_100.0_f32;
+        let resonances = [0.5_f32, 0.707, 1.0, 2.0, 4.0, 10.0, 20.0];
+        let cutoffs = [200.0_f32, 1_000.0, 18_000.0, 20_000.0];
+        let morphs = [0.0_f32, 0.5, 1.0];
+
+        for &res in &resonances {
+            for &cutoff in &cutoffs {
+                for &morph in &morphs {
+                    let mut filter = SemFilter::new();
+                    let mut max_abs = 0.0_f32;
+                    let mut tail_peak = 0.0_f32;
+
+                    for frame in 0..2_048 {
+                        let input = if frame == 0 { 1.0 } else { 0.0 };
+                        let output = filter.process(input, cutoff, res, morph, sample_rate);
+                        assert!(
+                            output.is_finite() && output.abs() < 100.0,
+                            "SemFilter diverged at frame {frame} (res={res}, cutoff={cutoff}, morph={morph}): {output}"
+                        );
+                        max_abs = max_abs.max(output.abs());
+                        if frame >= 1_536 {
+                            tail_peak = tail_peak.max(output.abs());
+                        }
+                    }
+
+                    assert!(
+                        max_abs > 0.0,
+                        "SemFilter produced silence (res={res}, cutoff={cutoff}, morph={morph})"
+                    );
+                    if cutoff == 1_000.0 && res <= 4.0 {
+                        assert!(
+                            tail_peak < 1e-2,
+                            "SemFilter failed to damp impulse tail (res={res}, cutoff={cutoff}, morph={morph}): tail_peak={tail_peak}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sem_filter_dc_response_and_resonant_peak_scale_with_resonance() {
+        let sample_rate = 48_000.0_f32;
+        let cutoff = 1_000.0_f32;
+
+        // DC passes in LP (morph=0.0) and Notch (morph=0.5), attenuated in HP (morph=1.0).
+        let mut lp_filter = SemFilter::new();
+        let mut notch_filter = SemFilter::new();
+        let mut hp_filter = SemFilter::new();
+        let mut lp_dc = 0.0_f32;
+        let mut notch_dc = 0.0_f32;
+        let mut hp_dc = 0.0_f32;
+        for _ in 0..4_096 {
+            lp_dc = lp_filter.process(1.0, cutoff, 1.0, 0.0, sample_rate);
+            notch_dc = notch_filter.process(1.0, cutoff, 1.0, 0.5, sample_rate);
+            hp_dc = hp_filter.process(1.0, cutoff, 1.0, 1.0, sample_rate);
+        }
+        assert!(
+            (lp_dc - 1.0).abs() < 1e-3,
+            "SemFilter LP DC gain should be ~1.0, got {lp_dc}"
+        );
+        assert!(
+            (notch_dc - 1.0).abs() < 1e-3,
+            "SemFilter Notch DC gain should be ~1.0, got {notch_dc}"
+        );
+        assert!(
+            hp_dc.abs() < 1e-3,
+            "SemFilter HP DC gain should be ~0.0, got {hp_dc}"
+        );
+
+        // Notch mode attenuates the cutoff frequency.
+        let mut notch_at_cutoff = SemFilter::new();
+        let notch_peak = measure_sine_peak(
+            |x| notch_at_cutoff.process(x, cutoff, 1.0, 0.5, sample_rate),
+            cutoff,
+            sample_rate,
+        );
+        assert!(
+            notch_peak < 0.05,
+            "SemFilter Notch should reject cutoff frequency, got peak {notch_peak}"
+        );
+
+        // In LP mode, peak gain at cutoff increases proportionally with resonance across 0.707..=20.0.
+        let measure_lp_cutoff_peak = |res: f32| {
+            let mut filter = SemFilter::new();
+            measure_sine_peak(
+                |x| filter.process(x, cutoff, res, 0.0, sample_rate),
+                cutoff,
+                sample_rate,
+            )
+        };
+        let peak_q07 = measure_lp_cutoff_peak(0.707);
+        let peak_q2 = measure_lp_cutoff_peak(2.0);
+        let peak_q8 = measure_lp_cutoff_peak(8.0);
+        let peak_q20 = measure_lp_cutoff_peak(20.0);
+
+        assert!(
+            (peak_q07 - 0.707).abs() < 0.05,
+            "SemFilter LP cutoff gain at Q=0.707 should be ~0.707, got {peak_q07}"
+        );
+        assert!(
+            (peak_q2 - 2.0).abs() < 0.15,
+            "SemFilter LP cutoff gain at Q=2.0 should be ~2.0, got {peak_q2}"
+        );
+        assert!(
+            (peak_q8 - 8.0).abs() < 0.5,
+            "SemFilter LP cutoff gain at Q=8.0 should be ~8.0, got {peak_q8}"
+        );
+        assert!(
+            peak_q20 > peak_q8 * 2.0 && peak_q20 < 22.0,
+            "SemFilter LP cutoff gain at Q=20.0 should scale near 20.0, got {peak_q20} (Q=8 was {peak_q8})"
+        );
+    }
+
+    #[test]
+    fn formant_filter_vowel_a_peaks_at_formants_and_sharpens_with_resonance() {
+        let sample_rate = 48_000.0_f32;
+        let morph_a = 0.0_f32; // Vowel A: F1=800 Hz (gain 1.0), F2=1150 Hz (gain 0.5), F3=2900 Hz
+
+        let measure = |freq: f32, resonance: f32| {
+            let mut filter = FormantFilter::new();
+            measure_sine_peak(
+                |x| filter.process(x, morph_a, resonance, sample_rate),
+                freq,
+                sample_rate,
+            )
+        };
+
+        let f1_low_res = measure(800.0, 1.0);
+        let f2_low_res = measure(1_150.0, 1.0);
+        let off_low_250 = measure(250.0, 1.0);
+        let off_low_1800 = measure(1_800.0, 1.0);
+
+        assert!(
+            f1_low_res > 0.85 && f1_low_res < 1.3,
+            "Vowel A F1 (800 Hz) should peak near unity gain, got {f1_low_res}"
+        );
+        assert!(
+            f2_low_res > 0.4,
+            "Vowel A F2 (1150 Hz) should have clear formant response, got {f2_low_res}"
+        );
+        assert!(
+            off_low_250 < f1_low_res * 0.25,
+            "Off-formant 250 Hz ({off_low_250}) should be strongly attenuated vs F1 ({f1_low_res})"
+        );
+        assert!(
+            off_low_1800 < f1_low_res * 0.35 && off_low_1800 < f2_low_res * 0.6,
+            "Off-formant 1800 Hz ({off_low_1800}) should be attenuated vs F1 ({f1_low_res}) and F2 ({f2_low_res})"
+        );
+
+        // Increasing resonance must narrow/sharpen selectivity (lower off-formant leakage),
+        // while keeping the F1 peak near unity (constant-0dB-peak RBJ bandpass).
+        let f1_high_res = measure(800.0, 10.0);
+        let off_high_250 = measure(250.0, 10.0);
+        let off_high_1800 = measure(1_800.0, 10.0);
+
+        assert!(
+            f1_high_res > 0.85 && f1_high_res < 1.25,
+            "Vowel A F1 peak should stay near unity at high resonance, got {f1_high_res}"
+        );
+        assert!(
+            off_high_250 < off_low_250 * 0.5,
+            "Higher resonance must narrow formant skirts at 250 Hz: res=10 ({off_high_250}) vs res=1 ({off_low_250})"
+        );
+        assert!(
+            off_high_1800 < off_low_1800 * 0.5,
+            "Higher resonance must narrow formant skirts at 1800 Hz: res=10 ({off_high_1800}) vs res=1 ({off_low_1800})"
+        );
+    }
+
+    #[test]
+    fn formant_filter_clamps_below_nyquist_and_flushes_denormals() {
+        // Low sample rate where F3 (2900 Hz) exceeds Nyquist (2000 Hz at 4000 Hz SR).
+        for &morph in &[0.0_f32, 1.0, 2.0, 3.0, 4.0] {
+            let mut filter = FormantFilter::new();
+            for frame in 0..1_024 {
+                let input = if frame == 0 { 1.0 } else { 0.0 };
+                let output = filter.process(input, morph, 4.0, 4_000.0);
+                assert!(
+                    output.is_finite() && output.abs() < 10.0,
+                    "FormantFilter diverged at low SR (morph={morph}, frame={frame}): {output}"
+                );
+            }
+        }
+
+        // Subnormal state flush: decaying impulse followed by silence must decay to the
+        // normal-float floor without ever entering the IEEE-754 subnormal range.
+        let mut filter = FormantFilter::new();
+        let _ = filter.process(1e-30, 0.0, 1.0, 48_000.0);
+        for frame in 0..16_384 {
+            let output = filter.process(0.0, 0.0, 1.0, 48_000.0);
+            assert!(output.is_finite());
+            for (band, state) in filter.bp.iter().enumerate() {
+                assert!(
+                    !state[0].is_subnormal() && !state[1].is_subnormal(),
+                    "FormantFilter band {band} entered subnormal state at frame {frame}: {state:?}"
+                );
+            }
+        }
+        for (band, state) in filter.bp.iter().enumerate() {
+            assert!(
+                state[0].abs() < 1e-35 && state[1].abs() < 1e-35,
+                "FormantFilter band {band} failed to decay to the denormal boundary: {state:?}"
+            );
+        }
     }
 }

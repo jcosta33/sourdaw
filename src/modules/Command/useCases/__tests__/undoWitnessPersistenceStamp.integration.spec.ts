@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import {
@@ -28,6 +29,7 @@ import {
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { hydrateUndoStoreFromSession, undoStore } from '../../stores/undoStore';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
@@ -39,6 +41,11 @@ import { redo } from '../redo';
 import { stampSessionUndoWitness } from '../stampSessionUndoWitness';
 import { undo } from '../undo';
 import { validateVersionedCommandArguments } from '../versionedCommandArgumentKeys';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 type SetTempoAction = Extract<AppAction, { type: 'setTempo' }>;
 
@@ -189,7 +196,6 @@ describe('Command undo witness persistence stamp integration (#3331)', () => {
         clearCrdtActionHistory();
         await flushPendingFrame();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
-        sessionUndoWitnessStampPort.setProvider(null);
         removeCrdtDoc('root');
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         vi.restoreAllMocks();

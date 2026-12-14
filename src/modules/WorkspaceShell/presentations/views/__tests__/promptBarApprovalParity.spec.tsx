@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { act, fireEvent, render, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -66,6 +67,7 @@ function submit(route: 'text' | 'preset') {
 describe('Prompt Bar canonical approval parity', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
+        fillCommandRegisteredPorts();
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: { request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()) },
@@ -103,7 +105,6 @@ describe('Prompt Bar canonical approval parity', () => {
         cleanup();
         vi.restoreAllMocks();
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
         vi.unstubAllGlobals();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);

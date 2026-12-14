@@ -1,6 +1,7 @@
 import { change } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -68,6 +69,10 @@ import {
 } from './highLevelIntentWorkflowFixture';
 import { literalMetricIntakeTurn, readMetricPublication } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -147,7 +152,11 @@ const mocks = vi.hoisted(() => {
         executeBatchError: { value: null as Error | null },
         fetch: vi.fn<typeof fetch>(),
         generateWebLlmCompletion: vi.fn(),
-        initializeTrackStripFromSnapshot: vi.fn<typeof initializeTrackStripFromSnapshot>(() => ({
+        initializeTrackStripFromSnapshot: vi.fn<
+            (
+                ...args: Parameters<typeof initializeTrackStripFromSnapshot>
+            ) => ReturnType<typeof initializeTrackStripFromSnapshot>
+        >(() => ({
             acceptance: 'accepted',
             application: 'applied',
             correlation: { appRevision: 0, projectRevision: 'workflow-test-revision' },
@@ -823,7 +832,6 @@ describe('stem import and starting mix workflow', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         transportStore.set({ ...defaultTransportState });
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();

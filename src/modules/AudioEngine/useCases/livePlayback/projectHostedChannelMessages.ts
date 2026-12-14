@@ -19,7 +19,7 @@
  * addressed to one; channel pressure has no stored row and so no producer.
  */
 
-import { type MidiStoreState } from '#/modules/MIDI/stores';
+import { resolveFrozenMidiControllerPasses, type MidiStoreState } from '#/modules/MIDI/stores';
 
 import { type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
 import {
@@ -50,12 +50,25 @@ type ProjectHostedChannelMessagesInput = Readonly<{
     span: Readonly<{ startSeconds: number; endSeconds: number }>;
 }>;
 
+type StoredRowPass = Parameters<OfflineChannelBendProjector>[0]['clips'][number];
+
 /**
- * A frozen take keeps its rows in the source window it was frozen from rather
- * than in the clip maps, so a clip carrying one sends no stored controller.
+ * The passes whose stored rows a clip plays, in posting order. A frozen take
+ * keeps its rows in the source window it was frozen from rather than in the
+ * clip maps, so it plays one pass per repeat read from that window, as the
+ * live scheduler plays it; any other clip is one pass over its own rows.
  */
-function storedRowClips(clips: readonly ResolvedClip[]): readonly ResolvedClip[] {
-    return clips.filter((clip) => !clip.midiTakeSource);
+function storedRowPasses(clip: ResolvedClip, source: HostedChannelMessageSource): readonly StoredRowPass[] {
+    if (clip.midiTakeSource) {
+        return resolveFrozenMidiControllerPasses(clip);
+    }
+    return [
+        {
+            clip,
+            controlChanges: source.ccByClipId[clip.id] ?? [],
+            pitchBends: source.pitchBendByClipId[clip.id] ?? [],
+        },
+    ];
 }
 
 function frameAt(time: number, sampleRate: number): number {
@@ -63,18 +76,20 @@ function frameAt(time: number, sampleRate: number): number {
 }
 
 function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
-    const { projectClipControllers, ccByClipId } = input.source;
+    const { projectClipControllers } = input.source;
     if (!projectClipControllers) {
         return [];
     }
-    const moves = storedRowClips(input.clips).flatMap((clip) =>
-        projectClipControllers({
-            controlChanges: ccByClipId[clip.id] ?? [],
-            clip,
-            fromBeat: clip.startBeat,
-            toBeat: clip.endBeat,
-        }).map((move) => ({ move, time: input.projectBeatToSeconds(move.beat) }))
-    );
+    const moves = input.clips
+        .flatMap((clip) => storedRowPasses(clip, input.source))
+        .flatMap((pass) =>
+            projectClipControllers({
+                controlChanges: pass.controlChanges,
+                clip: pass.clip,
+                fromBeat: pass.clip.startBeat,
+                toBeat: pass.clip.endBeat,
+            }).map((move) => ({ move, time: input.projectBeatToSeconds(move.beat) }))
+        );
     // A clip's closing-line lift plays ahead of the moves of a clip starting on
     // that frame, as the live scheduler posts them, so the clip that follows
     // has the last word. The sort is stable, so each clip keeps its own order.
@@ -91,17 +106,13 @@ function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGrap
 }
 
 function bendMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
-    const { projectChannelBend, ccByClipId, pitchBendByClipId } = input.source;
+    const { projectChannelBend } = input.source;
     if (!projectChannelBend) {
         return [];
     }
-    const clips = storedRowClips(input.clips).flatMap((clip) => {
-        const pitchBends = pitchBendByClipId[clip.id];
-        if (!pitchBends?.length) {
-            return [];
-        }
-        return [{ clip, controlChanges: ccByClipId[clip.id] ?? [], pitchBends }];
-    });
+    const clips = input.clips
+        .flatMap((clip) => storedRowPasses(clip, input.source))
+        .filter((pass) => pass.pitchBends.length > 0);
     if (clips.length === 0) {
         return [];
     }

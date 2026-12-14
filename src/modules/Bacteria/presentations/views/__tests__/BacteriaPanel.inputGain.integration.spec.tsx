@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -41,6 +42,10 @@ import { bacteriaStore, setBacteriaSnapshotValues } from '../../../stores/bacter
 import { applyBacteriaMorphWithAudio } from '../../../useCases/bacteriaParamBridge/applyBacteriaMorph';
 import { BacteriaPanel } from '../BacteriaPanel';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 const DEVICE_ID = 'bacteria-input';
 const OTHER_DEVICE_ID = 'other-bacteria-input';
 const TRACK_ID = 'input-track';
@@ -71,7 +76,7 @@ const noActionHistoryMetadataPort = {
     clear: () => undefined,
 };
 
-function bacteriaTrack(): Track {
+function bacteriaTrack(parameterValues: Record<string, number> = {}): Track {
     return {
         id: TRACK_ID,
         name: 'Guitar',
@@ -89,7 +94,7 @@ function bacteriaTrack(): Track {
                 name: 'Bacteria',
                 type: 'bacteria',
                 bypassed: false,
-                parameterValues: {},
+                parameterValues,
             },
             {
                 id: OTHER_DEVICE_ID,
@@ -209,7 +214,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
     expect(undoDepth()).toBe(0);
 }
 
-describe('Bacteria Play Input gain', () => {
+describe('Bacteria panel parameter writes', () => {
     beforeEach(async () => {
         engineWrites.mockClear();
         notices.mockClear();
@@ -251,6 +256,64 @@ describe('Bacteria Play Input gain', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    it('hydrates Lab controls and sends edits to the mounted Bacteria on an unselected track', async () => {
+        const knobs = [
+            { label: 'LFO 1', param: 'lfo1Rate', saved: 3.25, key: 'ArrowUp', edited: 3.26 },
+            { label: 'Amt 1', param: 'lfo1Amount', saved: 0.31, key: 'ArrowDown', edited: 0.3 },
+            { label: 'LFO 2', param: 'lfo2Rate', saved: 1.75, key: 'ArrowDown', edited: 1.74 },
+            { label: 'Amt 2', param: 'lfo2Amount', saved: 0, key: 'ArrowUp', edited: 0.01 },
+            { label: 'Env Atk', param: 'envFollowerAttack', saved: 13.5, key: 'ArrowUp', edited: 13.6 },
+            { label: 'Env Rel', param: 'envFollowerRelease', saved: 350, key: 'ArrowDown', edited: 349 },
+            { label: 'Steps', param: 'stepSeqSteps', saved: 9, key: 'ArrowUp', edited: 10 },
+            { label: 'Step Hz', param: 'stepSeqRate', saved: 6.5, key: 'ArrowDown', edited: 6 },
+        ];
+        const track = bacteriaTrack({
+            ...Object.fromEntries(knobs.map(({ param, saved }) => [param, saved])),
+            lfo1Shape: 3,
+            lfo2Shape: 2,
+        });
+        trackStore.set({
+            tracks: [track, { ...track, id: 'selected-track', name: 'Bass', devices: [] }],
+            selectedTrackId: 'selected-track',
+            ghostClips: [],
+        });
+
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Lab', pressed: false }));
+        expect(screen.getByRole('button', { name: 'Lab', pressed: true })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'LFO1 Sq', pressed: true })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'LFO2 Saw', pressed: true })).toBeInTheDocument();
+
+        for (const { label, saved } of knobs) {
+            expect(screen.getByRole('slider', { name: label })).toHaveAttribute('aria-valuenow', String(saved));
+        }
+        expect(engineWrites).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'LFO1 S&H' }));
+        fireEvent.click(screen.getByRole('button', { name: 'LFO2 Sin' }));
+        for (const { label, key } of knobs) {
+            fireEvent.keyDown(screen.getByRole('slider', { name: label }), { key });
+        }
+
+        const editedParameters = {
+            ...Object.fromEntries(knobs.map(({ param, edited }) => [param, edited])),
+            lfo1Shape: 4,
+            lfo2Shape: 0,
+        };
+        await waitFor(() => expect(rawParameterValues()).toEqual(editedParameters));
+        expect(engineWrites).toHaveBeenCalledTimes(Object.keys(editedParameters).length);
+        for (const [param, value] of Object.entries(editedParameters)) {
+            expect(engineWrites).toHaveBeenCalledWith(TRACK_ID, DEVICE_ID, param, value);
+        }
+        expect(rawParameterValues(OTHER_DEVICE_ID)).toEqual({ [INPUT]: -6 });
+        expect(trackStore.value?.selectedTrackId).toBe('selected-track');
+        expect(screen.getByRole('button', { name: 'LFO1 S&H', pressed: true })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'LFO2 Sin', pressed: true })).toBeInTheDocument();
+        for (const { label, edited } of knobs) {
+            expect(screen.getByRole('slider', { name: label })).toHaveAttribute('aria-valuenow', String(edited));
+        }
     });
 
     it('previews a drag, commits it once on release, and undoes to a missing parameter', async () => {

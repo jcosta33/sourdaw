@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -30,6 +31,10 @@ import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers
 import { recordingMidiBound } from '../../../useCases/recording/recordingMidiBound';
 import { startRecording } from '../../../useCases/recording/startRecording';
 import { updateTrack } from '../../../useCases/updateTrack';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const TRACK_ID = 'track-midi';
 

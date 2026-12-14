@@ -60,6 +60,8 @@ describe('handleMidiMessage', () => {
         setTrackPanArrangement: vi.fn(),
         setDeviceParameter: vi.fn(),
         setFermenterMappedParam: vi.fn(),
+        // Stands in for Fermenter's `findFermenterDevice`, whose own spec pins the type match.
+        findFermenterDevice: (devices: Track['devices']) => devices.find((device) => device.type === 'fermenter'),
         recordAutomationValue: vi.fn(),
         getTransportIsPlaying: vi.fn(() => false),
         getTransportPlayheadPosition: vi.fn(() => 0),

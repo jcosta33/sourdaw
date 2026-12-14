@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getPluginById } from '#/modules/Arrangement/useCases';
@@ -30,6 +31,10 @@ import { setGrandBouleMasterGain } from '../setGrandBouleMasterGain';
 import { setGrandBouleRadiationParam } from '../setGrandBouleRadiationParam';
 import { setGrandBouleSoundboardSend } from '../setGrandBouleSoundboardSend';
 import { setGrandBouleSympatheticSend } from '../setGrandBouleSympatheticSend';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The load-bearing guards for Grand Boule knob persistence: move a Mix knob, reload
@@ -194,7 +199,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         stopTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         updateDeviceParam: (_trackId: string, _deviceId: string, paramId: string, value: number) => {
             engineWrites.push({ paramId, value });

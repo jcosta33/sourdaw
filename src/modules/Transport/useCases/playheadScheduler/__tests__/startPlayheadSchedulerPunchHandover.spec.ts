@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
+
 import { defaultTransportState } from '../../../models/TransportState';
 import { pausePlayback } from '../../transportControls/pausePlayback';
 import { recordingLifecycle } from '../../transportControls/recordingLifecycle';
@@ -253,7 +255,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         startNoteExpression: vi.fn(),
         relocateNoteExpression: vi.fn(),
         projectNoteExpressionCurves: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         getAudioContext: () => audioContextStub,
         getCurrentTime: () => ctxTime.now,
@@ -437,6 +439,7 @@ async function runIntoPunchRegion(): Promise<void> {
 
 describe('punch ownership across a Pause handover (issue #5272)', () => {
     beforeEach(() => {
+        fillTransportRegisteredPorts();
         ctxTime.now = 0;
         schedulerTickSequence = 0;
         transportStoreState.value = punchingState();

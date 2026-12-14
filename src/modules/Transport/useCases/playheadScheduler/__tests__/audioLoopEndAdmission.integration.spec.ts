@@ -121,6 +121,9 @@ describe('audio admission at an off-grid transport loop end', () => {
         );
         runtime = await importRuntime();
         runtime.devices.registerDeviceEnginePorts();
+        // Imported here, after the AudioContext stub, so the fill's barrels do not construct the singleton earlier.
+        const { fillActionDispatchRegisteredPorts } = await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        fillActionDispatchRegisteredPorts();
         setupComplete = true;
     }, 30_000);
 

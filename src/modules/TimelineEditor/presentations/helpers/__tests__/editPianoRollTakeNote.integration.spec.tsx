@@ -3,6 +3,7 @@ import { createElement, useRef } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -52,6 +53,10 @@ import {
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../editPianoRollTakeNote';
 import { ROW_HEIGHT } from '../pianoRollConstants';
 import { movePianoRollTakeRows } from '../pianoRollTakeRowActions';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),

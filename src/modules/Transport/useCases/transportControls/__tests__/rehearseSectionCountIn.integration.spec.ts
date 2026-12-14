@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -45,6 +46,10 @@ import * as playbackModule from '../startPlayback';
 import * as recordingStopModule from '../stopActiveRecording';
 import { stopPlayback } from '../stopPlayback';
 import { toggleRecording } from '../toggleRecording';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const io = vi.hoisted(() => ({
     context: null as ReturnType<typeof createMockAudioContext> | null,

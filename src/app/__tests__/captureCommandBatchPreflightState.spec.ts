@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type getProjectContext } from '#/modules/AiRuntime/useCases';
 import {
     commandBatchPreflightPort,
+    commandProjectRevisionPort,
     compileVersionedCommandBatchEnvelope,
     createVersionedCommandEnvelope,
     executeVersionedCommandBatchEnvelope,
@@ -390,6 +391,11 @@ function chordTrackSlot(liveIds: readonly string[], baseIds: readonly string[]):
 describe('captureCommandBatchPreflightState', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // The CrdtDocument barrel is mocked here, so the shared fill cannot read production's authority from it.
+        commandProjectRevisionPort.setProvider(() => mocks.captureProjectRevision());
+        commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(
+            (expectedRevision) => mocks.captureProjectRevision() === expectedRevision
+        );
         mocks.agentProjectRepairStateStore.value = null;
         mocks.captureProjectIdentity.mockReturnValue('document-identity-a');
         mocks.captureProjectRevision.mockReturnValue('document-identity-a');

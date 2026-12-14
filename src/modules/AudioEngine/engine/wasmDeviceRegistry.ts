@@ -142,8 +142,8 @@ async function waitForDeviceReady(input: WaitForDeviceReadyInput): Promise<Recor
         resolveAbort = () => resolve(null);
     });
     const handleAbort = (): void => {
-        disposeResult();
         resolveAbort();
+        disposeResult();
     };
     signal?.addEventListener('abort', handleAbort, { once: true });
 
@@ -155,6 +155,9 @@ async function waitForDeviceReady(input: WaitForDeviceReadyInput): Promise<Recor
         return readyData;
     } catch (error) {
         disposeResult();
+        if (signal?.aborted) {
+            return null;
+        }
         throw error;
     } finally {
         signal?.removeEventListener('abort', handleAbort);

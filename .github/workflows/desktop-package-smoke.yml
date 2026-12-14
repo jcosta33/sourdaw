@@ -97,7 +97,7 @@ jobs:
           SOURCES
           printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "%s";\n' \
             "$apt_input/sources.list" "$apt_input/sources.list.d" > "$apt_input/apt.conf"
-          sudo env "PATH=$PATH" "APT_CONFIG=$apt_input/apt.conf" bash scripts/aptWithoutMicrosoftFeed.sh bash -c 'apt-get update && apt-get install -y libasound2-dev xvfb xauth'
+          sudo env "PATH=$PATH" "APT_CONFIG=$apt_input/apt.conf" bash scripts/aptWithoutMicrosoftFeed.sh bash -c 'apt-get update && apt-get install -y libasound2-dev xvfb xauth libfuse2'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -126,7 +126,7 @@ jobs:
 
       - name: Launch the AppImage payload under Xvfb and scan the fixture
         if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum node scripts/smokeDesktopPackage.ts appimage "$RUNNER_TEMP/desktop-package-smoke"
+        run: xvfb-run --auto-servernum node scripts/smokeDesktopPackage.ts appimage "$RUNNER_TEMP/desktop-package-smoke" --direct-fuse
 
       - name: Upload package smoke receipts
         if: ${{ !cancelled() && steps.build-packages.outcome == 'success' }}

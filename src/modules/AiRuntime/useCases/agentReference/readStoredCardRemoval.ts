@@ -4,11 +4,18 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { readStoredCommandObjects, type ReadCommandRemoval } from '../../validators/admitProposalRefinement';
 
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { getRetractionCues } from './groundingStrategies/getRetractionCues';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
+import { maskStatedNames } from './groundingStrategies/maskStatedNames';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { restoreStandaloneRetractionCues } from './groundingStrategies/restoreStandaloneRetractionCues';
+import { withoutEnclosedNames } from './groundingStrategies/withoutEnclosedNames';
 import { proposalCommandShape } from './proposalCommandShape';
+import { readStatedName } from './readStatedName';
 import { refinementCourtesy } from './refinementCourtesy';
 import { refinementProtectionForms } from './refinementProtectionForms';
+import { refinementRemovalReading } from './refinementRemovalReading';
 import { refinementRequestReading, type ReferenceCandidate } from './refinementRequestReading';
 
 type Command = Parameters<ReadCommandRemoval>[0]['command'];
@@ -52,6 +59,7 @@ const BINDING_WORDS: ReadonlySet<string> = new Set([
     'gain',
     'fader',
     'level',
+    'bypass',
     'from',
     'of',
     'on',
@@ -77,6 +85,9 @@ function operationPattern(actionType: string): RegExp | null {
     }
     if (actionType === 'setTrackGain') {
         return /\b(?:gain|fader|level)\b/i;
+    }
+    if (actionType === 'bypassDevice') {
+        return /\bbypass\b/i;
     }
     const operation = actionType
         .match(/[A-Z][a-z]+|^[a-z]+/g)
@@ -479,6 +490,8 @@ function readCreationRemoval(input: {
 }
 
 type ProtectionScope = Parameters<typeof refinementProtectionForms.read>[1] & {
+    /** The names the refined batch gives the objects it creates or renames. */
+    statedNames: readonly string[];
     /** The verb word of each command type the refined batch adds and the card holds none of. */
     addedVerbs: ReadonlySet<string>;
 };
@@ -498,6 +511,7 @@ function readProtectionScope(
 ): ProtectionScope {
     const heldTypes = new Set(pendingActions.map((pending) => pending.type));
     return {
+        statedNames: actions.flatMap((action) => readStatedName(action.payload)),
         addedVerbs: new Set(actions.filter((action) => !heldTypes.has(action.type)).map((a) => readVerbWord(a.type))),
         candidates: refinementRequestReading.candidates(context),
         pendingIds: new Set(
@@ -544,15 +558,29 @@ function statesNoAction(
  * if it's loud"). A clause that itself removes is the removal, and one stating an action ("add an EQ")
  * asks for a change the batch answers, so neither stands beside it.
  */
+function isSplitActuallyNo(previousMasked: string | null, maskedForCues: string): boolean {
+    return (
+        previousMasked !== null &&
+        /\bactually\s*$/iu.test(previousMasked) &&
+        /^\s*no(?:\s+(?:please|thanks|thank\s+you))?[\s.!?)']*$/iu.test(maskedForCues)
+    );
+}
+
 function findUnreadQualifier(reading: readonly ClauseReading[], scope: ProtectionScope): ClauseReading | null {
     const catalog = getExecutableAppActionGroundingCatalog();
     let describesAddition = false;
+    let previousMasked: string | null = null;
     for (const clause of reading) {
-        const verdict = readClauseBesideRemoval(clause, describesAddition, scope, catalog);
+        const maskedForCues = maskRemovalClauseForCues(clause, scope.statedNames);
+        if (isSplitActuallyNo(previousMasked, maskedForCues)) {
+            return clause;
+        }
+        const verdict = readClauseBesideRemoval({ clause, describesAddition, scope, catalog, maskedForCues });
         if (verdict.unread) {
             return clause;
         }
         describesAddition = verdict.describesAddition;
+        previousMasked = maskedForCues;
     }
     return null;
 }
@@ -564,12 +592,30 @@ type ClauseBesideRemoval = {
     describesAddition: boolean;
 };
 
-function readClauseBesideRemoval(
-    clause: ClauseReading,
-    describesAddition: boolean,
-    scope: ProtectionScope,
-    catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>
-): ClauseBesideRemoval {
+function maskRemovalClauseForCues(clause: ClauseReading, statedNames: readonly string[]): string {
+    const withCreatedMasked = clause.masked.split('');
+    for (const mention of clause.mentions) {
+        if (mention.id?.startsWith('created:')) {
+            withCreatedMasked.fill(PROJECT_REFERENCE_MASK_GLYPH, mention.start, mention.end);
+        }
+    }
+    const statedMasked = withoutEnclosedNames(maskStatedNames(withCreatedMasked.join(''), statedNames));
+    return restoreStandaloneRetractionCues(clause.text, statedMasked);
+}
+
+function readClauseBesideRemoval(input: {
+    clause: ClauseReading;
+    describesAddition: boolean;
+    scope: ProtectionScope;
+    catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>;
+    maskedForCues: string;
+}): ClauseBesideRemoval {
+    const { clause, describesAddition, scope, catalog, maskedForCues } = input;
+    // A retraction withdraws the removal and the addition it follows alike, even worded as a removal
+    // ("skip it"), and a described addition's continuation ("using the published values") is never one.
+    if (getRetractionCues(maskedForCues.toLocaleLowerCase()).length > 0) {
+        return { unread: true, describesAddition };
+    }
     if (clause.directives.some((directive) => directive.intention === 'remove')) {
         return { unread: false, describesAddition: false };
     }
@@ -608,7 +654,7 @@ function settleRemoval(reading: readonly ClauseReading[], scope: ProtectionScope
     }
     return {
         status: 'ambiguous',
-        reason: `"${qualifier.text.trim()}" beside a removal does not say whether that change is removed. Name each pending change to remove, as in "remove the snare".`,
+        reason: refinementRemovalReading.askQualifierBesideRemoval(qualifier.text),
     };
 }
 
@@ -628,11 +674,13 @@ export const readStoredCardRemoval: ReadCommandRemoval = ({ prompt, command, pen
     if (targetIds.length === 0 || operation === null) {
         return { status: 'keeps' };
     }
-    const reading = readRequest(
-        prompt,
-        context,
-        targetIds.map((id) => ({ name: id, id }))
+    const existingNames = new Set(refinementRequestReading.candidates(context).map((candidate) => candidate.name));
+    const creationExtra = readPendingCreations(pendingActions, context).flatMap((creation) =>
+        creation.names
+            .filter((name) => !existingNames.has(normalizePromptText(name)))
+            .map((name) => ({ name, id: createdNameId(name) }))
     );
+    const reading = readRequest(prompt, context, [...targetIds.map((id) => ({ name: id, id })), ...creationExtra]);
     const removes = targetIds.every((id) => removesMentioned(readMentionIntentions(reading, id, operation)));
     if (!removes) {
         return { status: 'keeps' };

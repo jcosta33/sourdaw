@@ -349,38 +349,80 @@ describe('shared fixture detection', () => {
 });
 
 describe('source examples corpus', () => {
+    const adopted = {
+        id: 'MF-02',
+        disposition: 'adopted',
+        prompt: 'Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB',
+        spec: 'src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts',
+        actionTypes: ['createBus', 'addDevice', 'addSend'],
+        risk: ['bounded-reversible', 'bounded-reversible', 'authority-sensitive'],
+        decision: { issue: 7521, date: '2026-12-05' },
+    };
+    const withdrawn = {
+        id: 'EX-09',
+        disposition: 'withdrawn',
+        spec: null,
+        actionTypes: [],
+        risk: [],
+        reason: 'The owner withdrew the example because its original request could not be recovered.',
+        decision: { issue: 7521, date: '2026-12-05' },
+    };
+    const unrecovered = {
+        id: 'EX-12',
+        disposition: 'unrecovered',
+        spec: null,
+        actionTypes: [],
+        risk: [],
+        reason: 'no source definition found in the repository, artifacts or tracker',
+    };
+
+    function writeExamples(root: string, examples: readonly unknown[]): void {
+        write(root, SOURCE_EXAMPLES_CORPUS_PATH, JSON.stringify({ schemaVersion: 2, examples }));
+    }
+
     it('blocks release on every example the corpus still records as unrecovered', () => {
         const { root } = fixture();
-        write(
-            root,
-            SOURCE_EXAMPLES_CORPUS_PATH,
-            JSON.stringify({
-                schemaVersion: 1,
-                examples: [
-                    { id: 'EX-01', disposition: 'recovered' },
-                    { id: 'EX-09', disposition: 'unrecovered' },
-                ],
-            })
-        );
+        writeExamples(root, [adopted, withdrawn, unrecovered]);
 
-        expect(sourceExampleReleaseBlockers(root)).toEqual(['source-example EX-09: unrecovered']);
+        expect(sourceExampleReleaseBlockers(root)).toEqual(['source-example EX-12: unrecovered']);
     });
 
-    it('blocks nothing when the corpus records no unrecovered example', () => {
+    it('admits a documented withdrawal and an adopted prompt with bound gate evidence', () => {
         const { root } = fixture();
-        write(
-            root,
-            SOURCE_EXAMPLES_CORPUS_PATH,
-            JSON.stringify({
-                schemaVersion: 1,
-                examples: [
-                    { id: 'EX-01', disposition: 'recovered' },
-                    { id: 'EX-10', disposition: 'deferred' },
-                ],
-            })
-        );
+        writeExamples(root, [adopted, withdrawn]);
 
         expect(sourceExampleReleaseBlockers(root)).toEqual([]);
+    });
+
+    it.each([
+        ['prompt', { ...adopted, prompt: '' }, 'prompt: expected the adopted request text'],
+        ['decision', { ...adopted, decision: undefined }, 'decision: expected an object'],
+        ['spec outside AC-056', { ...adopted, spec: PRESENT_FIXTURE }, 'spec: expected a scenario spec run by AC-056'],
+        ['risk', { ...adopted, risk: [] }, 'risk: expected one descriptor risk per action'],
+        ['reason', { ...withdrawn, reason: '' }, 'reason: expected the reason for withdrawal'],
+        [
+            'issue',
+            { ...withdrawn, decision: { issue: 0, date: '2026-12-05' } },
+            'issue: expected a positive issue number',
+        ],
+        ['date', { ...withdrawn, decision: { issue: 7521, date: '2026-02-30' } }, 'date: expected a calendar date'],
+        [
+            'test evidence on a withdrawal',
+            { ...withdrawn, spec: adopted.spec },
+            'a withdrawn example must carry no prompt, spec, actions or risks',
+        ],
+    ])('rejects invalid %s in a source decision', (_label, example, problem) => {
+        const { root } = fixture();
+        writeExamples(root, [example]);
+
+        expect(() => sourceExampleReleaseBlockers(root)).toThrow(problem);
+    });
+
+    it('refuses contradictory dispositions of the same ID', () => {
+        const { root } = fixture();
+        writeExamples(root, [withdrawn, { ...unrecovered, id: withdrawn.id }]);
+
+        expect(() => sourceExampleReleaseBlockers(root)).toThrow('duplicate source example ID EX-09');
     });
 
     it('blocks release when the corpus itself is missing', () => {
@@ -400,25 +442,33 @@ describe('source examples corpus', () => {
         errorSpy.mockRestore();
     });
 
-    it('wires the unrecovered source-example blocker into the --release report', async () => {
+    it('reports an unrelated unrecovered example despite the adopted and withdrawn decisions', async () => {
         const { root, manifestPath } = fixture();
-        write(
-            root,
-            SOURCE_EXAMPLES_CORPUS_PATH,
-            JSON.stringify({
-                schemaVersion: 1,
-                examples: [
-                    { id: 'EX-01', disposition: 'recovered' },
-                    { id: 'EX-09', disposition: 'unrecovered' },
-                ],
-            })
-        );
+        writeExamples(root, [adopted, withdrawn, unrecovered]);
+        write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root, APP_DIGESTS), null, 4)}\n`);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
         const exitCode = await main(['--release', '--manifest', manifestPath]);
 
         expect(exitCode).toBe(1);
-        expect(errorSpy.mock.calls.flat()).toContainEqual('source-example EX-09: unrecovered');
+        expect(errorSpy.mock.calls.flat()).toContainEqual('source-example EX-12: unrecovered');
+        errorSpy.mockRestore();
+    });
+
+    it('still requires current AC-056 evidence and sealed acceptance corpora after all source decisions', async () => {
+        const { root, manifestPath } = fixture();
+        writeExamples(root, [adopted, withdrawn]);
+        write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root, APP_DIGESTS), null, 4)}\n`);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        const exitCode = await main(['--release', '--manifest', manifestPath]);
+
+        expect(exitCode).toBe(1);
+        expect(errorSpy.mock.calls.flat()).toContainEqual(
+            'AC-056: no record at evidence/agent-campaign/records/AC-056.json'
+        );
+        expect(errorSpy.mock.calls.flat()).toContainEqual('corpus development missing');
+        expect(errorSpy.mock.calls.flat()).not.toContainEqual('source-example EX-09: unrecovered');
         errorSpy.mockRestore();
     });
 });
@@ -506,6 +556,19 @@ describe('acceptance corpora sealing', () => {
 });
 
 describe('suite command contract', () => {
+    it('runs AC-054 independently and requires its record in standalone release evaluation', async () => {
+        const { manifest, manifestPath } = fixture();
+        const suite = suiteOf(manifest, { task: 'TASK-SA-09-evidence', gate: 'AC-054' });
+
+        expect(suite.command).toBe('pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts');
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await expect(main(['--release', '--manifest', manifestPath])).resolves.toBe(1);
+        expect(errorSpy.mock.calls.flat()).toContainEqual(
+            'AC-054: no record at evidence/agent-campaign/records/AC-054.json'
+        );
+        errorSpy.mockRestore();
+    });
+
     it('refuses a manifest whose suite command departs from the frozen contract, without spawning it', async () => {
         const { root, manifest, manifestPath } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);

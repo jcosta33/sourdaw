@@ -28,6 +28,13 @@ import {
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
+import {
+    defaultTransportState,
+    readTempoAtBeat,
+    tempoMapStore,
+    transportStore,
+    type TempoSourceClock,
+} from '#/modules/Transport/stores';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { audioWarpStore, WARP_ALGORITHMS, type WarpAlgorithm } from '../../stores/audioWarp';
@@ -36,12 +43,22 @@ import { getAlgorithmInfo } from '../../useCases/audioWarping/getAlgorithmInfo';
 import { setDefaultAlgorithm } from '../../useCases/audioWarping/setDefaultAlgorithm';
 import { cancelTransientDetection } from '../../useCases/elasticAudio/cancelTransientDetection';
 import { detectElasticEditorTransients } from '../../useCases/elasticAudio/detectElasticEditorTransients';
+import { resolveAudibleSourceSpans } from '../../useCases/elasticAudio/resolveAudibleSourceSpans';
 import { resolveElasticEditorTarget } from '../../useCases/elasticAudio/resolveElasticEditorTarget';
 import { selectElasticMarkers } from '../../useCases/elasticAudio/selectElasticMarkers';
 import { setElasticSensitivity } from '../../useCases/elasticAudio/setElasticSensitivity';
 import { setElasticTool } from '../../useCases/elasticAudio/setElasticTool';
 import { quantizeTransients } from '../../useCases/quantizeTransients';
 import { useMarkerDragPreview } from '../hooks/useMarkerDragPreview';
+import {
+    backingPixelRatio,
+    paintWaveformCanvas,
+    sameWaveformDrawing,
+    visibleBinRange,
+    visibleMarkers,
+    type WarpMarkerView,
+    type WaveformDrawing,
+} from '../renderers/elasticWaveformDrawing';
 
 type StretchMode = 'repitch' | 'phase-vocoder' | 'wsola';
 
@@ -58,15 +75,6 @@ const AVAILABLE_STRETCH_MODES: StretchMode[] = STRETCH_MODES.filter((mode) => ge
 const AVAILABLE_ALGORITHMS: WarpAlgorithm[] = WARP_ALGORITHMS.filter(
     (algorithm) => getAlgorithmInfo(algorithm).available
 );
-
-type WarpMarkerView = {
-    id: string;
-    originalBeat: number;
-    warpedBeat: number;
-    origin?: 'user' | 'transient-auto' | 'grid-snap';
-    confidence?: number;
-    locked?: boolean;
-};
 
 type WarpStateView = {
     enabled: boolean;
@@ -91,12 +99,8 @@ const TOOL_BUTTONS: Array<{ id: ElasticEditorTool; label: string }> = [
     { id: 'lock-marker', label: 'Lock' },
 ];
 
-const VIRTUALIZE_THRESHOLD = 200;
-// Chromium 73+ per-side canvas limit: a 2D canvas wider or taller than this many backing pixels stays blank.
-const MAX_CANVAS_DIMENSION = 65535;
-// Chromium 73+ canvas area limit: 16384 x 16384 backing pixels.
-const MAX_CANVAS_AREA = 268435456;
 const EMPTY_WARP_STATE: WarpStateView = { enabled: false, markers: [], stretchMode: 'repitch', originalTempo: null };
+const DEFAULT_TEMPO_MAP_STATE = { changes: [] };
 
 export const ElasticEditorPanel = (): ReactElement => {
     const elasticState = useStore(elasticAudioStore, defaultElasticAudioState);
@@ -116,6 +120,9 @@ export const ElasticEditorPanel = (): ReactElement => {
     const transientSensitivity = preferences.elasticTransientSensitivity;
     const isAudioClip = clip !== null && clip.type === 'audio';
 
+    const tempo = useStore(transportStore, defaultTransportState).tempo;
+    const tempoMapState = useStore(tempoMapStore, DEFAULT_TEMPO_MAP_STATE);
+    const tempoMapChanges = tempoMapState.changes;
     const storedWarpState = (clipId === null ? undefined : warpStates.states[clipId]) ?? EMPTY_WARP_STATE;
     // A marker drag previews here and writes the document once, on release.
     const markerDrag = useMarkerDragPreview(clipId);
@@ -136,6 +143,7 @@ export const ElasticEditorPanel = (): ReactElement => {
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const previousDrawingRef = useRef<WaveformDrawing | null>(null);
+    const scrolledToWindowRef = useRef<string | null>(null);
     const dragRef = useRef<DragState | null>(null);
     const didDragRef = useRef(false);
 
@@ -167,9 +175,17 @@ export const ElasticEditorPanel = (): ReactElement => {
     }, [clipId, elasticState.openClipId, elasticState.selectedMarkerIds, snapValue, transientSensitivity]);
 
     const beatWidth = Math.max(1, 40 * zoom);
-    const clipLengthBeats = clip ? clip.endBeat - clip.startBeat : 0;
+    const sourceFrameKey = `${clipId ?? ''}:${clip?.audioBufferId ?? ''}`;
 
     useEffect(() => {
+        const playbackClock: TempoSourceClock = { tempo, changes: tempoMapChanges };
+        const sourceTempo = resolveClipSourceTempo({
+            originalTempo: warpState.originalTempo,
+            markerCount: warpState.markers.length,
+            baseTempo: tempo,
+            clipStartTempo: readTempoAtBeat({ beat: clip?.startBeat ?? 0, clock: playbackClock }),
+        });
+        const audibleSpans = resolveAudibleSourceSpans(clip, sourceTempo, playbackClock);
         const args: DrawArgs = {
             canvasRef,
             containerRef,
@@ -177,7 +193,10 @@ export const ElasticEditorPanel = (): ReactElement => {
             beatWidth,
             warpState,
             clipAudioBufferId: clip?.audioBufferId ?? null,
-            clipLengthBeats,
+            audibleSpans,
+            tempo: sourceTempo,
+            scrollKey: `${sourceFrameKey}:${audibleSpans[0]?.startBeats ?? 0}`,
+            scrolledToWindowRef,
             viewScrollLeft,
         };
         // Paint in the next frame, so a marker commit's task never also pays for the canvas;
@@ -198,7 +217,7 @@ export const ElasticEditorPanel = (): ReactElement => {
             canvas?.removeEventListener('contextlost', invalidate);
             canvas?.removeEventListener('contextrestored', restore);
         };
-    }, [clipId, zoom, warpState, beatWidth, viewScrollLeft, clip?.audioBufferId, clipLengthBeats]);
+    }, [clipId, zoom, warpState, beatWidth, viewScrollLeft, clip, tempo, tempoMapChanges, sourceFrameKey]);
 
     if (clipId === null || !isAudioClip) {
         return (
@@ -265,11 +284,12 @@ export const ElasticEditorPanel = (): ReactElement => {
     };
 
     const hitTestMarker = (x: number): WarpMarkerView | null => {
+        const container = containerRef.current;
         const markers = visibleMarkers(
             warpState.markers,
             beatWidth,
-            viewScrollLeft,
-            containerRef.current?.clientWidth ?? 0
+            container?.scrollLeft ?? viewScrollLeft,
+            container?.clientWidth ?? 0
         );
         return markers.find((m) => Math.abs(m.warpedBeat * beatWidth - x) < 8) ?? null;
     };
@@ -280,7 +300,7 @@ export const ElasticEditorPanel = (): ReactElement => {
             return 0;
         }
         const rect = canvas.getBoundingClientRect();
-        return e.clientX - rect.left + (containerRef.current?.scrollLeft ?? 0);
+        return e.clientX - rect.left;
     };
 
     const onPointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
@@ -552,23 +572,6 @@ function snapToGrid(beat: number, snap: number): number {
     return Math.round(beat / snap) * snap;
 }
 
-function visibleMarkers(
-    markers: ReadonlyArray<WarpMarkerView>,
-    beatWidth: number,
-    scrollLeft: number,
-    containerWidth: number
-): WarpMarkerView[] {
-    if (markers.length <= VIRTUALIZE_THRESHOLD || containerWidth <= 0) {
-        return [...markers];
-    }
-    const minX = scrollLeft - 16;
-    const maxX = scrollLeft + containerWidth + 16;
-    return markers.filter((m) => {
-        const x = m.warpedBeat * beatWidth;
-        return x >= minX && x <= maxX;
-    });
-}
-
 type DrawArgs = {
     canvasRef: { current: HTMLCanvasElement | null };
     containerRef: { current: HTMLDivElement | null };
@@ -576,71 +579,75 @@ type DrawArgs = {
     beatWidth: number;
     warpState: WarpStateView;
     clipAudioBufferId: string | null;
-    clipLengthBeats: number;
+    audibleSpans: ReturnType<typeof resolveAudibleSourceSpans>;
+    tempo: number;
+    scrollKey: string;
+    scrolledToWindowRef: { current: string | null };
     viewScrollLeft: number;
 };
 
-type WaveformDrawing = {
-    canvas: HTMLCanvasElement;
-    context: CanvasRenderingContext2D;
-    peaks: Float32Array | null;
-    sourceId: string | null;
-    width: number;
-    height: number;
-    containerWidth: number;
-    dpr: number;
-    beatWidth: number;
-    scrollLeft: number;
-    background: string;
-    cssWidth: string;
-    cssHeight: string;
-    markers: WarpMarkerView[];
-    strokeStyle: CanvasRenderingContext2D['strokeStyle'];
-};
-
-function sameMarkerVisuals(previous: readonly WarpMarkerView[], current: readonly WarpMarkerView[]): boolean {
-    return (
-        previous.length === current.length &&
-        previous.every((marker, index) => {
-            const other = current[index];
-            return (
-                other !== undefined &&
-                marker.id === other.id &&
-                marker.originalBeat === other.originalBeat &&
-                marker.warpedBeat === other.warpedBeat &&
-                marker.origin === other.origin &&
-                marker.confidence === other.confidence &&
-                marker.locked === other.locked
-            );
-        })
-    );
+function resolveClipSourceTempo({
+    originalTempo,
+    markerCount,
+    baseTempo,
+    clipStartTempo,
+}: {
+    originalTempo: number | null;
+    markerCount: number;
+    baseTempo: number;
+    clipStartTempo: number;
+}): number {
+    if (typeof originalTempo === 'number' && Number.isFinite(originalTempo) && originalTempo > 0) {
+        return originalTempo;
+    }
+    if (markerCount > 0) {
+        return baseTempo;
+    }
+    return clipStartTempo;
 }
 
-function drawWaveform(args: DrawArgs): void {
-    const {
-        canvasRef,
-        containerRef,
-        previousDrawingRef,
-        beatWidth,
-        warpState,
-        clipAudioBufferId,
-        clipLengthBeats,
-        viewScrollLeft,
-    } = args;
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) {
-        return;
+function syncCanvasSize(
+    canvas: HTMLCanvasElement,
+    layout: { width: number; height: number; backingWidth: number; backingHeight: number }
+): void {
+    if (canvas.width !== layout.backingWidth) {
+        canvas.width = layout.backingWidth;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-        return;
+    if (canvas.height !== layout.backingHeight) {
+        canvas.height = layout.backingHeight;
     }
-    // The clip's own length sets the extent, so the canvas keeps its size when Detect adds markers:
-    // growing the backing store inside the commit frame re-layouts, repaints and re-commits it.
+    canvas.style.width = `${layout.width}px`;
+    canvas.style.height = `${layout.height}px`;
+}
+
+function buildWaveformDrawing(input: {
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    container: HTMLDivElement;
+    beatWidth: number;
+    warpState: WarpStateView;
+    clipAudioBufferId: string | null;
+    audibleSpans: ReturnType<typeof resolveAudibleSourceSpans>;
+    tempo: number;
+    viewScrollLeft: number;
+}): {
+    drawing: WaveformDrawing;
+    windows: { startX: number; endX: number }[];
+    peaks: Float32Array | null;
+} {
+    const { canvas, ctx, container, beatWidth, warpState, clipAudioBufferId, audibleSpans, tempo, viewScrollLeft } =
+        input;
+    // Markers and peaks share the source tempo captured for this clip and buffer. Live project tempo
+    // changes only the playback projection, never this saved marker coordinate frame.
+    const sourceSeconds = clipAudioBufferId ? (audioBufferCache.get(clipAudioBufferId)?.duration ?? 0) : 0;
+    const sourceBeats = (sourceSeconds * tempo) / 60;
+    const lastWindowEndBeats = audibleSpans.reduce((max, span) => Math.max(max, span.endBeats), 0);
+    // The source and the audible windows set the extent, so the canvas keeps its size when Detect adds
+    // markers: growing the backing store inside the commit frame re-layouts, repaints and re-commits it.
     const contentBeats = Math.max(
         64,
-        clipLengthBeats + 8,
+        sourceBeats + 8,
+        lastWindowEndBeats + 8,
         warpState.markers.reduce((max, m) => Math.max(max, m.warpedBeat, m.originalBeat), 0) + 8
     );
     const width = Math.max(container.clientWidth, contentBeats * beatWidth);
@@ -649,158 +656,88 @@ function drawWaveform(args: DrawArgs): void {
     const backingWidth = Math.floor(width * dpr);
     const backingHeight = Math.floor(height * dpr);
     const background = resolveToken('--color-bg-overlay', '#151515');
+    const windows = audibleSpans.map((span) => ({
+        startX: span.startBeats * beatWidth,
+        endX: span.endBeats * beatWidth,
+    }));
+    const windowsKey = windows.map((window) => `${window.startX}:${window.endX}`).join('|');
+    const sourceBins = Math.max(1, Math.floor(sourceBeats * beatWidth));
     // Peak arrays are retained unchanged by audioBufferCache; publishing/replacing or
     // removing a source invalidates its waveform cache. A new peak identity must redraw.
-    const peaks = clipAudioBufferId ? audioBufferCache.getWaveformPeaks(clipAudioBufferId, Math.floor(width)) : null;
-    const previous = previousDrawingRef.current;
-    if (
-        previous &&
-        previous.canvas === canvas &&
-        previous.context === ctx &&
-        previous.peaks === peaks &&
-        previous.sourceId === clipAudioBufferId &&
-        previous.width === width &&
-        previous.height === height &&
-        previous.containerWidth === container.clientWidth &&
-        previous.dpr === dpr &&
-        previous.beatWidth === beatWidth &&
-        previous.scrollLeft === viewScrollLeft &&
-        previous.background === background &&
-        canvas.width === backingWidth &&
-        canvas.height === backingHeight &&
-        canvas.style.width === previous.cssWidth &&
-        canvas.style.height === previous.cssHeight &&
-        // Even a same-size backing assignment or context.reset() erases pixels and
-        // resets strokeStyle to black. Every completed draw leaves a nonblack grid/marker stroke.
-        previous.strokeStyle === ctx.strokeStyle &&
-        sameMarkerVisuals(previous.markers, warpState.markers)
-    ) {
-        return;
-    }
-    previousDrawingRef.current = null;
-    if (canvas.width !== backingWidth) {
-        canvas.width = backingWidth;
-    }
-    if (canvas.height !== backingHeight) {
-        canvas.height = backingHeight;
-    }
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, width, height);
-
-    const midY = height / 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.beginPath();
-    ctx.moveTo(0, midY);
-    ctx.lineTo(width, midY);
-    ctx.stroke();
-
-    if (peaks) {
-        if (peaks.some((v) => v > 0)) {
-            ctx.fillStyle = 'rgba(90,150,115,0.5)';
-            ctx.beginPath();
-            ctx.moveTo(0, midY);
-            for (let i = 0; i < peaks.length; i++) {
-                ctx.lineTo(i, midY - peaks[i]! * midY * 0.9);
-            }
-            ctx.lineTo(peaks.length - 1, midY);
-            for (let i = peaks.length - 1; i >= 0; i--) {
-                ctx.lineTo(i, midY + peaks[i]! * midY * 0.9);
-            }
-            ctx.closePath();
-            ctx.fill();
-        }
-    }
-
-    const grid = { width, height, beatWidth };
-    strokeBeatGrid(ctx, grid, 'rgba(255,255,255,0.03)', (beat) => beat % 4 !== 0);
-    strokeBeatGrid(ctx, grid, 'rgba(255,255,255,0.1)', (beat) => beat % 4 === 0);
-
-    const markers = visibleMarkers(warpState.markers, beatWidth, viewScrollLeft, container.clientWidth);
-    for (const marker of markers) {
-        const x = marker.warpedBeat * beatWidth;
-        if (x < -16 || x > width + 16) {
-            continue;
-        }
-        const color = markerColor(marker);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-        ctx.lineWidth = 1;
-
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.moveTo(x - 5, 0);
-        ctx.lineTo(x + 5, 0);
-        ctx.lineTo(x, 8);
-        ctx.closePath();
-        ctx.fill();
-
-        if (marker.locked) {
-            ctx.fillStyle = 'rgba(255,255,255,0.8)';
-            ctx.fillRect(x - 2, 10, 4, 4);
-        }
-    }
-    previousDrawingRef.current = {
+    const peaks = clipAudioBufferId ? audioBufferCache.getWaveformPeaks(clipAudioBufferId, sourceBins) : null;
+    const drawing: WaveformDrawing = {
         canvas,
         context: ctx,
         peaks,
         sourceId: clipAudioBufferId,
         width,
         height,
+        backingWidth,
+        backingHeight,
         containerWidth: container.clientWidth,
         dpr,
         beatWidth,
         scrollLeft: viewScrollLeft,
+        windowsKey,
         background,
         cssWidth: canvas.style.width,
         cssHeight: canvas.style.height,
-        markers: structuredClone(warpState.markers),
+        markers: warpState.markers,
         strokeStyle: ctx.strokeStyle,
     };
+    return { drawing, windows, peaks };
 }
 
-function backingPixelRatio(devicePixelRatio: number, width: number, height: number): number {
-    return Math.min(
-        devicePixelRatio,
-        MAX_CANVAS_DIMENSION / width,
-        MAX_CANVAS_DIMENSION / height,
-        Math.sqrt(MAX_CANVAS_AREA / (width * height))
-    );
-}
-
-function strokeBeatGrid(
-    ctx: CanvasRenderingContext2D,
-    { width, height, beatWidth }: { width: number; height: number; beatWidth: number },
-    style: string,
-    includesBeat: (beat: number) => boolean
-): void {
-    ctx.strokeStyle = style;
-    ctx.beginPath();
-    for (let beat = 0; beat < width / beatWidth; beat++) {
-        if (includesBeat(beat)) {
-            ctx.moveTo(beat * beatWidth, 0);
-            ctx.lineTo(beat * beatWidth, height);
-        }
+function drawWaveform(args: DrawArgs): void {
+    const canvas = args.canvasRef.current;
+    const container = args.containerRef.current;
+    if (!canvas || !container) {
+        return;
     }
-    ctx.stroke();
-}
-
-function markerColor(marker: WarpMarkerView): string {
-    const origin = marker.origin ?? 'user';
-    if (origin === 'transient-auto') {
-        const confidence = marker.confidence ?? 1;
-        const alpha = 0.35 + 0.55 * Math.max(0, Math.min(1, confidence));
-        return `rgba(99, 160, 214, ${alpha.toFixed(2)})`;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        return;
     }
-    if (origin === 'grid-snap') {
-        return 'rgba(120, 190, 130, 0.85)';
+    const { drawing, windows, peaks } = buildWaveformDrawing({
+        canvas,
+        ctx,
+        container,
+        beatWidth: args.beatWidth,
+        warpState: args.warpState,
+        clipAudioBufferId: args.clipAudioBufferId,
+        audibleSpans: args.audibleSpans,
+        tempo: args.tempo,
+        viewScrollLeft: args.viewScrollLeft,
+    });
+    if (sameWaveformDrawing(args.previousDrawingRef.current, drawing)) {
+        return;
     }
-    return 'rgba(220, 150, 60, 0.9)';
+    args.previousDrawingRef.current = null;
+    syncCanvasSize(canvas, drawing);
+    ctx.setTransform(drawing.dpr, 0, 0, drawing.dpr, 0, 0);
+    if (args.scrolledToWindowRef.current !== args.scrollKey) {
+        args.scrolledToWindowRef.current = args.scrollKey;
+        container.scrollLeft = windows[0]?.startX ?? 0;
+    }
+    // Only the bins in view are stroked, so a scroll redraw costs the viewport, not the source length.
+    const binRange = visibleBinRange(container.scrollLeft, container.clientWidth, peaks?.length ?? 0);
+    const markers = visibleMarkers(args.warpState.markers, args.beatWidth, container.scrollLeft, container.clientWidth);
+    paintWaveformCanvas({
+        ctx,
+        background: drawing.background,
+        width: drawing.width,
+        height: drawing.height,
+        beatWidth: args.beatWidth,
+        peaks,
+        binRange,
+        windows,
+        markers,
+    });
+    args.previousDrawingRef.current = {
+        ...drawing,
+        cssWidth: canvas.style.width,
+        cssHeight: canvas.style.height,
+        markers: structuredClone(args.warpState.markers),
+        strokeStyle: ctx.strokeStyle,
+    };
 }

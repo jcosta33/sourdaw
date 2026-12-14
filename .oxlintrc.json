@@ -1040,7 +1040,6 @@
                 "src/modules/Arrangement/useCases/device/captureDevicePatchCommitValidation.ts",
                 "src/modules/Arrangement/useCases/finalizeCommittedTrackRuntimeRemoval.ts",
                 "src/modules/Arrangement/useCases/freezeBounce/bounceSelection.ts",
-                "src/modules/Arrangement/useCases/freezeBounce/bounceTrack.ts",
                 "src/modules/Arrangement/useCases/freezeBounce/freezeTrack.ts",
                 "src/modules/Arrangement/useCases/importAudioClipToTrack.ts",
                 "src/modules/Arrangement/useCases/importAudioFile.ts",

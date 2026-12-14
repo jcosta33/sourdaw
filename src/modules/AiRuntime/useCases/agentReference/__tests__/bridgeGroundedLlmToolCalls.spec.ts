@@ -91,6 +91,78 @@ function bridge(
     return bridgeGroundedLlmToolCalls({ calls, prompt, context, markerSignatures, sectionSignatures });
 }
 
+describe('literal parallel compression bus', () => {
+    const drums = createTrack({ id: 'bus-drums', name: 'Drum Bus', kind: 'bus' });
+    const availableDeviceTypes = [{ id: 'builtin-compressor', name: 'Compressor' }];
+    const context = { ...projectContext, tracks: [...projectContext.tracks, drums], availableDeviceTypes };
+    const prompt = 'Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB';
+    const create = { name: 'createBus', arguments: { name: 'Parallel Compression', binding: 'parallel' } };
+    const insert = { name: 'addDevice', arguments: { trackId: '$parallel', deviceType: 'builtin-compressor' } };
+    const send = { name: 'addSend', arguments: { trackId: drums.id, busId: '$parallel', levelDb: -12 } };
+    const calls = [create, insert, send];
+
+    it('grounds another named bus and level without changing the recipe effects', () => {
+        const percussion = createTrack({ id: 'bus-percussion', name: 'Percussion', kind: 'bus' });
+        const parsed = bridge(
+            [create, { ...send, arguments: { ...send.arguments, trackId: percussion.id, levelDb: -18.5 } }, insert],
+            'Make a parallel compression bus fed post-fader from Percussion at -18.5 dB.',
+            { ...context, tracks: [...context.tracks, percussion] }
+        );
+        expect(parsed.rejections).toEqual([]);
+        expect(parsed.actions.map(({ type }) => type)).toEqual(['createBus', 'addDevice', 'addSend']);
+        expect(parsed.actions[2]).toMatchObject({
+            payload: { trackId: percussion.id, levelDb: -18.5, preFader: false, expectedAbsent: true },
+        });
+    });
+
+    it.each([
+        ['omitted compressor', [create, send]],
+        ['unrequested device', [create, { ...insert, arguments: { ...insert.arguments, deviceType: 'EQ' } }, send]],
+        ['wrong source', [create, insert, { ...send, arguments: { ...send.arguments, trackId: vocals.id } }]],
+        ['wrong level', [create, insert, { ...send, arguments: { ...send.arguments, levelDb: -1 } }]],
+        ['pre-fader send', [create, insert, { ...send, arguments: { ...send.arguments, preFader: true } }]],
+        [
+            'extra send argument',
+            [create, insert, { ...send, arguments: { ...send.arguments, preFader: false, deltaDb: -1 } }],
+        ],
+        ['extra command', [...calls, { name: 'muteTrack', arguments: { trackId: vocals.id, muted: true } }]],
+    ])('refuses an exact recipe proposal with %s', (_label, invalidCalls) => {
+        const parsed = bridge(invalidCalls, prompt, context);
+
+        expect(parsed.actions).toEqual([]);
+        expect(parsed.rejections[0]?.reason).toContain('Provider plan must create the parallel bus');
+    });
+
+    it('refuses to pick one of two buses with the same name', () => {
+        const parsed = bridge(calls, prompt, { ...context, tracks: [...context.tracks, { ...drums, id: 'other' }] });
+
+        expect(parsed.actions).toEqual([]);
+        expect(parsed.rejections[0]?.reason).toContain('requires one named, editable source bus');
+    });
+
+    it('refuses a creation prefix when the rest of the request would leave its source unchanged', () => {
+        const parsed = bridge([create], `${prompt}, leaving the Drum Bus unchanged`, context);
+
+        expect(parsed.actions).toEqual([]);
+        expect(parsed.rejections[0]?.reason).toContain('needs one source and an exact send level');
+    });
+});
+
+describe('kind-qualified compound bus fader', () => {
+    it('refuses a matching audio-track alias when the prompt explicitly names a bus', () => {
+        const parallelBus = createTrack({ id: 'bus-parallel', name: 'Parallel Compression', kind: 'bus' });
+        const audioTrack = createTrack({ id: 'track-parallel', name: 'Parallel-Compression' });
+        const parsed = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: audioTrack.id, deltaDb: -1.5 } }],
+            'Lower the parallel-compression bus by 1.5 dB',
+            { ...projectContext, tracks: [...projectContext.tracks, parallelBus, audioTrack] }
+        );
+
+        expect(parsed.actions).toEqual([]);
+        expect(parsed.rejections[0]?.reason).toBe('Provider track is not the bus named in the level request');
+    });
+});
+
 describe('compiler graph alignment', () => {
     it('rejects a same-type EX-03 canonical reorder instead of reassigning compiler dependency indexes', () => {
         // The role the context producer derives from the name "Bass"; the bass-copy scope reads it, not the name.
@@ -6890,10 +6962,14 @@ describe('bridgeGroundedLlmToolCalls', () => {
             'Could you mute Vocals?'
         );
         const wrongFinalGain = bridge(
-            [{ name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.02 } }],
-            'lower Vocals from 80% to 60% over 2 bars'
+            [{ name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.8 } }],
+            'lower Vocals from 80% to 60%'
         );
         const validFinalGain = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.6 } }],
+            'lower Vocals from 80% to 60%'
+        );
+        const rangedFinalGain = bridge(
             [{ name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.6 } }],
             'lower Vocals from 80% to 60% over 2 bars'
         );
@@ -6912,6 +6988,8 @@ describe('bridgeGroundedLlmToolCalls', () => {
         expect(politeCommand.actions).toEqual([{ type: 'muteTrack', payload: { trackId: vocals.id, muted: true } }]);
         expect(wrongFinalGain.actions).toEqual([]);
         expect(validFinalGain.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.6 } }]);
+        expect(rangedFinalGain.actions).toEqual([]);
+        expect(rangedFinalGain.rejections[0]?.reason).toContain('"over 2 bars" limits it to part of the song.');
     });
 
     it('segments sentence-ending periods after numeric values', () => {

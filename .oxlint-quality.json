@@ -96,6 +96,19 @@
             }
         },
         {
+            "files": ["src/modules/{Automation,Grinder,Yeast}/**/*.{ts,tsx}"],
+            "excludeFiles": [
+                "**/*.d.ts",
+                "**/*.{spec,test,mock}.{ts,tsx}",
+                "**/setupTests.ts",
+                "**/__tests__/**",
+                "src/**/testing/**"
+            ],
+            "rules": {
+                "unicorn/no-useless-fallback-in-spread": "error"
+            }
+        },
+        {
             "files": [
                 "src/modules/{AgentAdapters,CommandInterface,ControlRoom,ControlSurface,FactorySynthesis,Gluten,Levain}/**/*.{ts,tsx}",
                 "src/modules/{Metering,ProjectVersioning,Proof,PunchRecording,SessionLauncher,Tuner}/**/*.{ts,tsx}",

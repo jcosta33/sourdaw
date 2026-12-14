@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initCrumbsModePush } from '#/app/initCrumbsModePush';
 import { eventBus } from '#/app/registerDependencies';
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
@@ -17,6 +18,10 @@ import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { createDeviceReadinessDiagnostics } from '../deviceReadinessDiagnostics';
 import { TrackNode, type TrackNodeDeps } from '../TrackNode';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * Does a panel control write to the object that renders the audio?

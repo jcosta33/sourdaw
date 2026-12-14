@@ -179,7 +179,7 @@ export const Sidebar = ({ style, onClose, panelActions }: SidebarProps): ReactEl
         if (libSubTab === 'folders') {
             return (
                 <div className="px-1 flex-1 min-h-0">
-                    <LibraryBrowser preview={preview} onAddSample={(sample) => void addBrowserSample(sample)} />
+                    <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
         }

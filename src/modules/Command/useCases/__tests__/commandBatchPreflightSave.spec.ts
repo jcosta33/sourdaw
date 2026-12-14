@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -25,6 +25,12 @@ import {
 import { arrangementStore, defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { buildProjectData } from '#/modules/Project/useCases';
 
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
@@ -39,12 +45,19 @@ commandProjectRevisionPort.configureMutationAuthority({
     revisionProvider: captureProjectRevision,
     captureMutationAuthorization: captureProjectMutationAuthorization,
 });
+commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(settledProjectRevisionMatchesLiveIgnoringSaveWrites);
 
 describe('command preflight save and content authority', () => {
+    beforeEach(() => {
+        fillCommandDeviceVersionsPort();
+        fillCommandTrackDefaultsPort();
+        fillProductionBriefAdmissionPort();
+        fillUndoReplayPreparationPort();
+    });
+
     afterEach(() => {
         clearHandlerRegistry();
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         vi.unstubAllGlobals();
     });
 

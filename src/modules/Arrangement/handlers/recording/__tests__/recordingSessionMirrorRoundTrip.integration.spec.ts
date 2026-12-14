@@ -1,6 +1,7 @@
 import { toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -48,6 +49,10 @@ import { stageRecordingTake } from '../../../useCases/recording/stageRecordingTa
 import { startRecording } from '../../../useCases/recording/startRecording';
 import { stopRecording } from '../../../useCases/recording/stopRecording';
 import { isRecordingRestoreSessionPayload } from '../recordingSessionEntry';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const PROJECT_ID = 'recording-session-project';
 const AUDIO = 'recording-session-audio';

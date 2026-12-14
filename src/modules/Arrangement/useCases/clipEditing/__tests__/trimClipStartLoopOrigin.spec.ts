@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type Clip, type Track, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -29,6 +30,10 @@ import { type TrackClipStateSnapshot } from '../../../events/arrangementTrackSna
 import { handleRestoreTrackClipStates } from '../../../handlers/clip/handleRestoreTrackClipStates';
 import { handleTrimClipStart } from '../../../handlers/clip/handleTrimClipStart';
 import { setClipLoop } from '../../clipLoop/setClipLoop';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),

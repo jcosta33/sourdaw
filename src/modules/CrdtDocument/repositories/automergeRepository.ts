@@ -80,7 +80,7 @@ type OwnedDocumentPublication = {
     readonly heads: readonly string[];
 };
 
-type DecodedBundle = {
+export type DecodedBundle = {
     documents: Map<DocId, Doc<AnyDoc>>;
     rootId: DocId;
     /** True when the CRDT worker produced these documents and kept them as its replica. */
@@ -1371,16 +1371,41 @@ class AutomergeRepository {
 
     /** Validate a bundle with the same decode path used by project loading. */
     async validateAll({ bundle }: { bundle: DocumentBundle }): Promise<boolean> {
-        if (bundle.size === 0) {
-            return false;
-        }
+        return (await this.prepareLoad({ bundle })) !== null;
+    }
 
-        const { documents } = await this.decodeAll(bundle, { retainShadow: false });
-        if (!documents.has(DOC_PREFIX_ROOT)) {
+    /** Decode a bundle without mutating the repository or worker shadow replica. */
+    async prepareLoad({ bundle }: { bundle: DocumentBundle }): Promise<DecodedBundle | null> {
+        if (bundle.size === 0) {
+            return null;
+        }
+        const decoded = await this.decodeAll(bundle, { retainShadow: false });
+        if (!decoded.documents.has(DOC_PREFIX_ROOT)) {
             throw createMissingRootError();
         }
+        return decoded;
+    }
 
-        return true;
+    /** Synchronously install a previously decoded bundle as repository state. */
+    installPrepared(decoded: DecodedBundle, onInstalled?: (headsByDoc: Map<DocId, Heads>) => void): void {
+        if (!decoded.documents.has(DOC_PREFIX_ROOT)) {
+            throw createMissingRootError();
+        }
+        if (!decoded.decodedByWorker) {
+            crdtWorkerState.shadowHeads = null;
+        }
+        this.docs = decoded.documents;
+        this.rootId = decoded.rootId;
+        this.markRootIdentityMutation();
+        if (decoded.decodedByWorker) {
+            this.captureWorkerShadowHeads();
+        }
+        this.markDocumentIdentityMutation();
+        if (onInstalled) {
+            onInstalled(new Map(Array.from(decoded.documents, ([id, document]) => [id, getHeads(document)])));
+        }
+        this.notifyRootInstallation();
+        this.notifyListeners();
     }
 
     /** Load all documents from a bundle, replacing current state. */
@@ -1396,21 +1421,17 @@ class AutomergeRepository {
         if (bundle.size === 0) {
             return false;
         }
-
         const initialMutationEpoch = this.mutationEpoch;
         const initialDocumentIdentityEpoch = this.documentIdentityEpoch;
         let decoded: DecodedBundle;
         try {
             decoded = await this.decodeAll(bundle, { retainShadow: true });
         } catch (error) {
-            // A superseding load owns the state now. Its canceled result must
-            // stay benign even when the abandoned bundle cannot be decoded.
             if (shouldCommit?.() === false) {
                 return false;
             }
             throw error;
         }
-
         if (shouldCommit?.() === false) {
             return false;
         }
@@ -1420,29 +1441,7 @@ class AutomergeRepository {
         ) {
             throw createRepositoryChangedDuringLoadError();
         }
-
-        const { documents, rootId } = decoded;
-
-        if (!documents.has(DOC_PREFIX_ROOT)) {
-            throw createMissingRootError();
-        }
-
-        this.docs = documents;
-        this.rootId = rootId;
-        this.markRootIdentityMutation();
-        if (decoded.decodedByWorker) {
-            // The worker materialised exactly these documents and kept them as
-            // its replica, so its heads are ours.
-            this.captureWorkerShadowHeads();
-        }
-        this.markDocumentIdentityMutation();
-        // Capture the installed bundle before observers can author more changes.
-        // Durable-load callers pair these heads with the authority of these bytes.
-        if (onInstalled) {
-            onInstalled(new Map(Array.from(documents, ([id, document]) => [id, getHeads(document)])));
-        }
-        this.notifyRootInstallation();
-        this.notifyListeners();
+        this.installPrepared(decoded, onInstalled);
         return true;
     }
 

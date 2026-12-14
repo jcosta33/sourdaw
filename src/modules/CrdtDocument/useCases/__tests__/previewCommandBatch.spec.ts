@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -54,6 +56,8 @@ function statedLinearGain(payload: { gain?: number }): number {
 
 describe('previewCommandBatch', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: {
@@ -502,9 +506,6 @@ describe('previewCommandBatch', () => {
         flushAutomergeStorageWrites();
         clearHandlerRegistry();
         automergeRepository.reset();
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         vi.restoreAllMocks();

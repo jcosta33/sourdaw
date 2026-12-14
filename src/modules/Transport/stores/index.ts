@@ -29,6 +29,7 @@ export { readRecordingEngaged } from './readRecordingEngaged';
 export { recordingStartStore } from './recordingStartStore';
 
 export { readTempoAtBeat } from './readTempoAtBeat';
+export { readConstantTempoInRange } from './readConstantTempoInRange';
 export { readSecondsAtBeat } from './readSecondsAtBeat';
 export { readBeatAtSamples } from './readBeatAtSamples';
 export { readBarStartBeat } from './readBarStartBeat';

@@ -6,11 +6,11 @@ Assembled records use hash-pinned metadata from the lock-resolved install plus c
 Generation fails when configured records are missing or inconsistent.
 
 Source graph digests:
-- Cargo.lock sha256:776a7a8d8a0d62cc5c7f1f0042079ab9ab91e5e6e5f65d60712220390e821656
-- pnpm-lock.yaml sha256:c38eb0c06f7c5fbf5570aa7fe5f23cd4abfcfc7ccf7f0b223819ad2ab2a2d752
+- Cargo.lock sha256:5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b
+- pnpm-lock.yaml sha256:5a75a67b011c3c853f95594ff7050869b7c01c1a1c90aff2473bfae7e8220c32
 - server/package-lock.json sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550
 
-Package inventory: 357 npm, 322 Cargo
+Package inventory: 358 npm, 322 Cargo
 
 cargo:alsa@0.11.0 | Apache-2.0/MIT | sha256:0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594,sha256:3cc33f8e76680b9cba2e2a5bc94de5a92420045863ab2fadbef290a55b4d8530 | Cargo.lock
 cargo:alsa-sys@0.4.0 | MIT | sha256:219766b3420f49f6204143c5f3ef750888fb6de29ce5f63e909f146e90b375a2 | Cargo.lock
@@ -66,7 +66,7 @@ cargo:fastrand@2.5.0 | Apache-2.0 OR MIT | sha256:23f18e03dc49df91622fe2a7617649
 cargo:flate2@1.1.11 | MIT OR Apache-2.0 | sha256:025436edff4cfcdde17a5811fdea78892d8482efd1abdec5a17872d07a4f2112,sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2 | Cargo.lock
 cargo:flume@0.12.0 | Apache-2.0/MIT | sha256:30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652,sha256:d8621ec2eee5b9ca3c65f8492505f3590de8574fac0fdf5132a77232dba47abc | Cargo.lock
 cargo:fnv@1.0.7 | Apache-2.0 / MIT | sha256:65fdb6c76cd61612070c066eec9ecdb30ee74fb27859d0d9af58b9f499fd0c3e,sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2 | Cargo.lock
-cargo:form_urlencoded@1.2.2 | MIT OR Apache-2.0 | sha256:20c7855c364d57ea4c97889a5e8d98470a9952dade37bd9248b9a54431670e5e,sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2 | Cargo.lock
+cargo:form_urlencoded@1.2.3 | MIT OR Apache-2.0 | sha256:20c7855c364d57ea4c97889a5e8d98470a9952dade37bd9248b9a54431670e5e,sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2 | Cargo.lock
 cargo:futures@0.3.34 | MIT OR Apache-2.0 | sha256:275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427,sha256:6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd | Cargo.lock
 cargo:futures-channel@0.3.34 | MIT OR Apache-2.0 | sha256:275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427,sha256:6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd | Cargo.lock
 cargo:futures-core@0.3.34 | MIT OR Apache-2.0 | sha256:275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427,sha256:6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd | Cargo.lock
@@ -267,7 +267,7 @@ cargo:typenum@1.20.1 | MIT OR Apache-2.0 | sha256:516b24e051bf5630880ebbd55c40a2
 cargo:unicode-ident@1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3,sha256:62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a,sha256:f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1 | Cargo.lock
 cargo:unicode-segmentation@1.13.3 | MIT OR Apache-2.0 | sha256:23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d,sha256:7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0,sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2 | Cargo.lock
 cargo:untrusted@0.9.0 | ISC | sha256:7abd9b6960dcf7d4d0a48606a5b71bfe37d472db68d70637f3a58a56785f1621 | Cargo.lock
-cargo:url@2.5.8 | MIT OR Apache-2.0 | sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2,sha256:b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5 | Cargo.lock
+cargo:url@2.5.9 | MIT OR Apache-2.0 | sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2,sha256:b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5 | Cargo.lock
 cargo:utf8_iter@1.1.0 | Apache-2.0 OR MIT | sha256:3fa4ca83dcc9237839b1bdeb2e6d16bdfb5ec0c5ce42b24694d8bbf0dcbef72c,sha256:c30152c94a6d75e021adbc52b3a52470366a46edb917e17deae3259251af244c,sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 | Cargo.lock
 cargo:utf_types@1.0.0 | Apache-2.0 OR MIT | sha256:3210be7332b5bdf48eb24a945258b9f38616a2cceb0dfc06e3c3c7e9740475a0,sha256:3fa4ca83dcc9237839b1bdeb2e6d16bdfb5ec0c5ce42b24694d8bbf0dcbef72c,sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 | Cargo.lock
 cargo:uuid@1.29.2 | Apache-2.0 OR MIT | sha256:436bc5a105d8e57dcd8778730f3754f7bf39c14d2f530e4cde4bd2d17a83ec3d,sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2 | Cargo.lock
@@ -345,6 +345,7 @@ npm:@mlc-ai/web-llm@0.2.88 | Apache-2.0 | sha256:87935f332472db09253871326ef23d5
 npm:@mlc-ai/web-runtime@0.28.0-dev2 | Apache-2.0 | sha256:6b687b21f55cd56be644302076cbd681c157a1ce415c2c54309c8e43946b7c65 | pnpm-lock.yaml
 npm:@mlc-ai/web-tokenizers@0.1.6 | Apache-2.0 | sha256:6dcbf29764255bd987a6d41d53560788cae6b3796233a8a717757845b3a4cab5 | pnpm-lock.yaml
 npm:@mlc-ai/web-xgrammar@0.1.27 | Apache-2.0 | sha256:83e01518856b4e55e790d0426f20d9de1e0b2381ec7d660ce62ecb8089a75d98 | pnpm-lock.yaml
+npm:@noble/hashes@1.8.0 | MIT | sha256:4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec | pnpm-lock.yaml
 npm:@protobufjs/aspromise@1.1.2 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
 npm:@protobufjs/base64@1.1.2 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
 npm:@protobufjs/codegen@2.0.5 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
@@ -4390,7 +4391,7 @@ DEALINGS IN THE SOFTWARE.
 ===== sha256:20c7855c364d57ea4c97889a5e8d98470a9952dade37bd9248b9a54431670e5e =====
 Evidence labels: LICENSE-MIT
 Packages:
-- cargo:form_urlencoded@1.2.2
+- cargo:form_urlencoded@1.2.3
 
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -9871,6 +9872,34 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ===== end sha256:4eeb3271453a891df609e5a9f4ee79a68307f730c13417a3bfeffa604ac8cf25 =====
+===== sha256:4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec =====
+Evidence labels: LICENSE
+Packages:
+- npm:@noble/hashes@1.8.0
+
+The MIT License (MIT)
+
+Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the “Software”), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+===== end sha256:4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec =====
 ===== sha256:4f42a296eee4f5ae3a8dadba94c2b0b5fb57662b96b8749f4d5288d4629b6240 =====
 Evidence labels: README.md
 Packages:
@@ -21940,7 +21969,7 @@ Packages:
 - cargo:fastrand@2.5.0
 - cargo:flate2@1.1.11
 - cargo:fnv@1.0.7
-- cargo:form_urlencoded@1.2.2
+- cargo:form_urlencoded@1.2.3
 - cargo:glob@0.3.4
 - cargo:hashbrown@0.17.1
 - cargo:httparse@1.10.1
@@ -21982,7 +22011,7 @@ Packages:
 - cargo:system-configuration-sys@0.6.0
 - cargo:system-configuration@0.7.0
 - cargo:unicode-segmentation@1.13.3
-- cargo:url@2.5.8
+- cargo:url@2.5.9
 - cargo:uuid@1.29.2
 - cargo:wasi@0.11.1+wasi-snapshot-preview1
 - cargo:wasm-bindgen-futures@0.4.80
@@ -23309,7 +23338,7 @@ Evidence labels: LICENSE-MIT
 Packages:
 - cargo:idna@1.1.0
 - cargo:percent-encoding@2.3.2
-- cargo:url@2.5.8
+- cargo:url@2.5.9
 
 Copyright (c) 2013-2025 The rust-url developers
 

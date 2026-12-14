@@ -1,4 +1,5 @@
 import { parseGraphqlResponse, REQUIRED_REPOSITORY } from './githubAppIdentity.ts';
+import { LEDGER_MEASUREMENT_LIVE_RUN_STATUSES } from './lintLedgerCrossing.ts';
 import { fail, PR_STATE, type PullRequestState } from './prContract.ts';
 
 import type { RemoteBranch } from './measurementRevisionHolders.ts';
@@ -227,4 +228,88 @@ export function fetchRepositoryId(gh: Gh): string {
         fail('invalid repository id response');
     }
     return id;
+}
+
+/** The head commit of every open pull request; `complete` is false when the listing stopped short. */
+export function listOpenPullRequestHeads(gh: Gh): { heads: string[]; complete: boolean } {
+    const query = `query($cursor:String){repository(owner:"${REQUIRED_OWNER}",name:"${REQUIRED_NAME}"){pullRequests(states:OPEN,first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{headRefOid}}}}`;
+    const heads: string[] = [];
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    for (;;) {
+        const fields = cursor === undefined ? [] : ['-f', `cursor=${cursor}`];
+        const response = graphql(gh, query, fields, 'list open pull requests') as {
+            data?: {
+                repository?: {
+                    pullRequests?: { pageInfo?: { hasNextPage?: unknown; endCursor?: unknown }; nodes?: unknown };
+                };
+            };
+        };
+        const page = response.data?.repository?.pullRequests;
+        if (!Array.isArray(page?.nodes) || typeof page.pageInfo?.hasNextPage !== 'boolean') {
+            return { heads, complete: false };
+        }
+        for (const node of page.nodes as Array<{ headRefOid?: unknown } | null>) {
+            if (typeof node?.headRefOid !== 'string') {
+                return { heads, complete: false };
+            }
+            heads.push(node.headRefOid);
+        }
+        const next = page.pageInfo.endCursor;
+        if (!page.pageInfo.hasNextPage) {
+            return { heads, complete: true };
+        }
+        if (typeof next !== 'string' || next === '' || cursors.has(next)) {
+            return { heads, complete: false };
+        }
+        cursors.add(next);
+        cursor = next;
+    }
+}
+
+/** The branches of one status's `ledger-measurement.yml` runs, refused unless the pages add up to its total. */
+function listLedgerMeasurementBranchesWithStatus(gh: Gh, workflowFile: string, status: string): string[] {
+    const label = `${status} ledger measurement run listing`;
+    const pages = JSON.parse(
+        gh([
+            'api',
+            '--paginate',
+            '--slurp',
+            `repos/${REQUIRED_REPOSITORY}/actions/workflows/${workflowFile}/runs?status=${status}&per_page=100`,
+        ])
+    ) as unknown;
+    if (!Array.isArray(pages) || pages.length === 0) {
+        fail(`invalid ${label}`);
+    }
+    const branches: string[] = [];
+    let total: unknown;
+    for (const page of pages as Array<{ total_count?: unknown; workflow_runs?: unknown } | null>) {
+        if (!Number.isSafeInteger(page?.total_count) || !Array.isArray(page?.workflow_runs)) {
+            fail(`invalid ${label}`);
+        }
+        if (total !== undefined && total !== page.total_count) {
+            fail(`${label} changed while it was read`);
+        }
+        total = page.total_count;
+        for (const run of page.workflow_runs as Array<{ head_branch?: unknown } | null>) {
+            if (typeof run?.head_branch !== 'string') {
+                fail(`invalid ${label}: a run names no branch`);
+            }
+            branches.push(run.head_branch);
+        }
+    }
+    if (branches.length !== total) {
+        fail(`${label} is incomplete: ${branches.length} of ${String(total)} run(s) read`);
+    }
+    return branches;
+}
+
+/**
+ * The branches of `ledger-measurement.yml` runs that have not completed, read in full for every live
+ * status; a listing that stops short of its total is refused, so the caller keeps every branch.
+ */
+export function listLiveLedgerMeasurementBranches(gh: Gh, workflowFile: string): string[] {
+    return LEDGER_MEASUREMENT_LIVE_RUN_STATUSES.flatMap((status) =>
+        listLedgerMeasurementBranchesWithStatus(gh, workflowFile, status)
+    );
 }

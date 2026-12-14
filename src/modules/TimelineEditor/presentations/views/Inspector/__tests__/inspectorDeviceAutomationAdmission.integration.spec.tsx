@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -31,6 +32,10 @@ import {
 } from '#/modules/Project/useCases';
 
 import { TrackAutomationSection } from '../TrackAutomationSection';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const TRACK_ID = 'guitar';
 const DEVICE_ID = 'distortion-1';

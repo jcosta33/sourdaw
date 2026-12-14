@@ -22,7 +22,7 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
                 shard.index < 1 ||
                 shard.index > unitCoverageShardCount
             ) {
-                throw new Error('PR unit coverage requires one of four shards');
+                throw new Error('PR unit coverage requires one of six shards');
             }
             this.shardIndex = shard.index;
         }

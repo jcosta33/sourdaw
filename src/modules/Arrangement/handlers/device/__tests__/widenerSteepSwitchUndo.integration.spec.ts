@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -71,6 +72,7 @@ async function commit(action: Parameters<typeof executeAppAction>[0]): Promise<v
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('Widener steep switch undo');
     removeCrdtDoc('root');

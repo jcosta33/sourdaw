@@ -1,4 +1,6 @@
-import { statfsSync } from 'node:fs';
+import { lstatSync, realpathSync, statSync, statfsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 export function availableDiskBytes(path: string): number | undefined {
     try {
@@ -33,4 +35,91 @@ export function diskStorageFailure(
         }
     }
     return undefined;
+}
+
+type StorageRootEntry = { device: bigint; directory: boolean };
+
+export type StorageRootFilesystem = {
+    device: (path: string) => bigint;
+    entry: (path: string) => StorageRootEntry | undefined;
+    home: () => string;
+    realpath: (path: string) => string;
+};
+
+function storageRootEntry(path: string): StorageRootEntry | undefined {
+    const metadata = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (metadata === undefined) {
+        return undefined;
+    }
+    return { device: metadata.dev, directory: metadata.isDirectory() };
+}
+
+const hostStorageRootFilesystem: StorageRootFilesystem = {
+    device: (path) => statSync(path, { bigint: true }).dev,
+    entry: storageRootEntry,
+    home: homedir,
+    realpath: (path) => realpathSync(path),
+};
+
+function mountPoint(path: string, volume: bigint, device: (path: string) => bigint): string {
+    let mount = path;
+    while (mount !== dirname(mount) && device(dirname(mount)) === volume) {
+        mount = dirname(mount);
+    }
+    return mount;
+}
+
+function isWithin(path: string, directory: string): boolean {
+    const offset = relative(directory, path);
+    return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
+}
+
+function verifyStorageAncestors(
+    storage: string,
+    primary: string,
+    primaryDevice: bigint,
+    filesystem: StorageRootFilesystem
+): void {
+    let nearest: { path: string; device: bigint } | undefined;
+    for (let path = storage; ; path = dirname(path)) {
+        const entry = filesystem.entry(path);
+        if (entry !== undefined) {
+            if (!entry.directory) {
+                throw new Error(`guard storage requires a real directory: ${path}`);
+            }
+            if (filesystem.entry(join(path, '.git')) !== undefined) {
+                throw new Error(`guard storage would land inside the checkout ${path}`);
+            }
+            nearest ??= { path, device: entry.device };
+        }
+        if (path === dirname(path)) {
+            break;
+        }
+    }
+    if (nearest === undefined) {
+        throw new Error(`guard storage has no existing ancestor: ${storage}`);
+    }
+    if (nearest.device !== primaryDevice) {
+        throw new Error(`guard storage ancestor ${nearest.path} is on a different volume than the checkout ${primary}`);
+    }
+}
+
+// Keeping storage outside the checkout removes it from checkout-scoped editor and indexer activity.
+// That root is the home directory when home shares the drive, otherwise the drive's mount point.
+export function guardStorageRootFor(
+    primary: string,
+    filesystem: StorageRootFilesystem = hostStorageRootFilesystem
+): string {
+    const home = filesystem.realpath(filesystem.home());
+    const primaryDevice = filesystem.device(primary);
+    const sharesHomeDrive = filesystem.device(home) === primaryDevice;
+    const artifactsRoot = sharesHomeDrive ? home : mountPoint(primary, primaryDevice, filesystem.device);
+    const storage = join(artifactsRoot, '.agents', 'artifacts', 'sourdaw', 'guard-storage');
+    if (isWithin(storage, primary)) {
+        throw new Error(
+            `guard storage would land inside the checkout ${primary}: its artifacts root ${artifactsRoot} must lie outside every checkout`
+        );
+    }
+    verifyStorageAncestors(storage, primary, primaryDevice, filesystem);
+    return storage;
 }

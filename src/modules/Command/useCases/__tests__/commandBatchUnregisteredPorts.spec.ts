@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
@@ -61,6 +62,11 @@ function createHandler(): ActionHandler<SetTrackGainAction> {
         validate: () => true,
     };
 }
+
+// Fills the dispatch ports, which are not under test here; the idempotency ports stay unregistered.
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 // Vitest gives each spec file a fresh module graph, so the cases below run in
 // order: nothing is registered at first, then only the execution authority.

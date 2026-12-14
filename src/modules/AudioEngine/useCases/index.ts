@@ -13,6 +13,7 @@ export { getDrumKitByIndex } from './audioEngineQueries/getDrumKitByIndex';
 export { getFactoryDrumKitByIndex } from './audioEngineQueries/getFactoryDrumKitByIndex';
 
 export { startAudioRecording } from './audioRecorder/startAudioRecording';
+export { startLoopStationCapture } from './audioRecorder/startLoopStationCapture';
 export { startInputMonitoring } from './audioRecorder/startInputMonitoring';
 export { stopAudioRecording } from './audioRecorder/stopAudioRecording';
 export { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
@@ -71,6 +72,7 @@ export { prepareCachedAudioBuffersFromIdb } from './prepareCachedAudioBuffersFro
 export { cachePreviewAudioBuffer } from './cachePreviewAudioBuffer';
 export { playCachedAudioBufferPreview } from './playCachedAudioBufferPreview';
 export { playAudioBufferPreview } from './playAudioBufferPreview';
+export { playLoopStationBuffer } from './playLoopStationBuffer';
 export { beginAudioPreviewIntent } from './beginAudioPreviewIntent';
 export { playAudioPreviewTone } from './playAudioPreviewTone';
 export { playExclusiveAudioBufferPreview } from './playExclusiveAudioBufferPreview';
@@ -184,8 +186,8 @@ export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedBy
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
-// Published because the MIDI module's live note sink needs the same answer the session's own sink reads.
-export { soundsNativeNotes } from './livePlayback/soundsNativeNotes';
+// Published because the MIDI module's live note sink admits a carried Crumbs sampler as well as a body that sounds notes.
+export { takesCarriedNativeNotes } from './livePlayback/takesCarriedNativeNotes';
 export { mirrorDeviceChainDelta } from './livePlayback/mirrorDeviceChainDelta';
 // Published because handleSetDeviceState needs the same bank-key-changed law mirrorDeviceChainDelta swaps on (#4203).
 export { projectsToDifferentNativeBank } from './livePlayback/projectsToDifferentNativeBank';

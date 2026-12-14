@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { logger } from '#/infra/logger/appLogger';
 import { clipSelectionStore, defaultClipSelectionState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -72,6 +73,7 @@ function makeBuffer(): AudioBuffer {
 
 describe('setElasticSensitivity', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.useFakeTimers();
         mocks.execute.mockReset().mockImplementation(async (action, options) => {
             if (action.type !== 'detectTransients') {

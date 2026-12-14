@@ -4,15 +4,14 @@ import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
+    publishInvalidRecordingInput,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
     RECORDING_RING_SEQUENCE_INDEX,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../models/RecordingRingProtocol';
-import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
-
-const WAV_HEADER_BYTES = 44;
+import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../../models/RecordingWavLimits';
 
 /**
  * Tests for the recording OPFS worker.
@@ -37,6 +36,7 @@ const WAV_HEADER_BYTES = 44;
 type WritableInput = ArrayBuffer | ArrayBufferView | { type: 'write'; position: number; data: ArrayBuffer };
 
 let beforeWrite: ((input: WritableInput) => Promise<void>) | null = null;
+let beforeClose: (() => Promise<void>) | null = null;
 let beforeFilenameKeyedWrite: ((name: string, input: WritableInput) => Promise<void>) | null = null;
 
 class FakeWritable {
@@ -68,7 +68,7 @@ class FakeWritable {
     }
 
     close(): Promise<void> {
-        return Promise.resolve();
+        return beforeClose?.() ?? Promise.resolve();
     }
 }
 
@@ -80,12 +80,8 @@ class FakeFileHandle {
         }
         return Promise.resolve(new FakeWritable(this.store));
     }
-    getFile(): Promise<{ arrayBuffer: () => Promise<ArrayBuffer> }> {
-        const snapshot = this.store.bytes.slice();
-        return Promise.resolve({
-            arrayBuffer: () =>
-                Promise.resolve(snapshot.buffer.slice(snapshot.byteOffset, snapshot.byteOffset + snapshot.byteLength)),
-        });
+    getFile(): Promise<never> {
+        return Promise.reject(new Error('The recording worker must not read the finalized backing'));
     }
 }
 
@@ -111,12 +107,16 @@ let messages: Array<Record<string, unknown>>;
 async function loadWorker(maxWavSamples?: number): Promise<void> {
     vi.doUnmock('../../models/RecordingWavLimits');
     if (maxWavSamples !== undefined) {
-        vi.doMock('../../models/RecordingWavLimits', () => ({ MAX_MONO_FLOAT32_RIFF_SAMPLES: maxWavSamples }));
+        vi.doMock('../../models/RecordingWavLimits', () => ({
+            MAX_MONO_FLOAT32_RIFF_SAMPLES: maxWavSamples,
+            WAV_HEADER_BYTES,
+        }));
     }
     vi.resetModules();
     messages = [];
     fakeDir = new FakeDirectory();
     beforeWrite = null;
+    beforeClose = null;
     // jsdom provides `navigator`; attach an OPFS-shaped `storage` for the worker.
     (navigator as unknown as { storage: unknown }).storage = {
         getDirectory: () => Promise.resolve(fakeDir),
@@ -253,16 +253,8 @@ class FilenameKeyedFileHandle {
         return Promise.resolve(new FilenameKeyedWritable(this.directory, this.name, existing));
     }
 
-    getFile(): Promise<{ arrayBuffer: () => Promise<ArrayBuffer> }> {
-        const bytes = this.directory.entries.get(this.name);
-        if (!bytes) {
-            return Promise.reject(new Error(`Missing temp entry ${this.name}`));
-        }
-        const snapshot = bytes.slice();
-        return Promise.resolve({
-            arrayBuffer: () =>
-                Promise.resolve(snapshot.buffer.slice(snapshot.byteOffset, snapshot.byteOffset + snapshot.byteLength)),
-        });
+    getFile(): Promise<never> {
+        return Promise.reject(new Error('The recording worker must not read the finalized backing'));
     }
 }
 
@@ -338,7 +330,7 @@ function waitForIsolatedWorker(worker: IsolatedWorker, type: string): Promise<Re
 }
 
 describe('recordingWorker temp-file isolation', () => {
-    it('gives independently loaded workers distinct files and removal isolation', async () => {
+    it('finalizes independently loaded workers into distinct retained files', async () => {
         const directory = new FilenameKeyedDirectory();
         let releaseAHeaderPatch: (() => void) | undefined;
         let releaseBHeaderPatch: (() => void) | undefined;
@@ -424,27 +416,36 @@ describe('recordingWorker temp-file isolation', () => {
             expect(directory.entries.has('rec-tmp-worker-a.pcm')).toBe(true);
             expect(directory.entries.has('rec-tmp-worker-b.pcm')).toBe(true);
 
-            // Both PCM streams have committed before either header patch/read.
-            // Releasing A first proves that a distinct artifact cannot read or
-            // remove B's staged PCM.
+            // Neither stream has closed. Releasing A publishes only its own
+            // completed file while B still holds its uncommitted write.
             activateIsolatedWorker(a);
             releaseAHeaderPatch?.();
-            const aWav = await waitForIsolatedWorker(a, 'wav');
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            expect(Array.from(new Float32Array(aWav.buffer as ArrayBuffer, WAV_HEADER_BYTES))).toEqual([0.125, -0.25]);
-            expect(aWav).toMatchObject({ sampleZeroContextFrame: 101, sampleRate: 48000 });
-            expect(directory.removedEntries).toEqual(['rec-tmp-worker-a.pcm']);
-            expect(directory.entries.has('rec-tmp-worker-b.pcm')).toBe(true);
+            const aFinalized = await waitForIsolatedWorker(a, 'finalized');
+            const aBytes = directory.entries.get('rec-tmp-worker-a.pcm')!;
+            expect(Array.from(new Float32Array(aBytes.buffer, WAV_HEADER_BYTES))).toEqual([0.125, -0.25]);
+            expect(aFinalized).toEqual({
+                type: 'finalized',
+                channelCount: 1,
+                frameCount: 2,
+                sampleZeroContextFrame: 101,
+                sampleRate: 48000,
+            });
+            expect(directory.entries.get('rec-tmp-worker-b.pcm')?.byteLength).toBe(0);
 
             activateIsolatedWorker(b);
             releaseBHeaderPatch?.();
-            const bWav = await waitForIsolatedWorker(b, 'wav');
-            await new Promise((resolve) => setTimeout(resolve, 0));
-
-            expect(Array.from(new Float32Array(bWav.buffer as ArrayBuffer, WAV_HEADER_BYTES))).toEqual([0.75, -1]);
-            expect(bWav).toMatchObject({ sampleZeroContextFrame: 202, sampleRate: 48000 });
-            expect(directory.removedEntries).toEqual(['rec-tmp-worker-a.pcm', 'rec-tmp-worker-b.pcm']);
-            expect(directory.entries.size).toBe(0);
+            const bFinalized = await waitForIsolatedWorker(b, 'finalized');
+            const bBytes = directory.entries.get('rec-tmp-worker-b.pcm')!;
+            expect(Array.from(new Float32Array(bBytes.buffer, WAV_HEADER_BYTES))).toEqual([0.75, -1]);
+            expect(bFinalized).toEqual({
+                type: 'finalized',
+                channelCount: 1,
+                frameCount: 2,
+                sampleZeroContextFrame: 202,
+                sampleRate: 48000,
+            });
+            expect(directory.removedEntries).toEqual([]);
+            expect(directory.entries.size).toBe(2);
         } finally {
             beforeFilenameKeyedWrite = null;
         }
@@ -458,7 +459,7 @@ describe('buildWavHeader', () => {
 
     it('lays out a valid 44-byte mono float WAV header', () => {
         const header = mod.buildWavHeader(100, 48000);
-        expect(header.byteLength).toBe(mod.WAV_HEADER_BYTES);
+        expect(header.byteLength).toBe(WAV_HEADER_BYTES);
         const view = new DataView(header);
         expect(view.getUint32(0, false)).toBe(0x52494646); // RIFF
         expect(view.getUint32(4, true)).toBe(36 + 100 * 4); // chunk size
@@ -467,6 +468,15 @@ describe('buildWavHeader', () => {
         expect(view.getUint16(22, true)).toBe(1); // mono
         expect(view.getUint32(24, true)).toBe(48000); // sample rate
         expect(view.getUint32(40, true)).toBe(100 * 4); // data size
+    });
+
+    it('writes stereo IEEE-float format without doubling the interleaved sample count', () => {
+        const view = new DataView(mod.buildWavHeader(514, 48000, 2));
+        expect(view.getUint16(22, true)).toBe(2);
+        expect(view.getUint32(28, true)).toBe(384000);
+        expect(view.getUint16(32, true)).toBe(8);
+        expect(view.getUint32(40, true)).toBe(2056);
+        expect(() => mod.buildWavHeader(513, 48000, 2)).toThrow(RangeError);
     });
 
     it('accepts the largest representable mono float32 RIFF and rejects the next sample', () => {
@@ -787,9 +797,9 @@ describe('recordingWorker ring overrun drop policy', () => {
         expect(fakeDir.removedEntries).toEqual([]);
 
         // The corrupted interval is never written to the OPFS history and no
-        // 'wav' is ever produced for the take.
-        expect(messages.some((m) => m.type === 'wav')).toBe(false);
-        expect(fakeDir.handle.store.bytes.length).toBeLessThanOrEqual(mod.WAV_HEADER_BYTES);
+        // 'finalized' is ever produced for the take.
+        expect(messages.some((m) => m.type === 'finalized')).toBe(false);
+        expect(fakeDir.handle.store.bytes.length).toBeLessThanOrEqual(WAV_HEADER_BYTES);
     });
 
     it('abandons the take when the final drain at stop discovers the overrun', async () => {
@@ -798,28 +808,90 @@ describe('recordingWorker ring overrun drop policy', () => {
 
         sendToWorker({ type: 'stop', expectedFinalSampleCount: 6 });
         await waitFor('error');
-        expect(messages.some((m) => m.type === 'wav')).toBe(false);
+        expect(messages.some((m) => m.type === 'finalized')).toBe(false);
     });
 
-    it('discards its OPFS temp file after delivering the wav on a normal stop', async () => {
+    it('reports finalized capture without reading or removing its backing', async () => {
         const { sab, control, ring } = makeRing(64);
-        ring[0] = 1;
-        ring[1] = 2;
+        ring.set([0.125, -0.25]);
         publishCount(control, 2);
+        const openSnapshot = vi.spyOn(fakeDir.handle, 'getFile');
+        const openWritable = vi.spyOn(fakeDir.handle, 'createWritable');
 
         sendToWorker({ type: 'init', sab, sampleRate: 48000, tempFile: 'rec-tmp-take.pcm' });
         await waitFor('ready');
-        sendToWorker({ type: 'start' });
-        // Let one drain tick run, then stop.
-        await new Promise((resolve) => setTimeout(resolve, 60));
         sendToWorker({ type: 'stop', expectedFinalSampleCount: 2 });
-        await waitFor('wav');
+        await vi.waitFor(() => expect(messages.some((m) => m.type !== 'ready')).toBe(true));
 
-        // The worker's fast-path cleanup: the temp entry is gone right after
-        // the take has been delivered. Settlement later re-attempts the
-        // removal on the main thread; a missing entry is ignored there.
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        expect(fakeDir.removedEntries).toEqual(['rec-tmp-take.pcm']);
+        expect(openSnapshot).not.toHaveBeenCalled();
+        expect(openWritable.mock.calls).toEqual([[]]);
+        expect(fakeDir.removedEntries).toEqual([]);
+        expect(messages.slice(1)).toEqual([
+            { type: 'finalized', channelCount: 1, frameCount: 2, sampleZeroContextFrame: 17, sampleRate: 48000 },
+        ]);
+    });
+
+    it('finalizes one stereo frame for each pair while retaining the original writer', async () => {
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.25, -0.5, 0.125, -0.75]);
+        publishCount(control, 4, 64);
+        sendToWorker({ type: 'init', sab, channelCount: 2, sampleRate: 48000, tempFile: 'rec-tmp-stereo.pcm' });
+        await waitFor('ready');
+        sendToWorker({ type: 'stop', expectedFinalSampleCount: 4 });
+
+        expect(await waitFor('finalized')).toEqual({
+            type: 'finalized',
+            channelCount: 2,
+            frameCount: 2,
+            sampleZeroContextFrame: 64,
+            sampleRate: 48000,
+        });
+        const { bytes } = fakeDir.handle.store;
+        const wav = new DataView(bytes.buffer, bytes.byteOffset, WAV_HEADER_BYTES);
+        expect(wav.getUint16(22, true)).toBe(2);
+        expect(wav.getUint16(32, true)).toBe(8);
+        expect(wav.getUint32(40, true)).toBe(16);
+        expect(Array.from(new Float32Array(bytes.buffer, bytes.byteOffset + WAV_HEADER_BYTES))).toEqual([
+            0.25, -0.5, 0.125, -0.75,
+        ]);
+    });
+
+    it('rejects a partial stereo publication before finalizing a backing', async () => {
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.25, -0.5, 0.125]);
+        publishCount(control, 3, 64);
+        sendToWorker({ type: 'init', sab, channelCount: 2, sampleRate: 48000, tempFile: 'rec-tmp-truncated.pcm' });
+        await waitFor('ready');
+        sendToWorker({ type: 'stop', expectedFinalSampleCount: 3 });
+
+        expect(await waitFor('error')).toMatchObject({ message: expect.stringMatching(/incomplete PCM frame/i) });
+        expect(messages.some(({ type }) => type === 'finalized')).toBe(false);
+    });
+
+    it.each(['header write', 'close'] as const)('reports a failed %s without a finalized receipt', async (failure) => {
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.125, -0.25]);
+        publishCount(control, 2);
+        if (failure === 'header write') {
+            beforeWrite = async (input) => {
+                if ('position' in input) {
+                    throw new Error('header write failed');
+                }
+            };
+        } else {
+            beforeClose = async () => {
+                throw new Error('close failed');
+            };
+        }
+        sendToWorker({ type: 'init', sab, sampleRate: 48000, tempFile: 'rec-tmp-take.pcm' });
+        await waitFor('ready');
+        sendToWorker({ type: 'stop', expectedFinalSampleCount: 2 });
+        expect(await waitFor('error')).toEqual({
+            type: 'error',
+            message: `Recording storage finalization failed: ${failure} failed`,
+        });
+        expect(messages.map((message) => message.type)).toEqual(['ready', 'error']);
+        expect(fakeDir.removedEntries).toEqual([]);
     });
 
     it('waits for a pending PCM write before one final drain and finalizes only once', async () => {
@@ -857,16 +929,22 @@ describe('recordingWorker ring overrun drop policy', () => {
         sendToWorker({ type: 'stop', expectedFinalSampleCount: 4 });
         sendToWorker({ type: 'stop', expectedFinalSampleCount: 4 });
         await Promise.resolve();
-        expect(messages.some((message) => message.type === 'wav')).toBe(false);
+        expect(messages.some((message) => message.type === 'finalized')).toBe(false);
 
         releasePcmWrite?.();
-        const wav = await waitFor('wav');
-        expect(wav).toMatchObject({ sampleZeroContextFrame: 17, sampleRate: 48000 });
-        expect(messages.filter((message) => message.type === 'wav')).toHaveLength(1);
-        const wavBuffer = wav.buffer as ArrayBuffer;
-        expect(wavBuffer.byteLength).toBe(mod.WAV_HEADER_BYTES + 4 * Float32Array.BYTES_PER_ELEMENT);
-        expect(new DataView(wavBuffer).getUint32(40, true)).toBe(4 * Float32Array.BYTES_PER_ELEMENT);
-        const pcm = new Float32Array(wavBuffer, mod.WAV_HEADER_BYTES, 4);
+        const finalized = await waitFor('finalized');
+        expect(finalized).toEqual({
+            type: 'finalized',
+            channelCount: 1,
+            frameCount: 4,
+            sampleZeroContextFrame: 17,
+            sampleRate: 48000,
+        });
+        expect(messages.filter((message) => message.type === 'finalized')).toHaveLength(1);
+        const { bytes } = fakeDir.handle.store;
+        expect(bytes.byteLength).toBe(WAV_HEADER_BYTES + 4 * Float32Array.BYTES_PER_ELEMENT);
+        expect(new DataView(bytes.buffer).getUint32(40, true)).toBe(4 * Float32Array.BYTES_PER_ELEMENT);
+        const pcm = new Float32Array(bytes.buffer, WAV_HEADER_BYTES, 4);
         expect(Array.from(pcm)).toEqual([0.25, -0.5, 0.75, -1]);
     });
 
@@ -885,7 +963,7 @@ describe('recordingWorker ring overrun drop policy', () => {
             firstHeaderWrite = resolve;
         });
         beforeWrite = (input) => {
-            if (input instanceof ArrayBuffer && input.byteLength === mod.WAV_HEADER_BYTES) {
+            if (input instanceof ArrayBuffer && input.byteLength === WAV_HEADER_BYTES) {
                 firstHeaderWrite?.();
             }
             return Promise.resolve();
@@ -900,17 +978,33 @@ describe('recordingWorker ring overrun drop policy', () => {
         // The producer is still odd after replacing ring slots. The worker may
         // reserve a header, but it must not append uncertain PCM or advance its
         // read cursor before the stable publication completes.
-        expect(fakeDir.handle.store.bytes.byteLength).toBe(mod.WAV_HEADER_BYTES);
-        expect(messages.some((message) => message.type === 'wav')).toBe(false);
+        expect(fakeDir.handle.store.bytes.byteLength).toBe(WAV_HEADER_BYTES);
+        expect(messages.some((message) => message.type === 'finalized')).toBe(false);
 
         storeRecordingSampleCount(control, 4);
         completeRecordingRingWrite(control);
 
         await new Promise((resolve) => setTimeout(resolve, 60));
         sendToWorker({ type: 'stop', expectedFinalSampleCount: 4 });
-        const wav = await waitFor('wav');
-        const pcm = new Float32Array(wav.buffer as ArrayBuffer, mod.WAV_HEADER_BYTES, 4);
+        await waitFor('finalized');
+        const pcm = new Float32Array(fakeDir.handle.store.bytes.buffer, WAV_HEADER_BYTES, 4);
         expect(Array.from(pcm)).toEqual([100, 101, 102, 103]);
+    });
+
+    it('abandons a stereo take when the ring publishes invalid input after complete PCM', async () => {
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.25, -0.5]);
+        publishCount(control, 2);
+        sendToWorker({ type: 'init', sab, channelCount: 2, sampleRate: 48000, tempFile: 'rec-tmp-stereo.pcm' });
+        await waitFor('ready');
+        sendToWorker({ type: 'start' });
+        await vi.waitFor(() => expect(fakeDir.handle.store.bytes.byteLength).toBe(WAV_HEADER_BYTES + 8));
+
+        publishInvalidRecordingInput(control);
+        const error = await waitFor('error');
+        expect(error).toMatchObject({ message: expect.stringMatching(/ring protocol became invalid/i) });
+        expect(messages.some(({ type }) => type === 'finalized')).toBe(false);
+        expect(fakeDir.handle.store.bytes.byteLength).toBe(WAV_HEADER_BYTES + 8);
     });
 
     it('abandons a take whose sample-zero receipt changes after the first accepted chunk', async () => {
@@ -922,9 +1016,7 @@ describe('recordingWorker ring overrun drop policy', () => {
         await waitFor('ready');
         sendToWorker({ type: 'start' });
         await vi.waitFor(() => {
-            expect(fakeDir.handle.store.bytes.byteLength).toBe(
-                mod.WAV_HEADER_BYTES + 2 * Float32Array.BYTES_PER_ELEMENT
-            );
+            expect(fakeDir.handle.store.bytes.byteLength).toBe(WAV_HEADER_BYTES + 2 * Float32Array.BYTES_PER_ELEMENT);
         });
 
         beginRecordingRingWrite(control);
@@ -935,7 +1027,7 @@ describe('recordingWorker ring overrun drop policy', () => {
 
         const error = await waitFor('error');
         expect(String(error.message)).toMatch(/sample-zero frame receipt changed/i);
-        expect(messages.some((message) => message.type === 'wav')).toBe(false);
+        expect(messages.some((message) => message.type === 'finalized')).toBe(false);
     });
 
     it('abandons an odd final publication even when the acknowledged count is zero', async () => {
@@ -948,8 +1040,8 @@ describe('recordingWorker ring overrun drop policy', () => {
 
         const error = await waitFor('error');
         expect(String(error.message)).toMatch(/publication was unstable after the producer stopped/i);
-        expect(messages.some((message) => message.type === 'wav')).toBe(false);
-        expect(fakeDir.handle.store.bytes.byteLength).toBe(mod.WAV_HEADER_BYTES);
+        expect(messages.some((message) => message.type === 'finalized')).toBe(false);
+        expect(fakeDir.handle.store.bytes.byteLength).toBe(WAV_HEADER_BYTES);
     });
 
     it('abandons before appending PCM when a small scoped RIFF limit is exceeded', async () => {
@@ -964,11 +1056,11 @@ describe('recordingWorker ring overrun drop policy', () => {
 
         const error = await waitFor('error');
         expect(String(error.message)).toMatch(/RIFF limit of 2 samples/i);
-        expect(messages.some((message) => message.type === 'wav')).toBe(false);
-        expect(fakeDir.handle.store.bytes.byteLength).toBe(mod.WAV_HEADER_BYTES);
+        expect(messages.some((message) => message.type === 'finalized')).toBe(false);
+        expect(fakeDir.handle.store.bytes.byteLength).toBe(WAV_HEADER_BYTES);
     });
 
-    it('abandons without WAV when the final stable drain does not match the stopped acknowledgment', async () => {
+    it('abandons without finalizing when the final stable drain does not match the stopped acknowledgment', async () => {
         const { sab, control, ring } = makeRing(64);
         ring[0] = 0.25;
         ring[1] = -0.5;
@@ -980,7 +1072,7 @@ describe('recordingWorker ring overrun drop policy', () => {
 
         const error = await waitFor('error');
         expect(String(error.message)).toMatch(/stopped at 3 published samples but drained 2/i);
-        expect(messages.some((message) => message.type === 'wav')).toBe(false);
+        expect(messages.some((message) => message.type === 'finalized')).toBe(false);
     });
 });
 
@@ -1014,20 +1106,26 @@ describe('recordingWorker WAV header does not clobber the first samples', () => 
         await new Promise((resolve) => setTimeout(resolve, 60));
         sendToWorker({ type: 'stop', expectedFinalSampleCount: samples.length });
 
-        const wav = await waitFor('wav');
-        const buffer = wav.buffer as ArrayBuffer;
-        const bytes = new Uint8Array(buffer);
+        const finalized = await waitFor('finalized');
+        const { bytes } = fakeDir.handle.store;
+        const { buffer } = bytes;
 
         // Header occupies the first 44 bytes.
-        expect(bytes.length).toBe(mod.WAV_HEADER_BYTES + samples.length * 4);
-        const headerView = new DataView(buffer, 0, mod.WAV_HEADER_BYTES);
+        expect(bytes.length).toBe(WAV_HEADER_BYTES + samples.length * 4);
+        const headerView = new DataView(buffer, 0, WAV_HEADER_BYTES);
         expect(headerView.getUint32(0, false)).toBe(0x52494646); // RIFF
         expect(headerView.getUint32(40, true)).toBe(samples.length * 4); // data size
-        expect(wav).toMatchObject({ sampleZeroContextFrame: 0, sampleRate });
+        expect(finalized).toEqual({
+            type: 'finalized',
+            channelCount: 1,
+            frameCount: samples.length,
+            sampleZeroContextFrame: 0,
+            sampleRate,
+        });
 
         // PCM payload begins at byte 44 — the FIRST sample must be intact, not
         // overwritten by the header (this is the regression).
-        const pcm = new Float32Array(buffer, mod.WAV_HEADER_BYTES, samples.length);
+        const pcm = new Float32Array(buffer, WAV_HEADER_BYTES, samples.length);
         for (let i = 0; i < samples.length; i++) {
             expect(pcm[i]).toBeCloseTo(samples[i]!, 5);
         }

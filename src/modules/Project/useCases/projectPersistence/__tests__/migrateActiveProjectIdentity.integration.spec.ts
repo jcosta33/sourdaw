@@ -36,7 +36,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     isMidiTransformDevice: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
         .isMidiTransformDevice,
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     analyzePitchForClip: vi.fn(),
     applyNoteExpression: vi.fn(),

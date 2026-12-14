@@ -1,6 +1,7 @@
 import { change, init } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -25,6 +26,7 @@ describe('Yeast groove template lifecycle', () => {
     let document = init<Record<string, unknown>>();
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         document = init<Record<string, unknown>>();
         configureAutomergeStoragePort({
             getDoc: () => document,

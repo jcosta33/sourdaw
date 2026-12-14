@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
@@ -70,6 +71,7 @@ function callbackEntry(overrides: Partial<CallbackUndoEntry> = {}): CallbackUndo
 
 describe('undo', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         mocks.undoStoreSet.mockReset();
         mocks.undoStoreSet.mockImplementation((state) => {
             mocks.undoStoreValue.value = state;

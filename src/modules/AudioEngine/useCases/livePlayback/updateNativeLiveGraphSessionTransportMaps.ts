@@ -47,6 +47,7 @@ import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeL
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { rearmNativeLiveAutomationWriterInPlace } from './rearmNativeLiveAutomationWriterInPlace';
 import { rearmNativeLiveMidiWriterInPlace } from './rearmNativeLiveMidiWriterInPlace';
+import { replaceNativeLiveClipProgramme } from './replaceNativeLiveClipProgramme';
 
 export type UpdateNativeLiveGraphSessionTransportMapsInput = Readonly<{
     recordingGeometry?: NativeRecordingGeometry;
@@ -130,6 +131,9 @@ export function updateNativeLiveGraphSessionTransportMaps(
             await rearmNativeLiveMidiWriterInPlace({
                 positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
             });
+            // The clips were cut at the seam of the region that went away, so
+            // they are placed again for the one the engine now plays.
+            await replaceNativeLiveClipProgramme(maps.applied.loopEnabled ? region : null);
         }
         if (input.recordingGeometry) {
             return { outcome: 'updated', admittedBatch: maps.applied.admittedBatch };

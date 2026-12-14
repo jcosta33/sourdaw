@@ -38,7 +38,10 @@
 
 import {
     type AudioGraphClipFade,
+    type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
+    type AudioGraphClipWindow,
+    type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
     type AudioGraphCorrelation,
     type AudioGraphDevice,
@@ -48,6 +51,7 @@ import {
     type AudioGraphParameterWrite,
     type AudioGraphReleaseGrandBoulePreviewCommand,
     type AudioGraphRouteTarget,
+    type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
     type AudioGraphScheduledMidiEvent,
     type AudioGraphSendMidiControlCommand,
@@ -94,6 +98,10 @@ export type NativeGraphWireClipPlayback = Readonly<{
     playbackRate: number;
     gain: number;
     fade: AudioGraphClipFade;
+    /** Absent means every pass, the mirror's default. */
+    passScope?: AudioGraphClipPassScope;
+    /** Absent means the whole playback, the mirror's default. */
+    window?: AudioGraphClipWindow;
 }>;
 
 /** `MidiNotePayload` in `graph.rs`. */
@@ -113,11 +121,20 @@ export type NativeGraphWireMidiNote = Readonly<{
 /** `MidiChannelEventPayload` in `graph.rs`; the contract's own shape is already wire-safe. */
 export type NativeGraphWireMidiChannelEvent = AudioGraphMidiChannelEvent;
 
+/** Live CLAP input address used by the native-only graph contract. */
+type NativeClapDetectorTarget = Readonly<{
+    deviceId: string;
+    instanceId: string;
+    enginePluginId: number;
+    engineIncarnation: string;
+    portId: number;
+}>;
+
 /**
  * `GraphCommandPayload` in `graph.rs`. Everything the contract already states
- * in wire-safe terms is carried by its contract type; only the two variants
- * whose payload differs from the contract (`Device`, the clip source) name
- * wire types of their own.
+ * in wire-safe terms is carried by its contract type. Device and clip
+ * sources have their own wire types, and CLAP detector commands belong
+ * to the native wire contract alone.
  */
 export type NativeGraphWireCommand =
     | Readonly<{
@@ -139,10 +156,20 @@ export type NativeGraphWireCommand =
           contributesAudio: boolean;
       }>
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
+    | Readonly<{
+          kind: 'connect-clap-detector';
+          sourceStripId: string;
+          sourceChannel: 'left' | 'right';
+          target: NativeClapDetectorTarget;
+      }>
+    | Readonly<{ kind: 'disconnect-clap-detector'; target: NativeClapDetectorTarget }>
+    | Readonly<{ kind: 'set-track-input-monitoring'; trackId: string; enabled: boolean }>
+    | Readonly<{ kind: 'release-track-input-carrier'; trackId: string }>
     | Readonly<{ kind: 'add-send'; trackId: string; busId: string; tap: AudioGraphSendTap; level: number }>
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>
     | Readonly<{ kind: 'insert-device'; trackId: string; device: NativeGraphWireDevice; index: number }>
     | Readonly<{ kind: 'remove-device'; trackId: string; deviceId: string }>
+    | Readonly<{ kind: 'clear-clips'; trackId: string }>
     | Readonly<{ kind: 'write-parameter'; target: AudioGraphStripParameterTarget; write: AudioGraphParameterWrite }>
     | Readonly<{
           kind: 'write-device-parameter';
@@ -278,7 +305,7 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         // laundering into a silently flat file.
         throw new Error('a schedule-clip carrying a gain envelope cannot cross the native wire');
     }
-    return {
+    const wire: { -readonly [Key in keyof NativeGraphWireClipPlayback]: NativeGraphWireClipPlayback[Key] } = {
         trackId: playback.trackId,
         // The one deliberate omission in this file: the buffer stays behind.
         source: { sourceId: playback.source.sourceId },
@@ -288,6 +315,24 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         playbackRate: playback.playbackRate,
         gain: playback.gain,
         fade: serializeFade(playback.fade),
+    };
+    // Absent is every pass and the whole playback on the Rust side, so
+    // only a stated scope or window travels.
+    if (playback.passScope !== undefined) {
+        wire.passScope = playback.passScope;
+    }
+    if (playback.window !== undefined) {
+        wire.window = serializeWindow(playback.window);
+    }
+    return wire;
+}
+
+function serializeWindow(window: AudioGraphClipWindow): AudioGraphClipWindow {
+    return {
+        fromFrame: window.fromFrame,
+        toFrame: window.toFrame,
+        atFrame: window.atFrame,
+        sampleRate: window.sampleRate,
     };
 }
 
@@ -357,13 +402,46 @@ function serializeMidiCommand(
     throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }
 
+type AudioGraphTimelineMaterialCommand =
+    | AudioGraphScheduleClipCommand
+    | AudioGraphClearClipsCommand
+    | AudioGraphScheduleMidiCommand
+    | AudioGraphClearMidiCommand;
+
+const TIMELINE_MATERIAL_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<
+    AudioGraphTimelineMaterialCommand['kind']
+>(['schedule-clip', 'clear-clips', 'schedule-midi', 'clear-midi']);
+
+function isTimelineMaterialCommand(command: AudioGraphCommand): command is AudioGraphTimelineMaterialCommand {
+    return TIMELINE_MATERIAL_COMMAND_KINDS.has(command.kind);
+}
+
+/** The clip and MIDI material a strip plays from the timeline, and the clears that retract it. */
+function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): NativeGraphWireCommand {
+    switch (command.kind) {
+        case 'schedule-clip':
+            return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
+        case 'clear-clips':
+            return { kind: 'clear-clips', trackId: command.trackId };
+        case 'schedule-midi':
+        case 'clear-midi':
+            return serializeMidiCommand(command);
+    }
+    // Unreachable while the switch covers the narrowed union.
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+}
+
 type AudioGraphLiveInputCommand =
+    | Extract<AudioGraphCommand, { kind: 'set-track-input-monitoring' | 'release-track-input-carrier' }>
     | AudioGraphSendMidiNoteCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand;
 
 const LIVE_INPUT_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGraphLiveInputCommand['kind']>([
+    'set-track-input-monitoring',
+    'release-track-input-carrier',
     'send-midi-note',
     'send-midi-control',
     'start-grand-boule-preview',
@@ -374,8 +452,14 @@ function isLiveInputCommand(command: AudioGraphCommand): command is AudioGraphLi
     return LIVE_INPUT_COMMAND_KINDS.has(command.kind);
 }
 
-/** Live input addresses a device by strip and id and carries no timeline position. */
+/** Live input addresses a strip or device and carries no timeline position. */
 function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWireCommand {
+    if (command.kind === 'set-track-input-monitoring') {
+        return { kind: command.kind, trackId: command.trackId, enabled: command.enabled };
+    }
+    if (command.kind === 'release-track-input-carrier') {
+        return { kind: command.kind, trackId: command.trackId };
+    }
     const target = { trackId: command.target.trackId, deviceId: command.target.deviceId };
     switch (command.kind) {
         case 'send-midi-note':
@@ -527,6 +611,9 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
     if (isLiveInputCommand(command)) {
         return serializeLiveInput(command);
     }
+    if (isTimelineMaterialCommand(command)) {
+        return serializeTimelineMaterial(command);
+    }
     switch (command.kind) {
         case 'create-track-strip':
             return {
@@ -569,11 +656,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'schedule-clip':
-            return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
-        case 'schedule-midi':
-        case 'clear-midi':
-            return serializeMidiCommand(command);
         case 'set-transport':
             return serializeTransport(command);
         case 'set-monitor-shadow':

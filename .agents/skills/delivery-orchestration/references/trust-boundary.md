@@ -6,6 +6,18 @@ that must run through the protected primary checkout's package route are listed 
 commands `branch:prune` and `release:cut` are among them. Each role loads only its own credential.
 Lanes predating the launcher or trailing `main` can publish and deliver without first merging.
 
+## Measurement branch writes
+
+`deliver` and `branch:prune` are the only commands that write `refs/heads/ledger-measurement/*`, and
+only names of exactly `ledger-measurement/<40 hex>/<40 hex>`; any other name refuses before an API
+call. `deliver` creates a pair branch only in its ledger-measurement dispatch path, under a separate
+author mint of `actions: write` and `contents: write`, with a plain `POST` to `git/refs` at a `main`
+commit the fetched `origin/main` contains. It never sends `force` and never `PATCH`es a ref, so an
+existing branch at another commit refuses. It deletes a head's pair branches whose runs completed,
+when dispatching and after merging, with the ordinary delivery token. `branch:prune` deletes stale
+pair branches by compare-and-swap on their listed tip. Because a pair branch points at a commit of
+`main`, a run on it executes `main`'s workflow definition, and the workflow refuses any other ref.
+
 ## Pinning the commit
 
 The launcher imports only Node builtins, so no repository module is evaluated before its check.

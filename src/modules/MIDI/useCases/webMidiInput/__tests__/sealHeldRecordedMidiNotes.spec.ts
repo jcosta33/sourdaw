@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillMidiRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { activeNotes } from '../../../repositories/webMidi/state';
@@ -33,12 +34,16 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     isDeviceCarriedByNativeSession: () => false,
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
 }));
 
 const { sealHeldRecordedMidiNotes } = await import('../sealHeldRecordedMidiNotes');
 
 describe('sealHeldRecordedMidiNotes', () => {
+    beforeEach(() => {
+        fillMidiRegisteredPorts();
+    });
+
     afterEach(() => {
         activeNotes.clear();
         appended.length = 0;

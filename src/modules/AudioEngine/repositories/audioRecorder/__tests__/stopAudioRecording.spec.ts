@@ -15,6 +15,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
         warn: vi.fn(),
         error: vi.fn(),
         info: vi.fn(),
+        debug: vi.fn(),
     },
 }));
 
@@ -79,16 +80,16 @@ function make_media_stream_source(disconnect: () => void = vi.fn()): MediaStream
     };
 }
 
-function make_audio_buffer(): AudioBuffer {
-    const samples = new Float32Array([0.25, -0.5]);
+function make_audio_buffer(frameCount: number, sampleRate: number): AudioBuffer {
+    const samples = new Float32Array(frameCount);
     return {
-        duration: samples.length / 48_000,
+        duration: samples.length / sampleRate,
         length: samples.length,
         numberOfChannels: 1,
-        sampleRate: 48_000,
+        sampleRate,
         getChannelData: () => samples,
         copyFromChannel: (destination) => destination.set(samples),
-        copyToChannel: (source) => samples.set(source),
+        copyToChannel: (source, _channel, offset = 0) => samples.set(source, offset),
     };
 }
 
@@ -106,13 +107,37 @@ function session_temp_file(worker: FakeWorker): string {
     return init.tempFile;
 }
 
-function mock_recording_storage(): Mock<(name: string) => Promise<void>> {
+const WAV_HEADER_BYTES = 44;
+const MAX_PCM_READ_BYTES = 256 * 1024;
+const FRAMES_PER_READ = MAX_PCM_READ_BYTES / Float32Array.BYTES_PER_ELEMENT;
+
+function mock_recording_storage(pcm = Float32Array.of(0.25, -0.5)) {
+    const bytes = new Uint8Array(WAV_HEADER_BYTES + pcm.byteLength);
+    bytes.set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), WAV_HEADER_BYTES);
+    const read = vi.fn((start: number, end: number) => Promise.resolve(bytes.buffer.slice(start, end)));
+    const slice = vi.fn((start: number, end: number) => {
+        if (start < WAV_HEADER_BYTES || end - start > MAX_PCM_READ_BYTES || end > bytes.length) {
+            throw new Error(`Read exceeded the permitted PCM window: ${start}..${end}`);
+        }
+        return { arrayBuffer: () => read(start, end) };
+    });
+    const snapshot = {
+        size: bytes.length,
+        slice,
+        arrayBuffer: vi.fn(() => Promise.reject(new Error('Unexpected whole recording read'))),
+    };
+    const getFile = vi.fn().mockResolvedValue(snapshot);
+    const getFileHandle = vi.fn().mockResolvedValue({ getFile });
     const removeEntry = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(globalThis.navigator, 'storage', {
         configurable: true,
-        value: { getDirectory: vi.fn().mockResolvedValue({ removeEntry }) },
+        value: { getDirectory: vi.fn().mockResolvedValue({ getFileHandle, removeEntry }) },
     });
-    return removeEntry;
+    return { getFileHandle, getFile, snapshot, slice, read, removeEntry };
+}
+
+function finalized(frameCount: number, sampleZeroContextFrame: number | null = 23) {
+    return { type: 'finalized', channelCount: 1, frameCount, sampleZeroContextFrame, sampleRate: 48000 };
 }
 
 describe('stopAudioRecording', () => {
@@ -139,7 +164,12 @@ describe('stopAudioRecording', () => {
             make_media_stream_source(source_disconnect)
         );
         vi.mocked(audioEngine.context.decodeAudioData).mockReset();
-        vi.mocked(audioEngine.context.decodeAudioData).mockResolvedValue(make_audio_buffer());
+        vi.mocked(audioEngine.context.decodeAudioData).mockRejectedValue(new Error('Unexpected recording decode'));
+        vi.mocked(audioEngine.context.createBuffer).mockReset();
+        vi.mocked(audioEngine.context.createBuffer).mockImplementation((_channels, frames, rate) =>
+            make_audio_buffer(frames, rate)
+        );
+        mock_recording_storage();
         vi.stubGlobal('SharedArrayBuffer', ArrayBuffer);
         vi.stubGlobal('Worker', FakeWorker);
         vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode);
@@ -216,82 +246,83 @@ describe('stopAudioRecording', () => {
         expect(audioRecordingStore.value?.isRecording).toBe(false);
     });
 
-    it('resolves stop only after the recording worker finishes delivery', async () => {
-        let resolveDecode: ((buffer: AudioBuffer) => void) | undefined;
-        const decodePending = new Promise<AudioBuffer>((resolve) => {
-            resolveDecode = resolve;
-        });
-        vi.mocked(audioEngine.context.decodeAudioData).mockReturnValue(decodePending);
-        const decodedBuffer = make_audio_buffer();
+    it('resolves Stop after bounded sequential reads fill the exact capture PCM and final tail', async () => {
+        const pcm = Float32Array.from(
+            { length: 2 * FRAMES_PER_READ + 137 },
+            (_, index) => Math.imul(index + 1, 0x9e37_79b1) / 0x8000_0000
+        );
+        const { getFileHandle, getFile, snapshot, slice, read, removeEntry } = mock_recording_storage(pcm);
+        const firstRead = Promise.withResolvers<ArrayBuffer>();
+        read.mockReturnValueOnce(firstRead.promise);
         const deliveryOrder: string[] = [];
-        const onTerminal = vi.fn((result: RecordingResult) => {
-            expect(result).toEqual({
-                kind: 'completed',
-                buffer: decodedBuffer,
-                sampleZeroContextFrame: 0x1_0000_0000 + 5,
-                sampleRate: 48000,
-            });
+        const onTerminal = vi.fn((_result: RecordingResult) => {
             deliveryOrder.push('callback');
         });
         const { worker, worklet } = await startAndArm('track-flush', onTerminal);
-        const session = activeSessions.get('track-flush');
-        if (!session) {
-            throw new Error('Expected a recording session');
-        }
-        let settled = false;
+        const stopping = stopAudioRecording().then(() => deliveryOrder.push('settled'));
 
-        const stopping = Promise.resolve(stopAudioRecording()).then(() => {
-            settled = true;
-            deliveryOrder.push('settled');
-        });
-        await Promise.resolve();
-
-        expect(settled).toBe(false);
-        worklet.emit({ type: 'stopped', publishedSampleCount: 2 });
-
-        // ACK releases input resources but retains its worker/session until
-        // the worker's nonempty WAV has decoded and reached the caller.
-        await Promise.resolve();
-        expect(settled).toBe(false);
-        expect(activeSessions.get('track-flush')).toBe(session);
-        expect(worker.terminate).not.toHaveBeenCalled();
+        worklet.emit({ type: 'stopped', publishedSampleCount: pcm.length });
         expect(worklet.disconnect).toHaveBeenCalledOnce();
         expect(source_disconnect).toHaveBeenCalledOnce();
         expect(media_track_stop).toHaveBeenCalledOnce();
-
-        const wav = new ArrayBuffer(52);
-        worker.emit({
-            type: 'wav',
-            buffer: wav,
-            sampleZeroContextFrame: 0x1_0000_0000 + 5,
-            sampleRate: 48000,
-        });
-        await Promise.resolve();
-
-        expect(audioEngine.context.decodeAudioData).toHaveBeenCalledWith(wav);
+        const zeroFrame = 0x1_0000_0000 + 5;
+        worker.emit(finalized(pcm.length, zeroFrame));
+        await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+        expect(read).toHaveBeenCalledWith(WAV_HEADER_BYTES, WAV_HEADER_BYTES + MAX_PCM_READ_BYTES);
+        expect(removeEntry).not.toHaveBeenCalled();
+        expect(deliveryOrder).toEqual([]);
+        vi.advanceTimersByTime(5_000);
         expect(onTerminal).not.toHaveBeenCalled();
-        expect(settled).toBe(false);
-        expect(activeSessions.get('track-flush')).toBe(session);
-        expect(worker.terminate).not.toHaveBeenCalled();
 
-        const resolve = resolveDecode;
-        if (!resolve) {
-            throw new Error('Expected decodeAudioData to be pending');
-        }
-        resolve(decodedBuffer);
+        firstRead.resolve(pcm.slice(0, FRAMES_PER_READ).buffer);
         await stopping;
 
-        expect(onTerminal).toHaveBeenCalledOnce();
-        expect(onTerminal).toHaveBeenCalledWith({
-            kind: 'completed',
-            buffer: decodedBuffer,
-            sampleZeroContextFrame: 0x1_0000_0000 + 5,
-            sampleRate: 48000,
-        });
+        expect(getFileHandle.mock.calls).toEqual([[session_temp_file(worker)]]);
+        expect(getFile).toHaveBeenCalledOnce();
+        expect(slice.mock.calls).toEqual([
+            [WAV_HEADER_BYTES, WAV_HEADER_BYTES + MAX_PCM_READ_BYTES],
+            [WAV_HEADER_BYTES + MAX_PCM_READ_BYTES, WAV_HEADER_BYTES + 2 * MAX_PCM_READ_BYTES],
+            [WAV_HEADER_BYTES + 2 * MAX_PCM_READ_BYTES, WAV_HEADER_BYTES + pcm.byteLength],
+        ]);
+        expect(read.mock.calls).toEqual(slice.mock.calls);
+        expect(snapshot.arrayBuffer).not.toHaveBeenCalled();
+        expect(audioEngine.context.decodeAudioData).not.toHaveBeenCalled();
+        expect(audioEngine.context.createBuffer).toHaveBeenCalledWith(1, pcm.length, 48000);
         expect(deliveryOrder).toEqual(['callback', 'settled']);
-        expect(settled).toBe(true);
+        expect(onTerminal).toHaveBeenCalledOnce();
+        const result = onTerminal.mock.calls[0]?.[0];
+        if (result?.kind !== 'completed') {
+            throw new Error('Expected completed capture');
+        }
+        expect(result.sampleZeroContextFrame).toBe(zeroFrame);
+        expect(result.sampleRate).toBe(48000);
+        expect(result.buffer.length).toBe(pcm.length);
+        expect(result.buffer.sampleRate).toBe(48000);
+        expect(result.buffer.numberOfChannels).toBe(1);
+        expect(new Uint8Array(result.buffer.getChannelData(0).buffer)).toEqual(new Uint8Array(pcm.buffer));
         expect(activeSessions.get('track-flush')).toBeUndefined();
         expect(worker.terminate).toHaveBeenCalledOnce();
+        await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[session_temp_file(worker)]]));
+    });
+
+    it('ignores finalized receipts before both Stop and the producer acknowledgment', async () => {
+        const { getFile } = mock_recording_storage();
+        const onTerminal = vi.fn();
+        const { worker, worklet } = await startAndArm('track-early-finalized', onTerminal);
+        worker.emit(finalized(2));
+
+        const stopping = stopAudioRecording();
+        worker.emit(finalized(2));
+        expect(getFile).not.toHaveBeenCalled();
+        expect(onTerminal).not.toHaveBeenCalled();
+        expect(worker.terminate).not.toHaveBeenCalled();
+        worklet.emit({ type: 'stopped', publishedSampleCount: 2 });
+        worker.emit(finalized(2));
+
+        await stopping;
+        expect(getFile).toHaveBeenCalledOnce();
+        expect(onTerminal).toHaveBeenCalledOnce();
+        expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ kind: 'completed' }));
     });
 
     it('ignores a late ready event after stop has become terminal', async () => {
@@ -312,7 +343,7 @@ describe('stopAudioRecording', () => {
 
         worklet.emit({ type: 'stopped', publishedSampleCount: 0 });
         expect(worker.postMessage).toHaveBeenCalledWith({ type: 'stop', expectedFinalSampleCount: 0 });
-        worker.emit({ type: 'wav', buffer: new ArrayBuffer(44) });
+        worker.emit(finalized(0, null));
         await stopping;
 
         expect(onTerminal).toHaveBeenCalledOnce();
@@ -320,7 +351,7 @@ describe('stopAudioRecording', () => {
     });
 
     it('terminates the worker when its recording session fails', async () => {
-        const removeEntry = mock_recording_storage();
+        const { removeEntry } = mock_recording_storage();
         const onTerminal = vi.fn();
         await expect(startAudioRecording('track-worker-error', onTerminal)).resolves.toBe(true);
         const worker = FakeWorker.last;
@@ -343,13 +374,13 @@ describe('stopAudioRecording', () => {
 
     it('removes the session temp file when the take settles empty', async () => {
         vi.stubGlobal('crypto', { randomUUID: () => 'failure-first-take' });
-        const removeEntry = mock_recording_storage();
+        const { removeEntry } = mock_recording_storage();
         const onTerminal = vi.fn();
         const { worker, worklet } = await startAndArm('track-empty-take', onTerminal);
 
         const stopping = stopAudioRecording();
         worklet.emit({ type: 'stopped', publishedSampleCount: 0 });
-        worker.emit({ type: 'wav', buffer: new ArrayBuffer(44) });
+        worker.emit(finalized(0, null));
         await stopping;
         await Promise.resolve();
         await Promise.resolve();
@@ -359,7 +390,7 @@ describe('stopAudioRecording', () => {
     });
 
     it('removes the session temp file when the worker abandons an integrity-failed take', async () => {
-        const removeEntry = mock_recording_storage();
+        const { removeEntry } = mock_recording_storage();
         const onTerminal = vi.fn();
         const { worker } = await startAndArm('track-worker-integrity-error', onTerminal);
         const tempFile = session_temp_file(worker);
@@ -416,7 +447,7 @@ describe('stopAudioRecording', () => {
 
         const stopped = stopAudioRecording();
         worklet.emit({ type: 'stopped', publishedSampleCount: 0 });
-        worker.emit({ type: 'wav', buffer: new ArrayBuffer(44) });
+        worker.emit(finalized(0, null));
         await Promise.resolve();
 
         const calls_after_flush = worker.terminate.mock.calls.length;
@@ -427,87 +458,75 @@ describe('stopAudioRecording', () => {
 
     it.each([
         ['missing frame', { sampleRate: 48000 }],
+        ['mismatched channel count', { channelCount: 2, sampleZeroContextFrame: 23, sampleRate: 48000 }],
         ['negative frame', { sampleZeroContextFrame: -1, sampleRate: 48000 }],
         ['mismatched sample rate', { sampleZeroContextFrame: 23, sampleRate: 44100 }],
         ['non-numeric sample rate', { sampleZeroContextFrame: 23, sampleRate: '48000' }],
-    ])('rejects nonempty WAV delivery with %s metadata before decode', async (_label, metadata) => {
-        const removeEntry = mock_recording_storage();
+        ['understated frame count', { frameCount: 1, sampleZeroContextFrame: 23, sampleRate: 48000 }],
+        ['false empty take', { frameCount: 0, sampleZeroContextFrame: null, sampleRate: 48000 }],
+    ])('rejects finalized delivery with %s metadata before opening the backing', async (_label, metadata) => {
+        const { removeEntry, getFile } = mock_recording_storage();
         const onTerminal = vi.fn();
         const { worker, worklet } = await startAndArm(`track-invalid-metadata-${String(_label)}`, onTerminal);
         const tempFile = session_temp_file(worker);
 
         const stopping = stopAudioRecording();
         worklet.emit({ type: 'stopped', publishedSampleCount: 2 });
-        worker.emit({ type: 'wav', buffer: new ArrayBuffer(52), ...metadata });
+        worker.emit({ type: 'finalized', channelCount: 1, frameCount: 2, ...metadata });
         await stopping;
         await Promise.resolve();
         await Promise.resolve();
 
-        expect(audioEngine.context.decodeAudioData).not.toHaveBeenCalled();
+        expect(getFile).not.toHaveBeenCalled();
         expect(onTerminal).toHaveBeenCalledOnce();
         expect(onTerminal).toHaveBeenCalledWith({ kind: 'failed', reason: 'invalid-capture-metadata' });
         expect(worker.terminate).toHaveBeenCalledOnce();
         expect(removeEntry).toHaveBeenCalledWith(tempFile);
     });
 
-    it('settles a decode rejection once and releases the stopped session', async () => {
-        const decodeError = new Error('bad wav');
-        vi.mocked(audioEngine.context.decodeAudioData).mockRejectedValueOnce(decodeError);
-        const onTerminal = vi.fn();
-        const { worker, worklet } = await startAndArm('track-decode-failed', onTerminal);
+    it.each(['truncated snapshot', 'truncated window', 'failed read', 'failed copy'] as const)(
+        'retires the entire take on %s without delivering partial PCM',
+        async (failure) => {
+            const pcm = new Float32Array(FRAMES_PER_READ + 2).fill(0.25);
+            const { removeEntry, snapshot, read } = mock_recording_storage(pcm);
+            if (failure === 'truncated snapshot') {
+                snapshot.size -= Float32Array.BYTES_PER_ELEMENT;
+            }
+            if (failure === 'truncated window') {
+                read.mockReturnValueOnce(Promise.resolve(pcm.slice(0, FRAMES_PER_READ).buffer));
+                read.mockReturnValueOnce(Promise.resolve(Float32Array.of(0.25).buffer));
+            }
+            if (failure === 'failed read') {
+                read.mockReturnValueOnce(Promise.resolve(pcm.slice(0, FRAMES_PER_READ).buffer));
+                read.mockRejectedValueOnce(new Error('Backing read failed'));
+            }
+            if (failure === 'failed copy') {
+                const buffer = make_audio_buffer(pcm.length, 48000);
+                const copy = buffer.copyToChannel;
+                vi.spyOn(buffer, 'copyToChannel')
+                    .mockImplementationOnce(copy)
+                    .mockImplementationOnce(() => {
+                        throw new Error('PCM copy failed');
+                    });
+                vi.mocked(audioEngine.context.createBuffer).mockReturnValueOnce(buffer);
+            }
+            const onTerminal = vi.fn();
+            const { worker, worklet } = await startAndArm('track-read-failed', onTerminal);
 
-        const stopping = stopAudioRecording();
-        worklet.emit({ type: 'stopped', publishedSampleCount: 2 });
-        worker.emit({ type: 'wav', buffer: new ArrayBuffer(52), sampleZeroContextFrame: 23, sampleRate: 48000 });
-        await stopping;
+            const stopping = stopAudioRecording();
+            worklet.emit({ type: 'stopped', publishedSampleCount: pcm.length });
+            worker.emit(finalized(pcm.length));
+            await stopping;
 
-        expect(onTerminal).toHaveBeenCalledOnce();
-        expect(onTerminal).toHaveBeenCalledWith({ kind: 'failed', reason: 'decode-failed' });
-        expect(worker.terminate).toHaveBeenCalledOnce();
-        expect(activeSessions.get('track-decode-failed')).toBeUndefined();
-        expect(audioRecordingStore.value?.isRecording).toBe(false);
-        expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ cause: decodeError }));
-    });
-
-    it('rejects a duplicate WAV while decode is pending without retiring the session', async () => {
-        let resolveDecode: ((buffer: AudioBuffer) => void) | undefined;
-        vi.mocked(audioEngine.context.decodeAudioData).mockReturnValueOnce(
-            new Promise<AudioBuffer>((resolve) => {
-                resolveDecode = resolve;
-            })
-        );
-        const decodedBuffer = make_audio_buffer();
-        const onTerminal = vi.fn();
-        const { worker, worklet } = await startAndArm('track-duplicate-wav', onTerminal);
-        const session = activeSessions.get('track-duplicate-wav');
-
-        const stopping = stopAudioRecording();
-        worklet.emit({ type: 'stopped', publishedSampleCount: 2 });
-        worker.emit({ type: 'wav', buffer: new ArrayBuffer(52), sampleZeroContextFrame: 23, sampleRate: 48000 });
-        worker.emit({ type: 'wav', buffer: new ArrayBuffer(60), sampleZeroContextFrame: 23, sampleRate: 48000 });
-        await Promise.resolve();
-
-        expect(audioEngine.context.decodeAudioData).toHaveBeenCalledOnce();
-        expect(activeSessions.get('track-duplicate-wav')).toBe(session);
-        expect(onTerminal).not.toHaveBeenCalled();
-        expect(worker.terminate).not.toHaveBeenCalled();
-
-        const resolve = resolveDecode;
-        if (!resolve) {
-            throw new Error('Expected decode to be pending');
+            expect(read).toHaveBeenCalledTimes(failure === 'truncated snapshot' ? 0 : 2);
+            expect(onTerminal).toHaveBeenCalledOnce();
+            expect(onTerminal).toHaveBeenCalledWith({ kind: 'failed', reason: 'pcm-read-failed' });
+            expect(worker.terminate).toHaveBeenCalledOnce();
+            expect(activeSessions.get('track-read-failed')).toBeUndefined();
+            expect(audioRecordingStore.value?.isRecording).toBe(false);
+            await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[session_temp_file(worker)]]));
         }
-        resolve(decodedBuffer);
-        await stopping;
-
-        expect(onTerminal).toHaveBeenCalledOnce();
-        expect(onTerminal).toHaveBeenCalledWith({
-            kind: 'completed',
-            buffer: decodedBuffer,
-            sampleZeroContextFrame: 23,
-            sampleRate: 48000,
-        });
-        expect(worker.terminate).toHaveBeenCalledOnce();
-    });
+    );
 
     it('cleans up and resolves stop when the terminal callback throws', async () => {
         const callbackError = new Error('consumer failed');
@@ -518,7 +537,7 @@ describe('stopAudioRecording', () => {
 
         const stopping = stopAudioRecording();
         worklet.emit({ type: 'stopped', publishedSampleCount: 2 });
-        worker.emit({ type: 'wav', buffer: new ArrayBuffer(52), sampleZeroContextFrame: 0, sampleRate: 48000 });
+        worker.emit(finalized(2, 0));
         await stopping;
 
         expect(onTerminal).toHaveBeenCalledOnce();
@@ -543,7 +562,7 @@ describe('stopAudioRecording', () => {
         queuedOriginalAck?.({ data: { type: 'stopped', publishedSampleCount: 42 } });
 
         expect(original.worker.postMessage).toHaveBeenCalledTimes(originalMessageCount);
-        expect(originalSession.producerStopAcknowledged).toBe(false);
+        expect(originalSession.producerStopFrameCount).toBeNull();
         expect(replacement.worker.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'stop' }));
         expect(replacement.worker.terminate).not.toHaveBeenCalled();
         expect(replacement.worklet.disconnect).not.toHaveBeenCalled();
@@ -552,54 +571,41 @@ describe('stopAudioRecording', () => {
         await stopped;
     });
 
-    it('keeps a same-track successor when an obsolete decode settles after the original session fails', async () => {
-        let resolveDecode: ((buffer: AudioBuffer) => void) | undefined;
-        vi.mocked(audioEngine.context.decodeAudioData).mockReturnValueOnce(
-            new Promise<AudioBuffer>((resolve) => {
-                resolveDecode = resolve;
-            })
-        );
-        const originalOrder: string[] = [];
-        const originalTerminal = vi.fn(() => {
-            originalOrder.push('failed');
-        });
-        const original = await startAndArm('track-stale-decode', originalTerminal);
-        const originalSession = activeSessions.get('track-stale-decode');
-        if (!originalSession) {
-            throw new Error('Expected original recording session');
-        }
+    it('retains a cancelled take through its pending read and leaves a same-track successor alone', async () => {
+        const pcm = new Float32Array(FRAMES_PER_READ + 2).fill(0.5);
+        const { getFileHandle, read, removeEntry } = mock_recording_storage(pcm);
+        const firstRead = Promise.withResolvers<ArrayBuffer>();
+        read.mockReturnValueOnce(firstRead.promise);
+        const originalTerminal = vi.fn();
+        const original = await startAndArm('track-stale-read', originalTerminal);
+        const tempFile = session_temp_file(original.worker);
 
-        const originalStopping = stopAudioRecording().then(() => {
-            originalOrder.push('settled');
-        });
-        original.worklet.emit({ type: 'stopped', publishedSampleCount: 2 });
-        original.worker.emit({
-            type: 'wav',
-            buffer: new ArrayBuffer(52),
-            sampleZeroContextFrame: 31,
-            sampleRate: 48000,
-        });
-        await Promise.resolve();
+        const originalStopping = stopAudioRecording();
+        original.worklet.emit({ type: 'stopped', publishedSampleCount: pcm.length });
+        original.worker.emit(finalized(pcm.length));
+        await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+
+        original.worker.emit(finalized(1));
+        expect(originalTerminal).not.toHaveBeenCalled();
         original.worker.onerror?.({});
         await originalStopping;
-
-        const successor = await startAndArm('track-stale-decode');
-        const successorSession = activeSessions.get('track-stale-decode');
-        if (!successorSession) {
-            throw new Error('Expected successor recording session');
-        }
-        const resolve = resolveDecode;
-        if (!resolve) {
-            throw new Error('Expected original decode to be pending');
-        }
-        resolve(make_audio_buffer());
-        await Promise.resolve();
-        await Promise.resolve();
-
         expect(originalTerminal).toHaveBeenCalledOnce();
         expect(originalTerminal).toHaveBeenCalledWith({ kind: 'failed', reason: 'worker-crash' });
-        expect(originalOrder).toEqual(['failed', 'settled']);
-        expect(activeSessions.get('track-stale-decode')).toBe(successorSession);
+        expect(removeEntry).not.toHaveBeenCalled();
+
+        const successorTerminal = vi.fn();
+        const successor = await startAndArm('track-stale-read', successorTerminal);
+        const successorSession = activeSessions.get('track-stale-read');
+        expect(session_temp_file(successor.worker)).not.toBe(tempFile);
+        original.worker.emit(finalized(pcm.length));
+        firstRead.resolve(pcm.slice(0, FRAMES_PER_READ).buffer);
+        await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[tempFile]]));
+
+        expect(getFileHandle.mock.calls).toEqual([[tempFile]]);
+        expect(read).toHaveBeenCalledOnce();
+        expect(originalTerminal).toHaveBeenCalledOnce();
+        expect(successorTerminal).not.toHaveBeenCalled();
+        expect(activeSessions.get('track-stale-read')).toBe(successorSession);
         expect(audioRecordingStore.value?.isRecording).toBe(true);
         expect(original.worker.terminate).toHaveBeenCalledOnce();
         expect(original.worklet.disconnect).toHaveBeenCalledOnce();

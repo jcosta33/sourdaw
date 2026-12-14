@@ -75,7 +75,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: (type: string) => type === 'fermenter',
+        takesCarriedNativeNotes: (type: string) => type === 'fermenter',
         startFaustNote: start_faust_note,
         // The note-input answers are the real ones: which instrument takes a key is the subject here.
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
@@ -142,7 +142,7 @@ function make_dependencies(overrides: Partial<HandleWebMidiNoteOnDependencies> =
         handleWebMidiNoteOff: async () => {},
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: (type: string) => type === 'fermenter',
+        takesCarriedNativeNotes: (type: string) => type === 'fermenter',
         ...overrides,
     };
 }

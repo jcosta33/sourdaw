@@ -1,5 +1,5 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "examples": [
         {
             "id": "EX-01",
@@ -82,11 +82,12 @@
         },
         {
             "id": "EX-09",
-            "disposition": "unrecovered",
+            "disposition": "withdrawn",
             "spec": null,
             "actionTypes": [],
             "risk": [],
-            "reason": "no source definition found in the repository, artifacts or tracker"
+            "reason": "The owner withdrew the example from the release requirements because its original request could not be recovered.",
+            "decision": { "issue": 7521, "date": "2026-12-05" }
         },
         {
             "id": "EX-10",
@@ -128,11 +129,12 @@
         },
         {
             "id": "MF-02",
-            "disposition": "unrecovered",
-            "spec": null,
-            "actionTypes": [],
-            "risk": [],
-            "reason": "no source definition found in the repository, artifacts or tracker"
+            "disposition": "adopted",
+            "prompt": "Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB",
+            "spec": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+            "actionTypes": ["createBus", "addDevice", "addSend"],
+            "risk": ["bounded-reversible", "bounded-reversible", "authority-sensitive"],
+            "decision": { "issue": 7521, "date": "2026-12-05" }
         },
         {
             "id": "MF-03",
@@ -143,19 +145,21 @@
         },
         {
             "id": "MF-04",
-            "disposition": "unrecovered",
-            "spec": null,
-            "actionTypes": [],
-            "risk": [],
-            "reason": "no source definition found in the repository, artifacts or tracker"
+            "disposition": "adopted",
+            "prompt": "Lower the parallel-compression bus by 1.5 dB",
+            "spec": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+            "actionTypes": ["setTrackGain"],
+            "risk": ["bounded-reversible"],
+            "decision": { "issue": 7521, "date": "2026-12-05" }
         },
         {
             "id": "MF-05",
-            "disposition": "unrecovered",
+            "disposition": "withdrawn",
             "spec": null,
             "actionTypes": [],
             "risk": [],
-            "reason": "no source definition found in the repository, artifacts or tracker"
+            "reason": "The owner withdrew the example from the release requirements because its original request could not be recovered.",
+            "decision": { "issue": 7521, "date": "2026-12-05" }
         },
         {
             "id": "MF-06",

@@ -38,4 +38,31 @@ describe('bounceToNewTrack', () => {
 
         await expect(bounceToNewTrack('vca-1')).resolves.toBe(false);
     });
+
+    it('ignores preset-overriding fields on a wider caller options object', async () => {
+        mocks.bounceTrack.mockResolvedValue(true);
+        const controller = new AbortController();
+        const widerOptions = {
+            signal: controller.signal,
+            recordUndoEntry: false,
+            destination: 'replace' as const,
+            includeInserts: false,
+            includeSends: true,
+            includeAutomation: false,
+            normalization: 'off' as const,
+            tailHandling: 'off' as const,
+        };
+
+        await bounceToNewTrack('track-42', widerOptions);
+
+        expect(mocks.bounceTrack).toHaveBeenCalledWith('track-42', {
+            includeInserts: true,
+            includeSends: false,
+            includeAutomation: true,
+            normalization: 'protection',
+            tailHandling: 'auto',
+            destination: 'new-track',
+            signal: controller.signal,
+        });
+    });
 });

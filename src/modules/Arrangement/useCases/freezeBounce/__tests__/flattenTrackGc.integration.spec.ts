@@ -276,6 +276,8 @@ describe('unsaved flattened audio collection', () => {
             return request;
         });
         modules = await importModules();
+        const { fillActionDispatchRegisteredPorts } = await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        fillActionDispatchRegisteredPorts();
     }, 30_000);
 
     beforeEach(() => {

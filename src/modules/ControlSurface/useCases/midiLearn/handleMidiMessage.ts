@@ -1,5 +1,3 @@
-import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
-
 import { midiLearnStore } from '../../stores/midiLearnStore';
 
 import { getMidiLearnDependencies } from './getMidiLearnDependencies';
@@ -64,7 +62,7 @@ export function handleMidiMessage(channel: number, cc: number, value: number, no
                     let targetTrack: Track | undefined;
                     let fermenterDeviceId: string | undefined;
                     for (const track of deps.getAllTracks()) {
-                        const fermenter = track.devices.find((device) => device.type === DEVICE_TYPE_IDS.fermenter);
+                        const fermenter = deps.findFermenterDevice(track.devices);
                         if (fermenter) {
                             targetTrack = track;
                             fermenterDeviceId = fermenter.id;

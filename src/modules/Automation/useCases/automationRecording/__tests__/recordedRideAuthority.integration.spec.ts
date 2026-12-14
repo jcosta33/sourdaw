@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -39,6 +40,10 @@ import { setAutomationRecordingDependencies } from '../recordingDependencies';
 import { releaseTouchAutomation } from '../releaseTouchAutomation';
 import { startAutomationRecording } from '../startAutomationRecording';
 import { stopAutomationRecording } from '../stopAutomationRecording';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type Root = {
     automation: AutomationStoreState;

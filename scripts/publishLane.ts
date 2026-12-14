@@ -6,6 +6,7 @@ import { devNull } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { readCustomLaneId } from './customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -134,7 +135,7 @@ export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifie
  * trusted publish snapshot's dependency graph is closed, so `publishLane.ts` cannot take a new
  * local dependency to reach `openLane.ts`'s copy. The specs hold the two spellings to one rule.
  */
-export const AUTHOR_MODEL_PATTERN = /^[a-z0-9][a-z0-9.+-]{0,39}$/;
+export const AUTHOR_MODEL_PATTERN = /^(?=.*\d|.*-(?:flash|mini|pro|air|codex|thinking)$)[a-z0-9][a-z0-9.+-]{0,39}$/;
 
 const AUTHOR_MODEL_RULE =
     'the lowercase public name of the model itself, keeping every qualifier that distinguishes capability or edition within the family (flash, mini, pro, air, codex, thinking) and dropping only deployment-routing prefixes and date-snapshot suffixes, e.g. glm-5.3-flash, glm-5.3, claude-sonnet-4.5, gpt-5.2-codex, kimi-k2.5';
@@ -1273,9 +1274,10 @@ export function publishLane(
     metadataFlags?: PublishMetadataFlags,
     title?: string
 ): number {
+    const worktrees = port.worktrees();
     const lane = resolveAuthorLane(
         issue,
-        port.worktrees(),
+        worktrees,
         port.cwd(),
         realpathSync,
         (branch) => port.existingOpenPullRequest(branch) !== undefined
@@ -1309,7 +1311,7 @@ export function publishLane(
     // Name the resolved selection before anything mutates, so an incorrect target remains visible
     // even when a later gate refuses it.
     port.log(`publishing ${lane.path} on ${lane.branch}`);
-    const laneName = basename(lane.path);
+    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
     const guardFailure = port.guardFailure(laneName);
     if (guardFailure !== undefined) {
         fail(

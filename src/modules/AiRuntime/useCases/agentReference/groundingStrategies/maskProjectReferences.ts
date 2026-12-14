@@ -5,6 +5,7 @@ import { normalizePromptText } from './normalizePromptText';
 
 /** The glyph a masked project reference is written in, one per character; the constraint readers read it from here. */
 export const PROJECT_REFERENCE_MASK_GLYPH = '□';
+export const BUS_KIND_SUFFIX = String.raw`(?=[\p{Zs}\t]+bus(?![\p{L}\p{N}]))`;
 
 /**
  * A project reference as the masking writes it: a clip name keeps its `clip` prefix, and one of exactly
@@ -101,16 +102,27 @@ function overlaps(left: PromptRange, right: PromptRange): boolean {
 }
 
 function findReferenceMatches(prompt: string, references: readonly string[]): PromptMatch[] {
-    return references.flatMap((reference) => {
-        const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(reference)}(?![\\p{L}\\p{N}])`, 'giu');
-        return [...prompt.matchAll(pattern)].flatMap((match) => {
-            const start = match.index;
-            const value = match[0];
-            if (start === undefined || !value) {
-                return [];
-            }
-            return [{ start, end: start + value.length, value }];
-        });
+    return references.flatMap((reference) => findMatches(prompt, escapeRegExp(reference)));
+}
+
+function findMatches(prompt: string, source: string): PromptMatch[] {
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${source}(?![\\p{L}\\p{N}])`, 'giu');
+    return Array.from(prompt.matchAll(pattern), (match) => ({
+        start: match.index,
+        end: match.index + match[0].length,
+        value: match[0],
+    }));
+}
+
+/** An explicit bus kind noun lets a compound display name use its prose hyphenation. */
+function findQualifiedBusMatches(prompt: string, context: ProjectContext): PromptMatch[] {
+    return context.tracks.flatMap((track) => {
+        const parts = track.name.split(/[\p{Pd}\p{Zs}\t]+/u);
+        if (track.kind !== 'bus' || parts.length < 2 || parts.some((part) => part.length === 0)) {
+            return [];
+        }
+        const compound = parts.map(escapeRegExp).join(String.raw`[\p{Pd}\p{Zs}\t]+`);
+        return findMatches(prompt, compound + BUS_KIND_SUFFIX);
     });
 }
 
@@ -167,8 +179,7 @@ function namesObject(prompt: string, match: PromptRange, duration: CountedDurati
  * reference match covering its number is marked as naming an object: it starts before the number
  * ("Take 2" in "mute Take 2 Beat"), follows an entity word or "the", or is quoted.
  */
-function findProtectedCountedDurations(prompt: string, references: readonly string[]): PromptRange[] {
-    const referenceMatches = findReferenceMatches(prompt, references);
+function findProtectedCountedDurations(prompt: string, referenceMatches: readonly PromptMatch[]): PromptRange[] {
     return findCountedDurations(prompt).filter(
         (duration) =>
             !referenceMatches.some(
@@ -187,12 +198,11 @@ type ProjectReferenceMaskState = {
  * no later (shorter) match nested inside it masks a fragment of it.
  */
 function collectProjectReferenceMaskSpans(
-    prompt: string,
-    references: readonly string[],
+    matches: readonly PromptMatch[],
     state: ProjectReferenceMaskState,
     getReplacement: (match: string, end: number) => string
 ): void {
-    for (const match of findReferenceMatches(prompt, references)) {
+    for (const match of matches) {
         if (state.protectedRanges.some((range) => overlaps(range, match))) {
             state.protectedRanges.push(match);
             continue;
@@ -204,20 +214,28 @@ function collectProjectReferenceMaskSpans(
     }
 }
 
-export function maskProjectReferences(prompt: string, context: ProjectContext): string {
-    const semanticReferences = getSemanticClipReferenceTexts(context);
-    const projectReferences = getProjectReferenceTexts(context);
+export function maskProjectReferences(
+    prompt: string,
+    context: ProjectContext,
+    options?: { includeQualifiedBusNames: boolean }
+): string {
+    const semanticMatches = findReferenceMatches(prompt, getSemanticClipReferenceTexts(context));
+    const projectMatches = findReferenceMatches(prompt, getProjectReferenceTexts(context));
+    if (options?.includeQualifiedBusNames) {
+        projectMatches.push(...findQualifiedBusMatches(prompt, context));
+        projectMatches.sort((left, right) => right.value.length - left.value.length);
+    }
     const state: ProjectReferenceMaskState = {
-        protectedRanges: findProtectedCountedDurations(prompt, [...semanticReferences, ...projectReferences]),
+        protectedRanges: findProtectedCountedDurations(prompt, [...semanticMatches, ...projectMatches]),
         spans: [],
     };
-    collectProjectReferenceMaskSpans(prompt, semanticReferences, state, (match, end) => {
+    collectProjectReferenceMaskSpans(semanticMatches, state, (match, end) => {
         if (isFollowedByEntityWord(prompt, end)) {
             return PROJECT_REFERENCE_MASK_GLYPH.repeat(match.length);
         }
         return `clip${PROJECT_REFERENCE_MASK_GLYPH.repeat(match.length - 'clip'.length)}`;
     });
-    collectProjectReferenceMaskSpans(prompt, projectReferences, state, (match) =>
+    collectProjectReferenceMaskSpans(projectMatches, state, (match) =>
         PROJECT_REFERENCE_MASK_GLYPH.repeat(match.length)
     );
 

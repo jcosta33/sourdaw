@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 
@@ -8,6 +9,7 @@ import { getMidiGrooveHandlers } from '../useCases/getMidiGrooveHandlers';
 
 describe('legacy groove action replay', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         clearHandlerRegistry();
         registerHandlerMap(getMidiGrooveHandlers());
         grooveTemplateStore.set(structuredClone(defaultGrooveTemplateState));

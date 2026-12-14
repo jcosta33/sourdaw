@@ -3,6 +3,7 @@ import { createRef, type ReactElement, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { Container } from '#/infra/di/Container';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -38,6 +39,10 @@ import { agentRunLifecycle } from '../../useCases/agentRunLifecycle';
 import { confirmPendingChatActions } from '../../useCases/confirmPendingChatActions';
 import { sendChatMessage } from '../../useCases/sendChatMessage';
 import { ChatComposer } from '../components/ChatComposer';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -141,7 +146,6 @@ describe('chat composer without a model backend', () => {
 
     afterEach(() => {
         stopGenerating();
-        commandProjectRevisionPort.setProvider(null);
         clearPendingActionConfirmations();
         clearAiHistory();
         clearUndoHistory();

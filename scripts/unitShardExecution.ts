@@ -1,40 +1,129 @@
-import { dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
-import { maxUnitCoverageShardBytes, unitCoverageJson, unitCoverageShardDirectory } from './unitCoveragePaths.ts';
+import {
+    maxUnitCoverageShardBytes,
+    unitCoverageJson,
+    unitCoverageShardCount,
+    unitCoverageShardDirectory,
+} from './unitCoveragePaths.ts';
 import { unitAccessBootstrap } from './unitExecutionCopy.ts';
+import {
+    safeEnvironment,
+    systemPath,
+    unitUidMax,
+    unitUidMin,
+    type UnitIsolationContext,
+    type UnitIsolationPorts,
+} from './unitShardContext.ts';
 
-import type { UnitIsolationContext, UnitIsolationPorts } from './runIsolatedUnitShard.ts';
-
-export const systemPath = '/usr/local/bin:/usr/bin:/bin';
-
-export function safeEnvironment(context: UnitIsolationContext): Record<string, string> {
-    return {
-        HOME: context.home,
-        PATH: `${dirname(context.node)}:${dirname(context.pnpm)}:${systemPath}`,
-        PNPM_CONFIG_STORE_DIR: context.store,
-        CI: 'true',
-        GITHUB_ACTIONS: 'true',
-        GITHUB_WORKSPACE: context.workspace,
-        VITEST_MAX_WORKERS: '2',
-        TMPDIR: context.temp,
-        TMP: context.temp,
-        TEMP: context.temp,
-    };
-}
+export { safeEnvironment, systemPath, unitUidMax, unitUidMin };
 
 function envArguments(env: Record<string, string>): string[] {
     return Object.entries(env).map(([key, value]) => `${key}=${value}`);
 }
 
-/** The range `chooseUid` allocates a job's isolated account from: [min, max). */
-export const unitUidMin = 20_000;
-export const unitUidMax = 60_000;
 const SWEEP_SETTLE_MS = 5_000;
 const SWEEP_POLL_MS = 250;
 const CENSUS_ARGUMENTS = ['-axo', 'pid=,uid=,etime=,comm='];
 const CENSUS_ROW = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S.*?)\s*$/;
+const PROCESS_LIST_ARGUMENTS = ['-axo', 'pid=,ppid=,uid=,etime=,stat=,comm='];
+const PROCESS_LIST_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S.*?)\s*$/;
+const READ_PROGRESS_MAX_BYTES = 64 * 1024;
 
 type Leftover = { pid: number; elapsed: string; command: string };
+export type IsolatedAccountProcess = { pid: number; ppid: number; elapsed: string; state: string; command: string };
+export type IsolatedVitestProgress = {
+    progressDir: string;
+    newestMtimeMs: number;
+    inFlightModules: string[];
+    lastCompletedFile?: string;
+    lastCompletedAt?: string;
+    activeCase?: string;
+    activeCaseAt?: string;
+    runEndDetail?: string;
+    runEndAt?: string;
+};
+
+const READ_PROGRESS_SCRIPT = `
+const { readdirSync, readFileSync, statSync } = require('node:fs');
+const { join } = require('node:path');
+const home = process.argv[1];
+if (!home) process.exit(0);
+const root = join(home, '.cache', 'sourdaw', 'vitest-progress');
+let entries;
+try {
+    entries = readdirSync(root);
+} catch {
+    process.exit(0);
+}
+let newest;
+for (const entry of entries) {
+    if (!entry.startsWith('vitest-progress-')) continue;
+    const dir = join(root, entry);
+    let dirStat;
+    try {
+        dirStat = statSync(dir);
+    } catch {
+        continue;
+    }
+    if (!dirStat.isDirectory()) continue;
+    let newestMtimeMs = dirStat.mtimeMs;
+    try {
+        for (const name of readdirSync(dir)) {
+            if (!name.endsWith('.json')) continue;
+            try {
+                const fileMtime = statSync(join(dir, name)).mtimeMs;
+                if (fileMtime > newestMtimeMs) newestMtimeMs = fileMtime;
+            } catch {}
+        }
+    } catch {}
+    if (!newest || newestMtimeMs > newest.newestMtimeMs) {
+        newest = { progressDir: dir, newestMtimeMs };
+    }
+}
+if (!newest) process.exit(0);
+const readEvent = (name) => {
+    try {
+        const raw = readFileSync(join(newest.progressDir, name), 'utf8');
+        if (raw.length > 16384) return undefined;
+        const parsed = JSON.parse(raw);
+        return typeof parsed === 'object' && parsed !== null ? parsed : undefined;
+    } catch {
+        return undefined;
+    }
+};
+const inFlight = readEvent('modules-in-flight.json');
+const ended = readEvent('module-ended.json');
+const caseReady = readEvent('case-ready.json');
+const runEnd = readEvent('run-end.json');
+const payload = {
+    progressDir: newest.progressDir,
+    newestMtimeMs: newest.newestMtimeMs,
+    inFlightModules: Array.isArray(inFlight?.modules)
+        ? inFlight.modules.filter((m) => typeof m === 'string').slice(0, 16).map((m) => m.slice(0, 512))
+        : [],
+    lastCompletedFile: typeof ended?.detail === 'string' ? ended.detail.slice(0, 512) : undefined,
+    lastCompletedAt: typeof ended?.recordedAt === 'string' ? ended.recordedAt.slice(0, 64) : undefined,
+    activeCase: typeof caseReady?.detail === 'string' ? caseReady.detail.slice(0, 512) : undefined,
+    activeCaseAt: typeof caseReady?.recordedAt === 'string' ? caseReady.recordedAt.slice(0, 64) : undefined,
+    runEndDetail: typeof runEnd?.detail === 'string' ? runEnd.detail.slice(0, 512) : undefined,
+    runEndAt: typeof runEnd?.recordedAt === 'string' ? runEnd.recordedAt.slice(0, 64) : undefined,
+};
+process.stdout.write(JSON.stringify(payload));
+`;
+
+export function isValidUnitShard(shard: string | undefined): shard is string {
+    if (shard === undefined) {
+        return false;
+    }
+    const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
+    if (match === null) {
+        return false;
+    }
+    const index = Number(match[1]);
+    const count = Number(match[2]);
+    return count === unitCoverageShardCount && index >= 1 && index <= unitCoverageShardCount;
+}
 
 export function droppedIdentity(context: UnitIsolationContext): string[] {
     return [
@@ -51,12 +140,7 @@ export function droppedIdentity(context: UnitIsolationContext): string[] {
     ];
 }
 
-export function droppedCommand(
-    ports: UnitIsolationPorts,
-    context: UnitIsolationContext,
-    phase: string,
-    shard?: string
-): ReturnType<UnitIsolationPorts['run']> {
+export function droppedCommandArgs(context: UnitIsolationContext, phase: string, shard?: string): string[] {
     const args = [
         ...droppedIdentity(context),
         '/usr/bin/env',
@@ -71,7 +155,16 @@ export function droppedCommand(
     if (shard !== undefined) {
         args.push(shard);
     }
-    return ports.run('/usr/bin/sudo', args, { cwd: '/', inheritOutput: true });
+    return args;
+}
+
+export function droppedCommand(
+    ports: UnitIsolationPorts,
+    context: UnitIsolationContext,
+    phase: string,
+    shard?: string
+): ReturnType<UnitIsolationPorts['run']> {
+    return ports.run('/usr/bin/sudo', droppedCommandArgs(context, phase, shard), { cwd: '/', inheritOutput: true });
 }
 
 function printable(text: string): string {
@@ -104,6 +197,114 @@ function readLeftovers(ports: UnitIsolationPorts, context: UnitIsolationContext)
 
 function describeLeftover(leftover: Leftover): string {
     return `${leftover.pid} ${leftover.elapsed} ${leftover.command}`;
+}
+
+export function listIsolatedAccountProcesses(
+    ports: UnitIsolationPorts,
+    context: UnitIsolationContext
+): IsolatedAccountProcess[] | undefined {
+    const result = ports.run('/usr/bin/ps', PROCESS_LIST_ARGUMENTS);
+    if (result.status !== 0 || result.stderr !== '') {
+        return undefined;
+    }
+    const lines = result.stdout.split('\n').filter((line) => line.trim() !== '');
+    if (lines.length === 0) {
+        return undefined;
+    }
+    let sawSelf = false;
+    const entries: IsolatedAccountProcess[] = [];
+    for (const line of lines) {
+        const row = PROCESS_LIST_ROW.exec(line);
+        if (row === null) {
+            return undefined;
+        }
+        const pid = Number(row[1]);
+        const ppid = Number(row[2]);
+        const uid = Number(row[3]);
+        if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(ppid) || !Number.isSafeInteger(uid)) {
+            return undefined;
+        }
+        sawSelf ||= pid === ports.pid && uid === ports.uid;
+        if (uid === context.uid) {
+            entries.push({
+                pid,
+                ppid,
+                elapsed: printable(row[4] ?? ''),
+                state: printable(row[5] ?? ''),
+                command: printable(row[6] ?? ''),
+            });
+        }
+    }
+    return sawSelf ? entries : undefined;
+}
+
+function sanitizedString(value: unknown, maxLength: number): string | undefined {
+    if (typeof value !== 'string' || value.length === 0) {
+        return undefined;
+    }
+    return printable(value.slice(0, maxLength));
+}
+
+/**
+ * Inspects the newest Vitest progress journal inside `context.home` under the dropped isolated
+ * identity so the runner never reads worker-owned storage with wider privileges.
+ */
+export function readIsolatedVitestProgress(
+    ports: UnitIsolationPorts,
+    context: UnitIsolationContext
+): IsolatedVitestProgress | undefined {
+    const result = ports.run(
+        '/usr/bin/sudo',
+        [...droppedIdentity(context), '/usr/bin/env', '-i', context.node, '-e', READ_PROGRESS_SCRIPT, context.home],
+        { cwd: '/', maxBuffer: READ_PROGRESS_MAX_BYTES }
+    );
+    if (result.status !== 0 || result.stderr !== '') {
+        return undefined;
+    }
+    const raw = result.stdout.trim();
+    if (raw === '' || Buffer.byteLength(raw) > READ_PROGRESS_MAX_BYTES) {
+        return undefined;
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch (error) {
+        console.error(
+            `vitest progress output could not be parsed: ${printable(error instanceof Error ? error.message : String(error))}`
+        );
+        return undefined;
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        return undefined;
+    }
+    const record = parsed as Record<string, unknown>;
+    const progressDir = sanitizedString(record.progressDir, 512);
+    const newestMtimeMs = record.newestMtimeMs;
+    if (progressDir === undefined || typeof newestMtimeMs !== 'number' || !Number.isFinite(newestMtimeMs)) {
+        return undefined;
+    }
+    const inFlightModules: string[] = [];
+    if (Array.isArray(record.inFlightModules)) {
+        for (const entry of record.inFlightModules) {
+            if (typeof entry === 'string') {
+                inFlightModules.push(printable(entry.slice(0, 512)));
+                if (inFlightModules.length >= 16) {
+                    break;
+                }
+            }
+        }
+    }
+    return {
+        progressDir,
+        newestMtimeMs,
+        inFlightModules,
+        lastCompletedFile: sanitizedString(record.lastCompletedFile, 512),
+        lastCompletedAt: sanitizedString(record.lastCompletedAt, 64),
+        activeCase: sanitizedString(record.activeCase, 512),
+        activeCaseAt: sanitizedString(record.activeCaseAt, 64),
+        runEndDetail: sanitizedString(record.runEndDetail, 512),
+        runEndAt: sanitizedString(record.runEndAt, 64),
+    };
 }
 
 function assertSweepable(context: UnitIsolationContext): void {
@@ -174,7 +375,7 @@ export function exportUnitCoverage(
     const runId = ports.env.GITHUB_RUN_ID ?? '';
     const attempt = ports.env.GITHUB_RUN_ATTEMPT ?? '';
     if (
-        !/^[1-4]\/4$/.test(shard) ||
+        !isValidUnitShard(shard) ||
         temp === undefined ||
         !isAbsolute(temp) ||
         ports.canonical(temp) !== temp ||
@@ -209,7 +410,7 @@ export function exportUnitCoverage(
         throw new Error('unit coverage export is missing or exceeds its byte limit');
     }
     const destination = join(temp, unitCoverageShardDirectory);
-    const index = Number(shard[0]);
+    const index = Number(shard.split('/')[0]);
     const coverage: unknown = JSON.parse(raw);
     ports.mkdir(destination, 0o700);
     ports.write(
@@ -226,4 +427,21 @@ export function exportUnitCoverage(
         }),
         0o600
     );
+}
+
+export function finalizeUnitPhase(
+    ports: UnitIsolationPorts,
+    context: UnitIsolationContext,
+    phase: string,
+    shard: string | undefined,
+    phaseStatus: number,
+    start: number,
+    end: number
+): number {
+    const sweepStatus = sweepIsolatedAccount(ports, context);
+    const status = phaseStatus === 0 ? sweepStatus : phaseStatus;
+    if (status === 0 && phase === 'coverage-shard') {
+        exportUnitCoverage(ports, context, shard ?? '', Math.max(1, Math.ceil(end - start)));
+    }
+    return status;
 }

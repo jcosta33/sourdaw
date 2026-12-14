@@ -1,7 +1,7 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
-import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
+import { deviceStateSignatureKind } from '../models/DeviceStateSignatureByDeviceType';
 import { encodeStoredDeviceParameterValues } from '../models/StoredDeviceParameterMigration';
 import { type Clip, type DeviceStateChunk } from '../models/Track';
 
@@ -226,8 +226,8 @@ function decodedGrandBouleProjection(deviceState: DeviceStateChunk): string | nu
  * pre-chunk tracks do not churn stale on this change.
  *
  * The Grand Boule family is discriminated by the device entry's type — the
- * same `DEVICE_TYPE_IDS.grandBoule` comparison the offline hydration
- * (`prepareOfflineDeviceSetup`) dispatches on — because `DeviceStateChunk` is
+ * exact `grand-boule` id the offline hydration (`prepareOfflineDeviceSetup`)
+ * dispatches on, read through `deviceStateSignatureKind` — because `DeviceStateChunk` is
  * a generic `{version, data}` envelope other native devices write with their
  * own schemas. Inside the family every chunk is decoded to the canonical
  * projection above (an undecodable chunk hydrates as wholesale defaults, so
@@ -240,7 +240,7 @@ function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk 
     if (deviceState === undefined) {
         return '';
     }
-    if (deviceType === DEVICE_TYPE_IDS.grandBoule) {
+    if (deviceStateSignatureKind(deviceType) === 'grand-boule-projection') {
         const leaves = decodedGrandBouleProjection(deviceState);
         return `:${leaves ?? GRAND_BOULE_DEFAULT_PROJECTION}`;
     }

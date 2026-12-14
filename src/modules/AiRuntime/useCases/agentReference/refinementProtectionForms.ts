@@ -39,7 +39,7 @@ const form = (pattern: RegExp, options: Partial<Omit<FormPattern, 'pattern'>> = 
 });
 
 /** The words a protection closes on after the object it keeps ("keep the Drum Bus unchanged"). */
-const CLOSING_PHRASE = String.raw`(?:unchanged|untouched|the\s+same|as\s+(?:it\s+)?is|as\s+proposed|the\s+way\s+it\s+is)`;
+const CLOSING_PHRASE = `(?:${refinementActionWords.protectionStateClosingPhrases.join('|')})`;
 
 /**
  * The closed protection forms, in normalized words, each stating its slot once and tried in order, so a

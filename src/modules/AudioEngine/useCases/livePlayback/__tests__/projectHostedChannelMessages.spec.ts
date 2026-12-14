@@ -264,6 +264,140 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
     });
 });
 
+describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)', () => {
+    type ControlRow = Readonly<{ id: string; controller: number; value: number; beat: number; channel: number }>;
+    type BendRow = Readonly<{ id: string; value: number; beat: number; channel: number }>;
+
+    const beatToSeconds = (beat: number): number => beat * SECONDS_PER_BEAT;
+
+    /** A take recorded over source beats 0..4 whose pass head sounds at beat 4, its rows on source beats. */
+    function frozenSource(controlChanges: readonly ControlRow[], pitchBends: readonly BendRow[] = []) {
+        return {
+            sourceClipId: 'recorded',
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+            rows: {
+                notes: { present: true, value: [] },
+                controlChanges: { present: true, value: [...controlChanges] },
+                pitchBends: { present: true, value: [...pitchBends] },
+            },
+        };
+    }
+
+    function resolvedClip(
+        overrides: Partial<Track['clips'][number]> & { midiTakeSource?: ResolvedClip['midiTakeSource'] }
+    ): ResolvedClip {
+        const base = clip(overrides);
+        const resolved: ResolvedClip = {
+            ...base,
+            regionStartBeat: base.startBeat,
+            regionEndBeat: base.endBeat,
+            sourceStartBeat: base.startBeat,
+        };
+        if (overrides.midiTakeSource) {
+            resolved.midiTakeSource = overrides.midiTakeSource;
+        }
+        return resolved;
+    }
+
+    function messagesFor(
+        clips: readonly ResolvedClip[],
+        stored: Pick<MidiStoreState, 'ccByClipId' | 'pitchBendByClipId'> = { ccByClipId: {}, pitchBendByClipId: {} }
+    ) {
+        return projectHostedChannelMessages({
+            clips,
+            source: { ...stored, projectClipControllers: projectClipControllerEvents, projectChannelBend },
+            projectBeatToSeconds: beatToSeconds,
+            sampleRate: SAMPLE_RATE,
+            span: { startSeconds: 0, endSeconds: 100 },
+        });
+    }
+
+    const bend = (time: number, value: number) => ({
+        time,
+        channel: 0,
+        message: { kind: 'pitch-bend', value: 8192 + value },
+    });
+
+    const performance = frozenSource(
+        [
+            { id: 'mod', controller: 1, value: 64, beat: 0.5, channel: 0 },
+            { id: 'down', controller: 64, value: 127, beat: 1, channel: 0 },
+            { id: 'up', controller: 64, value: 0, beat: 3, channel: 0 },
+        ],
+        [{ id: 'bend', value: 4096, beat: 2, channel: 0 }]
+    );
+
+    const rows: readonly Readonly<{
+        name: string;
+        clips: readonly ResolvedClip[];
+        stored?: Pick<MidiStoreState, 'ccByClipId' | 'pitchBendByClipId'>;
+        expected: readonly ReturnType<typeof control | typeof bend>[];
+    }>[] = [
+        {
+            name: 'sends its stored CC1, CC64 press and lift and bend on each repeat of a repeated take',
+            clips: [
+                resolvedClip({
+                    id: 'frozen',
+                    startBeat: 4,
+                    endBeat: 12,
+                    loopEnabled: true,
+                    loopLength: 4,
+                    midiTakeSource: performance,
+                }),
+            ],
+            expected: [
+                control(2.25, 0, 1, 64),
+                control(2.5, 0, 64, 127),
+                control(3.5, 0, 64, 0),
+                control(4.25, 0, 1, 64),
+                control(4.5, 0, 64, 127),
+                control(5.5, 0, 64, 0),
+                bend(3, 4096),
+                bend(5, 4096),
+            ],
+        },
+        {
+            name: 'orders its closing-line lift ahead of the head press of the clip that follows it',
+            // The following clip is listed first, so only the closing-line rule puts the lift ahead.
+            clips: [
+                resolvedClip({ id: 'after', startBeat: 8, endBeat: 12 }),
+                resolvedClip({
+                    id: 'frozen',
+                    startBeat: 4,
+                    endBeat: 8,
+                    midiTakeSource: frozenSource([
+                        { id: 'down', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'up', controller: 64, value: 0, beat: 4, channel: 0 },
+                    ]),
+                }),
+            ],
+            stored: {
+                ccByClipId: { after: [{ id: 'head', controller: 64, value: 127, beat: 0, channel: 0 }] },
+                pitchBendByClipId: {},
+            },
+            expected: [control(2.5, 0, 64, 127), control(4, 0, 64, 0), control(4, 0, 64, 127)],
+        },
+        {
+            name: 'sends nothing for a frozen take with no rows',
+            clips: [resolvedClip({ id: 'frozen', startBeat: 4, endBeat: 8, midiTakeSource: frozenSource([]) })],
+            expected: [],
+        },
+        {
+            name: 'sends a clip without a take its own stored rows, unchanged',
+            clips: [resolvedClip({ id: 'clip-a', startBeat: 4, endBeat: 8 })],
+            stored: { ccByClipId: STORED.ccByClipId, pitchBendByClipId: STORED.pitchBendByClipId },
+            expected: [control(2.25, 2, 1, 64), control(2.5, 0, 64, 127), control(3.5, 0, 64, 0), bend(3, 4096)],
+        },
+    ];
+
+    it.each(rows)('$name', ({ clips, stored, expected }) => {
+        expect(messagesFor(clips, stored)).toEqual(expected);
+    });
+});
+
 /**
  * Real clips through the live projection and the real controller, groove and tempo projectors.
  *

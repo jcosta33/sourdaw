@@ -224,6 +224,67 @@ describe('projectClipFields', () => {
         expect(projected.clips[0]).toMatchObject({ startBeat: 2, midiOffsetBeats: 2 });
     });
 
+    it('projects a MIDI start trim with the applied loop anchor before the requested anchor', () => {
+        const applied = ClipDummy.create({ id: 'applied', type: 'midi', startBeat: 1, endBeat: 9 });
+        const zero = ClipDummy.create({ id: 'zero', type: 'midi', startBeat: 1, endBeat: 9 });
+        const fallback = ClipDummy.create({ id: 'fallback', type: 'midi', startBeat: 1, endBeat: 9 });
+        const cleared = ClipDummy.create({
+            id: 'cleared',
+            type: 'midi',
+            startBeat: 1,
+            endBeat: 9,
+            loopOriginBeat: 0.5,
+        });
+        const projected = trackWith(applied, zero, fallback, cleared);
+
+        projectClipFields(
+            {
+                type: 'trimClipStart',
+                payload: {
+                    clipId: applied.id,
+                    newStartBeat: 3,
+                    loopOriginBeat: 0.25,
+                    appliedLoopOriginBeat: 0.75,
+                },
+            },
+            projected
+        );
+        projectClipFields(
+            {
+                type: 'trimClipStart',
+                payload: {
+                    clipId: zero.id,
+                    newStartBeat: 3,
+                    loopOriginBeat: 0.25,
+                    appliedLoopOriginBeat: 0,
+                },
+            },
+            projected
+        );
+        projectClipFields(
+            {
+                type: 'trimClipStart',
+                payload: { clipId: fallback.id, newStartBeat: 3, loopOriginBeat: 0.25 },
+            },
+            projected
+        );
+        projectClipFields(
+            {
+                type: 'trimClipStart',
+                payload: {
+                    clipId: cleared.id,
+                    newStartBeat: 3,
+                    loopOriginBeat: 0.25,
+                    appliedLoopOriginBeat: null,
+                },
+            },
+            projected
+        );
+
+        expect(projected.clips.map((clip) => clip.loopOriginBeat)).toEqual([0.75, 0, 0.25, undefined]);
+        expect(projected.clips.map((clip) => Object.hasOwn(clip, 'loopOriginBeat'))).toEqual([true, true, true, false]);
+    });
+
     it('leaves a MIDI clip alone when its start trim is refused or plans nothing', () => {
         const midi = ClipDummy.create({
             id: 'm',

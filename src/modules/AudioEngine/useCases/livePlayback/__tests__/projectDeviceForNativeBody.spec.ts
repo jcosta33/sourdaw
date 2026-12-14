@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { type Device, type DeviceStateChunk } from '#/modules/Arrangement/stores';
+import { getPluginById } from '#/modules/Arrangement/useCases';
 import {
     grinderNeuralLibraryStore,
     DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
@@ -21,6 +22,7 @@ import {
 } from '#/modules/Grinder/stores';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
+import { nativeBuiltinBody } from '../nativeBuiltinBodies';
 import { projectDeviceForNativeBody } from '../projectDeviceForNativeBody';
 
 registerDeviceEnginePorts();
@@ -119,8 +121,84 @@ describe('projectDeviceForNativeBody', () => {
         expect(projectDeviceForNativeBody(device)).toBe(device);
     });
 
+    it('projects all nine stock EQ values under the same names used by live and automation writes', () => {
+        const values = {
+            'eq-low-gain': -12,
+            'eq-low-freq': 120,
+            'eq-low-q': 2,
+            'eq-mid-gain': 6,
+            'eq-mid-freq': 1250,
+            'eq-mid-q': 3,
+            'eq-high-gain': 9,
+            'eq-high-freq': 7500,
+            'eq-high-q': 5,
+        };
+        const projected = projectDeviceForNativeBody(
+            createDevice({
+                id: 'eq',
+                type: 'builtin-eq',
+                bypassed: true,
+                parameterValues: { ...values, unknown: 42 },
+            })
+        );
+        const body = nativeBuiltinBody('builtin-eq');
+
+        expect(getPluginById('builtin-eq')?.parameters.map(({ id }) => id)).toEqual(Object.keys(values));
+        expect(projected.bypassed).toBe(true);
+        expect(projected.parameterValues).toEqual({
+            low_gain: -12,
+            low_freq: 120,
+            low_q: 2,
+            mid_gain: 6,
+            mid_freq: 1250,
+            mid_q: 3,
+            high_gain: 9,
+            high_freq: 7500,
+            high_q: 5,
+        });
+        if (body === null) {
+            throw new Error('Expected the EQ native body vocabulary');
+        }
+        for (const [paramId, value] of Object.entries(values)) {
+            expect(body.addressesParameter(paramId)).toBe(true);
+            expect(projected.parameterValues[body.parameterName(paramId)]).toBe(value);
+        }
+        expect(body.addressesParameter('unknown')).toBe(false);
+    });
+
+    it('projects the saved Filter controls under the native parameter names', () => {
+        const device = createDevice({
+            id: 'filter',
+            type: 'builtin-filter',
+            parameterValues: {
+                'filter-cutoff': 6000,
+                'filter-resonance': 12,
+                'filter-type': 0.5,
+                unrelated: 42,
+            },
+        });
+
+        expect(projectDeviceForNativeBody(device).parameterValues).toEqual({
+            cutoff_hz: 6000,
+            resonance: 12,
+            filter_type: 0.5,
+        });
+    });
+
+    it('projects the saved stock Gain level in decibels', () => {
+        const projected = projectDeviceForNativeBody(
+            createDevice({
+                id: 'device-a',
+                type: 'builtin-gain',
+                parameterValues: { 'gain-level': -20, unknown: 42 },
+            })
+        );
+
+        expect(projected.parameterValues).toEqual({ gain_db: -20 });
+    });
+
     it('returns a device of a type the engine builds no body for exactly as it stands', () => {
-        const device = createDevice({ id: 'device-a', type: 'builtin-eq', parameterValues: { oscEngine: 2 } });
+        const device = createDevice({ id: 'device-a', type: 'builtin-flanger', parameterValues: { oscEngine: 2 } });
 
         expect(projectDeviceForNativeBody(device)).toBe(device);
     });
@@ -220,7 +298,9 @@ describe('projectDeviceForNativeBody', () => {
             },
         });
 
-        projectDeviceForNativeBody(createDevice({ id: 'device-a', type: 'builtin-eq', deviceState: A_DEVICE_STATE }));
+        projectDeviceForNativeBody(
+            createDevice({ id: 'device-a', type: 'builtin-flanger', deviceState: A_DEVICE_STATE })
+        );
 
         expect(called).toBe(false);
     });

@@ -179,6 +179,27 @@ function retargetCommittedChange(
     return groundContinuedCalls(calls, context);
 }
 
+function readContinuationRequest(
+    prompt: string,
+    thread: ThreadContext | null,
+    context: ProjectContext
+): FollowUpRequest | null {
+    const request = readLastCommitRequest(prompt, readDeclaredParameterUnits());
+    if (request.kind === 'none' || (thread?.pendingProposal ?? null) !== null) {
+        return null;
+    }
+    // "mute Bass too" is a request of its own even when the thread has a standing commit.
+    if (request.kind === 'retarget' && request.form === 'too' && isOwnTooRequest(request.targetText, context)) {
+        return null;
+    }
+    return request;
+}
+
+function readLiveCommit(thread: ThreadContext | null): ThreadCommit | null {
+    const commit = thread?.lastCommit;
+    return commit && !commit.restoredFromSession ? commit : null;
+}
+
 /**
  * Reads a chat request against the thread's last commit, and compiles what it asks from the
  * committed batch itself: a further level change bound to the committed values, the same change on
@@ -192,16 +213,11 @@ export function planLastCommitContinuation(input: {
     /** The revision the planning context was read at, which a re-expanded recipe is grounded against. */
     projectRevision?: string;
 }): LastCommitContinuation {
-    const request = readLastCommitRequest(input.prompt, readDeclaredParameterUnits());
-    if (request.kind === 'none' || (input.thread?.pendingProposal ?? null) !== null) {
+    const request = readContinuationRequest(input.prompt, input.thread, input.context);
+    if (request === null) {
         return NONE;
     }
-    // "mute Bass too" is a request of its own, never a re-target, whatever the thread holds: only a
-    // `too` list of this project's tracks, led by no action, says it repeats the last change.
-    if (request.kind === 'retarget' && request.form === 'too' && isOwnTooRequest(request.targetText, input.context)) {
-        return NONE;
-    }
-    const commit = input.thread?.lastCommit ?? null;
+    const commit = readLiveCommit(input.thread);
     if (commit === null) {
         return denied(`This chat has no committed change to ${REQUESTED_ACT[request.kind]}.`);
     }

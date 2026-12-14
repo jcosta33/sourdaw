@@ -98,7 +98,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         stopTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
         projectsToDifferentNativeBank: vi.fn(() => false),
@@ -278,7 +278,6 @@ describe('exportProjectFile round-trip shape', () => {
     });
 
     afterEach(() => {
-        agentProjectInspectionPort.setProvider(null);
         agentProjectRepairStateStore.set(null);
         if (hasCrdtDoc('root')) {
             removeCrdtDoc('root');

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -361,6 +362,7 @@ describe('agent domain query conformance', () => {
     let indexedDb: TransactionalIndexedDbInstallation | null = null;
 
     beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
         presetDiscoveryManifestOverride.value = null;
         // jsdom ships no Web Locks API, and the durable reset the project
         // bootstrap performs sequences on it.

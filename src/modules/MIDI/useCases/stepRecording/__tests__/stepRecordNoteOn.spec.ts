@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 
@@ -55,6 +56,7 @@ function activateStepRecording(): void {
 
 describe('stepRecordNoteOn undo registration', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         clearUndoHistory();
         seedMidiStore();
     });

@@ -36,7 +36,6 @@ type LocalEvidenceManifest = {
  * would prove the function agrees with itself, not that the committed manifest is correct.
  */
 const EXPECTED_COLLISIONS: LocalEvidenceManifest['collisions'] = [
-    { path: 'scripts/agent-campaign/run-evidence-gate.ts', suites: ['AC-054', 'AC-060'] },
     {
         path: 'src/modules/AiRuntime/useCases/__tests__/agentRunRecovery.spec.ts',
         suites: ['AC-019', 'AC-024'],

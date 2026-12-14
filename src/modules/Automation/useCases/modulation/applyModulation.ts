@@ -14,7 +14,7 @@ export function applyModulation(playheadBeat: number): void {
     }
 
     const rtState = modulationRuntimeStore.value;
-    const runtimeValues: Record<string, number> = { ...(rtState?.runtimeValues ?? {}) };
+    const runtimeValues: Record<string, number> = { ...rtState?.runtimeValues };
     let changed = false;
 
     for (const mod of state.modulators) {

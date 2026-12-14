@@ -862,6 +862,7 @@ const AdjustmentLayerParamEditor = ({
                 <div className="mb-3">
                     <div className="mb-1 text-[10px] font-medium text-muted-foreground">Mix</div>
                     <Slider
+                        aria-label="Mix"
                         min={0}
                         max={1}
                         step={0.01}
@@ -888,6 +889,7 @@ const AdjustmentLayerParamEditor = ({
                                     </span>
                                 </Row>
                                 <Slider
+                                    aria-label={preset.name}
                                     min={preset.min}
                                     max={preset.max}
                                     step={(preset.max - preset.min) / 200}

@@ -355,6 +355,15 @@ type ProcessIdentityObservation = {
     signalZero: ProcessProbe;
 };
 
+export function processIsGone(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return false;
+    } catch (error) {
+        return processSignalErrno(error) === 'ESRCH';
+    }
+}
+
 export function processSignalErrno(error: unknown): string {
     if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
         return /^[A-Z0-9_]{1,32}$/.test(error.code) ? error.code : 'unknown';

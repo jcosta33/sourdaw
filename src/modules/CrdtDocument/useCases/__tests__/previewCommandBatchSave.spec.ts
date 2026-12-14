@@ -479,9 +479,6 @@ describe('command preview save and content authority', () => {
         flushAutomergeStorageWrites();
         clearHandlerRegistry();
         automergeRepository.reset();
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
-        commandProjectRevisionPort.setProvider(null);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });

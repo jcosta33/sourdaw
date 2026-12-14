@@ -120,7 +120,7 @@ export function useYeastParamActions(): YeastParamActions {
         if (overlays.length === 0) {
             return params;
         }
-        const merged = { ...(params ?? {}) };
+        const merged = { ...params };
         for (const [key, value] of overlays) {
             merged[key.slice(keyPrefix.length)] = value;
         }

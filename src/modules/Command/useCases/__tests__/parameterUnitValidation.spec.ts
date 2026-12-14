@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { type DeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -28,6 +29,10 @@ function createParameterEnvelope(valueUnit?: DeviceParameterValueUnit) {
         normalizedProjectRevision: 'revision-1',
     }).envelope;
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('setDeviceParameter native unit metadata', () => {
     it.each<DeviceParameterValueUnit>(['dB', 'Hz', 'ms', '%', ':1', 'semitones'])(

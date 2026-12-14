@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { defaultTrackState, timelineEditingStore } from '#/modules/Arrangement/stores';
 import {
     addClip,
@@ -25,6 +26,7 @@ import { getProjectHandlers } from '../getProjectHandlers';
 
 describe('production brief', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         projectStore.set({
             ...structuredClone(defaultProjectStoreState),
             productionBrief: createDefaultProductionBrief(100),

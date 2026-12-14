@@ -19,6 +19,11 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { type Device, type Track } from '#/modules/Arrangement/stores';
+import {
+    clampDeviceParameterValue,
+    isDeviceParameterAutomatable,
+    quantiseDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 
 vi.mock('../../latencyCompensation/compensation/getCompensationDelay', () => ({
@@ -253,6 +258,7 @@ afterEach(() => {
     emptySeam();
     automationStore.set({ lanes: [] });
     nativeLiveGraphSession.carriedStripIds = new Set();
+    nativeLiveGraphSession.downstreamStripIds = new Set();
     nativeLiveGraphSession.nativeChainByStripId = new Map();
     nativeLiveGraphSession.compensationDelaysByStripId = new Map();
     vi.mocked(getCompensationDelay).mockReset();
@@ -283,10 +289,11 @@ describe('readLiveAutomationWrites', () => {
 
         const shifted = hostedTimes(readOneRegion(), '7');
 
-        // The opening write is held at the region's first frame whatever the delay; the rest move.
+        // The opening write is held at the region's first frame whatever the delay, and stated
+        // again where the delay ends (#7610); the rest move.
         const [opening = 0, ...later] = unshifted;
         expect(later.length).toBeGreaterThan(0);
-        expect(shifted).toEqual([opening, ...later.map((time) => time + 0.25)]);
+        expect(shifted).toEqual([opening, opening + 0.25, ...later.map((time) => time + 0.25)]);
     });
 
     // A write's own delay has to match the programme's, and that programme
@@ -488,6 +495,59 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
         const result = readStrip([KNEAD_DEVICE]);
 
         expect(deviceTargets(result)).toEqual([{ deviceId: KNEAD_DEVICE.id, parameterId: KNEAD_PARAMETER_ID }]);
+    });
+
+    it('stamps the realized stock EQ on a downstream bus', () => {
+        fillBuiltinSeam();
+        const eq: Device = {
+            id: 'eq',
+            name: 'EQ',
+            type: 'builtin-eq',
+            bypassed: false,
+            parameterValues: { 'eq-high-gain': 0 },
+        };
+        automationStore.set({
+            lanes: [
+                { ...HOSTED_LANE, id: 'eq-lane', parameterId: 'eq:eq-high-gain', parameterName: 'eq:eq-high-gain' },
+            ],
+        });
+        nativeLiveGraphSession.carriedStripIds = new Set(['source']);
+        nativeLiveGraphSession.downstreamStripIds = new Set([TRACK.id]);
+        nativeLiveGraphSession.nativeChainByStripId = new Map([[TRACK.id, [eq.id]]]);
+
+        const result = readLiveAutomationWrites({
+            stripTracks: [{ ...TRACK, kind: 'bus', devices: [eq] }],
+            sampleRate: SAMPLE_RATE,
+            regionStartSeconds: 0,
+            regionEndSeconds: 4,
+        });
+
+        expect(deviceTargets(result)).toEqual([{ deviceId: eq.id, parameterId: 'high_gain' }]);
+    });
+
+    it('stamps Filter Cutoff and Resonance while omitting a stored Type lane', () => {
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        const filter: Device = {
+            id: 'filter',
+            name: 'Filter',
+            type: 'builtin-filter',
+            bypassed: false,
+            parameterValues: { 'filter-cutoff': 6000, 'filter-resonance': 3, 'filter-type': 0 },
+        };
+        carry([filter]);
+        automationStore.set({
+            lanes: Object.keys(filter.parameterValues).map((paramId) => {
+                const parameterId = `${filter.id}:${paramId}`;
+                return { ...HOSTED_LANE, id: parameterId, parameterId, parameterName: parameterId };
+            }),
+        });
+
+        expect(deviceTargets(readStrip([filter]))).toEqual([
+            { deviceId: filter.id, parameterId: 'cutoff_hz' },
+            { deviceId: filter.id, parameterId: 'resonance' },
+        ]);
     });
 
     it('admits no built-in lane the seam’s automatable predicate refuses', () => {

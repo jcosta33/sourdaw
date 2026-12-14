@@ -158,6 +158,10 @@ vi.mock('../TemplateChooser', () => ({
     TemplateChooser: () => null,
 }));
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
+import { configureProjectOriginalMediaPort } from '#/app/configureProjectOriginalMediaPort';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     installNativePreparationWorker,
@@ -329,6 +333,10 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
     let lockManager: { locks: Pick<LockManager, 'request'> };
 
     beforeEach(async () => {
+        configureProjectOriginalMediaPort();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        fillTransportRegisteredPorts();
         vi.clearAllMocks();
         installNativePreparationWorker();
         registerCrdtStorageRuntime();

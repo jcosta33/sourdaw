@@ -347,6 +347,12 @@ describe('sanitizeTrackSnapshot — midi-fx round-trip', () => {
 
         expect(result.tracks[0]?.midiFx).toEqual([]);
     });
+
+    it('gives a track saved before the MIDI FX chain existed an empty chain', () => {
+        const result = sanitizeTrackSnapshot(snapshotWithTrack(validTrackBase));
+
+        expect(result.tracks[0]?.midiFx).toEqual([]);
+    });
 });
 
 describe('sanitizeTrackSnapshot — freeze state render settings round-trip', () => {

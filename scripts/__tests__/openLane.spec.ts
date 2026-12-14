@@ -15,6 +15,8 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
+import { cleanupCandidate, cleanupLanes, readCleanupRecords } from '../cleanupLanes.ts';
+import { githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
 import {
     laneDirectoryName,
     openLane,
@@ -25,7 +27,10 @@ import {
     type OpenLaneCli,
     type OpenLanePort,
 } from '../openLane.ts';
-import { laneBranchName } from '../prContract.ts';
+import { guardFailureReceiptPath, laneBranchName } from '../prContract.ts';
+import { pruneTarget, shellPort as pruneShellPort } from '../pruneLane.ts';
+import { parseWorktrees, shellPort as removalShellPort, strandLane } from '../removeLane.ts';
+import { detectAuthorLane, writeGuardFailureReceipt, type DetectedLane } from '../resourceGuard.ts';
 import { readLaneStack, writeLaneStack } from '../stackedLanes.ts';
 
 import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';
@@ -143,7 +148,7 @@ function creationFixture(
             cwd,
             encoding: 'utf8',
             env: {
-                ...process.env,
+                ...githubAuthorizationGitEnv(),
                 GIT_CONFIG_GLOBAL: '/dev/null',
                 GIT_CONFIG_NOSYSTEM: '1',
                 GIT_AUTHOR_NAME: 'Fixture',
@@ -188,6 +193,259 @@ function creationFixture(
     port.log = () => undefined;
     return { root, git, gitAt, parentPath, head, port, writes };
 }
+
+describe('explicit lane checkout paths', () => {
+    function externalWorkspace(): string {
+        // Guard redirects TMPDIR to its own checkout. Exercise the external path outside it.
+        const systemTemporaryDirectory = process.platform === 'win32' ? tmpdir() : '/tmp';
+        const workspace = realpathSync(mkdtempSync(join(systemTemporaryDirectory, 'sourdaw-custom-lanes-')));
+        scratchRoots.push(workspace);
+        return workspace;
+    }
+
+    it('opens two registered lanes with the same basename and distinct guard identities', () => {
+        const fixture = creationFixture();
+        const external = externalWorkspace();
+        const first = join(external, 'first', 'sourdaw');
+        const second = join(external, 'second', 'sourdaw');
+        const cli = fakeCli(fixture.port);
+
+        for (const [slug, path] of [
+            ['first', first],
+            ['second', second],
+        ] as const) {
+            expect(runCli([slug, '--type', 'fix', '--model', 'glm-5.3', '--path', path], cli)).toBe(0);
+        }
+
+        const lanes = parseWorktrees(fixture.git('worktree', 'list', '--porcelain', '-z'));
+        for (const [path, branch] of [
+            [first, 'fix/first'],
+            [second, 'fix/second'],
+        ] as const) {
+            const worktree = lanes.find((lane) => lane.path === path);
+            if (worktree === undefined) {
+                throw new Error(`lane missing from Git's worktree registry: ${path}`);
+            }
+            expect(worktree).toMatchObject({ branch, lockReason: 'active:sourdaw-author' });
+            expect(cleanupCandidate(fixture.root, worktree)).toBe(true);
+            expect(fixture.gitAt(path, ['config', '--worktree', 'commit.gpgsign'])).toBe('false');
+        }
+        const firstGuard = detectAuthorLane(first);
+        const secondGuard = detectAuthorLane(second);
+        expect(firstGuard).toMatchObject({ worktreePath: first, primaryRoot: fixture.root, branch: 'fix/first' });
+        expect(secondGuard).toMatchObject({ worktreePath: second, primaryRoot: fixture.root, branch: 'fix/second' });
+        expect(firstGuard?.laneName).not.toBe(secondGuard?.laneName);
+    });
+
+    function recordGuardFailure(lane: DetectedLane): string {
+        writeGuardFailureReceipt(lane.primaryRoot, {
+            version: 1,
+            lane: lane.laneName,
+            branch: lane.branch,
+            headSha: lane.headSha,
+            cwd: lane.worktreePath,
+            failedAt: '2026-11-24T00:00:00Z',
+            reason: 'memory',
+            command: 'pnpm',
+            args: ['test:run', 'fixture.spec.ts'],
+            profile: 'focused',
+            peakRssBytes: 10,
+            maxRssBytes: 5,
+            durationMs: 100,
+        });
+        return guardFailureReceiptPath(lane.primaryRoot, lane.laneName);
+    }
+
+    function externalLanes(fixture: ReturnType<typeof creationFixture>) {
+        const workspace = externalWorkspace();
+        const lanes = ['first', 'second'].map((slug) => {
+            const path = join(workspace, slug, 'sourdaw');
+            openLane('fix', undefined, slug, 'glm-5.3', fixture.port, undefined, path);
+            // Give a head-targeted cleanup a different commit for each same-basename checkout.
+            fixture.gitAt(path, ['commit', '--allow-empty', '-m', `fix: ${slug}`]);
+            const lane = detectAuthorLane(path);
+            if (lane === undefined) {
+                throw new Error(`guard did not recognize ${path}`);
+            }
+            return lane;
+        });
+        return { first: lanes[0]!, second: lanes[1]!, workspace };
+    }
+
+    function localRemovalPort(fixture: ReturnType<typeof creationFixture>) {
+        const native = removalShellPort(
+            {
+                capture: (command, args) => {
+                    expect(command).toBe('git');
+                    return fixture.git(...args);
+                },
+                run: (command, args) => {
+                    expect(command).toBe('git');
+                    fixture.git(...args);
+                },
+            },
+            fixture.root
+        );
+        return {
+            ...native,
+            fetch: () => {},
+            currentDirectory: () => fixture.root,
+            active: () => false,
+            ignored: () => [],
+            pullRequests: () => [],
+            remoteHead: () => undefined,
+            repository: () => 'jcosta33/sourdaw',
+            log: () => {},
+        };
+    }
+
+    it('retires the targeted external checkout and only its bound receipt, then strands its sibling', () => {
+        const fixture = creationFixture();
+        const { first, second } = externalLanes(fixture);
+        const firstReceipt = recordGuardFailure(first);
+        const secondReceipt = recordGuardFailure(second);
+        const removal = localRemovalPort(fixture);
+
+        const outcomes = cleanupLanes(
+            {
+                primaryRoot: fixture.root,
+                now: () => 1000,
+                log: () => {},
+                serialize: (operation) => operation(),
+                removal: {
+                    ...removal,
+                    pullRequests: (branch) => {
+                        if (branch !== first.branch) {
+                            return [];
+                        }
+                        return [
+                            {
+                                number: 42,
+                                state: 'MERGED',
+                                isDraft: false,
+                                headRefName: first.branch,
+                                headRefOid: first.headSha,
+                                headRepository: 'jcosta33/sourdaw',
+                                baseRefName: 'main',
+                                mergedAt: '2026-11-24T00:00:00Z',
+                            },
+                        ];
+                    },
+                },
+            },
+            first.headSha
+        );
+
+        expect(outcomes).toContainEqual(expect.objectContaining({ lane: first.worktreePath, status: 'removed' }));
+        expect(readCleanupRecords(fixture.root)).toContainEqual(
+            expect.objectContaining({
+                identity: expect.objectContaining({ path: first.worktreePath, customLaneId: first.laneName }),
+            })
+        );
+        expect(existsSync(first.worktreePath)).toBe(false);
+        expect(existsSync(firstReceipt)).toBe(false);
+        expect(existsSync(second.worktreePath)).toBe(true);
+        expect(existsSync(secondReceipt)).toBe(true);
+
+        strandLane(second.worktreePath, 'fixture verifies external stranding', removal);
+        expect(existsSync(second.worktreePath)).toBe(false);
+        expect(existsSync(secondReceipt)).toBe(false);
+        expect(fixture.git('rev-parse', `refs/sourdaw/strands/${second.laneName}`)).toBe(second.headSha);
+    }, 15_000);
+
+    it('prunes an opted-in external lane, preserving unrelated and replacement worktrees', () => {
+        const fixture = creationFixture();
+        const { first, second, workspace } = externalLanes(fixture);
+        const unrelated = join(workspace, 'unrelated', 'sourdaw');
+        fixture.git('worktree', 'add', '-b', 'fix/unrelated', unrelated);
+        fixture.git('worktree', 'lock', '--reason', 'active:sourdaw-author', unrelated);
+        const port = pruneShellPort({
+            capture: (command, args) => {
+                expect(command).toBe('git');
+                return fixture.git(...args);
+            },
+        });
+        port.currentDirectory = () => fixture.root;
+        port.active = () => false;
+        port.ignored = () => ['node_modules/'];
+        port.log = () => {};
+        const buildOutput = (lane: string) => join(lane, 'node_modules', 'build');
+        for (const path of [first.worktreePath, second.worktreePath, unrelated]) {
+            mkdirSync(join(path, 'node_modules'));
+            writeFileSync(buildOutput(path), 'cache');
+        }
+        port.dirty = () => false;
+        expect(detectAuthorLane(unrelated)).toBeUndefined();
+        expect(() => pruneTarget(unrelated, port)).toThrow(/not an agent worktree/);
+        expect(pruneTarget(first.worktreePath, port)).toEqual(['node_modules/']);
+        expect(existsSync(buildOutput(first.worktreePath))).toBe(false);
+        expect(existsSync(buildOutput(second.worktreePath))).toBe(true);
+        expect(existsSync(buildOutput(unrelated))).toBe(true);
+
+        const admin = fixture.gitAt(first.worktreePath, ['rev-parse', '--absolute-git-dir']);
+        const marker = join(admin, 'sourdaw-custom-lane.json');
+        const oldBinding = readFileSync(marker);
+        fixture.git('worktree', 'unlock', first.worktreePath);
+        fixture.git('worktree', 'remove', first.worktreePath);
+        fixture.git('worktree', 'add', first.worktreePath, first.branch);
+        fixture.git('worktree', 'lock', '--reason', 'active:sourdaw-author', first.worktreePath);
+        expect(detectAuthorLane(first.worktreePath)).toBeUndefined();
+        const newAdmin = fixture.gitAt(first.worktreePath, ['rev-parse', '--absolute-git-dir']);
+        writeFileSync(join(newAdmin, 'sourdaw-custom-lane.json'), oldBinding);
+        expect(() => detectAuthorLane(first.worktreePath)).toThrow(/registration does not match/);
+        expect(() => pruneTarget(first.worktreePath, port)).toThrow(/registration does not match/);
+        expect(existsSync(first.worktreePath)).toBe(true);
+    }, 15_000);
+
+    it('keeps default lanes and their existing receipt names when a path is omitted', () => {
+        const fixture = creationFixture();
+        const lane = join(fixture.root, '.agents', 'worktrees', 'fix--ordinary');
+        expect(runCli(['ordinary', '--type', 'fix', '--model', 'glm-5.3'], fakeCli(fixture.port))).toBe(0);
+        expect(detectAuthorLane(lane)).toMatchObject({ laneName: 'fix--ordinary', worktreePath: lane });
+    });
+
+    it('accepts an unused direct child of the managed worktree directory explicitly', () => {
+        const fixture = creationFixture();
+        const lane = join(fixture.root, '.agents', 'worktrees', 'chosen');
+        expect(runCli(['ordinary', '--type', 'fix', '--model', 'glm-5.3', '--path', lane], fakeCli(fixture.port))).toBe(
+            0
+        );
+        expect(fixture.gitAt(lane, ['branch', '--show-current'])).toBe('fix/ordinary');
+    });
+
+    it('refuses relative, occupied and repository-internal targets before any Git write', () => {
+        const fixture = creationFixture();
+        const external = externalWorkspace();
+        const occupied = join(external, 'occupied');
+        mkdirSync(occupied);
+        const foreign = join(external, 'foreign');
+        mkdirSync(foreign);
+        fixture.gitAt(foreign, ['init', '-b', 'main']);
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            for (const [path, reason] of [
+                ['relative/sourdaw', /absolute/],
+                [join(external, 'line\nbreak'), /control characters/],
+                [join(external, 'delete\x7Fcharacter'), /control characters/],
+                [occupied, /already exists/],
+                [fixture.root, /already exists/],
+                [join(fixture.root, 'module', 'sourdaw'), /primary checkout/],
+                [join(fixture.root, '.git', 'sourdaw'), /primary checkout/],
+                [join(fixture.parentPath, 'sourdaw'), /worktree/],
+                [join(foreign, 'sourdaw'), /other Git repositories/],
+                [join(fixture.root, '.agents', 'worktrees', 'custom-00000000-0000-0000-0000-000000000000'), /reserved/],
+            ] as const) {
+                expect(
+                    runCli(['guarded', '--type', 'fix', '--model', 'glm-5.3', '--path', path], fakeCli(fixture.port))
+                ).toBe(1);
+                expect(errorLog).toHaveBeenLastCalledWith(expect.stringMatching(reason));
+                expect(fixture.writes).toEqual([]);
+            }
+        } finally {
+            errorLog.mockRestore();
+        }
+    });
+});
 
 describe('guidance at lane opening', () => {
     function captureLogs(port: OpenLanePort): string[] {
@@ -823,6 +1081,15 @@ describe('lane open', () => {
         expect(parseOpenLaneArgs(args)).toEqual(expected);
     });
 
+    it.each(['kimi-k2.5', 'glm-5.3-flash', 'claude-sonnet-4.5', 'gpt-5.2-codex', 'kimi-thinking'])(
+        'accepts qualified public model %s',
+        (model) => {
+            expect(parseOpenLaneArgs(['1234', 'some-slug', '--type', 'fix', '--model', model])).toMatchObject({
+                model,
+            });
+        }
+    );
+
     it.each([
         [['0'], /purely numeric/],
         [['2206', '12'], /purely numeric/],
@@ -833,6 +1100,7 @@ describe('lane open', () => {
         [['cleanup', '--model', 'glm 5.3'], /the lowercase public name of the model itself/],
         [['cleanup', '--model', 'builtin:glm-5.3'], /the lowercase public name of the model itself/],
         [['cleanup', '--model', 'glm_5.3'], /the lowercase public name of the model itself/],
+        [['1234', 'some-slug', '--type', 'fix', '--model', 'kimi'], /the lowercase public name of the model itself/],
         [['cleanup', '--model', '-glm'], /the lowercase public name of the model itself/],
         [['cleanup', '--model'], /--model requires the authoring model, e.g. glm-5.3-flash/],
         [

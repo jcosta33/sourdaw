@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type ActionHandler, type HandlerExecutionResult } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores';
 import { commandBatchPreviewPort } from '../commandBatchPreviewPort';
@@ -186,6 +187,7 @@ describe('reconcileProjectCommandBatchEffects exact retry against the live proje
     }
 
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         clearHandlerRegistry();
         activeWorkspace = null;
         afterRecoveryWorkspaceReleased = () => undefined;

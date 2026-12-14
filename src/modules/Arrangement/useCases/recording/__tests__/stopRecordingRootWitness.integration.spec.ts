@@ -1,6 +1,7 @@
 import { clone as cloneAutomergeDoc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -24,6 +25,10 @@ import {
 import { getTrackState } from '../../../repositories/track/getTrackState';
 import { startRecording } from '../startRecording';
 import { stopRecording } from '../stopRecording';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The Stop finaliser's root-ownership witness (#5517). A take belongs to the

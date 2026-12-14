@@ -18,6 +18,7 @@ import {
 import { dirname, join, resolve } from 'node:path';
 
 import { resolvePrimaryRoot } from './githubAppIdentity.ts';
+import { guardStorageRootFor } from './resourceGuardDisk.ts';
 import { describeLsofInspection, lsofInspectionMatch } from './resourceGuardLsofDiagnostics.ts';
 
 export const DEFAULT_DISK_RESERVE_BYTES = 5 * 1024 ** 3;
@@ -138,7 +139,7 @@ function parseLsofFile(
 export function parseLsofCensus(
     output: string,
     report: (reason: string, detail?: string, pid?: number) => void = () => {}
-): { pids: Set<number>; paths: string[] } | undefined {
+): { pids: Set<number>; files: { pid: number; path: string }[] } | undefined {
     const unavailable = (reason: string) => {
         report(reason);
         return undefined;
@@ -147,7 +148,7 @@ export function parseLsofCensus(
         return unavailable('truncated-record');
     }
     const pids = new Set<number>();
-    const paths: string[] = [];
+    const files: { pid: number; path: string }[] = [];
     let fileCount = 0;
     let missingType = false;
     let currentPid = 0;
@@ -195,14 +196,14 @@ export function parseLsofCensus(
         }
         missingType ||= file.missingType;
         if (file.path !== undefined) {
-            paths.push(file.path);
+            files.push({ pid: currentPid, path: file.path });
         }
         fileCount += 1;
     }
     if (fileCount === 0) {
         return unavailable('process-without-files');
     }
-    return missingType ? unavailable('descriptor-type-missing') : { pids, paths };
+    return missingType ? unavailable('descriptor-type-missing') : { pids, files };
 }
 
 export function referencesStoragePath(path: string, tempDirectories: string[]): boolean {
@@ -329,7 +330,7 @@ export function resolveGuardStorageRoot(cwd: string): string {
         }
         primary = realpathSync(cwd);
     }
-    return join(primary, '.agents', 'guard-storage');
+    return guardStorageRootFor(primary);
 }
 
 export function readStorageOwner(path: string, token: string): StorageOwner | undefined {

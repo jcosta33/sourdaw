@@ -8,11 +8,12 @@ import { sharedStreamState } from './recordingSession';
  */
 function streamKey(constraints: MediaTrackConstraints): string {
     const deviceId = constraints.deviceId;
-    if (typeof deviceId !== 'object' || deviceId === null || Array.isArray(deviceId)) {
-        return 'default-input';
-    }
-    const exact = deviceId.exact;
-    return typeof exact === 'string' && exact !== '' ? `device:${exact}` : 'default-input';
+    const exact =
+        typeof deviceId === 'object' && deviceId !== null && !Array.isArray(deviceId) ? deviceId.exact : undefined;
+    const input = typeof exact === 'string' && exact !== '' ? `device:${exact}` : 'default-input';
+    const channels = constraints.channelCount;
+    const prefersStereo = typeof channels === 'object' && channels.ideal === 2;
+    return prefersStereo ? `stereo:${input}` : input;
 }
 
 export async function acquireSharedMediaStream(constraints: MediaTrackConstraints): Promise<MediaStream> {

@@ -12,6 +12,7 @@ import { grinderNeuralLibraryStore } from '../../../stores/grinderNeuralLibraryS
 import { getGrinderState, grinderStore } from '../../../stores/grinderStore';
 import { grinderParamBridgeDependencies } from '../../../useCases/grinderParamBridge/grinderParamBridgeDependencies';
 import { loadGrinderPatchWithAudio } from '../../../useCases/grinderParamBridge/loadGrinderPatchWithAudio';
+import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
 import { GrinderPanel } from '../GrinderPanel';
 
 vi.mock('../../../useCases/importGrinderNeuralModels', () => ({
@@ -65,10 +66,72 @@ describe('GrinderPanel', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
-    it('should render an explicit gate enable toggle in the lab section', () => {
-        render(<GrinderPanel deviceId={device_id} />);
+    it('routes Lab gate controls to the mounted Grinder even when another track is selected', async ({
+        onTestFinished,
+    }) => {
+        onTestFinished(() => Container.clear());
+        const outputs = spy<typeof grinderParamBridgeDependencies>();
+        injectDependencies(setGrinderParamWithAudio, {
+            ...grinderParamBridgeDependencies,
+            updateDeviceParam: outputs.updateDeviceParam,
+            persistDeviceParam: outputs.persistDeviceParam,
+        });
+        const otherDeviceId = 'other-grinder';
+        const otherPatch = { ...DEFAULT_PATCH, gateThreshold: -36, gateAttack: 8.1, gateRelease: 244 };
+        grinderStore.set({
+            [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: 'lab' }, basePatch: DEFAULT_PATCH },
+            [otherDeviceId]: { patch: otherPatch, basePatch: DEFAULT_PATCH },
+        });
+        setProjectTracks([
+            grinderTrack(
+                { gateEnabled: 0, gateThreshold: -36, gateAttack: 8.1, gateRelease: 244 },
+                'track-2',
+                otherDeviceId
+            ),
+            grinderTrack({ gateEnabled: 1, gateThreshold: -53, gateAttack: 4.2, gateRelease: 175 }),
+        ]);
 
-        expect(screen.getByRole('button', { name: 'Gate On' })).toHaveAttribute('aria-pressed', 'true');
+        render(<GrinderPanel deviceId={device_id} />);
+        const panel = within(screen.getByRole('region', { name: 'Grinder controls' }));
+
+        fireEvent.click(panel.getByRole('button', { name: 'Gate On', pressed: true }));
+        const gateOff = panel.getByRole('button', { name: 'Gate Off', pressed: false });
+        await waitFor(() =>
+            expect(outputs.updateDeviceParam).toHaveBeenNthCalledWith(1, 'track-1', device_id, 'gateEnabled', 0)
+        );
+
+        fireEvent.click(gateOff);
+        expect(panel.getByRole('button', { name: 'Gate On', pressed: true })).toBeInTheDocument();
+        await waitFor(() =>
+            expect(outputs.updateDeviceParam).toHaveBeenNthCalledWith(2, 'track-1', device_id, 'gateEnabled', 1)
+        );
+
+        const controls = [
+            ['Gate', 'ArrowUp', 'gateThreshold', -53, -52],
+            ['G Atk', 'ArrowDown', 'gateAttack', 4.2, 4.1],
+            ['G Rel', 'ArrowUp', 'gateRelease', 175, 176],
+        ] as const;
+        for (const [name, key, , previous, next] of controls) {
+            const knob = panel.getByRole('slider', { name });
+            expect(knob).toHaveAttribute('aria-valuenow', String(previous));
+            fireEvent.keyDown(knob, { key });
+            expect(knob).toHaveAttribute('aria-valuenow', String(next));
+        }
+
+        const writes = [
+            ['gateEnabled', 0],
+            ['gateEnabled', 1],
+            ...controls.map(([, , parameter, , next]) => [parameter, next]),
+        ];
+        await waitFor(() => {
+            expect(outputs.updateDeviceParam.mock.calls).toEqual(
+                writes.map(([parameter, value]) => ['track-1', device_id, parameter, value])
+            );
+            expect(outputs.persistDeviceParam.mock.calls).toEqual(
+                writes.map(([parameter, value]) => [device_id, parameter, value])
+            );
+        });
+        expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
     });
 
     it('should render an enabled drive pedal as pressed when the stored patch enables it', () => {

@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -227,6 +228,10 @@ const ENTRY_KINDS: readonly EntryKind[] = [
         forward: transform.type,
     })),
 ];
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('automation undo entries in the history a project reload restores', () => {
     beforeEach(() => {

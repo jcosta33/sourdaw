@@ -120,6 +120,7 @@ function projectProgramme(input: {
     buffers?: Record<string, AudioBuffer>;
     compensationDelaySeconds?: (stripId: string) => number;
     attachedInstanceIds?: ReadonlySet<string>;
+    loopRegion?: Readonly<{ startSeconds: number; endSeconds: number }>;
 }) {
     const buffers = input.buffers ?? {};
     return projectLiveGraphProgramme({
@@ -132,6 +133,7 @@ function projectProgramme(input: {
         resolveTempoAtBeat,
         readBuffer: (bufferId) => buffers[bufferId],
         compensationDelaySeconds: input.compensationDelaySeconds ?? (() => 0),
+        loopRegion: input.loopRegion ?? null,
     });
 }
 
@@ -378,6 +380,73 @@ describe('projectLiveGraphProgramme', () => {
         });
 
         expect(programme.playbacksByStripId.get('audio-1')?.[0]?.startTime).toBe(2 * SECONDS_PER_BEAT + 0.25);
+    });
+
+    it('scopes a compensated clip the delay carries across the loop seam to its passes (#7610)', () => {
+        // Loop beats 4 to 8 (2 s to 4 s) under a half-second delay. The clip
+        // at 7.5 would sound from 4.25 s, past the seam, so it wraps to a
+        // quarter second into every later pass; the clip at 3.75 is carried into the loop
+        // from before it, so it plays on the entry pass alone.
+        const programme = projectProgramme({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    clips: [
+                        audioClip({ id: 'late', trackId: 'audio-1', startBeat: 7.5, endBeat: 8, audioBufferId: 'm' }),
+                        audioClip({ id: 'early', trackId: 'audio-1', startBeat: 3.75, endBeat: 4, audioBufferId: 'm' }),
+                    ],
+                }),
+            ],
+            buffers: { m: material(10) },
+            compensationDelaySeconds: () => 0.5,
+            loopRegion: { startSeconds: 4 * SECONDS_PER_BEAT, endSeconds: 8 * SECONDS_PER_BEAT },
+        });
+
+        const placed = programme.playbacksByStripId
+            .get('audio-1')
+            ?.map(({ startTime, durationSeconds, window, passScope }) => ({
+                startTime,
+                durationSeconds,
+                window,
+                passScope,
+            }));
+        expect(placed).toEqual([
+            {
+                startTime: 4.25,
+                durationSeconds: 0.25,
+                window: { fromFrame: 0, toFrame: 12_000, atFrame: 204_000, sampleRate: SAMPLE_RATE },
+                passScope: 'every-pass',
+            },
+            {
+                startTime: 4.25,
+                durationSeconds: 0.25,
+                window: { fromFrame: 0, toFrame: 12_000, atFrame: 108_000, sampleRate: SAMPLE_RATE },
+                passScope: 'after-wrap',
+            },
+            {
+                startTime: 2.375,
+                durationSeconds: 0.125,
+                window: { fromFrame: 0, toFrame: 6_000, atFrame: 114_000, sampleRate: SAMPLE_RATE },
+                passScope: 'entry-pass',
+            },
+        ]);
+    });
+
+    it('leaves every playback unscoped when the session does not loop', () => {
+        const programme = projectProgramme({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    clips: [
+                        audioClip({ id: 'late', trackId: 'audio-1', startBeat: 7.5, endBeat: 8, audioBufferId: 'm' }),
+                    ],
+                }),
+            ],
+            buffers: { m: material(10) },
+            compensationDelaySeconds: () => 0.5,
+        });
+
+        expect(programme.playbacksByStripId.get('audio-1')?.map((playback) => playback.passScope)).toEqual([undefined]);
     });
 });
 
@@ -627,6 +696,7 @@ describe('projectLiveGraphProgramme — what one clip may cost', () => {
                 stripId: 'audio-1',
                 subjectId: 'overflow',
                 reason: expect.stringContaining('needs 2 of the 0 native clip slots'),
+                cause: 'clip-capacity',
             },
         ]);
         // The refused clip is still material, and Web Audio is the only carrier

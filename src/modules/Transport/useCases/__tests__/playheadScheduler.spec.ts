@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { scheduleAdjustmentLayers, stopAllScheduled } from '#/modules/AudioEngine/useCases';
 import {
     applyModulationToEngine,
@@ -296,6 +297,7 @@ vi.mock('../scheduling/scheduleMidiNotes', () => ({
 const OriginalWorker = globalThis.Worker;
 let schedulerTickSequence = 0;
 beforeEach(() => {
+    fillTransportRegisteredPorts();
     harness.clock = 0;
     activeRecordingRefState.current = [];
     harness.workers = [];

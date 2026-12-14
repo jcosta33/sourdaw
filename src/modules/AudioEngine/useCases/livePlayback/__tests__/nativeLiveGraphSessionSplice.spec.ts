@@ -74,7 +74,7 @@ function passInFlight(): LiveAutomationWriterPass {
         inputs: {
             revision: 0,
             acceptedRevision: 0,
-            referenceSpan: { startSeconds: 0, endSeconds: 12, clipsAtEnd: false },
+            referenceSpan: { startSeconds: 0, endSeconds: 12, clipsAtEnd: false, wrapsOverhang: false },
             loopSpan: null,
             reference: [],
             strips: new Map(),

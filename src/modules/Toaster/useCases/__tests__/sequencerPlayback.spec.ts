@@ -9,10 +9,12 @@ import { transportStore } from '#/modules/Transport/stores';
 import { type Step, type ToasterKit, createDefaultKit } from '../../models/ToasterKit';
 import { toasterStore, defaultToasterState } from '../../stores/toasterStore';
 import { cancelScheduledToasterHits } from '../cancelScheduledToasterHits';
+import { projectToasterStepEvents } from '../projectToasterStepEvents';
 import { releaseToasterNotes } from '../releaseToasterNotes';
 import { scheduleToasterHit } from '../scheduleToasterHit';
 import { startSequencer } from '../startSequencer';
 import { stopSequencer } from '../stopSequencer';
+import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
@@ -24,7 +26,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         builtinSynthVoice: { read: vi.fn() },
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         getAudioTime: vi.fn(() => 0),
         applyNoteExpression: vi.fn(),
@@ -92,6 +94,30 @@ function seedDevice(deviceId: string, step: Step): void {
         ...toasterStore.value,
         [deviceId]: { ...defaultToasterState, kit: kitWithStep(step) },
     });
+}
+
+function seedDeviceWithPattern(
+    deviceId: string,
+    steps: Step[],
+    options: { stepsPerBar?: number; swing?: number } = {}
+): ToasterKit {
+    const kit = createDefaultKit();
+    kit.swing = options.swing ?? 0;
+    kit.patterns = [
+        {
+            id: 'A1',
+            name: 'A1',
+            stepsPerBar: options.stepsPerBar ?? 4,
+            bars: 1,
+            tracks: [{ padIndex: 0, steps, stepsOverride: steps.length }],
+        },
+    ];
+    kit.activePatternId = 'A1';
+    toasterStore.set({
+        ...toasterStore.value,
+        [deviceId]: { ...defaultToasterState, kit },
+    });
+    return kit;
 }
 
 describe('startSequencer', () => {
@@ -315,5 +341,145 @@ describe('startSequencer', () => {
                 targetTimeSeconds: 0.5,
             })
         );
+    });
+
+    it('applies parameter locks to every retrigger hit without leaking to a subsequent unlocked step', () => {
+        seedDeviceWithPattern(DEVICE, [
+            activeStep({
+                retriggerCount: 2,
+                paramLocks: { tune: 7, filterCutoff: 1200, _internalMeta: 99 },
+            }),
+            activeStep({ retriggerCount: 1, paramLocks: {} }),
+        ]);
+
+        startSequencer(DEVICE, 120);
+
+        const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+        expect(calls).toHaveLength(5);
+
+        const lockedHits = calls.slice(0, 3);
+        const expectedLocks = [
+            { name: 'tune', value: 7 },
+            { name: 'filterCutoff', value: 1200 },
+        ];
+        expect(lockedHits.map((hit) => hit.padParams)).toEqual([expectedLocks, expectedLocks, expectedLocks]);
+        expect(lockedHits.map((hit) => hit.velocity)).toEqual([127, 112, 97]);
+        expect(lockedHits[0]?.targetTimeSeconds).toBeCloseTo(0, 10);
+        expect(lockedHits[1]?.targetTimeSeconds).toBeCloseTo(1 / 6, 10);
+        expect(lockedHits[2]?.targetTimeSeconds).toBeCloseTo(2 / 6, 10);
+
+        const unlockedHits = calls.slice(3, 5);
+        expect(unlockedHits.map((hit) => hit.padParams)).toEqual([[], []]);
+        expect(unlockedHits[0]?.targetTimeSeconds).toBeCloseTo(0.5, 10);
+        expect(unlockedHits[1]?.targetTimeSeconds).toBeCloseTo(0.75, 10);
+    });
+
+    it('applies sound locks to every retrigger hit and keeps unlocked steps on the base engine', () => {
+        seedDeviceWithPattern(DEVICE, [
+            activeStep({ retriggerCount: 3, soundLock: 'snare-808' }),
+            activeStep({ retriggerCount: 0 }),
+        ]);
+
+        startSequencer(DEVICE, 120);
+
+        const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+        expect(calls).toHaveLength(5);
+
+        const expectedSoundLock = [{ name: 'engineType', value: TOASTER_ENGINE_MAP['snare-808'] }];
+        const lockedHits = calls.slice(0, 4);
+        expect(lockedHits.map((hit) => hit.padParams)).toEqual([
+            expectedSoundLock,
+            expectedSoundLock,
+            expectedSoundLock,
+            expectedSoundLock,
+        ]);
+        for (const hit of lockedHits) {
+            expect(hit).not.toHaveProperty('restoreEngineType');
+        }
+        expect(calls[4]?.padParams).toEqual([]);
+    });
+
+    it('preserves combined parameter locks, sound lock, and shared projection timing/velocity parity on every retrigger hit', () => {
+        const lockedStep = activeStep({
+            velocity: 0.9,
+            microTiming: 0.1,
+            retriggerCount: 2,
+            condition: 'fill',
+            paramLocks: { tune: -5, decay: 0.25 },
+            soundLock: 'clap',
+        });
+        seedDeviceWithPattern(DEVICE, [activeStep({ active: false }), lockedStep], { stepsPerBar: 4, swing: 0.5 });
+
+        const projection = projectToasterStepEvents({
+            deviceId: DEVICE,
+            patternId: 'A1',
+            stepsPerBar: 4,
+            loopLengthBeats: 2,
+            padIndex: 0,
+            stepIndex: 1,
+            step: lockedStep,
+            swing: 0.5,
+        });
+        expect(projection.ok).toBe(true);
+        if (!projection.ok) {
+            return;
+        }
+
+        startSequencer(DEVICE, 120);
+
+        const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+        expect(calls).toHaveLength(projection.hits.length);
+
+        const expectedCombinedLocks = [
+            { name: 'tune', value: -5 },
+            { name: 'decay', value: 0.25 },
+            { name: 'engineType', value: TOASTER_ENGINE_MAP.clap },
+        ];
+        for (const [index, hit] of projection.hits.entries()) {
+            const scheduled = calls[index];
+            const expectedSeconds = (hit.startBeat + hit.loopOffsetBeats) * (60 / 120);
+            expect(scheduled?.deviceId).toBe(DEVICE);
+            expect(scheduled?.padIndex).toBe(0);
+            expect(scheduled?.velocity).toBe(hit.velocity);
+            expect(scheduled?.targetTimeSeconds).toBeCloseTo(expectedSeconds, 10);
+            expect(scheduled?.fillCondition).toBe('fill');
+            expect(scheduled?.padParams).toEqual(expectedCombinedLocks);
+        }
+    });
+
+    it('ignores unknown and prototype-inherited soundLock values while preserving valid paramLocks on every retrigger hit', () => {
+        const unknownSoundLockStep = activeStep({ retriggerCount: 1, paramLocks: { tune: 4 } });
+        Reflect.set(unknownSoundLockStep, 'soundLock', 'unknown-engine');
+        const protoSoundLockStep = activeStep({ retriggerCount: 1, paramLocks: { decay: 0.3 } });
+        Reflect.set(protoSoundLockStep, 'soundLock', 'toString');
+        seedDeviceWithPattern(DEVICE, [unknownSoundLockStep, protoSoundLockStep]);
+
+        startSequencer(DEVICE, 120);
+
+        const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+        expect(calls).toHaveLength(4);
+        expect(calls.slice(0, 2).map((hit) => hit.padParams)).toEqual([
+            [{ name: 'tune', value: 4 }],
+            [{ name: 'tune', value: 4 }],
+        ]);
+        expect(calls.slice(2, 4).map((hit) => hit.padParams)).toEqual([
+            [{ name: 'decay', value: 0.3 }],
+            [{ name: 'decay', value: 0.3 }],
+        ]);
+    });
+
+    it('applies a zero-indexed soundLock engine to every retrigger hit', () => {
+        expect(TOASTER_ENGINE_MAP['kick-analog']).toBe(0);
+        seedDeviceWithPattern(DEVICE, [
+            activeStep({ retriggerCount: 2, soundLock: 'kick-analog' }),
+            activeStep({ active: false }),
+        ]);
+
+        startSequencer(DEVICE, 120);
+
+        const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+        expect(calls).toHaveLength(3);
+        const expectedZeroEngine = [{ name: 'engineType', value: 0 }];
+        expect(calls.map((hit) => hit.padParams)).toEqual([expectedZeroEngine, expectedZeroEngine, expectedZeroEngine]);
     });
 });

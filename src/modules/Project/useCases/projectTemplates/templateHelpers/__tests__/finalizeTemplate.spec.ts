@@ -73,7 +73,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         reconcileAutoInputMonitoring: vi.fn(),
         stopTrackInputMonitoring: vi.fn(),
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
         projectsToDifferentNativeBank: vi.fn(() => false),

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { undoHistoryStore as undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
@@ -67,6 +68,7 @@ function historyState() {
 
 describe('deleteTimeRange', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.restoreAllMocks();
         clearUndoHistory();
         trackStore.set({

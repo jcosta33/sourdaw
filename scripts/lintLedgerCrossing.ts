@@ -67,10 +67,79 @@ export const LINT_LEDGER_FILES = [
 
 const REFUSAL_PATH_LIMIT = 10;
 
+/**
+ * The measurement that admits a crossing, identified by these fixed facts and never by a display
+ * name alone. `ledgerMeasurementWorkflowContract.ts` pins the workflow to them.
+ */
+export const LEDGER_MEASUREMENT_WORKFLOW_PATH = '.github/workflows/ledger-measurement.yml';
+export const LEDGER_MEASUREMENT_JOB_NAME = 'Measure the lint ledgers';
+export const LEDGER_MEASUREMENT_RUN_NAME_PREFIX = 'Ledger measurement ';
+/**
+ * Every run status GitHub reports before a run completes, in lifecycle order. A live-run read lists
+ * each one in full, with no time bound, because a branch it misses can be deleted under its run,
+ * and reads them in this order so a run that advances during the read is met again, not skipped.
+ */
+export const LEDGER_MEASUREMENT_LIVE_RUN_STATUSES = [
+    'requested',
+    'pending',
+    'waiting',
+    'queued',
+    'in_progress',
+] as const;
+
+/**
+ * Each measured (head, main) pair runs on its own branch `ledger-measurement/<head>/<main>` that
+ * points at the measured main, so a dispatch never runs on `refs/heads/main` and never writes the
+ * default branch's caches. Deliver creates and deletes only names of exactly this shape, and
+ * `branch:prune` deletes only those that went stale.
+ */
+export const LEDGER_MEASUREMENT_BRANCH_PREFIX = 'ledger-measurement/';
+const LEDGER_MEASUREMENT_REF = /^refs\/heads\/ledger-measurement\/([0-9a-f]{40})\/([0-9a-f]{40})$/u;
+
+export type LedgerMeasurementPair = { head: string; main: string };
+
+/** The pair a full ref name measures, or undefined unless the name is exactly the family's shape. */
+export function ledgerMeasurementRefPair(ref: string): LedgerMeasurementPair | undefined {
+    const match = LEDGER_MEASUREMENT_REF.exec(ref);
+    return match?.[1] === undefined || match[2] === undefined ? undefined : { head: match[1], main: match[2] };
+}
+
+/** The branch name (without `refs/heads/`) of a pair, refused unless both are full commit ids. */
+export function ledgerMeasurementBranch(pair: LedgerMeasurementPair): string {
+    const branch = `${LEDGER_MEASUREMENT_BRANCH_PREFIX}${pair.head}/${pair.main}`;
+    if (ledgerMeasurementRefPair(`refs/heads/${branch}`) === undefined) {
+        fail(`ledger measurement branch ${branch} is not ledger-measurement/<head>/<main> of full commit ids`);
+    }
+    return branch;
+}
+
+/**
+ * Why `branch:prune` deletes a measurement branch, or undefined when it keeps it. A branch whose
+ * run is queued or in progress is always kept; otherwise it is stale once its head heads no open
+ * pull request, or once it measured a main that is no longer current.
+ */
+export function staleLedgerMeasurementReason(
+    pair: LedgerMeasurementPair,
+    facts: { live: boolean; openHeads: ReadonlySet<string>; main: string }
+): string | undefined {
+    if (facts.live) {
+        return undefined;
+    }
+    if (!facts.openHeads.has(pair.head)) {
+        return `head ${pair.head} is the head of no open pull request`;
+    }
+    if (pair.main !== facts.main) {
+        return `main ${pair.main} is not current main ${facts.main}`;
+    }
+    return undefined;
+}
+
 /** One git invocation's stdout, given the arguments after `git`. */
 export type GitCapture = (args: string[]) => string;
 
 export type LintLedgerCrossing = {
+    /** The `main` commit the crossing was computed against. */
+    main: string;
     mergeBase: string;
     /** Sorted paths changed on both sides since the merge base that some ledger binds. */
     paths: string[];
@@ -328,6 +397,46 @@ export function mainChangedTransitiveBaseline(trees: LedgerTrees): boolean {
 }
 
 /**
+ * The trees of one crossing. Each side is measured from its own base: the pull request from its
+ * merge base, and `main` from the merge base or from a `main` a measurement already combined.
+ */
+type CrossingTrees = { mainBase: LedgerTree; main: LedgerTree; pullRequestBase: LedgerTree; head: LedgerTree };
+
+function crossingPaths(
+    mainChanged: readonly string[],
+    pullRequestChanged: readonly string[],
+    trees: CrossingTrees,
+    transitiveBaselineChanged: boolean
+): string[] {
+    const bound = ledgerBoundPaths([
+        { tree: trees.pullRequestBase, side: 'the merge base' },
+        { tree: trees.mainBase, side: 'the measured main' },
+        { tree: trees.main, side: 'main' },
+        { tree: trees.head, side: 'the pull request head' },
+    ]);
+    const mainSide = new Set([
+        ...mainChanged,
+        ...rebound(bindingIndex(trees.mainBase, 'the measured main'), bindingIndex(trees.main, 'main')),
+    ]);
+    const pullRequestSide = new Set([
+        ...pullRequestChanged,
+        ...rebound(
+            bindingIndex(trees.pullRequestBase, 'the merge base'),
+            bindingIndex(trees.head, 'the pull request head')
+        ),
+    ]);
+    const crossing = new Set(Array.from(mainSide).filter((path) => pullRequestSide.has(path) && bound.has(path)));
+    if (transitiveBaselineChanged) {
+        for (const path of pullRequestSide) {
+            if (inReachabilityScope(path)) {
+                crossing.add(path);
+            }
+        }
+    }
+    return Array.from(crossing).sort();
+}
+
+/**
  * The paths a squash would combine unmeasured: touched since the merge base on both the `main` side
  * and the pull-request side, and named by a ledger in any of the trees involved. A side touches a
  * path by changing the file or by changing what a ledger records for it.
@@ -337,26 +446,42 @@ export function lintLedgerCrossingPaths(
     pullRequestChanged: readonly string[],
     trees: LedgerTrees
 ): string[] {
-    const bound = ledgerBoundPaths([
-        { tree: trees.base, side: 'the merge base' },
-        { tree: trees.main, side: 'main' },
-        { tree: trees.head, side: 'the pull request head' },
-    ]);
-    const base = bindingIndex(trees.base, 'the merge base');
-    const mainSide = new Set([...mainChanged, ...rebound(base, bindingIndex(trees.main, 'main'))]);
-    const pullRequestSide = new Set([
-        ...pullRequestChanged,
-        ...rebound(base, bindingIndex(trees.head, 'the pull request head')),
-    ]);
-    const crossing = new Set(Array.from(mainSide).filter((path) => pullRequestSide.has(path) && bound.has(path)));
-    if (mainChangedTransitiveBaseline(trees)) {
-        for (const path of pullRequestSide) {
-            if (inReachabilityScope(path)) {
-                crossing.add(path);
-            }
-        }
-    }
-    return Array.from(crossing).sort();
+    return crossingPaths(
+        mainChanged,
+        pullRequestChanged,
+        { mainBase: trees.base, main: trees.main, pullRequestBase: trees.base, head: trees.head },
+        mainChangedTransitiveBaseline(trees)
+    );
+}
+
+/** What `main` changed since a measured `main` that the pull request also touched. */
+export type CrossingSinceMeasuredMain = {
+    /** False when the measured `main` is not `main` or one of its ancestors; nothing else is computed then. */
+    ancestor: boolean;
+    paths: string[];
+    transitiveBaselineChanged: boolean;
+};
+
+/**
+ * The crossing a measurement of (head, `measuredMain`) leaves unmeasured against a later `main`:
+ * the `main` side runs from `measuredMain`, the pull-request side from its merge base with `main`.
+ * Pure over the inputs so it reuses the crossing rule unchanged with the `main` base swapped.
+ */
+export function lintLedgerCrossingSinceMeasuredMainPaths(
+    mainChangedSinceMeasured: readonly string[],
+    pullRequestChanged: readonly string[],
+    trees: LedgerTrees & { measuredMain: LedgerTree }
+): Omit<CrossingSinceMeasuredMain, 'ancestor'> {
+    const sinceMeasured = { base: trees.measuredMain, main: trees.main, head: trees.head };
+    return {
+        paths: crossingPaths(
+            mainChangedSinceMeasured,
+            pullRequestChanged,
+            { mainBase: trees.measuredMain, main: trees.main, pullRequestBase: trees.base, head: trees.head },
+            false
+        ),
+        transitiveBaselineChanged: mainChangedTransitiveBaseline(sinceMeasured),
+    };
 }
 
 function nulSeparated(output: string): string[] {
@@ -406,23 +531,90 @@ export function readLintLedgerCrossing(
         trees
     );
     if (mainChangedTransitiveBaseline(trees)) {
-        return { mergeBase, paths, transitiveBaselineChangedOnMain: true };
+        return { main, mergeBase, paths, transitiveBaselineChangedOnMain: true };
     }
-    return { mergeBase, paths };
+    return { main, mergeBase, paths };
 }
 
-export function lintLedgerCrossingRefusal(number: number, crossing: LintLedgerCrossing): string | undefined {
+function isAncestor(git: GitCapture, ancestor: string, descendant: string): boolean {
+    try {
+        git(['merge-base', '--is-ancestor', '--end-of-options', ancestor, descendant]);
+        return true;
+    } catch {
+        // Exit 1 (not an ancestor) and an object missing locally both refuse admission.
+        return false;
+    }
+}
+
+/** Reads object data only, like `readLintLedgerCrossing`; `mainRevision` is the exact `main` judged. */
+export function readLintLedgerCrossingSinceMeasuredMain(
+    git: GitCapture,
+    measuredMain: string,
+    mainRevision: string,
+    headRevision: string
+): CrossingSinceMeasuredMain {
+    const main = commitObject(git, mainRevision);
+    if (!/^[0-9a-f]{40}$/u.test(measuredMain) || !isAncestor(git, measuredMain, main)) {
+        return { ancestor: false, paths: [], transitiveBaselineChanged: false };
+    }
+    const head = commitObject(git, headRevision);
+    const mergeBase = git(['merge-base', main, head]).trim();
+    const trees = {
+        base: ledgerTree(git, mergeBase),
+        measuredMain: ledgerTree(git, measuredMain),
+        main: ledgerTree(git, main),
+        head: ledgerTree(git, head),
+    };
+    return {
+        ancestor: true,
+        ...lintLedgerCrossingSinceMeasuredMainPaths(
+            changedPaths(git, measuredMain, main),
+            changedPaths(git, mergeBase, head),
+            trees
+        ),
+    };
+}
+
+/** Where `deliver` stands with the measurement that admits a crossing. */
+export type LedgerMeasurementStanding =
+    | { kind: 'pending'; url: string; head: string; main: string; status: string }
+    | { kind: 'dispatched'; url: string | undefined; head: string; main: string }
+    | { kind: 'refused'; url: string; head: string; main: string; reason: string };
+
+function measurementStandingText(standing: LedgerMeasurementStanding): string {
+    const pair = `for head ${standing.head} on main ${standing.main}`;
+    if (standing.kind === 'pending') {
+        return `ledger measurement ${standing.url} ${pair} is ${standing.status}; rerun deliver after it completes`;
+    }
+    if (standing.kind === 'dispatched') {
+        const run = standing.url ?? LEDGER_MEASUREMENT_WORKFLOW_PATH;
+        return `ledger measurement ${run} ${pair} is dispatched; rerun deliver after it completes`;
+    }
+    return (
+        `ledger measurement ${standing.url} ${pair} ${standing.reason}, and deliver never re-dispatches a measured ` +
+        'pair; merge current main into the lane and publish so a fresh Gate measures the combination'
+    );
+}
+
+/**
+ * A crossing is admitted only on a successful `ledger-measurement.yml` run of this exact head on
+ * `main`; every refusal names where that measurement stands.
+ */
+export function lintLedgerCrossingRefusal(
+    number: number,
+    crossing: LintLedgerCrossing,
+    standing: LedgerMeasurementStanding
+): string | undefined {
     if (crossing.paths.length === 0) {
         return undefined;
     }
     const shown = crossing.paths.slice(0, REFUSAL_PATH_LIMIT);
     const more = crossing.paths.length - shown.length;
     const reason = crossing.transitiveBaselineChangedOnMain
-        ? '; main changed the reachability baseline, which binds every file under src/ that gate cruises'
+        ? ' (main changed the reachability baseline, which binds every file under src/ that gate cruises)'
         : '';
     return (
-        `PR #${number} and main both changed lint-ledger-bound ${crossing.paths.length === 1 ? 'file' : 'files'} ` +
-        `since merge base ${crossing.mergeBase}: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}; ` +
-        `merge current main into the lane and publish so a fresh Gate measures the combination${reason}`
+        `PR #${number} crosses lint-ledger-bound paths ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}` +
+        `${reason}; ${measurementStandingText(standing)}`
     );
 }

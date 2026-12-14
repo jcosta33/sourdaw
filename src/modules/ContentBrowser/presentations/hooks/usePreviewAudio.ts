@@ -7,17 +7,44 @@ import {
     playAudioBufferPreview,
     playAudioPreviewTone,
 } from '#/modules/AudioEngine/useCases';
+import { prepareTempoSyncedPreview } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { renderPresetPreview } from '../../useCases/renderPresetPreview';
 
+type PreviewSchedule = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['schedule']>;
+
 export type PreviewHandle = {
     playingId: string | null;
-    play: (id: string, source: AudioBuffer | { kind: 'preset'; presetId: string }) => void;
+    play: (id: string, source: AudioBuffer | { kind: 'preset'; presetId: string }, schedule?: PreviewSchedule) => void;
     playTone: (id: string, frequency: number, durationSec: number) => void;
-    playFile: (id: string, file: File) => Promise<void>;
+    playFile: (id: string, file: File, schedule?: PreviewSchedule) => Promise<void>;
     stop: () => void;
 };
+
+type LibraryPreviewHandle = Pick<PreviewHandle, 'playingId' | 'playFile' | 'stop'> & {
+    play: (id: string, buffer: AudioBuffer, schedule?: PreviewSchedule) => void;
+    prepareSync: (sourceBpm: number) => PreviewSchedule | null;
+    gain: number;
+    setGain: (gain: number) => void;
+};
+
+type SidebarPreviewHandle = PreviewHandle & {
+    prepareSync: LibraryPreviewHandle['prepareSync'];
+    library: LibraryPreviewHandle;
+};
+
+const SYNC_UNAVAILABLE_MESSAGES: Record<Parameters<Parameters<typeof prepareTempoSyncedPreview>[1]>[0], string> = {
+    stopped: 'Start project playback to audition in Sync mode.',
+    looping: 'Sync audition needs a whole-bar loop with constant tempo and meter, and playback before its end.',
+    'native-output': 'Sync audition needs Web Audio playback. Use Raw audition with native playback.',
+    clock: 'The playback clock is changing. Play the sample again once playback is steady.',
+    'timing-changed': 'Project timing changed. Play the sample again to sync it to the new timing.',
+    ramp: 'This preview crosses a tempo ramp. Use Raw audition for this sample.',
+    'source-tempo': 'This source BPM is outside the playback range at the current project tempo.',
+};
+
+const DEFAULT_PREVIEW_GAIN = 0.7;
 
 type AudioPreviewIntent = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['intent']>;
 type PresetReadyOutcome = { status: 'ready' } | { status: 'failed'; error: unknown };
@@ -34,6 +61,7 @@ type Owner = {
     request: PreviewRequest;
     intent: AudioPreviewIntent;
     stop: () => void;
+    setGain?: (gain: number) => void;
 };
 
 function createOwner(request: PreviewRequest, original: Owner['intent']): Owner {
@@ -162,7 +190,7 @@ function finishPreview(state: PreviewState, owner: Owner): void {
     }
 }
 
-function reportPreviewFailure(state: PreviewState, owner: Owner, error: unknown): void {
+function reportPreviewFailure(state: PreviewState, owner: Owner, error: unknown, message?: string): void {
     if (!isCurrentPreview(state, owner)) {
         return;
     }
@@ -170,6 +198,9 @@ function reportPreviewFailure(state: PreviewState, owner: Owner, error: unknown)
     if (ownsRequest(state, owner.request)) {
         state.setPlayingId(null);
         logger.warn(new Error('Browser audio preview failed', { cause: error }));
+        if (message) {
+            notifyUser(message, 'warning');
+        }
         clearRequest(state, owner.request);
     }
 }
@@ -217,22 +248,39 @@ function startPreviewBuffer(
     owner: Owner,
     id: string,
     buffer: AudioBuffer,
-    playbackIntent = owner.intent,
-    onFailure: PreviewFailure = (currentOwner, error) => reportPreviewFailure(state, currentOwner, error)
+    options: {
+        playbackIntent?: AudioPreviewIntent;
+        onFailure?: PreviewFailure;
+        schedule?: PreviewSchedule;
+        libraryGainRef?: RefObject<number>;
+    } = {}
 ): ReturnType<typeof playAudioBufferPreview> {
+    const {
+        playbackIntent = owner.intent,
+        onFailure = (currentOwner, error) => reportPreviewFailure(state, currentOwner, error),
+        schedule,
+        libraryGainRef,
+    } = options;
     if (!isCurrentPreview(state, owner)) {
         return null;
     }
-    const playback = playAudioBufferPreview({
+    const input: Parameters<typeof playAudioBufferPreview>[0] = {
         buffer,
-        gain: 0.7,
+        gain: libraryGainRef?.current ?? DEFAULT_PREVIEW_GAIN,
         intent: playbackIntent,
         onEnded: () => finishPreview(state, owner),
-    });
+    };
+    if (schedule) {
+        input.schedule = schedule;
+    }
+    const playback = playAudioBufferPreview(input);
     if (playback === null) {
         return null;
     }
     owner.stop = playback.stop;
+    if (libraryGainRef) {
+        owner.setGain = playback.setGain;
+    }
     if (isCurrentPreview(state, owner)) {
         state.setPlayingId(id);
     }
@@ -287,7 +335,7 @@ async function preparePreset(
                 owner.intent.release();
             },
         };
-        const playback = startPreviewBuffer(state, owner, id, prepared.buffer, playbackIntent, onFailure);
+        const playback = startPreviewBuffer(state, owner, id, prepared.buffer, { playbackIntent, onFailure });
         if (playback === null) {
             retireRequest(state, owner.request);
             return;
@@ -299,7 +347,13 @@ async function preparePreset(
     }
 }
 
-function playPreview(state: PreviewState, id: string, source: Parameters<PreviewHandle['play']>[1]): void {
+function playPreview(
+    state: PreviewState,
+    id: string,
+    source: Parameters<PreviewHandle['play']>[1],
+    options: { schedule?: PreviewSchedule; libraryGainRef?: RefObject<number> } = {}
+): void {
+    const { schedule, libraryGainRef } = options;
     const owner = admitPreview(state);
     if (owner === null) {
         return;
@@ -311,8 +365,17 @@ function playPreview(state: PreviewState, id: string, source: Parameters<Preview
         void preparePreset(state, owner, terminal, id, source.presetId);
         return;
     }
+    if (schedule) {
+        const onFailure: PreviewFailure = (currentOwner, error) =>
+            reportPreviewFailure(state, currentOwner, error, 'Could not start the synced sample preview.');
+        state.setPlayingId(id);
+        void resumePreviewContext(state, owner, onFailure)
+            .then(() => startPreviewBuffer(state, owner, id, source, { schedule, onFailure, libraryGainRef }))
+            .catch((error: unknown) => onFailure(owner, error));
+        return;
+    }
     void resumePreviewContext(state, owner);
-    startPreviewBuffer(state, owner, id, source);
+    startPreviewBuffer(state, owner, id, source, { libraryGainRef });
 }
 
 function playPreviewTone(state: PreviewState, id: string, frequency: number, durationSec: number): void {
@@ -332,13 +395,25 @@ function playPreviewTone(state: PreviewState, id: string, frequency: number, dur
     void playback.ready.catch((error: unknown) => reportPreviewFailure(state, owner, error));
 }
 
-async function playPreviewFile(state: PreviewState, id: string, file: File): Promise<void> {
+async function playPreviewFile(
+    state: PreviewState,
+    id: string,
+    file: File,
+    options: { schedule?: PreviewSchedule; libraryGainRef?: RefObject<number> } = {}
+): Promise<void> {
+    const { schedule, libraryGainRef } = options;
     const owner = admitPreview(state);
     if (owner === null) {
         return;
     }
+    let onFailure: PreviewFailure | undefined;
+    if (schedule) {
+        onFailure = (currentOwner, error) =>
+            reportPreviewFailure(state, currentOwner, error, 'Could not prepare the synced sample preview.');
+        state.setPlayingId(id);
+    }
     try {
-        await resumePreviewContext(state, owner);
+        await resumePreviewContext(state, owner, onFailure);
         if (!isCurrentPreview(state, owner)) {
             return;
         }
@@ -348,11 +423,13 @@ async function playPreviewFile(state: PreviewState, id: string, file: File): Pro
         }
         const buffer = await getAudioContext().decodeAudioData(bytes);
         if (isCurrentPreview(state, owner)) {
-            startPreviewBuffer(state, owner, id, buffer);
+            startPreviewBuffer(state, owner, id, buffer, { schedule, onFailure, libraryGainRef });
         }
-    } catch {
-        // Unsupported files remain a best-effort browser preview.
-        if (isCurrentPreview(state, owner)) {
+    } catch (error: unknown) {
+        if (onFailure) {
+            onFailure(owner, error);
+        } else if (isCurrentPreview(state, owner)) {
+            // Unsupported files remain a best-effort browser preview.
             retireRequest(state, owner.request);
         }
     }
@@ -366,21 +443,46 @@ function unmountPreview(state: PreviewState): void {
     }
 }
 
-export const usePreviewAudio = (): PreviewHandle => {
+export const usePreviewAudio = (): SidebarPreviewHandle => {
     const requestRef = useRef<PreviewRequest | 'unmounted' | null>(null);
     const [playingId, setPlayingId] = useState<string | null>(null);
+    const [gain, setGain] = useState(DEFAULT_PREVIEW_GAIN);
+    const libraryGainRef = useRef(gain);
     useEffect(() => {
         if (requestRef.current === 'unmounted') {
             requestRef.current = null;
         }
         return () => unmountPreview({ requestRef, setPlayingId });
     }, []);
+    const state = { requestRef, setPlayingId };
+    const prepareSync: LibraryPreviewHandle['prepareSync'] = (sourceBpm) =>
+        prepareTempoSyncedPreview(sourceBpm, (reason) => notifyUser(SYNC_UNAVAILABLE_MESSAGES[reason], 'warning'));
     return {
         playingId,
-        play: (id, source) => playPreview({ requestRef, setPlayingId }, id, source),
+        library: {
+            playingId,
+            gain,
+            setGain: (value) => {
+                if (!Number.isFinite(value) || value < 0 || value > 1) {
+                    return;
+                }
+                libraryGainRef.current = value;
+                setGain(value);
+                const request = requestRef.current;
+                if (request && request !== 'unmounted' && request.owner && isCurrentPreview(state, request.owner)) {
+                    request.owner.setGain?.(value);
+                }
+            },
+            prepareSync,
+            play: (id, source, schedule) => playPreview(state, id, source, { schedule, libraryGainRef }),
+            playFile: (id, file, schedule) => playPreviewFile(state, id, file, { schedule, libraryGainRef }),
+            stop: () => stopPreview(state),
+        },
+        prepareSync,
+        play: (id, source, schedule) => playPreview({ requestRef, setPlayingId }, id, source, { schedule }),
         playTone: (id, frequency, durationSec) =>
             playPreviewTone({ requestRef, setPlayingId }, id, frequency, durationSec),
-        playFile: (id, file) => playPreviewFile({ requestRef, setPlayingId }, id, file),
+        playFile: (id, file, schedule) => playPreviewFile({ requestRef, setPlayingId }, id, file, { schedule }),
         stop: () => stopPreview({ requestRef, setPlayingId }),
     };
 };

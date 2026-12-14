@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
@@ -20,6 +21,7 @@ registerDeviceEnginePorts();
 describe('canonical roles at the provider continuation boundary', () => {
     let database: ReturnType<typeof installTransactionalIndexedDb>;
     beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         database = installTransactionalIndexedDb();
         await createCrdtProject('Canonical query');

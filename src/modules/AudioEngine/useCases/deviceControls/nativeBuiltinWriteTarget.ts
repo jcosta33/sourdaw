@@ -4,11 +4,9 @@
  * (#3893).
  *
  * This is additive, never exclusive: the caller keeps writing the Web Audio
- * node whatever this returns. A strip the native session carries is gated out
- * of the Web Audio mix while rolling, but that node is the strip's fallback
- * carrier — `stopNativeLiveGraphSession` claims the carried set empty at Stop,
- * so the strip is heard through Web Audio again the moment the gate reopens,
- * and it has to already hold the current value for that moment.
+ * node whatever this returns. Native sources need that node ready when their
+ * Web Audio gates reopen at Stop. Downstream racks can still be processing
+ * Web Audio sources while the native session sounds its own sources.
  *
  * Both halves have to hold. The device's type must name a body the engine
  * builds, because the vocabulary a write is spelled in belongs to the body
@@ -32,5 +30,5 @@ export function nativeBuiltinWriteTarget(trackId: string, deviceId: string): Nat
     if (!body) {
         return null;
     }
-    return isDeviceCarriedByNativeSession(trackId, deviceId) ? body : null;
+    return isDeviceCarriedByNativeSession(trackId, deviceId, 'signal-path') ? body : null;
 }

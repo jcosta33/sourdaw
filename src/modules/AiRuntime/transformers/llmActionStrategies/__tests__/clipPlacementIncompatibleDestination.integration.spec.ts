@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -34,6 +35,10 @@ import {
 import { getProjectContext } from '../../../useCases/getProjectContext';
 import { bridgeLlmToolCalls } from '../../llmActionBridge';
 import { type ToolCallResult } from '../../toolCallParser';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The AI's clip placement calls must not land a clip where the timeline's own

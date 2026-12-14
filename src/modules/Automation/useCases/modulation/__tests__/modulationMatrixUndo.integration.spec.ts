@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -38,6 +39,10 @@ import {
 
 import { type Modulator } from '../../../models/Modulator';
 import { modulationStore, type ModulationStoreState } from '../../../stores/modulationStore';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Audit #4591 — the Modulation Matrix removes, adds, renames and toggles
 // modulators and mappings by calling these use cases directly. None of them
