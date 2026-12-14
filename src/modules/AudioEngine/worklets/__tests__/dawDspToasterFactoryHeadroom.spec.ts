@@ -193,13 +193,20 @@ describe.each([44_100, 48_000, 96_000])('simultaneous factory overlaps at %d Hz'
         const patch = projectToasterKitToNativePatch({ deviceState: state });
         const orders = [[0, 1, 2, 4, 14, 15], ...(EXTRA_OVERLAPS[id] ?? [])];
         for (const order of orders) {
+            const padOrder = order.join(',');
             let previousRms = 0;
             for (const velocity of [32, 64, 100, 127]) {
                 const parent = measureAccent(patch, { rate, order, velocity });
                 const routed = measureAccent(patch, { rate, order, velocity, routed: order });
-                expect(parent.combinedPeak, `${id} ${order} velocity ${velocity} parent`).toBeLessThan(HEADROOM_PEAK);
-                expect(routed.combinedPeak, `${id} ${order} velocity ${velocity} routed`).toBeLessThan(HEADROOM_PEAK);
-                expect(parent.parentRms, `${id} ${order} velocity ${velocity} dynamics`).toBeGreaterThan(previousRms);
+                expect(parent.combinedPeak, `${id} ${padOrder} velocity ${velocity} parent`).toBeLessThan(
+                    HEADROOM_PEAK
+                );
+                expect(routed.combinedPeak, `${id} ${padOrder} velocity ${velocity} routed`).toBeLessThan(
+                    HEADROOM_PEAK
+                );
+                expect(parent.parentRms, `${id} ${padOrder} velocity ${velocity} dynamics`).toBeGreaterThan(
+                    previousRms
+                );
                 previousRms = parent.parentRms;
             }
         }
