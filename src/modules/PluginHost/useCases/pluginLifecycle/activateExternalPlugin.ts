@@ -38,6 +38,7 @@ import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFai
 import { pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { PENDING_UNLOAD_WAIT_TIMEOUT_MS } from './pendingUnloadWaitTimeout';
 import { releaseConsumedCarry } from './releaseConsumedCarry';
+import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
 import { rememberOvertakenTask } from './rememberOvertakenTask';
 import { restorePluginState } from './restorePluginState';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
@@ -374,29 +375,6 @@ function discardOutgoingSlot(instanceId: string, attempt: ActivationAttempt): vo
         const { [instanceId]: _outgoing, ...byInstanceId } = current.byInstanceId;
         return { ...current, byInstanceId };
     });
-}
-
-function requireMatchingHeldAdoption(
-    { instanceId, pluginId }: ActivateExternalPluginInput,
-    previous: OvertakenActivation,
-    identity: ActivationLoadIdentity,
-    instance: PluginInstance
-): void {
-    if (previous.heldInstance === null || instance.disposition !== 'adopted') {
-        return;
-    }
-    const { adoptedFor } = previous;
-    if (
-        !adoptedFor ||
-        !identity ||
-        adoptedFor.projectId !== identity.projectId ||
-        adoptedFor.deviceId !== identity.deviceId ||
-        adoptedFor.stateChunk !== identity.stateChunk ||
-        instance.instance_id !== instanceId ||
-        instance.plugin_id !== pluginId
-    ) {
-        throw new Error('The saved plugin identity changed during recovery.');
-    }
 }
 
 function retainUnpublishedLoad(

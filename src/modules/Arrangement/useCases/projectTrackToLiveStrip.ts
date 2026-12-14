@@ -31,7 +31,7 @@ type ProjectTrackToLiveStripInput = {
     deferSidechainWiring?: boolean;
     deferSends?: boolean;
     activateDormantExternalPlugins?: boolean;
-    onExternalPluginActivation?: (activation: ReturnType<typeof activateExternalPlugin>) => void;
+    onExternalPluginActivation?: (activation: ReturnType<typeof activateExternalPlugin>, instanceId: string) => void;
 };
 
 type ProjectDeviceControlsInput = {
@@ -55,8 +55,8 @@ function hasHostedPluginIdentity(
     return device.type === 'external-plugin' && !!device.externalPluginId && !!device.externalInstanceId;
 }
 
-function readProjectIdForHostedReplay(enabled: boolean, devices: readonly Device[]): string | undefined {
-    if (!enabled || !devices.some(hasHostedPluginIdentity)) {
+function readProjectIdForHostedReplay(enabled: boolean, candidates: readonly Device[]): string | undefined {
+    if (!enabled || !candidates.some(hasHostedPluginIdentity)) {
         return undefined;
     }
     return hostedPluginProjectIdentity.read();
@@ -91,7 +91,7 @@ function replayDeviceToLiveStrip({
             reloadIdentity,
             onLatencyMs: (latencyMs) => reportLatency(device.id, latencyMs),
         });
-        onExternalPluginActivation?.(activation);
+        onExternalPluginActivation?.(activation, device.externalInstanceId);
     }
     for (const [parameterId, value] of orderDeviceParametersForReplay(device.type, device.parameterValues)) {
         if (typeof value === 'number') {

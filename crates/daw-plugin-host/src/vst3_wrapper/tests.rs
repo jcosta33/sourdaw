@@ -135,6 +135,8 @@ struct FakeState {
     /// How many times the host stated an arrangement, so a test can prove it
     /// asked rather than assumed.
     arrangement_requests: AtomicI32,
+    /// How many times the host asked the controller for a parameter's text.
+    text_requests: AtomicI32,
     /// The exact bus shape the last block was handed, per direction.
     observed_inputs: Mutex<Vec<ObservedBus>>,
     observed_outputs: Mutex<Vec<ObservedBus>>,
@@ -1413,6 +1415,7 @@ macro_rules! fake_controller_impls {
                 value_normalized: ParamValue,
                 string: *mut [TChar; 128],
             ) -> tresult {
+                self.state.text_requests.fetch_add(1, Ordering::AcqRel);
                 if string.is_null() {
                     return kResultFalse;
                 }
@@ -2557,27 +2560,33 @@ fn the_parameter_list_omits_hidden_parameters() {
     assert!(parameters[0].is_automatable);
 }
 
-/// The live parameter carries the plugin's own text, step count and flags, and
-/// read-only still folds out of automation.
+/// The live parameter carries the step count and flags, and read-only still
+/// folds out of automation. Its text is not read here: enumeration runs under
+/// the control gate, and text is one controller callback per parameter.
 #[test]
-fn the_parameter_list_carries_display_text_step_count_and_flags() {
+fn the_parameter_list_carries_step_count_and_flags_but_asks_for_no_text() {
     let state = FakeState::new();
     let wrapper = load(&state, COMBINED_CID);
+    let requests_before = state.text_requests.load(Ordering::Acquire);
 
     let parameters = wrapper.get_parameters();
 
+    assert_eq!(
+        state.text_requests.load(Ordering::Acquire),
+        requests_before,
+        "enumeration makes no text callback"
+    );
+    assert!(parameters
+        .iter()
+        .all(|parameter| parameter.display_text.is_none()));
+
     let gain = &parameters[0];
-    assert_eq!(gain.display_text.as_deref(), Some("1.00 dB"));
     assert_eq!(gain.step_count, 3);
     assert!(gain.is_list);
     assert!(!gain.is_read_only);
 
     let meter = &parameters[1];
     assert_eq!(meter.id, METER_PARAM);
-    assert_eq!(
-        meter.display_text, None,
-        "a plugin that refuses the text call has no text"
-    );
     assert_eq!(meter.step_count, 0);
     assert!(!meter.is_list);
     assert!(meter.is_read_only);

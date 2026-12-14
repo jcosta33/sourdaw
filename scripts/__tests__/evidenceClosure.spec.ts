@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readLiveClosures, type ClosureIo, type GateRunIo } from '../agent-campaign/evidenceClosure';
+import { closureDrift, readLiveClosures, type ClosureIo, type GateRunIo } from '../agent-campaign/evidenceClosure';
 import {
     EVIDENCE_CAPABILITY_INVENTORY_PATH,
     EVIDENCE_MANIFEST_PATH,
@@ -268,6 +268,65 @@ afterEach(() => {
         rmSync(root, { recursive: true, force: true });
     }
     vi.unstubAllEnvs();
+});
+
+describe('dependency boundary runtime inputs', () => {
+    it('tracks shared config and the retained ledger but ignores a recreated retired file', async () => {
+        const { root, io } = workspace();
+        const suite: EvidenceSuite = {
+            id: 'AC-SYNTHETIC',
+            task: 'TASK-SYNTHETIC',
+            kind: 'unit',
+            command: 'pnpm deps:validate',
+            fixtures: [],
+        };
+        const shared = 'scripts/boundaries/dependency-cruiser.shared.cjs';
+        const configs = [
+            '.dependency-cruiser.cjs',
+            shared,
+            'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
+            'scripts/boundaries/dependency-cruiser.reachability.cjs',
+            'scripts/boundaries/dependency-cruiser.tests.cjs',
+            'scripts/boundaries/dependency-cruiser.types.cjs',
+        ];
+        const ledger = '.dependency-cruiser-known-violations-contract-reexports.json';
+        const retired = '.dependency-cruiser-known-violations-worker-spawns.json';
+        write(
+            root,
+            'package.json',
+            JSON.stringify({ scripts: { 'deps:validate': 'node scripts/check-dependency-boundaries.mjs' } })
+        );
+        write(root, 'scripts/check-dependency-boundaries.mjs', 'export {};');
+        for (const path of configs) {
+            write(root, path, 'module.exports = {};');
+        }
+        write(root, ledger, '[]');
+        const closure = async () => (await readLiveClosures(root, [suite], io)).get(suite.id)!;
+        const before = await closure();
+        for (const config of configs) {
+            expect(before.files.map(({ path }) => path)).toContain(config);
+        }
+        const oldShared = '.dependency-cruiser.shared.cjs';
+        const historical = {
+            ...before,
+            files: before.files.map((file) => (file.path === shared ? { ...file, path: oldShared } : file)),
+        };
+        expect(closureDrift(historical, before)).toEqual([oldShared, shared].sort());
+        rmSync(join(root, shared));
+        await expect(closure()).rejects.toMatchObject({ code: 'ENOENT', path: join(root, shared) });
+        write(root, shared, 'module.exports = {};');
+        expect(before.files.map(({ path }) => path)).toContain(ledger);
+        write(root, retired, '[{}]');
+        expect(await closure()).toEqual(before);
+        write(root, shared, 'module.exports = { changed: true };');
+        const changedShared = await closure();
+        expect(changedShared.digest).not.toBe(before.digest);
+        expect(closureDrift(before, changedShared)).toEqual([shared]);
+        write(root, ledger, '[{}]');
+        const changedLedger = await closure();
+        expect(changedLedger.digest).not.toBe(changedShared.digest);
+        expect(changedLedger.files.map(({ path }) => path)).not.toContain(retired);
+    });
 });
 
 describe('evidence closure at release', { timeout: 60_000 }, () => {

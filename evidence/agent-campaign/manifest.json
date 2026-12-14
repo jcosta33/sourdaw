@@ -255,7 +255,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/verifiedBatchReceipt.spec.ts",
-                    "digest": "9864d27c522149a87572e8777a741ea0ef78895c81bebc4f2410acbf191215f4"
+                    "digest": "ae899cf60444342841584f7eac55c230df926844c823d7cc6cff5a14406066dc"
                 }
             ]
         },
@@ -267,7 +267,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandBatchIdempotency.spec.ts",
-                    "digest": "c0f5ac748ee07bde7e299f88acea91dd2bd68f9d9abd75481d1d9ce8754fb352"
+                    "digest": "256d6e6812f5677533842b1f4bb637757e73cc437aaacbe9281f2c5f35ad6201"
                 }
             ]
         },
@@ -823,11 +823,11 @@
                 },
                 {
                     "path": "src/app/__tests__/agentSourceExamples.spec.ts",
-                    "digest": "125b82ad7a7902cd0ac93285f0209042c2192439ba53da28986e9a16316d0868"
+                    "digest": "2b2f6beeece57562e09138103a1c825410f9795f236f482eb26003dde3ed177f"
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
-                    "digest": "61a1730a917acb8c9dbed987e5e7c9b41f75c5cf07506f22aa9c7a6ec451c412"
+                    "digest": "8082ab1018c6a446a5f66a815c23c9a688f7ea1823032d05b5c2c7c606ca9158"
                 }
             ]
         },
@@ -867,7 +867,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandExecutionOutcome.spec.ts",
-                    "digest": "d0bc0b16a70094f9aea1bac189cb5d5c6eb65294ca009fa13817fc9020b3e61b"
+                    "digest": "b5f4af2a504b54ea4185c87b6f0d223b565336cde57ade07b30a63e3aa9eac82"
                 }
             ]
         },
@@ -883,7 +883,7 @@
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",
-                    "digest": "fbe8b0c8aaaadcbb6602199302a435c0b966ea024dafd179b401c798ffc447e7"
+                    "digest": "cb959c43e2a18b1862ca4949c20b0065d9c47a1c176acca0bc72d662d329505a"
                 }
             ]
         },

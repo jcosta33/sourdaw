@@ -467,6 +467,12 @@ describe('GlutenProcessor process paths', () => {
 
         const errors = proc.port.postMessage.mock.calls.filter((c) => (c[0] as { type?: string }).type === 'error');
         expect(errors).toHaveLength(1);
+        expect(errors[0]?.[0]).toEqual({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
         // Fault path ran passthrough after the trap.
         for (const sample of output[0]!) {
             expect(sample).toBeCloseTo(0.3, 6);

@@ -105,12 +105,14 @@ function seedProject(): void {
             TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
             TrackDummy.create({
                 id: 'audio-1',
+                name: 'Audio 1',
                 kind: 'audio',
                 clips: [
                     ClipDummy.create({ id: 'verse', trackId: 'audio-1', name: 'Verse', audioBufferId: 'loaded' }),
                     ClipDummy.create({
                         id: 'locked',
                         trackId: 'audio-1',
+                        name: 'Locked',
                         audioBufferId: 'loaded',
                         locked: true,
                     }),
@@ -129,12 +131,21 @@ function seedProject(): void {
             }),
             TrackDummy.create({
                 id: 'frozen-audio',
+                name: 'Frozen Audio',
                 kind: 'audio',
                 frozen: true,
-                clips: [ClipDummy.create({ id: 'frozen-clip', trackId: 'frozen-audio', audioBufferId: 'loaded' })],
+                clips: [
+                    ClipDummy.create({
+                        id: 'frozen-clip',
+                        trackId: 'frozen-audio',
+                        name: 'Frozen',
+                        audioBufferId: 'loaded',
+                    }),
+                ],
             }),
             TrackDummy.create({
                 id: 'midi-1',
+                name: 'MIDI 1',
                 kind: 'midi',
                 clips: [ClipDummy.create({ id: 'notes', trackId: 'midi-1', type: 'midi', audioBufferId: undefined })],
             }),
@@ -208,8 +219,8 @@ describe('reverseClip through the action batch route', () => {
 
     it.each([
         ['a clip that does not exist', 'ghost', 'Clip "ghost" does not exist'],
-        ['a locked clip', 'locked', 'Clip "locked" is locked'],
-        ['a clip on a frozen track', 'frozen-clip', 'Track "frozen-audio" is frozen'],
+        ['a locked clip', 'locked', 'Clip "Locked" on track "Audio 1" is locked'],
+        ['a clip on a frozen track', 'frozen-clip', 'Track "Frozen Audio" is frozen'],
         ['a MIDI clip', 'notes', 'Clip "notes" is not an audio clip with audio to reverse'],
         ['a looping clip', 'looped', 'Clip "looped" cannot be mirrored while it loops'],
         ['a clip whose audio is not loaded', 'unloaded', 'The audio of clip "unloaded" is not loaded'],

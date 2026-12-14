@@ -1,18 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { updateClipInStore } = vi.hoisted(() => ({ updateClipInStore: vi.fn() }));
-
-vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
-    // Keep the real barrel (`sanitizeTrackSnapshot` below is the real
-    // document-origin normalizer); only the clip write is intercepted so the
-    // persisted value can be captured.
-    ...(await importOriginal<Record<string, unknown>>()),
-    updateClipInStore,
-}));
-
 import { sanitizeTrackSnapshot, type Clip } from '#/modules/Arrangement/stores';
 
 import { kneadStore, defaultKneadState, type KneadClipState } from '../../stores/kneadStore';
+import { kneadClipOperations } from '../kneadClipOperations';
 import { updateClipKneadState } from '../updateClipKneadState';
 import { updateTransientClipKneadState } from '../updateTransientClipKneadState';
 
@@ -63,23 +54,24 @@ function baseClip(): Clip {
     };
 }
 
-/** Applies the real `updateClipInStore` updater closure to a base clip and
- * returns the clip the persisting write would land on. */
+const updateState = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateState']>(() => true);
+const updateAudio = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateAudio']>(() => true);
+const captureRootIdentity = (): string => 'test-root';
+
+/** Capture the exact projected state handed to Arrangement for a clip. */
 function persistedClipFrom(write: () => void): Clip {
-    let persisted: Clip | undefined;
-    updateClipInStore.mockImplementation((_clipId: string, updater: (clip: Clip) => Clip) => {
-        persisted = updater(baseClip());
-        return true;
-    });
-
+    updateState.mockClear();
     write();
-
-    return persisted!;
+    expect(updateState).toHaveBeenCalledOnce();
+    const [clipId, kneadState] = updateState.mock.calls[0]!;
+    expect(clipId).toBe('clip-1');
+    return { ...baseClip(), kneadState };
 }
 
 describe('updateClipKneadState', () => {
     beforeEach(() => {
-        updateClipInStore.mockClear();
+        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        updateState.mockClear();
         kneadStore.set({ ...defaultKneadState, clips: {} });
     });
 
@@ -89,26 +81,26 @@ describe('updateClipKneadState', () => {
         // No magic-number default state should be seeded for a clip that had none.
         expect(kneadStore.value?.clips['clip-1']).toBeUndefined();
         // No downstream clip-store write means no engine re-sync is triggered.
-        expect(updateClipInStore).not.toHaveBeenCalled();
+        expect(updateState).not.toHaveBeenCalled();
     });
 
     it('does not write when an updater returns its existing-state argument unchanged', () => {
         kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': clipState('clip-1') } });
         const before = kneadStore.value?.clips['clip-1'];
-        updateClipInStore.mockClear();
+        updateState.mockClear();
 
         updateClipKneadState('clip-1', (state) => state);
 
         expect(kneadStore.value?.clips['clip-1']).toBe(before);
-        expect(updateClipInStore).not.toHaveBeenCalled();
+        expect(updateState).not.toHaveBeenCalled();
     });
 
-    it('writes through both stores when the updater returns a changed state', () => {
+    it('publishes Knead state and requests an Arrangement write when state changes', () => {
         updateClipKneadState('clip-1', (state) => ({ ...state, retuneSpeedMs: 100 }));
 
         expect(kneadStore.value?.clips['clip-1']?.retuneSpeedMs).toBe(100);
-        expect(updateClipInStore).toHaveBeenCalledTimes(1);
-        expect(updateClipInStore).toHaveBeenCalledWith('clip-1', expect.any(Function));
+        expect(updateState).toHaveBeenCalledTimes(1);
+        expect(updateState).toHaveBeenCalledWith('clip-1', expect.objectContaining({ retuneSpeedMs: 100 }));
     });
 
     it('does nothing when the knead store has no value', () => {
@@ -116,22 +108,15 @@ describe('updateClipKneadState', () => {
 
         updateClipKneadState('clip-1', (state) => ({ ...state, retuneSpeedMs: 999 }));
 
-        expect(updateClipInStore).not.toHaveBeenCalled();
+        expect(updateState).not.toHaveBeenCalled();
     });
 
-    it('merges the next knead state into the arrangement clip through the updateClipInStore callback', () => {
-        updateClipInStore.mockImplementation((_clipId: string, updater: (clip: { fileId: string }) => unknown) =>
-            updater({ fileId: 'file-1' })
-        );
-
+    it('passes the projected next Knead state to Arrangement', () => {
         updateClipKneadState('clip-1', (state) => ({ ...state, retuneSpeedMs: 100 }));
-
-        const merged = updateClipInStore.mock.results[0]?.value as {
-            fileId: string;
-            kneadState: KneadClipState;
-        };
-        expect(merged.fileId).toBe('file-1');
-        expect(merged.kneadState.retuneSpeedMs).toBe(100);
+        expect(updateState).toHaveBeenCalledOnce();
+        const [clipId, projected] = updateState.mock.calls[0]!;
+        expect(clipId).toBe('clip-1');
+        expect(projected.retuneSpeedMs).toBe(100);
     });
 
     // Regression (#2557): a clip whose knead state already exists — persisted by
@@ -143,18 +128,13 @@ describe('updateClipKneadState', () => {
             ...defaultKneadState,
             clips: { 'clip-1': { ...clipState('clip-1'), blobs: [blob()] } },
         });
-        updateClipInStore.mockImplementation((_clipId: string, updater: (clip: { fileId: string }) => unknown) =>
-            updater({ fileId: 'file-1' })
-        );
-
         updateClipKneadState('clip-1', (state) => ({ ...state, humanizePercent: 70 }));
 
-        expect(updateClipInStore).toHaveBeenCalledTimes(1);
-        const merged = updateClipInStore.mock.results[0]?.value as {
-            kneadState: KneadClipState;
-        };
-        expect(merged.kneadState.humanizePercent).toBe(70);
-        expect(merged.kneadState.blobs).toHaveLength(1);
+        expect(updateState).toHaveBeenCalledTimes(1);
+        const [clipId, projected] = updateState.mock.calls[0]!;
+        expect(clipId).toBe('clip-1');
+        expect(projected.humanizePercent).toBe(70);
+        expect(projected.blobs).toHaveLength(1);
     });
 });
 
@@ -167,7 +147,8 @@ describe('updateClipKneadState', () => {
 // round-trips saw two different shapes for one authored state.
 describe('updateClipKneadState persisted clip shape (#2571)', () => {
     beforeEach(() => {
-        updateClipInStore.mockReset();
+        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        updateState.mockClear();
         kneadStore.set({ ...defaultKneadState, clips: {} });
     });
 
@@ -265,7 +246,8 @@ describe('updateClipKneadState persisted clip shape (#2571)', () => {
 
 describe('updateTransientClipKneadState', () => {
     beforeEach(() => {
-        updateClipInStore.mockClear();
+        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        updateState.mockClear();
         kneadStore.set({ ...defaultKneadState, clips: {} });
     });
 
@@ -282,14 +264,14 @@ describe('updateTransientClipKneadState', () => {
         expect(published?.humanizePercent).toBe(40);
         expect(published?.formantPreserve).toBe(true);
         // The persisted clip is never written by the derived path.
-        expect(updateClipInStore).not.toHaveBeenCalled();
+        expect(updateState).not.toHaveBeenCalled();
     });
 
     it('does not seed or write when the updater returns the same reference (read-only)', () => {
         updateTransientClipKneadState('clip-1', (state) => state);
 
         expect(kneadStore.value?.clips['clip-1']).toBeUndefined();
-        expect(updateClipInStore).not.toHaveBeenCalled();
+        expect(updateState).not.toHaveBeenCalled();
     });
 
     it('does nothing when the knead store has no value', () => {
@@ -297,6 +279,6 @@ describe('updateTransientClipKneadState', () => {
 
         updateTransientClipKneadState('clip-1', (state) => ({ ...state, blobs: [blob()] }));
 
-        expect(updateClipInStore).not.toHaveBeenCalled();
+        expect(updateState).not.toHaveBeenCalled();
     });
 });

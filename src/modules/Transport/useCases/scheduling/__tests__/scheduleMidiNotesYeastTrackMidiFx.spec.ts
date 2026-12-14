@@ -51,7 +51,7 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
     };
 });
 
-const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { probabilityPercent: number }) => true));
+const shouldPlayProbability = vi.hoisted(() => vi.fn<typeof import('#/modules/MIDI/useCases').shouldPlayMidiEvent>());
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
@@ -178,13 +178,16 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         })),
         scheduleFaustNote: vi.fn(),
         startFaustNote: vi.fn(),
-        audioEngine: actual.audioEngine,
+        AudioEngineToken: actual.AudioEngineToken,
         readAudioEngine: actual.readAudioEngine,
         // Pulled in transitively by Levain's param bridge and the web-MIDI
         // message-handler bundle through the real MIDI use-case barrel below;
         // omitted members fail the file at import.
         getFactoryDrumKitByIndex: vi.fn(() => null),
         isDeviceCarriedByNativeSession: vi.fn(() => false),
+        sendNativeLiveMidiChannel: vi.fn(),
+        releaseNativeLiveHolds: vi.fn(),
+        discardNativeLiveHoldReleases: vi.fn(),
         sendNativeLiveMidiControl: vi.fn(),
         sendNativeLiveMidiNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
@@ -375,14 +378,14 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
     // 120 bpm: one beat is half a second. Windows tile the clip, as the playhead scheduler's ticks do.
     const WINDOW_BEATS = 0.25;
 
-    async function scheduledNotes(midiFx: MidiFx[]): Promise<number[][]> {
+    async function scheduledNotes(midiFx: MidiFx[], clipOverrides: Record<string, unknown> = {}): Promise<number[][]> {
         const track = midiTrack({
-            clips: [midiClip()],
+            clips: [midiClip(clipOverrides)],
             devices: [{ id: 'yeast-rack', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
             midiFx,
         });
         (trackStore as { value: unknown }).value = { tracks: [track] };
-        (midiStore as { value: unknown }).value = { probabilitySeed: 7, notesByClipId: { 'clip-1': CHORD } };
+        (midiStore as { value: unknown }).value = { probabilitySeed: 0xdecafbad, notesByClipId: { 'clip-1': CHORD } };
         for (let fromBeat = 0; fromBeat < 4; fromBeat += WINDOW_BEATS) {
             await scheduleMidiNotes(
                 fromBeat,
@@ -402,6 +405,34 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
 
     it.each(FX_CASES)('plays $name as the law says', async ({ midiFx, expected }) => {
         expect(await scheduledNotes(midiFx)).toEqual(expected);
+    });
+
+    it('rolls the raw Yeast loop on each absolute occurrence', async () => {
+        const { shouldPlayMidiEvent } =
+            await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases');
+        shouldPlayProbability.mockImplementation(shouldPlayMidiEvent);
+
+        const played = await scheduledNotes([fx('probability', { chance: 50, seed: 8 })], {
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        expect(played).toEqual([
+            [64, 1, 1, 100],
+            [60, 3, 1, 100],
+        ]);
+        const firstNoteRolls = shouldPlayProbability.mock.calls
+            .map(([input]) => input)
+            .filter(({ eventId, probabilityPercent }) => eventId === 'c4' && probabilityPercent === 50);
+        for (const roll of firstNoteRolls) {
+            expect(roll).toMatchObject({
+                projectProbabilitySeed: 0xdecafba5,
+                clipId: 'clip-1:midi-fx:fx-probability',
+            });
+        }
+        expect(new Set(firstNoteRolls.map(({ absoluteOccurrenceIndex }) => absoluteOccurrenceIndex))).toEqual(
+            new Set([0, 1])
+        );
     });
 
     it('applies the chain to the notes of a frozen take', async () => {
