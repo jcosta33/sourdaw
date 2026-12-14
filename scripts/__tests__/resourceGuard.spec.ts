@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
     existsSync,
     type linkSync,
@@ -64,7 +65,9 @@ import {
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
 import { parseArgs as parseLintArgs } from '../runLint';
+import { snapshotImportSpecifiers } from '../trustedGithubWriteBootstrap';
 
+import { relativeImportClosure } from './fixtures/relativeImportClosure';
 import { readSignalAcknowledgement, startSignalFixture } from './fixtures/resourceGuardSignalHarness';
 
 function fixtureRoot(label: string): string {
@@ -6153,5 +6156,112 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                 rmSync(repoRoot, { recursive: true, force: true });
             }
         });
+    });
+});
+
+describe('guard before node_modules exists', () => {
+    const okResult: GuardedCommandResult = {
+        code: 0,
+        signal: null,
+        output: '',
+        omittedBytes: 0,
+        peakRssBytes: 1024 ** 2,
+        maxRssBytes: 4 * 1024 ** 3,
+        durationMs: 100,
+    };
+
+    it('imports only node builtins or relative paths in resourceGuard closure', () => {
+        const repositoryRoot = join(import.meta.dirname, '..', '..');
+        const closure = relativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
+        expect(closure.length).toBeGreaterThan(1);
+        for (const file of closure) {
+            const content = readFileSync(join(repositoryRoot, file), 'utf8');
+            const specifiers = snapshotImportSpecifiers(content);
+            for (const spec of specifiers) {
+                expect(spec.startsWith('node:') || spec.startsWith('.')).toBe(true);
+            }
+        }
+    });
+
+    it('resolves pnpm script name and max RSS bytes for pnpm install --offline --frozen-lockfile', () => {
+        expect(pnpmScriptName('pnpm', ['install', '--offline', '--frozen-lockfile'])).toBe('install');
+        expect(
+            resolveDefaultMaxRssBytes({
+                profile: 'focused',
+                command: 'pnpm',
+                args: ['install', '--offline', '--frozen-lockfile'],
+            })
+        ).toBe(4 * 1024 ** 3);
+    });
+
+    it('runs guard CLI preflight and reaches runCommand without node_modules existing in temp fixture', async () => {
+        const root = realpathSync(fixtureRoot('no-modules'));
+        try {
+            writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - .\nverifyDepsBeforeRun: error\n');
+            execFileSync('git', ['init', '-b', 'main'], { cwd: root });
+            const lane: DetectedLane = {
+                primaryRoot: root,
+                laneName: 'no-modules',
+                branch: 'fix/no-modules',
+                headSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                worktreePath: root,
+            };
+            let reachedRun = false;
+            let capturedCommand: string | undefined;
+            let capturedArgs: string[] | undefined;
+
+            const exitCode = await runGuardCli(
+                ['--profile', 'focused', '--', 'pnpm', 'install', '--offline', '--frozen-lockfile'],
+                {
+                    cwd: root,
+                    detectLane: () => lane,
+                    runCommand: async (input) => {
+                        reachedRun = true;
+                        capturedCommand = input.command;
+                        capturedArgs = input.args;
+                        return okResult;
+                    },
+                }
+            );
+
+            expect(exitCode).toBe(0);
+            expect(reachedRun).toBe(true);
+            expect(capturedCommand).toBe('pnpm');
+            expect(capturedArgs).toEqual(['install', '--offline', '--frozen-lockfile']);
+
+            const receipt: GuardFailureReceipt = {
+                version: 1,
+                lane: lane.laneName,
+                branch: lane.branch,
+                headSha: lane.headSha,
+                failedAt: '2026-12-14T00:00:00.000Z',
+                reason: 'memory',
+                command: 'pnpm',
+                args: ['install', '--offline', '--frozen-lockfile'],
+                cwd: realpathSync(root),
+                profile: 'focused',
+                peakRssBytes: 5 * 1024 ** 3,
+                maxRssBytes: 4 * 1024 ** 3,
+                durationMs: 100,
+            };
+            writeGuardFailureReceipt(root, receipt);
+
+            let recoveryReachedRun = false;
+            const recoveryCode = await runGuardCli(['--recover'], {
+                cwd: root,
+                detectLane: () => lane,
+                runCommand: async (input) => {
+                    recoveryReachedRun = true;
+                    expect(input.command).toBe('pnpm');
+                    expect(input.args).toEqual(['install', '--offline', '--frozen-lockfile']);
+                    return okResult;
+                },
+            });
+
+            expect(recoveryCode).toBe(0);
+            expect(recoveryReachedRun).toBe(true);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 });
