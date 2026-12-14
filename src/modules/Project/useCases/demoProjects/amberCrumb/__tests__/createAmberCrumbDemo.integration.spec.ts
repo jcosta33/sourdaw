@@ -60,7 +60,11 @@ import {
 } from '../../../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore, type ProjectStoreState } from '../../../../stores/projectStore';
 
-import { AMBER_CRUMB_EXPECTED_AUTOMATION, AMBER_CRUMB_EXPECTED_DEVICE_PARAMETERS } from './amberCrumbExpectedState';
+import {
+    AMBER_CRUMB_EXPECTED_AUTOMATION,
+    AMBER_CRUMB_EXPECTED_DEVICE_PARAMETERS,
+    AMBER_CRUMB_EXPECTED_FERMENTER_PARAMETERS,
+} from './amberCrumbExpectedState';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
@@ -663,11 +667,12 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         'crust',
         'builtin-lufs-meter',
     ]);
-    for (const trackName of ['Dusty FM Bells', 'Muted Pluck', 'Grain Cloud', 'Grain Stutter']) {
-        expect(
-            trackByName.get(trackName)?.devices.some((device) => device.type === 'fermenter'),
-            trackName
-        ).toBe(true);
+    for (const [trackName, parameterValues] of Object.entries(AMBER_CRUMB_EXPECTED_FERMENTER_PARAMETERS)) {
+        const track = trackByName.get(trackName);
+        assert.isDefined(track, trackName);
+        const device = track.devices.find((candidate) => candidate.type === 'fermenter');
+        assert.isDefined(device, `${trackName} fermenter`);
+        expect(device.parameterValues, trackName).toEqual(parameterValues);
     }
 
     const trackNameById = new Map(tracks.map((track) => [track.id, track.name]));

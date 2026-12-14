@@ -5,6 +5,23 @@ import type { Track } from '#/modules/Arrangement/stores';
 
 export function setupAmberCrumbMaster(masterTrack: Track): string {
     setMasterChain(masterTrack, 'lofi');
+    const warmGlue = buildDevice({
+        type: 'gluten',
+        name: 'Warm Glue',
+        params: {
+            topology: 3,
+            amount: 40,
+            threshold: -16,
+            ratio: 2,
+            attack: 40,
+            release: 250,
+            knee: 10,
+            makeup: 0,
+            mix: 1,
+            autoMakeup: 1,
+            autoRelease: 1,
+        },
+    });
     const widener = buildDevice({
         type: 'builtin-stereo-widener',
         name: 'Amber Width',
@@ -32,7 +49,7 @@ export function setupAmberCrumbMaster(masterTrack: Track): string {
         throw new Error('The lo-fi master chain requires Proof');
     }
     masterTrack.devices = [
-        ...masterTrack.devices.slice(0, proofIndex),
+        ...masterTrack.devices.slice(0, proofIndex).map((device) => (device.type === 'gluten' ? warmGlue : device)),
         widener,
         ...masterTrack.devices.slice(proofIndex, proofIndex + 1),
         crust,

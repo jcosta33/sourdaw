@@ -89,7 +89,7 @@ function createSectionBuses() {
                 type: 'gluten',
                 name: 'Drum Glue',
                 params: {
-                    topology: 2,
+                    topology: 3,
                     amount: 36,
                     threshold: -18,
                     ratio: 2.5,
