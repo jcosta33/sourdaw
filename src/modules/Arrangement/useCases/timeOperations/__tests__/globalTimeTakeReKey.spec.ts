@@ -832,7 +832,7 @@ describe('delete time re-keys take-lane state (#4841)', () => {
             prepareTimelineMapStateRestore: () => idle,
             prepareMidiGlobalTimeTransaction: (txInput) => {
                 if (txInput.operation.type === 'delete') {
-                    for (const split of txInput.operation.splits ?? []) {
+                    for (const split of txInput.operation.splits) {
                         capturedRetainWindows.push(split.retainOnSourceWindows);
                     }
                 }
