@@ -19011,9 +19011,6 @@
         },
         "eslint/max-params": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
         }
     },
     "src/utils/automationCurve.ts": {
