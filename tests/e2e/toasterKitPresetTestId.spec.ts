@@ -1277,7 +1277,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
         });
     }
 
-    test('the second Toaster replays its factory kit pick and reopens the saved kit', async ({ page }, testInfo) => {
+    test('the second Toaster replays its Latin Loaf pick and cold-reopens its hand percussion', async ({
+        page,
+    }, testInfo) => {
         const first = await requireToasterProject(page);
         const close = page.getByRole('button', { name: 'Close Toaster', exact: true });
         await close.click();
@@ -1343,14 +1345,6 @@ test.describe('Toaster kit shelf and sequencer', () => {
         });
         expect(selected.projectedHasChunk).toBe(true);
         expect(selected.raw).toEqual(selected.projected);
-        expect(selected.raw.deviceState?.data.kit).toHaveProperty(
-            'pads.14',
-            expect.objectContaining({ name: 'FM Tick', midiNote: 50 })
-        );
-        expect(selected.raw.deviceState?.data.kit).toHaveProperty(
-            'pads.15',
-            expect.objectContaining({ name: 'CR-78 Ring', midiNote: 51 })
-        );
         const handPercussion = [
             { pad: 7, name: 'Guiro', articulation: 1 },
             { pad: 11, name: 'Cabasa', articulation: 3 },
@@ -1370,11 +1364,6 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(selected.history.latestType).toBe('setToasterFactoryKit');
         expect(selected.history.latestGroupId).toBeTruthy();
 
-        // Browser Main measured about 1.18 for FM Tick and 0.0675 for CR-78 Ring.
-        // The same kit measured 0.53 for the closed hat and 0.038 for Kick.
-        const fmTick = { index: 14, label: 'FM Tick', attackSlopeRange: [0.85, 1.5] } as const;
-        const ring = { index: 15, label: 'CR-78 Ring', attackSlopeRange: [0.05, 0.09] } as const;
-        const beforeSave = [await auditionPad(page, selected, fmTick), await auditionPad(page, selected, ring)];
         await page.getByRole('button', { name: 'Trigger Guiro', exact: true }).click();
         expect(await readTarget()).toEqual(selected);
 
@@ -1445,20 +1434,6 @@ test.describe('Toaster kit shelf and sequencer', () => {
             )
             .toEqual({ reopened: saved, latestType: history.latestType, latestGroupId: history.latestGroupId });
 
-        await page
-            .getByRole('grid', { name: /Track list/i })
-            .getByText('Kit history sentinel', { exact: true })
-            .click();
-        const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector' });
-        if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') {
-            await inspectorToggle.click();
-        }
-        await page.getByTestId(`device-card-${selected.deviceId}`).click();
-        const afterReopen = [await auditionPad(page, selected, fmTick), await auditionPad(page, selected, ring)];
-        await testInfo.attach('toaster-percussion-audition', {
-            body: JSON.stringify({ beforeSave, afterReopen }, null, 2),
-            contentType: 'application/json',
-        });
         await transport.getByRole('button', { name: 'Play', exact: true }).click();
         await transport.getByRole('button', { name: 'Stop', exact: true }).click();
         const audioAfter = await measureHandPercussion();
@@ -1485,6 +1460,88 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 return project;
             })
             .toEqual(beforeProject);
+    });
+    test('the second Toaster replays and cold-reopens Rye 909 percussion', async ({ page }, testInfo) => {
+        const first = await requireToasterProject(page);
+        await page.getByRole('button', { name: 'Close Toaster', exact: true }).click();
+        await open_browser_instrument({ page, instrument: 'Toaster' });
+        const toaster = await requireToasterProject(page, { excludeTrackId: first.trackId });
+        await restoreLegacyAbsentToasterState(page, toaster.trackId, toaster.deviceId);
+        const selection = { trackId: toaster.trackId };
+        const readTarget = () => readToasterProject(page, selection);
+        const before = await requireToasterProject(page, selection);
+        const rye = page.getByRole('button', { name: 'Load kit Rye 909', exact: true });
+        const undo = page.getByRole('button', { name: 'Undo', exact: true });
+        const redo = page.getByRole('button', { name: 'Redo', exact: true });
+        await rye.click();
+        await expect(rye).toHaveAttribute('aria-pressed', 'true');
+        await expect.poll(async () => (await readTarget())?.history.count).toBe(before.history.count + 1);
+        const selected = await requireToasterProject(page, selection);
+        expect(selected.raw).toEqual(selected.projected);
+        expect(selected.otherRows).toEqual(before.otherRows);
+        expect(selected.automation).toEqual(before.automation);
+        expect(selected.history.latestType).toBe('setToasterFactoryKit');
+        expect(selected.raw.deviceState?.data.kit).toMatchObject({
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            circuitCrunch: true,
+            modalVoicing: 'named',
+            patterns: [{ id: 'A1' }],
+            pads: expect.arrayContaining([
+                expect.objectContaining({ id: 5, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+                expect.objectContaining({ id: 9, engineParams: { resonator_tuning: 1, cymbal_articulation: 2 } }),
+                expect.objectContaining({ id: 10, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
+            ]),
+        });
+        expect(selected.raw.deviceState?.data.kit).toHaveProperty(
+            'pads.14',
+            expect.objectContaining({ name: 'FM Tick', midiNote: 50 })
+        );
+        expect(selected.raw.deviceState?.data.kit).toHaveProperty(
+            'pads.15',
+            expect.objectContaining({ name: 'CR-78 Ring', midiNote: 51 })
+        );
+        const fmTick = { index: 14, label: 'FM Tick', attackSlopeRange: [0.85, 1.5] } as const;
+        const ring = { index: 15, label: 'CR-78 Ring', attackSlopeRange: [0.05, 0.09] } as const;
+        const beforeSave = [await auditionPad(page, selected, fmTick), await auditionPad(page, selected, ring)];
+        expect(await readTarget()).toEqual(selected);
+        await undo.click();
+        await expect.poll(() => readTarget()).toEqual(before);
+        await redo.click();
+        await expect.poll(() => readTarget()).toEqual(selected);
+        await expect(rye).toHaveAttribute('aria-pressed', 'true');
+
+        await chooseProjectDirectory(page);
+        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByRole('menuitem', { name: /^Save/ }).click();
+        await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
+        expect(await readSavedToasterDevices(page, selected)).toContainEqual({ header: 'SDAW', device: selected.raw });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+        const { history: _history, ...saved } = selected;
+        await expect
+            .poll(
+                async () => {
+                    const snapshot = await readTarget();
+                    if (!snapshot) return null;
+                    const { history: _reopenedHistory, ...reopened } = snapshot;
+                    return reopened;
+                },
+                { timeout: 15_000 }
+            )
+            .toEqual(saved);
+        await page
+            .getByRole('grid', { name: /Track list/i })
+            .locator(`[role="row"][data-track-id="${selected.trackId}"]`)
+            .click();
+        const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector' });
+        if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') await inspectorToggle.click();
+        await page.getByTestId(`device-card-${selected.deviceId}`).click();
+        const afterReopen = [await auditionPad(page, selected, fmTick), await auditionPad(page, selected, ring)];
+        await testInfo.attach('toaster-percussion-audition', {
+            body: JSON.stringify({ beforeSave, afterReopen }, null, 2),
+            contentType: 'application/json',
+        });
     });
     test('Jazz brush and cross stick retain distinct worklet output after saving and reopening', async ({ page }) => {
         const missing = await requireToasterProject(page);

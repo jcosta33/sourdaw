@@ -19,6 +19,18 @@ const wasm = initSync({
 const RATE = 48_000;
 const FRAME_COUNT = 16_384;
 const DEFAULT_PAIR = [14, 15];
+// Independent expectations for the factory pair trims admitted by the calibration change.
+const PAIR_FACTORS: Record<string, number> = {
+    'new device': 0.4,
+    init: 0.4,
+    '808-classic': 0.5,
+    '909-punchy': 0.5,
+    reggaeton: 0.5,
+    'cinematic-perc': 0.5,
+    afrobeat: 0.5,
+    'latin-bread': 0.5,
+    'glitch-bread': 0.5,
+};
 const OTHER_AUTHORED_SLOTS: Record<string, number[]> = {
     'lofi-crust': [13],
     'minimal-techno': [5],
@@ -110,7 +122,8 @@ it.each([...kits, { id: 'new device', deviceState: createDefaultToasterDeviceSta
         const authoredSlots = [...DEFAULT_PAIR, ...additionalSlots];
         for (const pad of authoredSlots) {
             const { peak } = capturePad(deviceState, pad, 127, false);
-            expect(peak, `pad ${pad + 1} peak`).toBeGreaterThan(0.04);
+            const factor = DEFAULT_PAIR.includes(pad) ? (PAIR_FACTORS[id] ?? 1) : 1;
+            expect(peak, `pad ${pad + 1} peak`).toBeGreaterThan(0.04 * factor);
             expect(peak, `pad ${pad + 1} peak`).toBeLessThan(0.5);
             for (const [neighbor, hit] of dryHits.entries()) {
                 if (neighbor === pad) {
