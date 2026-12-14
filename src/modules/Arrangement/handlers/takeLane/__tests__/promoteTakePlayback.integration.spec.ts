@@ -190,4 +190,127 @@ describe('promote take playback integration (#5147)', () => {
         expect(resolveClipsWithComping('t1', reloadedClips).map((c) => c.id)).toEqual(['clip-2']);
         expect(resolveTrackClipsWithComping('t1', reloadedClips).map((c) => c.id)).toEqual(['clip-2']);
     });
+
+    it('Test 5: splitClip on a promoted audio pass preserves both fragments without baking baseGapAudioSources', async () => {
+        takeLaneStore.set({
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                        {
+                            id: 'take-2',
+                            clipId: 'clip-2',
+                            name: 'Take 2',
+                            startBeat: 0,
+                            endBeat: 8,
+                            sourceOffsetBeats: 4,
+                            selected: false,
+                        },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        await selectTake('t1', 'take-2');
+        await executeAppAction({
+            type: 'splitClip',
+            payload: { clipId: 'clip-2', beat: 4, resolvedBeat: 4 },
+        });
+
+        const lane = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1')!;
+        const selectedTakes = lane.takes.filter((t) => t.selected).sort((a, b) => a.startBeat - b.startBeat);
+        expect(selectedTakes.map((t) => [t.startBeat, t.endBeat])).toEqual([
+            [0, 4],
+            [4, 8],
+        ]);
+        expect(lane.baseGapAudioSources ?? []).toEqual([]);
+
+        const clips = trackStore.value!.tracks[0]!.clips;
+        expect(
+            resolveClipsWithComping('t1', clips).map((c) => [
+                c.startBeat,
+                c.endBeat,
+                c.sourceStartBeat,
+                c.audioOffsetBeats,
+            ])
+        ).toEqual([
+            [0, 4, -4, 4],
+            [4, 8, 0, 8],
+        ]);
+        expect(
+            resolveTrackClipsWithComping('t1', clips).map((c) => [
+                c.startBeat,
+                c.endBeat,
+                c.sourceStartBeat,
+                c.audioOffsetBeats,
+            ])
+        ).toEqual([
+            [0, 4, -4, 4],
+            [4, 8, 0, 8],
+        ]);
+
+        await undo();
+        const laneAfterUndo = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1')!;
+        expect(laneAfterUndo.takes.filter((t) => t.selected).map((t) => [t.startBeat, t.endBeat])).toEqual([[0, 8]]);
+        const clipsAfterUndo = trackStore.value!.tracks[0]!.clips;
+        expect(
+            resolveClipsWithComping('t1', clipsAfterUndo).map((c) => [
+                c.startBeat,
+                c.endBeat,
+                c.sourceStartBeat,
+                c.audioOffsetBeats,
+            ])
+        ).toEqual([[0, 8, -4, 4]]);
+        expect(
+            resolveTrackClipsWithComping('t1', clipsAfterUndo).map((c) => [
+                c.startBeat,
+                c.endBeat,
+                c.sourceStartBeat,
+                c.audioOffsetBeats,
+            ])
+        ).toEqual([[0, 8, -4, 4]]);
+
+        await redo();
+        const laneAfterRedo = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1')!;
+        expect(
+            laneAfterRedo.takes
+                .filter((t) => t.selected)
+                .sort((a, b) => a.startBeat - b.startBeat)
+                .map((t) => [t.startBeat, t.endBeat])
+        ).toEqual([
+            [0, 4],
+            [4, 8],
+        ]);
+        const clipsAfterRedo = trackStore.value!.tracks[0]!.clips;
+        expect(
+            resolveClipsWithComping('t1', clipsAfterRedo).map((c) => [
+                c.startBeat,
+                c.endBeat,
+                c.sourceStartBeat,
+                c.audioOffsetBeats,
+            ])
+        ).toEqual([
+            [0, 4, -4, 4],
+            [4, 8, 0, 8],
+        ]);
+        expect(
+            resolveTrackClipsWithComping('t1', clipsAfterRedo).map((c) => [
+                c.startBeat,
+                c.endBeat,
+                c.sourceStartBeat,
+                c.audioOffsetBeats,
+            ])
+        ).toEqual([
+            [0, 4, -4, 4],
+            [4, 8, 0, 8],
+        ]);
+
+        await selectTake('t1', 'take-1');
+        expect(resolveClipsWithComping('t1', clipsAfterRedo).map((c) => c.id)).toEqual(['clip-1']);
+        expect(resolveTrackClipsWithComping('t1', clipsAfterRedo).map((c) => c.id)).toEqual(['clip-1']);
+    });
 });

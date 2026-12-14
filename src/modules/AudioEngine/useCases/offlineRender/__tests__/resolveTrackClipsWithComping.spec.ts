@@ -350,4 +350,26 @@ describe('resolveTrackClipsWithComping', () => {
         const resolved = resolveTrackClipsWithComping('t1', [clip1], { lanes: [lane] });
         expect(resolved.map((c) => c.id)).toEqual(['clip-1']);
     });
+
+    it('plays all selected split fragments and masks competing clips when activeCompRegions is empty', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                { id: 'take-2-l', clipId: 'clip-2-l', name: 'Take 2 (L)', startBeat: 0, endBeat: 4, selected: true },
+                { id: 'take-2-r', clipId: 'clip-2-r', name: 'Take 2 (R)', startBeat: 4, endBeat: 8, selected: true },
+            ],
+            activeCompRegions: [],
+        };
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8, audioBufferId: 'b1' });
+        const clip2L = testClip({ id: 'clip-2-l', startBeat: 0, endBeat: 4, audioBufferId: 'b2' });
+        const clip2R = testClip({ id: 'clip-2-r', startBeat: 4, endBeat: 8, audioBufferId: 'b2', audioOffsetBeats: 4 });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip1, clip2L, clip2R], { lanes: [lane] });
+        expect(resolved.map((c) => [c.id, c.startBeat, c.endBeat, c.audioOffsetBeats])).toEqual([
+            ['clip-2-l', 0, 4, undefined],
+            ['clip-2-r', 4, 8, 4],
+        ]);
+    });
 });

@@ -17,19 +17,7 @@ import { resolveTakeMedia } from '../resolveTakeMedia';
 import { withMediaOffsetBeats } from '../withMediaOffsetBeats';
 
 import { resolveCompBaseGapWindow } from './resolveCompBaseGapWindow';
-
-function resolveEffectiveCompRegions(
-    lane: TakeLaneStoreState['lanes'][number]
-): TakeLaneStoreState['lanes'][number]['activeCompRegions'] {
-    if (lane.activeCompRegions.length > 0) {
-        return lane.activeCompRegions;
-    }
-    const selectedTake = lane.takes.find((take) => take.selected);
-    if (!selectedTake || selectedTake.endBeat <= selectedTake.startBeat) {
-        return [];
-    }
-    return [{ startBeat: selectedTake.startBeat, endBeat: selectedTake.endBeat, takeId: selectedTake.id }];
-}
+import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
 
 function selectedAudioSource(
     region: TakeLaneStoreState['lanes'][number]['activeCompRegions'][number],

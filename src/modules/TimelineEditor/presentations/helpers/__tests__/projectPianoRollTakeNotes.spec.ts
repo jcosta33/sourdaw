@@ -396,4 +396,37 @@ describe('piano roll frozen take run-up', () => {
             recordingPassIndex: 0,
         });
     });
+
+    it('projects the selected frozen take notes and excludes base notes when activeCompRegions is empty', () => {
+        const promotedState = laneState();
+        promotedState.lanes[0]!.activeCompRegions = [];
+        promotedState.lanes[0]!.takes = promotedState.lanes[0]!.takes.map((take) => ({
+            ...take,
+            selected: take.id === 'second',
+        }));
+        const baseNote = { id: 'base-note', pitch: 55, startBeat: 1, duration: 1, velocity: 90 };
+
+        const result = projectPianoRollTakeNotes(loopingClip, 'track', promotedState, [baseNote]);
+        expect(result.notes.map((note) => [note.pitch, note.startBeat])).toEqual([
+            [64, 0.5],
+            [64, 4.5],
+            [64, 8.5],
+        ]);
+        expect(result.baseNotes).toEqual([]);
+        expect(result.coveredWindows).toEqual([{ startBeat: 0, endBeat: 12 }]);
+
+        // activeCompRegions continues to take precedence over selected when non-empty.
+        const regionWinsState = laneState();
+        regionWinsState.lanes[0]!.takes = regionWinsState.lanes[0]!.takes.map((take) => ({
+            ...take,
+            selected: take.id === 'second',
+        }));
+        regionWinsState.lanes[0]!.activeCompRegions = [{ startBeat: 0, endBeat: 12, takeId: 'first' }];
+        const regionResult = projectPianoRollTakeNotes(loopingClip, 'track', regionWinsState, [baseNote]);
+        expect(regionResult.notes.map((note) => [note.pitch, note.startBeat])).toEqual([
+            [60, 0.5],
+            [60, 4.5],
+            [60, 8.5],
+        ]);
+    });
 });

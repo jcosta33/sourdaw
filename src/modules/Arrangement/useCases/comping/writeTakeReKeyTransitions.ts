@@ -113,7 +113,18 @@ function reconcileTransitionTakes(
             }
             if (liveClipIds.has(target.clipId)) {
                 const restored = structuredClone(target);
-                restored.selected = target.selected && !hasSelectedTake;
+                const splitMarker = target.id.lastIndexOf(':time-delete-right:');
+                const sourceId = splitMarker > 0 ? target.id.slice(0, splitMarker) : null;
+                const parentTake =
+                    sourceId === null
+                        ? undefined
+                        : (reconciled.find((candidate) => candidate.id === sourceId) ??
+                          (toById.has(sourceId) ? liveById.get(sourceId) : undefined));
+                if (parentTake) {
+                    restored.selected = target.selected && parentTake.selected;
+                } else {
+                    restored.selected = target.selected && !hasSelectedTake;
+                }
                 hasSelectedTake = hasSelectedTake || restored.selected;
                 reconciled.push(restored);
             }

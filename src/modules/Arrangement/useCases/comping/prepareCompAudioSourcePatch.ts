@@ -14,6 +14,7 @@ import {
 import { captureCompAudioSourceAuthorizations } from './captureCompAudioSourceAuthorizations';
 import { captureResolvedAudioSourceSnapshot as snapshot } from './captureResolvedAudioSourceSnapshot';
 import { resolveCompingProgramme } from './resolveCompingProgramme';
+import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
 
 function selectedSource(
     region: CompRegion,
@@ -81,8 +82,9 @@ function collectExposedBasePromotions(
 ): void {
     // Newly exposed base spans have no prior audible owner. Capture their
     // current base law once, leaving the old adjacent gap owners untouched.
+    const afterEffectiveRegions = resolveEffectiveCompRegions(afterLane);
     for (const clip of after.filter(
-        (candidate) => isBase(candidate, afterLane.activeCompRegions) && intersects(candidate, patch)
+        (candidate) => isBase(candidate, afterEffectiveRegions) && intersects(candidate, patch)
     )) {
         const start = Math.max(clip.startBeat, patch.startBeat);
         const end = Math.min(clip.endBeat, patch.endBeat);
@@ -138,7 +140,8 @@ function collectPromotions(
         const expected: CompAudioSourceOwnerSnapshot = { kind: 'take', ...region };
         promotions.push({ expected, replacement: { ...expected, audioSource: source } });
     }
-    const beforeBase = before.filter((clip) => isBase(clip, lane.activeCompRegions));
+    const beforeEffectiveRegions = resolveEffectiveCompRegions(lane);
+    const beforeBase = before.filter((clip) => isBase(clip, beforeEffectiveRegions));
     for (const clip of beforeBase) {
         if (!intersects(clip, patch)) {
             continue;

@@ -441,4 +441,25 @@ describe('writeTakeReKeyTransitions', () => {
 
         expect(liveLane().takes).toEqual([]);
     });
+
+    it.each([true, false])(
+        'preserves live source selection=%s across both split fragments on applyTakeReKeyTransitions',
+        (liveSelected) => {
+            const fixture = splitFixture('clip-1', 'track-1');
+            fixture.take.selected = true;
+            fixture.leftTake.selected = true;
+            fixture.rightTake.selected = true;
+            mocks.takeLaneStoreValue.value = {
+                lanes: [{ ...fixture.lane, takes: [{ ...fixture.take, selected: liveSelected }] }],
+            };
+            mocks.trackState.value = { tracks: [trackHolding('track-1', ['clip-1', 'clip-1-right'])] };
+
+            applyTakeReKeyTransitions([splitTransition(fixture)]);
+
+            expect(liveLane().takes).toEqual([
+                { ...fixture.leftTake, selected: liveSelected },
+                { ...fixture.rightTake, selected: liveSelected },
+            ]);
+        }
+    );
 });

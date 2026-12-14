@@ -1578,7 +1578,86 @@ describe('buildTimelineRenderModel — drag preview offsets', () => {
 
         const model = buildTimelineRenderModel();
         const mappedClips = model.tracks[0]!.clips;
+        expect(mappedClips.find((c) => c.id === 'clip-1')?.audioProgramme).toEqual([]);
         const clip2Model = mappedClips.find((c) => c.id === 'clip-2');
-        expect(clip2Model?.audioProgramme?.length).toBeGreaterThan(0);
+        expect(clip2Model?.audioProgramme).toEqual([
+            {
+                startBeat: 0,
+                endBeat: 8,
+                audioOffsetBeats: undefined,
+                audioOffsetSeconds: undefined,
+                audioLoopStartSeconds: undefined,
+                audioLoopPassEntrySeconds: undefined,
+                audioLoopPassOriginBeat: undefined,
+                loopOriginBeat: undefined,
+                clipStartTempo: 120,
+                stretchRatio: undefined,
+                stretchMode: undefined,
+                loopEnabled: undefined,
+                loopLength: undefined,
+            },
+        ]);
+    });
+
+    it('computes partial and offset audioProgramme parts when activeCompRegions is empty and a partial take has selected: true', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio', kind: 'audio' }),
+                    clips: [
+                        clip({
+                            id: 'rec',
+                            startBeat: 0,
+                            endBeat: 8,
+                            type: 'audio',
+                            audioBufferId: 'buf-rec',
+                            audioOffsetSeconds: 0,
+                        }),
+                    ],
+                    color: '#000',
+                    alternatives: [],
+                    showVariationLanes: false,
+                },
+            ],
+        });
+        takeLaneStoreMock.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        {
+                            id: 'take-pass',
+                            clipId: 'rec',
+                            name: 'Pass 2',
+                            startBeat: 0,
+                            endBeat: 4,
+                            sourceOffsetBeats: 4,
+                            selected: true,
+                        },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const model = buildTimelineRenderModel();
+        const recModel = model.tracks[0]!.clips.find((c) => c.id === 'rec');
+        expect(recModel?.audioProgramme).toEqual([
+            expect.objectContaining({
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetBeats: 4,
+                audioOffsetSeconds: 2,
+                clipStartTempo: 120,
+            }),
+            expect.objectContaining({
+                startBeat: 4,
+                endBeat: 8,
+                audioOffsetBeats: 4,
+                audioOffsetSeconds: 2,
+                clipStartTempo: 120,
+            }),
+        ]);
     });
 });

@@ -866,4 +866,33 @@ describe('bounded audio comp source promotion', () => {
         expect(undoStore.value?.past).toHaveLength(0);
         authority();
     });
+
+    it('swipes a comp region cleanly after promoting an audio pass with empty activeCompRegions', async () => {
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane(),
+                    takes: lane().takes.map((take) =>
+                        take.id === 'a'
+                            ? { ...take, selected: true, sourceOffsetBeats: 4 }
+                            : { ...take, selected: false }
+                    ),
+                    activeCompRegions: [],
+                },
+            ],
+        });
+        authority();
+
+        await executeAppAction({
+            type: 'setCompRegion',
+            payload: { trackId: 'audio', startBeat: 1, endBeat: 2, takeId: 'b' },
+        });
+
+        expect(lane().activeCompRegions).toEqual([expect.objectContaining({ startBeat: 1, endBeat: 2, takeId: 'b' })]);
+        const clips = trackStore.value!.tracks[0]!.clips;
+        const programme = resolveClipsWithComping('audio', clips);
+        const swiped = programme.find((part) => part.startBeat === 1 && part.endBeat === 2);
+        expect(swiped?.sourceStartBeat).toBe(-8);
+        authority();
+    });
 });

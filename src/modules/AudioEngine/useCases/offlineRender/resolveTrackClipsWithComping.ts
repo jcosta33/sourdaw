@@ -344,11 +344,10 @@ function resolveEffectiveCompRegions(
     if (lane.activeCompRegions.length > 0) {
         return lane.activeCompRegions;
     }
-    const selectedTake = lane.takes.find((take) => take.selected);
-    if (!selectedTake || selectedTake.endBeat <= selectedTake.startBeat) {
-        return [];
-    }
-    return [{ startBeat: selectedTake.startBeat, endBeat: selectedTake.endBeat, takeId: selectedTake.id }];
+    return lane.takes
+        .filter((take) => take.selected && take.endBeat > take.startBeat)
+        .sort((left, right) => left.startBeat - right.startBeat)
+        .map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat, takeId: take.id }));
 }
 
 function resolveOfflineBaseGapWindow(

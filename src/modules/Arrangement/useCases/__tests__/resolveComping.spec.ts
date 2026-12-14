@@ -115,12 +115,12 @@ describe('resolveClipsWithComping', () => {
         };
 
         const out = resolveClipsWithComping('t1', [
-            testClip({ id: 'rec', startBeat: 0, endBeat: 8, audioBufferId: 'buf-rec' }),
+            testClip({ id: 'rec', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-rec' }),
         ]);
 
         expect(out.map((c) => [c.startBeat, c.endBeat, c.sourceStartBeat, c.audioOffsetBeats])).toEqual([
-            [0, 4, -4, undefined],
-            [4, 8, 0, undefined],
+            [0, 4, -4, 4],
+            [4, 8, 0, 4],
         ]);
     });
 
@@ -584,5 +584,47 @@ describe('resolveClipsWithComping', () => {
 
         const out = resolveClipsWithComping('t1', [testClip({ id: 'c1', startBeat: 0, endBeat: 8 })]);
         expect(out.map((c) => c.id)).toEqual(['c1']);
+    });
+
+    it('plays all selected split fragments and masks competing clips when activeCompRegions is empty', () => {
+        mocks.takeLaneStoreValue.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'c1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                        {
+                            id: 'take-2-l',
+                            clipId: 'c2-l',
+                            name: 'Take 2 (L)',
+                            startBeat: 0,
+                            endBeat: 4,
+                            selected: true,
+                        },
+                        {
+                            id: 'take-2-r',
+                            clipId: 'c2-r',
+                            name: 'Take 2 (R)',
+                            startBeat: 4,
+                            endBeat: 8,
+                            selected: true,
+                        },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const out = resolveClipsWithComping('t1', [
+            testClip({ id: 'c1', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'b1' }),
+            testClip({ id: 'c2-l', startBeat: 0, endBeat: 4, type: 'audio', audioBufferId: 'b2' }),
+            testClip({ id: 'c2-r', startBeat: 4, endBeat: 8, type: 'audio', audioBufferId: 'b2', audioOffsetBeats: 4 }),
+        ]);
+
+        expect(out.map((c) => [c.id, c.startBeat, c.endBeat, c.audioOffsetBeats])).toEqual([
+            ['c2-l', 0, 4, undefined],
+            ['c2-r', 4, 8, 4],
+        ]);
     });
 });
