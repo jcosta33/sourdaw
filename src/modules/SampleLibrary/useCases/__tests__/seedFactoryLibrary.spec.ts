@@ -203,11 +203,16 @@ describe('seedFactoryLibrary', () => {
     });
 
     it.each(['roots', 'samples'])('leaves the marker absent when %s persistence reports failure', async (failure) => {
-        if (failure === 'roots') mocks.persistLibraryRoots.mockResolvedValueOnce(false);
-        else mocks.persistSamples.mockResolvedValueOnce(false);
+        if (failure === 'roots') {
+            mocks.persistLibraryRoots.mockResolvedValueOnce(false);
+        } else {
+            mocks.persistSamples.mockResolvedValueOnce(false);
+        }
         await seedFactoryLibrary(ctx);
         expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
-        if (failure === 'roots') expect(mocks.persistSamples).not.toHaveBeenCalled();
+        if (failure === 'roots') {
+            expect(mocks.persistSamples).not.toHaveBeenCalled();
+        }
     });
 
     it.each(['roots', 'samples'])('leaves the marker absent when disconnected during %s persistence', async (stage) => {
@@ -215,11 +220,16 @@ describe('seedFactoryLibrary', () => {
             mocks.libraryStoreValue.value = { roots: [], samples: [] };
             return true;
         };
-        if (stage === 'roots') mocks.persistLibraryRoots.mockImplementationOnce(disconnect);
-        else mocks.persistSamples.mockImplementationOnce(disconnect);
+        if (stage === 'roots') {
+            mocks.persistLibraryRoots.mockImplementationOnce(disconnect);
+        } else {
+            mocks.persistSamples.mockImplementationOnce(disconnect);
+        }
         await seedFactoryLibrary(ctx);
         expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
-        if (stage === 'roots') expect(mocks.persistSamples).not.toHaveBeenCalled();
+        if (stage === 'roots') {
+            expect(mocks.persistSamples).not.toHaveBeenCalled();
+        }
     });
 
     it('treats an empty legacy marker as present and reads external changes afresh', async () => {

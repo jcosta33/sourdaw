@@ -32,7 +32,6 @@ vi.mock('#/modules/FactorySynthesis/useCases', async (original) => ({
     ]),
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
-vi.mock('#/utils/desktopBridge', () => ({ isDesktopRuntime: () => false }));
 
 const ctx = {} as AudioContext;
 const userRoot = {
@@ -97,7 +96,9 @@ describe('factory seed persistence', () => {
             value,
             key
         ) {
-            if (this.name === failedStore) throw new DOMException('failure', 'QuotaExceededError');
+            if (this.name === failedStore) {
+                throw new DOMException('failure', 'QuotaExceededError');
+            }
             return put.call(this, value, key);
         });
         await seedFactoryLibrary(ctx);

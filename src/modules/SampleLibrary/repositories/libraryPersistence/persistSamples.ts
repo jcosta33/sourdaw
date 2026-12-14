@@ -24,6 +24,15 @@ function getAllKeys(store: IDBObjectStore): Promise<IDBValidKey[]> {
     });
 }
 
+async function pruneStaleRows(store: IDBObjectStore, liveIds: ReadonlySet<IDBValidKey>): Promise<void> {
+    const keys = await getAllKeys(store);
+    for (const key of keys) {
+        if (!liveIds.has(key)) {
+            store.delete(key);
+        }
+    }
+}
+
 /**
  * Persist sample records and reconcile IndexedDB against the in-memory store.
  *
@@ -54,34 +63,19 @@ export async function persistSamples(): Promise<boolean> {
 
         // Samples: upsert the current set, then prune any persisted id that is
         // no longer in memory.
-        const liveSampleIds = new Set(state.samples.map((s) => s.id));
+        const liveSampleIds = new Set<IDBValidKey>(state.samples.map((s) => s.id));
         for (const sample of state.samples) {
             sampleStore.put(sample);
         }
-        const persistedSampleKeys = await getAllKeys(sampleStore);
-        for (const key of persistedSampleKeys) {
-            if (!liveSampleIds.has(key as string)) {
-                sampleStore.delete(key);
-            }
-        }
+        await pruneStaleRows(sampleStore, liveSampleIds);
 
         // Roots / handles: prune rows for roots that no longer exist. The roots
         // themselves are upserted by persistLibraryRoots; here we only delete
         // the orphans it cannot, so a disconnected root stays disconnected
         // instead of reappearing on the next launch.
-        const liveRootIds = new Set(state.roots.map((r) => r.id));
-        const persistedRootKeys = await getAllKeys(rootStore);
-        for (const key of persistedRootKeys) {
-            if (!liveRootIds.has(key as string)) {
-                rootStore.delete(key);
-            }
-        }
-        const persistedHandleKeys = await getAllKeys(handleStore);
-        for (const key of persistedHandleKeys) {
-            if (!liveRootIds.has(key as string)) {
-                handleStore.delete(key);
-            }
-        }
+        const liveRootIds = new Set<IDBValidKey>(state.roots.map((r) => r.id));
+        await pruneStaleRows(rootStore, liveRootIds);
+        await pruneStaleRows(handleStore, liveRootIds);
 
         await completion;
 
