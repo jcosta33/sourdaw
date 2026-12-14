@@ -3285,13 +3285,24 @@ impl HostedRecovery {
         plugin_id: &PluginId,
         instance_id: &PluginInstanceId,
     ) -> Result<PluginInstance, PluginCommandError> {
-        let Self {
-            runtime,
-            engine_plugin_id,
-            original_owner,
-            accepted_state_sha256,
-        } = self;
-        let mut instance = runtime
+        let runtime = &self.runtime;
+        let engine_plugin_id = self.engine_plugin_id;
+        let parameter_value =
+            |parameter: &PluginParameter| (parameter.id, parameter.value.to_bits());
+        let cached_values_before_read: Vec<_> = if engine_plugin_id.is_some() {
+            let engine_plugins = state
+                .engine_plugins
+                .lock()
+                .map_err(PluginCommandError::lock("engine_plugins"))?;
+            engine_plugins
+                .get(&instance_id.0)
+                .filter(|resident| Arc::ptr_eq(&resident.runtime, runtime))
+                .map(|resident| resident.parameters.iter().map(parameter_value).collect())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let (mut instance, read_live_parameters) = runtime
             .with_control(Duration::from_secs(2), |plugin| {
                 require_current_hosted_document(document, state)?;
                 if !plugin.is_activated() {
@@ -3308,11 +3319,13 @@ impl HostedRecovery {
                     )));
                 }
                 let (tail_samples, tail_sequence) = read_load_tail(plugin);
-                Ok(PluginInstance {
+                let read_live_parameters =
+                    engine_plugin_id.is_none() || !runtime.has_pending_parameter_writes();
+                let instance = PluginInstance {
                     instance_id: instance_id.clone(),
                     plugin_id: plugin_id.clone(),
                     name: runtime.name().to_string(),
-                    parameters: if engine_plugin_id.is_none() {
+                    parameters: if read_live_parameters {
                         plugin.get_parameters()
                     } else {
                         Vec::new()
@@ -3323,15 +3336,46 @@ impl HostedRecovery {
                     tail_samples,
                     tail_sequence,
                     engine_plugin_id,
-                })
+                };
+                Ok((instance, read_live_parameters))
             })
             .map_err(|error| match error {
                 PluginControlError::Operation(reason) => reason,
                 PluginControlError::Refused(refusal) => PluginCommandError::Control(refusal),
             })?;
-        if engine_plugin_id.is_none() {
-            runtime.fill_parameter_text(&mut instance.parameters, PARAMETER_TEXT_BUDGET);
+        runtime.fill_parameter_text(&mut instance.parameters, PARAMETER_TEXT_BUDGET);
+        if let Some((cached, has_pending_writes)) = self.claim(state, document, instance_id).await?
+        {
+            // A host write may arrive and drain during the bounded text
+            // pass. Its changed cache values still outrank the earlier poll.
+            let cache_still_matches = cached
+                .iter()
+                .map(parameter_value)
+                .eq(cached_values_before_read);
+            let mut parameters =
+                if read_live_parameters && !has_pending_writes && cache_still_matches {
+                    with_unchanged_text_carried(&cached, &instance.parameters)
+                } else {
+                    cached
+                };
+            merge_parameter_text(&mut parameters, &instance.parameters);
+            instance.parameters = parameters;
         }
+        Ok(instance)
+    }
+
+    async fn claim(
+        self,
+        state: &AppState,
+        document: &HostedPluginDocument,
+        instance_id: &PluginInstanceId,
+    ) -> Result<Option<(Vec<PluginParameter>, bool)>, PluginCommandError> {
+        let Self {
+            runtime,
+            engine_plugin_id,
+            original_owner,
+            accepted_state_sha256,
+        } = self;
         let _runtime_guard = hold_plugin_runtime_gate().await;
         let _lifecycle_guard = lock_plugin_lifecycle(&instance_id.0).await;
         let _current_document = document
@@ -3345,23 +3389,31 @@ impl HostedRecovery {
             .engine_plugins
             .lock()
             .map_err(PluginCommandError::lock("engine_plugins"))?;
-        let same_runtime = match (
+        let cached_parameters = match (
             plugins.get(&instance_id.0),
             engine_plugins.get(&instance_id.0),
         ) {
-            (Some(resident), None) => {
-                engine_plugin_id.is_none() && Arc::ptr_eq(&resident.plugin, &runtime)
+            (Some(resident), None)
+                if engine_plugin_id.is_none() && Arc::ptr_eq(&resident.plugin, &runtime) =>
+            {
+                None
             }
             (None, Some(resident))
                 if Some(resident.engine_plugin_id) == engine_plugin_id
                     && Arc::ptr_eq(&resident.runtime, &runtime) =>
             {
-                instance.parameters.clone_from(&resident.parameters);
-                true
+                Some((
+                    resident.parameters.clone(),
+                    runtime.has_pending_parameter_writes(),
+                ))
             }
-            _ => false,
+            _ => {
+                return Err(PluginCommandError::NoInstance {
+                    instance_id: instance_id.0.clone(),
+                });
+            }
         };
-        let Some(receipt) = runtime.reload_receipt.as_ref().filter(|_| same_runtime) else {
+        let Some(receipt) = runtime.reload_receipt.as_ref() else {
             return Err(PluginCommandError::NoInstance {
                 instance_id: instance_id.0.clone(),
             });
@@ -3379,7 +3431,7 @@ impl HostedRecovery {
             });
         }
         receipt.owner = document.clone();
-        Ok(instance)
+        Ok(cached_parameters)
     }
 }
 
@@ -5977,6 +6029,9 @@ mod tests {
                         vec![0],
                         false,
                     );
+                    fixture.set_engine_owned_command_fixture_parameters(vec![plugin_parameter(
+                        7, 0.25,
+                    )]);
                     fixture.observe_engine_owned_command_fixture_vendor_calls(Box::new(
                         move || {
                             if flag.swap(false, std::sync::atomic::Ordering::Relaxed) {
@@ -6017,6 +6072,22 @@ mod tests {
             activate(&other_window, &wanted, "aaaa1111", "instance"),
             Err(PluginCommandError::InstanceAlreadyExists { .. })
         ));
+        let live_runtime = engine_fixture_runtime(&state, "instance");
+        live_runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+                    7,
+                    0.9,
+                    "vendor value",
+                )])
+            })
+            .expect("the vendor can change its own value while the renderer is absent");
+        assert!(!live_runtime.has_pending_parameter_writes());
+        assert_eq!(
+            state.engine_plugins.lock().unwrap()["instance"].parameters[0].value,
+            0.25,
+            "the vendor-side change does not update the host write cache"
+        );
         publish(&current);
         assert!(restore(&outgoing, "instance", &[255]).is_err());
         assert!(restore(&current, "instance", &[255]).is_err());
@@ -6040,6 +6111,18 @@ mod tests {
         assert_eq!(
             adopted.instance.engine_plugin_id,
             first.instance.engine_plugin_id
+        );
+        assert!(Arc::ptr_eq(
+            &live_runtime,
+            &engine_fixture_runtime(&state, "instance")
+        ));
+        assert_eq!(
+            adopted.instance.parameters[0].value, 0.9,
+            "adoption reports the retained runtime's live parameter"
+        );
+        assert_eq!(
+            adopted.instance.parameters[0].display_text.as_deref(),
+            Some("vendor value")
         );
         assert_eq!(read_plugin_state_chunk("instance", &state).unwrap(), saved);
         assert_eq!(
@@ -6075,6 +6158,22 @@ mod tests {
         assert_eq!(
             read_plugin_state_chunk("sibling", &state).unwrap(),
             vec![57]
+        );
+        write_plugin_parameter(PluginInstanceId("sibling".into()), 7, 0.6, &state).unwrap();
+        let sibling_runtime = engine_fixture_runtime(&state, "sibling");
+        assert!(sibling_runtime.has_pending_parameter_writes());
+        let adopted_sibling = activate(&overtaking, &sibling, "aaaa1111", "sibling").unwrap();
+        assert_eq!(
+            adopted_sibling.disposition,
+            PluginActivationDisposition::Adopted
+        );
+        assert!(Arc::ptr_eq(
+            &sibling_runtime,
+            &engine_fixture_runtime(&state, "sibling")
+        ));
+        assert_eq!(
+            adopted_sibling.instance.parameters[0].value, 0.6,
+            "adoption retains the accepted host value until the audio callback applies it"
         );
     }
 

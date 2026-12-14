@@ -38,8 +38,8 @@ import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFai
 import { pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { PENDING_UNLOAD_WAIT_TIMEOUT_MS } from './pendingUnloadWaitTimeout';
 import { releaseConsumedCarry } from './releaseConsumedCarry';
-import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
 import { rememberOvertakenTask } from './rememberOvertakenTask';
+import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
 import { restorePluginState } from './restorePluginState';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
 import { settleActivationTask } from './settleActivationTask';
