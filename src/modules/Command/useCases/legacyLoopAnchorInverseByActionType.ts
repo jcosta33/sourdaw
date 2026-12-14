@@ -431,5 +431,9 @@ export const legacyLoopAnchorInverseByActionType: {
     discardRecording: keepAction,
     restoreRecording: keepAction,
     appendOverdubControllers: keepAction,
+    addMidiFx: keepAction,
+    removeMidiFx: keepAction,
+    bypassMidiFx: keepAction,
+    updateMidiFxParam: keepAction,
     removeOverdubControllers: keepAction,
 };

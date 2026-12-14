@@ -569,6 +569,10 @@ const applicationIdMaterializerByActionType: {
     discardRecording: materializeByIdRule,
     restoreRecording: materializeByIdRule,
     appendOverdubControllers: materializeByIdRule,
+    addMidiFx: materializeByIdRule,
+    removeMidiFx: materializeByIdRule,
+    bypassMidiFx: materializeByIdRule,
+    updateMidiFxParam: materializeByIdRule,
     removeOverdubControllers: materializeByIdRule,
 };
 

@@ -506,6 +506,10 @@ export const plannedDeviceWriteStepByActionType: {
     discardRecording: commandStep,
     restoreRecording: commandStep,
     appendOverdubControllers: commandStep,
+    addMidiFx: commandStep,
+    removeMidiFx: commandStep,
+    bypassMidiFx: commandStep,
+    updateMidiFxParam: commandStep,
     removeOverdubControllers: commandStep,
 };
 

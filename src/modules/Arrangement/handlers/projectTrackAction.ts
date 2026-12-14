@@ -1,6 +1,7 @@
 import { CLIP_GAIN_LAW, resolveLevelFields, SEND_LEVEL_LAW, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { getTrackEligibility } from '../stores/trackEligibility';
 import { type Track } from '../stores/trackStore';
 import { clampClipGain } from '../transformers/clampClipGain';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
@@ -201,6 +202,67 @@ function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): voi
 
 function projectRemovedSend(action: ActionOf<'removeSend'>, projected: Track): void {
     projected.sends = projected.sends.filter((send) => send.busId !== action.payload.busId);
+}
+
+function projectAddedMidiFx(action: ActionOf<'addMidiFx'>, projected: Track): void {
+    if (projected.id !== action.payload.trackId || !getTrackEligibility(projected.kind).acceptsMidiFxAdd) {
+        return;
+    }
+    const nextMidiFx = [...(projected.midiFx ?? [])];
+    if (action.payload.restore) {
+        const { fx, atIndex } = action.payload.restore;
+        const index = Math.max(0, Math.min(nextMidiFx.length, atIndex));
+        nextMidiFx.splice(index, 0, {
+            id: fx.id,
+            name: fx.name,
+            type: fx.type,
+            bypassed: fx.bypassed,
+            parameterValues: { ...fx.parameterValues },
+        });
+    } else {
+        nextMidiFx.push({
+            id: action.payload.fxId ?? '',
+            name: action.payload.name ?? action.payload.fxType.toUpperCase(),
+            type: action.payload.fxType,
+            bypassed: false,
+            parameterValues: {},
+        });
+    }
+    projected.midiFx = nextMidiFx;
+}
+
+function projectRemovedMidiFx(action: ActionOf<'removeMidiFx'>, projected: Track): void {
+    if (projected.id !== action.payload.trackId || !getTrackEligibility(projected.kind).removesMidiFxProjectResidue) {
+        return;
+    }
+    projected.midiFx = (projected.midiFx ?? []).filter((fx) => fx.id !== action.payload.fxId);
+}
+
+function projectBypassedMidiFx(action: ActionOf<'bypassMidiFx'>, projected: Track): void {
+    if (projected.id !== action.payload.trackId || projected.kind !== 'midi') {
+        return;
+    }
+    projected.midiFx = (projected.midiFx ?? []).map((fx) =>
+        fx.id === action.payload.fxId ? { ...fx, bypassed: action.payload.bypassed } : fx
+    );
+}
+
+function projectUpdatedMidiFxParam(action: ActionOf<'updateMidiFxParam'>, projected: Track): void {
+    if (projected.id !== action.payload.trackId || projected.kind !== 'midi') {
+        return;
+    }
+    projected.midiFx = (projected.midiFx ?? []).map((fx) => {
+        if (fx.id !== action.payload.fxId) {
+            return fx;
+        }
+        const nextParameterValues = { ...fx.parameterValues };
+        if (action.payload.deleteParameter) {
+            delete nextParameterValues[action.payload.paramId];
+        } else {
+            nextParameterValues[action.payload.paramId] = action.payload.value;
+        }
+        return { ...fx, parameterValues: nextParameterValues };
+    });
 }
 
 // Every action type states how it changes the projected track: a new action does not compile until it does.
@@ -606,6 +668,10 @@ export const trackProjectionByActionType: {
     discardRecording: keepTrack,
     restoreRecording: keepTrack,
     appendOverdubControllers: keepTrack,
+    addMidiFx: projectAddedMidiFx,
+    removeMidiFx: projectRemovedMidiFx,
+    bypassMidiFx: projectBypassedMidiFx,
+    updateMidiFxParam: projectUpdatedMidiFxParam,
     removeOverdubControllers: keepTrack,
 };
 

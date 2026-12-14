@@ -452,6 +452,10 @@ const extraTargetsByActionType: {
     discardRecording: noExtraTargets,
     restoreRecording: noExtraTargets,
     appendOverdubControllers: noExtraTargets,
+    addMidiFx: noExtraTargets,
+    removeMidiFx: noExtraTargets,
+    bypassMidiFx: noExtraTargets,
+    updateMidiFxParam: noExtraTargets,
     removeOverdubControllers: noExtraTargets,
 };
 

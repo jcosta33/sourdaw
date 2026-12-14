@@ -73,7 +73,9 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addChordEvent'
+        | 'addMidiFx'
         | 'addTimeSignatureChange'
+        | 'bypassMidiFx'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -83,11 +85,13 @@ function createOwnerEntryReplayContract(
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
+        | 'removeMidiFx'
         | 'removeTimeSignatureChange'
         | 'reverseClip'
         | 'scaleVelocities'
         | 'toggleChordTrack'
         | 'unfreezeTrack'
+        | 'updateMidiFxParam'
         | 'zoomTracksVertical'
 ): SessionActionContract {
     return {
@@ -202,6 +206,10 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        createOwnerEntryReplayContract('addMidiFx'),
+        createOwnerEntryReplayContract('removeMidiFx'),
+        createOwnerEntryReplayContract('bypassMidiFx'),
+        createOwnerEntryReplayContract('updateMidiFxParam'),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),

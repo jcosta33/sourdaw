@@ -482,6 +482,10 @@ const notesProjectionByActionType: {
     discardRecording: noNotesProjection,
     restoreRecording: noNotesProjection,
     appendOverdubControllers: noNotesProjection,
+    addMidiFx: noNotesProjection,
+    removeMidiFx: noNotesProjection,
+    bypassMidiFx: noNotesProjection,
+    updateMidiFxParam: noNotesProjection,
     removeOverdubControllers: noNotesProjection,
 };
 

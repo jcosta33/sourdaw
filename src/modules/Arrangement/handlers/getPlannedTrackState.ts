@@ -529,6 +529,10 @@ export const plannedTrackByActionType: {
     discardRecording: noPlannedTrack,
     restoreRecording: noPlannedTrack,
     appendOverdubControllers: noPlannedTrack,
+    addMidiFx: noPlannedTrack,
+    removeMidiFx: noPlannedTrack,
+    bypassMidiFx: noPlannedTrack,
+    updateMidiFxParam: noPlannedTrack,
     removeOverdubControllers: noPlannedTrack,
 };
 

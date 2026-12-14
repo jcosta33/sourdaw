@@ -1,33 +1,87 @@
 import { inject } from '#/infra/di/inject';
 import { RuntimeLogger } from '#/infra/logger/runtimeLogger';
 import { updateMidiFxParam as engineUpdateMidiFxParam } from '#/modules/AudioEngine/useCases';
+import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { updateTrack } from '../updateTrack';
 
+function buildNextParameterValues(
+    current: Readonly<Record<string, number>>,
+    paramId: string,
+    value: number,
+    deleteParameter?: boolean
+): Record<string, number> {
+    const next = { ...current };
+    if (deleteParameter) {
+        delete next[paramId];
+    } else {
+        next[paramId] = value;
+    }
+    return next;
+}
+
+function resolveFallback(fxType: string | undefined, paramId: string, fallback: number): number {
+    if (!fxType || (fxType !== 'arp' && fxType !== 'velocity' && fxType !== 'probability')) {
+        return fallback;
+    }
+    const defs = TRACK_MIDI_FX_PARAMETERS[fxType as keyof typeof TRACK_MIDI_FX_PARAMETERS];
+    if (defs && Object.hasOwn(defs, paramId)) {
+        return (defs[paramId as keyof typeof defs] as { fallback: number }).fallback;
+    }
+    return fallback;
+}
+
 export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
     ({ logger }) =>
-        function updateMidiFxParam(trackId: string, fxId: string, paramId: string, value: number): void {
+        function updateMidiFxParam(
+            trackId: string,
+            fxId: string,
+            paramId: string,
+            value: number,
+            options?: { transient?: boolean; deleteParameter?: boolean }
+        ): boolean {
             const track = getTrackById(trackId);
             if (!track || !getTrackEligibility(track.kind).acceptsMidiFxUpdate) {
-                return;
+                return false;
             }
-            updateTrack(trackId, (track) => {
-                if (track.kind !== 'midi') {
-                    return track;
-                }
-                const nextMidiFx =
-                    track.midiFx?.map((fx) =>
-                        fx.id === fxId ? { ...fx, parameterValues: { ...fx.parameterValues, [paramId]: value } } : fx
-                    ) ?? [];
-                return { ...track, midiFx: nextMidiFx };
-            });
+
+            let fxType: string | undefined;
+            if (!options?.transient) {
+                updateTrack(trackId, (track) => {
+                    if (track.kind !== 'midi') {
+                        return track;
+                    }
+                    const nextMidiFx =
+                        track.midiFx?.map((fx) => {
+                            if (fx.id === fxId) {
+                                fxType = fx.type;
+                                return {
+                                    ...fx,
+                                    parameterValues: buildNextParameterValues(fx.parameterValues, paramId, value, options?.deleteParameter),
+                                };
+                            }
+                            return fx;
+                        }) ?? [];
+                    return { ...track, midiFx: nextMidiFx };
+                });
+            } else {
+                const fx = track.midiFx?.find((f) => f.id === fxId);
+                fxType = fx?.type;
+            }
+
+            let engineValue = value;
+            if (options?.deleteParameter && fxType) {
+                engineValue = resolveFallback(fxType, paramId, value);
+            }
 
             try {
-                engineUpdateMidiFxParam(trackId, fxId, paramId, value);
+                engineUpdateMidiFxParam(trackId, fxId, paramId, engineValue);
             } catch (error) {
                 logger.warn(`Failed to update MIDI FX param in engine: ${error}`);
             }
+
+            return true;
         }
 );

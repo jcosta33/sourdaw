@@ -408,5 +408,9 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     discardRecording: noApplicationIdRule,
     restoreRecording: noApplicationIdRule,
     appendOverdubControllers: noApplicationIdRule,
+    addMidiFx: noApplicationIdRule,
+    removeMidiFx: noApplicationIdRule,
+    bypassMidiFx: noApplicationIdRule,
+    updateMidiFxParam: noApplicationIdRule,
     removeOverdubControllers: noApplicationIdRule,
 };

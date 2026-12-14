@@ -495,5 +495,9 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     discardRecording: NONE,
     restoreRecording: NONE,
     appendOverdubControllers: NONE,
+    addMidiFx: { create: true },
+    removeMidiFx: { delete: true },
+    bypassMidiFx: NONE,
+    updateMidiFxParam: NONE,
     removeOverdubControllers: NONE,
 };

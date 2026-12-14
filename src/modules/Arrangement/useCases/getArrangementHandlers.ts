@@ -22,6 +22,10 @@ import { handleRemoveCompRegion } from '../handlers/comping/handleRemoveCompRegi
 import { handleRestoreCompRegionInterval } from '../handlers/comping/handleRestoreCompRegionInterval';
 import { handleSetCompRegion } from '../handlers/comping/handleSetCompRegion';
 import { handleAddDevice } from '../handlers/device/handleAddDevice';
+import { handleAddMidiFx } from '../handlers/device/handleAddMidiFx';
+import { handleBypassMidiFx } from '../handlers/device/handleBypassMidiFx';
+import { handleRemoveMidiFx } from '../handlers/device/handleRemoveMidiFx';
+import { handleUpdateMidiFxParam } from '../handlers/device/handleUpdateMidiFxParam';
 import { handleAddSend } from '../handlers/device/handleAddSend';
 import { handleAddSidechainRoute } from '../handlers/device/handleAddSidechainRoute';
 import { handleBypassDevice } from '../handlers/device/handleBypassDevice';
@@ -252,6 +256,10 @@ export function getArrangementHandlers() {
         discardRecording: handleDiscardRecording,
         restoreRecording: handleRestoreRecording,
         addDevice: handleAddDevice,
+        addMidiFx: handleAddMidiFx,
+        removeMidiFx: handleRemoveMidiFx,
+        bypassMidiFx: handleBypassMidiFx,
+        updateMidiFxParam: handleUpdateMidiFxParam,
         loadExternalPlugin: handleLoadExternalPlugin,
         bypassDevice: handleBypassDevice,
         removeDevice: handleRemoveDevice,

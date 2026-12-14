@@ -478,6 +478,10 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     discardRecording: describeAsPlanned,
     restoreRecording: describeAsPlanned,
     appendOverdubControllers: describeAsPlanned,
+    addMidiFx: describeAsPlanned,
+    removeMidiFx: describeAsPlanned,
+    bypassMidiFx: describeAsPlanned,
+    updateMidiFxParam: describeAsPlanned,
     removeOverdubControllers: describeAsPlanned,
 };
 

@@ -542,5 +542,9 @@ export const macroReplayRemapByActionType: {
     discardRecording: leaveReferencesUnmapped,
     restoreRecording: leaveReferencesUnmapped,
     appendOverdubControllers: leaveReferencesUnmapped,
+    addMidiFx: leaveReferencesUnmapped,
+    removeMidiFx: leaveReferencesUnmapped,
+    bypassMidiFx: leaveReferencesUnmapped,
+    updateMidiFxParam: leaveReferencesUnmapped,
     removeOverdubControllers: leaveReferencesUnmapped,
 };

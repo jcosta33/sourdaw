@@ -414,5 +414,9 @@ export const rangeOverlapByActionType: {
     discardRecording: rangeOverlapRules.none,
     restoreRecording: rangeOverlapRules.none,
     appendOverdubControllers: rangeOverlapRules.none,
+    addMidiFx: rangeOverlapRules.none,
+    removeMidiFx: rangeOverlapRules.none,
+    bypassMidiFx: rangeOverlapRules.none,
+    updateMidiFxParam: rangeOverlapRules.none,
     removeOverdubControllers: rangeOverlapRules.none,
 };
