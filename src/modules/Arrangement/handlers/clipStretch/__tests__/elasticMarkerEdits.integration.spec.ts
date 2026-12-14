@@ -24,8 +24,8 @@ import {
     recordActionHistoryEntry,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultElasticAudioState, elasticAudioStore } from '#/modules/ElasticAudio/stores';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type ConfirmPayload, type NotifyPayload, type PromptPayload } from '#/utils/Notification/notificationEventBus';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import {
