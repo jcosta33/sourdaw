@@ -44,6 +44,7 @@ import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasm
 import { CrumbsInstance, initSync } from '../wasm/daw_dsp.js';
 
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 type CrumbsMsg =
     | { type: 'init' }
@@ -69,6 +70,7 @@ class CrumbsProcessor extends AudioWorkletProcessor {
     _ready = false;
     _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _disposed = false;
     _bypassed = false;
     _pendingMessages: CrumbsMsg[] = [];
@@ -285,9 +287,8 @@ class CrumbsProcessor extends AudioWorkletProcessor {
         const frames = out0.length;
         const processFrames = Math.min(frames, 4096);
 
-        this._drainQueue(blockStart + frames);
-
         try {
+            this._drainQueue(blockStart + frames);
             const inst = this._instance;
             const mem = this._memory?.buffer;
             if (!mem) {
@@ -306,9 +307,12 @@ class CrumbsProcessor extends AudioWorkletProcessor {
             if (out1) {
                 out1.set(this._outRightView.get(outMem, rightPtr, processFrames));
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            for (let channelIndex = 0; channelIndex < output.length; channelIndex++) {
+                output[channelIndex]?.fill(0);
+            }
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
         }
 
         return true;

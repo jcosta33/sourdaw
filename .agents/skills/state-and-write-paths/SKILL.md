@@ -32,6 +32,8 @@ Unclassified state is how DAW truth corrupts: a store field that is half project
 
 Never invent a new category: fit the value or split it.
 
+Fermenter continuous patch controls write project truth through the whole-patch Command path; discrete selectors use `setDeviceParameter` and history. Runtime automation writes only engine state. Inject only the ports each path consumes.
+
 **Why:** two categories “fitting” means the design is mixed; split the value or the owner before coding.
 
 **Enforced by:** review only.
@@ -62,7 +64,7 @@ Never put `AudioContext`, `AudioNode`, worklet handles, or other runtime objects
 
 ### 5. Undo/history only for intentional project writes
 
-Ephemeral UI and query-cache churn never create undo entries. Continuous gestures coalesce into one meaningful write.
+Ephemeral UI and query-cache churn never create undo entries. Cross-module relative timeline zoom uses Arrangement’s synchronous `zoomTimelineBy` view operation and stays outside project history. Continuous gestures coalesce into one meaningful write.
 
 **Why:** undo that rewinds hover state or network cache is unusable; missing undo on project edits is data loss.
 

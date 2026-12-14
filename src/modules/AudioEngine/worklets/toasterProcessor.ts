@@ -30,6 +30,7 @@ import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasm
 import { initSync, ToasterInstance } from '../wasm/daw_dsp.js';
 
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminant, restated from the app-side owner
@@ -206,6 +207,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
     _ready = false;
     _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _queue: ToasterQueued[] = [];
     _queueHead = 0;
     _fillActive = false;
@@ -558,9 +560,18 @@ class ToasterProcessor extends AudioWorkletProcessor {
                 }
             }
             this._publishLifecycle(inst.lifecycle_state());
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            for (let outputIndex = 0; outputIndex < outputs.length; outputIndex++) {
+                const output = outputs[outputIndex];
+                if (!output) {
+                    continue;
+                }
+                for (let channelIndex = 0; channelIndex < output.length; channelIndex++) {
+                    output[channelIndex]?.fill(0);
+                }
+            }
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             return false;
         }
 

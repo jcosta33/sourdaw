@@ -254,6 +254,11 @@ They describe:
 
 They do **not** own behavior through class methods in normal TypeScript module architecture.
 
+Model computations used to replay or project recorded state must return the same result for the
+same inputs. Pass recorded identities, timestamps or seeds into those computations. A creation
+boundary may mint a new identity or capture the clock once, provided the resulting value is carried
+in the created data and used on replay. Legacy identity migration is also a creation boundary.
+
 ### Good
 
 ```typescript
@@ -583,8 +588,6 @@ Repositories are the **I/O layer**.
 
 They are thin adapters between business logic and the outside world.
 
-Stores can use domain-free adapters under `src/infra/store/storage/` for storage mechanics. Each caller owns its key, data scope, validation and failure policy. Use cases coordinate access to module repositories.
-
 A repository may access:
 
 - Web Audio API
@@ -595,6 +598,8 @@ A repository may access:
 - third-party libraries with side effects
 - plugin host bridges
 - MIDI APIs
+
+Use cases reach owner-private repositories for storage. An eager store may compose a domain-free adapter under `src/infra/store/storage/` with an owner-local codec and cache in its stores layer. Each caller owns its key, data scope, validation and failure policy. Preserve existing keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
 
 ### Good repository behavior
 
@@ -628,6 +633,14 @@ Each repository file should export exactly one function.
 ## 4.10 `transformers/`
 
 Transformers are pure mapping functions between representations.
+
+Given the same inputs, a transformer must produce the same output. Pass a seed or captured time
+explicitly instead of reading ambient randomness or the clock. The static dependency guard checks
+direct property reads of clock and random APIs, `Date()` with any arguments, and `new Date()` with
+no arguments in production module `transformers/` source, including literal bracket and global-object
+forms. `new Date(recordedTimestamp)` is allowed. The guard does not trace calls through helpers or
+aliases, so code review must still check those paths. Creation factories outside this scope may mint
+values once.
 
 Use them to map:
 
@@ -859,7 +872,7 @@ They should not become business logic containers.
 
 ### `presentations/helpers/`
 
-Plain functions and constants, neither components nor hooks, that views, hooks, and renderers share: pointer-gesture arithmetic, display constants, and view-model shaping that is too UI-specific for a use case.
+Private presentation companions that views, hooks, and renderers share include pointer-gesture arithmetic, display constants, view-model shaping, and lifecycle coordination for a display. View-side gesture adapters may dispatch guarded user actions through the established action route; business decisions and writes remain in their owning use cases.
 
 - They are presentation code, so the presentation rules apply to them (`presentation-no-direct-services-validators-transformers`, `presentation-no-direct-repositories`, `presentation-no-direct-handlers`, `presentation-no-engine-runtime-imports`). They reach business logic through use cases and store barrels, like hooks.
 - They are private (`cross-module-index-only`).
@@ -892,7 +905,7 @@ Code that executes in a dedicated `Worker`.
 
 - The same lists apply as for worklets (`workers-no-module-runtime-imports`, `workers-no-app-helper-or-desktop-ipc`): the forbidden layers are identical, and `models/`, `transformers/`, `errors/`, and `wasm/` stay allowed.
 - Use cases, repositories, stores, handlers, and presentation do not `import` worker files (`module-runtime-no-worker-imports`), and that includes a Vite `?worker` import. They start one with `new Worker(new URL('…', import.meta.url))`, which is a URL reference, not an import edge, and talk to it by message.
-- Every worker entry lives in `workers/` (or `src/infra/<area>/workers/` for cross-cutting infra). The `worker spawns` gate in `pnpm deps:validate` reads each spawn site, including `?worker` imports, and fails a target outside such a folder or one that is not a string literal ([boundary enforcement limits](./05-boundary-enforcement-limits.md)).
+- Every worker entry lives in `workers/` (or `src/infra/<area>/workers/` for cross-cutting infra). The `worker spawns` gate in `pnpm deps:validate` reads each spawn site, including `?worker` imports, and fails a target outside such a folder or one that is not a string literal ([boundary enforcement limits](./05-boundary-enforcement-limits.md)). Spawned infra worker entries and their local helper closure must resolve and stay independent of `src/app`, `src/modules`, `src/helpers` and desktop IPC. The gate rejects nonliteral dynamic imports there.
 - What a worker needs to share with the main thread goes in `models/` (protocol types, constants), where both sides may import it. `engine/` may import stateful worker-folder code that must also run synchronously on the main thread, such as an offline render path; that code touches no worker globals, and the worker entry stays the only file that does. Test doubles that run a worker entry in process live in `testing/`, because a spec in `useCases/` or `repositories/` that imports a worker trips `module-runtime-no-worker-imports`.
 
 ### `wasm/`

@@ -8,6 +8,7 @@
     "ledger-measurement.yml",
     "nightly-evidence-report.yml",
     "nightly.yml",
+    "project-fields.yml",
     "quantum-measurements.yml",
     "validation.yml",
     "wasm-artifacts.yml"
@@ -529,7 +530,7 @@
       },
       "heavy-gate": {
         "name": "HeavyGate",
-        "if": "${{ always() }}",
+        "if": "${{ !cancelled() }}",
         "needs": [
           "e2e",
           "e2e-report",
@@ -540,7 +541,7 @@
         "steps": [
           {
             "name": "Require selected browser jobs to succeed",
-            "if": "${{ always() }}",
+            "if": "${{ !cancelled() }}",
             "env": {
               "RESULTS": "${{ toJSON(needs) }}",
               "MATRIX": "${{ inputs.matrix }}",
@@ -1690,7 +1691,7 @@
       },
       "validation-gate": {
         "name": "Validation result",
-        "if": "${{ always() }}",
+        "if": "${{ !cancelled() }}",
         "needs": [
           "decide",
           "static",
@@ -1715,7 +1716,7 @@
         "steps": [
           {
             "name": "Require selected validation jobs to succeed",
-            "if": "${{ always() }}",
+            "if": "${{ !cancelled() }}",
             "env": {
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
@@ -3205,6 +3206,82 @@
               "FAILED_LEGS": "${{ needs.validate.outputs.failed_legs }}"
             },
             "run": "set -euo pipefail\n[[ \"$RUN_ID\" =~ ^[1-9][0-9]*$ ]]\n[[ \"$FAILED_LEGS\" =~ ^[A-Za-z0-9\\ \\(\\)/.,-]+$ ]]\ntitle='ci(nightly): health gates red on main'\nbody=$(printf 'The validated scheduled run against `main` failed.\\n\\nFailing jobs: %s\\n\\nhttps://github.com/jcosta33/sourdaw/actions/runs/%s\\n' \"$FAILED_LEGS\" \"$RUN_ID\")\nexisting=$(gh issue list --repo jcosta33/sourdaw --state open --search '\"ci(nightly): health gates red on main\" in:title' --json number --jq '.[0].number // empty')\nif [ -n \"$existing\" ]; then\n  gh issue comment \"$existing\" --repo jcosta33/sourdaw --body \"$body\"\nelse\n  gh issue create --repo jcosta33/sourdaw --title \"$title\" --body \"$body\" --label bug --label status:ready --label priority:P1\nfi\n"
+          }
+        ]
+      }
+    }
+  },
+  "project-fields.yml": {
+    "name": "Reconcile Sourdaw project fields",
+    "on": {
+      "issues": {
+        "types": [
+          "opened",
+          "reopened",
+          "labeled",
+          "unlabeled",
+          "milestoned",
+          "demilestoned",
+          "transferred"
+        ]
+      },
+      "schedule": [
+        {
+          "cron": "23 5,17 * * *"
+        }
+      ],
+      "push": {
+        "branches": [
+          "main"
+        ],
+        "paths": [
+          ".github/workflows/project-fields.yml",
+          "scripts/project_fields.py",
+          "scripts/test_project_fields.py"
+        ]
+      },
+      "workflow_dispatch": {
+        "inputs": {
+          "apply": {
+            "description": "Apply verified differences",
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    },
+    "permissions": {
+      "contents": "read"
+    },
+    "concurrency": {
+      "group": "project-fields-${{ github.event.issue.number || 'all' }}",
+      "cancel-in-progress": false
+    },
+    "jobs": {
+      "reconcile": {
+        "if": "github.repository == 'jcosta33/sourdaw' && github.ref == 'refs/heads/main'",
+        "runs-on": "ubuntu-24.04",
+        "timeout-minutes": 20,
+        "steps": [
+          {
+            "name": "Checkout trusted main",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Check project reconciliation",
+            "run": "python3 -B scripts/test_project_fields.py"
+          },
+          {
+            "name": "Reconcile open issues",
+            "env": {
+              "GH_TOKEN": "${{ secrets.SOURDAW_PROJECTS_TOKEN }}",
+              "ISSUE_NUMBER": "${{ github.event.issue.number }}",
+              "APPLY": "${{ github.event_name != 'workflow_dispatch' || inputs.apply }}"
+            },
+            "run": "if [[ -z \"$GH_TOKEN\" ]]; then\n  echo \"::error::Configure SOURDAW_PROJECTS_TOKEN for the project owner with project access.\"\n  exit 1\nfi\nargs=()\nif [[ -n \"$ISSUE_NUMBER\" ]]; then args+=(--issue \"$ISSUE_NUMBER\"); fi\nif [[ \"$APPLY\" == true ]]; then args+=(--apply); fi\npython3 -B scripts/project_fields.py \"${args[@]}\"\n"
           }
         ]
       }

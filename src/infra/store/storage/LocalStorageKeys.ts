@@ -114,6 +114,9 @@ export type LocalStorageKey =
     // Stores user-recorded macros in the legacy plain JSON format
     | 'sourdaw:macros'
 
+    // Stores project version history metadata without snapshot payloads
+    | 'sourdaw-version-control'
+
     // Stores user-created sound presets
     | 'sourdaw-user-presets'
 
