@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 
 const mocks = vi.hoisted(() => {
     const trackState = { value: null as unknown };
@@ -61,6 +62,7 @@ vi.mock('../../../stores/markerStore', async (importOriginal) => {
 });
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type Clip } from '../../../models/Track';
 import { createUndoableGlobalTimeOperation } from '../createUndoableGlobalTimeOperation';
 import { executeGlobalTimeOperation } from '../executeGlobalTimeOperation';
 import { setTimeOperationDependencies, type TimeOperationDependencies } from '../timeOperationDependencies';
@@ -104,23 +106,21 @@ function createClip(input: {
     endBeat: number;
     type?: 'audio' | 'midi';
     audioOffsetBeats?: number;
+    audioOffsetSeconds?: number;
     midiOffsetBeats?: number;
     loopEnabled?: boolean;
     loopLength?: number;
     loopOriginBeat?: number;
-}) {
-    return {
+    stretchMode?: Clip['stretchMode'];
+    stretchRatio?: number;
+}): Clip {
+    const clip: Clip = {
         id: input.id,
         trackId: input.trackId ?? 'track-1',
         name: input.id,
         startBeat: input.startBeat,
         endBeat: input.endBeat,
         type: input.type ?? 'midi',
-        ...(input.audioOffsetBeats === undefined ? {} : { audioOffsetBeats: input.audioOffsetBeats }),
-        ...(input.midiOffsetBeats === undefined ? {} : { midiOffsetBeats: input.midiOffsetBeats }),
-        ...(input.loopEnabled === undefined ? {} : { loopEnabled: input.loopEnabled }),
-        ...(input.loopLength === undefined ? {} : { loopLength: input.loopLength }),
-        ...(input.loopOriginBeat === undefined ? {} : { loopOriginBeat: input.loopOriginBeat }),
         fadeInBeats: 0,
         fadeOutBeats: 0,
         gain: 1,
@@ -128,6 +128,31 @@ function createClip(input: {
         locked: false,
         muted: false,
     };
+    if (input.audioOffsetBeats !== undefined) {
+        clip.audioOffsetBeats = input.audioOffsetBeats;
+    }
+    if (input.audioOffsetSeconds !== undefined) {
+        clip.audioOffsetSeconds = input.audioOffsetSeconds;
+    }
+    if (input.midiOffsetBeats !== undefined) {
+        clip.midiOffsetBeats = input.midiOffsetBeats;
+    }
+    if (input.loopEnabled !== undefined) {
+        clip.loopEnabled = input.loopEnabled;
+    }
+    if (input.loopLength !== undefined) {
+        clip.loopLength = input.loopLength;
+    }
+    if (input.loopOriginBeat !== undefined) {
+        clip.loopOriginBeat = input.loopOriginBeat;
+    }
+    if (input.stretchMode !== undefined) {
+        clip.stretchMode = input.stretchMode;
+    }
+    if (input.stretchRatio !== undefined) {
+        clip.stretchRatio = input.stretchRatio;
+    }
+    return clip;
 }
 
 function createTrack(
@@ -768,6 +793,94 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
         const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 9e307, durationBeats: 1 } });
         expect(result).toEqual(REJECTED);
         expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+    });
+
+    it('rejects insert cleanly when splitting a straddling audio clip overflows audioOffsetSeconds', () => {
+        const overflow = createClip({
+            id: 'overflow-sec',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetSeconds: Number.MAX_VALUE,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [overflow])] });
+        const deps = registerDependencies();
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 4 } });
+        expect(result).toEqual(REJECTED);
+        expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+    });
+
+    it('insert preserves loop phase and pass segments on a stretched looped straddling audio clip', () => {
+        const straddler = createClip({
+            id: 'stretched-loop',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetBeats: 0,
+            stretchMode: 'timestretch',
+            stretchRatio: 2,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 0,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [straddler])] });
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
+        registerDependencies();
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 5, durationBeats: 4 } });
+        expect(result.status).toBe('applied');
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const rightClip = next.tracks[0]!.clips[1]!;
+        expect(rightClip.loopOriginBeat).toBe(4);
+        expect(rightClip.audioLoopPassOriginBeat).toBe(4);
+
+        const secondsAtBeat = (beat: number) => beat * 0.5;
+        const preInsertSegments = projectAudioLoopPassSegments({
+            clip: straddler,
+            loopLengthBeats: 4,
+            iterationStartBeat: 5,
+            iterationEndBeat: 16,
+            stretchRatio: 2,
+            tempoAtClipStart: 120,
+            secondsAtBeat,
+        });
+        const postInsertSegments = projectAudioLoopPassSegments({
+            clip: rightClip,
+            loopLengthBeats: 4,
+            iterationStartBeat: 9,
+            iterationEndBeat: 20,
+            stretchRatio: 2,
+            tempoAtClipStart: 120,
+            secondsAtBeat,
+        });
+        expect(postInsertSegments).toEqual(preInsertSegments);
+    });
+
+    it('insert aligns right fragment audioOffsetBeats and audioOffsetSeconds across a tempo change', () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 't2', beat: 2, tempo: 60, curve: 'instant' },
+            ],
+        });
+        const straddler = createClip({
+            id: 'tempo-mapped',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetBeats: 0,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [straddler])] });
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue('ffffffff-ffff-4fff-8fff-ffffffffffff');
+        registerDependencies();
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 4 } });
+        expect(result.status).toBe('applied');
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const rightClip = next.tracks[0]!.clips[1]!;
+        expect(rightClip.audioOffsetSeconds).toBe(3);
+        expect(rightClip.audioOffsetBeats).toBe(6);
     });
 });
 

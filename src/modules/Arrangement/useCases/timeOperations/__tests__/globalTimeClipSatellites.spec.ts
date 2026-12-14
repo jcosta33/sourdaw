@@ -98,13 +98,25 @@ function setTracks(clips: ReturnType<typeof createClip>[]): void {
 }
 
 function createLane(input: { id: string; clipId?: string; beat: number }) {
-    return {
+    const lane: {
+        id: string;
+        trackId: string;
+        clipId?: string;
+        parameterId: string;
+        parameterName: string;
+        points: Array<{ beat: number; value: number; curve: 'linear'; tension: number }>;
+        objects: never[];
+        visible: boolean;
+        enabled: boolean;
+        collapsed: boolean;
+        minValue: number;
+        maxValue: number;
+    } = {
         id: input.id,
         trackId: 'track-1',
-        ...(input.clipId === undefined ? {} : { clipId: input.clipId }),
         parameterId: 'gain',
         parameterName: 'Gain',
-        points: [{ beat: input.beat, value: 0.5, curve: 'linear' as const, tension: 0 }],
+        points: [{ beat: input.beat, value: 0.5, curve: 'linear', tension: 0 }],
         objects: [],
         visible: true,
         enabled: true,
@@ -112,6 +124,10 @@ function createLane(input: { id: string; clipId?: string; beat: number }) {
         minValue: 0,
         maxValue: 1,
     };
+    if (input.clipId !== undefined) {
+        lane.clipId = input.clipId;
+    }
+    return lane;
 }
 
 function createGainEnvelope(clipId: string): ClipGainEnvelope {
@@ -396,6 +412,16 @@ describe('global time operations retire per-clip satellite data', () => {
             throw new Error('Expected right fragment clip id');
         }
 
+        const leftEnvelope = getEnvelope('straddler');
+        expect(leftEnvelope?.clipId).toBe('straddler');
+        expect(leftEnvelope?.points.map((point) => point.beatOffset)).toEqual([2, 4, 10]);
+        expect(leftEnvelope?.points.find((point) => point.beatOffset === 4)?.gainDb).toBe(-4.5);
+
+        expect(warpStates.get('straddler')).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-before', originalBeat: 1, warpedBeat: 1, origin: 'user', locked: false }],
+        });
+
         const rightEnvelope = getEnvelope(rightClipId);
         expect(rightEnvelope?.clipId).toBe(rightClipId);
         expect(rightEnvelope?.points.map((point) => point.beatOffset)).toEqual([-2, 0, 6]);
@@ -422,6 +448,11 @@ describe('global time operations retire per-clip satellite data', () => {
 
         transaction.redo();
 
+        expect(getEnvelope('straddler')).toEqual(leftEnvelope);
+        expect(warpStates.get('straddler')).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-before', originalBeat: 1, warpedBeat: 1, origin: 'user', locked: false }],
+        });
         expect(getEnvelope(rightClipId)).toEqual(rightEnvelope);
         expect(warpStates.get(rightClipId)).toEqual({
             ...initialWarp,
