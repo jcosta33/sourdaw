@@ -363,14 +363,12 @@ describe('reverseClip command routes', () => {
         it.each([
             ['another clip’s cached buffer', 'foreign', 'Audio buffer "foreign" already exists'],
             ['the clip’s own cached buffer', 'loaded', 'Audio buffer "loaded" already exists'],
-            ['an evicted buffer held by another clip', 'dangling', 'Audio buffer "dangling" already exists'],
-            ['a buffer held by a locked clip', 'locked-buf', 'Audio buffer "locked-buf" already exists'],
-            ['a whitespace-only reversed buffer id', '   ', 'The reversed buffer ID must not be blank'],
         ])(
             'refuses a supplied reversed buffer id naming %s, leaving the cache, clips, and undo history unchanged',
             async (_name, bufferId, reason) => {
                 const cachedBefore = getCachedAudioBuffer({ bufferId });
-                const samplesBefore = cachedBefore?.getChannelData(0).slice();
+                expect(cachedBefore).not.toBeNull();
+                const samplesBefore = cachedBefore!.getChannelData(0).slice();
                 const tracksBefore = JSON.stringify(trackStore.value);
 
                 let error: unknown;
@@ -379,8 +377,8 @@ describe('reverseClip command routes', () => {
                         type: 'reverseClip',
                         payload: { clipId: 'verse', reversedBufferId: bufferId },
                     });
-                } catch (err) {
-                    error = err;
+                } catch (error_) {
+                    error = error_;
                 }
 
                 expect(isAppActionConflictError(error)).toBe(true);
@@ -391,9 +389,39 @@ describe('reverseClip command routes', () => {
 
                 const cachedAfter = getCachedAudioBuffer({ bufferId });
                 expect(cachedAfter).toBe(cachedBefore);
-                if (samplesBefore) {
-                    expect(cachedAfter?.getChannelData(0)).toEqual(samplesBefore);
+                expect(cachedAfter?.getChannelData(0)).toEqual(samplesBefore);
+                expect(JSON.stringify(trackStore.value)).toBe(tracksBefore);
+                expect(undoHistoryStore.value?.past.length).toBe(0);
+            }
+        );
+
+        it.each([
+            ['an evicted buffer held by another clip', 'dangling', 'Audio buffer "dangling" already exists'],
+            ['a buffer held by a locked clip', 'locked-buf', 'Audio buffer "locked-buf" already exists'],
+            ['a whitespace-only reversed buffer id', '   ', 'The reversed buffer ID must not be blank'],
+        ])(
+            'refuses a supplied reversed buffer id naming %s, leaving the uncached slot, clips, and undo history unchanged',
+            async (_name, bufferId, reason) => {
+                expect(getCachedAudioBuffer({ bufferId })).toBeNull();
+                const tracksBefore = JSON.stringify(trackStore.value);
+
+                let error: unknown;
+                try {
+                    await executeAppAction({
+                        type: 'reverseClip',
+                        payload: { clipId: 'verse', reversedBufferId: bufferId },
+                    });
+                } catch (error_) {
+                    error = error_;
                 }
+
+                expect(isAppActionConflictError(error)).toBe(true);
+                expect(error).toMatchObject({
+                    name: 'AppActionConflictError',
+                    message: expect.stringContaining(reason),
+                });
+
+                expect(getCachedAudioBuffer({ bufferId })).toBeNull();
                 expect(JSON.stringify(trackStore.value)).toBe(tracksBefore);
                 expect(undoHistoryStore.value?.past.length).toBe(0);
             }
@@ -428,8 +456,8 @@ describe('reverseClip command routes', () => {
                     type: 'reverseClip',
                     payload: { clipId: 'verse', reversedBufferId: 'history-only' },
                 });
-            } catch (err) {
-                error = err;
+            } catch (error_) {
+                error = error_;
             }
 
             expect(isAppActionConflictError(error)).toBe(true);
@@ -510,8 +538,8 @@ describe('reverseClip command routes', () => {
                     type: 'reverseClip',
                     payload: { clipId: 'verse', reversedBufferId: 'inactive-shared' },
                 });
-            } catch (err) {
-                error = err;
+            } catch (error_) {
+                error = error_;
             }
 
             expect(isAppActionConflictError(error)).toBe(true);

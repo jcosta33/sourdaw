@@ -148,6 +148,24 @@ function readerEntrySeconds(clip: CanonicalClip): number {
 describe('reverseClip', () => {
     let mockCtx: any;
 
+    function stubCachedAudioBuffer(
+        bufferIds: readonly string[],
+        data: Float32Array = new Float32Array(4),
+        sampleRate = 44100
+    ): void {
+        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) => {
+            if (bufferIds.includes(bufferId)) {
+                return {
+                    numberOfChannels: 1,
+                    length: data.length,
+                    sampleRate,
+                    getChannelData: vi.fn(() => data),
+                };
+            }
+            return null;
+        });
+    }
+
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.resolveEligibleClipWriteTarget.mockReturnValue({
@@ -933,16 +951,7 @@ describe('reverseClip', () => {
         mocks.getTrackState.mockReturnValue({
             tracks: [{ id: 'track-1', clips: [{ id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' }] }],
         });
-        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
-            bufferId === 'buf1'
-                ? {
-                      numberOfChannels: 1,
-                      length: 4,
-                      sampleRate: 44100,
-                      getChannelData: vi.fn(() => new Float32Array(4)),
-                  }
-                : null
-        );
+        stubCachedAudioBuffer(['buf1']);
 
         const didWrite = reverseClip('c1', id);
 
@@ -957,16 +966,7 @@ describe('reverseClip', () => {
         mocks.getTrackState.mockReturnValue({
             tracks: [{ id: 'track-1', clips: [{ id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' }] }],
         });
-        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
-            bufferId === 'buf1' || bufferId === 'foreign'
-                ? {
-                      numberOfChannels: 1,
-                      length: 4,
-                      sampleRate: 44100,
-                      getChannelData: vi.fn(() => new Float32Array(4)),
-                  }
-                : null
-        );
+        stubCachedAudioBuffer(['buf1', 'foreign']);
 
         const didWrite = reverseClip('c1', existingId);
 
@@ -989,16 +989,7 @@ describe('reverseClip', () => {
                 },
             ],
         });
-        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
-            bufferId === 'buf1'
-                ? {
-                      numberOfChannels: 1,
-                      length: 4,
-                      sampleRate: 44100,
-                      getChannelData: vi.fn(() => new Float32Array(4)),
-                  }
-                : null
-        );
+        stubCachedAudioBuffer(['buf1']);
 
         const didWrite = reverseClip('c1', 'evicted-other');
 
@@ -1013,16 +1004,7 @@ describe('reverseClip', () => {
         mocks.getTrackState.mockReturnValue({
             tracks: [{ id: 'track-1', clips: [{ id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' }] }],
         });
-        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
-            bufferId === 'buf1'
-                ? {
-                      numberOfChannels: 1,
-                      length: 4,
-                      sampleRate: 44100,
-                      getChannelData: vi.fn(() => new Float32Array(4)),
-                  }
-                : null
-        );
+        stubCachedAudioBuffer(['buf1']);
         undoHistoryStore.set({
             past: [
                 {
@@ -1073,16 +1055,7 @@ describe('reverseClip', () => {
         mocks.getTrackState.mockReturnValue({
             tracks: [{ id: 'track-1', clips: [mockClip] }],
         });
-        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
-            bufferId === 'buf1'
-                ? {
-                      numberOfChannels: 1,
-                      length: 4,
-                      sampleRate: 44100,
-                      getChannelData: vi.fn(() => new Float32Array(4)),
-                  }
-                : null
-        );
+        stubCachedAudioBuffer(['buf1']);
         mocks.updateClip.mockImplementation(
             (_clipId: string, updater: (candidate: typeof mockClip) => typeof mockClip) => {
                 updater(mockClip);
@@ -1200,16 +1173,7 @@ describe('reverseClip', () => {
                     return true;
                 }
             );
-            mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
-                bufferId === clip.audioBufferId
-                    ? {
-                          numberOfChannels: 1,
-                          length: sourceSamples,
-                          sampleRate,
-                          getChannelData: vi.fn(() => originalData),
-                      }
-                    : null
-            );
+            stubCachedAudioBuffer([clip.audioBufferId], originalData, sampleRate);
             mockCtx.createBuffer.mockReturnValue({
                 numberOfChannels: 1,
                 length: sourceSamples,
