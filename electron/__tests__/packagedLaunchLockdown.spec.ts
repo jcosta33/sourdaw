@@ -15,6 +15,7 @@ import { commandChannel, SCAN_PLUGINS } from '../commands.js';
 import { NATIVE_ADDON_FILE, NATIVE_ADDON_PATH_ENV, NATIVE_SCAN_HELPER_FILE } from '../native.js';
 import { APP_ENTRY_URL } from '../protocol.js';
 import { SCAN_WORKER_COMMAND_ENV } from '../scanWorker.js';
+import { DEV_SERVER_URL_ENV } from '../security.js';
 
 import type { Session } from 'electron';
 
@@ -289,6 +290,11 @@ describe('packaged launch environment lockdown', () => {
         vi.stubEnv('SOURDAW_PLUGIN_SCAN_HELPER', '/tmp/evil-scan-helper');
 
         const window = await bootMain();
+        expect(console.warn).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Native commands are unavailable.')
+        );
+        expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining(NATIVE_ADDON_PATH_ENV));
         vi.useFakeTimers();
 
         expect(window.loadURL).toHaveBeenCalledExactlyOnceWith(APP_ENTRY_URL);
@@ -356,6 +362,7 @@ describe('packaged launch environment lockdown', () => {
 
         const window = await bootMain();
 
+        expect(console.warn).not.toHaveBeenCalled();
         expect(window.loadURL).toHaveBeenCalledExactlyOnceWith(APP_ENTRY_URL);
         expect(isNavigationBlocked(window, LOOPBACK_DEV_URL)).toBe(true);
         expect(checkPermission(LOOPBACK_DEV_URL)).toBe(false);
@@ -371,6 +378,9 @@ describe('packaged launch environment lockdown', () => {
 
         const window = await bootMain();
 
+        expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+            `[shell] ignored non-loopback or invalid ${DEV_SERVER_URL_ENV}; falling back to ${APP_ENTRY_URL}`
+        );
         expect(window.loadURL).toHaveBeenCalledExactlyOnceWith(APP_ENTRY_URL);
         expect(isNavigationBlocked(window, `${ATTACKER_ORIGIN}/`)).toBe(true);
         expect(checkPermission(APP_ENTRY_URL)).toBe(true);
@@ -390,6 +400,12 @@ describe('packaged launch environment lockdown', () => {
         vi.stubEnv('SOURDAW_PLUGIN_SCAN_HELPER', '/custom/dev-helper');
 
         const window = await bootMain();
+        expect(console.warn).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining(
+                `Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`
+            )
+        );
         vi.useFakeTimers();
 
         expect(window.loadURL).toHaveBeenCalledExactlyOnceWith(LOOPBACK_DEV_URL);
