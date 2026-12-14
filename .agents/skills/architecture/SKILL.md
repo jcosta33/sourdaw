@@ -16,6 +16,8 @@ description: >-
 
 A leaked boundary — presentation importing a foreign repository, a use case importing `presentations/`, a model climbing into the engine — surfaces months later as cascading rewrites and RT-unsafe paths.
 
+Keep high-frequency runtime telemetry separate from authoritative or editable state. Local presentation subscribers need a genuinely read-only surface containing only the telemetry they consume; do not project it by subscribing to a mixed store.
+
 ## Core rules
 
 ### 1. Cross-module imports only through contract-folder barrels
