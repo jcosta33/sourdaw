@@ -1,13 +1,13 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { getTransportHandlers } from '#/modules/Transport/useCases';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { getTransportHandlers } from '#/modules/Transport/useCases';
+
 import { internalReplayOwnerValidationByActionType } from '../../models/InternalReplayOwnerValidation';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
-import { registerHandlerMap, clearHandlerRegistry } from '../../stores/handlerRegistry';
 
 describe('loop and soloSafe session replay contracts and validation', () => {
     beforeEach(() => {
@@ -22,8 +22,8 @@ describe('loop and soloSafe session replay contracts and validation', () => {
     });
 
     it('maps restoreLoopRegion and restoreSoloSafe as required internal replay', () => {
-        expect(internalReplayOwnerValidationByActionType['restoreLoopRegion']).toBe('required');
-        expect(internalReplayOwnerValidationByActionType['restoreSoloSafe']).toBe('required');
+        expect(internalReplayOwnerValidationByActionType.restoreLoopRegion).toBe('required');
+        expect(internalReplayOwnerValidationByActionType.restoreSoloSafe).toBe('required');
     });
 
     it('includes internal replay and toggle contracts in getInternalUndoSessionReplayContracts and excludes executable commands', () => {
@@ -52,6 +52,13 @@ describe('loop and soloSafe session replay contracts and validation', () => {
         });
 
         it.each([
+            {
+                name: 'expected equals replacement',
+                payload: {
+                    expected: { loopStart: 0, loopEnd: 4, isLooping: true },
+                    replacement: { loopStart: 0, loopEnd: 4, isLooping: true },
+                },
+            },
             {
                 name: 'negative loopStart',
                 payload: {
@@ -87,7 +94,10 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                     replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
                 },
             },
-            { name: 'missing expected', payload: { replacement: { loopStart: 0, loopEnd: 0, isLooping: false } } },
+            {
+                name: 'missing expected',
+                payload: { replacement: { loopStart: 0, loopEnd: 0, isLooping: false } },
+            },
             {
                 name: 'extra property',
                 payload: {
@@ -109,6 +119,7 @@ describe('loop and soloSafe session replay contracts and validation', () => {
         });
 
         it.each([
+            { name: 'expected equals replacement', payload: { trackId: 'track-1', expected: true, replacement: true } },
             { name: 'empty trackId', payload: { trackId: '', expected: true, replacement: false } },
             { name: 'non-boolean expected', payload: { trackId: 'track-1', expected: 'true', replacement: false } },
             { name: 'non-boolean replacement', payload: { trackId: 'track-1', expected: true, replacement: 0 } },
@@ -126,7 +137,7 @@ describe('loop and soloSafe session replay contracts and validation', () => {
         it('validates setLoopRegion session entries and real describe outputs', () => {
             const handlers = getTransportHandlers();
             transportStore.set({ loopStart: 0, loopEnd: 0, isLooping: false });
-            const described = handlers.setLoopRegion.describe?.({
+            const described = handlers.setLoopRegion.describe({
                 type: 'setLoopRegion',
                 payload: { startBeat: 4, endBeat: 12 },
             });
@@ -134,8 +145,8 @@ describe('loop and soloSafe session replay contracts and validation', () => {
 
             const entry = {
                 action: { type: 'setLoopRegion', payload: { startBeat: 4, endBeat: 12 } },
-                inverseAction: described?.inverseAction,
-                redoAction: described?.redoAction,
+                inverseAction: described.inverseAction,
+                redoAction: described.redoAction,
             };
             expect(handlers.setLoopRegion.validateSessionEntry?.(entry)).toBe(true);
 
@@ -155,7 +166,7 @@ describe('loop and soloSafe session replay contracts and validation', () => {
         it('validates setLoopEnabled session entries and real describe outputs', () => {
             const handlers = getTransportHandlers();
             transportStore.set({ loopStart: 0, loopEnd: 0, isLooping: false });
-            const described = handlers.setLoopEnabled.describe?.({
+            const described = handlers.setLoopEnabled.describe({
                 type: 'setLoopEnabled',
                 payload: { enabled: true },
             });
@@ -163,29 +174,29 @@ describe('loop and soloSafe session replay contracts and validation', () => {
 
             const entry = {
                 action: { type: 'setLoopEnabled', payload: { enabled: true } },
-                inverseAction: described?.inverseAction,
-                redoAction: described?.redoAction,
+                inverseAction: described.inverseAction,
+                redoAction: described.redoAction,
             };
             expect(handlers.setLoopEnabled.validateSessionEntry?.(entry)).toBe(true);
 
             // Simple toggle case when loopStart/loopEnd are active and isLooping is false
             transportStore.set({ loopStart: 2, loopEnd: 6, isLooping: false });
-            const describedToggle = handlers.setLoopEnabled.describe?.({
+            const describedToggle = handlers.setLoopEnabled.describe({
                 type: 'setLoopEnabled',
                 payload: { enabled: true },
             });
             expect(describedToggle).toBeDefined();
             const entryToggle = {
                 action: { type: 'setLoopEnabled', payload: { enabled: true } },
-                inverseAction: describedToggle?.inverseAction,
-                redoAction: describedToggle?.redoAction,
+                inverseAction: describedToggle.inverseAction,
+                redoAction: describedToggle.redoAction,
             };
             expect(handlers.setLoopEnabled.validateSessionEntry?.(entryToggle)).toBe(true);
 
             const invalidEntry = {
                 action: { type: 'setLoopEnabled', payload: { enabled: false } },
-                inverseAction: described?.inverseAction,
-                redoAction: described?.redoAction,
+                inverseAction: described.inverseAction,
+                redoAction: described.redoAction,
             };
             expect(handlers.setLoopEnabled.validateSessionEntry?.(invalidEntry)).toBe(false);
         });
@@ -193,13 +204,13 @@ describe('loop and soloSafe session replay contracts and validation', () => {
         it('validates toggleLoop session entries and real describe outputs', () => {
             const handlers = getTransportHandlers();
             transportStore.set({ loopStart: 0, loopEnd: 4, isLooping: true });
-            const described = handlers.toggleLoop.describe?.({ type: 'toggleLoop' });
+            const described = handlers.toggleLoop.describe({ type: 'toggleLoop' });
             expect(described).toBeDefined();
 
             const entry = {
                 action: { type: 'toggleLoop', payload: undefined },
-                inverseAction: described?.inverseAction,
-                redoAction: described?.redoAction,
+                inverseAction: described.inverseAction,
+                redoAction: described.redoAction,
             };
             expect(handlers.toggleLoop.validateSessionEntry?.(entry)).toBe(true);
         });
@@ -213,7 +224,7 @@ describe('loop and soloSafe session replay contracts and validation', () => {
             };
             trackStore.set({ tracks: [track], selectedTrackId: track.id });
 
-            const described = arrangement.setSoloSafe.describe?.({
+            const described = arrangement.setSoloSafe.describe({
                 type: 'setSoloSafe',
                 payload: { trackId: track.id, soloSafe: true },
             });
@@ -221,8 +232,8 @@ describe('loop and soloSafe session replay contracts and validation', () => {
 
             const entry = {
                 action: { type: 'setSoloSafe', payload: { trackId: track.id, soloSafe: true } },
-                inverseAction: described?.inverseAction,
-                redoAction: described?.redoAction,
+                inverseAction: described.inverseAction,
+                redoAction: described.redoAction,
             };
             expect(arrangement.setSoloSafe.validateSessionEntry?.(entry)).toBe(true);
 
@@ -245,7 +256,7 @@ describe('loop and soloSafe session replay contracts and validation', () => {
             };
             trackStore.set({ tracks: [track], selectedTrackId: track.id });
 
-            const described = arrangement.toggleSoloSafe.describe?.({
+            const described = arrangement.toggleSoloSafe.describe({
                 type: 'toggleSoloSafe',
                 payload: { trackId: track.id },
             });
@@ -253,8 +264,8 @@ describe('loop and soloSafe session replay contracts and validation', () => {
 
             const entry = {
                 action: { type: 'toggleSoloSafe', payload: { trackId: track.id } },
-                inverseAction: described?.inverseAction,
-                redoAction: described?.redoAction,
+                inverseAction: described.inverseAction,
+                redoAction: described.redoAction,
             };
             expect(arrangement.toggleSoloSafe.validateSessionEntry?.(entry)).toBe(true);
         });

@@ -17,29 +17,29 @@ export const handleSetSoloSafe = createHandler<'setSoloSafe'>({
         );
     },
     describe: (action) => {
+        const label = action.payload.soloSafe ? 'Enable solo safe' : 'Disable solo safe';
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        if (!track) {
+            return { label, inverseAction: null, redoAction: action };
+        }
         return {
-            label: action.payload.soloSafe ? 'Enable solo safe' : 'Disable solo safe',
-            inverseAction: track
-                ? {
-                      type: 'restoreSoloSafe',
-                      payload: {
-                          trackId: track.id,
-                          expected: action.payload.soloSafe,
-                          replacement: track.soloSafe,
-                      },
-                  }
-                : null,
-            redoAction: track
-                ? {
-                      type: 'restoreSoloSafe',
-                      payload: {
-                          trackId: track.id,
-                          expected: track.soloSafe,
-                          replacement: action.payload.soloSafe,
-                      },
-                  }
-                : action,
+            label,
+            inverseAction: {
+                type: 'restoreSoloSafe',
+                payload: {
+                    trackId: track.id,
+                    expected: action.payload.soloSafe,
+                    replacement: track.soloSafe,
+                },
+            },
+            redoAction: {
+                type: 'restoreSoloSafe',
+                payload: {
+                    trackId: track.id,
+                    expected: track.soloSafe,
+                    replacement: action.payload.soloSafe,
+                },
+            },
         };
     },
     isNoop: (action) =>

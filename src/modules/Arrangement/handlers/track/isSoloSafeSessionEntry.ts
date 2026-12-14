@@ -3,7 +3,13 @@ import { isRecord } from '#/utils/structuralEquality';
 
 const RESTORE_SOLO_SAFE_KEYS = ['trackId', 'expected', 'replacement'] as const;
 
-export function isRestoreSoloSafePayload(payload: unknown): boolean {
+type RestoreSoloSafePayload = {
+    readonly trackId: string;
+    readonly expected: boolean;
+    readonly replacement: boolean;
+};
+
+export function isRestoreSoloSafePayload(payload: unknown): payload is RestoreSoloSafePayload {
     if (!isRecord(payload) || Object.keys(payload).length !== RESTORE_SOLO_SAFE_KEYS.length) {
         return false;
     }
@@ -12,12 +18,37 @@ export function isRestoreSoloSafePayload(payload: unknown): boolean {
         typeof trackId === 'string' &&
         trackId.length > 0 &&
         typeof expected === 'boolean' &&
-        typeof replacement === 'boolean'
+        typeof replacement === 'boolean' &&
+        expected !== replacement
     );
 }
 
+function extractRestoreSoloSafePair(
+    entry: HandlerSessionActionEntry,
+    trackId: string
+): { inv: RestoreSoloSafePayload; red: RestoreSoloSafePayload } | null {
+    const { inverseAction, redoAction } = entry;
+    if (
+        inverseAction?.type !== 'restoreSoloSafe' ||
+        redoAction?.type !== 'restoreSoloSafe' ||
+        !isRestoreSoloSafePayload(inverseAction.payload) ||
+        !isRestoreSoloSafePayload(redoAction.payload)
+    ) {
+        return null;
+    }
+    const inv = inverseAction.payload;
+    const red = redoAction.payload;
+    if (inv.trackId !== trackId || red.trackId !== trackId) {
+        return null;
+    }
+    if (red.expected !== inv.replacement || red.replacement !== inv.expected) {
+        return null;
+    }
+    return { inv, red };
+}
+
 export function isSetSoloSafeSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    const { action, inverseAction, redoAction } = entry;
+    const { action } = entry;
     if (action.type !== 'setSoloSafe' || !isRecord(action.payload)) {
         return false;
     }
@@ -25,33 +56,12 @@ export function isSetSoloSafeSessionEntry(entry: HandlerSessionActionEntry): boo
     if (typeof trackId !== 'string' || trackId.length === 0 || typeof soloSafe !== 'boolean') {
         return false;
     }
-
-    if (
-        !inverseAction ||
-        inverseAction.type !== 'restoreSoloSafe' ||
-        !isRestoreSoloSafePayload(inverseAction.payload)
-    ) {
-        return false;
-    }
-    if (!redoAction || redoAction.type !== 'restoreSoloSafe' || !isRestoreSoloSafePayload(redoAction.payload)) {
-        return false;
-    }
-
-    const inv = inverseAction.payload;
-    const red = redoAction.payload;
-
-    return (
-        inv.trackId === trackId &&
-        red.trackId === trackId &&
-        inv.expected === soloSafe &&
-        inv.replacement !== soloSafe &&
-        red.expected === inv.replacement &&
-        red.replacement === soloSafe
-    );
+    const pair = extractRestoreSoloSafePair(entry, trackId);
+    return pair !== null && pair.inv.expected === soloSafe && pair.inv.replacement !== soloSafe;
 }
 
 export function isToggleSoloSafeSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    const { action, inverseAction, redoAction } = entry;
+    const { action } = entry;
     if (action.type !== 'toggleSoloSafe' || !isRecord(action.payload)) {
         return false;
     }
@@ -59,26 +69,5 @@ export function isToggleSoloSafeSessionEntry(entry: HandlerSessionActionEntry): 
     if (typeof trackId !== 'string' || trackId.length === 0) {
         return false;
     }
-
-    if (
-        !inverseAction ||
-        inverseAction.type !== 'restoreSoloSafe' ||
-        !isRestoreSoloSafePayload(inverseAction.payload)
-    ) {
-        return false;
-    }
-    if (!redoAction || redoAction.type !== 'restoreSoloSafe' || !isRestoreSoloSafePayload(redoAction.payload)) {
-        return false;
-    }
-
-    const inv = inverseAction.payload;
-    const red = redoAction.payload;
-
-    return (
-        inv.trackId === trackId &&
-        red.trackId === trackId &&
-        inv.expected !== inv.replacement &&
-        red.expected === inv.replacement &&
-        red.replacement === inv.expected
-    );
+    return extractRestoreSoloSafePair(entry, trackId) !== null;
 }

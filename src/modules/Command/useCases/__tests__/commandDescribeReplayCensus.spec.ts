@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { parse } from '@typescript-eslint/parser';
-import { type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -113,7 +113,6 @@ type CensusInput = {
     readonly executableActionTypes: readonly string[];
     readonly handlerMapFiles: readonly string[];
     readonly contracts: readonly SessionActionContract[];
-    readonly virtualFiles?: ReadonlyMap<string, string>;
 };
 
 type CensusResult = {
@@ -129,10 +128,10 @@ function isAstNode(value: unknown): value is TSESTree.Node {
 function unwrapExpression(node: TSESTree.Node): TSESTree.Node {
     let current: TSESTree.Node = node;
     while (
-        current.type === 'TSAsExpression' ||
-        current.type === 'TSTypeAssertion' ||
-        current.type === 'TSSatisfiesExpression' ||
-        current.type === 'TSNonNullExpression'
+        current.type === AST_NODE_TYPES.TSAsExpression ||
+        current.type === AST_NODE_TYPES.TSTypeAssertion ||
+        current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+        current.type === AST_NODE_TYPES.TSNonNullExpression
     ) {
         current = current.expression;
     }
@@ -140,24 +139,24 @@ function unwrapExpression(node: TSESTree.Node): TSESTree.Node {
 }
 
 function getPropertyKeyName(key: TSESTree.Expression | TSESTree.PrivateIdentifier): string | null {
-    if (key.type === 'Identifier') {
+    if (key.type === AST_NODE_TYPES.Identifier) {
         return key.name;
     }
-    if (key.type === 'Literal' && typeof key.value === 'string') {
+    if (key.type === AST_NODE_TYPES.Literal && typeof key.value === 'string') {
         return key.value;
     }
     return null;
 }
 
 function getImportedName(imported: TSESTree.Identifier | TSESTree.StringLiteral): string {
-    return imported.type === 'Identifier' ? imported.name : imported.value;
+    return imported.type === AST_NODE_TYPES.Identifier ? imported.name : imported.value;
 }
 
 function isFunctionLikeNode(node: TSESTree.Node): node is FunctionLikeNode {
     return (
-        node.type === 'FunctionDeclaration' ||
-        node.type === 'FunctionExpression' ||
-        node.type === 'ArrowFunctionExpression'
+        node.type === AST_NODE_TYPES.FunctionDeclaration ||
+        node.type === AST_NODE_TYPES.FunctionExpression ||
+        node.type === AST_NODE_TYPES.ArrowFunctionExpression
     );
 }
 
@@ -197,15 +196,15 @@ function getKnownAppActionTypes(): Set<string> {
 
     visitAst(ast, (node) => {
         if (
-            node.type === 'VariableDeclarator' &&
-            node.id.type === 'Identifier' &&
+            node.type === AST_NODE_TYPES.VariableDeclarator &&
+            node.id.type === AST_NODE_TYPES.Identifier &&
             node.id.name === 'schemaIdByActionType' &&
             node.init
         ) {
             const init = unwrapExpression(node.init);
-            if (init.type === 'ObjectExpression') {
+            if (init.type === AST_NODE_TYPES.ObjectExpression) {
                 for (const prop of init.properties) {
-                    if (prop.type === 'Property' && !prop.computed) {
+                    if (prop.type === AST_NODE_TYPES.Property && !prop.computed) {
                         const keyName = getPropertyKeyName(prop.key);
                         if (keyName) {
                             types.add(keyName);
@@ -264,19 +263,19 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
         const reexports = new Map<string, { resolvedPath: string; exportedName: string }>();
 
         function recordStatementBindings(stmt: TSESTree.Statement): void {
-            if (stmt.type === 'VariableDeclaration') {
+            if (stmt.type === AST_NODE_TYPES.VariableDeclaration) {
                 for (const decl of stmt.declarations) {
-                    if (decl.id.type === 'Identifier' && decl.init) {
+                    if (decl.id.type === AST_NODE_TYPES.Identifier && decl.init) {
                         bindings.set(decl.id.name, decl.init);
                     }
                 }
-            } else if (stmt.type === 'FunctionDeclaration' && stmt.id) {
+            } else if (stmt.type === AST_NODE_TYPES.FunctionDeclaration) {
                 bindings.set(stmt.id.name, stmt);
             }
         }
 
         for (const stmt of ast.body) {
-            if (stmt.type === 'ImportDeclaration') {
+            if (stmt.type === AST_NODE_TYPES.ImportDeclaration) {
                 if (stmt.importKind === 'type') {
                     continue;
                 }
@@ -285,14 +284,14 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
                     continue;
                 }
                 for (const spec of stmt.specifiers) {
-                    if (spec.type === 'ImportSpecifier' && spec.importKind !== 'type') {
+                    if (spec.type === AST_NODE_TYPES.ImportSpecifier && spec.importKind !== 'type') {
                         imports.set(spec.local.name, {
                             resolvedPath,
                             importedName: getImportedName(spec.imported),
                         });
                     }
                 }
-            } else if (stmt.type === 'ExportNamedDeclaration') {
+            } else if (stmt.type === AST_NODE_TYPES.ExportNamedDeclaration) {
                 if (stmt.exportKind === 'type') {
                     continue;
                 }
@@ -349,7 +348,10 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
     }
 
     function collectReturnExpressions(fnNode: FunctionLikeNode): TSESTree.Node[] {
-        if (fnNode.type === 'ArrowFunctionExpression' && fnNode.body.type !== 'BlockStatement') {
+        if (
+            fnNode.type === AST_NODE_TYPES.ArrowFunctionExpression &&
+            fnNode.body.type !== AST_NODE_TYPES.BlockStatement
+        ) {
             return [fnNode.body];
         }
         const results: TSESTree.Node[] = [];
@@ -357,7 +359,7 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
             if (node !== fnNode && isFunctionLikeNode(node)) {
                 return false;
             }
-            if (node.type === 'ReturnStatement' && node.argument) {
+            if (node.type === AST_NODE_TYPES.ReturnStatement && node.argument) {
                 results.push(node.argument);
             }
             return undefined;
@@ -372,22 +374,22 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
     ): Map<string, { filePath: string; expr: TSESTree.Node }> {
         const result = new Map<string, { filePath: string; expr: TSESTree.Node }>();
         for (const prop of objExpr.properties) {
-            if (prop.type === 'Property' && !prop.computed) {
+            if (prop.type === AST_NODE_TYPES.Property && !prop.computed) {
                 const keyName = getPropertyKeyName(prop.key);
                 if (keyName) {
                     result.set(keyName, { filePath, expr: prop.value });
                 }
-            } else if (prop.type === 'SpreadElement') {
+            } else if (prop.type === AST_NODE_TYPES.SpreadElement) {
                 const spreadTarget = unwrapExpression(prop.argument);
-                if (spreadTarget.type === 'ObjectExpression') {
+                if (spreadTarget.type === AST_NODE_TYPES.ObjectExpression) {
                     for (const [k, v] of extractObjectProperties(filePath, spreadTarget, seen)) {
                         result.set(k, v);
                     }
-                } else if (spreadTarget.type === 'Identifier') {
+                } else if (spreadTarget.type === AST_NODE_TYPES.Identifier) {
                     const resolved = resolveSymbol(filePath, spreadTarget.name);
                     if (resolved) {
                         const resolvedNode = unwrapExpression(resolved.node);
-                        if (resolvedNode.type === 'ObjectExpression') {
+                        if (resolvedNode.type === AST_NODE_TYPES.ObjectExpression) {
                             const spreadKey = `${resolved.filePath}:${resolvedNode.range[0]}`;
                             if (!seen.has(spreadKey)) {
                                 seen.add(spreadKey);
@@ -411,11 +413,12 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
 
         for (const stmt of mod.ast.body) {
             let fnNode: FunctionLikeNode | null = null;
-            if (stmt.type === 'ExportNamedDeclaration' && stmt.declaration) {
-                if (stmt.declaration.type === 'FunctionDeclaration') {
+            if (stmt.type === AST_NODE_TYPES.ExportNamedDeclaration && stmt.declaration) {
+                if (stmt.declaration.type === AST_NODE_TYPES.FunctionDeclaration) {
                     fnNode = stmt.declaration;
-                } else if (stmt.declaration.type === 'VariableDeclaration') {
-                    const init = stmt.declaration.declarations[0]?.init;
+                } else if (stmt.declaration.type === AST_NODE_TYPES.VariableDeclaration) {
+                    const firstDecl = stmt.declaration.declarations.at(0);
+                    const init = firstDecl ? firstDecl.init : null;
                     if (init && isFunctionLikeNode(unwrapExpression(init))) {
                         fnNode = unwrapExpression(init) as FunctionLikeNode;
                     }
@@ -426,7 +429,7 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
             }
             for (const retExpr of collectReturnExpressions(fnNode)) {
                 const unwrapped = unwrapExpression(retExpr);
-                if (unwrapped.type === 'ObjectExpression') {
+                if (unwrapped.type === AST_NODE_TYPES.ObjectExpression) {
                     for (const [k, v] of extractObjectProperties(handlerMapFilePath, unwrapped)) {
                         map.set(k, v);
                     }
@@ -446,7 +449,7 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
         if (isFunctionLikeNode(unwrapped)) {
             return { filePath, fnNode: unwrapped, paramBindings };
         }
-        if (unwrapped.type === 'Identifier') {
+        if (unwrapped.type === AST_NODE_TYPES.Identifier) {
             const bound = paramBindings.get(unwrapped.name);
             if (bound) {
                 return resolveCallableTarget(bound.filePath, bound.expr, bound.paramBindings);
@@ -469,15 +472,18 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
         fnNode: FunctionLikeNode
     ): Map<string, BoundExpression> {
         const nextBindings = new Map<string, BoundExpression>();
-        fnNode.params.forEach((param, index) => {
-            const arg = callExpr.arguments[index];
-            if (!arg || arg.type === 'SpreadElement') {
-                return;
+        for (const [index, param] of fnNode.params.entries()) {
+            const arg = callExpr.arguments.at(index);
+            if (!arg || arg.type === AST_NODE_TYPES.SpreadElement) {
+                continue;
             }
             let paramId: TSESTree.Identifier | null = null;
-            if (param.type === 'Identifier') {
+            if (param.type === AST_NODE_TYPES.Identifier) {
                 paramId = param;
-            } else if (param.type === 'AssignmentPattern' && param.left.type === 'Identifier') {
+            } else if (
+                param.type === AST_NODE_TYPES.AssignmentPattern &&
+                param.left.type === AST_NODE_TYPES.Identifier
+            ) {
                 paramId = param.left;
             }
             if (paramId) {
@@ -487,7 +493,7 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
                     paramBindings: callerBindings,
                 });
             }
-        });
+        }
         return nextBindings;
     }
 
@@ -504,24 +510,24 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
         }
         visited.add(visitKey);
 
-        if (unwrapped.type === 'ObjectExpression') {
+        if (unwrapped.type === AST_NODE_TYPES.ObjectExpression) {
             const configs: HandlerConfigCandidate[] = [{ filePath, obj: unwrapped, paramBindings }];
             for (const prop of unwrapped.properties) {
-                if (prop.type === 'SpreadElement') {
+                if (prop.type === AST_NODE_TYPES.SpreadElement) {
                     configs.push(...resolveHandlerConfigs(filePath, prop.argument, paramBindings, visited));
                 }
             }
             return configs;
         }
 
-        if (unwrapped.type === 'ConditionalExpression') {
+        if (unwrapped.type === AST_NODE_TYPES.ConditionalExpression) {
             return [
                 ...resolveHandlerConfigs(filePath, unwrapped.consequent, paramBindings, visited),
                 ...resolveHandlerConfigs(filePath, unwrapped.alternate, paramBindings, visited),
             ];
         }
 
-        if (unwrapped.type === 'Identifier') {
+        if (unwrapped.type === AST_NODE_TYPES.Identifier) {
             const bound = paramBindings.get(unwrapped.name);
             if (bound) {
                 return resolveHandlerConfigs(bound.filePath, bound.expr, bound.paramBindings, visited);
@@ -533,11 +539,11 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
             return [];
         }
 
-        if (unwrapped.type === 'CallExpression') {
+        if (unwrapped.type === AST_NODE_TYPES.CallExpression) {
             const callee = unwrapExpression(unwrapped.callee);
-            if (callee.type === 'Identifier' && callee.name === 'createHandler') {
-                const firstArg = unwrapped.arguments[0];
-                if (firstArg && firstArg.type !== 'SpreadElement') {
+            if (callee.type === AST_NODE_TYPES.Identifier && callee.name === 'createHandler') {
+                const firstArg = unwrapped.arguments.at(0);
+                if (firstArg && firstArg.type !== AST_NODE_TYPES.SpreadElement) {
                     return resolveHandlerConfigs(filePath, firstArg, paramBindings, visited);
                 }
                 return [];
@@ -569,10 +575,10 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
         let assigns = false;
         visitAst(fnNode.body, (node) => {
             if (
-                node.type === 'AssignmentExpression' &&
-                node.left.type === 'MemberExpression' &&
+                node.type === AST_NODE_TYPES.AssignmentExpression &&
+                node.left.type === AST_NODE_TYPES.MemberExpression &&
                 !node.left.computed &&
-                node.left.property.type === 'Identifier' &&
+                node.left.property.type === AST_NODE_TYPES.Identifier &&
                 (node.left.property.name === 'inverseAction' || node.left.property.name === 'redoAction')
             ) {
                 assigns = true;
@@ -603,12 +609,16 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
             visitedFns.add(visitKey);
 
             visitAst(fnNode.body, (node) => {
-                if (node.type === 'ObjectExpression') {
+                if (node.type === AST_NODE_TYPES.ObjectExpression) {
                     for (const prop of node.properties) {
-                        if (prop.type === 'Property' && !prop.computed && getPropertyKeyName(prop.key) === 'type') {
+                        if (
+                            prop.type === AST_NODE_TYPES.Property &&
+                            !prop.computed &&
+                            getPropertyKeyName(prop.key) === 'type'
+                        ) {
                             const val = unwrapExpression(prop.value);
                             if (
-                                val.type === 'Literal' &&
+                                val.type === AST_NODE_TYPES.Literal &&
                                 typeof val.value === 'string' &&
                                 knownActionTypes.has(val.value) &&
                                 val.value !== actionType
@@ -620,9 +630,9 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
                     return undefined;
                 }
 
-                if (node.type === 'CallExpression') {
+                if (node.type === AST_NODE_TYPES.CallExpression) {
                     const callee = unwrapExpression(node.callee);
-                    if (callee.type === 'Identifier') {
+                    if (callee.type === AST_NODE_TYPES.Identifier) {
                         const mod = getModuleInfo(filePath);
                         const bound = paramBindings.get(callee.name);
                         if (bound) {
@@ -650,13 +660,13 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
                             }
                         }
                     } else if (
-                        callee.type === 'MemberExpression' &&
+                        callee.type === AST_NODE_TYPES.MemberExpression &&
                         !callee.computed &&
-                        callee.property.type === 'Identifier'
+                        callee.property.type === AST_NODE_TYPES.Identifier
                     ) {
                         const methodName = callee.property.name;
                         const obj = unwrapExpression(callee.object);
-                        if (obj.type === 'Identifier') {
+                        if (obj.type === AST_NODE_TYPES.Identifier) {
                             const mod = getModuleInfo(filePath);
                             const canInspectObject =
                                 paramBindings.has(obj.name) ||
@@ -668,7 +678,7 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
                                 for (const objConfig of objConfigs) {
                                     for (const prop of objConfig.obj.properties) {
                                         if (
-                                            prop.type === 'Property' &&
+                                            prop.type === AST_NODE_TYPES.Property &&
                                             !prop.computed &&
                                             getPropertyKeyName(prop.key) === methodName
                                         ) {
@@ -695,7 +705,11 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
 
         for (const config of configs) {
             for (const prop of config.obj.properties) {
-                if (prop.type === 'Property' && !prop.computed && getPropertyKeyName(prop.key) === 'describe') {
+                if (
+                    prop.type === AST_NODE_TYPES.Property &&
+                    !prop.computed &&
+                    getPropertyKeyName(prop.key) === 'describe'
+                ) {
                     const target = resolveCallableTarget(config.filePath, prop.value, config.paramBindings);
                     if (target) {
                         walkFunction(target.filePath, target.fnNode, target.paramBindings);
@@ -722,14 +736,14 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
         return configs.some((config) =>
             config.obj.properties.some(
                 (prop) =>
-                    prop.type === 'Property' &&
+                    prop.type === AST_NODE_TYPES.Property &&
                     !prop.computed &&
                     getPropertyKeyName(prop.key) === 'validateSessionEntry'
             )
         );
     }
 
-    function runCensus(input: Omit<CensusInput, 'virtualFiles'>): CensusResult {
+    function runCensus(input: CensusInput): CensusResult {
         const handlerByActionType = new Map<string, { filePath: string; expr: TSESTree.Node }>();
         for (const handlerMapFile of input.handlerMapFiles) {
             const absPath = handlerMapFile.startsWith('/') ? handlerMapFile : resolve(WORKTREE_ROOT, handlerMapFile);
@@ -918,60 +932,60 @@ describe('command describe replay census and mutation self-test', () => {
         const contractsByType = new Map(getInternalUndoSessionReplayContracts().map((c) => [c.actionType, c]));
 
         const setLoopAction = { type: 'setLoopRegion' as const, payload: { startBeat: 2, endBeat: 10 } };
-        const setLoopDesc = transport.setLoopRegion.describe?.(setLoopAction);
-        expect(setLoopDesc?.inverseAction?.type).toBe('restoreLoopRegion');
-        expect(contractsByType.get('restoreLoopRegion')?.validateArguments(setLoopDesc?.inverseAction?.payload)).toBe(
+        const setLoopDesc = transport.setLoopRegion.describe(setLoopAction);
+        expect(setLoopDesc.inverseAction?.type).toBe('restoreLoopRegion');
+        expect(contractsByType.get('restoreLoopRegion')?.validateArguments(setLoopDesc.inverseAction?.payload)).toBe(
             true
         );
         const setLoopEntry: HandlerSessionActionEntry = {
             action: setLoopAction,
-            inverseAction: setLoopDesc?.inverseAction ?? null,
-            redoAction: setLoopDesc?.redoAction,
+            inverseAction: setLoopDesc.inverseAction,
+            redoAction: setLoopDesc.redoAction,
         };
         expect(getExecutableCommandRegistration('setLoopRegion').sessionEntryValidator?.(setLoopEntry)).toBe(true);
 
         const setLoopEnabledAction = { type: 'setLoopEnabled' as const, payload: { enabled: true } };
-        const setLoopEnabledDesc = transport.setLoopEnabled.describe?.(setLoopEnabledAction);
-        expect(setLoopEnabledDesc?.inverseAction?.type).toBe('restoreLoopRegion');
+        const setLoopEnabledDesc = transport.setLoopEnabled.describe(setLoopEnabledAction);
+        expect(setLoopEnabledDesc.inverseAction?.type).toBe('restoreLoopRegion');
         const setLoopEnabledEntry: HandlerSessionActionEntry = {
             action: setLoopEnabledAction,
-            inverseAction: setLoopEnabledDesc?.inverseAction ?? null,
-            redoAction: setLoopEnabledDesc?.redoAction,
+            inverseAction: setLoopEnabledDesc.inverseAction,
+            redoAction: setLoopEnabledDesc.redoAction,
         };
         expect(getExecutableCommandRegistration('setLoopEnabled').sessionEntryValidator?.(setLoopEnabledEntry)).toBe(
             true
         );
 
         const toggleLoopAction = { type: 'toggleLoop' as const };
-        const toggleLoopDesc = transport.toggleLoop.describe?.(toggleLoopAction);
-        expect(toggleLoopDesc?.inverseAction?.type).toBe('restoreLoopRegion');
+        const toggleLoopDesc = transport.toggleLoop.describe(toggleLoopAction);
+        expect(toggleLoopDesc.inverseAction?.type).toBe('restoreLoopRegion');
         const toggleLoopEntry: HandlerSessionActionEntry = {
             action: toggleLoopAction,
-            inverseAction: toggleLoopDesc?.inverseAction ?? null,
-            redoAction: toggleLoopDesc?.redoAction,
+            inverseAction: toggleLoopDesc.inverseAction,
+            redoAction: toggleLoopDesc.redoAction,
         };
         expect(contractsByType.get('toggleLoop')?.validateEntry?.(toggleLoopEntry)).toBe(true);
 
         const setSoloSafeAction = { type: 'setSoloSafe' as const, payload: { trackId: track.id, soloSafe: true } };
-        const setSoloSafeDesc = arrangement.setSoloSafe.describe?.(setSoloSafeAction);
-        expect(setSoloSafeDesc?.inverseAction?.type).toBe('restoreSoloSafe');
-        expect(contractsByType.get('restoreSoloSafe')?.validateArguments(setSoloSafeDesc?.inverseAction?.payload)).toBe(
+        const setSoloSafeDesc = arrangement.setSoloSafe.describe(setSoloSafeAction);
+        expect(setSoloSafeDesc.inverseAction?.type).toBe('restoreSoloSafe');
+        expect(contractsByType.get('restoreSoloSafe')?.validateArguments(setSoloSafeDesc.inverseAction?.payload)).toBe(
             true
         );
         const setSoloSafeEntry: HandlerSessionActionEntry = {
             action: setSoloSafeAction,
-            inverseAction: setSoloSafeDesc?.inverseAction ?? null,
-            redoAction: setSoloSafeDesc?.redoAction,
+            inverseAction: setSoloSafeDesc.inverseAction,
+            redoAction: setSoloSafeDesc.redoAction,
         };
         expect(getExecutableCommandRegistration('setSoloSafe').sessionEntryValidator?.(setSoloSafeEntry)).toBe(true);
 
         const toggleSoloSafeAction = { type: 'toggleSoloSafe' as const, payload: { trackId: track.id } };
-        const toggleSoloSafeDesc = arrangement.toggleSoloSafe.describe?.(toggleSoloSafeAction);
-        expect(toggleSoloSafeDesc?.inverseAction?.type).toBe('restoreSoloSafe');
+        const toggleSoloSafeDesc = arrangement.toggleSoloSafe.describe(toggleSoloSafeAction);
+        expect(toggleSoloSafeDesc.inverseAction?.type).toBe('restoreSoloSafe');
         const toggleSoloSafeEntry: HandlerSessionActionEntry = {
             action: toggleSoloSafeAction,
-            inverseAction: toggleSoloSafeDesc?.inverseAction ?? null,
-            redoAction: toggleSoloSafeDesc?.redoAction,
+            inverseAction: toggleSoloSafeDesc.inverseAction,
+            redoAction: toggleSoloSafeDesc.redoAction,
         };
         expect(contractsByType.get('toggleSoloSafe')?.validateEntry?.(toggleSoloSafeEntry)).toBe(true);
     });

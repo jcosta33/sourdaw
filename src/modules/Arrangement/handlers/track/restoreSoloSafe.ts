@@ -21,9 +21,7 @@ export const handleRestoreSoloSafe = createHandler<'restoreSoloSafe'>({
         );
     },
     describe: () => ({ label: 'Restore solo-safe state', inverseAction: null }),
-    isNoop: (action) =>
-        getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.soloSafe ===
-        action.payload.replacement,
+    canReportConflict: true,
     undoable: false,
     validateSessionActionArguments: isRestoreSoloSafePayload,
 });

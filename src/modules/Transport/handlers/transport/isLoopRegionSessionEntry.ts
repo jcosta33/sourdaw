@@ -9,6 +9,12 @@ export type LoopRegion = {
 
 const LOOP_REGION_KEYS = ['loopStart', 'loopEnd', 'isLooping'] as const;
 
+export function normalizeLoopRegionBounds(startBeat: number, endBeat: number): { loopStart: number; loopEnd: number } {
+    const loopStart = Math.max(0, Math.min(startBeat, endBeat));
+    const loopEnd = Math.max(loopStart, startBeat, endBeat);
+    return { loopStart, loopEnd };
+}
+
 export function isValidLoopRegion(value: unknown): value is LoopRegion {
     if (!isRecord(value) || Object.keys(value).length !== LOOP_REGION_KEYS.length) {
         return false;
@@ -26,6 +32,10 @@ export function isValidLoopRegion(value: unknown): value is LoopRegion {
     );
 }
 
+function loopRegionsEqual(a: LoopRegion, b: LoopRegion): boolean {
+    return a.loopStart === b.loopStart && a.loopEnd === b.loopEnd && a.isLooping === b.isLooping;
+}
+
 export function isRestoreLoopRegionPayload(
     payload: unknown
 ): payload is { expected: LoopRegion; replacement: LoopRegion } {
@@ -33,18 +43,37 @@ export function isRestoreLoopRegionPayload(
         isRecord(payload) &&
         Object.keys(payload).length === 2 &&
         isValidLoopRegion(payload.expected) &&
-        isValidLoopRegion(payload.replacement)
+        isValidLoopRegion(payload.replacement) &&
+        !loopRegionsEqual(payload.expected, payload.replacement)
     );
 }
 
-function loopRegionsEqual(a: LoopRegion, b: LoopRegion): boolean {
-    return a.loopStart === b.loopStart && a.loopEnd === b.loopEnd && a.isLooping === b.isLooping;
+function extractRestoreLoopPair(entry: HandlerSessionActionEntry): { before: LoopRegion; after: LoopRegion } | null {
+    const { inverseAction, redoAction } = entry;
+    if (
+        inverseAction?.type !== 'restoreLoopRegion' ||
+        redoAction?.type !== 'restoreLoopRegion' ||
+        !isRestoreLoopRegionPayload(inverseAction.payload) ||
+        !isRestoreLoopRegionPayload(redoAction.payload)
+    ) {
+        return null;
+    }
+    const before = inverseAction.payload.replacement;
+    const after = inverseAction.payload.expected;
+    if (
+        !loopRegionsEqual(redoAction.payload.expected, before) ||
+        !loopRegionsEqual(redoAction.payload.replacement, after)
+    ) {
+        return null;
+    }
+    return { before, after };
 }
 
-export function isSetLoopRegionSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    const { action, inverseAction, redoAction } = entry;
+function readSetLoopRegionBeats(
+    action: HandlerSessionActionEntry['action']
+): { loopStart: number; loopEnd: number } | null {
     if (action.type !== 'setLoopRegion' || !isRecord(action.payload)) {
-        return false;
+        return null;
     }
     const { startBeat, endBeat } = action.payload;
     if (
@@ -53,125 +82,82 @@ export function isSetLoopRegionSessionEntry(entry: HandlerSessionActionEntry): b
         typeof endBeat !== 'number' ||
         !Number.isFinite(endBeat)
     ) {
+        return null;
+    }
+    return normalizeLoopRegionBounds(startBeat, endBeat);
+}
+
+export function isSetLoopRegionSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    const normalized = readSetLoopRegionBeats(entry.action);
+    const pair = extractRestoreLoopPair(entry);
+    if (!normalized || !pair) {
         return false;
     }
-    const normalizedStart = Math.max(0, Math.min(startBeat, endBeat));
-    const normalizedEnd = Math.max(startBeat, endBeat);
-
-    if (
-        !inverseAction ||
-        inverseAction.type !== 'restoreLoopRegion' ||
-        !isRestoreLoopRegionPayload(inverseAction.payload)
-    ) {
-        return false;
-    }
-    if (!redoAction || redoAction.type !== 'restoreLoopRegion' || !isRestoreLoopRegionPayload(redoAction.payload)) {
-        return false;
-    }
-
-    const before = inverseAction.payload.replacement;
-    const after = inverseAction.payload.expected;
-
-    if (
-        after.loopStart !== normalizedStart ||
-        after.loopEnd !== normalizedEnd ||
-        after.isLooping !== before.isLooping
-    ) {
-        return false;
-    }
-    if (before.loopStart === after.loopStart && before.loopEnd === after.loopEnd) {
-        return false; // no-op
-    }
-
+    const { before, after } = pair;
+    const expectedIsLooping = before.isLooping && normalized.loopEnd > normalized.loopStart;
     return (
-        loopRegionsEqual(redoAction.payload.expected, before) && loopRegionsEqual(redoAction.payload.replacement, after)
+        after.loopStart === normalized.loopStart &&
+        after.loopEnd === normalized.loopEnd &&
+        after.isLooping === expectedIsLooping &&
+        !loopRegionsEqual(before, after)
+    );
+}
+
+function isPlainToggleLoopEnabledEntry(entry: HandlerSessionActionEntry, enabled: boolean): boolean {
+    const { inverseAction, redoAction } = entry;
+    return (
+        inverseAction?.type === 'setLoopEnabled' &&
+        redoAction === undefined &&
+        isRecord(inverseAction.payload) &&
+        typeof inverseAction.payload.enabled === 'boolean' &&
+        inverseAction.payload.enabled !== enabled
+    );
+}
+
+function isEmptyRegionEnableLoopEntry(entry: HandlerSessionActionEntry, enabled: boolean): boolean {
+    if (!enabled) {
+        return false;
+    }
+    const pair = extractRestoreLoopPair(entry);
+    if (!pair) {
+        return false;
+    }
+    const { before, after } = pair;
+    return (
+        before.isLooping === false &&
+        before.loopEnd <= before.loopStart &&
+        after.isLooping === true &&
+        after.loopStart === 0 &&
+        after.loopEnd > after.loopStart
     );
 }
 
 export function isSetLoopEnabledSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    const { action, inverseAction, redoAction } = entry;
+    const { action } = entry;
     if (action.type !== 'setLoopEnabled' || !isRecord(action.payload) || typeof action.payload.enabled !== 'boolean') {
         return false;
     }
     const enabled = action.payload.enabled;
+    return isPlainToggleLoopEnabledEntry(entry, enabled) || isEmptyRegionEnableLoopEntry(entry, enabled);
+}
 
-    if (!inverseAction) {
+function hasValidToggleLoopTransition(before: LoopRegion, after: LoopRegion): boolean {
+    if (after.isLooping !== !before.isLooping) {
         return false;
     }
-
-    if (inverseAction.type === 'setLoopEnabled') {
-        return (
-            redoAction === undefined &&
-            isRecord(inverseAction.payload) &&
-            typeof inverseAction.payload.enabled === 'boolean' &&
-            inverseAction.payload.enabled !== enabled
-        );
+    if (!after.isLooping) {
+        return after.loopStart === before.loopStart && after.loopEnd === before.loopEnd;
     }
-
-    if (inverseAction.type === 'restoreLoopRegion') {
-        if (enabled !== true || !redoAction || redoAction.type !== 'restoreLoopRegion') {
-            return false;
-        }
-        if (!isRestoreLoopRegionPayload(inverseAction.payload) || !isRestoreLoopRegionPayload(redoAction.payload)) {
-            return false;
-        }
-        const before = inverseAction.payload.replacement;
-        const after = inverseAction.payload.expected;
-        if (before.isLooping !== false || before.loopEnd > before.loopStart) {
-            return false;
-        }
-        if (after.isLooping !== true || after.loopStart !== 0 || after.loopEnd <= after.loopStart) {
-            return false;
-        }
-        return (
-            loopRegionsEqual(redoAction.payload.expected, before) &&
-            loopRegionsEqual(redoAction.payload.replacement, after)
-        );
-    }
-
-    return false;
+    const sameRegion = after.loopStart === before.loopStart && after.loopEnd === before.loopEnd;
+    const defaultRegion = before.loopEnd <= before.loopStart && after.loopStart === 0 && after.loopEnd > 0;
+    return sameRegion || defaultRegion;
 }
 
 export function isToggleLoopSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    const { action, inverseAction, redoAction } = entry;
-    if (action.type !== 'toggleLoop' || action.payload !== undefined) {
+    const rawAction: { payload?: unknown } = entry.action;
+    if (entry.action.type !== 'toggleLoop' || rawAction.payload !== undefined) {
         return false;
     }
-
-    if (
-        !inverseAction ||
-        inverseAction.type !== 'restoreLoopRegion' ||
-        !isRestoreLoopRegionPayload(inverseAction.payload)
-    ) {
-        return false;
-    }
-    if (!redoAction || redoAction.type !== 'restoreLoopRegion' || !isRestoreLoopRegionPayload(redoAction.payload)) {
-        return false;
-    }
-
-    const before = inverseAction.payload.replacement;
-    const after = inverseAction.payload.expected;
-
-    const beforeLooping = before.isLooping;
-    const afterLooping = after.isLooping;
-
-    if (afterLooping !== !beforeLooping) {
-        return false;
-    }
-
-    if (!afterLooping) {
-        if (after.loopStart !== before.loopStart || after.loopEnd !== before.loopEnd) {
-            return false;
-        }
-    } else {
-        const sameRegion = after.loopStart === before.loopStart && after.loopEnd === before.loopEnd;
-        const defaultRegion = before.loopEnd <= before.loopStart && after.loopStart === 0 && after.loopEnd > 0;
-        if (!sameRegion && !defaultRegion) {
-            return false;
-        }
-    }
-
-    return (
-        loopRegionsEqual(redoAction.payload.expected, before) && loopRegionsEqual(redoAction.payload.replacement, after)
-    );
+    const pair = extractRestoreLoopPair(entry);
+    return pair !== null && hasValidToggleLoopTransition(pair.before, pair.after);
 }

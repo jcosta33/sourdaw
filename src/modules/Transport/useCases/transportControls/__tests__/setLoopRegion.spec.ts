@@ -20,7 +20,7 @@ describe('setLoopRegion', () => {
 
     it('should set loop bounds and enable looping', () => {
         const update = vi.fn();
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
         vi.mocked(updateTransportState).mockImplementation(update);
 
         setLoopRegion(4, 16);
@@ -50,7 +50,7 @@ describe('setLoopRegion', () => {
 
     it('should normalise an inverted region into an ordered forward span', () => {
         const update = vi.fn();
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
         vi.mocked(updateTransportState).mockImplementation(update);
 
         setLoopRegion(16, 4);
@@ -62,7 +62,7 @@ describe('setLoopRegion', () => {
 
     it('should not enable looping for a degenerate zero-length region', () => {
         const update = vi.fn();
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
         vi.mocked(updateTransportState).mockImplementation(update);
 
         setLoopRegion(8, 8);
@@ -73,11 +73,34 @@ describe('setLoopRegion', () => {
 
     it('should clamp a negative start to the timeline origin', () => {
         const update = vi.fn();
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
         vi.mocked(updateTransportState).mockImplementation(update);
 
         setLoopRegion(-4, 8);
 
         expect(update).toHaveBeenCalledWith({ loopStart: 0, loopEnd: 8, isLooping: true });
+    });
+
+    it('should clamp both negative bounds to zero without inverting loopEnd below loopStart', () => {
+        const update = vi.fn();
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, isLooping: true });
+        vi.mocked(updateTransportState).mockImplementation(update);
+
+        setLoopRegion(-8, -4);
+
+        expect(update).toHaveBeenCalledWith({ loopStart: 0, loopEnd: 0, isLooping: false });
+    });
+
+    it('should disable looping when setting a degenerate or negative region with enableLooping false', () => {
+        const update = vi.fn();
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, isLooping: true });
+        vi.mocked(updateTransportState).mockImplementation(update);
+
+        setLoopRegion(8, 8, false);
+        expect(update).toHaveBeenCalledWith({ loopStart: 8, loopEnd: 8, isLooping: false });
+
+        update.mockClear();
+        setLoopRegion(-8, -4, false);
+        expect(update).toHaveBeenCalledWith({ loopStart: 0, loopEnd: 0, isLooping: false });
     });
 });

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -29,6 +30,12 @@ import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
@@ -44,6 +51,12 @@ import { undo } from '../undo';
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 const PROJECT_ID = 'loop-solosafe-session-undo-project';
 const TRACK_ID = 'track-vocal';
+
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
 
 function primeProject(): void {
     const track = {
@@ -166,6 +179,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        setNotificationEventBus(createEventBus<NotificationEvents>());
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         clearUndoHistory();
         registerProduction();
@@ -214,6 +228,32 @@ describe('loop and soloSafe undo entries in session reload', () => {
             }),
             expectedInitial: { loopStart: 2, loopEnd: 6, isLooping: true },
             expectedChanged: { loopStart: 8, loopEnd: 16, isLooping: true },
+        },
+        {
+            name: 'setLoopRegion equal beats clearing active isLooping',
+            initialState: { loopStart: 4, loopEnd: 12, isLooping: true },
+            action: { type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 8 } },
+            forward: 'setLoopRegion',
+            checkState: () => ({
+                loopStart: transportStore.value?.loopStart,
+                loopEnd: transportStore.value?.loopEnd,
+                isLooping: transportStore.value?.isLooping,
+            }),
+            expectedInitial: { loopStart: 4, loopEnd: 12, isLooping: true },
+            expectedChanged: { loopStart: 8, loopEnd: 8, isLooping: false },
+        },
+        {
+            name: 'setLoopRegion both-negative beats clearing active isLooping',
+            initialState: { loopStart: 4, loopEnd: 12, isLooping: true },
+            action: { type: 'setLoopRegion', payload: { startBeat: -8, endBeat: -4 } },
+            forward: 'setLoopRegion',
+            checkState: () => ({
+                loopStart: transportStore.value?.loopStart,
+                loopEnd: transportStore.value?.loopEnd,
+                isLooping: transportStore.value?.isLooping,
+            }),
+            expectedInitial: { loopStart: 4, loopEnd: 12, isLooping: true },
+            expectedChanged: { loopStart: 0, loopEnd: 0, isLooping: false },
         },
         {
             name: 'setLoopEnabled on empty region',
@@ -411,4 +451,31 @@ describe('loop and soloSafe undo entries in session reload', () => {
             expect(pastTypes()).toEqual(['setTrackColor']);
         }
     );
+
+    it('conflicts on post-reload undo when a peer reverted soloSafe to the replacement value', async () => {
+        primeProject();
+        flushAutomergeStorageWrites();
+        reconcile();
+
+        await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#ff5500' } });
+        await executeAppAction({ type: 'setSoloSafe', payload: { trackId: TRACK_ID, soloSafe: true } });
+
+        const savedTypes = reloadSavedProject();
+        expect(savedTypes).toEqual(['setTrackColor', 'setSoloSafe']);
+        expect(pastTypes()).toEqual(['setTrackColor', 'setSoloSafe']);
+        expect(getSoloSafe()).toBe(true);
+
+        // Simulate a collaborator reverting soloSafe back to false (matching replacement).
+        const tracks = trackStore.value?.tracks ?? [];
+        trackStore.set({
+            tracks: tracks.map((t) => (t.id === TRACK_ID ? { ...t, soloSafe: false } : t)),
+            selectedTrackId: null,
+        });
+        flushAutomergeStorageWrites();
+
+        const result = await undo();
+        expect(result.headConsumed).toBe(false);
+        expect(getSoloSafe()).toBe(false);
+        expect(pastTypes()).toEqual(['setTrackColor', 'setSoloSafe']);
+    });
 });

@@ -27,9 +27,10 @@ function createInternalReplayContract(actionType: InternalReplayActionType): Ses
             if (!validateVersionedCommandArguments(actionType, payload)) {
                 return false;
             }
-            return ownerValidation === 'optional'
-                ? (ownerValidator?.(payload) ?? true)
-                : ownerValidator?.(payload) === true;
+            if (ownerValidation === 'optional') {
+                return ownerValidator?.(payload) ?? true;
+            }
+            return ownerValidator?.(payload) === true;
         },
     };
 }
@@ -152,6 +153,15 @@ function createVerticalZoomReplayContracts(): readonly SessionActionContract[] {
     return [createOwnerEntryReplayContract('zoomTracksVertical'), createInternalReplayContract('restoreTrackHeights')];
 }
 
+function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('toggleLoop'),
+        createOwnerEntryReplayContract('toggleSoloSafe'),
+        createInternalReplayContract('restoreLoopRegion'),
+        createInternalReplayContract('restoreSoloSafe'),
+    ];
+}
+
 /**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
@@ -204,8 +214,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
-        createOwnerEntryReplayContract('toggleLoop'),
-        createOwnerEntryReplayContract('toggleSoloSafe'),
+        ...createLoopAndSoloSafeReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
@@ -245,7 +254,5 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('restoreTrackDisabled'),
         // The guarded inverse and redo of unfreezeTrack; each names the freeze state it expects, so a newer edit conflicts.
         createInternalReplayContract('restoreFreezeState'),
-        createInternalReplayContract('restoreLoopRegion'),
-        createInternalReplayContract('restoreSoloSafe'),
     ];
 }
