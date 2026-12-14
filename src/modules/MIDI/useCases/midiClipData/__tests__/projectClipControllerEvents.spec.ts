@@ -1097,10 +1097,15 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         };
 
         const unanchored: Clip = { startBeat: 0.3, endBeat: 4.3, midiOffsetBeats: 0, loopEnabled: true, loopLength: 2 };
-        for (const contentBeat of [0.05, 0.1166875]) {
-            expect(beatsOf(unanchored, [controller('cc', contentBeat, 64, 1)])).toEqual(
-                noteBeatsOf(unanchored, contentBeat)
-            );
+        const unanchoredExpected: ReadonlyArray<readonly [number, number[]]> = [
+            [0.05, [0.35, 2.3499999999999996]],
+            [0.1166875, [0.4166875, 2.4166874999999997]],
+        ];
+        for (const [contentBeat, expectedBeats] of unanchoredExpected) {
+            const ccBeats = beatsOf(unanchored, [controller('cc', contentBeat, 64, 1)]);
+            const noteBeats = noteBeatsOf(unanchored, contentBeat);
+            expect(noteBeats).toEqual(expectedBeats);
+            expect(ccBeats).toEqual(noteBeats);
         }
 
         const identityHead: Clip = {
@@ -1123,7 +1128,9 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         };
         expect(beatsOf(anchoredEntry, [controller('head', 0.1, 127)])).toEqual([0.9, 2.9]);
         expect(noteBeatsOf(anchoredEntry, 0.1)).toEqual([0.9, 2.9]);
-        expect(beatsOf(anchoredEntry, [controller('entry', 0.3, 64, 1)])).toEqual(noteBeatsOf(anchoredEntry, 0.3));
+        const anchoredEntryBeats = noteBeatsOf(anchoredEntry, 0.3);
+        expect(anchoredEntryBeats).toEqual([1.1, 3.1]);
+        expect(beatsOf(anchoredEntry, [controller('entry', 0.3, 64, 1)])).toEqual(anchoredEntryBeats);
 
         const anchoredWrapped: Clip = {
             startBeat: 0.9,
@@ -1133,7 +1140,12 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
             loopLength: 2,
             loopOriginBeat: 0.2,
         };
-        for (const contentBeat of [0.05, 0.2, 0.3]) {
+        const anchoredWrappedExpected: ReadonlyArray<readonly [number, number[]]> = [
+            [0.05, [2.25, 4.25]],
+            [0.2, [2.4000000000000004, 4.4]],
+            [0.3, [2.5, 4.5]],
+        ];
+        for (const [contentBeat, expectedBeats] of anchoredWrappedExpected) {
             const ccBeats = projectClipControllerEventsWithProvenance({
                 controlChanges: [controller('wrap', contentBeat, 64, 1)],
                 clip: anchoredWrapped,
@@ -1143,7 +1155,116 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
                 .filter((event) => event.origin === 'source')
                 .map((event) => event.beat);
             const noteBeats = noteBeatsOf(anchoredWrapped, contentBeat);
+            expect(noteBeats).toEqual(expectedBeats);
             expect(ccBeats).toEqual(noteBeats);
+        }
+    });
+
+    it('treats sub-noise loop-modulo remainder from decimal clip starts as exact seam alignment', () => {
+        const projection = getGrooveProjection({ templates: [], assignments: [] });
+        const noteBeatsOf = (clip: Clip, startBeat: number, duration = 0.1): number[] => {
+            const loopLengthBeats = clip.loopLength ?? clip.endBeat - clip.startBeat;
+            const { firstPassStartBeat, passCount } = resolveClipLoopPassGrid({
+                startBeat: clip.startBeat,
+                endBeat: clip.endBeat,
+                loopOriginBeat: clip.loopOriginBeat,
+                loopEnabled: clip.loopEnabled ?? false,
+                loopLengthBeats,
+                iterationCount: Math.ceil((clip.endBeat - clip.startBeat) / loopLengthBeats),
+            });
+            return Array.from({ length: passCount }, (_, pass) => pass).flatMap((pass) =>
+                projection
+                    .projectClipMidiEvents({
+                        events: [{ id: 'n', startBeat, duration, velocity: 100 }],
+                        clipId: 'clip-1',
+                        clipStartBeat: clip.startBeat,
+                        clipEndBeat: clip.endBeat,
+                        iterationStartBeat: firstPassStartBeat + pass * loopLengthBeats,
+                        loopLengthBeats,
+                        midiOffsetBeats: clip.midiOffsetBeats ?? 0,
+                        loopEnabled: clip.loopEnabled ?? false,
+                        loopOriginBeat: clip.loopOriginBeat,
+                    })
+                    .map((event) => event.startBeat)
+            );
+        };
+
+        // Case 1a: 0 < remainderBeats <= 1e-12 — closing pedal lift on the final seam is not dropped.
+        const closingSeamClip: Clip = {
+            startBeat: 0.9,
+            endBeat: 1.5,
+            midiOffsetBeats: 1.1102230246251565e-16,
+            loopEnabled: true,
+            loopLength: 0.3,
+            loopOriginBeat: 0.3,
+        };
+        const closingLift = projectClipControllerEvents({
+            controlChanges: [controller('lift', -0.3, 0, 64)],
+            clip: closingSeamClip,
+            fromBeat: closingSeamClip.startBeat,
+            toBeat: closingSeamClip.endBeat,
+        });
+        expect(
+            closingLift.map((event) => ({ beat: event.beat, value: event.value, closesClip: event.closesClip }))
+        ).toEqual([{ beat: 1.5, value: 0, closesClip: true }]);
+
+        // Case 1b: leftward trim with sub-noise remainder below loopLengthBeats — no spurious carry and exact note parity.
+        const leftwardSeamClip: Clip = {
+            startBeat: 0.3,
+            endBeat: 0.9,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 0.3,
+            loopOriginBeat: 0.9,
+        };
+        const leftwardEvents = projectClipControllerEventsWithProvenance({
+            controlChanges: [controller('mid', 0.7, 64, 1)],
+            clip: leftwardSeamClip,
+            fromBeat: leftwardSeamClip.startBeat,
+            toBeat: leftwardSeamClip.endBeat,
+        });
+        expect(leftwardEvents.map((event) => [event.origin, event.beat])).toEqual([
+            ['source', 0.39999999999999986],
+            ['source', 0.6999999999999998],
+        ]);
+        expect(noteBeatsOf(leftwardSeamClip, 0.7)).toEqual([0.39999999999999986, 0.6999999999999998]);
+
+        // Case 2: loopLengthBeats - remainderBeats <= 1e-12 — no spurious pass-1 carry and exact note/CC parity.
+        const upperSeamClip: Clip = {
+            startBeat: 1.3,
+            endBeat: 2.1,
+            midiOffsetBeats: 0.19999999999999996,
+            loopEnabled: true,
+            loopLength: 0.4,
+            loopOriginBeat: 0.1,
+        };
+        for (const [contentBeat, expectedEvents, expectedNoteBeats] of [
+            [
+                -1,
+                [
+                    ['source', 1.3],
+                    ['source', 1.7000000000000002],
+                ],
+                [1.3, 1.7000000000000002],
+            ],
+            [
+                -0.85,
+                [
+                    ['carried', 1.3],
+                    ['source', 1.4500000000000002],
+                    ['source', 1.85],
+                ],
+                [1.4500000000000002, 1.85],
+            ],
+        ] as const) {
+            const events = projectClipControllerEventsWithProvenance({
+                controlChanges: [controller('cc', contentBeat, 64, 1)],
+                clip: upperSeamClip,
+                fromBeat: upperSeamClip.startBeat,
+                toBeat: upperSeamClip.endBeat,
+            });
+            expect(events.map((event) => [event.origin, event.beat])).toEqual([...expectedEvents]);
+            expect(noteBeatsOf(upperSeamClip, contentBeat)).toEqual([...expectedNoteBeats]);
         }
     });
 });

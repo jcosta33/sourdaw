@@ -186,6 +186,7 @@ describe('projectMidiClipPlayback', () => {
             clip: { id: 'clip', startBeat: 0.3, endBeat: 4.3, loopEnabled: true, loopLength: 2 },
         });
 
+        expect(played.notes.map((note) => note.startBeat)).toEqual([0.4166875, 2.4166874999999997]);
         expect(played.controlChanges.map((cc) => cc.beat)).toEqual(played.notes.map((note) => note.startBeat));
     });
 });

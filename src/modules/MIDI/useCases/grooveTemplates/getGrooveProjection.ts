@@ -257,7 +257,7 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
                 absoluteStartBeat = event.startBeat;
             } else if (!anchorGeometry) {
                 absoluteStartBeat = placeClipContentBeat(event.startBeat, iterationStartBeat, midiOffsetBeats);
-            } else if (anchorGeometry.headOnSeam || event.startBeat >= anchorGeometry.entryOffsetBeat) {
+            } else if (event.startBeat >= anchorGeometry.entryOffsetBeat) {
                 const passIndex = Math.round(
                     (iterationStartBeat - anchorGeometry.firstPassStartBeat) / loopLengthBeats
                 );

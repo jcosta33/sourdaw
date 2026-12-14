@@ -77,6 +77,13 @@ export function positiveLoopModulo(value: number, divisor: number): number {
     return phase === 0 ? 0 : phase;
 }
 
+/**
+ * Float-modulo drift across decimal loop multiples (`0.9 - 0.3` modulo `0.3`)
+ * is ~1e-16 per beat and must snap to an exact seam, whereas deliberate
+ * sub-tolerance trims (~1e-10) keep their non-zero `remainderBeats`.
+ */
+const LOOP_MODULO_NOISE_TOLERANCE = 1e-12;
+
 export type ClipLoopAnchorGeometry = Readonly<{
     remainderBeats: number;
     headOnSeam: boolean;
@@ -100,15 +107,21 @@ export function resolveClipLoopAnchorGeometry({
     loopLengthBeats: number;
     loopAdvanceBeats: number;
 }): ClipLoopAnchorGeometry {
-    const remainderBeats = positiveLoopModulo(loopAdvanceBeats, loopLengthBeats);
+    const rawRemainder = positiveLoopModulo(loopAdvanceBeats, loopLengthBeats);
     const headOnSeam =
-        remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
-        loopLengthBeats - remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
-    const headPastSeamBeats = headOnSeam ? 0 : remainderBeats;
-    const firstPassStartBeat = clipStartBeat - headPastSeamBeats;
+        rawRemainder <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
+        loopLengthBeats - rawRemainder <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+    const remainderIsFloatNoise =
+        rawRemainder <= LOOP_MODULO_NOISE_TOLERANCE || loopLengthBeats - rawRemainder <= LOOP_MODULO_NOISE_TOLERANCE;
+    const remainderBeats = remainderIsFloatNoise ? 0 : rawRemainder;
+    const firstPassStartBeat = clipStartBeat - (headOnSeam ? 0 : rawRemainder);
     const regionStartBeat = midiOffsetBeats - loopAdvanceBeats;
     const wholeLoops = Math.round((loopAdvanceBeats - remainderBeats) / loopLengthBeats);
-    const entryOffsetBeat = wholeLoops === 0 ? midiOffsetBeats : midiOffsetBeats - wholeLoops * loopLengthBeats;
+    const entryOffsetBeat = remainderIsFloatNoise
+        ? regionStartBeat
+        : wholeLoops === 0
+          ? midiOffsetBeats
+          : midiOffsetBeats - wholeLoops * loopLengthBeats;
     return { remainderBeats, headOnSeam, firstPassStartBeat, regionStartBeat, entryOffsetBeat };
 }
 

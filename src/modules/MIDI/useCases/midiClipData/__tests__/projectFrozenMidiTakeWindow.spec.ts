@@ -715,5 +715,91 @@ describe('frozen MIDI take in a looping comp fragment', () => {
             expect(result?.notes.map((n) => [n.id, n.startBeat])).toEqual([['head-note', 0.05]]);
             expect(result?.controlChanges.map((cc) => cc.beat)).toEqual([0.05, 0.05, 0.05, 0.05, 0.05, 0.05]);
         });
+
+        it('preserves zero-duration notes, own-bend timing, RPN rows, and duplicate-lane CCs at head despite positive float drift', () => {
+            const base = source();
+            expect(1 - (1 - 0.05)).toBeGreaterThan(0.05);
+
+            const zero = { id: 'zero', pitch: 60, startBeat: 0.05, duration: 0, velocity: 100 };
+            const bent = { id: 'bent', pitch: 64, startBeat: 0.05, duration: 0.5, velocity: 100, pitchBend: 256 };
+            const result = projectFrozenMidiTakeWindow({
+                source: {
+                    ...base,
+                    sourceEntryBeat: 0.05,
+                    sourceEndBeat: 1.05,
+                    phaseHeadBeat: 1,
+                    rows: {
+                        notes: {
+                            present: true,
+                            value: [zero, bent],
+                        },
+                        controlChanges: {
+                            present: true,
+                            value: [
+                                { id: 'rpn-msb', controller: 101, value: 0, channel: 0, beat: 0.05 },
+                                { id: 'rpn-lsb', controller: 100, value: 0, channel: 0, beat: 0.05 },
+                                { id: 'data-msb', controller: 6, value: 12, channel: 0, beat: 0.05 },
+                                { id: 'mod-1', controller: 1, value: 20, channel: 0, beat: 0.05 },
+                                { id: 'mod-2', controller: 1, value: 80, channel: 0, beat: 0.05 },
+                            ],
+                        },
+                        pitchBends: { present: true, value: [] },
+                    },
+                },
+                fragment: { startBeat: 1, endBeat: 2 },
+                absoluteOccurrenceIndex: 0,
+                fromBeat: 1,
+                toBeat: 2,
+            });
+
+            expect(result?.notes).toEqual([
+                { ...zero, startBeat: 1 },
+                { ...bent, startBeat: 1 },
+            ]);
+            const projectedBent = result?.notes.find((note) => note.id === 'bent');
+            expect(projectedBent).toBeDefined();
+            expect('recordedOwnBendBeat' in projectedBent!).toBe(false);
+            expect(result?.controlChanges.map((cc) => [cc.id, cc.beat])).toEqual([
+                ['rpn-msb', 1],
+                ['rpn-lsb', 1],
+                ['data-msb', 1],
+                ['mod-1', 1],
+                ['mod-2', 1],
+            ]);
+        });
+
+        it('places head note and head CC at exact fragment start 0.45 with readStartBeat 0.15 despite negative float drift', () => {
+            const base = source();
+            expect(0.45 - (0.45 - 0.15)).toBeLessThan(0.15);
+            expect(0.15 + (0.45 - 0.15)).not.toBe(0.45);
+
+            const result = projectFrozenMidiTakeWindow({
+                source: {
+                    ...base,
+                    sourceEntryBeat: 0.15,
+                    sourceEndBeat: 0.7,
+                    readStartBeat: 0.15,
+                    phaseHeadBeat: 0.45,
+                    rows: {
+                        notes: {
+                            present: true,
+                            value: [{ id: 'head-note', pitch: 60, startBeat: 0.15, duration: 0.5, velocity: 100 }],
+                        },
+                        controlChanges: {
+                            present: true,
+                            value: [{ id: 'head-cc', controller: 1, value: 64, channel: 0, beat: 0.15 }],
+                        },
+                        pitchBends: { present: true, value: [] },
+                    },
+                },
+                fragment: { startBeat: 0.45, endBeat: 1 },
+                absoluteOccurrenceIndex: 0,
+                fromBeat: 0.45,
+                toBeat: 1,
+            });
+
+            expect(result?.notes.map((n) => [n.id, n.startBeat])).toEqual([['head-note', 0.45]]);
+            expect(result?.controlChanges.map((cc) => [cc.id, cc.beat])).toEqual([['head-cc', 0.45]]);
+        });
     });
 });

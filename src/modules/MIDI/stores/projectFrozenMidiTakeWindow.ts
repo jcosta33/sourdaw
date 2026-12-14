@@ -93,7 +93,7 @@ function sourceWindowAt(
     endBeat: number
 ): SourceWindow | null {
     const beatOffset = anchorBeat - source.sourceEntryBeat;
-    const requestedStartBeat = startBeat - beatOffset;
+    const requestedStartBeat = startBeat === anchorBeat ? source.sourceEntryBeat : startBeat - beatOffset;
     const visibleStartBeat = Math.max(requestedStartBeat, source.readStartBeat ?? -Infinity);
     const visibleEndBeat = Math.min(endBeat - beatOffset, source.readEndBeat ?? Infinity);
     if (visibleStartBeat >= visibleEndBeat) {
