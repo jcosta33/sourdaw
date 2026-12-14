@@ -869,24 +869,51 @@ describe('lane publish', () => {
             const gitWrapper = join(bin, 'git');
             writeFileSync(
                 gitWrapper,
-                '#!/usr/bin/env node\n' +
-                    "import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';\n" +
-                    "import { join } from 'node:path';\n" +
-                    "import { spawnSync } from 'node:child_process';\n" +
-                    'const args = process.argv.slice(2);\n' +
-                    "const readsBase = args.at(-3) === 'rev-parse' && args.at(-2) === '--verify' && args.at(-1) === 'FETCH_HEAD^{commit}';\n" +
-                    "if (readsBase && process.env.TEST_BASE_SHA_SEQUENCE) { const sequence = JSON.parse(process.env.TEST_BASE_SHA_SEQUENCE); const counter = process.env.TEST_BASE_SHA_COUNTER; const index = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0; writeFileSync(counter, String(index + 1)); console.log(sequence[Math.min(index, sequence.length - 1)]); process.exit(0); }\n" +
+                [
+                    '#!/usr/bin/env node',
+                    "import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';",
+                    "import { join } from 'node:path';",
+                    "import { spawnSync } from 'node:child_process';",
+                    'const args = process.argv.slice(2);',
+                    "const readsBase = args.at(-3) === 'rev-parse' && args.at(-2) === '--verify' && args.at(-1) === 'FETCH_HEAD^{commit}';",
+                    'if (readsBase && process.env.TEST_BASE_SHA_SEQUENCE) {',
+                    '    const sequence = JSON.parse(process.env.TEST_BASE_SHA_SEQUENCE);',
+                    '    const counter = process.env.TEST_BASE_SHA_COUNTER;',
+                    "    const index = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;",
+                    '    writeFileSync(counter, String(index + 1));',
+                    '    console.log(sequence[Math.min(index, sequence.length - 1)]);',
+                    '    process.exit(0);',
+                    '}',
                     // The launcher's own pin reads its local fixture origin for real; every other remote
                     // read stays faked.
-                    `const launcherOrigin = args.includes(${JSON.stringify(pathToFileURL(launcherFixtureOrigin(primary)).href)});\n` +
-                    "if (args.includes('fetch')) { appendFileSync(process.env.TEST_EVENT_LOG, 'fetch\\n'); if (!launcherOrigin) { if (!process.env.TEST_BASE_SHA_SEQUENCE) { const gitDirArg = args.find((arg) => arg.startsWith('--git-dir=')); if (gitDirArg) { const sha = spawnSync(" +
-                    JSON.stringify(systemGit) +
-                    ", ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], { encoding: 'utf8', env: process.env }).stdout.trim(); writeFileSync(join(gitDirArg.slice('--git-dir='.length), 'FETCH_HEAD'), `${sha}\\t\\tbranch 'main' of https://github.com/jcosta33/sourdaw.git\\n`); } } process.exit(0); } }\n" +
-                    "if (args.includes('ls-remote') && !launcherOrigin) { console.log('f'.repeat(40) + '\\trefs/heads/main'); process.exit(0); }\n" +
-                    "if (args.includes('push')) { appendFileSync(process.env.TEST_EVENT_LOG, 'push\\n'); appendFileSync(process.env.TEST_PUSH_LOG, JSON.stringify({ cwd: process.cwd(), args }) + '\\n'); process.exit(0); }\n" +
-                    `const result = spawnSync(${JSON.stringify(systemGit)}, args, { stdio: ['inherit', 'inherit', 'pipe'], env: process.env });\n` +
-                    'if (result.stderr) process.stderr.write(result.stderr);\n' +
-                    'if (result.error) throw result.error; process.exit(result.status ?? 1);\n'
+                    `const launcherOrigin = args.includes(${JSON.stringify(pathToFileURL(launcherFixtureOrigin(primary)).href)});`,
+                    "if (args.includes('fetch')) {",
+                    "    appendFileSync(process.env.TEST_EVENT_LOG, 'fetch\\n');",
+                    '    if (!launcherOrigin) {',
+                    '        if (!process.env.TEST_BASE_SHA_SEQUENCE) {',
+                    "            const gitDirArg = args.find((arg) => arg.startsWith('--git-dir='));",
+                    '            if (gitDirArg) {',
+                    `                writeFileSync(join(gitDirArg.slice('--git-dir='.length), 'FETCH_HEAD'), ${JSON.stringify(`${fixtureBase}\t\tbranch 'main' of https://github.com/jcosta33/sourdaw.git\n`)});`,
+                    '            }',
+                    '        }',
+                    '        process.exit(0);',
+                    '    }',
+                    '}',
+                    "if (args.includes('ls-remote') && !launcherOrigin) {",
+                    "    console.log('f'.repeat(40) + '\\trefs/heads/main');",
+                    '    process.exit(0);',
+                    '}',
+                    "if (args.includes('push')) {",
+                    "    appendFileSync(process.env.TEST_EVENT_LOG, 'push\\n');",
+                    "    appendFileSync(process.env.TEST_PUSH_LOG, JSON.stringify({ cwd: process.cwd(), args }) + '\\n');",
+                    '    process.exit(0);',
+                    '}',
+                    `const result = spawnSync(${JSON.stringify(systemGit)}, args, { stdio: ['inherit', 'inherit', 'pipe'], env: process.env });`,
+                    'if (result.stderr) process.stderr.write(result.stderr);',
+                    'if (result.error) throw result.error;',
+                    'process.exit(result.status ?? 1);',
+                    '',
+                ].join('\n')
             );
             chmodSync(gitWrapper, 0o700);
             const ghWrapper = join(bin, 'gh');
