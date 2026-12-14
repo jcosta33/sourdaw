@@ -45,7 +45,7 @@ vi.mock('../extractDawProjectZipEntries', async () => {
     return { extractDawProjectZipEntries: extractDawProjectZipEntriesInProcess };
 });
 
-const mockTransaction = { canActivate: () => true };
+const mockTransaction = { canActivate: () => true, abandon: vi.fn() };
 
 function setupHappyPath() {
     mocks.runProjectLoadTransaction.mockReturnValue(mockTransaction);
@@ -92,7 +92,7 @@ describe('importDawProject', () => {
     });
 
     it('returns false when transaction is cancelled after decode', async () => {
-        const cancelledTransaction = { canActivate: () => false };
+        const cancelledTransaction = { canActivate: () => false, abandon: vi.fn() };
         mocks.runProjectLoadTransaction.mockReturnValue(cancelledTransaction);
         mocks.parseDawProject.mockReturnValue({ meta: { title: '' }, audioAssets: [] });
         mocks.decodeDawProjectAssets.mockResolvedValue({ audioBuffers: [], bufferIdsByPath: {}, failedPaths: [] });
@@ -210,7 +210,10 @@ describe('importDawProject', () => {
             let callerCurrent = true;
             let activeProject = 'imported';
             let finishApply: ((committed: boolean) => void) | undefined;
-            mocks.runProjectLoadTransaction.mockReturnValue({ canActivate: () => transactionCurrent });
+            mocks.runProjectLoadTransaction.mockReturnValue({
+                canActivate: () => transactionCurrent,
+                abandon: vi.fn(),
+            });
             mocks.parseDawProject.mockReturnValue({
                 meta: { title: 'Old import' },
                 audioAssets: new Map(),
@@ -1014,5 +1017,56 @@ describe('importDawProject', () => {
             ),
             expect.stringContaining('Imported standard-pan.dawproject'),
         ]);
+    });
+
+    it('reuses a caller-supplied transaction instead of allocating a new one', async () => {
+        vi.clearAllMocks();
+        setupHappyPath();
+        const suppliedTransaction = {
+            prepare: vi.fn(async () => true),
+            activate: vi.fn(() => true),
+            abandon: vi.fn(),
+            canActivate: vi.fn(() => true),
+            isCurrent: vi.fn(() => true),
+            signal: new AbortController().signal,
+        };
+
+        const result = await importDawProject({
+            buffer: new ArrayBuffer(8),
+            fileName: 'supplied.dawproject',
+            transaction: suppliedTransaction,
+        });
+
+        expect(result).toEqual({ ok: true, warnings: [] });
+        expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
+        expect(mocks.applyImportedProjectData).toHaveBeenCalledWith(
+            expect.objectContaining({ transaction: suppliedTransaction })
+        );
+    });
+
+    it('aborts quietly when a caller-supplied transaction cannot activate', async () => {
+        vi.clearAllMocks();
+        setupHappyPath();
+        const staleTransaction = {
+            prepare: vi.fn(async () => false),
+            activate: vi.fn(() => false),
+            abandon: vi.fn(),
+            canActivate: vi.fn(() => false),
+            isCurrent: vi.fn(() => false),
+            signal: new AbortController().signal,
+        };
+
+        const result = await importDawProject({
+            buffer: new ArrayBuffer(8),
+            fileName: 'stale.dawproject',
+            transaction: staleTransaction,
+        });
+
+        expect(result).toEqual({ ok: false, warnings: [] });
+        expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
+        expect(staleTransaction.abandon).toHaveBeenCalledOnce();
+        expect(mocks.parseDawProject).not.toHaveBeenCalled();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 });

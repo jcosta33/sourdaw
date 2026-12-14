@@ -14,6 +14,8 @@ export type ImportDawProjectInput = {
     outgoingProject?: Parameters<typeof applyImportedProjectData>[0]['outgoingProject'];
     /** The caller keeps this true only while the user still wants this replacement. */
     shouldProceed?: () => boolean;
+    /** Optional load transaction allocated earlier at user intent time. */
+    transaction?: Parameters<typeof applyImportedProjectData>[0]['transaction'];
 };
 
 export type ImportDawProjectResult = { ok: boolean; warnings: DawProjectImportWarning[] };
@@ -63,18 +65,28 @@ function combineMissingAudioWithPartialWarnings(warnings: DawProjectImportWarnin
 }
 
 export async function importDawProject(input: ImportDawProjectInput): ImportDawProjectOutput {
-    const { shouldProceed = () => true } = input;
-    const transaction = runProjectLoadTransaction();
+    const { shouldProceed = () => true, transaction = runProjectLoadTransaction() } = input;
     const shouldContinue = (): boolean => transaction.canActivate() && shouldProceed();
+    if (!shouldContinue()) {
+        transaction.abandon();
+        return { ok: false, warnings: [] };
+    }
     let parsed;
     try {
         parsed = await parseDawProject(input.buffer);
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
-        if (shouldContinue()) {
+        const stillCurrent = shouldContinue();
+        transaction.abandon();
+        if (stillCurrent) {
             notifyUser(`Failed to read DAWproject file: ${message}`, 'error');
         }
         logger.warn('[importDawProject] parse failure', error);
+        return { ok: false, warnings: [] };
+    }
+
+    if (!shouldContinue()) {
+        transaction.abandon();
         return { ok: false, warnings: [] };
     }
 
@@ -85,6 +97,7 @@ export async function importDawProject(input: ImportDawProjectInput): ImportDawP
         shouldContinue,
     });
     if (!shouldContinue()) {
+        transaction.abandon();
         return { ok: false, warnings };
     }
     if (failedPaths.length > 0) {
@@ -111,6 +124,9 @@ export async function importDawProject(input: ImportDawProjectInput): ImportDawP
             shouldProceed,
             transaction,
         });
+        if (!ok) {
+            transaction.abandon();
+        }
         const reportOk = ok && shouldContinue();
         if (reportOk) {
             const trackCount = projectData.arrangement.tracks.length;
@@ -121,7 +137,9 @@ export async function importDawProject(input: ImportDawProjectInput): ImportDawP
         }
         return { ok: reportOk, warnings };
     } catch (error) {
-        if (shouldContinue()) {
+        const stillCurrent = shouldContinue();
+        transaction.abandon();
+        if (stillCurrent) {
             notifyUser('Failed to apply imported DAWproject data', 'error');
         }
         logger.warn('[importDawProject] apply failure', error);
