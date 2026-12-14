@@ -9,6 +9,7 @@
 #import <unistd.h>
 #import <signal.h>
 #import <stdint.h>
+#import <time.h>
 
 enum { MaxFrames = 48000 * 16, MaxBlocks = 8192 };
 // The launcher classifies these exit codes only before the ready sentinel.
@@ -29,7 +30,21 @@ enum TapStartupStage {
 };
 
 static void reportStartupStage(enum TapStartupStage stage) {
-    fputc(stage, stdout);
+    printf("stage %c\n", stage);
+    fflush(stdout);
+}
+
+// Monotonic milliseconds relative to helper startup, emitted only on the control thread.
+static uint64_t startupOriginMs;
+static uint64_t monotonicMs(void) {
+    return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000;
+}
+static void traceEntered(const char *operation) {
+    printf("trace %s entered %llu\n", operation, (unsigned long long)(monotonicMs() - startupOriginMs));
+    fflush(stdout);
+}
+static void traceReturned(const char *operation, OSStatus status) {
+    printf("trace %s returned %llu %d\n", operation, (unsigned long long)(monotonicMs() - startupOriginMs), (int)status);
     fflush(stdout);
 }
 
@@ -146,20 +161,33 @@ static OSStatus disableOutput(AudioObjectID device, AudioDeviceIOProcID proc) {
 
 static OSStatus startInput(Input *input, AudioObjectID device, Capture *capture, bool disableDeviceOutput) {
     input->device = device;
+    if (!disableDeviceOutput) traceEntered("source-create");
     OSStatus status = AudioDeviceCreateIOProcID(device, captureInput, capture, &input->proc);
+    if (!disableDeviceOutput) traceReturned("source-create", status);
     if (status != noErr) return status;
     if (disableDeviceOutput) {
         status = disableOutput(device, input->proc);
         if (status != noErr) return status;
     }
+    if (!disableDeviceOutput) traceEntered("source-start");
     status = AudioDeviceStart(device, input->proc);
+    if (!disableDeviceOutput) traceReturned("source-start", status);
     input->running = status == noErr;
     return status;
 }
 
-static bool endInput(Input *input) {
-    OSStatus stoppedStatus = input->running ? AudioDeviceStop(input->device, input->proc) : noErr;
-    OSStatus destroyedStatus = input->proc ? AudioDeviceDestroyIOProcID(input->device, input->proc) : noErr;
+static bool endInput(Input *input, bool trace, const char *stopOperation, const char *destroyOperation) {
+    OSStatus stoppedStatus = noErr, destroyedStatus = noErr;
+    if (input->running) {
+        if (trace) traceEntered(stopOperation);
+        stoppedStatus = AudioDeviceStop(input->device, input->proc);
+        if (trace) traceReturned(stopOperation, stoppedStatus);
+    }
+    if (input->proc) {
+        if (trace) traceEntered(destroyOperation);
+        destroyedStatus = AudioDeviceDestroyIOProcID(input->device, input->proc);
+        if (trace) traceReturned(destroyOperation, destroyedStatus);
+    }
     return stoppedStatus == noErr && destroyedStatus == noErr;
 }
 
@@ -196,6 +224,7 @@ static bool writeCapture(const char *path, const Capture *capture) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        startupOriginMs = monotonicMs();
         reportStartupStage(ValidatingProcessAndDevice);
         if (argc != 5) return 2;
         char *end = NULL;
@@ -256,11 +285,18 @@ int main(int argc, const char *argv[]) {
                 [NSThread sleepForTimeInterval:0.01];
             }
         }
-        bool receiverClosed = endInput(&receiver);
-        bool sourceClosed = endInput(&source);
+        bool traceCleanup = result != 0;
+        bool receiverClosed = endInput(&receiver, traceCleanup, "receiver-stop", "receiver-destroy");
+        bool sourceClosed = endInput(&source, traceCleanup, "source-stop", "source-destroy");
         if (!receiverClosed || !sourceClosed) _Exit(6);
-        if (aggregate) AudioHardwareDestroyAggregateDevice(aggregate);
-        AudioHardwareDestroyProcessTap(tap);
+        if (aggregate) {
+            if (traceCleanup) traceEntered("aggregate-destroy");
+            OSStatus status = AudioHardwareDestroyAggregateDevice(aggregate);
+            if (traceCleanup) traceReturned("aggregate-destroy", status);
+        }
+        if (traceCleanup) traceEntered("tap-destroy");
+        OSStatus tapStatus = AudioHardwareDestroyProcessTap(tap);
+        if (traceCleanup) traceReturned("tap-destroy", tapStatus);
         if (result == 0 && (!writeCapture(argv[3], sourceCapture) || !writeCapture(argv[4], inputCapture))) result = 5;
         free(inputCapture);
         free(sourceCapture);
