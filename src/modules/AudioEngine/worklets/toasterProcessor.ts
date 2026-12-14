@@ -27,13 +27,13 @@ import {
 
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../models/ToasterAutomationParams';
 import { mapToasterKitParamToDspParam } from '../models/ToasterKitParamNames';
-import { PAD_PARAM_MAP } from '../models/ToasterPadParamNames';
 import {
     TOASTER_OFFLINE_NOTES_ADMITTED,
     type AdmitToasterOfflineNotes,
     type ToasterNoteMessage,
     type ToasterOfflineNote,
 } from '../models/ToasterOfflineNotes';
+import { PAD_PARAM_MAP } from '../models/ToasterPadParamNames';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ToasterInstance } from '../wasm/daw_dsp.js';
 
