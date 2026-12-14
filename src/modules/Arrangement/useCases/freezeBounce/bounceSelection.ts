@@ -1,16 +1,14 @@
+import { getObjectId } from '@automerge/automerge';
+
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { cacheAudioBuffer } from '#/modules/AudioEngine/useCases';
-import { pushUndoEntry } from '#/modules/Command/useCases';
-import {
-    getMidiStoreState,
-    removeMidiClipData,
-    restoreMidiClipData,
-    splitMidiNotesAtBeat,
-} from '#/modules/MIDI/useCases';
+import { captureProjectRootIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { getMidiStoreState, removeMidiClipData, splitMidiNotesAtBeat } from '#/modules/MIDI/useCases';
 import { continuesLoopingMidiPhase, loopingMidiLengthEntry, midiFragmentWindowEntry } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { type TempoTimeline } from '../../models/TempoTimeline';
 import { type Clip } from '../../models/Track';
@@ -23,13 +21,11 @@ import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
 import { captureSelectionBounceSource } from './captureSelectionBounceSource';
 import { detectSilentBake } from './detectSilentBake';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
-
-/** Frozen notes/CC/pitch-bend for one clip id; null when the key is absent. */
-type MidiClipDataSnapshot = {
-    notes: readonly unknown[] | null;
-    controlChanges: readonly unknown[] | null;
-    pitchBends: readonly unknown[] | null;
-};
+import {
+    type MidiClipDataSnapshot,
+    pushSelectionBounceUndo,
+    type SelectionBounceRawAuthority,
+} from './selectionBounceUndo';
 
 function captureMidiClipData(clipId: string): MidiClipDataSnapshot {
     const state = getMidiStoreState();
@@ -43,22 +39,70 @@ function captureMidiClipData(clipId: string): MidiClipDataSnapshot {
     };
 }
 
-/**
- * Reinstate a frozen snapshot: an all-null snapshot means the clip had no
- * MIDI data at capture time, so any entries written since are removed
- * (restoreMidiClipData's nulls mean "leave as-is", never delete).
- */
-function applyMidiClipDataSnapshot(clipId: string, snapshot: MidiClipDataSnapshot): void {
-    if (snapshot.notes === null && snapshot.controlChanges === null && snapshot.pitchBends === null) {
-        removeMidiClipData([clipId]);
-        return;
+function readObjectIdString(value: unknown): string | null {
+    if (typeof value !== 'object' || value === null) {
+        return null;
     }
-    restoreMidiClipData({
-        clipId,
-        notesSnapshot: snapshot.notes ? structuredClone(snapshot.notes) : null,
-        controlChangeSnapshot: snapshot.controlChanges ? structuredClone(snapshot.controlChanges) : null,
-        pitchBendSnapshot: snapshot.pitchBends ? structuredClone(snapshot.pitchBends) : null,
-    });
+    const objectId = getObjectId(value);
+    return typeof objectId === 'string' && objectId.length > 0 ? objectId : null;
+}
+
+function captureBeforeRawAuthority(
+    trackId: string,
+    beforeOwnedClips: readonly Clip[],
+    sourceMidiClipIds: readonly string[],
+    hasMidiChanges: boolean
+): SelectionBounceRawAuthority {
+    const empty: SelectionBounceRawAuthority = {
+        trackObjectId: null,
+        beforeClipObjectIds: new Map(),
+        beforeMidiObjectIds: new Map(),
+    };
+    const rawDoc = getCrdtDoc<unknown>(DOC_PREFIX_ROOT);
+    if (!isRecord(rawDoc) || !isRecord(rawDoc.tracks) || !Array.isArray(rawDoc.tracks.tracks)) {
+        return empty;
+    }
+    const matchingTracks = rawDoc.tracks.tracks.filter(
+        (candidate): candidate is Record<string, unknown> => isRecord(candidate) && candidate.id === trackId
+    );
+    if (matchingTracks.length !== 1) {
+        return empty;
+    }
+    const rawTrack = matchingTracks[0]!;
+    const trackObjectId = readObjectIdString(rawTrack);
+    if (trackObjectId === null) {
+        return empty;
+    }
+    const beforeClipObjectIds = new Map<string, string>();
+    if (Array.isArray(rawTrack.clips)) {
+        const ownedIds = new Set(beforeOwnedClips.map((clip) => clip.id));
+        for (const rawClip of rawTrack.clips) {
+            if (!isRecord(rawClip) || typeof rawClip.id !== 'string' || !ownedIds.has(rawClip.id)) {
+                continue;
+            }
+            const clipObjectId = readObjectIdString(rawClip);
+            if (clipObjectId !== null) {
+                beforeClipObjectIds.set(rawClip.id, clipObjectId);
+            }
+        }
+    }
+    const beforeMidiObjectIds: SelectionBounceRawAuthority['beforeMidiObjectIds'] = new Map();
+    if (hasMidiChanges && isRecord(rawDoc.midi)) {
+        const rawMidi = rawDoc.midi;
+        const notesByClipId = isRecord(rawMidi.notesByClipId) ? rawMidi.notesByClipId : undefined;
+        const ccByClipId = isRecord(rawMidi.ccByClipId) ? rawMidi.ccByClipId : undefined;
+        const pitchBendByClipId = isRecord(rawMidi.pitchBendByClipId) ? rawMidi.pitchBendByClipId : undefined;
+        for (const clipId of sourceMidiClipIds) {
+            beforeMidiObjectIds.set(clipId, {
+                notes: Array.isArray(notesByClipId?.[clipId]) ? readObjectIdString(notesByClipId[clipId]) : null,
+                cc: Array.isArray(ccByClipId?.[clipId]) ? readObjectIdString(ccByClipId[clipId]) : null,
+                pitchBend: Array.isArray(pitchBendByClipId?.[clipId])
+                    ? readObjectIdString(pitchBendByClipId[clipId])
+                    : null,
+            });
+        }
+    }
+    return { trackObjectId, beforeClipObjectIds, beforeMidiObjectIds };
 }
 
 /** A shortened left fragment must not redefine an implicit original repeat period. */
@@ -189,12 +233,20 @@ export async function bounceSelection(
 
         const targetTrack = freshState.tracks[targetTrackIndex]!;
 
+        const rootIdentity = captureProjectRootIdentity();
+        const beforeOwnedClips = structuredClone(
+            targetTrack.clips.filter((clip) => clip.endBeat > startBeat && clip.startBeat < endBeat)
+        );
+        const beforeClipsOrder = targetTrack.clips.map((clip) => clip.id);
+        const beforeOwnedClipIds = new Set(beforeOwnedClips.map((clip) => clip.id));
+
         // Partial overlaps are split at the selection edges so out-of-range
         // material survives (ledger M-031) — same split convention as
         // deleteTimeRange (#608). Fully-inside clips are removed with their
         // MIDI data cleaned. Notes are clip-relative, so kept parts keep their
         // alignment via media-beat partitioning below.
         const keptClips: Clip[] = [];
+        const keptRightClipIds: string[] = [];
         const removedMidiClipIds: string[] = [];
         const sourceMidiClipIds: string[] = [];
         const generatedMidiClipIds: string[] = [];
@@ -227,6 +279,7 @@ export async function bounceSelection(
             if (clip.startBeat < startBeat && clip.endBeat > endBeat) {
                 // Spans the selection: keep both outside parts.
                 const rightClipId = `clip-bsel-${crypto.randomUUID().slice(0, 8)}`;
+                keptRightClipIds.push(rightClipId);
                 // The fragment anchor follows the basis it creates (#4988):
                 // `bouncedRightContentEntry`.
                 keptClips.push(
@@ -276,6 +329,7 @@ export async function bounceSelection(
             // Crosses the right edge: keep the right part, re-based to endBeat on
             // a fresh id (its MIDI media starts at the split point).
             const rightClipId = `clip-bsel-${crypto.randomUUID().slice(0, 8)}`;
+            keptRightClipIds.push(rightClipId);
             // Same per-basis law as the spanning fragment above (#4988).
             keptClips.push({
                 ...clip,
@@ -308,7 +362,13 @@ export async function bounceSelection(
             midiSnapshotsBefore.set(clipId, captureMidiClipData(clipId));
         }
 
-        const tracksBefore = structuredClone(freshState.tracks);
+        const hasMidiChanges = sourceMidiClipIds.length > 0 || generatedMidiClipIds.length > 0;
+        const rawAuthority = captureBeforeRawAuthority(
+            freshTarget.trackId,
+            beforeOwnedClips,
+            sourceMidiClipIds,
+            hasMidiChanges
+        );
 
         const audioBufferId = `bounce-sel-${trackId}-${crypto.randomUUID()}`;
 
@@ -350,45 +410,37 @@ export async function bounceSelection(
             midiSnapshotsAfter.set(clipId, captureMidiClipData(clipId));
         }
 
-        const tracksAfter = structuredClone(trackStore.value?.tracks ?? []);
-        // Undo restores the pre-bounce tracks, redo the post-bounce ones; both
-        // carry clips referencing audio buffers the history must keep alive.
-        const restoresBufferIds = [
-            ...new Set([...collectTracksClipBufferIds(tracksBefore), ...collectTracksClipBufferIds(tracksAfter)]),
-        ];
-        options.onCommitValidation?.(source.commitValidation(tracksAfter));
+        const afterOwnedClipIds = new Set([...beforeOwnedClipIds, ...keptRightClipIds, bouncedClip.id]);
+        const committedTargetTrack =
+            trackStore.value?.tracks.find((candidate) => candidate.id === freshTarget.trackId) ??
+            tracksAfterBounce[targetTrackIndex]!;
+        const afterOwnedClips = structuredClone(
+            committedTargetTrack.clips.filter((clip) => afterOwnedClipIds.has(clip.id))
+        );
+        const afterClipsOrder = committedTargetTrack.clips.map((clip) => clip.id);
+        // Undo restores the pre-bounce owned clips, redo the post-bounce ones;
+        // both carry clips referencing audio buffers the history must keep alive.
+        const restoresBufferIds = collectTracksClipBufferIds([
+            { ...targetTrack, clips: beforeOwnedClips },
+            { ...targetTrack, clips: afterOwnedClips },
+        ]);
+        options.onCommitValidation?.(source.commitValidation(tracksAfterBounce));
         const publish = () => {
             cacheAudioBuffer({ buffer: renderedBuffer, bufferId: audioBufferId });
-            pushUndoEntry(
-                'Bounce Selection',
-                () => {
-                    const state1 = trackStore.value;
-                    if (state1) {
-                        trackStore.set({ ...state1, tracks: tracksBefore });
-                    }
-                    // Reinstate the pre-bounce note data: source clips get their
-                    // original entries back; generated ids (right parts, discards)
-                    // did not exist before the bounce and are removed.
-                    for (const [clipId, snapshot] of midiSnapshotsBefore) {
-                        applyMidiClipDataSnapshot(clipId, snapshot);
-                    }
-                    removeMidiClipData(generatedMidiClipIds);
-                },
-                () => {
-                    const state1 = trackStore.value;
-                    if (state1) {
-                        trackStore.set({ ...state1, tracks: tracksAfter });
-                    }
-                    // Reinstate the post-bounce partition: split entries and kept
-                    // right parts return exactly as the op wrote them; removed
-                    // entries (inside clips, throwaway discards) are all-null
-                    // snapshots and are removed again.
-                    for (const [clipId, snapshot] of midiSnapshotsAfter) {
-                        applyMidiClipDataSnapshot(clipId, snapshot);
-                    }
-                },
-                { restoresBufferIds }
-            );
+            pushSelectionBounceUndo({
+                trackId: freshTarget.trackId,
+                targetTrackKind: targetTrack.kind,
+                rootIdentity,
+                beforeOwnedClips,
+                afterOwnedClips,
+                beforeClipsOrder,
+                afterClipsOrder,
+                midiSnapshotsBefore,
+                midiSnapshotsAfter,
+                generatedMidiClipIds,
+                restoresBufferIds,
+                rawAuthority,
+            });
         };
         if (options.deferUndoEntry) {
             options.deferUndoEntry(publish);

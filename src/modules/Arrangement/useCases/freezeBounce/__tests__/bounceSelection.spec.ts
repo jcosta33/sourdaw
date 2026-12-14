@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { REDO_NOT_APPLIED } from '#/modules/Command/useCases';
 import { readSecondsAtBeat, readTempoAtBeat } from '#/modules/Transport/stores';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 import { resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
@@ -43,6 +44,7 @@ const mocks = vi.hoisted(() => {
         pushUndoEntry: vi.fn<PushUndoEntry>(),
         renderTrackOffline: vi.fn<RenderTrackOffline>(),
         notifyUser: vi.fn<(message: string, level: string) => void>(),
+        captureProjectRootIdentity: vi.fn(() => 'owner-fixture-root'),
         resolveEligibleClipWriteTarget: vi.fn((): { status: string; trackId?: string } => ({
             status: 'eligible',
             trackId: 'track-1',
@@ -74,7 +76,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => ({
 }));
 vi.mock('#/modules/CrdtDocument/useCases', async (original) => ({
     ...(await original<typeof import('#/modules/CrdtDocument/useCases')>()),
-    captureProjectRootIdentity: () => 'owner-fixture-root',
+    captureProjectRootIdentity: mocks.captureProjectRootIdentity,
     captureProjectRevision: () => 'owner-fixture-revision',
     settlePendingProjectWritesAndCaptureRevision: () => 'owner-fixture-revision',
     getCrdtDoc: () => ({
@@ -421,6 +423,7 @@ describe('bounceSelection', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.captureProjectRootIdentity.mockReturnValue('owner-fixture-root');
         mocks.tempo = 60;
         mocks.tempoChanges = [];
         vi.useFakeTimers();
@@ -1131,5 +1134,161 @@ describe('bounceSelection', () => {
         expect(() => undo()).not.toThrow();
         expect(() => redo()).not.toThrow();
         expect(mocks.trackStore.value).toBeNull();
+    });
+
+    describe('identity-scoped Undo/Redo (#6308)', () => {
+        it('preserves unrelated track renames, same-track clip additions/edits, and unrelated MIDI across Undo and Redo', async () => {
+            const outsideClip = createAudioClip({ id: 'outside', startBeat: 0, endBeat: 1 });
+            const selectedClip = createAudioClip({ id: 'selected-midi', startBeat: 2, endBeat: 6, type: 'midi' });
+            const unrelatedMidi = createAudioClip({ id: 'unrelated-midi', startBeat: 8, endBeat: 10, type: 'midi' });
+            const track1 = createAudioTrack({
+                kind: 'midi',
+                clips: [outsideClip, selectedClip, unrelatedMidi],
+            });
+            const peerTrack = createAudioTrack({ id: 'peer', name: 'Peer', clips: [] });
+            setTrackStoreState({ tracks: [track1, peerTrack], selectedTrackId: 'track-1' });
+            midiMocks.state.value = {
+                notesByClipId: {
+                    'selected-midi': [{ id: 'n-sel', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+                    'unrelated-midi': [{ id: 'n-unrel', pitch: 67, startBeat: 0, duration: 1, velocity: 90 }],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            };
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            expect(await bounceSelection('track-1', 2, 6)).toBe(true);
+
+            const [, undo, redo] = getFirstUndoEntry();
+            const postBounceState = mocks.trackStore.value!;
+            const addedClip = createAudioClip({ id: 'later-clip', startBeat: 12, endBeat: 14 });
+            const editedOutside = { ...outsideClip, color: 'peer-blue' };
+
+            setTrackStoreState({
+                ...postBounceState,
+                tracks: [
+                    {
+                        ...postBounceState.tracks[0]!,
+                        name: 'Renamed Source',
+                        clips: postBounceState.tracks[0]!.clips.map((clip) =>
+                            clip.id === 'outside' ? editedOutside : clip
+                        ).concat(addedClip),
+                    },
+                    { ...postBounceState.tracks[1]!, name: 'Renamed Peer' },
+                ],
+            });
+            midiMocks.state.value = {
+                ...midiMocks.state.value!,
+                notesByClipId: {
+                    ...midiMocks.state.value!.notesByClipId,
+                    'unrelated-midi': [{ id: 'n-unrel-2', pitch: 72, startBeat: 0.5, duration: 0.5, velocity: 110 }],
+                },
+            };
+
+            undo();
+
+            expect(mocks.trackStore.value?.tracks[0]?.name).toBe('Renamed Source');
+            expect(mocks.trackStore.value?.tracks[1]?.name).toBe('Renamed Peer');
+            expect(mocks.trackStore.value?.tracks[0]?.clips.map((c) => c.id)).toEqual([
+                'outside',
+                'selected-midi',
+                'unrelated-midi',
+                'later-clip',
+            ]);
+            expect(mocks.trackStore.value?.tracks[0]?.clips[0]?.color).toBe('peer-blue');
+            expect(midiMocks.state.value?.notesByClipId['selected-midi']).toEqual([
+                { id: 'n-sel', pitch: 60, startBeat: 0, duration: 1, velocity: 100 },
+            ]);
+            expect(midiMocks.state.value?.notesByClipId['unrelated-midi']).toEqual([
+                { id: 'n-unrel-2', pitch: 72, startBeat: 0.5, duration: 0.5, velocity: 110 },
+            ]);
+
+            expect(redo()).toBeUndefined();
+
+            expect(mocks.trackStore.value?.tracks[0]?.name).toBe('Renamed Source');
+            expect(mocks.trackStore.value?.tracks[1]?.name).toBe('Renamed Peer');
+            expect(mocks.trackStore.value?.tracks[0]?.clips.map((c) => c.id)).toEqual([
+                'outside',
+                'unrelated-midi',
+                'bounced-sel-11111111-1111-4111-8111-111111111111',
+                'later-clip',
+            ]);
+            expect(mocks.trackStore.value?.tracks[0]?.clips[0]?.color).toBe('peer-blue');
+            expect(midiMocks.state.value?.notesByClipId['selected-midi']).toBeUndefined();
+            expect(midiMocks.state.value?.notesByClipId['unrelated-midi']).toEqual([
+                { id: 'n-unrel-2', pitch: 72, startBeat: 0.5, duration: 0.5, velocity: 110 },
+            ]);
+        });
+
+        it('refuses Undo on owned-clip divergence and refuses Undo/Redo on changed project root identity', async () => {
+            const selectedClip = createAudioClip({ id: 'clip-selected', startBeat: 2, endBeat: 6 });
+            setTrackStoreState({ tracks: [createAudioTrack({ clips: [selectedClip] })], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            expect(await bounceSelection('track-1', 2, 6)).toBe(true);
+            const [, undo, redo] = getFirstUndoEntry();
+
+            // 1) Owned-clip divergence refuses Undo without mutating state
+            const divergedState = {
+                ...mocks.trackStore.value!,
+                tracks: [
+                    {
+                        ...mocks.trackStore.value!.tracks[0]!,
+                        clips: mocks.trackStore.value!.tracks[0]!.clips.map((clip) => ({
+                            ...clip,
+                            gain: 0.5,
+                        })),
+                    },
+                ],
+            };
+            setTrackStoreState(divergedState);
+            mocks.trackStore.set.mockClear();
+
+            undo();
+
+            expect(mocks.trackStore.set).not.toHaveBeenCalled();
+            expect(mocks.trackStore.value).toEqual(divergedState);
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Cannot undo "Bounce Selection": project state has changed',
+                'warning'
+            );
+
+            // 2) Root identity mismatch refuses Undo
+            mocks.notifyUser.mockClear();
+            setTrackStoreState({
+                ...mocks.trackStore.value!,
+                tracks: [
+                    {
+                        ...mocks.trackStore.value!.tracks[0]!,
+                        clips: mocks.trackStore.value!.tracks[0]!.clips.map((clip) => ({
+                            ...clip,
+                            gain: 1,
+                        })),
+                    },
+                ],
+            });
+            mocks.captureProjectRootIdentity.mockReturnValue('replacement-root');
+            undo();
+            expect(mocks.trackStore.set).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Cannot undo "Bounce Selection": project state has changed',
+                'warning'
+            );
+
+            // 3) Clean Undo, then root identity mismatch refuses Redo with REDO_NOT_APPLIED
+            mocks.notifyUser.mockClear();
+            mocks.captureProjectRootIdentity.mockReturnValue('owner-fixture-root');
+            undo();
+            expect(mocks.trackStore.value?.tracks[0]?.clips).toEqual([selectedClip]);
+
+            mocks.trackStore.set.mockClear();
+            mocks.captureProjectRootIdentity.mockReturnValue('replacement-root');
+            expect(redo()).toBe(REDO_NOT_APPLIED);
+            expect(mocks.trackStore.set).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Cannot redo "Bounce Selection": project state has changed',
+                'warning'
+            );
+        });
     });
 });
