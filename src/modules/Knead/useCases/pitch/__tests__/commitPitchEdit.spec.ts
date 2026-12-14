@@ -580,7 +580,11 @@ describe('commitPitchEdit native output path (#3406)', () => {
         await executeAppAction(action);
         const first = receivedOutputPath(0);
         await undo();
-        await executeAppAction(JSON.parse(JSON.stringify(action)));
+        expect(action.payload.contour).toHaveProperty('algorithm', undefined);
+        const serializedAction = JSON.stringify(action);
+        const parsedAction: typeof action = JSON.parse(serializedAction);
+        expect(parsedAction.payload.contour).not.toHaveProperty('algorithm');
+        await executeAppAction(parsedAction);
         expect(receivedOutputPath(1)).toBe(first);
     });
 
