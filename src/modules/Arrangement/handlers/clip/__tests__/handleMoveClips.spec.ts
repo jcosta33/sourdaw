@@ -235,6 +235,60 @@ describe('handleMoveClips', () => {
         });
     });
 
+    it('anchors a subsequent cross-track move on the collateral-rippled beat while preserving pre-gesture anchors elsewhere', () => {
+        const liveState = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 0, endBeat: 4 },
+                        { id: 'c2', startBeat: 4, endBeat: 8 },
+                        { id: 'c3', startBeat: 8, endBeat: 12 },
+                    ],
+                },
+                { id: 't2', clips: [] },
+            ],
+        };
+        mocks.getTrackStoreState.mockImplementation(() => liveState);
+        mocks.planRippleMove.mockReturnValueOnce({
+            gapClosedClips: [{ clipId: 'c2', origStartBeat: 4, origEndBeat: 8 }],
+            destinationOpenedClips: [],
+        });
+        mocks.rippleMoveClip.mockImplementationOnce(() => {
+            // Simulate Leg 1 moving c1 -> [4, 8) and rippling collateral c2 -> [0, 4)
+            // (which already shifted c2's clip-scoped automation by -4).
+            liveState.tracks[0]!.clips[0] = { id: 'c1', startBeat: 4, endBeat: 8 };
+            liveState.tracks[0]!.clips[1] = { id: 'c2', startBeat: 0, endBeat: 4 };
+            return true;
+        });
+
+        const action = moveAction(
+            [
+                { clipId: 'c1', trackId: 't1', startBeat: 4 },
+                { clipId: 'c2', trackId: 't2', startBeat: 10 },
+                { clipId: 'c3', trackId: 't2', startBeat: 14 },
+            ],
+            true
+        );
+        const desc = handleMoveClips.describe(action);
+        void handleMoveClips.execute(action);
+
+        // c2 was shifted -4 by Leg 1's ripple (anchor 4 + (-4) = 0); unrippled c3 keeps origin 8.
+        expect(mocks.moveClip).toHaveBeenCalledWith('c2', 't2', 10, 0);
+        expect(mocks.moveClip).toHaveBeenCalledWith('c3', 't2', 14, 8);
+        expect(desc.inverseAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 4 },
+                    { clipId: 'c3', trackId: 't1', startBeat: 8 },
+                ],
+                neighborShifts: [],
+            },
+        });
+    });
+
     it('omits net-zero clips in both sets while retaining gap-close-only and destination-open-only shifts', () => {
         const plan = {
             gapClosedClips: [

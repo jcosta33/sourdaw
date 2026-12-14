@@ -24,6 +24,7 @@ type MoveOrigin = {
 type MoveClipsState = {
     origins: Map<string, MoveOrigin>;
     recordedRipplePlans: RippleMovePlan[];
+    collateralDeltas: Map<string, number>;
     restoredClips: ClipMoveTarget[];
 };
 
@@ -51,7 +52,12 @@ function getMoveClipsState(action: MoveClipsAction): MoveClipsState {
             });
         }
     }
-    const state: MoveClipsState = { origins, recordedRipplePlans: [], restoredClips: [] };
+    const state: MoveClipsState = {
+        origins,
+        recordedRipplePlans: [],
+        collateralDeltas: new Map(),
+        restoredClips: [],
+    };
     moveClipsStates.set(action, state);
     return state;
 }
@@ -115,6 +121,24 @@ function finalizeDescription(action: MoveClipsAction, state: MoveClipsState): vo
     };
 }
 
+function recordCollateralDeltas(
+    state: MoveClipsState,
+    beforeStarts: ReadonlyMap<string, number>,
+    target: ClipMoveTarget
+): void {
+    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === target.trackId);
+    for (const clip of track?.clips ?? []) {
+        if (clip.id === target.clipId) {
+            continue;
+        }
+        const beforeStart = beforeStarts.get(clip.id);
+        if (beforeStart !== undefined && !Object.is(clip.startBeat, beforeStart)) {
+            const delta = clip.startBeat - beforeStart;
+            state.collateralDeltas.set(clip.id, (state.collateralDeltas.get(clip.id) ?? 0) + delta);
+        }
+    }
+}
+
 /**
  * Runs one same-track ripple move and records its plan and pre-gesture origin
  * when it lands. Returns whether the ripple leg handled the target: a missing
@@ -134,10 +158,9 @@ function runRippleMove(
     // longer holds (replay or redo after a later delete) must skip the ripple
     // entirely — shifting neighbors around a move that never landed would
     // corrupt the timeline.
-    const clip = getTrackStoreState()
-        ?.tracks.find((candidate) => candidate.id === target.trackId)
-        ?.clips.find((candidate) => candidate.id === target.clipId);
-    if (!clip) {
+    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === target.trackId);
+    const clip = track?.clips.find((candidate) => candidate.id === target.clipId);
+    if (!track || !clip) {
         return false;
     }
     // A no-op is not a refusal: the clip already sits at its target (an
@@ -158,6 +181,7 @@ function runRippleMove(
     if (!plan) {
         return false;
     }
+    const beforeStarts = new Map(track.clips.map((candidate) => [candidate.id, candidate.startBeat]));
     if (
         rippleMoveClip({
             trackId: target.trackId,
@@ -168,6 +192,7 @@ function runRippleMove(
         })
     ) {
         state.recordedRipplePlans.push(plan);
+        recordCollateralDeltas(state, beforeStarts, target);
         restored.push({ clipId: target.clipId, trackId: origin.trackId, startBeat: origin.startBeat });
     }
     return true;
@@ -176,6 +201,8 @@ function runRippleMove(
 export const handleMoveClips = createHandler<'moveClips'>({
     execute: (action) => {
         const state = getMoveClipsState(action);
+        state.recordedRipplePlans = [];
+        state.collateralDeltas.clear();
         const restored: ClipMoveTarget[] = [];
         for (const target of action.payload.moves) {
             const origin = state.origins.get(target.clipId);
@@ -192,9 +219,10 @@ export const handleMoveClips = createHandler<'moveClips'>({
                     continue;
                 }
             }
-            // The four-arg form keeps the automation delta anchored on the
-            // pre-gesture position, exactly as the callback wrote it.
-            if (moveClip(target.clipId, target.trackId, target.startBeat, origin.startBeat)) {
+            // Anchor automation on the pre-gesture beat plus any collateral shift
+            // an earlier ripple leg applied (and shifted automation for).
+            const automationAnchor = origin.startBeat + (state.collateralDeltas.get(target.clipId) ?? 0);
+            if (moveClip(target.clipId, target.trackId, target.startBeat, automationAnchor)) {
                 restored.push({ clipId: target.clipId, trackId: origin.trackId, startBeat: origin.startBeat });
             }
         }

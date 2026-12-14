@@ -681,4 +681,76 @@ describe('handleMoveClips ripple over a legacy misplaced clip', () => {
         expect(undoHistoryStore.value?.past).toEqual([]);
         expect(notifications).toEqual([]);
     });
+
+    it('keeps clip-scoped automation exact when a mixed gesture ripples a clip in Leg 1 then moves it cross-track in Leg 2, across Undo/Redo', async () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 't1',
+                    name: 'Track 1',
+                    kind: 'audio',
+                    clips: [
+                        ClipDummy.create({ id: 'clip-a', trackId: 't1', startBeat: 0, endBeat: 4 }),
+                        ClipDummy.create({
+                            id: 'clip-b',
+                            trackId: 't1',
+                            startBeat: 4,
+                            endBeat: 8,
+                            loopOriginBeat: 4,
+                        }),
+                        ClipDummy.create({ id: 'clip-c', trackId: 't1', startBeat: 8, endBeat: 12 }),
+                    ],
+                }),
+                TrackDummy.create({ id: 't2', name: 'Track 2', kind: 'audio', clips: [] }),
+            ],
+            selectedTrackId: 't1',
+            ghostClips: [],
+        });
+        automationStore.set({
+            lanes: [{ ...createClipAutomationLane('lane-b', 'clip-b', 5, 0.7), trackId: 't1' }],
+        });
+
+        const laneB = () => automationStore.value?.lanes.find((lane) => lane.id === 'lane-b');
+
+        expect(
+            await executeAppActionBatch(
+                [
+                    {
+                        type: 'moveClips',
+                        payload: {
+                            moves: [
+                                { clipId: 'clip-a', trackId: 't1', startBeat: 4 },
+                                { clipId: 'clip-b', trackId: 't2', startBeat: 10 },
+                            ],
+                            ripple: true,
+                        },
+                    },
+                ],
+                { source: 'prompt' }
+            )
+        ).toMatchObject({ status: 'committed' });
+
+        expect(clipById('t1', 'clip-a')).toMatchObject({ startBeat: 4, endBeat: 8 });
+        expect(clipById('t1', 'clip-c')).toMatchObject({ startBeat: 8, endBeat: 12 });
+        expect(clipById('t2', 'clip-b')).toMatchObject({ startBeat: 10, endBeat: 14, loopOriginBeat: 10 });
+        expect(laneB()?.trackId).toBe('t2');
+        expect(laneB()?.points[0]?.beat).toBe(11);
+
+        await undo();
+
+        expect(clipById('t1', 'clip-a')).toMatchObject({ startBeat: 0, endBeat: 4 });
+        expect(clipById('t1', 'clip-b')).toMatchObject({ startBeat: 4, endBeat: 8, loopOriginBeat: 4 });
+        expect(clipById('t1', 'clip-c')).toMatchObject({ startBeat: 8, endBeat: 12 });
+        expect(clipsOn('t2')).toEqual([]);
+        expect(laneB()?.trackId).toBe('t1');
+        expect(laneB()?.points[0]?.beat).toBe(5);
+
+        await redo();
+
+        expect(clipById('t1', 'clip-a')).toMatchObject({ startBeat: 4, endBeat: 8 });
+        expect(clipById('t1', 'clip-c')).toMatchObject({ startBeat: 8, endBeat: 12 });
+        expect(clipById('t2', 'clip-b')).toMatchObject({ startBeat: 10, endBeat: 14, loopOriginBeat: 10 });
+        expect(laneB()?.trackId).toBe('t2');
+        expect(laneB()?.points[0]?.beat).toBe(11);
+    });
 });
