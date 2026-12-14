@@ -35,6 +35,38 @@ export type CommitPitchEditInput = {
  */
 const PITCH_EDIT_OUTPUT_ROOT = 'pitch-edits';
 
+function pitchEditOutputAudioPath({
+    projectId,
+    clipId,
+    sourceFileId,
+    sourceAudioBufferId,
+    segments,
+    contour,
+    retuneSpeedMs,
+    formantPreserve,
+}: CommitPitchEditInput & {
+    projectId: string;
+    sourceFileId: string;
+    sourceAudioBufferId: string | undefined;
+}): string {
+    const identity = digest({
+        projectId,
+        clipId,
+        sourceFileId,
+        sourceAudioBufferId: sourceAudioBufferId ?? null,
+        segments,
+        contour: {
+            points: contour.points,
+            sample_rate: contour.sample_rate,
+            hop_size: contour.hop_size,
+            algorithm: contour.algorithm ?? null,
+        },
+        retuneSpeedMs,
+        formantPreserve,
+    });
+    return `${PITCH_EDIT_OUTPUT_ROOT}/v2/${identity}.wav`;
+}
+
 /**
  * Implementation behind the `commitPitchEdit` AppAction handler. Renders the manual
  * pitch shift through the AudioEngine render and swaps the clip's file
@@ -80,22 +112,14 @@ export async function commitPitchEdit({
             current.audioBufferId === originalAudioBufferId
         );
     }
-    const identity = digest({
+    const renderInput = { segments, contour, retuneSpeedMs, formantPreserve };
+    const outputAudioPath = pitchEditOutputAudioPath({
         projectId,
         clipId,
         sourceFileId: originalFileId,
-        sourceAudioBufferId: originalAudioBufferId ?? null,
-        segments,
-        contour: {
-            points: contour.points,
-            sample_rate: contour.sample_rate,
-            hop_size: contour.hop_size,
-            algorithm: contour.algorithm ?? null,
-        },
-        retuneSpeedMs,
-        formantPreserve,
+        sourceAudioBufferId: originalAudioBufferId,
+        ...renderInput,
     });
-    const outputAudioPath = `${PITCH_EDIT_OUTPUT_ROOT}/v2/${identity}.wav`;
     const outputAudioBufferId = `audio-pitch:${outputAudioPath}`;
 
     // Audit CC-10 — both writes below happen after `await renderPitchEdit`, by
@@ -112,10 +136,7 @@ export async function commitPitchEdit({
             outputAudioPath,
             outputAudioBufferId,
             audioBufferId: originalAudioBufferId,
-            segments,
-            contour,
-            retuneSpeedMs,
-            formantPreserve,
+            ...renderInput,
         });
         renderFinished = true;
         if (!sourceIsCurrent()) {
@@ -144,9 +165,7 @@ export async function commitPitchEdit({
         // and left standing over freshly baked audio they would apply the same
         // shift a second time. Only on success — the catch path rethrows before
         // this point and keeps the edit intact and re-committable.
-        scope(() => {
-            clearClipPitchAnalysis(clipId);
-        });
+        scope(() => clearClipPitchAnalysis(clipId));
         return undefined;
     } catch (error) {
         if (!renderFinished && !sourceIsCurrent()) {
