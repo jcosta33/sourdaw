@@ -15921,14 +15921,6 @@
             "count": 2
         }
     },
-    "src/modules/ProjectVersioning/stores/versionControlStore.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        }
-    },
     "src/modules/ProjectVersioning/useCases/versionControl/__tests__/legacyVersionTimelineSnapshot.integration.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
@@ -18191,9 +18183,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/hooks/useNativeApplicationMenu.ts": {

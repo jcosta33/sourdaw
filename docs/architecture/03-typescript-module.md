@@ -594,6 +594,8 @@ A repository may access:
 - plugin host bridges
 - MIDI APIs
 
+Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve existing keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
+
 ### Good repository behavior
 
 - translate inputs/outputs
