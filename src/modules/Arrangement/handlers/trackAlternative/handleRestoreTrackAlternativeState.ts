@@ -1,4 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type TrackAlternativeStateSnapshot } from '../../events/arrangementTrackAppActions';
@@ -14,12 +15,16 @@ import {
     applyRetiredClipLanes,
     applyRetiredClipRows,
     applyRetiredTakeLanes,
+    retiredClipsMatchLive,
     retiredClipsTransitionIsAdmissible,
 } from './retiredAlternativeClips';
 
 type TrackState = NonNullable<ReturnType<typeof getTrackStoreState>>;
 type Track = TrackState['tracks'][number];
+type TrackAlternative = Track['alternatives'][number];
+type Clip = Track['clips'][number];
 type TrackClipCollections = Pick<Track, 'activeAlternativeId' | 'alternatives' | 'clips'>;
+type RestoreTrackAlternativeStateAction = Extract<AppAction, { type: 'restoreTrackAlternativeState' }>;
 
 // Compares the alternative id sequence and active id rather than deep-equating the
 // snapshot: a deep compare would spuriously conflict on recomputed fields, while an id
@@ -34,6 +39,161 @@ function alternativeStateMatches(track: Track, snapshot: TrackAlternativeStateSn
     return track.alternatives.every((alternative, index) => alternative.id === snapshot.alternatives[index]?.id);
 }
 
+function expectedAlternativeMatchesLive(
+    liveAlt: TrackAlternative | undefined,
+    expectedAlt: { readonly id: string },
+    trackId: string
+): boolean {
+    if (!liveAlt || liveAlt.id !== expectedAlt.id) {
+        return false;
+    }
+    if (!isRecord(expectedAlt) || typeof expectedAlt.name !== 'string' || !Array.isArray(expectedAlt.clips)) {
+        return true;
+    }
+    return (
+        liveAlt.name === expectedAlt.name &&
+        isRestorableClips(expectedAlt.clips, trackId) &&
+        clipsMatch(liveAlt.clips, expectedAlt.clips)
+    );
+}
+
+function alternativesContentsMatch(track: Track, replacement: TrackAlternativeStateSnapshot): boolean {
+    return replacement.alternatives.every((replacementAlt, index) =>
+        expectedAlternativeMatchesLive(track.alternatives[index], replacementAlt, track.id)
+    );
+}
+
+function activeSwitchAlternativesMatchExpected(
+    track: Track,
+    expected: TrackAlternativeStateSnapshot,
+    replacementActiveAlternativeId: string
+): boolean {
+    const liveAltMap = new Map(track.alternatives.map((alt) => [alt.id, alt]));
+    for (const expectedAlt of expected.alternatives) {
+        const isWatched =
+            expectedAlt.id === track.activeAlternativeId || expectedAlt.id === replacementActiveAlternativeId;
+        if (isWatched && !expectedAlternativeMatchesLive(liveAltMap.get(expectedAlt.id), expectedAlt, track.id)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function resolveActiveSwitchAlternative(
+    replacementAlt: TrackAlternative,
+    track: Track,
+    replacementActiveAlternativeId: string,
+    survivingMap: ReadonlyMap<string, TrackAlternative>
+): TrackAlternative {
+    const surviving = survivingMap.get(replacementAlt.id);
+    if (!surviving) {
+        return replacementAlt;
+    }
+    if (replacementAlt.id === track.activeAlternativeId) {
+        return { ...surviving, clips: [...track.clips] };
+    }
+    if (replacementAlt.id === replacementActiveAlternativeId) {
+        if (clipsMatch(surviving.clips, replacementAlt.clips)) {
+            return surviving;
+        }
+        return { ...replacementAlt, name: surviving.name };
+    }
+    return surviving;
+}
+
+function prepareActiveSwitchCollections({
+    state,
+    track,
+    expected,
+    replacementActiveAlternativeId,
+    alternatives,
+    clips,
+}: {
+    state: TrackState;
+    track: Track;
+    expected: TrackAlternativeStateSnapshot;
+    replacementActiveAlternativeId: string;
+    alternatives: TrackAlternative[];
+    clips: Clip[];
+}): TrackClipCollections | null {
+    if (
+        !isRestorableClips(expected.clips, track.id) ||
+        !clipsMatch(track.clips, expected.clips) ||
+        !activeSwitchAlternativesMatchExpected(track, expected, replacementActiveAlternativeId) ||
+        !isPromotableRuntimeClipCollection({
+            value: clips,
+            targetTrackId: track.id,
+            tracks: state.tracks,
+            source: { kind: 'alternative', trackId: track.id, alternativeId: replacementActiveAlternativeId },
+        })
+    ) {
+        return null;
+    }
+    const survivingMap = new Map(track.alternatives.map((alt) => [alt.id, alt]));
+    const promotedSurviving = survivingMap.get(replacementActiveAlternativeId);
+    let nextClips = clips;
+    if (promotedSurviving && clipsMatch(promotedSurviving.clips, clips)) {
+        nextClips = [...promotedSurviving.clips];
+    }
+    return {
+        activeAlternativeId: replacementActiveAlternativeId,
+        clips: nextClips,
+        alternatives: alternatives.map((replacementAlt) =>
+            resolveActiveSwitchAlternative(replacementAlt, track, replacementActiveAlternativeId, survivingMap)
+        ),
+    };
+}
+
+function hasLegacyRestoredClipCollision(
+    tracks: TrackState['tracks'],
+    expectedAltMap: ReadonlyMap<string, { readonly id: string }>,
+    alternatives: readonly TrackAlternative[]
+): boolean {
+    const addedAlternatives = alternatives.filter((replacementAlt) => !expectedAltMap.has(replacementAlt.id));
+    if (addedAlternatives.length === 0) {
+        return false;
+    }
+    const heldClipIds = new Set(tracks.flatMap((candidate) => getHeldClips(candidate).map((clip) => clip.id)));
+    return addedAlternatives.some((replacementAlt) => replacementAlt.clips.some((clip) => heldClipIds.has(clip.id)));
+}
+
+function prepareInactiveRestoreCollections({
+    state,
+    track,
+    expected,
+    replacementActiveAlternativeId,
+    alternatives,
+    retiredClips,
+}: {
+    state: TrackState;
+    track: Track;
+    expected: TrackAlternativeStateSnapshot;
+    replacementActiveAlternativeId: string;
+    alternatives: TrackAlternative[];
+    retiredClips: RetiredClipsTransition;
+}): TrackClipCollections | null {
+    const liveAltMap = new Map(track.alternatives.map((alt) => [alt.id, alt]));
+    const expectedAltMap = new Map(expected.alternatives.map((alt) => [alt.id, alt]));
+
+    const removedAlternativesMatch = expected.alternatives.every(
+        (expectedAlt) =>
+            alternatives.some((alt) => alt.id === expectedAlt.id) ||
+            expectedAlternativeMatchesLive(liveAltMap.get(expectedAlt.id), expectedAlt, track.id)
+    );
+    if (!removedAlternativesMatch) {
+        return null;
+    }
+    if (retiredClips.kind === 'none' && hasLegacyRestoredClipCollision(state.tracks, expectedAltMap, alternatives)) {
+        return null;
+    }
+
+    return {
+        activeAlternativeId: replacementActiveAlternativeId,
+        clips: track.clips,
+        alternatives: alternatives.map((replacementAlt) => liveAltMap.get(replacementAlt.id) ?? replacementAlt),
+    };
+}
+
 function readRetiredClipOwners(track: TrackClipCollections, retiredIds: ReadonlySet<string>) {
     const tagOwners = (clips: Track['clips'], alternativeId: string) =>
         clips.filter((clip) => retiredIds.has(clip.id)).map((clip) => ({ clipId: clip.id, alternativeId }));
@@ -45,13 +205,21 @@ function readRetiredClipOwners(track: TrackClipCollections, retiredIds: Readonly
     return Map.groupBy(owners, (owner) => owner.clipId);
 }
 
-function retiredClipOwnersMatch(
-    tracks: TrackState['tracks'],
-    track: Track,
-    expected: TrackAlternativeStateSnapshot,
-    replacement: TrackClipCollections,
-    clipIds: readonly string[]
-): boolean {
+type RetiredClipOwnersMatchInput = {
+    tracks: TrackState['tracks'];
+    track: Track;
+    expected: TrackAlternativeStateSnapshot;
+    replacement: TrackClipCollections;
+    clipIds: readonly string[];
+};
+
+function retiredClipOwnersMatch({
+    tracks,
+    track,
+    expected,
+    replacement,
+    clipIds,
+}: RetiredClipOwnersMatchInput): boolean {
     if (clipIds.length === 0) {
         return true;
     }
@@ -112,6 +280,84 @@ function readRetiredClipsTransition(
     return { kind: 'move', expected: expected.retiredClips, replacement: replacement.retiredClips };
 }
 
+type ValidatedRestoreInputs = {
+    state: TrackState;
+    track: Track;
+    expected: TrackAlternativeStateSnapshot;
+    replacementActiveAlternativeId: string;
+    alternatives: TrackAlternative[];
+    clips: Clip[];
+    retiredClips: RetiredClipsTransition;
+};
+
+function isValidReplacementShape(
+    replacement: TrackAlternativeStateSnapshot,
+    trackId: string
+): replacement is TrackAlternativeStateSnapshot & {
+    activeAlternativeId: string;
+    alternatives: TrackAlternative[];
+    clips: Clip[];
+} {
+    const { activeAlternativeId, alternatives, clips } = replacement;
+    return (
+        typeof activeAlternativeId === 'string' &&
+        activeAlternativeId.length > 0 &&
+        isRestorableAlternatives(alternatives, trackId) &&
+        isRestorableClips(clips, trackId)
+    );
+}
+
+function validateRestoreInputs(action: RestoreTrackAlternativeStateAction): ValidatedRestoreInputs | null {
+    const { trackId, expected, replacement } = action.payload;
+    const state = getTrackStoreState();
+    const track = state?.tracks.find((candidate) => candidate.id === trackId);
+    if (
+        !state ||
+        !track ||
+        !alternativeStateMatches(track, expected) ||
+        !isValidReplacementShape(replacement, trackId)
+    ) {
+        return null;
+    }
+
+    const retiredClips = readRetiredClipsTransition(expected, replacement);
+    if (retiredClips.kind === 'refused') {
+        return null;
+    }
+
+    return {
+        state,
+        track,
+        expected,
+        replacementActiveAlternativeId: replacement.activeAlternativeId,
+        alternatives: replacement.alternatives,
+        clips: replacement.clips,
+        retiredClips,
+    };
+}
+
+function resolveReplacementCollections(inputs: ValidatedRestoreInputs): TrackClipCollections | null {
+    const { state, track, expected, replacementActiveAlternativeId, alternatives, clips, retiredClips } = inputs;
+    if (track.activeAlternativeId !== replacementActiveAlternativeId) {
+        return prepareActiveSwitchCollections({
+            state,
+            track,
+            expected,
+            replacementActiveAlternativeId,
+            alternatives,
+            clips,
+        });
+    }
+    return prepareInactiveRestoreCollections({
+        state,
+        track,
+        expected,
+        replacementActiveAlternativeId,
+        alternatives,
+        retiredClips,
+    });
+}
+
 /**
  * Inverse and redo of `deleteTrackAlternative`. Deletion drops the alternative, may
  * promote a different one, rewrites the track's live clips, and retires the MIDI,
@@ -120,123 +366,25 @@ function readRetiredClipsTransition(
  */
 export const handleRestoreTrackAlternativeState = createHandler<'restoreTrackAlternativeState'>({
     execute: (action) => {
-        const { trackId, expected, replacement } = action.payload;
-        const state = getTrackStoreState();
-        const track = state?.tracks.find((candidate) => candidate.id === trackId);
-        if (!state || !track || !alternativeStateMatches(track, expected)) {
+        const inputs = validateRestoreInputs(action);
+        if (!inputs) {
+            return { status: 'conflict' };
+        }
+        const replacementCollections = resolveReplacementCollections(inputs);
+        if (!replacementCollections) {
             return { status: 'conflict' };
         }
 
-        const { activeAlternativeId: replacementActiveAlternativeId, alternatives, clips } = replacement;
-        if (
-            typeof replacementActiveAlternativeId !== 'string' ||
-            replacementActiveAlternativeId.length === 0 ||
-            !isRestorableAlternatives(alternatives, trackId) ||
-            !isRestorableClips(clips, trackId)
-        ) {
-            return { status: 'conflict' };
-        }
-
-        const retiredClips = readRetiredClipsTransition(expected, replacement);
-        if (retiredClips.kind === 'refused') {
-            return { status: 'conflict' };
-        }
-
-        const isSwitchingActive = track.activeAlternativeId !== replacementActiveAlternativeId;
-
-        let nextClips = track.clips;
-        let nextAlternatives = track.alternatives;
-
-        if (isSwitchingActive) {
-            if (!isRestorableClips(expected.clips, trackId) || !clipsMatch(track.clips, expected.clips)) {
-                return { status: 'conflict' };
-            }
-            if (
-                !isPromotableRuntimeClipCollection({
-                    value: clips,
-                    targetTrackId: trackId,
-                    tracks: state.tracks,
-                    source: { kind: 'alternative', trackId, alternativeId: replacementActiveAlternativeId },
-                })
-            ) {
-                return { status: 'conflict' };
-            }
-            nextClips = clips;
-            const survivingMap = new Map(track.alternatives.map((alt) => [alt.id, alt]));
-            nextAlternatives = alternatives.map((replacementAlt) => {
-                if (
-                    replacementAlt.id !== track.activeAlternativeId &&
-                    replacementAlt.id !== replacementActiveAlternativeId &&
-                    survivingMap.has(replacementAlt.id)
-                ) {
-                    return survivingMap.get(replacementAlt.id)!;
-                }
-                return replacementAlt;
-            });
-        } else {
-            nextClips = track.clips;
-            const liveAltMap = new Map(track.alternatives.map((alt) => [alt.id, alt]));
-            const expectedAltMap = new Map(expected.alternatives.map((alt) => [alt.id, alt]));
-
-            // Verify removed/modified alternatives when redoing or undoing inactive alternative operations
-            for (const expectedAlt of expected.alternatives) {
-                if (!alternatives.some((alt) => alt.id === expectedAlt.id)) {
-                    const liveAlt = liveAltMap.get(expectedAlt.id);
-                    if (!liveAlt) {
-                        return { status: 'conflict' };
-                    }
-                    if (
-                        isRecord(expectedAlt) &&
-                        typeof expectedAlt.name === 'string' &&
-                        Array.isArray(expectedAlt.clips)
-                    ) {
-                        if (
-                            liveAlt.name !== expectedAlt.name ||
-                            !isRestorableClips(expectedAlt.clips, trackId) ||
-                            !clipsMatch(liveAlt.clips, expectedAlt.clips)
-                        ) {
-                            return { status: 'conflict' };
-                        }
-                    }
-                }
-            }
-
-            if (retiredClips.kind === 'none') {
-                const heldClipIds = new Set(
-                    state.tracks.flatMap((candidate) => getHeldClips(candidate).map((clip) => clip.id))
-                );
-                for (const replacementAlt of alternatives) {
-                    if (!expectedAltMap.has(replacementAlt.id)) {
-                        if (replacementAlt.clips.some((clip) => heldClipIds.has(clip.id))) {
-                            return { status: 'conflict' };
-                        }
-                    }
-                }
-            }
-
-            nextAlternatives = alternatives.map((replacementAlt) => {
-                const liveAlt = liveAltMap.get(replacementAlt.id);
-                if (liveAlt) {
-                    return liveAlt;
-                }
-                return replacementAlt;
-            });
-        }
-
-        const replacementCollections = {
-            alternatives: nextAlternatives,
-            activeAlternativeId: replacementActiveAlternativeId,
-            clips: nextClips,
-        };
+        const { state, track, expected, retiredClips } = inputs;
         if (
             retiredClips.kind === 'move' &&
-            (!retiredClipOwnersMatch(
-                state.tracks,
+            (!retiredClipOwnersMatch({
+                tracks: state.tracks,
                 track,
                 expected,
-                replacementCollections,
-                retiredClips.expected.clipIds
-            ) ||
+                replacement: replacementCollections,
+                clipIds: retiredClips.expected.clipIds,
+            }) ||
                 !applyRetiredClipLanes(retiredClips.expected, retiredClips.replacement))
         ) {
             return { status: 'conflict' };
@@ -245,7 +393,7 @@ export const handleRestoreTrackAlternativeState = createHandler<'restoreTrackAlt
         setTrackStoreState({
             ...state,
             tracks: state.tracks.map((candidate) =>
-                candidate.id === trackId ? { ...candidate, ...replacementCollections } : candidate
+                candidate.id === track.id ? { ...candidate, ...replacementCollections } : candidate
             ),
         });
         if (retiredClips.kind === 'move') {
@@ -257,20 +405,19 @@ export const handleRestoreTrackAlternativeState = createHandler<'restoreTrackAlt
     },
     describe: () => ({ label: 'Restore track alternative state', inverseAction: null }),
     isNoop: (action) => {
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        if (!track || !alternativeStateMatches(track, action.payload.replacement)) {
+        const { trackId, expected, replacement } = action.payload;
+        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
+        if (!track || !alternativeStateMatches(track, replacement) || !alternativesContentsMatch(track, replacement)) {
             return false;
         }
         if (
-            action.payload.expected.activeAlternativeId !== null &&
-            action.payload.expected.activeAlternativeId !== action.payload.replacement.activeAlternativeId
+            expected.activeAlternativeId !== null &&
+            expected.activeAlternativeId !== replacement.activeAlternativeId &&
+            (!isRestorableClips(replacement.clips, trackId) || !clipsMatch(track.clips, replacement.clips))
         ) {
-            return (
-                isRestorableClips(action.payload.replacement.clips, action.payload.trackId) &&
-                clipsMatch(track.clips, action.payload.replacement.clips)
-            );
+            return false;
         }
-        return true;
+        return replacement.retiredClips === undefined || retiredClipsMatchLive(replacement.retiredClips);
     },
     undoable: false,
 });

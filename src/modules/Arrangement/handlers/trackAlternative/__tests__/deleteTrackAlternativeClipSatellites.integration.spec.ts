@@ -530,16 +530,95 @@ describe('deleteTrackAlternative retires the clips the alternative held (#6633)'
         );
     });
 
+    it.each([
+        [
+            'gain',
+            { type: 'setClipGain' as const, payload: { clipId: 'c', gain: 0.25 } },
+            (clip: { gain: number }) => clip.gain === 0.25,
+        ],
+        [
+            'startBeat',
+            { type: 'moveClip' as const, payload: { clipId: 'c', trackId: 'a', startBeat: 12 } },
+            (clip: { startBeat: number }) => clip.startBeat === 12,
+        ],
+    ])(
+        'refuses undo of active alternative deletion when promoted clip %s was edited in place (#7018)',
+        async (_field, editAction, hasEditedField) => {
+            await executeAppAction(
+                { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+                { source: 'manual' }
+            );
+            await executeAppAction(editAction, { source: 'manual', skipUndo: true });
+            const trackBeforeUndo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+            expect(trackBeforeUndo.clips.map((clip) => clip.id)).toEqual(['c']);
+            expect(hasEditedField(trackBeforeUndo.clips[0]!)).toBe(true);
+            const before = snapshotRetirementState();
+
+            const refused = await undo();
+            expect(refused.headConsumed).toBe(false);
+            expect(snapshotRetirementState()).toEqual(before);
+        }
+    );
+
+    it.each([
+        [
+            'gain',
+            { type: 'setClipGain' as const, payload: { clipId: 'c', gain: 0.25 } },
+            (clip: { gain: number }) => clip.gain === 0.25,
+        ],
+        [
+            'startBeat',
+            { type: 'moveClip' as const, payload: { clipId: 'c', trackId: 'a', startBeat: 12 } },
+            (clip: { startBeat: number }) => clip.startBeat === 12,
+        ],
+    ])(
+        'refuses redo of inactive alternative deletion when removed alternative clip %s was edited in place (#7018)',
+        async (_field, editAction, hasEditedField) => {
+            await executeAppAction(
+                { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+                { source: 'manual' }
+            );
+            await undo();
+            await executeAppAction(
+                { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
+                { source: 'manual', skipUndo: true }
+            );
+            await executeAppAction(editAction, { source: 'manual', skipUndo: true });
+            await executeAppAction(
+                { type: 'switchTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
+                { source: 'manual', skipUndo: true }
+            );
+            const before = snapshotRetirementState();
+
+            await redo();
+            expect(snapshotRetirementState()).toEqual(before);
+            const trackAfterRedo = trackStore.value!.tracks.find((track) => track.id === 'a')!;
+            const alt2Clip = trackAfterRedo.alternatives.find((alt) => alt.id === 'alt-2')!.clips[0]!;
+            expect(alt2Clip.id).toBe('c');
+            expect(hasEditedField(alt2Clip)).toBe(true);
+        }
+    );
+
     it('allows undo and redo of active alternative deletion after toggling inline editing on a promoted clip (#7018)', async () => {
         await executeAppAction(
             { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-1' } },
             { source: 'manual' }
         );
         toggleInlineEditing('c', true);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips[0]?.isInlineEditing).toBe(true);
 
         expect((await undo()).headConsumed).toBe(true);
+        expect(trackAAlternativeIds()).toEqual(['alt-1', 'alt-2']);
+        expectClipDataPresent('live');
+        expectClipDataPresent('c');
+        expect(
+            trackStore.value!.tracks.find((track) => track.id === 'a')!.alternatives.find((alt) => alt.id === 'alt-2')!
+                .clips[0]?.isInlineEditing
+        ).toBe(true);
+
         await redo();
         expectClipDataRetired('live');
+        expect(trackStore.value!.tracks.find((track) => track.id === 'a')!.clips[0]?.isInlineEditing).toBe(true);
     });
 
     it('preserves surviving alternative rename on undo of inactive alternative deletion (#7018)', async () => {

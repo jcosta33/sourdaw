@@ -75,6 +75,16 @@ export const notCompared = (): boolean => true;
  * `normalize_clip_knead_blob`: that is what makes this comparison idempotent under the
  * round trip it exists to survive.
  */
+type DeclaredKneadBlob = {
+    id: string;
+    startTime: number;
+    endTime: number;
+    pitchCenterCents: number;
+    originalPitchCenterCents?: number;
+    pitchCurveCents: number[];
+    voicedConfidence: number;
+};
+
 type DeclaredKneadState = NonNullable<ClipStateSnapshot['kneadState']>;
 
 function declaredKneadState(value: DeclaredKneadState | undefined): DeclaredKneadState | undefined {
@@ -82,17 +92,20 @@ function declaredKneadState(value: DeclaredKneadState | undefined): DeclaredKnea
         return undefined;
     }
     return {
-        blobs: value.blobs.map((blob) => ({
-            id: blob.id,
-            startTime: blob.startTime,
-            endTime: blob.endTime,
-            pitchCenterCents: blob.pitchCenterCents,
-            ...(typeof blob.originalPitchCenterCents === 'number' && Number.isFinite(blob.originalPitchCenterCents)
-                ? { originalPitchCenterCents: blob.originalPitchCenterCents }
-                : {}),
-            pitchCurveCents: [...blob.pitchCurveCents],
-            voicedConfidence: blob.voicedConfidence,
-        })),
+        blobs: value.blobs.map((blob) => {
+            const normalized: DeclaredKneadBlob = {
+                id: blob.id,
+                startTime: blob.startTime,
+                endTime: blob.endTime,
+                pitchCenterCents: blob.pitchCenterCents,
+                pitchCurveCents: [...blob.pitchCurveCents],
+                voicedConfidence: blob.voicedConfidence,
+            };
+            if (typeof blob.originalPitchCenterCents === 'number' && Number.isFinite(blob.originalPitchCenterCents)) {
+                normalized.originalPitchCenterCents = blob.originalPitchCenterCents;
+            }
+            return normalized;
+        }),
         retuneSpeedMs: value.retuneSpeedMs,
         humanizePercent: value.humanizePercent,
         formantPreserve: value.formantPreserve,

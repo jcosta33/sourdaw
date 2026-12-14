@@ -1,6 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { automationStore } from '#/modules/Automation/stores';
+import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { handleRestoreTrackAlternativeState } from '../handleRestoreTrackAlternativeState';
 
 function makeClip(id: string, trackId = 't1') {
@@ -44,6 +48,25 @@ function makeTrack(overrides: Record<string, unknown> = {}) {
 describe('handleRestoreTrackAlternativeState', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        automationStore.set({ lanes: [] });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set({
+            probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+            notesByClipId: {},
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+    });
+
+    afterEach(() => {
+        automationStore.set({ lanes: [] });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set({
+            probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+            notesByClipId: {},
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
     });
 
     it('is not undoable — only ever dispatched by the undo engine', () => {
@@ -89,6 +112,7 @@ describe('handleRestoreTrackAlternativeState', () => {
     it('writes replacement clips through untouched when the active alternative is not changing', () => {
         const liveTrack = makeTrack();
         mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+        const replacementClips = [makeClip('c99')];
 
         const result = handleRestoreTrackAlternativeState.execute({
             type: 'restoreTrackAlternativeState',
@@ -102,7 +126,7 @@ describe('handleRestoreTrackAlternativeState', () => {
                 replacement: {
                     alternatives: [makeAlternative('alt1', 'Alt 1', liveTrack.clips)],
                     activeAlternativeId: 'alt1',
-                    clips: liveTrack.clips,
+                    clips: replacementClips,
                 },
             },
         });
@@ -671,6 +695,557 @@ describe('handleRestoreTrackAlternativeState', () => {
 
             expect(isNoop).toBe(false);
         });
+
+        it.each([
+            [
+                'gain',
+                () => {
+                    const base = makeClip('c1');
+                    return { base, live: { ...base, gain: 0.25 } };
+                },
+            ],
+            [
+                'startBeat',
+                () => {
+                    const base = makeClip('c1');
+                    return { base, live: { ...base, startBeat: 2 } };
+                },
+            ],
+            [
+                'overrides',
+                () => {
+                    const base = makeClip('c1');
+                    return { base, live: { ...base, overrides: { gain: true } } };
+                },
+            ],
+            [
+                'non-default kneadState',
+                () => {
+                    const kneadState = {
+                        blobs: [
+                            {
+                                id: 'blob-1',
+                                startTime: 0,
+                                endTime: 1,
+                                pitchCenterCents: 20,
+                                pitchCurveCents: [0, 20],
+                                voicedConfidence: 0.9,
+                            },
+                        ],
+                        retuneSpeedMs: 50,
+                        humanizePercent: 0,
+                        formantPreserve: true,
+                    };
+                    const base = { ...makeClip('c1'), kneadState };
+                    return { base, live: { ...base, kneadState: { ...kneadState, retuneSpeedMs: 40 } } };
+                },
+            ],
+        ] as const)('is false on active switch when track.clips %s differs', (_label, createPair) => {
+            const { base: baseClip, live: liveClip } = createPair();
+            const liveTrack = makeTrack({ clips: [liveClip] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+            const isNoop = handleRestoreTrackAlternativeState.isNoop?.({
+                type: 'restoreTrackAlternativeState',
+                payload: {
+                    trackId: 't1',
+                    expected: {
+                        alternatives: [{ id: 'alt1' }, { id: 'alt2' }],
+                        activeAlternativeId: 'alt2',
+                        clips: [makeClip('c2')],
+                    },
+                    replacement: {
+                        alternatives: [
+                            makeAlternative('alt1', 'Alt 1', [baseClip]),
+                            makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                        ],
+                        activeAlternativeId: 'alt1',
+                        clips: [baseClip],
+                    },
+                },
+            });
+
+            expect(isNoop).toBe(false);
+        });
+
+        it.each([
+            [
+                'name',
+                () => ({
+                    liveAlt2: makeAlternative('alt2', 'Alt 2 Diverged', [makeClip('c2')]),
+                    replacementAlt2: makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                }),
+            ],
+            [
+                'gain',
+                () => ({
+                    liveAlt2: makeAlternative('alt2', 'Alt 2', [{ ...makeClip('c2'), gain: 0.25 }]),
+                    replacementAlt2: makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                }),
+            ],
+            [
+                'startBeat',
+                () => ({
+                    liveAlt2: makeAlternative('alt2', 'Alt 2', [{ ...makeClip('c2'), startBeat: 2 }]),
+                    replacementAlt2: makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                }),
+            ],
+            [
+                'overrides',
+                () => ({
+                    liveAlt2: makeAlternative('alt2', 'Alt 2', [{ ...makeClip('c2'), overrides: { gain: true } }]),
+                    replacementAlt2: makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                }),
+            ],
+            [
+                'non-default kneadState',
+                () => {
+                    const kneadState = {
+                        blobs: [
+                            {
+                                id: 'blob-1',
+                                startTime: 0,
+                                endTime: 1,
+                                pitchCenterCents: 20,
+                                pitchCurveCents: [0, 20],
+                                voicedConfidence: 0.9,
+                            },
+                        ],
+                        retuneSpeedMs: 50,
+                        humanizePercent: 0,
+                        formantPreserve: true,
+                    };
+                    return {
+                        liveAlt2: makeAlternative('alt2', 'Alt 2', [
+                            { ...makeClip('c2'), kneadState: { ...kneadState, retuneSpeedMs: 40 } },
+                        ]),
+                        replacementAlt2: makeAlternative('alt2', 'Alt 2', [{ ...makeClip('c2'), kneadState }]),
+                    };
+                },
+            ],
+        ] as const)('is false when replacement alternative %s differs from live alternative', (_label, createPair) => {
+            const { liveAlt2, replacementAlt2 } = createPair();
+            const liveTrack = makeTrack({
+                alternatives: [makeAlternative('alt1', 'Alt 1', [makeClip('c1')]), liveAlt2],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+            const isNoop = handleRestoreTrackAlternativeState.isNoop?.({
+                type: 'restoreTrackAlternativeState',
+                payload: {
+                    trackId: 't1',
+                    expected: { alternatives: [], activeAlternativeId: null, clips: [] },
+                    replacement: {
+                        alternatives: [makeAlternative('alt1', 'Alt 1', [makeClip('c1')]), replacementAlt2],
+                        activeAlternativeId: 'alt1',
+                        clips: [makeClip('c1')],
+                    },
+                },
+            });
+
+            expect(isNoop).toBe(false);
+        });
+
+        it('checks retiredClips against live MIDI, clip automation lanes, and take lanes (including indices)', () => {
+            const liveTrack = makeTrack({
+                alternatives: [
+                    makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                    makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                ],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+            const note = { id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 };
+            const clipLane = {
+                id: 'lane-c2',
+                trackId: 't1',
+                clipId: 'c2',
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                points: [{ id: 'p1', beat: 0, value: 0.5, curve: 'linear' as const, tension: 0 }],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 1,
+            };
+            const takeLane = {
+                id: 'takes-t1',
+                trackId: 't1',
+                takes: [{ id: 'take-1', clipId: 'c2', name: 'take-1', startBeat: 0, endBeat: 2, selected: false }],
+                activeCompRegions: [{ takeId: 'take-1', startBeat: 0, endBeat: 2 }],
+            };
+
+            midiStore.set({
+                probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+                notesByClipId: { c2: [note] },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            automationStore.set({ lanes: [clipLane] });
+            takeLaneStore.set({ lanes: [takeLane] });
+
+            const matchingRetired = {
+                clipIds: ['c2'],
+                midiNotesByClipId: { c2: [note] },
+                midiCcByClipId: {},
+                midiPitchBendByClipId: {},
+                clipSatellites: [],
+                clipAutomationLanes: [{ index: 0, lane: structuredClone(automationStore.value!.lanes[0]!) }],
+                takeLaneIds: ['takes-t1'],
+                takeLanes: [{ laneIndex: 0, lane: structuredClone(takeLaneStore.value!.lanes[0]!) }],
+            };
+
+            const makeAction = (retiredClips: typeof matchingRetired) => ({
+                type: 'restoreTrackAlternativeState' as const,
+                payload: {
+                    trackId: 't1',
+                    expected: { alternatives: [], activeAlternativeId: null, clips: [] },
+                    replacement: {
+                        alternatives: [
+                            makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                            makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                        ],
+                        activeAlternativeId: 'alt1',
+                        clips: [makeClip('c1')],
+                        retiredClips,
+                    },
+                },
+            });
+
+            expect(handleRestoreTrackAlternativeState.isNoop?.(makeAction(matchingRetired))).toBe(true);
+
+            // MIDI notes differ
+            midiStore.set({
+                probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+                notesByClipId: { c2: [{ ...note, pitch: 64 }] },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            expect(handleRestoreTrackAlternativeState.isNoop?.(makeAction(matchingRetired))).toBe(false);
+            midiStore.set({
+                probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+                notesByClipId: { c2: [note] },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+
+            // Automation lane content differs
+            automationStore.set({ lanes: [{ ...clipLane, visible: false }] });
+            expect(handleRestoreTrackAlternativeState.isNoop?.(makeAction(matchingRetired))).toBe(false);
+
+            // Automation lane index differs
+            automationStore.set({ lanes: [{ ...clipLane, id: 'lane-other', clipId: 'c1' }, clipLane] });
+            expect(handleRestoreTrackAlternativeState.isNoop?.(makeAction(matchingRetired))).toBe(false);
+            automationStore.set({ lanes: [clipLane] });
+
+            // Take lane content differs
+            takeLaneStore.set({
+                lanes: [{ ...takeLane, takes: [{ ...takeLane.takes[0]!, endBeat: 4 }] }],
+            });
+            expect(handleRestoreTrackAlternativeState.isNoop?.(makeAction(matchingRetired))).toBe(false);
+
+            // Take lane index differs
+            takeLaneStore.set({
+                lanes: [{ ...takeLane, id: 'takes-other', trackId: 't2', takes: [], activeCompRegions: [] }, takeLane],
+            });
+            expect(handleRestoreTrackAlternativeState.isNoop?.(makeAction(matchingRetired))).toBe(false);
+        });
+    });
+
+    it('preserves a 3rd surviving alternative during active-switch restore', () => {
+        const alt3Live = makeAlternative('alt3', 'Alt 3 Peer Renamed', [makeClip('c3-peer')]);
+        const liveTrack = makeTrack({
+            clips: [makeClip('c1')],
+            alternatives: [
+                makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                alt3Live,
+            ],
+        });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+        const result = handleRestoreTrackAlternativeState.execute({
+            type: 'restoreTrackAlternativeState',
+            payload: {
+                trackId: 't1',
+                expected: {
+                    alternatives: [
+                        makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                        makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                        makeAlternative('alt3', 'Alt 3', [makeClip('c3')]),
+                    ],
+                    activeAlternativeId: 'alt1',
+                    clips: [makeClip('c1')],
+                },
+                replacement: {
+                    alternatives: [
+                        makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                        makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                        makeAlternative('alt3', 'Alt 3', [makeClip('c3')]),
+                    ],
+                    activeAlternativeId: 'alt2',
+                    clips: [makeClip('c2')],
+                },
+            },
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        const updatedTrack = mocks.setTrackStoreState.mock.calls[0]?.[0].tracks[0];
+        expect(updatedTrack.alternatives[2]).toBe(alt3Live);
+    });
+
+    it.each([
+        [
+            'active-switch gain',
+            () => {
+                const base = makeClip('c1');
+                return { base, live: { ...base, gain: 0.25 } };
+            },
+        ],
+        [
+            'active-switch startBeat',
+            () => {
+                const base = makeClip('c1');
+                return { base, live: { ...base, startBeat: 2 } };
+            },
+        ],
+        [
+            'active-switch overrides',
+            () => {
+                const base = makeClip('c1');
+                return { base, live: { ...base, overrides: { gain: true } } };
+            },
+        ],
+        [
+            'active-switch non-default kneadState',
+            () => {
+                const kneadState = {
+                    blobs: [
+                        {
+                            id: 'blob-1',
+                            startTime: 0,
+                            endTime: 1,
+                            pitchCenterCents: 15,
+                            pitchCurveCents: [0, 15],
+                            voicedConfidence: 0.9,
+                        },
+                    ],
+                    retuneSpeedMs: 50,
+                    humanizePercent: 0,
+                    formantPreserve: true,
+                };
+                const base = { ...makeClip('c1'), kneadState };
+                return { base, live: { ...base, kneadState: { ...kneadState, retuneSpeedMs: 40 } } };
+            },
+        ],
+    ] as const)('conflicts and writes nothing on %s divergence', (_label, createPair) => {
+        const { base: baseClip, live: liveClip } = createPair();
+        const liveTrack = makeTrack({ clips: [liveClip] });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+        const result = handleRestoreTrackAlternativeState.execute({
+            type: 'restoreTrackAlternativeState',
+            payload: {
+                trackId: 't1',
+                expected: {
+                    alternatives: [{ id: 'alt1' }, { id: 'alt2' }],
+                    activeAlternativeId: 'alt1',
+                    clips: [baseClip],
+                },
+                replacement: {
+                    alternatives: [
+                        makeAlternative('alt1', 'Alt 1', [baseClip]),
+                        makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                    ],
+                    activeAlternativeId: 'alt2',
+                    clips: [makeClip('c2')],
+                },
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [
+            'gain',
+            () => {
+                const base = makeClip('c2');
+                return { base, live: { ...base, gain: 0.25 } };
+            },
+        ],
+        [
+            'startBeat',
+            () => {
+                const base = makeClip('c2');
+                return { base, live: { ...base, startBeat: 2 } };
+            },
+        ],
+        [
+            'overrides',
+            () => {
+                const base = makeClip('c2');
+                return { base, live: { ...base, overrides: { gain: true } } };
+            },
+        ],
+        [
+            'non-default kneadState',
+            () => {
+                const kneadState = {
+                    blobs: [
+                        {
+                            id: 'blob-1',
+                            startTime: 0,
+                            endTime: 1,
+                            pitchCenterCents: 15,
+                            pitchCurveCents: [0, 15],
+                            voicedConfidence: 0.9,
+                        },
+                    ],
+                    retuneSpeedMs: 50,
+                    humanizePercent: 0,
+                    formantPreserve: true,
+                };
+                const base = { ...makeClip('c2'), kneadState };
+                return { base, live: { ...base, kneadState: { ...kneadState, retuneSpeedMs: 40 } } };
+            },
+        ],
+    ] as const)('inactive removal (redo) conflicts when removed alternative clip %s diverged', (_label, createPair) => {
+        const { base: baseAlt2Clip, live: liveAlt2Clip } = createPair();
+        const liveTrack = makeTrack({
+            alternatives: [
+                makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                makeAlternative('alt2', 'Alt 2', [liveAlt2Clip]),
+            ],
+        });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+        const result = handleRestoreTrackAlternativeState.execute({
+            type: 'restoreTrackAlternativeState',
+            payload: {
+                trackId: 't1',
+                expected: {
+                    alternatives: [
+                        makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                        makeAlternative('alt2', 'Alt 2', [baseAlt2Clip]),
+                    ],
+                    activeAlternativeId: 'alt1',
+                    clips: [makeClip('c1')],
+                },
+                replacement: {
+                    alternatives: [makeAlternative('alt1', 'Alt 1', [makeClip('c1')])],
+                    activeAlternativeId: 'alt1',
+                    clips: [makeClip('c1')],
+                },
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [
+            'promoted alternative name diverged',
+            [
+                makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                makeAlternative('alt2', 'Alt 2 Peer Renamed', [makeClip('c2')]),
+            ],
+        ],
+        [
+            'promoted alternative clip gain diverged',
+            [
+                makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                makeAlternative('alt2', 'Alt 2', [{ ...makeClip('c2'), gain: 0.4 }]),
+            ],
+        ],
+        [
+            'demoted active alternative name diverged',
+            [
+                makeAlternative('alt1', 'Alt 1 Peer Renamed', [makeClip('c1')]),
+                makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+            ],
+        ],
+        [
+            'demoted active alternative clip startBeat diverged',
+            [
+                makeAlternative('alt1', 'Alt 1', [{ ...makeClip('c1'), startBeat: 3 }]),
+                makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+            ],
+        ],
+    ] as const)('active-switch restore conflicts when %s', (_label, liveAlternatives) => {
+        const liveTrack = makeTrack({
+            clips: [makeClip('c1')],
+            alternatives: liveAlternatives,
+        });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+        const result = handleRestoreTrackAlternativeState.execute({
+            type: 'restoreTrackAlternativeState',
+            payload: {
+                trackId: 't1',
+                expected: {
+                    alternatives: [
+                        makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                        makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                    ],
+                    activeAlternativeId: 'alt1',
+                    clips: [makeClip('c1')],
+                },
+                replacement: {
+                    alternatives: [
+                        makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                        makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                    ],
+                    activeAlternativeId: 'alt2',
+                    clips: [makeClip('c2')],
+                },
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('active-switch restore preserves isInlineEditing, default kneadState, and live name on demoted active alternative', () => {
+        const defaultKneadState = { blobs: [], retuneSpeedMs: 50, humanizePercent: 0, formantPreserve: true };
+        const liveClip = { ...makeClip('c1'), isInlineEditing: true, kneadState: defaultKneadState };
+        const liveTrack = makeTrack({
+            clips: [liveClip],
+            alternatives: [
+                makeAlternative('alt1', 'Alt 1 Live Name', [makeClip('c1')]),
+                makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+            ],
+        });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+        const result = handleRestoreTrackAlternativeState.execute({
+            type: 'restoreTrackAlternativeState',
+            payload: {
+                trackId: 't1',
+                expected: {
+                    alternatives: [{ id: 'alt1' }, { id: 'alt2' }],
+                    activeAlternativeId: 'alt1',
+                    clips: [makeClip('c1')],
+                },
+                replacement: {
+                    alternatives: [
+                        makeAlternative('alt1', 'Alt 1', [makeClip('c1')]),
+                        makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                    ],
+                    activeAlternativeId: 'alt2',
+                    clips: [makeClip('c2')],
+                },
+            },
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        const updatedTrack = mocks.setTrackStoreState.mock.calls[0]?.[0].tracks[0];
+        expect(updatedTrack.alternatives[0].name).toBe('Alt 1 Live Name');
+        expect(updatedTrack.alternatives[0].clips[0]).toEqual(liveClip);
     });
 
     it.each([
