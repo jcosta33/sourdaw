@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -77,6 +78,24 @@ describe('default NSIS lifecycle evidence', () => {
         expect(step.run).toContain('await runDefaultNsisSmoke(process.argv[2], {');
         expect(step.run).toContain("install: (candidate) => run(candidate, ['/S'])");
         expect(step.run).toContain("uninstall: (uninstaller) => run(uninstaller, ['/currentuser', '/S'])");
+    });
+
+    it('loads the actual workflow stdin entry and refuses an ineligible host before effects', () => {
+        const workflow = parseDocument(readFileSync('.github/workflows/desktop-package-smoke.yml', 'utf8')).toJS();
+        const step = workflow.jobs.packages.steps.find(
+            (entry: { name?: string }) => entry.name === 'Verify default Windows NSIS install and uninstall'
+        );
+        const match = /^node --input-type=module - .* <<'NODE'\n([\s\S]*)\nNODE\s*$/u.exec(step.run);
+        expect(match).not.toBeNull();
+        const result = spawnSync(process.execPath, ['--input-type=module', '-', 'unused'], {
+            input: match?.[1],
+            encoding: 'utf8',
+            env: { ...process.env, GITHUB_ACTIONS: 'false' },
+            timeout: 15_000,
+        });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('admitDefaultLifecycle');
+        expect(result.stderr).not.toContain('ENOENT');
     });
 
     it('requires launch between owned install and removal and rejects leftovers', async () => {
