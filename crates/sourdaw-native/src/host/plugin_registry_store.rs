@@ -4698,6 +4698,11 @@ mod tests {
             "unexpected oversized reason: {}",
             refusal.reason
         );
+        assert!(
+            refusal.reason.contains("exceeds the maximum registry size"),
+            "oversized refusal should distinguish PastByteBound from Malformed, got: {}",
+            refusal.reason
+        );
     }
 
     #[test]
@@ -4896,5 +4901,41 @@ mod tests {
             .last_known_entry("aaaa1111")
             .expect("the newer persisted row must remain");
         assert_eq!(entry.file_size_bytes, b"v2-longer".len() as u64);
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_retries_on_snapshot_epoch_change_and_adopts_fresh_row() {
+        let test_root = TestRegistryRoot::create("registry-adopt-toctou-retry-fresh");
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+
+        let plugin_path = test_root.write_plugin_file("Reverb.clap", b"v1");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&plugin_path, "aaaa1111"));
+
+        session.adopt_entry_written_elsewhere_after_disk_read(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+            || {
+                session.apply_completed_scan_removals(removing_every_row_under(&test_root));
+                session.persist(&[]);
+                test_root.write_plugin_file("Reverb.clap", b"v2-reinstalled");
+                other_process.persist(&one_row(&plugin_path, "aaaa1111"));
+            },
+        );
+
+        let entry = session.last_known_entry("aaaa1111").expect(
+            "retry after snapshot_epoch mismatch must adopt the fresh row written after persist",
+        );
+        assert_eq!(entry.file_size_bytes, b"v2-reinstalled".len() as u64);
+        assert!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .contains_key("aaaa1111"),
+            "fresh row adopted after snapshot_epoch retry must join plugin_registry"
+        );
     }
 }
