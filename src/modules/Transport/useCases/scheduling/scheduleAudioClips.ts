@@ -78,18 +78,6 @@ function playableAudioBufferId(part: ResolvedAudioPart): string | null {
     return part.audioBufferId;
 }
 
-/**
- * A part's content identity: its clip, its region, and the media it reads
- * there. Two takes of one clip comped over the same region differ only in
- * their source entry, so the entry is part of the key or a take swap would be
- * deduplicated as the part already playing.
- */
-function audioPartKey(part: ResolvedAudioPart, bufferId: string): string {
-    const entry =
-        part.audioOffsetSeconds !== undefined ? `s${part.audioOffsetSeconds}` : `b${part.audioOffsetBeats ?? 0}`;
-    return `${part.id}:${part.regionStartBeat}:${part.regionEndBeat}:${bufferId}:${entry}`;
-}
-
 function partProgramme(part: ResolvedAudioPart) {
     const envelope = gainEnvelopeStore.value?.envelopes[part.id];
     const source = [
@@ -122,17 +110,45 @@ function partProgramme(part: ResolvedAudioPart) {
     };
 }
 
+function serializePartProgrammeKey(programme: ReturnType<typeof partProgramme>): string {
+    const sourceKey = programme.source.map((value) => (value === undefined ? '' : String(value))).join('|');
+    const envelopeKey = programme.envelope
+        ? `${programme.envelope.enabled ? '1' : '0'}:${programme.envelope.points
+              .map(([beatOffset, gainDb]) => `${beatOffset},${gainDb}`)
+              .join(';')}`
+        : 'none';
+    return `${sourceKey}~${envelopeKey}`;
+}
+
+/**
+ * A part's scheduling identity: its clip, its region, the media it reads
+ * there, and every emission programme field (`partProgramme`, covering timing,
+ * loop, stretch, gain, fades, and gain envelope). Dedup keys derived from this
+ * key survive after an earlier source or loop iteration ends, so any edit to
+ * those fields must produce a distinct key rather than colliding with a retired
+ * dedup entry.
+ */
+function audioPartKey(
+    part: ResolvedAudioPart,
+    bufferId: string,
+    programme: ReturnType<typeof partProgramme> = partProgramme(part)
+): string {
+    const entry =
+        part.audioOffsetSeconds !== undefined ? `s${part.audioOffsetSeconds}` : `b${part.audioOffsetBeats ?? 0}`;
+    return `${part.id}:${part.regionStartBeat}:${part.regionEndBeat}:${bufferId}:${entry}:${serializePartProgrammeKey(programme)}`;
+}
+
 function resolvesSamePart(parts: readonly ResolvedAudioPart[], tag: ScheduledPartTag): boolean {
     return parts.some((part) => {
         if (part.id !== tag.clipId) {
             return false;
         }
         const bufferId = playableAudioBufferId(part);
-        return (
-            bufferId !== null &&
-            audioPartKey(part, bufferId) === tag.partKey &&
-            valuesEqual(partProgramme(part), tag.programme)
-        );
+        if (bufferId === null) {
+            return false;
+        }
+        const programme = partProgramme(part);
+        return audioPartKey(part, bufferId, programme) === tag.partKey && valuesEqual(programme, tag.programme);
     });
 }
 

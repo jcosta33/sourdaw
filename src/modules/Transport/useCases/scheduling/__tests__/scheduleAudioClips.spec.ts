@@ -328,7 +328,7 @@ describe('scheduleAudioClips', () => {
             onlyTrackId: 'target',
         });
         expect(source.start).toHaveBeenCalledTimes(1);
-        expect(scheduled).toEqual(new Set(['target-clip:0:4:buf-1:b0']));
+        expect([...scheduled]).toEqual([expect.stringMatching(/^target-clip:0:4:buf-1:b0:/)]);
     });
 
     it('does not notify when there are no tracks', () => {

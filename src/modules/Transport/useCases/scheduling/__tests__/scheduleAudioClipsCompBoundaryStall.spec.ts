@@ -435,6 +435,117 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(sourceReading(2), { when: 5, offset: 2, duration: 1 });
             expect(steadyWindow(playback, 10.1)).toEqual([]);
         });
+
+        it('rejoins a part nudged in time on the same track at the playhead after a cut', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            const whole = sources[0]!;
+
+            resolvedParts.value = [compPart(6, 10, 0)];
+            const started = steadyWindow(playback, 9.9);
+
+            expectStoppedAt(whole, 4.955);
+            expect(started).toHaveLength(1);
+            expectStart(started[0], { when: 4.95, offset: 1.95, duration: 0.05 });
+            expect(steadyWindow(playback, 10.1)).toEqual([]);
+        });
+    });
+
+    describe('live loop and stretch edits cut stale passes and rejoin at the playhead', () => {
+        it('cuts the unlooped source and rejoins loop passes when loop is toggled ON during playback', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            const unlooped = sources[0]!;
+
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
+            const iter0 = steadyWindow(playback, 8.3);
+
+            expectStoppedAt(unlooped, 4.155);
+            expect(playback.active).not.toContain(unlooped);
+            expect(iter0).toHaveLength(1);
+            expectStart(iter0[0], { when: 4.15, offset: 0.15, duration: 0.35 });
+
+            const iter1 = steadyWindow(playback, 8.7);
+            expect(iter1).toHaveLength(1);
+            expectStart(iter1[0], { when: 4.5, offset: 0, duration: 0.5 });
+        });
+
+        it('cuts the active loop pass without doubling when loop is toggled OFF during playback', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
+            runWindow(playback, 8, 8.2, 8);
+            const iter0 = sources[0]!;
+            const iter1Started = steadyWindow(playback, 8.9);
+            expect(iter1Started).toHaveLength(1);
+            const iter1 = iter1Started[0]!;
+            iter0.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: false, loopLength: 1 })];
+            const unlooped = steadyWindow(playback, 9.2);
+
+            expectStoppedAt(iter1, 4.605);
+            expect(playback.active).toHaveLength(1);
+            expect(unlooped).toHaveLength(1);
+            expectStart(unlooped[0], { when: 4.6, offset: 0.6, duration: 1.4 });
+            expect(steadyWindow(playback, 9.6)).toEqual([]);
+        });
+
+        it('rejoins the new loop length at the playhead after an earlier iteration ended', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
+            runWindow(playback, 8, 8.2, 8);
+            const iter0 = sources[0]!;
+            iter0.onended?.();
+            const iter1Started = steadyWindow(playback, 8.9);
+            expect(iter1Started).toHaveLength(1);
+            const iter1 = iter1Started[0]!;
+
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 2 })];
+            const rejoined = steadyWindow(playback, 9.2);
+
+            expectStoppedAt(iter1, 4.605);
+            expect(playback.active).toHaveLength(1);
+            expect(rejoined).toHaveLength(1);
+            expectStart(rejoined[0], { when: 4.6, offset: 0.6, duration: 0.4 });
+        });
+
+        it('cuts the active source and rejoins at the updated playbackRate when stretch ratio changes', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 1 })];
+            runWindow(playback, 8, 8.2, 8);
+            const original = sources[0]!;
+
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 2 })];
+            const stretched = steadyWindow(playback, 9.0);
+
+            expectStoppedAt(original, 4.505);
+            expect(stretched).toHaveLength(1);
+            expectStart(stretched[0], { when: 4.5, offset: 1, duration: 3 });
+            expect(stretched[0]!.playbackRate.value).toBe(2);
+            expect(steadyWindow(playback, 9.4)).toEqual([]);
+        });
+
+        it('schedules the slowed stretch ratio after a faster-stretched source already ended', () => {
+            const shortBuffer = { duration: 1 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-1' ? shortBuffer : null
+            );
+
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 2 })];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 0.5 })];
+            const slowed = steadyWindow(playback, 9.5);
+
+            expect(slowed).toHaveLength(1);
+            expectStart(slowed[0], { when: 4.75, offset: 0.375, duration: 0.625 });
+            expect(slowed[0]!.playbackRate.value).toBe(0.5);
+        });
     });
 
     describe('a cut on one track rejoins its replacement on another', () => {
