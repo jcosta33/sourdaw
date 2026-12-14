@@ -7,6 +7,8 @@ import { resetInputDeviceControllerState } from '../resetInputDeviceControllerSt
 import { resetNativeMidiTimeAnchor } from '../resetNativeMidiTimeAnchor';
 import { setNativeEventUnlisten } from '../setNativeEventUnlisten';
 
+import { nativeMidiLifecycle } from './nativeLifecycleState';
+
 type NativeMidiMessageEvent = {
     payload: {
         data: number[];
@@ -77,21 +79,13 @@ type SelectMidiInputNativeInput = {
     onMidiMessage: (event: WebMidiInputMessage) => void;
 };
 
-/**
- * Monotonic token for in-flight selections. The unlisten registry is read at
- * call start but written three awaits later, so two overlapping selections
- * would race: the earlier one could finish last and overwrite the newer
- * registration, orphaning its listener on the shared `midi-message` channel.
- */
-let selectionGeneration = 0;
-
 export async function selectMidiInputNative({
     portIndex,
     portName,
     onMidiMessage,
 }: SelectMidiInputNativeInput): Promise<void> {
-    selectionGeneration += 1;
-    const generation = selectionGeneration;
+    nativeMidiLifecycle.selectionGeneration += 1;
+    const generation = nativeMidiLifecycle.selectionGeneration;
     resetInputDeviceControllerState();
 
     const currentUnlisten = getNativeEventUnlisten();
@@ -102,10 +96,9 @@ export async function selectMidiInputNative({
 
     const openedName = await desktopInvoke('open_midi_input', { portIndex });
 
-    if (generation !== selectionGeneration) {
-        // A newer selection started while the port was opening; it owns the
-        // registry from here — including the port itself, which its own
-        // `open_midi_input` has already replaced.
+    if (generation !== nativeMidiLifecycle.selectionGeneration) {
+        // A newer selection or teardown retired this open while the port was opening;
+        // never issue a blind close_midi_input that could clobber a successor's port.
         return;
     }
 
@@ -118,7 +111,7 @@ export async function selectMidiInputNative({
 
     const { desktopListen } = await import('#/utils/desktopBridge');
     const newUnlisten = await desktopListen('midi-message', (event) => {
-        if (generation !== selectionGeneration) {
+        if (generation !== nativeMidiLifecycle.selectionGeneration) {
             return;
         }
         // Read before decoding: this is the closest we get to the instant the
@@ -144,9 +137,9 @@ export async function selectMidiInputNative({
         onMidiMessage({ data: uint8, timeStamp });
     });
 
-    if (generation !== selectionGeneration) {
-        // Superseded while subscribing. Drop this listener instead of
-        // overwriting the newer one, or both stay subscribed and every note
+    if (generation !== nativeMidiLifecycle.selectionGeneration) {
+        // Superseded or torn down while subscribing. Drop this listener instead
+        // of overwriting the newer one, or both stay subscribed and every note
         // is delivered twice.
         newUnlisten();
         return;

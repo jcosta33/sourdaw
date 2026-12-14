@@ -9,6 +9,7 @@ import { setState } from '../setState';
 
 import { attachInput } from './helpers';
 import { listNativeMidiInputs } from './listNativeMidiInputs';
+import { nativeMidiLifecycle } from './nativeLifecycleState';
 import { selectMidiInputNative } from './selectMidiInputNative';
 
 type SelectMidiInputInput = {
@@ -27,8 +28,14 @@ type SelectMidiInputInput = {
  * and the index would then open a different instrument (issue #1837 F9).
  */
 async function openNativePort({ deviceId, onMidiMessage }: SelectMidiInputInput): Promise<void> {
+    nativeMidiLifecycle.selectRequestGeneration += 1;
+    const requestGeneration = nativeMidiLifecycle.selectRequestGeneration;
+
     try {
         const port = (await listNativeMidiInputs()).find((entry) => entry.id === deviceId);
+        if (requestGeneration !== nativeMidiLifecycle.selectRequestGeneration) {
+            return;
+        }
         if (!port) {
             logger.warn('[MIDI] Requested MIDI input is no longer present:', deviceId);
             notifyUser('MIDI input is no longer available', 'warning');
@@ -36,8 +43,14 @@ async function openNativePort({ deviceId, onMidiMessage }: SelectMidiInputInput)
         }
 
         await selectMidiInputNative({ portIndex: port.portIndex, portName: port.name, onMidiMessage });
+        if (requestGeneration !== nativeMidiLifecycle.selectRequestGeneration) {
+            return;
+        }
         setState({ selectedInputId: deviceId }, { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME });
     } catch (error: unknown) {
+        if (requestGeneration !== nativeMidiLifecycle.selectRequestGeneration) {
+            return;
+        }
         logger.warn('[MIDI] Failed to open MIDI input:', error);
         notifyUser('Could not open MIDI input', 'warning');
     }
