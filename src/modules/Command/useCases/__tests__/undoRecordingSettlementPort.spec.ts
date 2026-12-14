@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 describe('undoRecordingSettlementPort', () => {
     beforeEach(() => {
@@ -19,23 +19,36 @@ describe('undoRecordingSettlementPort', () => {
         const portModule = await import('../undoRecordingSettlementPort');
         const { promise: p1, resolve: r1 } = Promise.withResolvers<void>();
         let settled1 = false;
-        p1.then(() => {
+        const provider1 = vi.fn(() => p1);
+
+        portModule.undoRecordingSettlementPort.setProvider(provider1);
+        expect(portModule.undoRecordingSettlementPort.read('spec')).toBe(provider1);
+
+        const waitPromise1 = portModule.undoRecordingSettlementPort.waitUntilSettled().then(() => {
             settled1 = true;
+            return true;
         });
-
-        portModule.undoRecordingSettlementPort.setProvider(() => p1);
-        expect(portModule.undoRecordingSettlementPort.read('spec')).toBeTypeOf('function');
-
-        const waitPromise = portModule.undoRecordingSettlementPort.waitUntilSettled();
+        expect(provider1).toHaveBeenCalledTimes(1);
         expect(settled1).toBe(false);
         r1();
-        await waitPromise;
+        await expect(waitPromise1).resolves.toBe(true);
         expect(settled1).toBe(true);
 
         const { promise: p2, resolve: r2 } = Promise.withResolvers<void>();
-        portModule.undoRecordingSettlementPort.setProvider(() => p2);
-        const waitPromise2 = portModule.undoRecordingSettlementPort.waitUntilSettled();
+        const provider2 = vi.fn(() => p2);
+        let settled2 = false;
+        portModule.undoRecordingSettlementPort.setProvider(provider2);
+        expect(portModule.undoRecordingSettlementPort.read('spec')).toBe(provider2);
+
+        const waitPromise2 = portModule.undoRecordingSettlementPort.waitUntilSettled().then(() => {
+            settled2 = true;
+            return true;
+        });
+        expect(provider1).toHaveBeenCalledTimes(1);
+        expect(provider2).toHaveBeenCalledTimes(1);
+        expect(settled2).toBe(false);
         r2();
-        await waitPromise2;
+        await expect(waitPromise2).resolves.toBe(true);
+        expect(settled2).toBe(true);
     });
 });
