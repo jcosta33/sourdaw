@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getAudioContext } from '#/modules/AudioEngine/useCases';
+
 import { defaultTransportState } from '../../../models/TransportState';
+import { setGestureClockSource } from '../../../stores/gestureClockSource';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';
 import { transportStore } from '../../../stores/transportStore';
@@ -172,6 +175,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     analyzePitchForClip: vi.fn(),
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
+    captureEventPositionAt: vi.fn(),
     getChordAtBeat: vi.fn(),
     projectChannelBend: vi.fn(),
     projectClipControllerEvents: vi.fn(),
@@ -427,6 +431,10 @@ describe('deferred seek scheduler ownership', () => {
         >('../../../repositories/transport/updateTransportState');
         mockGetTransportState.mockImplementation(actualRead.getTransportState);
         mockUpdateTransportState.mockImplementation(actualWrite.updateTransportState);
+        setGestureClockSource({
+            getAudioTimeSeconds: () => getAudioContext().currentTime,
+            readNativeCursorBeats: () => null,
+        });
         transportStore.set({ ...defaultTransportState, isPlaying: true, isRecording: true, playheadPosition: 4 });
         playheadPositionRef.current = 4;
         schedulerSession.generation += 1;

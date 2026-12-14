@@ -63,6 +63,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     stopNativeLiveGraphSession: vi.fn(() => Promise.resolve({ outcome: 'declined', reason: 'no session' })),
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
+    captureEventPositionAt: vi.fn(),
     resetMidiState: vi.fn(),
     adaptGrooveTemplateForConsumer: vi.fn(),
     getGrooveTemplate: vi.fn(),

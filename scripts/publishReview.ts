@@ -66,7 +66,7 @@ import {
     REVIEW_RISK_PLAN_NAME,
     assertAcceptanceAuthorization,
     assertAcceptanceDossierAccounting,
-    assertReviewRoundPublicationAdmitted,
+    warnReviewRoundPublicationEscalation,
     bundleReplaysRecordedPublication,
     recordAcceptanceAuthorization,
     recordedPublicationReplay,
@@ -145,8 +145,8 @@ export type PublishReviewPort = {
      */
     remoteReview?: (number: number, reviewId: number) => RemotePublishedReview | undefined;
     /**
-     * The pull request's whole public review history and review comments, needed to count reviewer
-     * request-changes rounds for the round freeze (ADR 0054).
+     * The pull request's whole public review history and review comments, read to count reviewer
+     * request-changes rounds for the advisory escalation warning (ADR 0070).
      */
     publicReviews?: (number: number) => PublicReview[];
     publicReviewComments?: (number: number) => PublicReviewComment[];
@@ -243,15 +243,16 @@ function prepareReviewPublication(
     const document =
         actorNodeId === ORCHESTRATOR_USER_NODE_ID ? parseAcceptanceDocument(parsed) : parseReviewDocument(parsed);
     assertPublicationEvidence(document, head);
-    // Reviewer diversity and the round freeze bound fresh posts; a recorded replay posts nothing. The
-    // freeze precedes approval context and comment preflight so a frozen pull request is named even
-    // when the manifest cannot be read (#4754).
+    // Reviewer diversity bounds a fresh post. The review-round escalation warning is advisory and
+    // never blocks. A recorded replay posts nothing and skips the warning. The warning precedes
+    // approval context and comment preflight so an escalated pull request is named even when the
+    // manifest cannot be read (#4754).
     const replaysRecordedPublication = bundleReplaysRecordedPublication(bundle, port);
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && !replaysRecordedPublication) {
         if (!port.bundleFileExists(join(bundle, REVIEW_RISK_PLAN_NAME))) {
             assertReviewerModelDiversity({ actorNodeId, authorLabels: pullRequest.labels ?? [], document });
         }
-        assertReviewRoundPublicationAdmitted({ number, head, bundle, port });
+        warnReviewRoundPublicationEscalation({ number, head, bundle, port });
     }
     if (actorNodeId === ORCHESTRATOR_USER_NODE_ID || !replaysRecordedPublication) {
         assertPublicReviewTextSafe(document);

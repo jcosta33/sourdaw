@@ -54,24 +54,22 @@ const TRACK_KIND_ICON: Record<string, typeof Music> = {
     master: Monitor,
 };
 
-// At 175px a top-level identity with a 16px name and its main controls can fit.
-// Above that floor, the name contributes at least 16px before the controls wrap.
 // Narrow headers use 20px bands at 70px and 24px bands from 80px,
 // with a 16px input, gaps, and room for resize and focus indicators.
 const MIN_STACKED_HEADER_HEIGHT = 70;
 const MIN_REGULAR_STACKED_HEADER_HEIGHT = 80;
 
 const COMPACT_HEADER_CLASSES = {
-    rows: '@max-[175px]/track-header:grid-rows-[16px_20px_20px]',
+    rows: 'track-header-stacked:grid-rows-[16px_20px_20px]',
     meter: '@max-[271px]/track-header:[&>canvas]:!h-5',
     color: '@max-[271px]/track-header:h-5',
-    actions: '@max-[175px]/track-header:[&>button]:size-5',
+    actions: 'track-header-stacked:[&>button]:size-5',
 };
 const REGULAR_HEADER_CLASSES = {
-    rows: '@max-[175px]/track-header:grid-rows-[16px_24px_24px]',
+    rows: 'track-header-stacked:grid-rows-[16px_24px_24px]',
     meter: '',
     color: '',
-    actions: '@max-[175px]/track-header:[&>button]:size-6',
+    actions: 'track-header-stacked:[&>button]:size-6',
 };
 
 const NON_REFLOWING_HEADER = {
@@ -85,17 +83,18 @@ const NON_REFLOWING_HEADER = {
 const TOP_LEVEL_HEADER = {
     container: '@container/track-header',
     row: 'flex-wrap content-center @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:pb-1.5',
-    identity: 'min-w-min flex-[1_1_min-content] @max-[175px]/track-header:min-w-0',
-    nameWrapper: 'flex min-w-4 flex-1 [container-type:inline-size] @max-[175px]/track-header:min-w-0',
+    identity: 'min-w-min flex-[1_1_min-content] track-header-stacked:min-w-0',
+    nameWrapper: 'flex min-w-4 flex-1 [container-type:inline-size] track-header-stacked:min-w-0',
     selectorWrapper:
         'contents @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:basis-full',
-    controlsWrapper: 'ml-auto shrink-0 @max-[175px]/track-header:contents',
+    controlsWrapper: 'ml-auto shrink-0 track-header-stacked:contents',
 };
 const NESTED_HEADER = {
     ...TOP_LEVEL_HEADER,
-    row: 'flex-wrap content-center @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:pb-1.5',
+    container: '@container [container-name:track-header_nested-track-header]',
+    row: 'flex-wrap content-center @min-[195px]/track-header:@max-[271px]/track-header:has-[select]:gap-y-0.5 @min-[195px]/track-header:@max-[271px]/track-header:has-[select]:pb-1.5',
     selectorWrapper:
-        'contents @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:basis-full',
+        'contents @min-[195px]/track-header:@max-[271px]/track-header:has-[select]:order-first @min-[195px]/track-header:@max-[271px]/track-header:has-[select]:flex @min-[195px]/track-header:@max-[271px]/track-header:has-[select]:basis-full',
 };
 
 function getResponsiveHeaderClasses(track: Track, trackHeight: number) {
@@ -111,7 +110,7 @@ function getHeaderLayoutClasses(track: Track, trackHeight: number) {
     return {
         container: responsive.container,
         outerRow: cn(
-            'h-full px-2 @max-[240px]/track-header:px-1 @max-[175px]/track-header:grid @max-[175px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[175px]/track-header:content-start @max-[175px]/track-header:gap-y-0.5 @max-[175px]/track-header:pt-0.5',
+            'h-full px-2 @max-[240px]/track-header:px-1 track-header-stacked:grid track-header-stacked:grid-cols-[minmax(0,1fr)_auto] track-header-stacked:content-start track-header-stacked:gap-y-0.5 track-header-stacked:pt-0.5',
             responsive.row,
             bands.rows
         ),
@@ -119,7 +118,7 @@ function getHeaderLayoutClasses(track: Track, trackHeight: number) {
             track.parentId && 'pl-5',
             responsive.identity,
             bands.meter,
-            '@max-[175px]/track-header:col-start-1 @max-[175px]/track-header:row-start-2'
+            'track-header-stacked:col-start-1 track-header-stacked:row-start-2'
         ),
         nameWrapper: responsive.nameWrapper,
         selectorWrapper: responsive.selectorWrapper,
@@ -425,13 +424,13 @@ function TrackControls({
                 trackName={track.name}
                 pressed={track.showVariationLanes === true}
                 onToggle={() => toggleVariationLanes(track.id)}
-                className="@max-[175px]/track-header:col-start-2 @max-[175px]/track-header:row-start-2"
+                className="track-header-stacked:col-start-2 track-header-stacked:row-start-2"
             />
 
             <Row
                 gap={1}
                 className={cn(
-                    '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[175px]/track-header:col-span-2 @max-[175px]/track-header:row-start-3 @max-[175px]/track-header:[&>button]:shrink-0',
+                    '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus track-header-stacked:col-span-2 track-header-stacked:row-start-3 track-header-stacked:[&>button]:shrink-0',
                     headerLayout.actions
                 )}
             >
@@ -486,7 +485,7 @@ function ChannelTrackHeader({
                             <InputSelector
                                 trackId={track.id}
                                 inputId={track.inputId}
-                                className="@max-[175px]/track-header:col-span-2 @max-[175px]/track-header:row-start-1 @max-[175px]/track-header:max-w-full @max-[175px]/track-header:justify-self-start"
+                                className="track-header-stacked:col-span-2 track-header-stacked:row-start-1 track-header-stacked:max-w-full track-header-stacked:justify-self-start"
                             />
                         ) : null}
                     </div>

@@ -2,8 +2,9 @@ import { type PadState, type ToasterKit } from '../models/ToasterKit';
 
 import { getToasterEngineId } from './toasterEngineMap';
 
-type Capabilities = { tune: boolean; hit: boolean; tone: boolean; crunch: boolean };
+type Capabilities = { tune: boolean; hit: boolean; tone: boolean; crunch: boolean; closedFmHit: boolean };
 
+const FM_HAT = 2;
 const LEGACY_CLAP = 3;
 const KICK_808 = 13;
 const KICK_909 = 14;
@@ -130,13 +131,14 @@ function getHatArticulation(pad: PadState): boolean | undefined {
 export function getToasterPadCapabilities(kit: ToasterKit, pad: PadState): Capabilities {
     const { id, authoredFm, cymbalSource } = getEffectiveEngine(kit, pad);
     if (id === undefined) {
-        return { tune: true, hit: true, tone: true, crunch: true };
+        return { tune: true, hit: true, tone: true, crunch: true, closedFmHit: false };
     }
 
     const shaped = kit.percussionShaping === true;
     const open = getHatArticulation(pad);
     const circuit = (id >= KICK_808 && id <= 28) || id === 32 || id === 33 || id === FM_KICK;
     return {
+        closedFmHit: id === FM_HAT && open === false,
         tune: supportsTune(id, pad),
         hit: supportsHit(id, open, shaped),
         tone: supportsTone({ id, shaped, authoredFm, cymbalSource }),

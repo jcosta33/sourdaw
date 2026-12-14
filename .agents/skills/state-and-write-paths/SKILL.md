@@ -32,6 +32,8 @@ Unclassified state is how DAW truth corrupts: a store field that is half project
 
 Never invent a new category: fit the value or split it.
 
+Fermenter continuous patch controls write project truth through the whole-patch Command path; discrete selectors use `setDeviceParameter` and history. Runtime automation writes only engine state. Inject only the ports each path consumes.
+
 **Why:** two categories “fitting” means the design is mixed; split the value or the owner before coding.
 
 **Enforced by:** review only.
@@ -52,6 +54,8 @@ Foreign modules may `useStore` / select. A business store is written only by its
 
 **Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (**error**) covers the calls described in [rule 2](#2-one-owner-per-authoritative-write). Dependency-cruiser `components-no-business-store-access` is an **error**. An owner's write outside a transaction is review only.
 
+A feature that cannot import its owner because of a tier restriction or a module cycle receives narrow owner operations through a composition-registered port. Async publication must check the active project and the source it captured; obsolete work does not publish clip state or create history.
+
 ### 4. Project truth is serializable; engine/runtime state is not
 
 Never put `AudioContext`, `AudioNode`, worklet handles, or other runtime objects in general stores or project state.
@@ -62,7 +66,7 @@ Never put `AudioContext`, `AudioNode`, worklet handles, or other runtime objects
 
 ### 5. Undo/history only for intentional project writes
 
-Ephemeral UI and query-cache churn never create undo entries. Continuous gestures coalesce into one meaningful write.
+Ephemeral UI and query-cache churn never create undo entries. Cross-module relative timeline zoom uses Arrangement’s synchronous `zoomTimelineBy` view operation and stays outside project history. Continuous gestures coalesce into one meaningful write.
 
 **Why:** undo that rewinds hover state or network cache is unusable; missing undo on project edits is data loss.
 

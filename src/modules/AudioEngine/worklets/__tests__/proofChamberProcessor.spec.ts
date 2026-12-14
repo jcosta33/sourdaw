@@ -712,7 +712,9 @@ describe('ProofChamberProcessor process paths', () => {
             expectedRight.set(input[1]!.subarray(0, outputFrames));
             expect(output[0]).toEqual(expectedLeft);
             expect(output[1]).toEqual(expectedRight);
-            expect(proc.port.postMessage.mock.calls.filter((call) => call[0]?.type === 'error')).toHaveLength(1);
+            expect(proc.port.postMessage.mock.calls.filter((call) => call[0]?.type === 'error')).toEqual([
+                [expect.objectContaining({ code: 'invalid-span', message: 'Audio processor failed' })],
+            ]);
 
             proc.process([stereo(FRAMES, 0.5)], [stereo(FRAMES, 0)]);
             expect(processCalls).toEqual([]);

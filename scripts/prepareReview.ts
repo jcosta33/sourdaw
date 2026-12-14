@@ -24,6 +24,7 @@ import { planReviewRisk } from './reviewRiskPolicy.ts';
 import {
     REVIEW_ROUND_FREEZE_THRESHOLD,
     countReviewerRequestChangesRoundsInHistory,
+    reviewRoundEscalationWarning,
     reviewRoundFreezeFlag,
 } from './reviewRoundEscalation.ts';
 
@@ -210,12 +211,13 @@ export function prepareReview(number: number, port: PrepareReviewPort): string {
         headSha: pullRequest.headRefOid,
     });
     port.installBundle(destination, files);
-    // The freeze flag is advisory at prepare time and an unreadable public history is logged, never a
-    // refusal. The gate that actually blocks a fresh publication runs at publish time.
+    // The escalation warning is advisory at both prepare and publish time. An unreadable public
+    // history is logged, never a refusal. Reaching the threshold warns the agent to ask the user;
+    // it does not block a later publication.
     const requestChanges = readRequestChangesRounds(number, pullRequest, port);
     port.log(reviewRoundFreezeFlag(number, requestChanges));
     if (requestChanges !== 'unreadable' && requestChanges >= REVIEW_ROUND_FREEZE_THRESHOLD) {
-        port.log(`review-round-freeze:${number}:frozen; review:publish will refuse, respin the change as a fresh PR`);
+        port.log(reviewRoundEscalationWarning(number, requestChanges));
     }
     port.log(destination);
     return destination;

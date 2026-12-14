@@ -95,6 +95,10 @@ The stream stops and drains before DSP bodies and plugin runtimes drop. Field or
 
 **Why:** a shell type in a body ties the engine to one transport, and no binding generator catches a drifted mirror.
 
+Pitch analysis consolidation must preserve carrier channel selection and contour
+semantics. Follow the [Rust backend contract](../../../docs/architecture/02-rust-backend.md#103-offline-pitch-analysis)
+and run `crates/sourdaw-native/tests/pitch_analysis_parity.rs` against both carriers.
+
 **Enforced by:** `electron/__tests__/commands.spec.ts` for exposed commands and positional argument order; review only for shell independence and DTO field parity.
 
 ### 11. Verify focused, in debug
