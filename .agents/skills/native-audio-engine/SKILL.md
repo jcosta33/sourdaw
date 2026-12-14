@@ -39,7 +39,7 @@ Every owning payload — instance, delay line, clip buffer, note batch, tempo ma
 
 **Why:** a free is as unbounded as an allocation, and a plugin destructor runs third-party code.
 
-**Enforced by:** the `apply_alloc_guards` module in `scheduler.rs` (the interceptor aborts on dealloc too), `a_removed_clip_and_a_removed_bus_are_retired_rather_than_dropped_on_the_callback` (`scheduler.rs`), `taking_released_runtimes_keeps_one_the_scheduler_still_references` (`sourdaw-native/src/state.rs`); both classifiers are exhaustive matches, so an unclassified variant fails to compile.
+**Enforced by:** `a_batch_larger_than_the_command_ring_applies_whole_against_an_idle_engine` (`lib.rs`) guards adoption of a grown command ring and retirement of its old consumer; the `apply_alloc_guards` module in `scheduler.rs` (the interceptor aborts on dealloc too), `a_removed_clip_and_a_removed_bus_are_retired_rather_than_dropped_on_the_callback` (`scheduler.rs`), `taking_released_runtimes_keeps_one_the_scheduler_still_references` (`sourdaw-native/src/state.rs`); both classifiers are exhaustive matches, so an unclassified variant fails to compile.
 
 ### 4. Fixed capacity: refuse and count, never grow
 
@@ -94,6 +94,10 @@ The stream stops and drains before DSP bodies and plugin runtimes drop. Field or
 `daw-engine` names no shell or IPC type. `sourdaw-native` bodies take and return plain owned values and reach the host through the traits in `events.rs` and `host/`; `electron/` owns IPC and its wrapper only unwraps and calls a body (see `desktop-platform`). Telemetry leaves the callback as lock-free snapshots (`MeterReader`, `TransportPositionReader`, `GraphProgressReader`) read control-side and relayed. A payload change updates the hand-written mirror types in the owning module's `repositories/` in the same change.
 
 **Why:** a shell type in a body ties the engine to one transport, and no binding generator catches a drifted mirror.
+
+Pitch analysis consolidation must preserve carrier channel selection and contour
+semantics. Follow the [Rust backend contract](../../../docs/architecture/02-rust-backend.md#103-offline-pitch-analysis)
+and run `crates/sourdaw-native/tests/pitch_analysis_parity.rs` against both carriers.
 
 **Enforced by:** `electron/__tests__/commands.spec.ts` for exposed commands and positional argument order; review only for shell independence and DTO field parity.
 

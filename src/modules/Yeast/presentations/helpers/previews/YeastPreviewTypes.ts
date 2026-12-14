@@ -1,4 +1,4 @@
-import type { YeastPreviewEvent } from '../models/YeastPreviewSnapshot';
+import type { YeastPreviewEvent } from '../../../models/YeastPreviewSnapshot';
 
 export type YeastPreviewScope = Readonly<{
     rackId: string;

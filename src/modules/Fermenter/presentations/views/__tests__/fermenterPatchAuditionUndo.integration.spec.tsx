@@ -13,7 +13,6 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
-    persistDeviceParam,
     resolveEligibleDeviceWriteTarget,
     sanitizeTrackSnapshot,
     type Track,
@@ -282,7 +281,6 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         fermenterStore.set({});
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             persistDevicePatch,
             updateDeviceParam: audio.updateDeviceParam,
             updateDevicePatch: audio.updateDevicePatch,

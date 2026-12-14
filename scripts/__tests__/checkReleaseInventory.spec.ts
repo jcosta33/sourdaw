@@ -4389,6 +4389,91 @@ describe('release inventory', () => {
         }
     });
 
+    it('rejects an app import through a shipped worklet helper', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-helper-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(join(worklets, 'nested'), { recursive: true });
+        writeFileSync(join(worklets, 'sidechain-compressor-processor.js'), "import './nested/helper.js';");
+        writeFileSync(join(worklets, 'nested/helper.js'), "export * from '../../../../src/app/escape.js';");
+
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/nested\/helper\.js.*src\/app/);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('discovers isolated worklet sources and ignores comments and strings', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-clean-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(join(worklets, 'nested'), { recursive: true });
+        writeFileSync(
+            join(worklets, 'sidechain-compressor-processor.js'),
+            "import './nested/helper.mjs';\n// import('bad');\nconst text = \"import('bad')\";"
+        );
+        writeFileSync(join(worklets, 'nested/helper.mjs'), "export * from '../future.js';");
+        writeFileSync(join(worklets, 'future.js'), "import './nested/helper.mjs';");
+        try {
+            const surface = audioWorkletReleaseInventoryContract(root);
+            expect(surface.paths).toEqual([
+                'public/audio/worklets/future.js',
+                'public/audio/worklets/nested/helper.mjs',
+                'public/audio/worklets/sidechain-compressor-processor.js',
+            ]);
+            expect(surface.sources).toEqual(surface.paths);
+            expect(surface.digests).toHaveLength(3);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it.each([
+        ['const broken = ;', /invalid JavaScript/],
+        ["import './missing.js';", /missing\.js/],
+        ["import './helper';", /helper/],
+        ["import 'package';", /package/],
+        ["import './helper.js?raw';", /helper\.js\?raw/],
+        ["import('x');", /dynamic import/],
+        ['function load(name) { return import(name); }', /dynamic import/],
+    ])('rejects unsupported worklet dependency %s', (source, diagnostic) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-invalid-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), source);
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(diagnostic);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('rejects an unexpected served worklet extension', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-extension-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), 'export {};');
+        writeFileSync(join(worklets, 'additional.cjs'), "import('/src/app/escape.js');");
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/additional\.cjs/);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('rejects a symlinked worklet helper', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-link-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), "import './helper.js';");
+        writeFileSync(join(root, 'outside.js'), 'export {};');
+        symlinkSync(join(root, 'outside.js'), join(worklets, 'helper.js'));
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/symlink.*helper\.js/);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
     it('binds direct worklet source bytes without inventing a generator', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-provenance-'));
         const worklets = join(root, 'public/audio/worklets');
