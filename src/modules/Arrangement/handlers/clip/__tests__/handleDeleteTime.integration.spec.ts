@@ -75,6 +75,7 @@ import { setWarpState, warpStateStore } from '../../../stores/warpStates';
 import { deleteTimeRange } from '../../../useCases/clipEditing/deleteTimeRange';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { liveTempoTimeline } from '../../../useCases/liveTempoTimeline';
+import { readUndoHistoryAudioBufferIds } from '../../../useCases/readUndoHistoryAudioBufferIds';
 import { resolveClipsWithComping } from '../../../useCases/resolveComping';
 import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
 import { timeOperationStateCodec } from '../../../useCases/timeOperations/timeOperationStateCodec';
@@ -285,8 +286,7 @@ async function removeTime(route: 'global' | 'selected', startBeat: number, endBe
     if (route === 'global') {
         await executeAppAction({ type: 'deleteTime', payload: { startBeat, endBeat } });
     } else {
-        // This is the selected-range UI entry; its callbacks replay through Command undo/redo.
-        deleteTimeRange(startBeat, endBeat, ['track-1']);
+        await deleteTimeRange(startBeat, endBeat, ['track-1']);
         flushAutomergeStorageWrites();
     }
     expect(undoStore.value?.past).toHaveLength(1);
@@ -603,7 +603,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             if (changes) {
                 await removeTime(route, 2, 4);
             } else {
-                deleteTimeRange(2, 4, ['track-1']);
+                await deleteTimeRange(2, 4, ['track-1']);
                 flushAutomergeStorageWrites();
                 expect(undoStore.value?.past).toHaveLength(0);
             }
@@ -1217,12 +1217,16 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const entry = undoStore.value?.past[0];
         const deletedClips = structuredClone(clips());
         const deletedLane = structuredClone(lane());
-        await undo();
-        expect(entry?.kind).toBe('callback');
-        if (entry?.kind !== 'callback') {
-            throw new Error('Expected callback history');
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
         }
-        expect(entry.restoresBufferIds).toEqual(['source-buffer']);
+        expect(entry.action).toEqual({
+            type: 'deleteTime',
+            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        });
+        expect([...readUndoHistoryAudioBufferIds()]).toEqual(['source-buffer']);
+        await undo();
         expect(clips()).toEqual(originalClips);
         expect(lane()).toEqual(originalLane);
         expect(coverage()).toEqual([[0, 10]]);
@@ -1248,7 +1252,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         });
         const before = structuredClone(getCrdtDoc<Project>('root'));
         const history = undoStore.value;
-        await expect(undo()).rejects.toThrow();
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
         expect(getCrdtDoc<Project>('root')).toEqual(before);
         expect(undoStore.value).toBe(history);
         expectAuthority();
@@ -1593,7 +1597,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         });
         flushAutomergeStorageWrites();
         const original = durableOwners();
-        deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+        await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
         flushAutomergeStorageWrites();
         const deleted = durableOwners();
         const deletedDocument = structuredClone(getCrdtDoc<Project>('root'));
@@ -1642,7 +1646,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const originalTracks = structuredClone(trackStore.value);
         const originalMidi = structuredClone(midiStore.value);
         const originalAutomation = structuredClone(automationStore.value);
-        deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+        await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
         flushAutomergeStorageWrites();
         expect(midiStore.value).not.toEqual(originalMidi);
         expect(automationStore.value?.lanes).toEqual([]);
@@ -1685,7 +1689,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         'selected refuses a changed %s owner without overwriting peer truth',
         async (owner) => {
             arrangeJoinedOwners();
-            deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+            await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
             flushAutomergeStorageWrites();
             mutateCrdtDoc<Project>({
                 id: 'root',
@@ -1711,7 +1715,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             });
             const before = structuredClone(getCrdtDoc<Project>('root'));
             const history = undoStore.value;
-            await expect(undo()).rejects.toThrow('Delete Time Range undo was not applied');
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
             expectAuthority();
             expect(getCrdtDoc<Project>('root')).toEqual(before);
             expect(undoStore.value).toBe(history);
@@ -1742,5 +1746,139 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         expect(readMapsAroundTimeEdit()).toEqual(deleted);
         await undo();
         expect(readMapsAroundTimeEdit()).toEqual(original);
+    });
+
+    it('persists selected-track deleteTimeRange across CRDT save/load and rehydration while leaving unselected peer tracks untouched', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                ...trackStore.value!.tracks,
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+
+        const saved = JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!) as {
+            past: Array<{ action: { type: string; payload: { trackIds?: string[] } } }>;
+        };
+        expect(saved.past[0]?.action).toEqual({
+            type: 'deleteTime',
+            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        });
+
+        const deleted = durableOwners();
+        const deletedDoc = structuredClone(getCrdtDoc<Project>('root'));
+        // Unselected tracks (midi-track and peer-track) must remain untouched.
+        expect(deleted.tracks.find((t) => t.id === 'peer-track')?.clips).toEqual([peerClip]);
+        expect(deleted.tracks.find((t) => t.id === 'midi-track')).toEqual(
+            original.tracks.find((t) => t.id === 'midi-track')
+        );
+        expect(deleted.midi).toEqual(original.midi);
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+
+        await vi.waitFor(() => expect(undoStore.value?.future).toHaveLength(1));
+        reload();
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        flushAutomergeStorageWrites();
+        expectDurableOwners(deleted);
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
+    });
+
+    it('drops a selected-track Delete Time session entry when scope, trackIds, or unselected track state is tampered', async () => {
+        hydrateProductionContracts();
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [ClipDummy.create({ id: 'sel-clip', trackId: 'track-1', startBeat: 2, endBeat: 6 })],
+                }),
+                TrackDummy.create({
+                    id: 'peer-track',
+                    kind: 'audio',
+                    clips: [peerClip],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        const baselineRaw = sessionStorage.getItem('sourdaw-undo-session')!;
+
+        // 1. Tampered trackIds: empty, duplicate, untrimmed, or narrowed so an unselected track changed
+        for (const badTrackIds of [[], ['track-1', 'track-1'], [' track-1 '], ['other-only']]) {
+            const tampered = JSON.parse(baselineRaw) as {
+                past: Array<{ action: { payload: { trackIds?: string[] } } }>;
+            };
+            tampered.past[0]!.action.payload.trackIds = badTrackIds;
+            sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(tampered));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 2. Tampered scope: global plan attached to selected-track deleteTime
+        const tamperedScope = JSON.parse(baselineRaw) as {
+            past: Array<{
+                inverseAction: { payload: { plan: { scope: string } } };
+                redoAction: { payload: { plan: { scope: string } } };
+            }>;
+        };
+        tamperedScope.past[0]!.inverseAction.payload.plan.scope = 'global';
+        tamperedScope.past[0]!.redoAction.payload.plan.scope = 'global';
+        sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(tamperedScope));
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(undoStore.value?.past).toEqual([]);
+
+        // 3. Control: untampered entry still hydrates cleanly
+        sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(undoStore.value?.past).toHaveLength(1);
     });
 });

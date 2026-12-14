@@ -2,6 +2,8 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementClipAppActions';
+import { executeSelectedTimeRangeDeletion } from '../../useCases/clipEditing/executeSelectedTimeRangeDeletion';
+import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { deleteTime } from '../../useCases/timeOperations/deleteTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
@@ -46,13 +48,56 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
 
 type DeleteTimeAction = Extract<AppAction, { type: 'deleteTime' }>;
 
+function isValidTrimmedTrackId(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0 && value.trim() === value;
+}
+
+function findSelectedTrackIdsRefusal(trackIds: unknown): string | null {
+    if (trackIds === undefined) {
+        return null;
+    }
+    if (!Array.isArray(trackIds)) {
+        return 'Selected track ids must be an array';
+    }
+    const seen = new Set<string>();
+    for (const trackId of trackIds) {
+        if (!isValidTrimmedTrackId(trackId)) {
+            return 'Selected track ids must be non-empty trimmed strings';
+        }
+        if (seen.has(trackId)) {
+            return `Duplicate track id in selected time range deletion: ${trackId}`;
+        }
+        seen.add(trackId);
+    }
+    return null;
+}
+
 function declareWriteTargets(action: DeleteTimeAction): WriteTargets {
-    return { movesClipsEndingAfterBeat: action.payload.startBeat };
+    const { startBeat, endBeat, trackIds } = action.payload;
+    if (trackIds === undefined) {
+        return { movesClipsEndingAfterBeat: startBeat };
+    }
+    if (!Array.isArray(trackIds)) {
+        return {};
+    }
+    const validTrackIds = trackIds.filter(isValidTrimmedTrackId);
+    const selectedTrackIds = new Set(validTrackIds);
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const overlappingClipIds = tracks
+        .filter((track) => selectedTrackIds.has(track.id))
+        .flatMap((track) =>
+            track.clips.filter((clip) => clip.startBeat < endBeat && clip.endBeat > startBeat).map((clip) => clip.id)
+        );
+    return { trackIds: validTrackIds, clipIds: overlappingClipIds };
 }
 
 function findRefusal(action: DeleteTimeAction): string | null {
-    const { startBeat, endBeat } = action.payload;
-    return findBeatRangeRefusal(startBeat, endBeat) ?? findWriteProtectionRefusal(declareWriteTargets(action));
+    const { startBeat, endBeat, trackIds } = action.payload;
+    return (
+        findBeatRangeRefusal(startBeat, endBeat) ??
+        findSelectedTrackIdsRefusal(trackIds) ??
+        findWriteProtectionRefusal(declareWriteTargets(action))
+    );
 }
 
 export const handleDeleteTime = createHandler<'deleteTime'>({
@@ -62,10 +107,16 @@ export const handleDeleteTime = createHandler<'deleteTime'>({
     validationRefusalReason: findRefusal,
     validateSessionEntry: isDeleteTimeSessionEntry,
     admitForwardDispatch: admitWriteTargets(declareWriteTargets),
-    // A range the operation rejects writes nothing, so it returns silently before protection is judged.
-    isNoop: (action) => findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null,
+    // A range the operation rejects, or an empty selected-track list, writes nothing, so it returns silently before protection is judged.
+    isNoop: (action) =>
+        findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null ||
+        (Array.isArray(action.payload.trackIds) && action.payload.trackIds.length === 0),
     execute: (action) => {
-        const result = deleteTime(action.payload.startBeat, action.payload.endBeat);
+        const { startBeat, endBeat, trackIds } = action.payload;
+        const result =
+            trackIds !== undefined
+                ? executeSelectedTimeRangeDeletion({ startBeat, endBeat, trackIds })
+                : deleteTime(startBeat, endBeat);
         const pending = pendingDescriptions.get(action);
         if (result.status !== 'applied') {
             // Nothing moved: recording an undo entry here would let a user "undo" a
@@ -93,7 +144,7 @@ export const handleDeleteTime = createHandler<'deleteTime'>({
     },
     describe: (action) => {
         const pending: PendingDeleteTimeDescription = {
-            label: 'Delete time',
+            label: action.payload.trackIds !== undefined ? 'Delete Time Range' : 'Delete time',
             inverseAction: { type: 'restoreTimeOperationState', payload: { plan: PLACEHOLDER_PLAN } },
             redoAction: { type: 'restoreTimeOperationState', payload: { plan: PLACEHOLDER_PLAN } },
         };

@@ -13,6 +13,7 @@ import { clipSatelliteStateCodec } from '../../useCases/timeOperations/clipSatel
 import { isReKeyLaneTransition } from '../../useCases/timeOperations/isReKeyLaneTransition';
 import { timeOperationRestorePlan } from '../../useCases/timeOperations/prepareTimeOperationStateRestore';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
+import { timeOperationStateCodec } from '../../useCases/timeOperations/timeOperationStateCodec';
 import { isRetiredTakeLanes } from '../isRetiredTakeLanes';
 
 import { hasFiniteNumbers } from './hasFiniteNumbers';
@@ -521,6 +522,68 @@ export function isDuplicateTimeRangeSessionEntry(entry: HandlerSessionActionEntr
     );
 }
 
+function isValidSelectedTrackIds(trackIds: unknown): trackIds is readonly string[] {
+    if (!Array.isArray(trackIds) || trackIds.length === 0) {
+        return false;
+    }
+    const seen = new Set<string>();
+    for (const trackId of trackIds) {
+        if (typeof trackId !== 'string' || trackId.trim().length === 0 || trackId.trim() !== trackId) {
+            return false;
+        }
+        if (seen.has(trackId)) {
+            return false;
+        }
+        seen.add(trackId);
+    }
+    return true;
+}
+
+function selectedRangeTouchesOnlyTrackIds(inversePlan: Record<string, unknown>, trackIds: readonly string[]): boolean {
+    if (
+        !isRecord(inversePlan.local) ||
+        !isRecord(inversePlan.local.expected) ||
+        !isRecord(inversePlan.local.replacement)
+    ) {
+        return false;
+    }
+    const expectedState = timeOperationStateCodec.decodeTrackState(inversePlan.local.expected.trackState);
+    const replacementState = timeOperationStateCodec.decodeTrackState(inversePlan.local.replacement.trackState);
+    if (!expectedState || !replacementState) {
+        return false;
+    }
+    if (
+        expectedState.selectedTrackId !== replacementState.selectedTrackId ||
+        !valuesEqual(expectedState.ghostClips, replacementState.ghostClips) ||
+        expectedState.tracks.length !== replacementState.tracks.length
+    ) {
+        return false;
+    }
+    const selectedTrackIds = new Set(trackIds);
+    for (let index = 0; index < expectedState.tracks.length; index += 1) {
+        const expectedTrack = expectedState.tracks[index];
+        const replacementTrack = replacementState.tracks[index];
+        if (!expectedTrack || !replacementTrack || expectedTrack.id !== replacementTrack.id) {
+            return false;
+        }
+        if (!selectedTrackIds.has(expectedTrack.id) && !valuesEqual(expectedTrack, replacementTrack)) {
+            return false;
+        }
+    }
+    if (isRecord(inversePlan.takeLanes) && Array.isArray(inversePlan.takeLanes.reKeyedLanes)) {
+        for (const transition of inversePlan.takeLanes.reKeyedLanes) {
+            if (
+                !isRecord(transition) ||
+                typeof transition.trackId !== 'string' ||
+                !selectedTrackIds.has(transition.trackId)
+            ) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 export function isDeleteTimeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'deleteTime' ||
@@ -542,9 +605,19 @@ export function isDeleteTimeSessionEntry(entry: HandlerSessionActionEntry): bool
         !timeOperationRestorePlan.isValid(inversePlan, action) ||
         !timeOperationRestorePlan.isValid(redoPlan, action) ||
         !isRecord(inversePlan) ||
-        inversePlan.scope !== 'global' ||
-        !isRecord(redoPlan) ||
-        redoPlan.scope !== 'global'
+        !isRecord(redoPlan)
+    ) {
+        return false;
+    }
+    if (action.trackIds === undefined) {
+        if (inversePlan.scope !== 'global' || redoPlan.scope !== 'global') {
+            return false;
+        }
+    } else if (
+        !isValidSelectedTrackIds(action.trackIds) ||
+        inversePlan.scope !== 'selected-range' ||
+        redoPlan.scope !== 'selected-range' ||
+        !selectedRangeTouchesOnlyTrackIds(inversePlan, action.trackIds)
     ) {
         return false;
     }

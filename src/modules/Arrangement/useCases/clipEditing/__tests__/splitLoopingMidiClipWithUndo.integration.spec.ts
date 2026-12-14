@@ -48,7 +48,9 @@ import {
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { loopPhaseControllers, loopPhaseNotes, scoreMidiClips } from '../../../__tests__/midiClipScore';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { handleCutTool } from '../../../presentations/helpers/timelineTools';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { timelineViewStore } from '../../../stores/timelineViewStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { splitClipWithUndo } from '../splitClipWithUndo';
@@ -239,24 +241,45 @@ describe.each(SEED_VARIANTS)(
             }
         });
 
-        it('restores each side exactly through the timeline split gesture', async () => {
+        it('restores each side exactly through the timeline cut tool gesture and persisted CRDT reload', async () => {
             seedLoopingPhrase(loopLength);
+            timelineViewStore.set({
+                scrollX: 0,
+                scrollY: 0,
+                pixelsPerBeat: 12,
+                autoScrollEnabled: true,
+                viewportWidth: 0,
+                viewportHeight: 0,
+                viewportMeasurementRevision: 0,
+            });
             const before = projectSnapshot();
+            const beforeRaw = structuredClone(getCrdtDoc('root'));
             const played = scoreMidiClips(before.clips, 0, 16);
 
-            splitClipWithUndo('source', cutBeat);
+            expect(handleCutTool(cutBeat * 12, 10, cutBeat)).toBe(true);
             await vi.waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
+            await vi.waitFor(() => expect(savedUndo().past).toHaveLength(1));
             const after = projectSnapshot();
             expect(after.clips).toHaveLength(2);
             expect(scoreMidiClips(after.clips, 0, 16)).toEqual(played);
+            expectDocumentParity();
+            const afterRaw = structuredClone(getCrdtDoc('root'));
 
             for (let cycle = 0; cycle < 2; cycle++) {
+                reopenSavedProject();
+                expect(undoStore.value?.past).toHaveLength(1);
                 expect((await undo()).headConsumed).toBe(true);
                 expect(projectSnapshot()).toEqual(before);
+                expect(getCrdtDoc('root')).toEqual(beforeRaw);
                 expectDocumentParity();
+                await vi.waitFor(() => expect(savedUndo().future).toHaveLength(1));
+                reopenSavedProject();
                 await redo();
                 expect(projectSnapshot()).toEqual(after);
+                expect(getCrdtDoc('root')).toEqual(afterRaw);
+                expect(scoreMidiClips(projectSnapshot().clips, 0, 16)).toEqual(played);
                 expectDocumentParity();
+                await vi.waitFor(() => expect(savedUndo().past).toHaveLength(1));
             }
         });
     }

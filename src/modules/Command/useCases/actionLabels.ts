@@ -51,6 +51,7 @@ export const ACTION_LABELS: Record<string, string> = {
     pasteClip: 'Paste clip',
     duplicateClipToNextBar: 'Duplicate clip to next bar',
     removeClip: 'Remove clip',
+    deleteTime: 'Delete time',
     trimClipStart: 'Trim start',
     trimClipEnd: 'Trim end',
     slipClipContent: 'Slip clip content',

@@ -439,8 +439,7 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
                     if (!sel) {
                         return false;
                     }
-                    // deleteTimeRange already pushes its own undo entry
-                    deleteTimeRange(sel.startBeat, sel.endBeat, sel.trackIds);
+                    void deleteTimeRange(sel.startBeat, sel.endBeat, sel.trackIds);
                     return true;
                 }
                 case 'insertSilence': {
@@ -510,7 +509,8 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
      * Delete callback used by `editing.deleteSelection` (Delete / Backspace).
      * Splits into two distinct paths:
      *   • If a marquee selection is active, delete the time range on those
-     *     tracks (not undoable today — tracked separately in the audit).
+     *     tracks through Arrangement's `deleteTimeRange` (`deleteTime` with
+     *     `trackIds`), recording a persisted Command history entry.
      *   • Otherwise, delete the currently selected clip(s) through
      *     Arrangement's `deleteClips`, the route the clip menu's Delete also
      *     takes: one batch of registered `removeClip` actions, whose inverses
@@ -530,7 +530,7 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
 
         if (ws.marqueeSelection) {
             const { startBeat, endBeat, trackIds } = ws.marqueeSelection;
-            deleteTimeRange(startBeat, endBeat, trackIds);
+            void deleteTimeRange(startBeat, endBeat, trackIds);
             setMarqueeSelection(null);
             return true;
         }

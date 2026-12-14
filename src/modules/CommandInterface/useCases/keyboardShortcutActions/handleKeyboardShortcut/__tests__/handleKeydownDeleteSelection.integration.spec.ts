@@ -1,6 +1,9 @@
+import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -18,11 +21,24 @@ import {
     type Clip,
     type Track,
 } from '#/modules/Arrangement/stores';
-import { addGainEnvelopePoint, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import {
+    addGainEnvelopePoint,
+    getArrangementHandlers,
+    setTimeOperationDependencies,
+} from '#/modules/Arrangement/useCases';
+import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
+import {
+    getAutomationHandlers,
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     captureUndoHistory,
     clearUndoHistory,
+    redo,
+    registerProductionCommandHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     setCommandEventBus,
@@ -30,11 +46,31 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    getCrdtDoc,
+    getDrumPreviewBranchHandlers,
+    projectCrdtToStores,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
+    replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
+    setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
+import {
+    getMidiGrooveHandlers,
+    getMidiNoteTransformHandlers,
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
+} from '#/modules/MIDI/useCases';
+import { getProjectHandlers } from '#/modules/Project/useCases';
+import {
+    getTransportHandlers,
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -46,6 +82,7 @@ import { handleKeydown, type KeyDescriptor } from '../handleKeydown';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
 });
 
 type NotificationEvents = {
@@ -285,5 +322,133 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
         // inverses sit on the redo stack together.
         expect(undoStore.value?.past).toEqual([]);
         expect(undoStore.value?.future).toHaveLength(2);
+    });
+
+    it('persists marquee Delete Time Range across CRDT save/load and rehydration without touching unselected peer tracks', async () => {
+        const stopProjectionBridge = setupProjectionBridge();
+        const hydrateProductionContracts = () => {
+            clearHandlerRegistry();
+            registerProductionCommandHandlers([
+                getArrangementHandlers(),
+                getAudioRenderingHandlers(),
+                getAutomationHandlers(),
+                getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
+                getMidiNoteTransformHandlers(),
+                getMidiGrooveHandlers(),
+                getProjectHandlers(),
+                getTransportHandlers(),
+                getYeastHandlers(),
+            ]);
+        };
+        try {
+            registerProjectSlotProjections();
+            sessionStorage.removeItem('sourdaw-undo-session');
+            hydrateProductionContracts();
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
+
+            const peerTrack: Track = {
+                ...createTrackFixture([
+                    {
+                        ...createClipFixture('peer-clip', 2, 6),
+                        trackId: 'track-peer',
+                    },
+                ]),
+                id: 'track-peer',
+                name: 'Peer',
+            };
+            trackStore.set({
+                tracks: [createTrackFixture([createClipFixture('clip-span', 0, 8)]), peerTrack],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            midiStore.set({
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'clip-span': [
+                        { id: 'n-keep-left', pitch: 60, startBeat: 0.5, duration: 1, velocity: 100 },
+                        { id: 'n-cut', pitch: 62, startBeat: 3, duration: 1, velocity: 100 },
+                        { id: 'n-keep-right', pitch: 64, startBeat: 6.5, duration: 1, velocity: 100 },
+                    ],
+                    'peer-clip': [{ id: 'peer-note', pitch: 67, startBeat: 1, duration: 1, velocity: 90 }],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            clipSelectionStore.set({
+                ...defaultClipSelectionState,
+                marqueeSelection: { startBeat: 2, endBeat: 6, trackIds: [TRACK_ID] },
+            });
+            flushAutomergeStorageWrites();
+
+            const originalTracks = structuredClone(trackStore.value!.tracks);
+            const originalMidi = structuredClone(midiStore.value);
+            const originalDoc = structuredClone(getCrdtDoc('root'));
+
+            const prevent = handleKeydown(deleteKeyDescriptor());
+            expect(prevent).toBe(true);
+
+            await vi.waitFor(() => {
+                const raw = sessionStorage.getItem('sourdaw-undo-session');
+                const parsed = raw ? (JSON.parse(raw) as { past?: unknown[] }) : null;
+                expect(parsed?.past).toHaveLength(1);
+            });
+            flushAutomergeStorageWrites();
+
+            // Selected track was excised [2, 6); unselected peer track and its MIDI were untouched.
+            expect(trackClips().map((clip) => [clip.startBeat, clip.endBeat])).toEqual([
+                [0, 2],
+                [6, 8],
+            ]);
+            expect(trackStore.value?.tracks.find((t) => t.id === 'track-peer')?.clips).toEqual(peerTrack.clips);
+            expect(midiStore.value?.notesByClipId['peer-clip']).toEqual(originalMidi?.notesByClipId['peer-clip']);
+            expect(clipSelectionStore.value?.marqueeSelection).toBeNull();
+
+            const deletedTracks = structuredClone(trackStore.value!.tracks);
+            const deletedMidi = structuredClone(midiStore.value);
+            const deletedDoc = structuredClone(getCrdtDoc('root'));
+
+            const reload = () => {
+                flushAutomergeStorageWrites();
+                const doc = getCrdtDoc('root');
+                if (!doc) {
+                    throw new Error('Expected root CRDT document');
+                }
+                replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load(Automerge.save(doc)) });
+                projectCrdtToStores({ resetProjections: true });
+                hydrateProductionContracts();
+            };
+
+            reload();
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect((await undo()).headConsumed).toBe(true);
+            flushAutomergeStorageWrites();
+            expect(trackStore.value?.tracks).toEqual(originalTracks);
+            expect(midiStore.value).toEqual(originalMidi);
+            expect(getCrdtDoc('root')).toEqual(originalDoc);
+
+            await vi.waitFor(() => expect(undoStore.value?.future).toHaveLength(1));
+            reload();
+            expect(undoStore.value?.future).toHaveLength(1);
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(trackStore.value?.tracks).toEqual(deletedTracks);
+            expect(midiStore.value).toEqual(deletedMidi);
+            expect(getCrdtDoc('root')).toEqual(deletedDoc);
+        } finally {
+            stopProjectionBridge();
+            sessionStorage.removeItem('sourdaw-undo-session');
+        }
     });
 });
