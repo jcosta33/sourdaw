@@ -15,7 +15,7 @@ import {
     recoverRetainedSectionRenderEffects,
     setVoiceToggleEventBus,
 } from '#/modules/AiRuntime/useCases';
-import { persistDeviceParam, resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     getAllTracks,
@@ -328,7 +328,6 @@ function configureDeviceControlDependencies(): void {
     setFermenterDependencies({
         clampDeviceParameterValue,
         getAllTracks,
-        persistDeviceParam,
         persistDevicePatch,
         resolveEligibleDeviceWriteTarget,
         updateDeviceParam,
