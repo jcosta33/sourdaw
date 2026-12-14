@@ -202,7 +202,10 @@ describe('seedFactoryLibrary', () => {
         expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toMatch(/^\d+$/);
     });
 
-    it.each(['roots', 'samples'])('leaves the marker absent when %s persistence reports failure', async (failure) => {
+    it.each([
+        ['roots', 0],
+        ['samples', 1],
+    ])('leaves the marker absent when %s persistence reports failure', async (failure, sampleCalls) => {
         if (failure === 'roots') {
             mocks.persistLibraryRoots.mockResolvedValueOnce(false);
         } else {
@@ -210,12 +213,13 @@ describe('seedFactoryLibrary', () => {
         }
         await seedFactoryLibrary(ctx);
         expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
-        if (failure === 'roots') {
-            expect(mocks.persistSamples).not.toHaveBeenCalled();
-        }
+        expect(mocks.persistSamples).toHaveBeenCalledTimes(sampleCalls);
     });
 
-    it.each(['roots', 'samples'])('leaves the marker absent when disconnected during %s persistence', async (stage) => {
+    it.each([
+        ['roots', 0],
+        ['samples', 1],
+    ])('leaves the marker absent when disconnected during %s persistence', async (stage, sampleCalls) => {
         const disconnect = async () => {
             mocks.libraryStoreValue.value = { roots: [], samples: [] };
             return true;
@@ -227,9 +231,7 @@ describe('seedFactoryLibrary', () => {
         }
         await seedFactoryLibrary(ctx);
         expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
-        if (stage === 'roots') {
-            expect(mocks.persistSamples).not.toHaveBeenCalled();
-        }
+        expect(mocks.persistSamples).toHaveBeenCalledTimes(sampleCalls);
     });
 
     it('treats an empty legacy marker as present and reads external changes afresh', async () => {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import { isDesktopRuntime } from '#/utils/desktopBridge';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -240,6 +241,34 @@ describe('Library Persistence', () => {
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         localStorage.clear();
         vi.clearAllMocks();
+    });
+
+    it.each([
+        ['roots', persistLibraryRoots],
+        ['samples', persistSamples],
+    ])('reports unexpected %s abort cleanup failures without replacing the write failure', async (_name, persist) => {
+        const writeError = new Error('write failed');
+        const abortError = new Error('abort failed');
+        const warn = vi.spyOn(logger, 'warn');
+        const logError = vi.spyOn(logger, 'error');
+        const db = {
+            transaction: () => ({
+                objectStore: () => {
+                    throw writeError;
+                },
+                abort: () => {
+                    throw abortError;
+                },
+            }),
+            close: vi.fn(),
+        };
+        vi.spyOn(helpers, 'openDb').mockResolvedValue(db as unknown as IDBDatabase);
+        mockLibraryStore.value = createLibraryState();
+
+        await expect(persist()).resolves.toBe(false);
+        expect(warn).toHaveBeenCalledWith('[libraryPersistence] Could not abort storage write', { error: abortError });
+        expect(logError).toHaveBeenCalledWith(writeError);
+        expect(db.close).toHaveBeenCalledOnce();
     });
 
     describe('persistLibraryRoots', () => {

@@ -2,8 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { awaitTransaction } from '#/infra/storage/awaitIndexedDb';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { libraryStore } from '../../stores/libraryStore';
+import { libraryStore, type LibraryState } from '../../stores/libraryStore';
 
+import { abortLibraryTransaction } from './abortLibraryTransaction';
 import { HANDLES_STORE, ROOTS_STORE, SAMPLES_STORE, openDb } from './helpers';
 
 /**
@@ -33,6 +34,28 @@ async function pruneStaleRows(store: IDBObjectStore, liveIds: ReadonlySet<IDBVal
     }
 }
 
+async function reconcileLibrary(tx: IDBTransaction, state: LibraryState): Promise<void> {
+    const sampleStore = tx.objectStore(SAMPLES_STORE);
+    const rootStore = tx.objectStore(ROOTS_STORE);
+    const handleStore = tx.objectStore(HANDLES_STORE);
+
+    // Samples: upsert the current set, then prune any persisted id that is
+    // no longer in memory.
+    const liveSampleIds = new Set<IDBValidKey>(state.samples.map((s) => s.id));
+    for (const sample of state.samples) {
+        sampleStore.put(sample);
+    }
+    await pruneStaleRows(sampleStore, liveSampleIds);
+
+    // Roots / handles: prune rows for roots that no longer exist. The roots
+    // themselves are upserted by persistLibraryRoots; here we only delete
+    // the orphans it cannot, so a disconnected root stays disconnected
+    // instead of reappearing on the next launch.
+    const liveRootIds = new Set<IDBValidKey>(state.roots.map((r) => r.id));
+    await pruneStaleRows(rootStore, liveRootIds);
+    await pruneStaleRows(handleStore, liveRootIds);
+}
+
 /**
  * Persist sample records and reconcile IndexedDB against the in-memory store.
  *
@@ -54,30 +77,7 @@ export async function persistSamples(): Promise<boolean> {
     try {
         db = await openDb();
         tx = db.transaction([SAMPLES_STORE, ROOTS_STORE, HANDLES_STORE], 'readwrite');
-        const completion = awaitTransaction(tx);
-        // Request errors can reject before the transaction's abort event.
-        void completion.catch(() => {});
-        const sampleStore = tx.objectStore(SAMPLES_STORE);
-        const rootStore = tx.objectStore(ROOTS_STORE);
-        const handleStore = tx.objectStore(HANDLES_STORE);
-
-        // Samples: upsert the current set, then prune any persisted id that is
-        // no longer in memory.
-        const liveSampleIds = new Set<IDBValidKey>(state.samples.map((s) => s.id));
-        for (const sample of state.samples) {
-            sampleStore.put(sample);
-        }
-        await pruneStaleRows(sampleStore, liveSampleIds);
-
-        // Roots / handles: prune rows for roots that no longer exist. The roots
-        // themselves are upserted by persistLibraryRoots; here we only delete
-        // the orphans it cannot, so a disconnected root stays disconnected
-        // instead of reappearing on the next launch.
-        const liveRootIds = new Set<IDBValidKey>(state.roots.map((r) => r.id));
-        await pruneStaleRows(rootStore, liveRootIds);
-        await pruneStaleRows(handleStore, liveRootIds);
-
-        await completion;
+        await Promise.all([awaitTransaction(tx), reconcileLibrary(tx, state)]);
 
         // Persist focused root so a reload can restore session focus.
         if (typeof localStorage !== 'undefined') {
@@ -89,11 +89,7 @@ export async function persistSamples(): Promise<boolean> {
         }
         return true;
     } catch (error) {
-        try {
-            tx?.abort();
-        } catch {
-            /* Already settled. */
-        }
+        abortLibraryTransaction(tx);
         logger.error(error instanceof Error ? error : new Error(String(error)));
         const isQuota = error instanceof DOMException && error.name === 'QuotaExceededError';
         notifyUser(

@@ -4,6 +4,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { libraryStore } from '../../stores/libraryStore';
 
+import { abortLibraryTransaction } from './abortLibraryTransaction';
 import { HANDLES_STORE, ROOTS_STORE, openDb } from './helpers';
 
 /**
@@ -37,11 +38,7 @@ export async function persistLibraryRoots(): Promise<boolean> {
         await awaitTransaction(tx);
         return true;
     } catch (error) {
-        try {
-            tx?.abort();
-        } catch {
-            /* Already settled. */
-        }
+        abortLibraryTransaction(tx);
         logger.error(error instanceof Error ? error : new Error(String(error)));
         const isQuota = error instanceof DOMException && error.name === 'QuotaExceededError';
         notifyUser(

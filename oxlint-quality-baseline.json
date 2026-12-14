@@ -16340,11 +16340,6 @@
             "count": 9
         }
     },
-    "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/SampleLibrary/repositories/libraryPersistence/requestPermission.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
