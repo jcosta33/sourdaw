@@ -79,7 +79,9 @@ describe('Arrangement Knead operations', () => {
         ).toBe(false);
         expect(trackStore.value).toBe(before);
         const track = before.tracks[0]!;
-        trackStore.set({ ...before, tracks: [{ ...track, kind: 'vca' }] });
+        const legacyTrack = { ...track };
+        Object.defineProperty(legacyTrack, 'kind', { configurable: true, enumerable: true, value: 'vca' });
+        trackStore.set({ ...before, tracks: [legacyTrack] });
         const ineligible = trackStore.value;
         expect(updateKneadClipAudio('c1', { kind: 'restore', fileId: 'old.wav', audioBufferId: null })).toBe(false);
         expect(updateKneadClipState('c1', state)).toBe(false);
