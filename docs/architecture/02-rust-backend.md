@@ -720,6 +720,8 @@ Do not bury them inside:
 - engine code
 - UI bridge glue
 
+Pitch analysis and commit decode the complete interleaved WAV stream before processing. Sample read errors in any channel refuse the operation. A read failure leaves an existing commit destination intact.
+
 ## 12.2 Caches are not truth
 
 Waveform caches, plugin scan caches, previews, thumbnails, and similar artifacts are not authoritative truth.

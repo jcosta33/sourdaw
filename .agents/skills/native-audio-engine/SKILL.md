@@ -101,7 +101,11 @@ and run `crates/sourdaw-native/tests/pitch_analysis_parity.rs` against both carr
 
 **Enforced by:** `electron/__tests__/commands.spec.ts` for exposed commands and positional argument order; review only for shell independence and DTO field parity.
 
-### 11. Verify focused, in debug
+### 11. Decode the complete pitch input before processing
+
+Pitch analysis and commit must decode the complete interleaved WAV stream before processing. Validate every channel, including discarded channels, and refuse a sample read failure without emitting analysis completion or replacing the destination. `commands/pitch_edit.rs` tests exercise truncated integer and float inputs and valid first-channel selection.
+
+### 12. Verify focused, in debug
 
 ```bash
 pnpm guard --profile focused --show-output -- pnpm cargo:test --package <crate> <filter>
