@@ -330,6 +330,7 @@ describe('review prepare', () => {
             'scripts/canonicalRecord.ts',
             'scripts/evidenceSafety.ts',
             'scripts/githubAppIdentity.ts',
+            'scripts/guardFailureReceipt.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/prepareReview.ts',
