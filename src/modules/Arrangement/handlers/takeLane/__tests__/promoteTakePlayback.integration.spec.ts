@@ -1,0 +1,194 @@
+import * as Automerge from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { Container } from '#/infra/di/Container';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
+import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import { resolveTrackClipsWithComping } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
+import { executeAppAction, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    getDrumPreviewBranchHandlers,
+    projectCrdtToStores,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    replaceCrdtDocInLineage,
+    resetCrdtProjectAuthority,
+    setupProjectionBridge,
+} from '#/modules/CrdtDocument/useCases';
+import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getProjectHandlers } from '#/modules/Project/useCases';
+import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { getTransportHandlers } from '#/modules/Transport/useCases';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
+
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { type TakeLane } from '../../../models/TakeLane';
+import { createTrack, type Track } from '../../../models/Track';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { resolveClipsWithComping } from '../../../useCases/resolveComping';
+import { selectTake } from '../../../useCases/comping/selectTake';
+
+let stopBridge: () => void = () => undefined;
+
+function register() {
+    clearHandlerRegistry();
+    registerProductionCommandHandlers([
+        getArrangementHandlers(),
+        getAudioRenderingHandlers(),
+        getAutomationHandlers(),
+        getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
+        getMidiNoteTransformHandlers(),
+        getMidiGrooveHandlers(),
+        getProjectHandlers(),
+        getTransportHandlers(),
+        getYeastHandlers(),
+    ]);
+}
+
+describe('promote take playback integration (#5147)', () => {
+    beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('promote take playback');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        registerProjectSlotProjections();
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        tempoMapStore.set({ changes: [] });
+        transportStore.set({ ...defaultTransportState, tempo: 120 });
+
+        const clip1 = ClipDummy.create({ id: 'clip-1', trackId: 't1', type: 'audio', startBeat: 0, endBeat: 8 });
+        const clip2 = ClipDummy.create({ id: 'clip-2', trackId: 't1', type: 'audio', startBeat: 0, endBeat: 8 });
+
+        trackStore.set({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio Track', kind: 'audio' }),
+                    clips: [clip1, clip2],
+                },
+            ],
+            selectedTrackId: 't1',
+            ghostClips: [],
+        });
+
+        takeLaneStore.set({
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                        { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: false },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        });
+
+        flushAutomergeStorageWrites();
+        stopBridge = setupProjectionBridge();
+        projectCrdtToStores({ resetProjections: true });
+        register();
+    });
+
+    afterEach(() => {
+        stopBridge();
+        clearHandlerRegistry();
+        undoHistoryStore.set({ past: [], future: [] });
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+        Container.clear();
+    });
+
+    it('Test 1: Empty activeCompRegions — promote chooses playback', async () => {
+        const clips = trackStore.value!.tracks[0]!.clips;
+
+        await selectTake('t1', 'take-2');
+        expect(resolveClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-2']);
+        expect(resolveTrackClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-2']);
+
+        await selectTake('t1', 'take-1');
+        expect(resolveClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-1']);
+        expect(resolveTrackClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-1']);
+    });
+
+    it('Test 2: Existing activeCompRegions take precedence', async () => {
+        const clips = trackStore.value!.tracks[0]!.clips;
+
+        await executeAppAction({
+            type: 'setCompRegion',
+            payload: { trackId: 't1', startBeat: 0, endBeat: 8, takeId: 'take-2' },
+        });
+
+        await selectTake('t1', 'take-1');
+        const lane = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1');
+        const take1 = lane?.takes.find((t) => t.id === 'take-1');
+        expect(take1?.selected).toBe(true);
+
+        expect(resolveClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-2']);
+        expect(resolveTrackClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-2']);
+    });
+
+    it('Test 3: Undo / Redo', async () => {
+        const clips = trackStore.value!.tracks[0]!.clips;
+
+        await selectTake('t1', 'take-1');
+        await selectTake('t1', 'take-2');
+        expect(resolveClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-2']);
+        expect(resolveTrackClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-2']);
+
+        await undo();
+        const lane = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1');
+        const take1 = lane?.takes.find((t) => t.id === 'take-1');
+        expect(take1?.selected).toBe(true);
+        expect(resolveClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-1']);
+        expect(resolveTrackClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-1']);
+
+        await undo();
+        const laneAfterUndo2 = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1');
+        const take1Sel = laneAfterUndo2?.takes.find((t) => t.id === 'take-1')?.selected;
+        const take2Sel = laneAfterUndo2?.takes.find((t) => t.id === 'take-2')?.selected;
+        expect(take1Sel).toBe(false);
+        expect(take2Sel).toBe(false);
+        expect(resolveClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-1', 'clip-2']);
+        expect(resolveTrackClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-1', 'clip-2']);
+
+        await redo();
+        await redo();
+        expect(resolveClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-2']);
+        expect(resolveTrackClipsWithComping('t1', clips).map((c) => c.id)).toEqual(['clip-2']);
+    });
+
+    it('Test 4: Automerge persistence round-trip', async () => {
+        const clips = trackStore.value!.tracks[0]!.clips;
+
+        await selectTake('t1', 'take-2');
+        flushAutomergeStorageWrites();
+        const root = getCrdtDoc('root');
+        if (!root) throw new Error('Expected root doc');
+        const loaded = Automerge.load(Automerge.save(root));
+        replaceCrdtDocInLineage({ id: 'root', doc: loaded });
+        projectCrdtToStores({ resetProjections: true });
+        register();
+
+        const lane = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1');
+        const take2 = lane?.takes.find((t) => t.id === 'take-2');
+        expect(take2?.selected).toBe(true);
+        const reloadedClips = trackStore.value!.tracks[0]!.clips;
+        expect(resolveClipsWithComping('t1', reloadedClips).map((c) => c.id)).toEqual(['clip-2']);
+        expect(resolveTrackClipsWithComping('t1', reloadedClips).map((c) => c.id)).toEqual(['clip-2']);
+    });
+});

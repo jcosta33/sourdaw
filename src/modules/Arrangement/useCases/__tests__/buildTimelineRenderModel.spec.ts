@@ -1546,4 +1546,39 @@ describe('buildTimelineRenderModel — drag preview offsets', () => {
         const ids = buildTimelineRenderModel().tracks[0]!.clips.map((c) => c.id);
         expect(ids).toEqual(['c1', 'c2']);
     });
+
+    it('computes audioProgramme when activeCompRegions is empty and a take has selected: true', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio', kind: 'audio' }),
+                    clips: [
+                        clip({ id: 'clip-1', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-1' }),
+                        clip({ id: 'clip-2', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-2' }),
+                    ],
+                    color: '#000',
+                    alternatives: [],
+                    showVariationLanes: false,
+                },
+            ],
+        });
+        takeLaneStoreMock.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                        { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: true },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const model = buildTimelineRenderModel();
+        const mappedClips = model.tracks[0]!.clips;
+        const clip2Model = mappedClips.find((c) => c.id === 'clip-2');
+        expect(clip2Model?.audioProgramme?.length).toBeGreaterThan(0);
+    });
 });

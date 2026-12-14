@@ -338,6 +338,19 @@ function resolveSelectedTakeRegion(
     return fragment;
 }
 
+function resolveEffectiveCompRegions(
+    lane: TakeLaneStoreState['lanes'][number]
+): TakeLaneStoreState['lanes'][number]['activeCompRegions'] {
+    if (lane.activeCompRegions.length > 0) {
+        return lane.activeCompRegions;
+    }
+    const selectedTake = lane.takes.find((take) => take.selected);
+    if (!selectedTake || selectedTake.endBeat <= selectedTake.startBeat) {
+        return [];
+    }
+    return [{ startBeat: selectedTake.startBeat, endBeat: selectedTake.endBeat, takeId: selectedTake.id }];
+}
+
 function resolveOfflineBaseGapWindow(
     clip: TrackClip,
     window: ReturnType<typeof partitionAudioSourceTiles>[number],
@@ -380,11 +393,12 @@ function resolveOfflineBaseGapWindow(
 function resolveBaseGapClips(
     clips: Track['clips'],
     lane: TakeLaneStoreState['lanes'][number],
+    effectiveRegions: TakeLaneStoreState['lanes'][number]['activeCompRegions'],
     timeline: ResolutionTempoTimeline
 ): ResolvedClip[] {
     const resolvedClips: ResolvedClip[] = [];
     for (const clip of clips) {
-        for (const gap of compBaseGapWindows(clip, lane.activeCompRegions)) {
+        for (const gap of compBaseGapWindows(clip, effectiveRegions)) {
             const windows = partitionAudioSourceTiles(
                 clip.id,
                 gap.startBeat,
@@ -435,11 +449,16 @@ export function resolveTrackClipsWithComping(
     }
 
     const lane = laneState.lanes.find((takeLane) => takeLane.trackId === trackId);
-    if (!lane || (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
+    const effectiveRegions = lane ? resolveEffectiveCompRegions(lane) : [];
+    if (!lane || (effectiveRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
         return clips.map((clip) => ({
             ...clip,
             regionStartBeat: clip.startBeat,
             regionEndBeat: clip.endBeat,
+            // The pass count measures from the loop anchor, not the current
+            // placement: a start trim must not re-roll which passes sound
+            // (#4988). Unanchored clips anchor at their current start, which is
+            // exactly the pre-anchor reading.
             sourceStartBeat: resolveLoopAnchoredStartBeat({
                 startBeat: clip.startBeat,
                 loopOriginBeat: clip.loopOriginBeat,
@@ -450,13 +469,13 @@ export function resolveTrackClipsWithComping(
 
     const resolvedClips: ResolvedClip[] = [];
 
-    for (const region of lane.activeCompRegions) {
+    for (const region of effectiveRegions) {
         const fragment = resolveSelectedTakeRegion(region, lane, clips, timeline);
         if (fragment) {
             resolvedClips.push(fragment);
         }
     }
-    resolvedClips.push(...resolveBaseGapClips(clips, lane, timeline));
+    resolvedClips.push(...resolveBaseGapClips(clips, lane, effectiveRegions, timeline));
 
     return resolvedClips.sort((leftClip, rightClip) => leftClip.startBeat - rightClip.startBeat);
 }

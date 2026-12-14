@@ -275,4 +275,51 @@ describe('resolveTrackClipsWithComping', () => {
         ]);
         expect(out.every((clip) => !Object.hasOwn(clip, 'audioOffsetBeats'))).toBe(true);
     });
+
+    it('resolves only the selected: true take when activeCompRegions is empty', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: true },
+            ],
+            activeCompRegions: [],
+        };
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8 });
+        const clip2 = testClip({ id: 'clip-2', startBeat: 0, endBeat: 8 });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip1, clip2], { lanes: [lane] });
+        expect(resolved.map((c) => c.id)).toEqual(['clip-2']);
+    });
+
+    it('prefers activeCompRegions over selected take when both exist', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: true },
+                { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: false },
+            ],
+            activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: 'take-2' }],
+        };
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8 });
+        const clip2 = testClip({ id: 'clip-2', startBeat: 0, endBeat: 8 });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip1, clip2], { lanes: [lane] });
+        expect(resolved.map((c) => c.id)).toEqual(['clip-2']);
+    });
+
+    it('returns original clips unchanged when activeCompRegions is empty and no take is selected', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [{ id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false }],
+            activeCompRegions: [],
+        };
+        const clip1 = testClip({ id: 'clip-1', startBeat: 0, endBeat: 8 });
+
+        const resolved = resolveTrackClipsWithComping('t1', [clip1], { lanes: [lane] });
+        expect(resolved.map((c) => c.id)).toEqual(['clip-1']);
+    });
 });

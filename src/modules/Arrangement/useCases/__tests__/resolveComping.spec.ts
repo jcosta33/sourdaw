@@ -492,4 +492,64 @@ describe('resolveClipsWithComping', () => {
         expect(programme[1]?.midiTakeSource?.sourceClipId).toBe('original');
         expect(programme[1]?.midiTakeSource?.rows.notes.value.map((note) => note.id)).toEqual(['original-row']);
     });
+
+    it('resolves only the selected: true take when activeCompRegions is empty', () => {
+        mocks.takeLaneStoreValue.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'c1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                        { id: 'take-2', clipId: 'c2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: true },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const out = resolveClipsWithComping('t1', [
+            testClip({ id: 'c1', startBeat: 0, endBeat: 8 }),
+            testClip({ id: 'c2', startBeat: 0, endBeat: 8 }),
+        ]);
+        expect(out.map((c) => c.id)).toEqual(['c2']);
+    });
+
+    it('prefers activeCompRegions over selected take when both exist', () => {
+        mocks.takeLaneStoreValue.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'c1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: true },
+                        { id: 'take-2', clipId: 'c2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: false },
+                    ],
+                    activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: 'take-2' }],
+                },
+            ],
+        };
+
+        const out = resolveClipsWithComping('t1', [
+            testClip({ id: 'c1', startBeat: 0, endBeat: 8 }),
+            testClip({ id: 'c2', startBeat: 0, endBeat: 8 }),
+        ]);
+        expect(out.map((c) => c.id)).toEqual(['c2']);
+    });
+
+    it('returns original clips unchanged when activeCompRegions is empty and no take is selected', () => {
+        mocks.takeLaneStoreValue.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [{ id: 'take-1', clipId: 'c1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false }],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const out = resolveClipsWithComping('t1', [testClip({ id: 'c1', startBeat: 0, endBeat: 8 })]);
+        expect(out.map((c) => c.id)).toEqual(['c1']);
+    });
 });
