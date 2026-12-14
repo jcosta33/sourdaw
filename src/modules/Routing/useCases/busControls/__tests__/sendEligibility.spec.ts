@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { sendTargetStripProjection } from '../sendTargetStripProjection';
 import { removeSend } from '../removeSend';
 import { setSend } from '../setSend';
 
@@ -19,6 +20,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getTrackStrip: () => ({ trackId: 'bus-1' }),
     setSend: mocks.setSendEngine,
     removeSend: mocks.removeSendEngine,
 }));
@@ -26,6 +28,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 describe('routing send eligibility', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        sendTargetStripProjection.configure(vi.fn());
         mocks.tracks = [
             { id: 'audio-1', kind: 'audio' },
             { id: 'bus-1', kind: 'bus' },

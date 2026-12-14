@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     engineSetSend: vi.fn(),
     engineRemoveSend: vi.fn(),
     ensureSendTargetLiveStrip: vi.fn(),
+    getTrackStrip: vi.fn<(trackId: string) => { trackId: string } | undefined>(),
     getAllSidechainRoutes: vi.fn(),
 }));
 
@@ -28,6 +29,11 @@ vi.mock('../ensureSendTargetLiveStrip', () => ({
     ensureSendTargetLiveStrip: mocks.ensureSendTargetLiveStrip,
 }));
 
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getTrackStrip: mocks.getTrackStrip,
+}));
+
 vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
     ...(await importOriginal<any>()),
     setSend: mocks.engineSetSend,
@@ -40,6 +46,7 @@ describe('setSend', () => {
         vi.clearAllMocks();
         mocks.getAllTracks.mockReturnValue([]);
         mocks.getAllSidechainRoutes.mockReturnValue([]);
+        mocks.getTrackStrip.mockReturnValue({ trackId: 'bus1' });
     });
 
     it('adds a new send and notifies engine', () => {
@@ -229,6 +236,42 @@ describe('setSend', () => {
 
         expect(mocks.engineSetSend).toHaveBeenCalledWith('busA', 'busC', 0.25, false);
         expect(didWrite).toBe(true);
+    });
+
+    it('skips engineSetSend on immediate commit when bus strip projection is declined', () => {
+        mocks.getTrackById.mockReturnValue({ id: 't1', kind: 'audio', sends: [] });
+        mocks.getTrackStrip.mockReturnValue(undefined);
+
+        const didWrite = setSend('t1', 'bus1', 0.5, true);
+
+        expect(didWrite).toBe(true);
+        expect(mocks.ensureSendTargetLiveStrip).toHaveBeenCalledExactlyOnceWith('t1', 'bus1');
+        expect(mocks.engineSetSend).not.toHaveBeenCalled();
+    });
+
+    it('skips engineSetSend on deferred commit and ambiguous commit when bus strip projection is declined', () => {
+        const source = {
+            id: 't1',
+            kind: 'audio',
+            sends: [] as Array<{ busId: string; level: number; preFader: boolean }>,
+        };
+        const target = { id: 'bus1', kind: 'bus', sends: [] };
+        mocks.getTrackById.mockImplementation((trackId: string) => (trackId === source.id ? source : target));
+        mocks.getTrackStrip.mockReturnValue(undefined);
+
+        const runtimeEffect = setSend('t1', 'bus1', 0.5, false, { deferRuntimeEffect: true });
+        if (!runtimeEffect) {
+            throw new Error('expected a deferred runtime effect');
+        }
+
+        runtimeEffect.afterCommit();
+        expect(mocks.ensureSendTargetLiveStrip).toHaveBeenCalledExactlyOnceWith('t1', 'bus1');
+        expect(mocks.engineSetSend).not.toHaveBeenCalled();
+
+        source.sends = [{ busId: 'bus1', level: 0.7, preFader: true }];
+        runtimeEffect.afterAmbiguousCommit();
+        expect(mocks.ensureSendTargetLiveStrip).toHaveBeenCalledTimes(2);
+        expect(mocks.engineSetSend).not.toHaveBeenCalled();
     });
 
     it('rejects a send that closes a cycle through an existing sidechain edge', () => {

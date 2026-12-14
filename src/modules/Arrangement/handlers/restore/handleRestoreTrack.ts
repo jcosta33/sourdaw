@@ -1,7 +1,7 @@
-import { rearmCommittedTrackInputMonitoring } from '#/modules/AudioEngine/useCases';
+import { getTrackStrip, rearmCommittedTrackInputMonitoring } from '#/modules/AudioEngine/useCases';
 import { restoreAutomationLanes, restoreTrackModulationReferences } from '#/modules/Automation/useCases';
 import { restoreMidiClipData } from '#/modules/MIDI/useCases';
-import { ensureBusStrip, restoreSidechainRoutes, setBusGain, wireSidechainRoutes } from '#/modules/Routing/useCases';
+import { ensureBusStrip, restoreSidechainRoutes, wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
@@ -38,7 +38,6 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
     execute: (alpha, context) => {
         const {
             trackKind,
-            trackGain,
             trackParentId,
             trackIndex,
             batchRestoreTracks = [],
@@ -150,10 +149,11 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     },
                 ];
                 if (trackKind === 'bus') {
-                    effects.push(
-                        () => ensureBusStrip(alpha.payload.trackId),
-                        () => setBusGain(alpha.payload.trackId, trackGain)
-                    );
+                    effects.push(() => {
+                        if (getTrackStrip(alpha.payload.trackId) !== undefined) {
+                            ensureBusStrip(alpha.payload.trackId);
+                        }
+                    });
                 }
                 effects.push(
                     ...routingPatches.map((patch) => () => {
@@ -185,10 +185,11 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     },
                 ];
                 if (committedTrack.kind === 'bus') {
-                    effects.push(
-                        () => ensureBusStrip(committedTrack.id),
-                        () => setBusGain(committedTrack.id, committedTrack.gain)
-                    );
+                    effects.push(() => {
+                        if (getTrackStrip(committedTrack.id) !== undefined) {
+                            ensureBusStrip(committedTrack.id);
+                        }
+                    });
                 }
                 for (const patch of routingPatches) {
                     if (committedState.tracks.some((track) => track.id === patch.trackId)) {

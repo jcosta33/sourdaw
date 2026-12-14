@@ -257,8 +257,10 @@ const {
     setArrangementEventBusMock,
     configureRuntimeGraphProjectRevisionValidatorMock,
     configureRuntimeGraphTopologyValidatorMock,
+    ensureSendTargetLiveStripMock,
     initEngineDeviceCollaboratorsMock,
     runtimeGraphTopologyMock,
+    sendTargetStripProjectionConfigureMock,
     setNotificationEventBusMock,
     setProjectIdentityTransitionDependenciesMock,
     commandRuntimeRepairPortMock,
@@ -401,10 +403,12 @@ const {
         configureRuntimeGraphProjectRevisionValidatorMock:
             vi.fn<(validator: RuntimeGraphProjectRevisionValidator | null) => void>(),
         configureRuntimeGraphTopologyValidatorMock: vi.fn<(validator: RuntimeGraphTopologyValidator | null) => void>(),
+        ensureSendTargetLiveStripMock: vi.fn(),
         initEngineDeviceCollaboratorsMock: vi.fn<() => void>(),
         runtimeGraphTopologyMock: {
             matchesCurrentProject: vi.fn<RuntimeGraphTopologyValidator>(),
         },
+        sendTargetStripProjectionConfigureMock: vi.fn(),
         setNotificationEventBusMock: vi.fn<(eventBus: NotificationEventBus) => void>(),
         commandRuntimeRepairPortMock: { setProvider: vi.fn() },
         commandProjectRevisionPortMock: { setProvider: vi.fn(), setLiveMatchIgnoringSaveWrites: vi.fn() },
@@ -495,7 +499,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTimeOperationDependencies: setTimeOperationDependenciesMock,
     setVcaRuntimeProjectionDependencies: setVcaRuntimeProjectionDependenciesMock,
     getSongStructureHandlers: sentinelHandlers('SongStructure'),
-    ensureSendTargetLiveStrip: noop,
+    ensureSendTargetLiveStrip: ensureSendTargetLiveStripMock,
     runtimeGraphTopology: runtimeGraphTopologyMock,
 }));
 
@@ -829,7 +833,7 @@ vi.mock('#/modules/PunchRecording/useCases', () => ({
 
 vi.mock('#/modules/Routing/useCases', () => ({
     getRoutingHandlers: sentinelHandlers('NodeView'),
-    sendTargetStripProjection: { configure: noop, ensureTargetStrip: noop },
+    sendTargetStripProjection: { configure: sendTargetStripProjectionConfigureMock, ensureTargetStrip: noop },
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
@@ -1386,6 +1390,10 @@ describe('bootstrap', () => {
 
         expect(configureRuntimeGraphTopologyValidatorMock).toHaveBeenCalledExactlyOnceWith(
             runtimeGraphTopologyMock.matchesCurrentProject
+        );
+        expect(sendTargetStripProjectionConfigureMock).toHaveBeenCalledExactlyOnceWith(ensureSendTargetLiveStripMock);
+        expect(sendTargetStripProjectionConfigureMock.mock.invocationCallOrder[0]).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0]!
         );
         expect(initEngineDeviceCollaboratorsMock).toHaveBeenCalledExactlyOnceWith();
         expect(setNotificationEventBusMock).toHaveBeenCalledExactlyOnceWith(eventBusMock);

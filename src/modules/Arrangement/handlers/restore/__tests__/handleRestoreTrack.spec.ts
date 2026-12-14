@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => {
         setTrackState: vi.fn<typeof setTrackState>(),
         finalizeSidechainRestore: vi.fn(),
         ensureBusStrip: vi.fn(),
+        getTrackStrip: vi.fn<(trackId: string) => { trackId: string } | undefined>(),
         projectTrackToLiveStrip: vi.fn(),
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         refreshToasterPadBindings: vi.fn(),
@@ -105,6 +106,7 @@ vi.mock(
 );
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getTrackStrip: mocks.getTrackStrip,
     rearmCommittedTrackInputMonitoring: mocks.rearmCommittedTrackInputMonitoring,
 }));
 
@@ -237,6 +239,7 @@ describe('handleRestoreTrack', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getTrackStoreState.mockReturnValue(null);
+        mocks.getTrackStrip.mockImplementation((id: string) => ({ trackId: id }));
         mocks.takeLaneStoreState.value = { lanes: [] };
         mocks.capturedStores.midi = null;
         mocks.capturedStores.automationLanes = null;
@@ -415,13 +418,48 @@ describe('handleRestoreTrack', () => {
             activateDormantExternalPlugins: true,
         });
         expect(mocks.ensureBusStrip).toHaveBeenCalledWith('bus-1');
-        expect(mocks.setBusGain).toHaveBeenCalledWith('bus-1', 0.65);
+        expect(mocks.setBusGain).not.toHaveBeenCalled();
         expect(
             requireCallOrder(mocks.projectTrackToLiveStrip.mock.invocationCallOrder, 'project restored bus')
         ).toBeLessThan(requireCallOrder(mocks.ensureBusStrip.mock.invocationCallOrder, 'ensureBusStrip'));
-        expect(requireCallOrder(mocks.ensureBusStrip.mock.invocationCallOrder, 'ensureBusStrip')).toBeLessThan(
-            requireCallOrder(mocks.setBusGain.mock.invocationCallOrder, 'setBusGain')
-        );
+    });
+
+    it('skips ensureBusStrip and setBusGain when restored bus strip projection is declined', async () => {
+        const restoredBus = TrackDummy.create({
+            id: 'bus-1',
+            name: 'Bus 1',
+            kind: 'bus',
+            gain: 0.65,
+            outputId: 'hw_out',
+        });
+        const action = createRestoreTrackAction({
+            trackId: restoredBus.id,
+            trackSnapshot: restoredBus,
+            trackName: restoredBus.name,
+            trackKind: restoredBus.kind,
+            trackGain: restoredBus.gain,
+        });
+        mocks.getTrackStrip.mockReturnValue(undefined);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+
+        const commitResult = await handleRestoreTrack.execute(action);
+        await commitResult?.afterCommit?.();
+        expect(mocks.ensureBusStrip).not.toHaveBeenCalled();
+        expect(mocks.setBusGain).not.toHaveBeenCalled();
+
+        vi.clearAllMocks();
+        mocks.getTrackStrip.mockReturnValue(undefined);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        const ambiguousResult = await handleRestoreTrack.execute(action);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [restoredBus],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        await ambiguousResult?.afterAmbiguousCommit?.();
+        expect(mocks.ensureBusStrip).not.toHaveBeenCalled();
+        expect(mocks.setBusGain).not.toHaveBeenCalled();
     });
 
     it('still reconciles durable sidechain truth when the track restore did not commit', async () => {
@@ -531,13 +569,10 @@ describe('handleRestoreTrack', () => {
             deferSidechainWiring: true,
         });
         expect(mocks.ensureBusStrip).toHaveBeenCalledWith('track-1');
-        expect(mocks.setBusGain).toHaveBeenCalledWith('track-1', removed.gain);
+        expect(mocks.setBusGain).not.toHaveBeenCalled();
         expect(
             requireCallOrder(mocks.projectTrackToLiveStrip.mock.invocationCallOrder, 'project restored bus')
         ).toBeLessThan(requireCallOrder(mocks.ensureBusStrip.mock.invocationCallOrder, 'ensureBusStrip'));
-        expect(requireCallOrder(mocks.ensureBusStrip.mock.invocationCallOrder, 'ensureBusStrip')).toBeLessThan(
-            requireCallOrder(mocks.setBusGain.mock.invocationCallOrder, 'setBusGain')
-        );
         expect(mocks.refreshToasterPadBindings).toHaveBeenCalledWith(
             [first, removed, { ...currentSurvivor, outputId: 'track-1', sends: reconciled.sends }],
             removed.parentId

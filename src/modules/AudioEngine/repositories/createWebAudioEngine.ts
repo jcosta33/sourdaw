@@ -169,9 +169,6 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         deviceCollaborators: deviceCollaborators.collaborators,
         readTransportBuffer: transportClock.sharedBuffer,
         getAdjustmentBusForTrack: (trackId) => adjustmentRuntime.getBusInputForTrack(trackId),
-        ensureTrackStripThroughEngine: (trackId) => {
-            engine.ensureTrackStrip(trackId);
-        },
     });
     const { trackNodes, busNodes } = strips;
 

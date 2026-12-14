@@ -77,11 +77,6 @@ export type TrackStripsPorts = Readonly<{
     deviceCollaborators: EngineDeviceCollaborators;
     readTransportBuffer: () => SharedArrayBuffer | null;
     getAdjustmentBusForTrack: (trackId: string) => AudioNode | null;
-    /**
-     * Mute and solo ensure their strip through the assembled engine, so a spec
-     * that replaces the engine's `ensureTrackStrip` still sees these calls.
-     */
-    ensureTrackStripThroughEngine: (trackId: string) => void;
 }>;
 
 type StripState = TrackStripsPorts &
@@ -377,10 +372,6 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         scheduleTrackPan: (trackId, pan, time) => trackNodes.get(trackId)?.schedulePanAutomation(pan, time),
         cancelTrackAutomationRamps: () => cancelTrackAutomationRamps(state),
         setTrackMute: (trackId, muted) => {
-            if (!trackNodes.has(trackId) && !muted) {
-                return;
-            }
-            ports.ensureTrackStripThroughEngine(trackId);
             trackNodes.get(trackId)?.setMute(muted);
         },
         setTrackSoloGate: (trackId, gated) => {

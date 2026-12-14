@@ -8,10 +8,19 @@ let registeredProjector: SendTargetStripProjector | null = null;
  * at boot before live send previews run.
  */
 export const sendTargetStripProjection = {
-    configure(projector: SendTargetStripProjector | null): void {
+    configure(projector: SendTargetStripProjector): void {
         registeredProjector = projector;
     },
-    ensureTargetStrip(sourceTrackId: string, busId: string): void {
-        registeredProjector?.(sourceTrackId, busId);
+    ensureTargetStrip(
+        sourceTrackId: string,
+        busId: string,
+        caller = 'sendTargetStripProjection.ensureTargetStrip'
+    ): void {
+        if (registeredProjector === null) {
+            throw new Error(
+                `${caller}: sendTargetStripProjection is not registered; call configureAudioEngineRuntime() from #/app/configureAudioEngineRuntime (bootstrap does this)`
+            );
+        }
+        registeredProjector(sourceTrackId, busId);
     },
 };

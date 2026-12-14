@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { ensureBusStrip } from '../busControls/ensureBusStrip';
 import { removeSend } from '../busControls/removeSend';
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     setBusGainEngine: vi.fn(),
     setSendEngine: vi.fn(),
     removeSendEngine: vi.fn(),
+    getTrackStrip: vi.fn<(trackId: string) => { trackId: string } | undefined>(),
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
@@ -18,15 +19,14 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     setBusGain: mocks.setBusGainEngine,
     setSend: mocks.setSendEngine,
     removeSend: mocks.removeSendEngine,
+    getTrackStrip: mocks.getTrackStrip,
 }));
 
 describe('busControls', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-    });
-
-    afterEach(() => {
-        sendTargetStripProjection.configure(null);
+        mocks.getTrackStrip.mockReturnValue({ trackId: 'bus-1' });
+        sendTargetStripProjection.configure(vi.fn());
     });
 
     it('ensureBusStrip forwards bus id to engine', () => {
@@ -58,6 +58,30 @@ describe('busControls', () => {
         expect(projector).toHaveBeenCalledWith('t1', 'bus-1');
         expect(mocks.setSendEngine).toHaveBeenCalledWith('t1', 'bus-1', 0.5, true);
         expect(projector.mock.invocationCallOrder[0]).toBeLessThan(mocks.setSendEngine.mock.invocationCallOrder[0]!);
+    });
+
+    it('setSend skips setSendEngine when target bus strip remains absent after projection', () => {
+        const projector = vi.fn();
+        sendTargetStripProjection.configure(projector);
+        mocks.getTrackStrip.mockReturnValue(undefined);
+
+        setSend('t1', 'bus-1', 0.5, true);
+
+        expect(projector).toHaveBeenCalledWith('t1', 'bus-1');
+        expect(mocks.setSendEngine).not.toHaveBeenCalled();
+    });
+
+    it('throws when sendTargetStripProjection is read or invoked before configureAudioEngineRuntime', async () => {
+        vi.resetModules();
+        const { sendTargetStripProjection: freshProjection } = await import('../busControls/sendTargetStripProjection');
+        const { setSend: freshSetSend } = await import('../busControls/setSend');
+
+        expect(() => freshProjection.ensureTargetStrip('t1', 'bus-1', 'testCaller')).toThrow(
+            /testCaller: sendTargetStripProjection.*configureAudioEngineRuntime/
+        );
+        expect(() => freshSetSend('t1', 'bus-1', 0.5)).toThrow(
+            /Routing\/useCases\.setSend: sendTargetStripProjection.*configureAudioEngineRuntime/
+        );
     });
 
     it('removeSend forwards source track id and bus id to engine', () => {

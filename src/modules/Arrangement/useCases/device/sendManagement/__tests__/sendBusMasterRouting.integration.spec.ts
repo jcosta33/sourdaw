@@ -39,7 +39,7 @@ import {
 } from '#/modules/Command/useCases';
 import { createCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
-import { sendTargetStripProjection, setSend } from '#/modules/Routing/useCases';
+import { setSend } from '#/modules/Routing/useCases';
 import { ensureTrackStrips } from '#/modules/Transport/useCases';
 
 fillAudioEngineToken();
@@ -152,7 +152,6 @@ describe('send bus master routing integration', () => {
     afterEach(() => {
         Object.defineProperties(audioEngine.context, originalContextProperties);
         audioEngine.resetGraph();
-        sendTargetStripProjection.configure(null);
         configureRuntimeGraphProjectRevisionValidator(null);
         configureRuntimeGraphTopologyValidator(null);
         audioEngine.setUseCaseDeviceCollaborators(null);
@@ -215,7 +214,7 @@ describe('send bus master routing integration', () => {
         expect(reopenedCarrierDestinations?.has(audioEngine.masterGainNode)).toBe(false);
     });
 
-    it('projects the saved Master route when previewing a send before addSend commits', async () => {
+    it('projects chained and hw_out bus routes with saved gains when previewing sends before addSend commits', () => {
         const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
         master.gain = 0.8;
         master.outputId = 'hw_out';
@@ -224,21 +223,176 @@ describe('send bus master routing integration', () => {
         fermenter.gain = 0.8;
         fermenter.outputId = 'master';
 
-        restoreTrackSnapshot({ tracks: [master, fermenter], selectedTrackId: null });
+        const busOuter = createTrack({
+            id: 'bus-outer',
+            name: 'Bus Outer',
+            kind: 'bus',
+            gain: 0.65,
+            outputId: 'master',
+            withoutDefaultDevice: true,
+        });
+        const busInner = createTrack({
+            id: 'bus-inner',
+            name: 'Bus Inner',
+            kind: 'bus',
+            gain: 0.45,
+            outputId: 'bus-outer',
+            withoutDefaultDevice: true,
+        });
+        const busHw = createTrack({
+            id: 'bus-hw',
+            name: 'Bus HW',
+            kind: 'bus',
+            gain: 0.35,
+            outputId: 'hw_out',
+            withoutDefaultDevice: true,
+        });
+
+        restoreTrackSnapshot({ tracks: [master, fermenter, busOuter, busInner, busHw], selectedTrackId: null });
         flushAutomergeStorageWrites();
 
         projectTrackToLiveStrip({ trackId: 'master' });
         projectTrackToLiveStrip({ trackId: 'fermenter' });
 
-        await executeAppAction({ type: 'createBus', payload: { name: 'Bus 1', busId: 'bus-1' } });
-        setSend('fermenter', 'bus-1', 0.5, true);
+        setSend('fermenter', 'bus-inner', 0.5, true);
+        setSend('fermenter', 'bus-hw', 0.5, true);
 
-        const busStrip = audioEngine.getTrackStrip('bus-1');
+        const busOuterStrip = audioEngine.getTrackStrip('bus-outer');
+        const busInnerStrip = audioEngine.getTrackStrip('bus-inner');
+        const busHwStrip = audioEngine.getTrackStrip('bus-hw');
         const masterStrip = audioEngine.getTrackStrip('master');
-        expect(busStrip?.outputId).toBe('master');
-        const carrierDestinations = edges.get(busStrip?.carrierGate as object);
-        expect(carrierDestinations?.has(masterStrip?.gainNode)).toBe(true);
-        expect(carrierDestinations?.has(audioEngine.masterGainNode)).toBe(false);
+
+        expect(busInnerStrip?.outputId).toBe('bus-outer');
+        expect(busInnerStrip?.faderNode.gain.value).toBe(0.45);
+        const innerDestinations = edges.get(busInnerStrip?.carrierGate as object);
+        expect(innerDestinations?.has(busOuterStrip?.gainNode)).toBe(true);
+        expect(innerDestinations?.has(masterStrip?.gainNode)).toBe(false);
+        expect(innerDestinations?.has(audioEngine.masterGainNode)).toBe(false);
+
+        expect(busOuterStrip?.outputId).toBe('master');
+        expect(busOuterStrip?.faderNode.gain.value).toBe(0.65);
+        const outerDestinations = edges.get(busOuterStrip?.carrierGate as object);
+        expect(outerDestinations?.has(masterStrip?.gainNode)).toBe(true);
+
+        expect(busHwStrip?.outputId).toBe('hw_out');
+        expect(busHwStrip?.faderNode.gain.value).toBe(0.35);
+        const hwDestinations = edges.get(busHwStrip?.carrierGate as object);
+        expect(hwDestinations?.has(audioEngine.masterGainNode)).toBe(true);
+        expect(hwDestinations?.has(masterStrip?.gainNode)).toBe(false);
+    });
+
+    it('keeps cold muted or solo-gated buses unmaterialized until send projection routes them through Master', async () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+        master.gain = 0.8;
+        master.outputId = 'hw_out';
+
+        const fermenter = createTrack({ id: 'fermenter', name: 'Fermenter', kind: 'midi', withoutDefaultDevice: true });
+        fermenter.gain = 0.8;
+        fermenter.outputId = 'master';
+
+        const busMuted = createTrack({
+            id: 'bus-muted',
+            name: 'Bus Muted',
+            kind: 'bus',
+            outputId: 'master',
+            withoutDefaultDevice: true,
+        });
+        busMuted.soloSafe = false;
+
+        const busSoloMuted = createTrack({
+            id: 'bus-solo-muted',
+            name: 'Bus Solo Muted',
+            kind: 'bus',
+            outputId: 'master',
+            withoutDefaultDevice: true,
+        });
+        busSoloMuted.soloSafe = false;
+
+        restoreTrackSnapshot({ tracks: [master, fermenter, busMuted, busSoloMuted], selectedTrackId: null });
+        flushAutomergeStorageWrites();
+
+        projectTrackToLiveStrip({ trackId: 'master' });
+        projectTrackToLiveStrip({ trackId: 'fermenter' });
+
+        await executeAppAction({
+            type: 'muteTrack',
+            payload: { trackId: 'bus-muted', muted: true, expectedMuted: false },
+        });
+        await executeAppAction({
+            type: 'soloTrack',
+            payload: { trackId: 'fermenter', soloed: true, expectedSoloed: false },
+        });
+
+        expect(audioEngine.getTrackStrip('bus-muted')).toBeUndefined();
+        expect(audioEngine.getTrackStrip('bus-solo-muted')).toBeUndefined();
+
+        setSend('fermenter', 'bus-muted', 0.5, true);
+        await executeAppAction({
+            type: 'addSend',
+            payload: { trackId: 'fermenter', busId: 'bus-solo-muted', level: 0.5, preFader: true },
+        });
+
+        const masterStrip = audioEngine.getTrackStrip('master');
+        const busMutedStrip = audioEngine.getTrackStrip('bus-muted');
+        const busSoloMutedStrip = audioEngine.getTrackStrip('bus-solo-muted');
+
+        expect(busMutedStrip?.outputId).toBe('master');
+        expect(busMutedStrip?.muted).toBe(true);
+        expect(busMutedStrip?.soloGated).toBe(true);
+        expect(busMutedStrip?.postFaderGain.gain.value).toBe(0);
+        expect(busMutedStrip?.preFaderTap.gain.value).toBe(0);
+        const mutedDestinations = edges.get(busMutedStrip?.carrierGate as object);
+        expect(mutedDestinations?.has(masterStrip?.gainNode)).toBe(true);
+        expect(mutedDestinations?.has(audioEngine.masterGainNode)).toBe(false);
+
+        expect(busSoloMutedStrip?.outputId).toBe('master');
+        expect(busSoloMutedStrip?.muted).toBe(true);
+        expect(busSoloMutedStrip?.soloGated).toBe(true);
+        expect(busSoloMutedStrip?.postFaderGain.gain.value).toBe(0);
+        expect(busSoloMutedStrip?.preFaderTap.gain.value).toBe(0);
+        const soloMutedDestinations = edges.get(busSoloMutedStrip?.carrierGate as object);
+        expect(soloMutedDestinations?.has(masterStrip?.gainNode)).toBe(true);
+        expect(soloMutedDestinations?.has(audioEngine.masterGainNode)).toBe(false);
+
+        expect(ensureTrackStrips()).toMatchObject({ status: 'ready' });
+    });
+
+    it('does not fall through to a bare bus strip when send target projection declines a routing cycle', () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+        master.gain = 0.8;
+        master.outputId = 'hw_out';
+
+        const fermenter = createTrack({ id: 'fermenter', name: 'Fermenter', kind: 'midi', withoutDefaultDevice: true });
+        fermenter.gain = 0.8;
+        fermenter.outputId = 'master';
+
+        const busA = createTrack({
+            id: 'bus-a',
+            name: 'Bus A',
+            kind: 'bus',
+            outputId: 'bus-b',
+            withoutDefaultDevice: true,
+        });
+        const busB = createTrack({
+            id: 'bus-b',
+            name: 'Bus B',
+            kind: 'bus',
+            outputId: 'bus-a',
+            withoutDefaultDevice: true,
+        });
+
+        restoreTrackSnapshot({ tracks: [master, fermenter, busA, busB], selectedTrackId: null });
+        flushAutomergeStorageWrites();
+
+        projectTrackToLiveStrip({ trackId: 'master' });
+        projectTrackToLiveStrip({ trackId: 'fermenter' });
+
+        setSend('fermenter', 'bus-a', 0.5, true);
+
+        const fermenterStrip = audioEngine.getTrackStrip('fermenter');
+        expect(audioEngine.getTrackStrip('bus-a')).toBeUndefined();
+        expect(audioEngine.getTrackStrip('bus-b')).toBeUndefined();
+        expect(edges.get(fermenterStrip?.preFaderSendGate as object)?.size ?? 0).toBe(0);
     });
 
     it('preserves the distinction between saved Master routing and explicit Hardware Out on a routed Toaster pad send before and after reopen', async () => {

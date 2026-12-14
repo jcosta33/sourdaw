@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { getTrackStrip } from '#/modules/AudioEngine/useCases';
 import {
     getAllSidechainRoutes,
     removeSend as engineRemoveSend,
@@ -92,7 +93,9 @@ export function setSend(
             return;
         }
         ensureSendTargetLiveStrip(trackId, busId);
-        engineSetSend(trackId, busId, level, resolvedPreFader);
+        if (getTrackStrip(busId) !== undefined) {
+            engineSetSend(trackId, busId, level, resolvedPreFader);
+        }
         runtimeEffectFinalized = true;
     }
     function reconcileRuntimeEffect(): void {
@@ -102,7 +105,9 @@ export function setSend(
             return;
         }
         ensureSendTargetLiveStrip(trackId, busId);
-        engineSetSend(trackId, busId, committedSend.level, committedSend.preFader);
+        if (getTrackStrip(busId) !== undefined) {
+            engineSetSend(trackId, busId, committedSend.level, committedSend.preFader);
+        }
     }
     if (options.deferRuntimeEffect) {
         return {
