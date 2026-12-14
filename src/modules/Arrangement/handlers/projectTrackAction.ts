@@ -122,7 +122,10 @@ function projectFreeze(_action: ActionOf<'freezeTrack'>, projected: Track): void
 }
 
 function projectUnfreeze(_action: ActionOf<'unfreezeTrack'>, projected: Track): void {
+    // The use case clears the whole freeze aggregate, so a later action plans against an unfrozen track.
     projected.frozen = false;
+    projected.frozenBufferId = undefined;
+    projected.freezeState = { status: 'unfrozen' };
 }
 
 function projectTrackOutput(action: ActionOf<'setTrackOutput'>, projected: Track): void {
@@ -252,6 +255,7 @@ export const trackProjectionByActionType: {
     setLoopEnabled: keepTrack,
     setMetronomeEnabled: keepTrack,
     restoreLoopRegion: keepTrack,
+    restoreTimeSignatureChanges: keepTrack,
     addClip: keepTrack,
     moveClip: keepTrack,
     restoreClipPlacement: keepTrack,
@@ -546,6 +550,7 @@ export const trackProjectionByActionType: {
     compareToReference: keepTrack,
     toggleControlRoomMono: keepTrack,
     toggleControlRoomDim: keepTrack,
+    setAuditionOutput: keepTrack,
     switchMonitor: keepTrack,
     getMentorTips: keepTrack,
     searchSamples: keepTrack,
@@ -577,6 +582,7 @@ export const trackProjectionByActionType: {
     elasticToggleMarkerLock: keepTrack,
     elasticSetTool: keepTrack,
     toggleNodeView: keepTrack,
+    setClapAuxReturn: keepTrack,
     setControlSurface: keepTrack,
     addCvOutput: keepTrack,
     removeCvOutput: keepTrack,

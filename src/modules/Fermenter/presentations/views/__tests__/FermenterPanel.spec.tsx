@@ -115,6 +115,17 @@ function renderPanel(deviceId = 'fermenter-1') {
     );
 }
 
+function renderSameAndDistinctPanels() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+        <QueryClientProvider client={client}>
+            <FermenterPanel deviceId="fermenter-1" />
+            <FermenterPanel deviceId="fermenter-1" />
+            <FermenterPanel deviceId="fermenter-2" />
+        </QueryClientProvider>
+    );
+}
+
 /** Click the functional knob mock whose data-paramid matches, emitting value+1. */
 function clickKnobByParamId(paramId: string): void {
     const knobs = screen.getAllByTestId('midi-learn-knob');
@@ -163,17 +174,19 @@ describe('FermenterPanel', () => {
     });
 
     describe('section navigation', () => {
-        it('shows the oscillator section header by default', () => {
+        it('shows oscillator engine and waveform controls by default', () => {
             renderPanel();
-            expect(screen.getByText('Oscillator theater')).toBeInTheDocument();
+            const panel = screen.getByRole('tabpanel', { name: 'Oscillator' });
+            expect(within(panel).getByRole('group', { name: 'Oscillator engine' })).toBeInTheDocument();
+            expect(within(panel).getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
         });
 
-        it('switches to the filter section header when the Filter tab is clicked', () => {
+        it('shows the filter controls when the Filter tab is clicked', () => {
             renderPanel();
             // The SectionNav "Filter" tab — use getAllByRole since "filter" may match chips too.
             const filterTabs = screen.getAllByRole('tab', { name: /^Filter$/ });
             fireEvent.click(filterTabs[0]!);
-            expect(screen.getByText('Filter contour')).toBeInTheDocument();
+            expect(within(screen.getByRole('tabpanel', { name: 'Filter' })).getByText('Filter')).toBeInTheDocument();
         });
 
         it('connects the selected tab to its named section panel', () => {
@@ -183,67 +196,94 @@ describe('FermenterPanel', () => {
             fireEvent.click(filterTab);
 
             const panel = screen.getByRole('tabpanel', { name: 'Filter' });
-            expect(panel).toHaveAttribute('id', 'fermenter-section-panel');
+            expect(panel.id).not.toBe('');
             expect(filterTab).toHaveAttribute('aria-controls', panel.id);
+            expect(panel).toHaveAttribute('aria-labelledby', filterTab.id);
             expect(filterTab).toHaveAttribute('aria-selected', 'true');
             expect(filterTab).toHaveAttribute('tabindex', '0');
             expect(oscillatorTab).toHaveAttribute('aria-selected', 'false');
             expect(oscillatorTab).toHaveAttribute('tabindex', '-1');
         });
 
-        it('switches to the envelopes section header when the Envelopes tab is clicked', () => {
+        it('scopes tab and panel relationships across same and distinct device instances', () => {
+            renderSameAndDistinctPanels();
+
+            const tablists = screen.getAllByRole('tablist', { name: 'Fermenter sections' });
+            const panels = screen.getAllByRole('tabpanel');
+            const panelIds = panels.map((panel) => panel.id);
+            expect(new Set(panelIds).size).toBe(3);
+
+            for (const tablist of tablists) {
+                const oscillator = within(tablist).getByRole('tab', { name: 'Oscillator' });
+                const panel = panels.find((candidate) => candidate.id === oscillator.getAttribute('aria-controls'));
+                expect(panel).toBeDefined();
+                expect(panel).toHaveAttribute('aria-labelledby', oscillator.id);
+            }
+
+            fireEvent.click(within(tablists[1]!).getByRole('tab', { name: 'Layers' }));
+            expect(panels[0]).toHaveAccessibleName('Oscillator');
+            expect(panels[1]).toHaveAccessibleName('Layers');
+            expect(panels[2]).toHaveAccessibleName('Oscillator');
+        });
+
+        it('shows the envelope controls when the Envelopes tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /envelopes/i }));
-            expect(screen.getByText('Envelope and drift')).toBeInTheDocument();
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Envelopes' })).getByRole('button', { name: 'AMP' })
+            ).toBeInTheDocument();
         });
 
-        it('switches to the modulation section header when the Modulation tab is clicked', () => {
+        it('shows the modulation controls when the Modulation tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            expect(screen.getByText('Mod constellation')).toBeInTheDocument();
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Modulation' })).getByRole('slider', {
+                    name: 'MSEG to filter',
+                })
+            ).toBeInTheDocument();
         });
 
-        it('switches to the effects section header when the Effects tab is clicked', () => {
+        it('shows the effect controls when the Effects tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /effects/i }));
-            expect(screen.getByText('Effects bus')).toBeInTheDocument();
-        });
-    });
-
-    describe('metric tiles', () => {
-        it('shows the engine name and waveform number in the Engine tile', () => {
-            storeState.value = makeState({ oscEngine: 2, oscWaveform: 1 });
-            renderPanel();
-            // "Wave 2" is unique to the Engine MetricTile.
-            expect(screen.getByText('Wave 2')).toBeInTheDocument();
-            // FM engine name appears in the metric tile and header LED.
-            expect(screen.getAllByText('FM').length).toBeGreaterThan(0);
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Effects' })).getByRole('button', { name: 'Dist' })
+            ).toBeInTheDocument();
         });
 
-        it('shows the cutoff in Hz and resonance with one decimal', () => {
-            storeState.value = makeState({ filterCutoff: 4266.7, filterResonance: 3.25 });
-            renderPanel();
-            expect(screen.getByText('4267 Hz')).toBeInTheDocument();
-            expect(screen.getByText('Res 3.3')).toBeInTheDocument();
-        });
+        it.each([1, 2, 3, 4, 5] as const)(
+            'keeps advanced tasks reachable without patch writes at legacy tier %i',
+            (uiLevel) => {
+                storeState.value = makeState({ uiLevel });
+                renderPanel();
 
-        it('shows the LFO rate with two decimals and macro A percentage', () => {
-            storeState.value = makeState({ lfoRate: 4.567 });
-            renderPanel();
-            expect(screen.getByText('4.57 Hz')).toBeInTheDocument();
-        });
+                const writesBeforeNavigation = {
+                    params: setFermenterParamWithAudioMock.mock.calls.length,
+                    commits: commitFermenterPatchMock.mock.calls.length,
+                    filterChoices: selectFermenterFilterChoiceMock.mock.calls.length,
+                    oscillatorChoices: selectFermenterOscillatorEngineMock.mock.calls.length,
+                    patchLoads: loadFermenterPatchWithAudioMock.mock.calls.length,
+                };
+                function openTask(name: string) {
+                    fireEvent.click(screen.getByRole('tab', { name }));
+                    return within(screen.getByRole('tabpanel', { name }));
+                }
 
-        it('shows singular "layer" when numLayers is 1', () => {
-            storeState.value = makeState({ numLayers: 1 });
-            renderPanel();
-            expect(screen.getByText(/1 layer$/)).toBeInTheDocument();
-        });
+                expect(openTask('Layers').getByRole('button', { name: 'Increase layer count' })).toBeInTheDocument();
+                expect(openTask('Signal Flow').getByText(/Signal flow/i)).toBeInTheDocument();
+                expect(openTask('Scene Morph').getByText('Scene morph')).toBeInTheDocument();
+                expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum analyzer' })).toBeInTheDocument();
 
-        it('shows plural "layers" when numLayers is greater than 1', () => {
-            storeState.value = makeState({ numLayers: 3 });
-            renderPanel();
-            expect(screen.getByText(/3 layers$/)).toBeInTheDocument();
-        });
+                expect({
+                    params: setFermenterParamWithAudioMock.mock.calls.length,
+                    commits: commitFermenterPatchMock.mock.calls.length,
+                    filterChoices: selectFermenterFilterChoiceMock.mock.calls.length,
+                    oscillatorChoices: selectFermenterOscillatorEngineMock.mock.calls.length,
+                    patchLoads: loadFermenterPatchWithAudioMock.mock.calls.length,
+                }).toEqual(writesBeforeNavigation);
+            }
+        );
     });
 
     describe('portamento display (modulation section)', () => {
@@ -534,10 +574,10 @@ describe('FermenterPanel', () => {
     });
 
     describe('macro + layer routing', () => {
-        it('routes the LayerStack layer + count controls when uiLevel >= 3', () => {
-            // LayerStack is gated behind uiLevel >= 3.
-            storeState.value = makeState({ uiLevel: 3, numLayers: 2, activeLayer: 0 });
+        it('routes the LayerStack layer + count controls in the Layers task', () => {
+            storeState.value = makeState({ numLayers: 2, activeLayer: 0 });
             renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
             // Click the "+" button to increment numLayers (2 → 3).
             const plusBtn = screen.getByRole('button', { name: 'Increase layer count' });
             fireEvent.click(plusBtn);
@@ -547,11 +587,28 @@ describe('FermenterPanel', () => {
             expectRouted('activeLayer', 1);
         });
 
-        it('renders the SignalFlowView when uiLevel >= 4', () => {
-            storeState.value = makeState({ uiLevel: 4 });
+        it('renders the SignalFlowView in the Signal Flow task', () => {
             renderPanel();
-            // SignalFlowView renders a section selector; verify it mounts.
-            expect(screen.getByText(/Signal Flow|Routing|signal/i)).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByText(/Signal flow/i)
+            ).toBeInTheDocument();
+        });
+
+        it('moves focus to the selected tab after a Signal Flow node switch', () => {
+            renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
+
+            const flowPanel = screen.getByRole('tabpanel', { name: 'Signal Flow' });
+            const canvas = flowPanel.querySelector('canvas');
+            if (!canvas) {
+                throw new Error('Signal Flow canvas did not mount');
+            }
+            fireEvent.click(canvas, { clientX: 55, clientY: 24 });
+
+            const oscillator = screen.getByRole('tab', { name: 'Oscillator' });
+            expect(oscillator).toHaveFocus();
+            expect(screen.getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
         });
     });
 
@@ -601,75 +658,68 @@ describe('FermenterPanel', () => {
     });
 
     describe('panel regions', () => {
-        it('keeps the preset bench, inspector, and macro rig available to keyboard focus', () => {
+        it('keeps the editor scroll region, performance controls, and preset jump available', () => {
             storeState.value = makeState({ activeVoices: 4, oscEngine: 0 });
             renderPanel();
 
-            expect(screen.getByText('Scene')).toBeInTheDocument();
-            expect(screen.getByText('4 voices')).toBeInTheDocument();
+            const controls = screen.getByRole('region', { name: 'Fermenter editor controls' });
+            const browser = within(controls).getByRole('complementary', { name: 'Preset bench' });
+            const inspector = within(controls).getByRole('region', { name: 'Fermenter inspector' });
+            const performance = within(controls).getByRole('complementary', { name: 'Macro rig' });
 
-            const browser = screen.getByRole('complementary', { name: 'Preset bench' });
-            const inspector = screen.getByRole('region', { name: 'Fermenter inspector' });
-            const performance = screen.getByRole('complementary', { name: 'Macro rig' });
             expect(within(browser).getByRole('button', { name: 'Load Init' })).toBeInTheDocument();
             expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
-            expect(within(performance).getByText('Assign macro targets')).toBeInTheDocument();
+            expect(within(inspector).getByText('4 voices')).toBeInTheDocument();
+            expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
 
-            for (const region of [browser, inspector, performance]) {
-                expect(region.tabIndex).toBe(0);
-                region.focus();
-                expect(region).toHaveFocus();
-            }
+            expect(controls.tabIndex).toBe(0);
+            controls.focus();
+            expect(controls).toHaveFocus();
+
+            const presets = screen.getByRole('button', { name: 'Presets' });
+            expect(presets).toHaveAttribute('aria-controls', browser.id);
+            const revealBench = vi.fn();
+            Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
+            fireEvent.click(presets);
+            expect(browser).toHaveFocus();
+            expect(revealBench).toHaveBeenCalledOnce();
         });
 
-        it('prevents rail cards from collapsing with shrink constraints', () => {
-            storeState.value = makeState({ uiLevel: 5 });
+        it('mounts the Spectrum analyzer only in its active task', () => {
+            storeState.value = makeState({ uiLevel: 1 });
             renderPanel();
 
-            const browser = screen.getByRole('complementary', { name: 'Preset bench' });
-            const performance = screen.getByRole('complementary', { name: 'Macro rig' });
-            expect(within(browser).getByTestId('preset-browser').parentElement).toHaveClass('shrink-0');
-            expect(within(performance).getByText('Spectrum')).toBeInTheDocument();
-            for (const card of [...browser.children, ...performance.children]) {
-                expect(card).toHaveClass('shrink-0');
-            }
+            expect(screen.getByRole('tab', { name: 'Spectrum' })).toBeInTheDocument();
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Oscillator' })).queryByRole('img', {
+                    name: 'Spectrum analyzer',
+                })
+            ).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('tab', { name: 'Spectrum' }));
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Spectrum' })).getByRole('img', {
+                    name: 'Spectrum analyzer',
+                })
+            ).toBeInTheDocument();
         });
 
-        it('renders SectionHeader with stacked eyebrow and title in a column to prevent horizontal truncation', () => {
+        it('keeps the Scene Morph control mounted while switching tasks', () => {
             renderPanel();
-            const eyebrow = screen.getByText('Scenes');
-            const title = screen.getByText('Preset bench');
-            const stackContainer = eyebrow.parentElement;
+            fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
+            const scenePanel = screen.getByRole('tabpanel', { name: 'Scene Morph' });
+            const transformCanvas = within(scenePanel)
+                .getByText('Scene morph')
+                .parentElement?.parentElement?.querySelector('canvas');
+            expect(transformCanvas).not.toBeNull();
 
-            expect(stackContainer).toBe(title.parentElement);
-            expect(stackContainer).toHaveClass('flex-col');
-            expect(stackContainer).toHaveClass('min-w-0');
-            expect(title).toHaveClass('truncate');
+            fireEvent.click(screen.getByRole('tab', { name: 'Spectrum' }));
+            expect(transformCanvas?.closest('[hidden]')).toHaveAttribute('hidden');
+            fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
+            expect(screen.getByRole('tabpanel', { name: 'Scene Morph' }).querySelector('canvas')).toBe(transformCanvas);
         });
     });
 
     describe('accessible toolbar actions', () => {
-        it('renders the current Scene eyebrow as static text', () => {
-            renderPanel();
-
-            const scene = screen.getByText('Scene');
-            expect(scene).toBeInTheDocument();
-            for (let element: HTMLElement | null = scene; element; element = element.parentElement) {
-                expect(element).not.toHaveAttribute('role', 'button');
-                expect(element).not.toHaveAttribute('role', 'link');
-                expect(element.tabIndex).toBeLessThan(0);
-            }
-
-            loadFermenterPatchWithAudioMock.mockClear();
-            setFermenterParamWithAudioMock.mockClear();
-            fireEvent.click(scene);
-
-            expect(loadFermenterPatchWithAudioMock).not.toHaveBeenCalled();
-            expect(setFermenterParamWithAudioMock).not.toHaveBeenCalled();
-            expect(screen.getByRole('tab', { name: /^Oscillator$/ })).toHaveAttribute('aria-selected', 'true');
-            expect(screen.getByText('Oscillator theater')).toBeInTheDocument();
-        });
-
         it('renders accessible patch and preset action buttons', () => {
             renderPanel();
             expect(screen.getByRole('button', { name: 'Open save preset dialog' })).toBeInTheDocument();

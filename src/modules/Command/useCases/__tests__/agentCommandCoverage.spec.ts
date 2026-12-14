@@ -203,14 +203,41 @@ describe('runtime action census', () => {
         expect(run).toThrowError(/selectTrack: recorded more than once/);
     });
 
-    it('gives every interim record the runtime-action packet and every record a reason', () => {
+    it('gives every interim record the value-grounding packet and every record a reason', () => {
         for (const record of getLiveAccounting()) {
             expect(record.reason.length).toBeGreaterThan(0);
             expect(record.actionTypes.length).toBeGreaterThan(0);
             if (record.kind === 'interim-unsupported') {
-                expect(record.packet).toBe('#6473');
+                expect(record.packet).toBe('#7980');
             }
         }
+    });
+
+    it('holds exactly the edits that wait on value and time-phrase grounding as interim', () => {
+        const interim = getLiveAccounting()
+            .filter((record) => record.kind === 'interim-unsupported')
+            .flatMap((record) => record.actionTypes);
+
+        expect([...interim].sort()).toEqual([
+            'addChordEvent',
+            'addTimeSignatureChange',
+            'clearChordTrack',
+            'createPatternInstance',
+            'deleteTime',
+            'detachPatternInstance',
+            'duplicateTimeRange',
+            'humanizeNotes',
+            'insertTime',
+            'removeTimeSignatureChange',
+            'reverseClip',
+            'scaleVelocities',
+            'setCountInBars',
+            'setPreRollBars',
+            'toggleChordTrack',
+            'toggleCountIn',
+            'togglePreRoll',
+            'unfreezeTrack',
+        ]);
     });
 });
 

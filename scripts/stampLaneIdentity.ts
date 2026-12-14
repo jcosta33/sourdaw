@@ -23,9 +23,14 @@ import {
     spawnCapture,
     spawnRun,
 } from './githubAppIdentity.ts';
-import { authorIdentityExtensionArgs, authorIdentityWorktreeArgs } from './openLane.ts';
+import {
+    authorIdentityExtensionArgs,
+    authorIdentityExtensionReadArgs,
+    authorIdentityWorktreeArgs,
+} from './openLane.ts';
 import { fail, isLaneBranch } from './prContract.ts';
 import { parseWorktrees, type Worktree } from './removeLane.ts';
+import { enableSharedWorktreeConfig, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
 export const STAMP_LANE_IDENTITY_USAGE = 'usage: pnpm lane:identity';
@@ -50,8 +55,8 @@ export type StampLaneIdentityPort = {
     worktrees: () => Worktree[];
     /** Whether `path` exists and git resolves it as its own worktree root. */
     isWorktreeRoot: (path: string) => boolean;
-    /** Runs one git command in `cwd`, failing loudly on a nonzero exit. */
-    run: (command: string, args: string[], cwd: string) => void;
+    /** Runs one git command in `cwd`, failing loudly on a nonzero exit; `env` replaces the process's. */
+    run: (command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) => void;
     /** Reads one git config value in `cwd`; `undefined` when the key is unset. */
     configValue: (args: string[], cwd: string) => string | undefined;
     log: (message: string) => void;
@@ -76,7 +81,10 @@ export function stampLaneIdentities(port: StampLaneIdentityPort): LaneIdentityRu
         }
         // The extension must be on before the `--worktree` reads below work; it lives in the
         // primary's common config, so enabling it here covers every later lane too.
-        port.run('git', authorIdentityExtensionArgs(), lane.path);
+        enableSharedWorktreeConfig(
+            () => port.configValue(authorIdentityExtensionReadArgs(), lane.path),
+            () => port.run('git', authorIdentityExtensionArgs(), lane.path, sharedConfigWriteEnv())
+        );
         const before = new Map(
             IDENTITY_KEYS.map(({ key }) => [key, port.configValue(['config', '--worktree', '--get', key], lane.path)])
         );
@@ -121,8 +129,8 @@ export function shellPort(cwd: string = process.cwd()): StampLaneIdentityPort {
             const topLevel = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: path, encoding: 'utf8' });
             return topLevel.status === 0 && realpathSync(topLevel.stdout.trim()) === realpathSync(path);
         },
-        run: (command, args, runCwd) => {
-            spawnRun(command, args, { cwd: runCwd });
+        run: (command, args, runCwd, env) => {
+            spawnRun(command, args, { cwd: runCwd, env });
         },
         // `git config --get` answers exit 1 for an unset key: that is a value of this read, not a
         // failure, so it comes back as undefined instead of a thrown error.

@@ -59,7 +59,9 @@ import {
     processTreeAlive,
     sampleProcessTree,
     terminateProcessTree,
+    waitForProcessTreeExit,
     type ProcessTreeHost,
+    type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
 import { parseArgs as parseLintArgs } from '../runLint';
 
@@ -1553,6 +1555,63 @@ describe('process identity ownership', () => {
         expect(signals.some(([pid]) => pid === 200)).toBe(startedAt !== undefined);
     });
 
+    it('accepts one conclusive exit census without rescanning', async () => {
+        const { host } = fixture([], []);
+        const processTable = vi
+            .fn<ProcessTreeHost['processTable']>()
+            .mockReturnValueOnce([])
+            .mockReturnValue(undefined);
+        host.processTable = processTable;
+        const observations: ProcessTreeObservation[] = [];
+
+        expect(
+            await waitForProcessTreeExit(100, createProcessTreeState(), 'session', 0, host, (observation) =>
+                observations.push(observation)
+            )
+        ).toBe(true);
+        expect(processTable).toHaveBeenCalledTimes(1);
+        expect(observations).toEqual([
+            { census: 'available', processGroupProbe: { state: 'absent', errno: 'ESRCH' }, blockedBy: 'none' },
+        ]);
+    });
+
+    it.each([
+        { first: 'owned process', final: 'clean' },
+        { first: 'unavailable', final: 'clean' },
+        { first: 'owned process', final: 'unavailable' },
+        { first: 'unavailable', final: 'unavailable' },
+    ])('uses the final deadline exit census after $first proof becomes $final', async ({ first, final }) => {
+        const { host } = fixture([], []);
+        const processTable = vi
+            .fn<ProcessTreeHost['processTable']>()
+            .mockReturnValueOnce(first === 'owned process' ? [row(100, 1, 100, 1)] : undefined)
+            .mockReturnValueOnce(final === 'clean' ? [] : undefined);
+        host.processTable = processTable;
+        const observations: ProcessTreeObservation[] = [];
+
+        expect(
+            await waitForProcessTreeExit(100, createProcessTreeState(), 'session', 0, host, (observation) =>
+                observations.push(observation)
+            )
+        ).toBe(final === 'clean');
+        expect(processTable).toHaveBeenCalledTimes(2);
+        let expectedObservation: ProcessTreeObservation;
+        if (final === 'clean') {
+            expectedObservation = {
+                census: 'available',
+                processGroupProbe: { state: 'absent', errno: 'ESRCH' },
+                blockedBy: 'none',
+            };
+        } else {
+            expectedObservation = {
+                census: 'unavailable',
+                processGroupProbe: { state: 'unobserved' },
+                blockedBy: 'census',
+            };
+        }
+        expect(observations).toEqual([expectedObservation]);
+    });
+
     it('keeps an unavailable census fail-closed', () => {
         const { host } = fixture([], []);
         host.processTable = () => undefined;
@@ -2293,8 +2352,8 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         },
         { profile: 'extended' as const, command: 'node', args: ['typecheck:test'], expected: 4 * 1024 ** 3 },
         { profile: 'focused' as const, command: 'pnpm', args: ['constructor'], expected: 4 * 1024 ** 3 },
-        { profile: 'focused' as const, command: 'pnpm', args: ['lint', 'src/x.ts'], expected: 4864 * 1024 ** 2 },
-        { profile: 'focused' as const, command: 'pnpm', args: ['lint:fix', 'src/x.ts'], expected: 4 * 1024 ** 3 },
+        { profile: 'focused' as const, command: 'pnpm', args: ['lint', 'src/x.ts'], expected: 7168 * 1024 ** 2 },
+        { profile: 'focused' as const, command: 'pnpm', args: ['lint:fix', 'src/x.ts'], expected: 7168 * 1024 ** 2 },
         {
             profile: 'focused' as const,
             command: 'pnpm',

@@ -77,6 +77,15 @@ describe('handleSetMasterGain — execute', () => {
     });
 });
 
+describe('handleSetMasterGain — validate', () => {
+    it('admits a request when the transport store has no value, leaving execute to report a graceful no-write', () => {
+        mockValue = null;
+        const action = { type: 'setMasterGain', payload: { gain: 0.8, expectedPercent: 80 } } as const;
+
+        expect(handleSetMasterGain.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+    });
+});
+
 describe('handleSetMasterGain — describe', () => {
     it('returns inverse restoreMasterGain with swapped values', () => {
         mockValue = { masterGain: 50 };

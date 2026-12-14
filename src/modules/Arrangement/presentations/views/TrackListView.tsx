@@ -1,7 +1,6 @@
 import {
     type ReactElement,
     type CSSProperties,
-    type DragEvent,
     type KeyboardEvent,
     type MouseEvent,
     useRef,
@@ -36,12 +35,6 @@ import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { getInlineAutomationRows } from '../../models/InlineAutomationRows';
-import {
-    AUTOMATION_SUB_LANE_HEIGHT,
-    getVariationLaneCount,
-    getVariationLaneExtent,
-    VARIATION_LANE_HEIGHT,
-} from '../../models/TimelineTrackExtent';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { timelineViewStore, setScrollY } from '../../stores/timelineViewStore';
 import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
@@ -55,7 +48,7 @@ import { useTracks } from '../hooks/useTracks';
 
 import { MiniMasterSpectrum } from './MiniMasterSpectrum';
 import { ShowHiddenTracksButton } from './ShowHiddenTracksButton';
-import { TrackHeader } from './TrackHeader';
+import { TrackListRow } from './TrackListRow';
 
 /**
  * Both columns scroll the same range when the header list ends with exactly the
@@ -180,11 +173,6 @@ export const TrackListView = ({
         dragTrackIdRef.current = trackId;
     };
 
-    const handleDragOver = (event: DragEvent<HTMLDivElement>, index: number) => {
-        event.preventDefault();
-        setDragOverIndex(index);
-    };
-
     const handleDrop = (index: number) => {
         if (dragTrackIdRef.current) {
             const globalIndex = tracks.findIndex((time) => time.id === visibleTracks[index]?.id);
@@ -207,7 +195,7 @@ export const TrackListView = ({
     // The grid owns selection for both inputs: the keyboard in `handleKeyDown`,
     // the pointer through the row a click lands in.
     const handleRowClick = (event: MouseEvent<HTMLDivElement>): void => {
-        // Keyed by the track id, not the row role: the track header renders a row of its own.
+        // The track id identifies the owning TrackListRow even when a header control is the target.
         const row = event.target instanceof Element ? event.target.closest('[data-track-id]') : null;
         const trackId = row?.getAttribute('data-track-id');
         if (trackId) {
@@ -403,7 +391,11 @@ export const TrackListView = ({
                 role="presentation"
                 className="min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden"
                 onScroll={handleScroll}
-                onKeyDown={handleKeyDown}
+                onKeyDown={(event) => {
+                    if (!event.defaultPrevented) {
+                        handleKeyDown(event);
+                    }
+                }}
                 onClick={handleRowClick}
             >
                 <div
@@ -414,69 +406,20 @@ export const TrackListView = ({
                     onFocus={handleRowFocus}
                     onBlur={handleRowBlur}
                 >
-                    {visibleTracks.map((track, index) => {
-                        return (
-                            <div
-                                key={track.id}
-                                role="row"
-                                tabIndex={track.id === tabStopTrackId ? 0 : -1}
-                                aria-selected={track.id === selectedTrackId}
-                                draggable
-                                onDragStart={(event) => {
-                                    event.dataTransfer.setData('text/plain', track.id);
-                                    event.dataTransfer.effectAllowed = 'move';
-                                    handleDragStart(track.id);
-                                }}
-                                onDragOver={(event) => {
-                                    event.preventDefault();
-                                    event.dataTransfer.dropEffect = 'move';
-                                    handleDragOver(event, index);
-                                }}
-                                onDrop={(event) => {
-                                    event.preventDefault();
-                                    handleDrop(index);
-                                }}
-                                onDragEnd={handleDragEnd}
-                                data-track-id={track.id}
-                                className={
-                                    dragOverIndex === index
-                                        ? 'border-t-2 border-ring outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                                        : 'outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                                }
-                            >
-                                <TrackHeader track={track} isSelected={track.id === selectedTrackId} />
-                                {getVariationLaneCount(track) > 0 ? (
-                                    <div
-                                        data-testid={`variation-lanes-${track.id}`}
-                                        style={{ height: getVariationLaneExtent(track) }}
-                                    >
-                                        {track.alternatives.map((alternative) => (
-                                            <div
-                                                key={alternative.id}
-                                                data-testid="variation-lane-row"
-                                                className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well/60 px-3 text-[10px] text-muted-foreground"
-                                                style={{ height: VARIATION_LANE_HEIGHT }}
-                                            >
-                                                <span className="truncate">{alternative.name}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                ) : null}
-                                {automationRows.get(track.id)?.map((lane) => (
-                                    <div
-                                        key={lane.id}
-                                        role="gridcell"
-                                        data-testid="inline-automation-lane-row"
-                                        data-automation-lane-id={lane.id}
-                                        className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well px-3 text-[10px] text-muted-foreground"
-                                        style={{ height: AUTOMATION_SUB_LANE_HEIGHT }}
-                                    >
-                                        <span className="truncate">{lane.parameterName}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        );
-                    })}
+                    {visibleTracks.map((track, index) => (
+                        <TrackListRow
+                            key={track.id}
+                            track={track}
+                            isSelected={track.id === selectedTrackId}
+                            isTabStop={track.id === tabStopTrackId}
+                            isDragOver={dragOverIndex === index}
+                            automationLanes={automationRows.get(track.id)}
+                            onDragStart={() => handleDragStart(track.id)}
+                            onDragOver={() => setDragOverIndex(index)}
+                            onDrop={() => handleDrop(index)}
+                            onDragEnd={handleDragEnd}
+                        />
+                    ))}
 
                     {tracks.length === 0 ? (
                         <div className="p-4">

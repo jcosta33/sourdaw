@@ -20,7 +20,12 @@ export function stopAllSlots(): void {
             if (slot.layers.length === 0) {
                 return { ...slot, state: 'empty' as const, lengthBeats: 0 };
             }
-            return { ...slot, state: 'stopped' as const };
+            const owner = loopSlotAudio.get(slot.id);
+            return {
+                ...slot,
+                state: 'stopped' as const,
+                overdubHistory: owner?.kind === 'loop' ? owner.history?.direction : undefined,
+            };
         }),
     });
 }

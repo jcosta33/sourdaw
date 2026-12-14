@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
@@ -444,6 +445,7 @@ let agentProjectRepairState: AgentProjectRepairState | null;
 describe('AppShell', () => {
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         setWorkspaceEventBus(mockWorkspaceEventBus);
         setVoiceToggleEventBus(mockVoiceToggleEventBus);
         setNotificationEventBus(mockNotificationEventBus);

@@ -18,7 +18,7 @@ import { projectToasterStepEvents } from './projectToasterStepEvents';
 import { scheduleToasterHit } from './scheduleToasterHit';
 import { shouldTriggerSequencerStep } from './shouldTriggerSequencerStep';
 import { stopSequencer } from './stopSequencer';
-import { TOASTER_ENGINE_MAP } from './toasterEngineMap';
+import { getToasterEngineId } from './toasterEngineMap';
 
 type RunSequencerTickInput = {
     deviceId: string;
@@ -80,8 +80,9 @@ function schedulePatternStep({
         const scheduledPadParams = Object.entries(step.paramLocks)
             .filter(([key]) => !key.startsWith('_'))
             .map(([name, value]) => ({ name, value }));
-        if (step.soundLock && Object.hasOwn(TOASTER_ENGINE_MAP, step.soundLock)) {
-            scheduledPadParams.push({ name: 'engineType', value: TOASTER_ENGINE_MAP[step.soundLock] });
+        const lockedEngineId = step.soundLock ? getToasterEngineId(step.soundLock, state.kit.modalVoicing) : undefined;
+        if (lockedEngineId !== undefined) {
+            scheduledPadParams.push({ name: 'engineType', value: lockedEngineId });
         }
         const padIndex = track.padIndex;
 

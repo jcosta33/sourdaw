@@ -7,7 +7,7 @@
  * @param note    - MIDI note number (0–127)
  * @param velocity - Note velocity (1–127)
  */
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { getTargetTrackId } from '../repositories/webMidi/getTargetTrackId';
@@ -24,7 +24,7 @@ export function triggerLiveNoteOn(channel: number, note: number, velocity: numbe
     if (transportStore.value?.isRecording !== true) {
         return handleWebMidiNoteOn(channel, note, velocity);
     }
-    const audioTime = audioEngine.context.currentTime;
+    const audioTime = readAudioEngine().context.currentTime;
     const position = captureEventPositionAt({ audioTime });
     const trackId = getTargetTrackId();
     let admission: ReturnType<typeof admitRecordingMidiNoteOn> = null;

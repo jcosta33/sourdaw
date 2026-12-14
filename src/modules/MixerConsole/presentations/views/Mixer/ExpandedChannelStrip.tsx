@@ -544,14 +544,13 @@ export const ExpandedChannelStrip = ({
     return (
         <div
             className={cn(
-                'flex shrink-0 flex-col items-center gap-1.5 rounded-lg p-2',
+                'flex shrink-0 flex-col items-center gap-1.5 rounded-lg bg-card p-2',
                 widthClass,
                 'border border-border-soft border-t-[var(--color-light-edge)] shadow-[0_1px_2px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.03)]',
                 isSelected && 'ring-1 ring-ring border-transparent',
                 getHiddenChannelClass(track.hidden),
                 'outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
             )}
-            style={{ background: 'linear-gradient(180deg, #0c0c0c 0%, #0a0a0a 100%)' }}
             onClick={actions.select}
             onKeyDown={(event) => handleRovingRowKeyDown(event, 'horizontal', actions.select)}
             onContextMenu={handleContextMenu}
@@ -591,7 +590,7 @@ export const ExpandedChannelStrip = ({
                 />
             ) : (
                 <span
-                    className="w-full truncate text-center text-[10px] font-medium text-foreground cursor-text"
+                    className="w-full truncate text-center text-[10px] font-medium text-card-foreground cursor-text"
                     onDoubleClick={() => setIsRenaming(true)}
                     title={track.name}
                 >
@@ -611,11 +610,13 @@ export const ExpandedChannelStrip = ({
                     <TooltipTrigger asChild>
                         <LatchButton
                             active={track.muted}
-                            variant="amber"
                             size="icon-sm"
                             aria-label={track.muted ? 'Unmute' : 'Mute'}
                             data-testid={`channel-mute-${track.id}`}
-                            className="font-bold text-[10px]"
+                            className={cn(
+                                'font-bold text-[10px] focus-visible:[outline:2px_solid_var(--color-state-selection)] focus-visible:outline-offset-1',
+                                'data-[active=true]:bg-state-mute! data-[active=true]:bg-none! data-[active=true]:shadow-none! data-[active=true]:[&>span]:text-primary-foreground'
+                            )}
                             onClick={(event) => {
                                 event.stopPropagation();
                                 actions.toggleMute();

@@ -7,7 +7,6 @@ import {
     runWithAutomergeStorageTransaction,
     waitForAutomergeSnapshotTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearSemanticContext, setSemanticContext } from '#/modules/CrdtDocument/stores';
 import {
     type ActionHandler,
     type AppAction,
@@ -53,6 +52,7 @@ import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
 import { productionBriefAdmissionPort } from './productionBriefAdmissionPort';
+import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
 import { traceAppAction } from './traceAppAction';
@@ -80,7 +80,7 @@ export type PendingPostCommitEffect = PendingPostCommitEffectBase &
     );
 
 type BatchWarningDetail = {
-    kind: 'semantic-cleanup' | 'observer' | 'history' | 'external-effect';
+    kind: 'observer' | 'history' | 'external-effect';
     message: string;
     commandId?: string;
     pendingEffect?: PendingPostCommitEffect;
@@ -307,15 +307,6 @@ function assertExecutionAuthorized(shouldExecute: ExecuteOptions['shouldExecute'
     }
 }
 
-function clearBatchSemanticContext(): string | null {
-    try {
-        clearSemanticContext();
-        return null;
-    } catch (error) {
-        return failureReason(error);
-    }
-}
-
 async function executeRuntimeAction(
     prepared: PreparedBatchAction,
     source: ExecuteOptions['source'] | undefined,
@@ -407,6 +398,7 @@ async function executePreparedBatch(
     undoEntryIds: readonly string[] | undefined
 ): Promise<PreparedBatchAction[]> {
     const executedActions: PreparedBatchAction[] = [];
+    const replayContext = recordedHistoryExecutionContext(undoEntryIds);
     let approvalConsumed = false;
     try {
         for (const [actionIndex, prepared] of preparedActions.entries()) {
@@ -425,6 +417,7 @@ async function executePreparedBatch(
             attemptedActions.push(prepared);
             const result: HandlerExecutionResult | void = await scope(() =>
                 prepared.handler.execute(prepared.action, {
+                    ...replayContext,
                     actions: preparedActions.map((candidate) => candidate.action),
                     actionIndex,
                     undoEntryId: undoEntryIds?.[actionIndex] ?? prepared.envelope.commandId,
@@ -995,33 +988,31 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 traceAppAction(prepared.action.type, options?.source ?? 'manual');
             }
 
-            setSemanticContext({
-                message: options?.groupLabel ?? `Execute ${String(preparedActions.length)} actions`,
-                actionKind: 'appActionBatch',
-                entityRefs: [],
-            });
-
             const attemptedActions: PreparedBatchAction[] = [];
-            const storageTransaction = runWithAutomergeStorageTransaction(options?.snapshotTransaction, (scope) => {
-                const executionValidation = scope(() => batchValidation?.prepareExecution());
-                if (executionValidation?.status === 'rejected') {
-                    throw new AutomergeStorageTransactionValidationError(executionValidation.reason);
-                }
-                return {
-                    validation: executionValidation?.validation,
-                    execution: executePreparedBatch(
-                        preparedActions,
-                        scope,
-                        attemptedActions,
-                        options?.shouldExecute,
-                        options?.authorizeFirstHandler,
-                        signal,
-                        options?.onDeferredEffectAttempt,
-                        options?.workOwner,
-                        undoEntryIds
-                    ),
-                };
-            });
+            const storageTransaction = runWithAutomergeStorageTransaction(
+                options?.snapshotTransaction,
+                (scope) => {
+                    const executionValidation = scope(() => batchValidation?.prepareExecution());
+                    if (executionValidation?.status === 'rejected') {
+                        throw new AutomergeStorageTransactionValidationError(executionValidation.reason);
+                    }
+                    return {
+                        validation: executionValidation?.validation,
+                        execution: executePreparedBatch(
+                            preparedActions,
+                            scope,
+                            attemptedActions,
+                            options?.shouldExecute,
+                            options?.authorizeFirstHandler,
+                            signal,
+                            options?.onDeferredEffectAttempt,
+                            options?.workOwner,
+                            undoEntryIds
+                        ),
+                    };
+                },
+                { message: options?.groupLabel ?? `Execute ${String(preparedActions.length)} actions` }
+            );
             storageTransaction.validateCommit(getProjectMutationAdmissionFailure);
             storageTransaction.validateCommit(() =>
                 productionBriefAdmission.allowsCurrent() ? null : 'Action batch conflicts with locked production intent'
@@ -1029,7 +1020,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
             if (storageTransaction.status === 'threw') {
                 storageTransaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: validationActions });
-                clearBatchSemanticContext();
                 const reason = failureReason(storageTransaction.error);
                 logger.error(
                     new Error('Action batch rejected before asynchronous execution', {
@@ -1053,7 +1043,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 const rollbackFailure = await rollbackAttemptedBatch(attemptedActions, storageTransaction.scope);
                 storageTransaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: validationActions });
-                clearBatchSemanticContext();
                 const baseReason = failureReason(error);
                 const reason = appendAbortFailures(baseReason, compensationFailure, rollbackFailure);
                 logger.error(new Error('Action batch handler failed', { cause: error }));
@@ -1076,7 +1065,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
             if (executedActions.length === 0) {
                 storageTransaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: validationActions });
-                clearBatchSemanticContext();
                 return { status: 'no-op', actions: [] };
             }
 
@@ -1095,7 +1083,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 const rollbackFailure = await rollbackAttemptedBatch(attemptedActions, storageTransaction.scope);
                 storageTransaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: validationActions });
-                clearBatchSemanticContext();
                 if (compensationFailure || rollbackFailure) {
                     return {
                         status: 'failed',
@@ -1156,7 +1143,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     }
                     commitRedoInverseCapture({ phase: 'published', actions: captureActions });
                 }
-                const cleanupWarning = clearBatchSemanticContext();
                 const reason = failureReason(error);
                 logger.error(new Error('Action batch storage commit failed', { cause: error }));
                 if (error instanceof AutomergeStorageTransactionCommittedError) {
@@ -1170,12 +1156,9 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     }
                     const reconciliationWarning = await reconcileAmbiguousRuntime(executedActions);
                     commitRedoInverseCapture({ phase: 'settle', actions: captureActions });
-                    const warnings = [
-                        observerWarning,
-                        cleanupWarning,
-                        publicationWarning,
-                        reconciliationWarning,
-                    ].filter((warning): warning is string => warning !== null);
+                    const warnings = [observerWarning, publicationWarning, reconciliationWarning].filter(
+                        (warning): warning is string => warning !== null
+                    );
                     const ambiguousReason = warnings.length > 0 ? `${reason}; ${warnings.join('; ')}` : reason;
                     return {
                         status: 'ambiguous',
@@ -1202,11 +1185,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
 
             commitRedoInverseCapture({ phase: 'published', actions: captureActions });
             const warningDetails: BatchWarningDetail[] = [];
-            const semanticCleanupWarning = clearBatchSemanticContext();
-            if (semanticCleanupWarning) {
-                logger.error(new Error('Action batch semantic context cleanup failed'));
-                warningDetails.push({ kind: 'semantic-cleanup', message: semanticCleanupWarning });
-            }
 
             try {
                 options?.onCommitted?.(committedActions);

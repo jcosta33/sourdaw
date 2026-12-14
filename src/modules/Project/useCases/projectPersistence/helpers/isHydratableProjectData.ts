@@ -5,11 +5,14 @@ import {
     isGrooveTemplateState,
     isValidMidiNoteExpression,
 } from '#/modules/MIDI/stores';
+import { isPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {
+    CANONICAL_PROJECT_ID_VERSION,
     isCanonicalProjectId,
+    PAIRED_CLAP_RETURNS_PROJECT_VERSION,
     isSupportedProjectVersion,
     type ProjectAdjustmentLayers,
     type ProjectArrangementSnapshot,
@@ -21,6 +24,7 @@ import {
     type ProjectMeta,
     type ProjectMarker,
     type ProjectMidi,
+    type ProjectClapAuxReturn,
     type ProjectSidechainRoute,
     type ProjectTakeLaneStoreState,
     type ProjectTempoMap,
@@ -65,6 +69,7 @@ export type HydratableProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapAuxReturn?: ProjectClapAuxReturn;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
@@ -917,6 +922,19 @@ function isCanonicalChordTrackState(value: unknown): boolean {
     return true;
 }
 
+function hasValidProjectRouting(sidechainRoutes: unknown, clapAuxReturn: unknown, version: number): boolean {
+    if (
+        sidechainRoutes !== undefined &&
+        (!Array.isArray(sidechainRoutes) || !sidechainRoutes.every(isSidechainRoute))
+    ) {
+        return false;
+    }
+    if (Array.isArray(clapAuxReturn) && version < PAIRED_CLAP_RETURNS_PROJECT_VERSION) {
+        return false;
+    }
+    return clapAuxReturn === undefined || isPersistedClapAuxReturn(clapAuxReturn);
+}
+
 export function isHydratableProjectData(value: unknown): value is HydratableProjectData {
     if (!isRecord(value) || !Number.isInteger(value.version) || !isSupportedProjectVersion(value.version)) {
         return false;
@@ -924,7 +942,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (!isMeta(value.meta) || !isRecord(value.arrangement) || !isTracks(value.arrangement.tracks)) {
         return false;
     }
-    if (value.version >= 2 && !isCanonicalProjectId(value.meta.projectId)) {
+    if (value.version >= CANONICAL_PROJECT_ID_VERSION && !isCanonicalProjectId(value.meta.projectId)) {
         return false;
     }
     if (value.transport !== undefined && !isTransport(value.transport)) {
@@ -957,10 +975,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.takeLanes !== undefined && !isTakeLaneStore(value.takeLanes)) {
         return false;
     }
-    if (
-        value.sidechainRoutes !== undefined &&
-        (!Array.isArray(value.sidechainRoutes) || !value.sidechainRoutes.every(isSidechainRoute))
-    ) {
+    if (!hasValidProjectRouting(value.sidechainRoutes, value.clapAuxReturn, value.version)) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {

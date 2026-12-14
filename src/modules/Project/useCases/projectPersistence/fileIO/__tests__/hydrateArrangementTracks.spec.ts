@@ -41,3 +41,26 @@ describe('hydrateArrangementTracks freeze state', () => {
         expect(hydrate({ freezeState }).freezeState).toEqual(freezeState);
     });
 });
+
+describe('hydrateArrangementTracks parent cycles', () => {
+    it('hydrates two folders that name each other as parent to an acyclic hierarchy', () => {
+        const hydrated = hydrateArrangementTracks([
+            { id: 'a', name: 'A', kind: 'folder', clips: [], parentId: 'b' },
+            { id: 'b', name: 'B', kind: 'folder', clips: [], parentId: 'a' },
+        ]);
+
+        expect(hydrated.map((track) => [track.id, track.parentId])).toEqual([
+            ['a', null],
+            ['b', 'a'],
+        ]);
+    });
+
+    it('keeps a valid folder hierarchy as saved', () => {
+        const hydrated = hydrateArrangementTracks([
+            { id: 'folder', name: 'F', kind: 'folder', clips: [] },
+            { id: 'child', name: 'C', kind: 'audio', clips: [], parentId: 'folder' },
+        ]);
+
+        expect(hydrated.map((track) => track.parentId)).toEqual([null, 'folder']);
+    });
+});

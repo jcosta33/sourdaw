@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     adjustmentLayerStore,
     trackStore,
@@ -422,6 +423,7 @@ function createCompressorStrategy(): AudioDeviceStrategy {
 
 describe('renderTrackSubgraphOffline', () => {
     beforeEach(async () => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.clearAllMocks();
         contributions.length = 0;
         createdGains.length = 0;
@@ -2417,7 +2419,7 @@ describe('renderTrackSubgraphOffline', () => {
         }
 
         afterEach(() => {
-            setAudioDeviceRuntimeSink({});
+            setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         });
 
         it.each([
@@ -2698,7 +2700,7 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('sets each device up from the supplied document’s own record, with no live instance behind it', async () => {
             const captureOfflineInstrument = vi.fn(() => () => Promise.resolve());
-            setAudioDeviceRuntimeSink({ captureOfflineInstrument });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), captureOfflineInstrument });
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
             const track = TrackDummy.create({ id: 'track-1', kind: 'midi', clips: [midiClip()], devices: [FERMENTER] });
 
@@ -2732,7 +2734,11 @@ describe('renderTrackSubgraphOffline', () => {
                 projectOnly === true ? freshCalibration : liveCalibration
             );
             const captureOfflineInstrument = vi.fn(() => () => Promise.resolve());
-            setAudioDeviceRuntimeSink({ captureOfflineInstrument, projectNativeDeviceState });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                captureOfflineInstrument,
+                projectNativeDeviceState,
+            });
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('grand-boule-new', 'grand-boule')]);
             const track = TrackDummy.create({
                 id: 'track-1',

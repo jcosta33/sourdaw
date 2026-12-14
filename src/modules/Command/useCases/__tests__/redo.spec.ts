@@ -145,7 +145,12 @@ describe('redo', () => {
 
         const [executedAction, options] = mocks.executeAppAction.mock.calls[0]!;
         expect(executedAction).toEqual({ type: 'togglePlayback' });
-        expect(options).toMatchObject({ skipUndo: true, skipMacroRecording: true, source: 'manual' });
+        expect(options).toMatchObject({
+            skipUndo: true,
+            skipMacroRecording: true,
+            replaysRecordedAction: true,
+            source: 'manual',
+        });
         expect(typeof options?.onCommitted).toBe('function');
         expect(mocks.recordAction).toHaveBeenCalledOnce();
         expect(mocks.recordAction).toHaveBeenCalledWith(entry.action);
@@ -207,6 +212,7 @@ describe('redo', () => {
             undoEntryId: entry.id,
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
             source: 'ai',
             onCommitted: expect.any(Function),
         });
@@ -249,6 +255,7 @@ describe('redo', () => {
             undoEntryId: entry.id,
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
             source: 'ai',
             onCommitted: expect.any(Function),
         });

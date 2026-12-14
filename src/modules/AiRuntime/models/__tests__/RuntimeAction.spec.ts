@@ -284,6 +284,7 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'generateMelody',
     'generateChordProgression',
     'zoomTracksVertical',
+    'createCompGroup',
     'removeAllTracks',
     'setTrackInput',
     'autoOrganizeProject',
@@ -327,6 +328,7 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'audioToMidi',
     'autoFixMix',
     'enableWarping',
+    'removeChordEvent',
     'createFolder',
     'groupTracks',
     'ungroupTracks',
@@ -337,9 +339,15 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'setMidiOutput',
     'clearMidiOutput',
     'createAdjustmentLayer',
+    'freezeTrack',
+    'flattenTrack',
 ] as const;
 
 describe('RuntimeAction', () => {
+    it('does not expose the session audition destination to AI', () => {
+        expect(isRuntimeActionType('setAuditionOutput')).toBe(false);
+    });
+
     it('preserves the order of the remaining previous vocabulary', () => {
         const retired: ReadonlySet<string> = new Set(RETIRED_RUNTIME_ACTION_TYPES);
 
@@ -378,7 +386,7 @@ describe('RuntimeAction', () => {
             }
         }
 
-        expect(RUNTIME_ACTION_TYPES).toHaveLength(197);
+        expect(RUNTIME_ACTION_TYPES).toHaveLength(193);
         expect(new Set(RUNTIME_ACTION_TYPES).size).toBe(RUNTIME_ACTION_TYPES.length);
         expect(RUNTIME_ACTION_TYPES).not.toContain('replayGeneratedMidi');
         expect(RUNTIME_ACTION_TYPES).not.toContain('stemSeparate');
@@ -386,7 +394,7 @@ describe('RuntimeAction', () => {
         expect(RUNTIME_ACTION_TYPES).toContain('automateParameterRange');
         expect(RUNTIME_ACTION_TYPES).toContain('renderProjectSections');
         expect(RUNTIME_ACTION_TYPES).toContain('editMidiNotes');
-        expect(digest >>> 0).toBe(1_722_673_894);
+        expect(digest >>> 0).toBe(3924085967);
     });
 
     it('derives initiating payloads without exposing command-owned replay fields', () => {
