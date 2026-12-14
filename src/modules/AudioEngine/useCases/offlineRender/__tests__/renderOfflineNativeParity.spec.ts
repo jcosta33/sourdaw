@@ -81,8 +81,9 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { types } from 'node:util';
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -91,7 +92,10 @@ import { type AutomationLane } from '#/modules/Automation/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 import { type TransportState } from '#/modules/Transport/stores';
 
-import { NATIVE_ADDON_FILE } from '../../../../../../electron/native';
+import { createSourdawBridge } from '../../../../../../electron/bridge';
+import { commandChannel } from '../../../../../../electron/commands';
+import { loadNativeAddon, NATIVE_ADDON_FILE, type NativeHost } from '../../../../../../electron/native';
+import { registerCommandRouter, type SenderFrameCarrier } from '../../../../../../electron/router';
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import {
     type AudioGraphApplyResult,
@@ -100,7 +104,11 @@ import {
     type AudioGraphStripParameterTarget,
     type AudioGraphWriteParameterCommand,
 } from '../../../models/AudioGraphBackend';
-import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
+import { isNativeOfflineRenderCancelled } from '../../../repositories/nativeGraph/isNativeOfflineRenderCancelled';
+import {
+    createDesktopNativeGraphTransport,
+    type NativeGraphTransport,
+} from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { type NativeGraphWireBatch } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
 import { serializeAudioGraphCommandBatch } from '../../../repositories/nativeGraph/serializeAudioGraphCommandBatch';
@@ -247,13 +255,11 @@ const nativeAddonPresent = existsSync(NATIVE_ADDON_PATH);
  * skip. The constructor opens no audio device — the live engine starts lazily
  * on first `apply_graph_commands`, which the offline path never issues.
  */
-const nativeHost: NativeHostAddon | undefined = nativeAddonPresent
+const nativeHost: (NativeHost & NativeHostAddon) | undefined = nativeAddonPresent
     ? (() => {
           const requireAddon = createRequire(import.meta.url);
-          const loaded = requireAddon(NATIVE_ADDON_PATH) as {
-              SourdawNative: new (onEvent: (...args: unknown[]) => void) => NativeHostAddon;
-          };
-          return new loaded.SourdawNative(() => undefined);
+          const loaded = loadNativeAddon({ path: NATIVE_ADDON_PATH, load: requireAddon });
+          return new loaded.SourdawNative(() => undefined) as NativeHost & NativeHostAddon;
       })()
     : undefined;
 
@@ -1157,4 +1163,175 @@ describe('renderOffline — native/web export parity (#2225)', () => {
         },
         30_000
     );
+});
+
+// The Electron delivery double routes the selected channel to the registered
+// handler and copies byte responses into the renderer realm as Electron does; native execution,
+// positional ordering, admission and async rejections remain production code.
+async function desktopGraphFixture() {
+    if (!nativeHost) {
+        throw new Error('native addon unexpectedly absent');
+    }
+    type Handler = (event: SenderFrameCarrier, ...args: readonly unknown[]) => unknown;
+    const handlers = new Map<string, Handler>();
+    const frame: SenderFrameCarrier = { senderFrame: { url: 'app://sourdaw/index.html' } };
+    registerCommandRouter({
+        ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+        native: () => nativeHost,
+        isTrustedFrameUrl: (url) => url === frame.senderFrame?.url,
+        createStream: () => ({ emit: () => undefined, failure: () => undefined, close: () => undefined }),
+    });
+    const invoke = vi.fn(async (channel: string, ...args: readonly unknown[]) => {
+        const handler = handlers.get(channel);
+        if (!handler) {
+            throw new Error(`No registered channel: ${channel}`);
+        }
+        const result: unknown = await handler(frame, ...args);
+        if (types.isUint8Array(result)) {
+            return Uint8Array.from(new Uint8Array(result.buffer, result.byteOffset, result.byteLength));
+        }
+        return structuredClone(result);
+    });
+    const bridge = createSourdawBridge({ invoke, on: () => undefined }, 'c05', { addEventListener: () => undefined });
+    vi.stubGlobal('sourdaw', bridge);
+    const transport = createDesktopNativeGraphTransport();
+    let owner: string | undefined;
+    let lease: string | undefined;
+    onTestFinished(async () => {
+        try {
+            if (owner && transport.timelineSampleLifecycle) {
+                try {
+                    if (lease) {
+                        await transport.timelineSampleLifecycle({ action: 'release', lease });
+                    }
+                } finally {
+                    await transport.timelineSampleLifecycle({ action: 'retire', owner });
+                }
+            }
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+    if (!transport.timelineSampleLifecycle) {
+        throw new Error('desktop transport lacks timeline lifecycle');
+    }
+    const lifecycle = transport.timelineSampleLifecycle;
+    const opened = await lifecycle({ action: 'open' });
+    if (typeof opened !== 'object' || opened === null || !('owner' in opened) || typeof opened.owner !== 'string') {
+        throw new Error('timeline lifecycle returned no owner');
+    }
+    owner = opened.owner;
+    const prepared = await lifecycle({ action: 'prepare', owner, materials: [] });
+    if (
+        typeof prepared !== 'object' ||
+        prepared === null ||
+        !('lease' in prepared) ||
+        typeof prepared.lease !== 'string'
+    ) {
+        throw new Error('timeline lifecycle returned no lease');
+    }
+    lease = prepared.lease;
+    return { bridge, handlers, invoke, transport, lease };
+}
+
+describe('desktop native graph IPC semantics', () => {
+    const sampleRate = 32_000;
+
+    it.runIf(nativeAddonPresent)('preserves render units, defaults, errors and cancellation identity', async () => {
+        const { invoke, transport, lease } = await desktopGraphFixture();
+        const batch = serializeAudioGraphCommandBatch({ schemaVersion: 1, timelineLease: lease, commands: [] });
+        const frames = 137;
+        const bytes = await transport.renderGraphOffline({ batch, frames, sampleRate });
+        expect(bytes).toBeInstanceOf(Uint8Array);
+        expect(bytes.byteLength).toBe(frames * 2 * 4);
+        expect([...bytes].every((byte) => byte === 0)).toBe(true);
+        const explicit = await transport.renderGraphOffline({
+            batch,
+            frames,
+            sampleRate,
+            renderId: 'c05-explicit-render',
+            printsCompensationHead: true,
+        });
+        expect(explicit).toEqual(bytes);
+        const renderCalls = invoke.mock.calls.filter(([channel]) => channel === commandChannel('render_graph_offline'));
+        expect(renderCalls[0]?.[1]).toEqual([batch, frames, sampleRate, null, false]);
+        expect(renderCalls[1]?.[1]).toEqual([batch, frames, sampleRate, 'c05-explicit-render', true]);
+        let invalid: unknown;
+        try {
+            await transport.renderGraphOffline({ batch, frames, sampleRate: 0 });
+            throw new Error('unexpected native success');
+        } catch (error) {
+            invalid = error;
+        }
+        expect(String(invalid)).toMatch(/sample.rate/i);
+        expect(isNativeOfflineRenderCancelled(invalid)).toBe(false);
+        const cancel = transport.cancelGraphOfflineRender;
+        if (!cancel) {
+            throw new Error('desktop transport does not expose cancellation');
+        }
+        await cancel('c05-cancelled-render');
+        let cancelled: unknown;
+        try {
+            await transport.renderGraphOffline({ batch, frames, sampleRate, renderId: 'c05-cancelled-render' });
+            throw new Error('unexpected native success');
+        } catch (error) {
+            cancelled = error;
+        }
+        expect(isNativeOfflineRenderCancelled(cancelled)).toBe(true);
+        expect(
+            (await transport.renderGraphOffline({ batch, frames, sampleRate, renderId: 'c05-sibling-render' }))
+                .byteLength
+        ).toBe(bytes.byteLength);
+    });
+
+    it.runIf(nativeAddonPresent)('resumes only the matching mapping revision', async () => {
+        const { transport, lease } = await desktopGraphFixture();
+        const strip = {
+            kind: 'create-track-strip',
+            trackId: 'c05-track',
+            name: 'C05',
+            state: { gain: 1, pan: 0, muted: false, soloGated: false, vcaMultiplier: 1 },
+            devices: [],
+            honorMuted: true,
+            contributesAudio: true,
+        } as const;
+        const write = {
+            kind: 'write-parameter',
+            target: { kind: 'track-fader', trackId: 'c05-track' },
+            write: { shape: 'step', value: 0.5, time: 0.25 },
+        } as const;
+        const key = 'c05-mapping-session';
+        const first = serializeAudioGraphCommandBatch({ schemaVersion: 1, timelineLease: lease, commands: [strip] });
+        const next = serializeAudioGraphCommandBatch({ schemaVersion: 1, timelineLease: lease, commands: [write] });
+        expect(
+            await transport.mapGraphBatch({
+                prior: [],
+                batch: first,
+                sampleRate,
+                session: { sessionId: key, revision: 0 },
+            })
+        ).toMatchObject({ acceptance: 'accepted' });
+        await expect(
+            transport.mapGraphBatch({ prior: [], batch: next, sampleRate, session: { sessionId: key, revision: 7 } })
+        ).rejects.toThrow('mapping session unknown');
+        expect(
+            await transport.mapGraphBatch({
+                prior: [],
+                batch: next,
+                sampleRate,
+                session: { sessionId: key, revision: 1 },
+            })
+        ).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+    });
+
+    it.runIf(nativeAddonPresent)('keeps the main-only renderer session command off the composed route', async () => {
+        const { bridge, handlers, invoke, transport, lease } = await desktopGraphFixture();
+        const batch = serializeAudioGraphCommandBatch({ schemaVersion: 1, timelineLease: lease, commands: [] });
+        expect((await transport.renderGraphOffline({ batch, frames: 137, sampleRate })).byteLength).toBe(137 * 2 * 4);
+        expect(typeof nativeHost?.beginRendererSession).toBe('function');
+        expect(handlers.has(commandChannel('begin_renderer_session'))).toBe(false);
+        const calls = invoke.mock.calls.length;
+        await expect(bridge.invoke('begin_renderer_session', [])).rejects.toThrow();
+        expect(invoke).toHaveBeenCalledTimes(calls);
+    });
 });

@@ -31,6 +31,10 @@ describe('compileToasterTrackStackActions', () => {
             type: 'loadPreset',
             payload: { presetId: 'toaster-default', trackId: 'toaster-parent' },
         });
+        expect(plan?.actions.slice(-2)).toMatchObject([
+            { type: 'addTrack', payload: { name: 'FM Block' } },
+            { type: 'addTrack', payload: { name: 'FM Bell' } },
+        ]);
         expect(plan?.actions.slice(2)).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({

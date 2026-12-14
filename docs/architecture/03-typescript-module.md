@@ -254,6 +254,11 @@ They describe:
 
 They do **not** own behavior through class methods in normal TypeScript module architecture.
 
+Model computations used to replay or project recorded state must return the same result for the
+same inputs. Pass recorded identities, timestamps or seeds into those computations. A creation
+boundary may mint a new identity or capture the clock once, provided the resulting value is carried
+in the created data and used on replay. Legacy identity migration is also a creation boundary.
+
 ### Good
 
 ```typescript
@@ -594,12 +599,15 @@ A repository may access:
 - plugin host bridges
 - MIDI APIs
 
+Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve existing keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
+
 ### Good repository behavior
 
 - translate inputs/outputs
 - call external APIs
 - remain thin
 - contain no business workflow logic
+- connect state subscriptions explicitly during lifecycle initialization, own the disposer, make repeated initialization idempotent, and detach on teardown
 
 ### Good example
 
@@ -626,6 +634,14 @@ Each repository file should export exactly one function.
 ## 4.10 `transformers/`
 
 Transformers are pure mapping functions between representations.
+
+Given the same inputs, a transformer must produce the same output. Pass a seed or captured time
+explicitly instead of reading ambient randomness or the clock. The static dependency guard checks
+direct property reads of clock and random APIs, `Date()` with any arguments, and `new Date()` with
+no arguments in production module `transformers/` source, including literal bracket and global-object
+forms. `new Date(recordedTimestamp)` is allowed. The guard does not trace calls through helpers or
+aliases, so code review must still check those paths. Creation factories outside this scope may mint
+values once.
 
 Use them to map:
 
@@ -663,7 +679,7 @@ Use cases and other injectable functions declare their dependencies explicitly u
 
 Use cases and service repositories get mockable collaborators through **`inject(deps)(factory)`**: declare dependencies as a map in the first call; the factory receives them and returns the public function. Resolution happens **at call time** (not import time). Tests substitute deps with **`injectDependencies()`** from `#/infra/di/testing/injectDependencies`.
 
-The exception is a collaborator the module tier order or a cycle forbids importing. The consuming module then declares a registered port that `src/app` fills at composition, per [ADR 0065](../../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md).
+Prefer a permitted static import or a parameter when the caller already holds the collaborator. Use `inject()` for ordinary mockable dependencies. The exception is a collaborator the module tier order or a cycle forbids importing. The consuming module then declares a registered port that `src/app` fills at composition, per [ADR 0065](../../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md).
 
 Do not wire **varying** collaborators by **`Container.get()`** at module scope. Prefer **`inject()`** for event buses, loggers, and other mockable services. Thin same-module repository functions that only read/write the owned store may stay as static imports (common in Arrangement) — see the `publishTrackRemoved` sample below and `docs/01-dependency-injection.md`.
 
@@ -727,7 +743,7 @@ If a function has no outbound side-effect dependencies, it does not need `inject
 
 ### Bootstrap discipline
 
-App singletons are wired from **`src/app/registerDependencies.ts`** (imported early from **`src/app/bootstrap.ts`**). Module event buses often register themselves (e.g. `ArrangementEventBus` + `Container.set`). The rules:
+App singletons are wired from **`src/app/registerDependencies.ts`** (imported early from **`src/app/bootstrap.ts`**). `bootstrapApplication` calls `wireModuleEventBuses`, which passes the app-owned bus to `setArrangementEventBus` and other setters. The Arrangement setter fills its token with `Container.set`. The rules:
 
 - **Register app-level tokens before use cases run** (logger, root event bus, etc.) via the real `register` / `Container.set` paths used in this repo.
 - **Injectables self-register.** Don't hand-register an injectable's token in bootstrap; the resolver does it lazily on first call.
@@ -735,7 +751,7 @@ App singletons are wired from **`src/app/registerDependencies.ts`** (imported ea
 
 ### Strict mode
 
-In dev and test, `Container.get()` throws if the token is not registered. In production it currently falls back to a lazy Proxy with a `console.warn` (legacy behaviour for code-split chunks that evaluate before bootstrap). As the codebase migrates to `inject()`, the production fallback will be retired.
+`Container.get()` throws if the token is not registered. A registered port also refuses an unfilled read with its registrar named. Optional product state and owned runtime slots have their own semantics. Registration is explicit and occurs after import.
 
 ### Testing injectables
 
@@ -840,7 +856,16 @@ These are not a public cross-module contract by default.
 
 ### `presentations/renderers/`
 
-Renderers are presentation-layer I/O.
+Renderers are presentation-layer I/O. A renderer may acquire a WebGPU adapter and
+preferred canvas format in the realm that owns its canvas. If device admission
+fails before the canvas context is acquired, the renderer reports failure so its
+caller can choose a fallback. The Metering WebGPU spectrum
+factory returns null on failed admission. The Analysis Panel uses its normal Canvas
+spectrum renderer independently.
+
+Dedicated workers may acquire their own realm-local GPU adapter. BrowserAi hardware
+admission stays in its worker and rejects unavailable, fallback, or unverified
+adapters and unavailable devices.
 
 Use them for:
 
@@ -857,7 +882,7 @@ They should not become business logic containers.
 
 ### `presentations/helpers/`
 
-Plain functions and constants, neither components nor hooks, that views, hooks, and renderers share: pointer-gesture arithmetic, display constants, and view-model shaping that is too UI-specific for a use case.
+Private presentation companions that views, hooks, and renderers share include pointer-gesture arithmetic, display constants, view-model shaping, and lifecycle coordination for a display. View-side gesture adapters may dispatch guarded user actions through the established action route; business decisions and writes remain in their owning use cases.
 
 - They are presentation code, so the presentation rules apply to them (`presentation-no-direct-services-validators-transformers`, `presentation-no-direct-repositories`, `presentation-no-direct-handlers`, `presentation-no-engine-runtime-imports`). They reach business logic through use cases and store barrels, like hooks.
 - They are private (`cross-module-index-only`).
@@ -890,7 +915,7 @@ Code that executes in a dedicated `Worker`.
 
 - The same lists apply as for worklets (`workers-no-module-runtime-imports`, `workers-no-app-helper-or-desktop-ipc`): the forbidden layers are identical, and `models/`, `transformers/`, `errors/`, and `wasm/` stay allowed.
 - Use cases, repositories, stores, handlers, and presentation do not `import` worker files (`module-runtime-no-worker-imports`), and that includes a Vite `?worker` import. They start one with `new Worker(new URL('…', import.meta.url))`, which is a URL reference, not an import edge, and talk to it by message.
-- Every worker entry lives in `workers/` (or `src/infra/<area>/workers/` for cross-cutting infra). The `worker spawns` gate in `pnpm deps:validate` reads each spawn site, including `?worker` imports, and fails a target outside such a folder or one that is not a string literal ([boundary enforcement limits](./05-boundary-enforcement-limits.md)).
+- Every worker entry lives in `workers/` (or `src/infra/<area>/workers/` for cross-cutting infra). The `worker spawns` gate in `pnpm deps:validate` reads each spawn site, including `?worker` imports, and fails a target outside such a folder or one that is not a string literal ([boundary enforcement limits](./05-boundary-enforcement-limits.md)). Spawned infra worker entries and their local helper closure must resolve and stay independent of `src/app`, `src/modules`, `src/helpers` and desktop IPC. The gate rejects nonliteral dynamic imports there.
 - What a worker needs to share with the main thread goes in `models/` (protocol types, constants), where both sides may import it. `engine/` may import stateful worker-folder code that must also run synchronously on the main thread, such as an offline render path; that code touches no worker globals, and the worker entry stays the only file that does. Test doubles that run a worker entry in process live in `testing/`, because a spec in `useCases/` or `repositories/` that imports a worker trips `module-runtime-no-worker-imports`.
 
 ### `wasm/`
@@ -1119,7 +1144,7 @@ import { ArrangementView } from '#/modules/Arrangement/presentations/views';
 
 ## 7.5 Module tiers
 
-`.dependency-cruiser.module-tiers.cjs` is the single source for module placement. It lists the tiers in order, each with the tiers it may depend on, and gives every module under `src/modules/` a tier with a reason. A module's tier follows its role — its subdomain kind ([ADR 0011](../../.agents/decisions/0011-ddd-module-boundary-redraw.md)), its `AGENTS.md`, and the aggregate it owns — never its current imports.
+`scripts/boundaries/dependency-cruiser.module-tiers.cjs` is the single source for module placement. It lists the tiers in order, each with the tiers it may depend on, and gives every module under `src/modules/` a tier with a reason. A module's tier follows its role — its subdomain kind ([ADR 0011](../../.agents/decisions/0011-ddd-module-boundary-redraw.md)), its `AGENTS.md`, and the aggregate it owns — never its current imports.
 
 `pnpm deps:validate` enforces it. Every non-presentation cross-module edge must be allowed by the tier rules (same-tier edges always are), and every module-level cycle is reported. A module without a tier, or a tier entry without a module, fails outright.
 

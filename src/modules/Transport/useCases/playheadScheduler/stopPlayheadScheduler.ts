@@ -27,7 +27,7 @@ export function stopPlayheadScheduler(): void {
     // reaches here while the position is still live, and each of them assigns
     // the next position only after this returns.
     const boundaryBeat = captureGestureBeat();
-    const ending = schedulerSession.punchRecordingActive ? captureManualRecordingEnd() : undefined;
+    const ending = schedulerSession.punchRecordingActive ? captureManualRecordingEnd()?.ending : undefined;
     const punch = schedulerSession.automaticPunch;
     schedulerSession.automaticPunch = null;
     releasePlayheadClockHold(schedulerSession.generation);

@@ -14,7 +14,7 @@ const {
     MODEL_TEST_SUPPORT_PATH,
     SOURCE_FILE_RE,
     SPEC_FILE_RE,
-} = require('../.dependency-cruiser.shared.cjs');
+} = require('./boundaries/dependency-cruiser.shared.cjs');
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ruleName = 'components-no-usecase-transitively';
@@ -29,28 +29,28 @@ const commonJsSurfaceReason = 'CommonJS module, exports, and require are not ava
 
 const gates = {
     main: {
-        baseline: '.dependency-cruiser-known-violations.json',
+        baseline: null,
     },
     contractReexports: {
         baseline: '.dependency-cruiser-known-violations-contract-reexports.json',
         static: true,
     },
     workerSpawns: {
-        baseline: '.dependency-cruiser-known-violations-worker-spawns.json',
+        baseline: null,
         static: true,
     },
     reachability: {
-        baseline: '.dependency-cruiser-known-violations-reachability.json',
-        config: '.dependency-cruiser.reachability.cjs',
+        baseline: null,
+        config: 'scripts/boundaries/dependency-cruiser.reachability.cjs',
         causal: true,
     },
     types: {
-        baseline: '.dependency-cruiser-known-violations-types.json',
-        config: '.dependency-cruiser.types.cjs',
+        baseline: null,
+        config: 'scripts/boundaries/dependency-cruiser.types.cjs',
     },
     tests: {
-        baseline: '.dependency-cruiser-known-violations-tests.json',
-        config: '.dependency-cruiser.tests.cjs',
+        baseline: null,
+        config: 'scripts/boundaries/dependency-cruiser.tests.cjs',
     },
 };
 
@@ -1733,7 +1733,7 @@ export function findContractReexportFindings(repositoryRoot = root) {
     );
 }
 
-// Module tiers: `.dependency-cruiser.module-tiers.cjs` places every module in a tier and says which
+// Module tiers: `scripts/boundaries/dependency-cruiser.module-tiers.cjs` places every module in a tier and says which
 // tiers it may depend on. File-level `no-circular` cannot see a cycle that runs through many modules,
 // so this gate aggregates imports to module pairs and checks the pairs, not the files.
 //
@@ -1746,7 +1746,7 @@ export function findContractReexportFindings(repositoryRoot = root) {
 // The gate has no baseline file. Its only known rows are the manifest's `allowedCycles` and
 // `acceptedTierEdges`, each carrying its reason, so an allowance is a reviewed manifest change and
 // `--write-baseline` cannot bless a new cycle or edge.
-const moduleTierManifestPath = '.dependency-cruiser.module-tiers.cjs';
+const moduleTierManifestPath = 'scripts/boundaries/dependency-cruiser.module-tiers.cjs';
 const moduleFilePath = /^src\/modules\/([^/]+)(?:\/(.*))?$/;
 const specFilePath = new RegExp(SPEC_FILE_RE, 'i');
 const nonProductionModuleSegment = /(?:^|\/)(?:__tests__|testing|presentations)\//;
@@ -2044,6 +2044,8 @@ const workerImportQuery = /(?:\?|&)(?:shared)?worker(?:&|$)/;
 const urlImportQuery = /(?:\?|&)url(?:&|$)/;
 const nonProductionSegment = /(?:^|\/)(?:__tests__|testing)\//;
 const unreadableWorkerTarget = '<target not a string literal>';
+const forbiddenInfraWorkerPath = /^src\/(?:app|modules|helpers)(?:\/|$)|^src\/utils\/desktopBridge(?:\.|$)/;
+const forbiddenInfraWorkerReason = 'infra worker cannot depend on app, modules, app helpers or desktop IPC';
 
 function isWorkerConstructor(expression) {
     if (ts.isIdentifier(expression)) {
@@ -2098,7 +2100,10 @@ function isWorkerSpawnOrigin(repoPath) {
 }
 
 // Rows carry no line, like the module tier rows, so moving a spawn within its file never stales the baseline.
-export function computeWorkerSpawnRows({ files, sourceFileFor }) {
+export function computeWorkerSpawnRows({ files, sourceFileFor, repositoryRoot = root }) {
+    const filesByPath = new Map(files.map((file) => [normalizeFileName(file.absolutePath), file]));
+    const environment = createRepositoryTypeEnvironment(repositoryRoot);
+    const infraRoots = new Set();
     const details = new Map();
     const rowsByKey = new Map();
     for (const { absolutePath, repoPath } of files) {
@@ -2109,6 +2114,22 @@ export function computeWorkerSpawnRows({ files, sourceFileFor }) {
         for (const { target, line } of collectWorkerSpawns(sourceFile)) {
             const targetPath = target === null ? null : moduleSpecifierRepoPath(target, repoPath);
             if (targetPath !== null && workerEntryFolderPath.test(targetPath)) {
+                if (targetPath.startsWith('src/infra/')) {
+                    const entry = resolveRepositoryModuleSpecifier(
+                        target,
+                        absolutePath,
+                        environment.options,
+                        environment.compilerHost
+                    );
+                    if (entry && filesByPath.has(entry)) {
+                        infraRoots.add(entry);
+                        continue;
+                    }
+                    const row = { type: 'worker-spawn', from: repoPath, to: targetPath };
+                    rowsByKey.set(keyOf(row), row);
+                    details.set(keyOf(row), `infra worker entry cannot be resolved; e.g. line ${line}`);
+                    continue;
+                }
                 continue;
             }
             const row = { type: 'worker-spawn', from: repoPath, to: targetPath ?? unreadableWorkerTarget };
@@ -2125,14 +2146,92 @@ export function computeWorkerSpawnRows({ files, sourceFileFor }) {
             );
         }
     }
+    const visited = new Set();
+    const visit = (absolutePath, chain) => {
+        if (visited.has(absolutePath)) {
+            return;
+        }
+        visited.add(absolutePath);
+        const file = filesByPath.get(absolutePath);
+        const sourceFile = sourceFileFor(absolutePath);
+        if (!file) {
+            return;
+        }
+        if (!sourceFile) {
+            const row = { type: 'infra-worker-dependency', from: file.repoPath, to: '<source unavailable>' };
+            rowsByKey.set(keyOf(row), row);
+            details.set(keyOf(row), `infra worker source AST is unavailable; ${[...chain, file.repoPath].join(' → ')}`);
+            return;
+        }
+        const report = (target, line, reason) => {
+            const row = { type: 'infra-worker-dependency', from: file.repoPath, to: target };
+            const key = keyOf(row);
+            rowsByKey.set(key, row);
+            details.set(key, `${reason}; ${[...chain, `${file.repoPath}:${line}`, target].join(' → ')}`);
+        };
+        const checkDynamic = (node) => {
+            if (
+                ts.isCallExpression(node) &&
+                node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+                moduleSpecifierText(node.arguments[0]) === null
+            ) {
+                report(
+                    '<nonliteral import>',
+                    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+                    'infra worker dependency must be a literal'
+                );
+            }
+            ts.forEachChild(node, checkDynamic);
+        };
+        checkDynamic(sourceFile);
+        for (const { text, line } of collectModuleSpecifiers(sourceFile)) {
+            const localPath = moduleSpecifierRepoPath(text, file.repoPath);
+            if (
+                (localPath && forbiddenInfraWorkerPath.test(localPath)) ||
+                text === '@tauri-apps' ||
+                text.startsWith('@tauri-apps/')
+            ) {
+                report(localPath ?? text, line, forbiddenInfraWorkerReason);
+                continue;
+            }
+            const resolved = resolveRepositoryModuleSpecifier(
+                text,
+                absolutePath,
+                environment.options,
+                environment.compilerHost
+            );
+            if (!resolved) {
+                report(localPath ?? text, line, 'infra worker dependency cannot be resolved');
+                continue;
+            }
+            const target = filesByPath.get(resolved);
+            if (!target) {
+                const resolvedPath = repositoryRelativePath(repositoryRoot, resolved);
+                if (localPath || (resolvedPath && !/(?:^|\/)node_modules\//.test(resolvedPath))) {
+                    report(localPath ?? resolvedPath, line, 'infra worker dependency is outside the source inventory');
+                }
+                continue;
+            }
+            if (forbiddenInfraWorkerPath.test(target.repoPath)) {
+                report(target.repoPath, line, forbiddenInfraWorkerReason);
+                continue;
+            }
+            visit(resolved, [...chain, `${file.repoPath}:${line}`]);
+        }
+    };
+    for (const entry of infraRoots) {
+        visit(entry, []);
+    }
     return { rows: sortRows(rowsByKey.values()), details };
 }
 
 export function findWorkerSpawnState(repositoryRoot = root) {
-    const files = walkFiles(resolve(repositoryRoot, 'src')).map((absolutePath) => ({
-        absolutePath,
-        repoPath: toPosixPath(relative(repositoryRoot, absolutePath)),
-    }));
+    const files = walkFiles(resolve(repositoryRoot, 'src'))
+        .filter((absolutePath) => sourceFilePath.test(absolutePath))
+        .map((absolutePath) => ({
+            absolutePath,
+            repoPath: toPosixPath(relative(repositoryRoot, absolutePath)),
+        }));
     const sourceFileFor = (absolutePath) =>
         ts.createSourceFile(
             absolutePath,
@@ -2141,7 +2240,7 @@ export function findWorkerSpawnState(repositoryRoot = root) {
             true,
             scriptKindFor(absolutePath)
         );
-    return computeWorkerSpawnRows({ files, sourceFileFor });
+    return computeWorkerSpawnRows({ files, sourceFileFor, repositoryRoot });
 }
 
 function scriptKindFor(fileName) {
@@ -2171,6 +2270,74 @@ export function findModuleTierState(repositoryRoot = root, manifest = loadModule
             scriptKindFor(absolutePath)
         );
     return collectModuleTierState({ repositoryRoot, files, sourceFileFor, manifest });
+}
+
+const ambientTransformerMembers = [
+    ['Math', 'random'],
+    ['crypto', 'randomUUID'],
+    ['crypto', 'getRandomValues'],
+    ['Date', 'now'],
+    ['performance', 'now'],
+];
+
+function directMember(node) {
+    if (ts.isPropertyAccessExpression(node)) {
+        return { object: node.expression, name: node.name.text };
+    }
+    if (
+        ts.isElementAccessExpression(node) &&
+        node.argumentExpression &&
+        ts.isStringLiteralLike(node.argumentExpression)
+    ) {
+        return { object: node.expression, name: node.argumentExpression.text };
+    }
+    return null;
+}
+
+function unparenthesized(node) {
+    while (ts.isParenthesizedExpression(node)) {
+        node = node.expression;
+    }
+    return node;
+}
+
+function isAmbientGlobal(context, sourceFile, node, name) {
+    node = unparenthesized(node);
+    if (ts.isIdentifier(node)) {
+        return node.text === name && isAmbientIdentifier(context, sourceFile, node);
+    }
+    const member = directMember(node);
+    if (!member || member.name !== name) {
+        return false;
+    }
+    const root = unparenthesized(member.object);
+    return ts.isIdentifier(root) && globalObjectNames.has(root.text) && isAmbientIdentifier(context, sourceFile, root);
+}
+
+function findAmbientTransformerInputs(sourceFile, file, checker) {
+    const findings = [];
+    const context = { checker };
+    function visit(node) {
+        const member = directMember(node);
+        const ambientMember =
+            member &&
+            ambientTransformerMembers.some(
+                ([owner, name]) => member.name === name && isAmbientGlobal(context, sourceFile, member.object, owner)
+            );
+        const ambientDate =
+            (ts.isCallExpression(node) || (ts.isNewExpression(node) && (node.arguments?.length ?? 0) === 0)) &&
+            isAmbientGlobal(context, sourceFile, node.expression, 'Date');
+        if (ambientMember || ambientDate) {
+            findings.push({
+                file,
+                line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+                reason: 'ambient input in transformer; pass a recorded value or seed',
+            });
+        }
+        ts.forEachChild(node, visit);
+    }
+    visit(sourceFile);
+    return findings;
 }
 
 // One walk and one type program feed the hard static refusal findings, the contract-folder
@@ -2219,6 +2386,20 @@ function buildStaticGuardState(repositoryRoot) {
         const sourceFile = sourceFilesByPath.get(normalizeFileName(absolutePath));
         return sourceFile ? findCommonJsSurfaceFindings({ checker, repositoryRoot, sourceFile }) : [];
     });
+    const transformerInputFindings = files
+        .filter(
+            ({ repoPath }) =>
+                /^src\/modules\/[^/]+\/transformers\//.test(repoPath) &&
+                sourceFilePath.test(repoPath) &&
+                !specFilePath.test(repoPath) &&
+                !nonProductionSegment.test(repoPath)
+        )
+        .flatMap(({ absolutePath, repoPath }) => {
+            const sourceFile = sourceFilesByPath.get(normalizeFileName(absolutePath));
+            return sourceFile && !sourceFile.isDeclarationFile
+                ? findAmbientTransformerInputs(sourceFile, repoPath, checker)
+                : [];
+        });
     const repositorySourcePaths = sourcePaths.filter((filePath) => isRepositorySourceFile(repositoryRoot, filePath));
     const consumerTargetsByFile = new Map();
     findRepositoryConsumerPaths(
@@ -2250,6 +2431,7 @@ function buildStaticGuardState(repositoryRoot) {
     // Dependency-cruiser sees resolved edges, so inspect repository declarations to close type laundering through local aliases.
     const findings = [
         ...commonJsFindings,
+        ...transformerInputFindings,
         ...rootIndexes,
         ...mixedExports,
         ...modelCasingFindings,
@@ -2310,9 +2492,15 @@ function currentRows(gate, cruise) {
     return sortRows((cruise.summary?.violations ?? []).filter((entry) => entry.rule?.severity === 'error'));
 }
 
-function readBaseline(gate) {
-    const baselinePath = resolve(root, gate.baseline);
-    return existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : [];
+function readBaseline(gate, repositoryRoot = root) {
+    if (gate.baseline === null) {
+        return [];
+    }
+    const rows = JSON.parse(readFileSync(resolve(repositoryRoot, gate.baseline), 'utf8'));
+    if (!Array.isArray(rows)) {
+        throw new Error(`Invalid baseline: ${gate.baseline}`);
+    }
+    return rows;
 }
 
 function describeRow(row, rowDetails) {
@@ -2330,10 +2518,18 @@ function printRows(label, rows, rowDetails) {
     }
 }
 
-function validateGate(name, gate, cruise, rowDetails) {
+export function gateVerdict(name, cruise, repositoryRoot = root) {
+    const gate = gates[name];
+    if (!gate) {
+        throw new Error(`Unknown gate: ${name}`);
+    }
     const current = currentRows(gate, cruise);
-    const known = readBaseline(gate);
-    const { novel, stale } = compareRows({ current, known });
+    const known = readBaseline(gate, repositoryRoot);
+    return { current, ...compareRows({ current, known }) };
+}
+
+function validateGate(name, cruise, rowDetails) {
+    const { current, novel, stale } = gateVerdict(name, cruise);
     if (novel.length > 0 || stale.length > 0) {
         printRows('NEW', novel, rowDetails);
         printRows('STALE', stale, rowDetails);
@@ -2342,7 +2538,8 @@ function validateGate(name, gate, cruise, rowDetails) {
 
     const warningCount = (cruise.summary?.violations ?? []).filter((entry) => entry.rule?.severity === 'warn').length;
     const warningSuffix = warningCount > 0 ? `; ${warningCount} warning(s) remain visible` : '';
-    console.log(`✔ ${name}: ${current.length} exact baseline row(s)${warningSuffix}`);
+    const success = name === 'contractReexports' ? `${current.length} exact ledger row(s)` : 'zero errors';
+    console.log(`✔ ${name}: ${success}${warningSuffix}`);
     return true;
 }
 
@@ -2352,9 +2549,9 @@ export function moduleTiersVerdict({ rows, manifest }) {
     return { ok: novel.length === 0 && stale.length === 0, novel, stale };
 }
 
-// moduleTiers has no baseline file to rewrite: its allowances are reviewed manifest entries.
+// Only the contract re-export ledger permits an explicit baseline write.
 export function refusesBaselineWrite(name) {
-    return name === 'moduleTiers';
+    return name !== 'contractReexports';
 }
 
 function validateModuleTiers(moduleTierState, manifest, rowDetails) {
@@ -2375,6 +2572,11 @@ function writeBaseline(name, gate, cruise) {
 }
 
 function main() {
+    const writeIndex = process.argv.indexOf('--write-baseline');
+    if (writeIndex >= 0 && refusesBaselineWrite(process.argv[writeIndex + 1])) {
+        console.error('Only contractReexports has a writable baseline. Fix violations in the owning gate.');
+        process.exit(1);
+    }
     const {
         findings: guardFindings,
         contractReexportRows,
@@ -2390,7 +2592,7 @@ function main() {
         manifest: moduleTierManifest,
     });
     const staticFindings = [...guardFindings, ...moduleTierState.findings];
-    const workerSpawnState = computeWorkerSpawnRows({ files: sourceFiles, sourceFileFor });
+    const workerSpawnState = computeWorkerSpawnRows({ files: sourceFiles, sourceFileFor, repositoryRoot: root });
     const staticRows = {
         contractReexports: contractReexportRows,
         workerSpawns: workerSpawnState.rows,
@@ -2403,33 +2605,22 @@ function main() {
         process.exit(1);
     }
 
-    const writeIndex = process.argv.indexOf('--write-baseline');
     if (writeIndex >= 0) {
         const name = process.argv[writeIndex + 1];
-        if (refusesBaselineWrite(name)) {
-            console.error(
-                `moduleTiers has no baseline: its allowances are reviewed entries in ${moduleTierManifestPath}`
-            );
-            process.exit(1);
-        }
-        const gate = gates[name];
-        if (!gate) {
-            console.error(`Choose one baseline: ${Object.keys(gates).join(', ')}`);
-            process.exit(1);
-        }
-        writeBaseline(name, gate, gate.static ? staticRows[name] : runCruise(gate));
+        writeBaseline(name, gates.contractReexports, contractReexportRows);
         return;
     }
 
     let valid = true;
     for (const [name, gate] of Object.entries(gates)) {
         const cruise = gate.static ? staticRows[name] : runCruise(gate);
-        valid = validateGate(name, gate, cruise, rowDetails) && valid;
+        valid = validateGate(name, cruise, rowDetails) && valid;
     }
     const moduleTiersValid = validateModuleTiers(moduleTierState, moduleTierManifest, rowDetails);
     if (!valid) {
-        console.error('\nRefresh only after an intentional debt decision:');
-        console.error('  node scripts/check-dependency-boundaries.mjs --write-baseline <gate>');
+        console.error(
+            '\nFix violations in the owning gate. For an intentional contract re-export ledger change, use --write-baseline contractReexports.'
+        );
     }
     if (!moduleTiersValid) {
         console.error(

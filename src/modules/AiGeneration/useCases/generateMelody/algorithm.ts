@@ -6,11 +6,7 @@
 import { createSeededRandom, generateSeed } from '#/utils/SeededRandom/SeededRandom';
 
 // Canonical type unions live in `AiGeneration/models/GenerationStyles`.
-// Re-export here to preserve the AiGeneration-local import paths of callers
-// that already import these types from `./algorithm`.
 import type { MelodyScaleType, MelodyStyle } from '../../models/GenerationStyles';
-
-export type { MelodyScaleType, MelodyStyle };
 
 /**
  * Runtime roster of every {@link MelodyStyle} the algorithm handles — the

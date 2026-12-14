@@ -105,7 +105,7 @@ const SINK_DEFINITIONS: Record<SinkFamily, SinkDefinition> = {
 
 const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
     'persistence-runtime': {
-        'src/app/bootstrap.ts': 9,
+        'src/app/bootstrap.ts': 7,
         // Count provenance: new file entry, measured 2 — the import and one
         // direct engine restoration used only by Command abort cleanup. The
         // Automerge transaction restores project truth separately; this sink
@@ -262,14 +262,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // session true-peak maximum, so a store-only reset is undone by the
         // next meter poll.
         'src/modules/Crust/useCases/resetCrustTruePeakIndicator.ts': 2,
-        // Count provenance: measured 4 in code — the four declared DI
+        // Count provenance: measured 3 in code — the three declared DI
         // signatures, one per identifier. This file is a type declaration plus
         // the holder — it performs no write. The `clampDeviceParameterValue`
         // port's doc comment explains why the range has to be resolved before
         // Fermenter's camelCase key is mapped to its snake_case DSP key:
         // `updateDeviceParam`'s own clamp looks the parameter up on the
         // descriptor and the DSP key matches no entry there.
-        'src/modules/Fermenter/useCases/fermenterDependencies.ts': 4,
+        'src/modules/Fermenter/useCases/fermenterDependencies.ts': 3,
         // Runtime automation maps and clamps Fermenter's descriptor key before
         // one engine-only write. The two matches are the destructured
         // updateDeviceParam dependency and its single guarded call; this path
@@ -278,7 +278,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: removed handler 1 and continuous wrappers 6/4/6.
         // All now delegate to prepareFermenterPatchWrite -> Command -> the
         // guarded Arrangement atomic patch owner; none contains a direct sink.
-        'src/modules/Fermenter/useCases/fermenterParamBridge/helpers.ts': 2,
+        'src/modules/Fermenter/useCases/fermenterParamBridge/helpers.ts': 1,
         // Count provenance: new file, measured 1 — the after-commit effect
         // restores only the audible engine from the committed whole patch.
         'src/modules/Fermenter/useCases/reconcileFermenterPatchFromProject.ts': 1,
@@ -1354,12 +1354,38 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: measured 3 — device arrays passed to `createBus`,
         // which owns their track assignment.
         'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseTracks.ts': 3,
+        // Count provenance: measured 8 — the Proof Chamber device array plus seven
+        // template-local chain assignments before finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseShowcase.ts': 8,
+        // Count provenance: measured 1 — the Master Width chain assignment before
+        // finalizeTemplate publishes the master track.
+        'src/modules/Project/useCases/demoProjects/concretePulse/setupConcretePulseMaster.ts': 1,
         // Count provenance: measured 7 in code — the `parameterValues:` patch
         // literals. A header-comment mention of `devices: []` on the child MIDI
         // tracks no longer counts. Plus 12 member assignments (#7166): `.devices = …`
         // on time, toasterFolder, child MIDI tracks, the five levain tracks,
         // tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
         'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts': 19,
+        // Count provenance: measured 8 — Levain string-section device arrays plus template-local
+        // chain assignments before finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyBuses.ts': 8,
+        // Count provenance: measured 1 — the first Levain device assignment before the template
+        // publishes its track rows.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyTracks.ts': 1,
+        // Count provenance: measured 1 — the master chain assignment before finalizeTemplate
+        // publishes the master track.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/setupGlassCanopyMaster.ts': 1,
+        // Count provenance: measured 6 — the six device arrays passed to createBus for
+        // Spring Room, Tape Echo, Dust Bus, Drums Bus, Keys Bus, and Texture Bus before
+        // finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbBuses.ts': 6,
+        // Count provenance: measured 4 — member assignments on the Toaster folder, its
+        // child pads, Warm Sub Bass, and Muted Pluck before finalizeTemplate publishes
+        // the tracks.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts': 4,
+        // Count provenance: measured 1 — the master chain assignment before finalizeTemplate
+        // publishes the master track.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/setupAmberCrumbMaster.ts': 1,
         // Immutable agent-facing project projection; it performs no write.
         'src/modules/Project/useCases/getAgentProjectModelContract.ts': 1,
         'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 1,

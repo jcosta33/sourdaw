@@ -21,8 +21,9 @@ export function stopLoopSlotAudio(slotId: string, releaseBuffer = false): void {
         const overdub = owner.overdub;
         owner.playing = null;
         delete owner.overdub;
+        const history = owner.history;
         if (releaseBuffer) {
-            delete owner.preOverdub;
+            delete owner.history;
         }
         runAllEffects([
             () => overdub?.dispose(),
@@ -30,6 +31,11 @@ export function stopLoopSlotAudio(slotId: string, releaseBuffer = false): void {
             () => {
                 if (releaseBuffer) {
                     owner.cacheHold.release();
+                }
+            },
+            () => {
+                if (releaseBuffer) {
+                    history?.cacheHold.release();
                 }
             },
         ]);

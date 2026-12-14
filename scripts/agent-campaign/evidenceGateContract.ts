@@ -146,16 +146,12 @@ export const EVIDENCE_SCRIPT_RUNTIME_FILES: Readonly<Record<string, readonly str
     'deps:validate': [
         'src',
         '.dependency-cruiser.cjs',
-        '.dependency-cruiser.module-tiers.cjs',
-        '.dependency-cruiser.reachability.cjs',
-        '.dependency-cruiser.tests.cjs',
-        '.dependency-cruiser.types.cjs',
-        '.dependency-cruiser-known-violations.json',
+        'scripts/boundaries/dependency-cruiser.shared.cjs',
+        'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
+        'scripts/boundaries/dependency-cruiser.reachability.cjs',
+        'scripts/boundaries/dependency-cruiser.tests.cjs',
+        'scripts/boundaries/dependency-cruiser.types.cjs',
         '.dependency-cruiser-known-violations-contract-reexports.json',
-        '.dependency-cruiser-known-violations-reachability.json',
-        '.dependency-cruiser-known-violations-tests.json',
-        '.dependency-cruiser-known-violations-types.json',
-        '.dependency-cruiser-known-violations-worker-spawns.json',
     ],
 };
 
