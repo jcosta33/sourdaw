@@ -30,7 +30,7 @@ Unclassified state is how DAW truth corrupts: a store field that is half project
 | Async fetch/cache | Server/query results                                                                                 | TanStack Query or equivalent — not business writes         |
 | Telemetry         | Published meter readings, playhead display, underruns, CPU load (accumulators stay engine state)     | Runtime/relay layer — never fed back into truth            |
 
-Never invent a new category: fit the value or split it.
+Never invent a new category: fit the value or split it. Keep an observable runtime store in its owner’s `stores/` layer, private unless a foreign read contract is needed. Unsubscribed browser preferences belong in an owning repository behind use cases; a disposable store adds no observable state.
 
 Fermenter continuous patch controls write project truth through the whole-patch Command path; discrete selectors use `setDeviceParameter` and history. Runtime automation writes only engine state. Inject only the ports each path consumes.
 
@@ -53,6 +53,8 @@ Foreign modules may `useStore` / select. A business store is written only by its
 **Why:** write discipline is what prevents global mutability, and a write outside the owner's transaction is never seen by the document, undo, persistence, or collaboration.
 
 **Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (**error**) covers the calls described in [rule 2](#2-one-owner-per-authoritative-write). Dependency-cruiser `components-no-business-store-access` is an **error**. An owner's write outside a transaction is review only.
+
+A feature that cannot import its owner because of a tier restriction or a module cycle receives narrow owner operations through a composition-registered port. Async publication must check the active project and the source it captured; obsolete work does not publish clip state or create history.
 
 ### 4. Project truth is serializable; engine/runtime state is not
 

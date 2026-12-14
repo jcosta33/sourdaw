@@ -650,6 +650,8 @@
                 "src/modules/AiRuntime/useCases/voiceDictation/loadCachedWhisperModel.ts",
                 "crates/sourdaw-native/src/commands/store_verified_whisper_model.rs",
                 "src/modules/AiRuntime/repositories/voiceInput/whisperModelArtifact.ts",
+                "src/modules/AiRuntime/repositories/voiceInput/fetchWhisperModelBytes.ts",
+                "src/modules/AiRuntime/repositories/voiceInput/sha256WhisperModelBytes.ts",
                 "src/modules/AiRuntime/useCases/voiceInput/downloadWhisperModel.ts",
                 "src/modules/AiRuntime/repositories/voiceNativeAdapter/storeVerifiedWhisperModel.ts"
             ],
@@ -700,6 +702,7 @@
                 "src/modules/BrowserAi/repositories/modelDownloadManager.ts",
                 "src/modules/BrowserAi/repositories/readVerifiedModel.ts",
                 "src/modules/BrowserAi/repositories/sha256ArrayBuffer.ts",
+                "src/modules/BrowserAi/repositories/fetchKokoroVoiceStyle.ts",
                 "src/modules/BrowserAi/useCases/downloadModel.ts",
                 "src/modules/BrowserAi/useCases/initBrowserAi.ts",
                 "src/modules/BrowserAi/useCases/renderKokoroTts.ts",
@@ -1386,13 +1389,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:c8d915539acb47f6bc1f3f2acf344f3e47980af655c84e710a4a3ca99221298b",
+                "daw-dsp sha256:ecc53fdd659bda81d660318deda60bf81131ec0cd1334c9fdf7a1b85b1fca667",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:ce0147f485a0ceee3930a3f0c7295630e0a3c71b0c5f6737b8e2651fe5985d65"
+                "scoring sha256:eb2f67fa40a7aaeb558d9e57c3ca89448b2a980b2cf1f1f1fd10d835c6f589ce"
             ],
             "digests": [
-                "sha256:36c8904daad0cc3f94e62b297189b01dec66f253ada90a7676c4a77782d2a5db:public/wasm/manifest.json"
+                "sha256:6c5e14a4aaa4259ca302f039df5b65f8aa0100081a4a2c7ef7479331bfba161a:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1666,6 +1669,12 @@
                 "src/modules/Grinder/useCases/grinderPresets.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/finalizeAmberCrumb.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/restoreAmberCrumbAutomation.ts",
                 "src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts",
                 "src/modules/Project/useCases/getCanonicalTrackRole.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/helpers.ts",
@@ -1678,7 +1687,7 @@
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/BuiltinSynthLayout.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx",
-                "src/modules/Toaster/repositories/toasterPresets.ts",
+                "src/modules/Toaster/repositories/toasterFactoryKit.ts",
                 "src/modules/WorkspaceShell/models/DevicePanelByDeviceType.ts",
                 "src/utils/builtinDeviceTypes.ts",
                 "src/utils/devicePatchPrecedence.ts"
@@ -1724,7 +1733,7 @@
                 "crates/daw-plugin-host/src/clap_host.rs",
                 "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx",
                 "src/modules/WorkspaceShell/presentations/components/MobileGate.tsx",
-                "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+                "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
                 "src/modules/WorkspaceShell/presentations/views/StatusBar.tsx"
             ],
             "sources": [
@@ -1943,7 +1952,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "36c8904daad0cc3f94e62b297189b01dec66f253ada90a7676c4a77782d2a5db"
+            "sha256": "6c5e14a4aaa4259ca302f039df5b65f8aa0100081a4a2c7ef7479331bfba161a"
         }
     ],
     "externalReferences": [
@@ -1994,22 +2003,22 @@
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions/categories/general"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/issues"
         },
         {
@@ -2648,14 +2657,14 @@
             "value": "TR-808",
             "paths": [
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
-                "src/modules/Toaster/repositories/toasterPresets.ts"
+                "src/modules/Toaster/repositories/toasterFactoryKit.ts"
             ]
         },
         {
             "value": "TR-909",
             "paths": [
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
-                "src/modules/Toaster/repositories/toasterPresets.ts"
+                "src/modules/Toaster/repositories/toasterFactoryKit.ts"
             ]
         },
         {
@@ -2690,6 +2699,11 @@
                 "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/restoreAmberCrumbAutomation.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/helpers.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/hipHopTrap.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/lofi.ts",
@@ -2841,6 +2855,7 @@
             "paths": [
                 "src/modules/AiRuntime/models/PresetActions/Presets/Midi.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
+                "src/modules/Project/useCases/demoProjects/amberCrumb/finalizeAmberCrumb.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/helpers.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/lofi.ts"
             ]

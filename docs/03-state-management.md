@@ -43,7 +43,7 @@ This section provides a practical guide to creating, persisting, and subscribing
 
 ### 1. Define and create the store
 
-A store is a module-level singleton from `createStore` (`#/infra/store/createStore`).
+A store is a module-level singleton from `createStore` (`#/infra/store/createStore`). Put an observable runtime store in its owning module’s `stores/` layer; keep it private when only that module reads it. For browser preferences with no subscribers, use the owning repository’s storage adapter through use cases instead of creating a disposable store.
 
 ```typescript
 // Illustrative — e.g. WorkspaceShell/stores/workspaceStore.ts

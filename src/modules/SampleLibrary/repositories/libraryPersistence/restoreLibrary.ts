@@ -273,9 +273,9 @@ async function resolveNativeRootStatus(root: LibraryRoot): Promise<LibraryRoot['
  * rebuild their folder trees. Folder-tree shaping lives in the `buildFolderTree`
  * use case; a repository touches IDB and the store but does not drive use-case
  * logic, so the rebuild is the caller's responsibility, not this function's. On
- * failure the empty array is returned (nothing was restored).
+ * failure null is returned, distinct from an empty successful read.
  */
-export async function restoreLibrary(): Promise<string[]> {
+export async function restoreLibrary(): Promise<string[] | null> {
     let db: IDBDatabase | null = null;
     try {
         const openedDb = await openDb();
@@ -381,6 +381,6 @@ export async function restoreLibrary(): Promise<string[]> {
         // fresh, which would hide the loss of a previously connected library.
         logger.error(error instanceof Error ? error : new Error(String(error)));
         notifyUser('Could not load your saved sample library. It may be unavailable this session.', 'error');
-        return [];
+        return null;
     }
 }
