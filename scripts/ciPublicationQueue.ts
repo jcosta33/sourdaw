@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { withGhChildLocation } from './tokenBearingChildPlacement.ts';
 
 type RecordValue = Record<string, unknown>;
+type Attribution = 'current' | 'superseded' | 'unknown';
 const host = 'github.com';
 const repo = 'repos/jcosta33/sourdaw';
 const pageSize = 100;
@@ -77,7 +78,7 @@ function head(row: unknown): { id: number; branch: string; sha: string } | undef
     return { id: Number(repoId), branch: nested.ref, sha: nested.sha };
 }
 
-function attribution(row: RecordValue, prs: unknown[], partial: boolean): string {
+function attribution(row: RecordValue, prs: unknown[], partial: boolean): Attribution {
     const id = record(row.head_repository)?.id;
     if (
         !Number.isSafeInteger(id) ||
@@ -89,7 +90,7 @@ function attribution(row: RecordValue, prs: unknown[], partial: boolean): string
         return 'unknown';
     }
     const heads = prs.map(head);
-    const matches = heads.filter((h) => h?.id === id && h.branch === row.head_branch);
+    const matches = heads.filter((h) => h !== undefined && h.id === id && h.branch === row.head_branch);
     if (matches.some((h) => h?.sha === row.head_sha)) {
         return 'current';
     }
@@ -151,15 +152,16 @@ function main(args: string[]): void {
     const workflowStatuses = statuses(workflows.rows);
     const runs = workflows.rows.map((value) => {
         const run = record(value);
+        const label: Attribution = run && prs ? attribution(run, prs.rows, prs.partial) : 'unknown';
         return {
             id: run?.id ?? null,
             attempt: run?.run_attempt ?? null,
             status: run?.status ?? null,
-            head: run && prs ? attribution(run, prs.rows, prs.partial) : 'unknown',
+            head: label,
         };
     });
     const unfinished = runs.filter((run) => run.status !== 'completed');
-    const headCounts: Record<string, number> = { current: 0, superseded: 0, unknown: 0 };
+    const headCounts: Record<Attribution, number> = { current: 0, superseded: 0, unknown: 0 };
     for (const run of unfinished) {
         headCounts[run.head]++;
     }
