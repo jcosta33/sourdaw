@@ -256,9 +256,10 @@ function SelectedPadControls({
     capabilities: PadCapabilities;
 }): ReactElement {
     const hitMax = capabilities?.closedFmHit ? CLOSED_FM_HIT_MAX : 1;
-    const hitValue = capabilities?.closedFmHit
-        ? Math.max(0, Math.min(1, selectedPad.decay / hitMax))
-        : selectedPad.decay;
+    let hitValue = selectedPad.decay;
+    if (capabilities?.closedFmHit) {
+        hitValue = Math.max(0, Math.min(1, selectedPad.decay / hitMax));
+    }
     return (
         <SectionCard title="Selected pad">
             <SelectedPadIdentity selectedPad={selectedPad} selectedPadIndex={selectedPadIndex} />
