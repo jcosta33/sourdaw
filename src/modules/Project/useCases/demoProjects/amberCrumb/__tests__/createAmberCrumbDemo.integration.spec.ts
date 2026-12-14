@@ -337,12 +337,14 @@ function expectPlayableMidi(tracks: readonly Track[], toasterFolderId: string): 
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
     expect(playableTracks).toHaveLength(24);
     for (const track of playableTracks) {
+        expect(track.muted, `${track.name}: playable track is unmuted`).toBe(false);
         if (track.clips.length === 0) {
             continue;
         }
         const notes = absoluteNotes(track);
         expect(notes, `${track.name}: notes`).not.toHaveLength(0);
         for (const clip of track.clips) {
+            expect(clip.locked, `${track.name}: ${clip.name} is editable`).toBeFalsy();
             const clipNotes = midiStore.value?.notesByClipId[clip.id];
             assert.isDefined(clipNotes, `${track.name}: ${clip.name}`);
             expect(clipNotes, `${track.name}: ${clip.name}`).not.toHaveLength(0);
