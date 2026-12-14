@@ -344,7 +344,7 @@ function isValidComputedOffset(value: number): boolean {
 function hasValidInsertedClipTimes(
     clip: Clip,
     operation: InsertGlobalTimeOperation,
-    operationMode: 'insert' | 'duplicate'
+    operationMode: GlobalTimeOperation['type']
 ): boolean {
     if (clip.endBeat <= operation.atBeat) {
         return true;
@@ -491,14 +491,7 @@ function hasValidComputedTimes(
         }
         for (const normalizedClip of owner.clips) {
             const clip = normalizedClip.source;
-            if (
-                insertionOperation &&
-                !hasValidInsertedClipTimes(
-                    clip,
-                    insertionOperation,
-                    operation.type === 'insert' ? 'insert' : 'duplicate'
-                )
-            ) {
+            if (insertionOperation && !hasValidInsertedClipTimes(clip, insertionOperation, operation.type)) {
                 return false;
             }
             if (operation.type === 'duplicate' && !hasValidDuplicateCopyTimes(clip, operation)) {
