@@ -3,31 +3,37 @@
  */
 
 import {
-    BALANCED_TOASTER_VOICES,
     CALIBRATED_TOM_ENGINE_PARAM,
     type PadState,
-    type ToasterKit,
-    createDefaultKit,
     createDefaultPad,
-    TOASTER_PAD_COUNT,
-    with808ResonatorTuning,
-    withAuthoredDefaultPadVoicing,
     withCymbalArticulation,
-    withDefaultCymbalArticulation,
+    createFactoryShakerPad,
+    withHandPercussionArticulation,
 } from '../models/ToasterKit';
+import { createAuthoredPercussionPad } from '../models/ToasterPercussionVoicings';
 
 import { ACOUSTIC_LOFI_PADS } from './toasterAcousticLofiPads';
 import { createCinematicHits } from './toasterCinematicHits';
+import {
+    ANALOG_PAIR,
+    BREAKS_PAIR,
+    CLUB_PAIR,
+    FILTERED_RATTLE,
+    FM_TICK,
+    HAND_PAIR,
+    HOUSE_FM_BLOCK,
+    LOW_DRUM,
+    METALLIC_PAIR,
+    SAMPLED_PAIR,
+    SOFT_PAIR,
+    kit,
+    type ToasterKitPreset,
+} from './toasterFactoryKit';
+import { factoryPadsFrom } from './toasterFactoryPads';
 import { createRye909Pads } from './toasterRye909Pads';
 import { createSourdough808AccentPads } from './toasterSourdough808Accents';
 
-export type ToasterKitPreset = {
-    id: string;
-    name: string;
-    description: string;
-    tags: string[];
-    kit: ToasterKit;
-};
+export { type ToasterKitPreset } from './toasterFactoryKit';
 
 function ride(index: number, controls: Partial<Pick<PadState, 'decay' | 'tone' | 'volume'>> = {}): PadState {
     return withCymbalArticulation(
@@ -43,37 +49,12 @@ function crash(index: number, controls: Partial<Pick<PadState, 'decay' | 'sendRe
     );
 }
 
-function factoryPadsFrom(start: number): PadState[] {
-    return Array.from({ length: TOASTER_PAD_COUNT - start }, (_, offset) =>
-        withDefaultCymbalArticulation(createDefaultPad(start + offset))
-    );
-}
-
-function kit(id: string, name: string, desc: string, tags: string[], overrides: Partial<ToasterKit>): ToasterKitPreset {
-    const defaults = createDefaultKit();
-    return {
-        id,
-        name,
-        description: desc,
-        tags: ['toaster', ...tags],
-        kit: with808ResonatorTuning({
-            ...defaults,
-            name,
-            ...overrides,
-            circuitCrunch: true,
-            modalVoicing: 'named',
-            voiceCalibration: BALANCED_TOASTER_VOICES,
-            percussionShaping: true,
-            pads: overrides.pads ?? defaults.pads.map(withAuthoredDefaultPadVoicing),
-        }),
-    };
-}
-
 const [cinematicTaiko, cinematicImpact, cinematicSnap] = createCinematicHits();
 
 export const TOASTER_PRESETS: ToasterKitPreset[] = [
-    kit('init', 'Blank Flour', 'Empty 16-pad kit — start from scratch', ['init'], {}),
-    kit('808-classic', 'Sourdough 808', 'Classic TR-808 electronic kit', ['808', 'classic', 'electronic', 'hip-hop'], {
+    kit('init', {}),
+    kit('808-classic', {
+        percussion: ANALOG_PAIR,
         pads: [
             ...createSourdough808AccentPads(),
             // The resonators need individual pitch and level calibration to balance with the other percussion.
@@ -106,11 +87,10 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(11), name: 'Maracas', engineType: 'maracas', volume: 0.29 },
             { ...createDefaultPad(12), name: 'Conga L', engineType: 'conga-808-low', volume: 0.56 },
             { ...createDefaultPad(13), name: 'Conga H', engineType: 'conga-808-high', volume: 0.68 },
-            { ...createDefaultPad(14), name: 'Perc 1', engineType: 'perc-generic' },
-            { ...createDefaultPad(15), name: 'Perc 2', engineType: 'perc-generic' },
         ],
     }),
-    kit('909-punchy', 'Rye 909', 'Punchy TR-909 kit — house/techno staple', ['909', 'house', 'techno'], {
+    kit('909-punchy', {
+        percussion: CLUB_PAIR,
         pads: [
             { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-909' },
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.6 },
@@ -123,7 +103,8 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             ...factoryPadsFrom(10),
         ],
     }),
-    kit('trap-heavy', 'Trap Dough', 'Heavy trap kit — deep 808 + crispy hats', ['trap', 'hip-hop', 'modern'], {
+    kit('trap-heavy', {
+        percussion: ANALOG_PAIR,
         masterGain: 0.685,
         pads: [
             {
@@ -151,7 +132,8 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             ...factoryPadsFrom(6),
         ],
     }),
-    kit('lofi-crust', 'Crusty Lo-Fi', 'Hip-hop kit with blended lo-fi FX', ['lofi', 'hip-hop', 'vintage'], {
+    kit('lofi-crust', {
+        percussion: SAMPLED_PAIR,
         pads: [
             ...ACOUSTIC_LOFI_PADS.crustyLofi,
             {
@@ -164,8 +146,8 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             },
             { ...createDefaultPad(3), name: 'Loose OH', engineType: 'hihat-open', chokeGroup: 1, volume: 0.5 },
             { ...createDefaultPad(4), name: 'Rim', engineType: 'rimshot', volume: 0.5 },
-            { ...createDefaultPad(5), name: 'Shaker', engineType: 'shaker', volume: 0.4 },
-            ...factoryPadsFrom(6),
+            createFactoryShakerPad(5, 0.4),
+            ...factoryPadsFrom(6, { 13: { ...FILTERED_RATTLE, decay: 0.025 } }),
         ],
         reverbMix: 0.25,
         swing: 0.3,
@@ -173,7 +155,8 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         lofiRate: 30000,
         lofiMix: 0.38,
     }),
-    kit('minimal-techno', 'Minimal Rye', 'Stripped-down techno kit', ['techno', 'minimal', 'electronic'], {
+    kit('minimal-techno', {
+        percussion: CLUB_PAIR,
         masterGain: 0.676,
         pads: [
             { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.3 },
@@ -181,14 +164,20 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, decay: 0.1 },
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.4 },
             { ...createDefaultPad(4), name: 'Rim', engineType: 'rimshot' },
-            { ...createDefaultPad(5), name: 'Perc', engineType: 'perc-generic', sendDelay: 0.2 },
+            createAuthoredPercussionPad(5, {
+                ...LOW_DRUM,
+                tune: -8,
+                decay: 0.12,
+                sendDelay: 0.2,
+            }),
             ...factoryPadsFrom(6),
         ],
         delayTime: 187.5,
         delayMix: 0.36,
         delayFeedback: 0,
     }),
-    kit('dnb-roller', 'DnB Roller', 'Drum & bass kit — fast breaks + deep sub', ['dnb', 'jungle', 'breakbeat'], {
+    kit('dnb-roller', {
+        percussion: BREAKS_PAIR,
         masterGain: 0.619,
         pads: [
             {
@@ -209,133 +198,118 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         ],
         swing: 0.1,
     }),
-    kit(
-        'house-classic',
-        'House Bread',
-        'Classic house kit — four-on-the-floor foundation',
-        ['house', 'dance', 'classic'],
-        {
-            pads: [
-                { ...createDefaultPad(0), name: 'House Kick', engineType: 'kick-909', decay: 0.35 },
-                { ...createDefaultPad(1), name: 'Clap', engineType: 'clap', sendReverb: 0.3 },
-                {
-                    ...createDefaultPad(2),
-                    name: 'CH',
-                    engineType: 'hihat-closed',
-                    chokeGroup: 1,
-                    decay: 0.15,
-                    volume: 0.7,
-                },
-                {
-                    ...createDefaultPad(3),
-                    name: 'OH',
-                    engineType: 'hihat-open',
-                    chokeGroup: 1,
-                    decay: 0.4,
-                    volume: 0.6,
-                },
-                { ...createDefaultPad(4), name: 'Shaker', engineType: 'shaker', volume: 0.5 },
-                { ...createDefaultPad(5), name: 'Perc', engineType: 'perc-generic', sendDelay: 0.15 },
-                ...factoryPadsFrom(6),
-            ],
-            swing: 0.15,
-            delayTime: 250,
-            delayMix: 0.47,
-            delayFeedback: 0,
-        }
-    ),
-    kit(
-        'industrial',
-        'Iron Loaf',
-        'Industrial kit — harsh, metallic, aggressive',
-        ['industrial', 'noise', 'aggressive'],
-        {
-            masterGain: 0.637,
-            pads: [
-                { ...createDefaultPad(0), name: 'Metal Kick', engineType: 'kick-analog', drive: 6, tone: 0.7 },
-                { ...createDefaultPad(1), name: 'Noise Snare', engineType: 'snare-analog', tone: 0.9, drive: 4 },
-                { ...createDefaultPad(2), name: 'Metal CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.9 },
-                crash(3, { decay: 0.7 }),
-                { ...createDefaultPad(4), name: 'Clang', engineType: 'cowbell', drive: 3 },
-                { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot', drive: 2 },
-                ...factoryPadsFrom(6).map((pad) => {
-                    // The clave is an accent against the kit's driven Noise Snare.
-                    if (pad.id === 12) {
-                        return { ...pad, volume: 0.25 };
-                    }
-                    return pad;
-                }),
-            ],
-        }
-    ),
-    kit(
-        'ambient-perc',
-        'Ambient Crumb',
-        'Ambient percussion — soft, spacious, textural',
-        ['ambient', 'downtempo', 'atmospheric'],
-        {
-            pads: [
-                {
-                    ...createDefaultPad(0),
-                    name: 'Soft Kick',
-                    engineType: 'kick-analog',
-                    decay: 0.2,
-                    tone: 0.3,
-                    volume: 0.6,
-                },
-                { ...createDefaultPad(1), name: 'Brush', engineType: 'brush', volume: 0.4 },
-                {
-                    ...createDefaultPad(2),
-                    name: 'Soft CH',
-                    engineType: 'hihat-closed',
-                    chokeGroup: 1,
-                    volume: 0.4,
-                    tone: 0.3,
-                },
-                {
-                    ...createDefaultPad(3),
-                    name: 'Shimmer',
-                    engineType: 'cymbal',
-                    decay: 0.9,
-                    volume: 0.3,
-                    sendReverb: 0.5,
-                },
-                { ...createDefaultPad(4), name: 'Click', engineType: 'rimshot', volume: 0.4, sendDelay: 0.3 },
-                {
-                    ...createDefaultPad(5),
-                    name: 'Texture',
-                    engineType: 'perc-generic',
-                    sendReverb: 0.4,
-                    sendDelay: 0.2,
-                },
-                ...factoryPadsFrom(6),
-            ],
-            reverbMix: 0.4,
-            reverbDecay: 0.8,
-            delayMix: 0.2,
-            delayTime: 500,
-            delayFeedback: 0.4,
-        }
-    ),
-    kit(
-        'reggaeton',
-        'Dembow Dough',
-        'Reggaeton/dembow kit — punchy with characteristic rhythm',
-        ['reggaeton', 'latin', 'urban'],
-        {
-            masterGain: 0.667,
-            pads: [
-                { ...createDefaultPad(0), name: 'Dembow Kick', engineType: 'kick-808', decay: 0.3, drive: 1.5 },
-                { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-808', tone: 0.6 },
-                { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, decay: 0.12 },
-                { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.35 },
-                { ...createDefaultPad(4), name: 'Clap', engineType: 'clap', sendReverb: 0.2 },
-                { ...createDefaultPad(5), name: 'Perc', engineType: 'perc-generic' },
-                ...factoryPadsFrom(6),
-            ],
-        }
-    ),
-    kit('acoustic-bread', 'Sourdough Acoustic', 'Synthesized acoustic-style drums', ['acoustic', 'natural', 'live'], {
+    kit('house-classic', {
+        percussion: CLUB_PAIR,
+        pads: [
+            { ...createDefaultPad(0), name: 'House Kick', engineType: 'kick-909', decay: 0.35 },
+            { ...createDefaultPad(1), name: 'Clap', engineType: 'clap', sendReverb: 0.3 },
+            {
+                ...createDefaultPad(2),
+                name: 'CH',
+                engineType: 'hihat-closed',
+                chokeGroup: 1,
+                decay: 0.15,
+                volume: 0.7,
+            },
+            {
+                ...createDefaultPad(3),
+                name: 'OH',
+                engineType: 'hihat-open',
+                chokeGroup: 1,
+                decay: 0.4,
+                volume: 0.6,
+            },
+            createFactoryShakerPad(4, 0.5),
+            createAuthoredPercussionPad(5, HOUSE_FM_BLOCK),
+            ...factoryPadsFrom(6, { 13: { ...FILTERED_RATTLE, tune: -4 } }),
+        ],
+        swing: 0.15,
+        delayTime: 250,
+        delayMix: 0.47,
+        delayFeedback: 0,
+    }),
+    kit('industrial', {
+        percussion: METALLIC_PAIR,
+        masterGain: 0.637,
+        pads: [
+            { ...createDefaultPad(0), name: 'Metal Kick', engineType: 'kick-analog', drive: 6, tone: 0.7 },
+            { ...createDefaultPad(1), name: 'Noise Snare', engineType: 'snare-analog', tone: 0.9, drive: 4 },
+            { ...createDefaultPad(2), name: 'Metal CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.9 },
+            crash(3, { decay: 0.7 }),
+            { ...createDefaultPad(4), name: 'Clang', engineType: 'cowbell', drive: 3 },
+            { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot', drive: 2 },
+            ...factoryPadsFrom(6, { 12: { name: 'Clave', engineType: 'clave', volume: 0.25 } }),
+        ],
+    }),
+    kit('ambient-perc', {
+        percussion: SOFT_PAIR,
+        pads: [
+            {
+                ...createDefaultPad(0),
+                name: 'Soft Kick',
+                engineType: 'kick-analog',
+                decay: 0.2,
+                tone: 0.3,
+                volume: 0.6,
+            },
+            { ...createDefaultPad(1), name: 'Brush', engineType: 'brush', volume: 0.4 },
+            {
+                ...createDefaultPad(2),
+                name: 'Soft CH',
+                engineType: 'hihat-closed',
+                chokeGroup: 1,
+                volume: 0.4,
+                tone: 0.3,
+            },
+            {
+                ...createDefaultPad(3),
+                name: 'Shimmer',
+                engineType: 'cymbal',
+                decay: 0.9,
+                volume: 0.3,
+                sendReverb: 0.5,
+            },
+            { ...createDefaultPad(4), name: 'Click', engineType: 'rimshot', volume: 0.4, sendDelay: 0.3 },
+            createAuthoredPercussionPad(5, {
+                name: 'FM Gong',
+                engineType: 'fm-perc',
+                tune: -11,
+                decay: 0.45,
+                tone: 0.33,
+                volume: 0.34,
+                sendReverb: 0.4,
+                sendDelay: 0.2,
+                engineParams: { base_freq: 250, mod_ratio: 2.63, feedback: 0.1 },
+            }),
+            ...factoryPadsFrom(6, { 13: { ...FILTERED_RATTLE, volume: 0.42 } }),
+        ],
+        reverbMix: 0.4,
+        reverbDecay: 0.8,
+        delayMix: 0.2,
+        delayTime: 500,
+        delayFeedback: 0.4,
+    }),
+    kit('reggaeton', {
+        percussion: ANALOG_PAIR,
+        masterGain: 0.667,
+        pads: [
+            { ...createDefaultPad(0), name: 'Dembow Kick', engineType: 'kick-808', decay: 0.3, drive: 1.5 },
+            { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-808', tone: 0.6 },
+            { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, decay: 0.12 },
+            { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.35 },
+            { ...createDefaultPad(4), name: 'Clap', engineType: 'clap', sendReverb: 0.2 },
+            createAuthoredPercussionPad(5, {
+                ...LOW_DRUM,
+                name: 'High Drum',
+                tune: 8,
+                decay: 0.11,
+                tone: 0.61,
+            }),
+            ...factoryPadsFrom(6),
+        ],
+    }),
+    kit('acoustic-bread', {
+        percussion: SAMPLED_PAIR,
         pads: [
             ...ACOUSTIC_LOFI_PADS.sourdoughAcoustic,
             { ...createDefaultPad(4), name: 'Cross Stick', engineType: 'cross-stick' },
@@ -348,30 +322,41 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         reverbMix: 0.3,
         reverbDecay: 0.6,
     }),
-    kit(
-        'world-perc',
-        'World Grain',
-        'World percussion — modal synthesis tabla, bongo, woodblock',
-        ['world', 'ethnic', 'percussion'],
-        {
-            masterGain: 0.568,
-            pads: [
-                { ...createDefaultPad(0), name: 'Tabla', engineType: 'modal-tabla' },
-                { ...createDefaultPad(1), name: 'Bongo Hi', engineType: 'modal-bongo', tune: 3 },
-                { ...createDefaultPad(2), name: 'Bongo Lo', engineType: 'modal-bongo', tune: -3 },
-                { ...createDefaultPad(3), name: 'Woodblock', engineType: 'modal-woodblock' },
-                { ...createDefaultPad(4), name: 'Metal', engineType: 'modal-metal' },
-                { ...createDefaultPad(5), name: 'Shaker', engineType: 'shaker' },
-                { ...createDefaultPad(6), name: 'Clave', engineType: 'clave' },
-                { ...createDefaultPad(7), name: 'Cowbell', engineType: 'cowbell' },
-                { ...createDefaultPad(8), name: 'Tom Lo', engineType: 'tom', tune: -5 },
-                { ...createDefaultPad(9), name: 'Tom Hi', engineType: 'tom', tune: 5 },
-                ...factoryPadsFrom(10),
-            ],
-            reverbMix: 0.25,
-        }
-    ),
-    kit('edm-festival', 'Festival Loaf', 'EDM/festival kit — big room drops', ['edm', 'festival', 'bigroom'], {
+    kit('world-perc', {
+        percussion: [
+            { ...HAND_PAIR[0], volume: 0.1 },
+            { ...HAND_PAIR[1], volume: 0.11 },
+        ],
+        masterGain: 0.568,
+        pads: [
+            { ...createDefaultPad(0), name: 'Tabla', engineType: 'modal-tabla' },
+            { ...createDefaultPad(1), name: 'Bongo Hi', engineType: 'modal-bongo', tune: 3 },
+            { ...createDefaultPad(2), name: 'Bongo Lo', engineType: 'modal-bongo', tune: -3 },
+            { ...createDefaultPad(3), name: 'Woodblock', engineType: 'modal-woodblock' },
+            { ...createDefaultPad(4), name: 'Metal', engineType: 'modal-metal' },
+            { ...createFactoryShakerPad(5), filterCutoff: 8250, filterResonance: 7, drive: 1.5 },
+            { ...createDefaultPad(6), name: 'Clave', engineType: 'clave' },
+            { ...createDefaultPad(7), name: 'Cowbell', engineType: 'cowbell' },
+            { ...createDefaultPad(8), name: 'Tom Lo', engineType: 'tom', tune: -5 },
+            { ...createDefaultPad(9), name: 'Tom Hi', engineType: 'tom', tune: 5 },
+            ...factoryPadsFrom(10, {
+                11: {
+                    name: 'FM Gong',
+                    engineType: 'fm-perc',
+                    tune: -10,
+                    decay: 0.29,
+                    tone: 0.31,
+                    volume: 0.165,
+                    engineParams: { base_freq: 240, mod_ratio: 2.64 },
+                },
+                12: { ...FM_TICK, tune: 4, volume: 0.115 },
+                13: { name: 'Rimshot', engineType: 'rimshot', volume: 0.58 },
+            }),
+        ],
+        reverbMix: 0.25,
+    }),
+    kit('edm-festival', {
+        percussion: CLUB_PAIR,
         pads: [
             { ...createDefaultPad(0), name: 'Big Kick', engineType: 'kick-909', drive: 2, decay: 0.4 },
             { ...createDefaultPad(1), name: 'Clap', engineType: 'clap', sendReverb: 0.4 },
@@ -393,7 +378,8 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         reverbMix: 0.3,
         reverbDecay: 0.7,
     }),
-    kit('jazz-brush', 'Jazz Crouton', 'Soft synthesized drums and FM hats', ['jazz', 'brush', 'acoustic'], {
+    kit('jazz-brush', {
+        percussion: SOFT_PAIR,
         pads: [
             ACOUSTIC_LOFI_PADS.jazzCrouton.kick,
             { ...createDefaultPad(1), name: 'Brush', engineType: 'brush', volume: 0.5, tone: 0.4 },
@@ -406,66 +392,62 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         reverbDecay: 0.6,
         swing: 0.25,
     }),
-    kit(
-        'sp1200-crunch',
-        'SP-Twelve Crust',
-        '12-bit SP-1200 crunch — golden era hip-hop',
-        ['sp1200', 'lofi', 'hip-hop', 'vintage'],
-        {
-            masterGain: 0.567,
-            pads: [
-                { ...createDefaultPad(0), name: 'Dusty Kick', engineType: 'kick-808', tune: -2, drive: 1.5 },
-                { ...createDefaultPad(1), name: 'Crunch Snare', engineType: 'snare-808', drive: 2 },
-                { ...createDefaultPad(2), name: 'Lo-Fi CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.3 },
-                { ...createDefaultPad(3), name: 'Lo-Fi OH', engineType: 'hihat-open', chokeGroup: 1, tone: 0.3 },
-                { ...createDefaultPad(4), name: 'Clap', engineType: 'clap' },
-                { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot' },
-                ...factoryPadsFrom(6),
-            ],
-            lofiBits: 12,
-            lofiRate: 26040,
-            lofiMix: 0.7,
-            swing: 0.2,
-        }
-    ),
-    kit(
-        'cinematic-perc',
-        'Cinematic Crumb',
-        'Cinematic percussion — big, spatial, epic',
-        ['cinematic', 'film', 'epic'],
-        {
-            masterGain: 0.931,
-            pads: [
-                {
-                    ...createDefaultPad(0),
-                    name: 'Epic Hit',
-                    engineType: 'kick-analog',
-                    decay: 0.6,
-                    drive: 3,
-                    sendReverb: 0.5,
-                },
-                cinematicTaiko,
-                { ...createDefaultPad(2), name: 'Metal', engineType: 'modal-metal', sendReverb: 0.5, sendDelay: 0.2 },
-                cinematicImpact,
-                cinematicSnap,
-                { ...createDefaultPad(5), name: 'Texture', engineType: 'shaker', volume: 0.4, sendReverb: 0.4 },
-                ...factoryPadsFrom(6),
-            ],
-            reverbMix: 0.4,
-            reverbDecay: 0.8,
-            delayTime: 625,
-            delayMix: 0.36,
-            delayFeedback: 0.25,
-        }
-    ),
-    kit('garage-2step', 'Garage Crouton', 'UK garage / 2-step kit — skippy, shuffled', ['garage', '2step', 'uk'], {
+    kit('sp1200-crunch', {
+        percussion: SAMPLED_PAIR,
+        masterGain: 0.567,
+        pads: [
+            { ...createDefaultPad(0), name: 'Dusty Kick', engineType: 'kick-808', tune: -2, drive: 1.5 },
+            { ...createDefaultPad(1), name: 'Crunch Snare', engineType: 'snare-808', drive: 2 },
+            { ...createDefaultPad(2), name: 'Lo-Fi CH', engineType: 'hihat-closed', chokeGroup: 1, tone: 0.3 },
+            { ...createDefaultPad(3), name: 'Lo-Fi OH', engineType: 'hihat-open', chokeGroup: 1, tone: 0.3 },
+            { ...createDefaultPad(4), name: 'Clap', engineType: 'clap' },
+            { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot' },
+            ...factoryPadsFrom(6),
+        ],
+        lofiBits: 12,
+        lofiRate: 26040,
+        lofiMix: 0.7,
+        swing: 0.2,
+    }),
+    kit('cinematic-perc', {
+        percussion: [{ ...SOFT_PAIR[0], volume: 0.085 }, SOFT_PAIR[1]],
+        masterGain: 0.931,
+        pads: [
+            {
+                ...createDefaultPad(0),
+                name: 'Epic Hit',
+                engineType: 'kick-analog',
+                decay: 0.6,
+                drive: 3,
+                sendReverb: 0.5,
+            },
+            cinematicTaiko,
+            { ...createDefaultPad(2), name: 'Metal', engineType: 'modal-metal', sendReverb: 0.5, sendDelay: 0.2 },
+            cinematicImpact,
+            cinematicSnap,
+            createAuthoredPercussionPad(5, {
+                ...FILTERED_RATTLE,
+                decay: 0.21,
+                volume: 0.45,
+                sendReverb: 0.4,
+            }),
+            ...factoryPadsFrom(6),
+        ],
+        reverbMix: 0.4,
+        reverbDecay: 0.8,
+        delayTime: 625,
+        delayMix: 0.36,
+        delayFeedback: 0.25,
+    }),
+    kit('garage-2step', {
+        percussion: CLUB_PAIR,
         pads: [
             { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-909', decay: 0.25 },
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.6 },
             { ...createDefaultPad(2), name: 'CH', engineType: 'hihat-closed', chokeGroup: 1, decay: 0.1, tone: 0.7 },
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1, decay: 0.3 },
             { ...createDefaultPad(4), name: 'Clap', engineType: 'clap', sendReverb: 0.25 },
-            { ...createDefaultPad(5), name: 'Perc', engineType: 'perc-generic', sendDelay: 0.15 },
+            createAuthoredPercussionPad(5, { ...LOW_DRUM, decay: 0.2, sendDelay: 0.15 }),
             ...factoryPadsFrom(6),
         ],
         swing: 0.3,
@@ -474,7 +456,8 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         delayMix: 0.38,
         delayFeedback: 0,
     }),
-    kit('afrobeat', 'Afro Flour', 'Afrobeat percussion — polyrhythmic, layered', ['afrobeat', 'african', 'world'], {
+    kit('afrobeat', {
+        percussion: HAND_PAIR,
         pads: [
             { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.25, tone: 0.4 },
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.5 },
@@ -482,103 +465,116 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1 },
             { ...createDefaultPad(4), name: 'Conga Hi', engineType: 'modal-bongo', tune: 3 },
             { ...createDefaultPad(5), name: 'Conga Lo', engineType: 'modal-bongo', tune: -3 },
-            { ...createDefaultPad(6), name: 'Shekere', engineType: 'shaker' },
+            withHandPercussionArticulation(
+                { ...createDefaultPad(6), name: 'Shekere', engineType: 'shaker' },
+                'shekere'
+            ),
             { ...createDefaultPad(7), name: 'Bell', engineType: 'cowbell' },
             { ...createDefaultPad(8), name: 'Clave', engineType: 'clave' },
             { ...createDefaultPad(9), name: 'Woodblock', engineType: 'modal-woodblock' },
-            ...factoryPadsFrom(10),
+            ...factoryPadsFrom(10, {
+                11: {
+                    name: 'FM Bell',
+                    engineType: 'fm-perc',
+                    tune: 3,
+                    decay: 0.19,
+                    tone: 0.28,
+                    volume: 0.43,
+                    engineParams: { base_freq: 550, mod_ratio: 2.58 },
+                },
+                12: { name: 'CR-78 Drum', engineType: 'cr78-drum', decay: 0.11, volume: 0.31 },
+                13: FILTERED_RATTLE,
+            }),
         ],
         reverbMix: 0.2,
     }),
-    kit(
-        'fm-metallic',
-        'Metallic Grain',
-        'FM percussion — bells, clangs, metallic textures',
-        ['fm', 'metallic', 'experimental'],
-        {
-            pads: [
-                { ...createDefaultPad(0), name: 'FM Kick', engineType: 'fm-kick', decay: 0.36, tone: 0.6, drive: 2 },
-                {
-                    ...createDefaultPad(1),
-                    name: 'FM Snare',
-                    engineType: 'fm-perc',
-                    tune: 5,
-                    engineParams: { mod_ratio: 2.3, mod_amount: 3, feedback: 0.2 },
-                },
-                {
-                    ...createDefaultPad(2),
-                    name: 'FM Hat',
-                    engineType: 'fm-perc',
-                    tune: 12,
-                    decay: 0.15,
-                    engineParams: { mod_ratio: 7.1, mod_amount: 5, feedback: 0.5 },
-                },
-                {
-                    ...createDefaultPad(3),
-                    name: 'FM Bell',
-                    engineType: 'fm-perc',
-                    tune: 8,
-                    decay: 0.7,
-                    engineParams: { mod_ratio: 3.5, mod_amount: 2, feedback: 0.1 },
-                },
-                {
-                    ...createDefaultPad(4),
-                    name: 'FM Clang',
-                    engineType: 'fm-perc',
-                    tune: -3,
-                    engineParams: { mod_ratio: 5.7, mod_amount: 4, feedback: 0.4 },
-                },
-                {
-                    ...createDefaultPad(5),
-                    name: 'FM Zap',
-                    engineType: 'fm-perc',
-                    tune: 0,
-                    decay: 0.1,
-                    engineParams: { mod_ratio: 1, mod_amount: 6, feedback: 0.7 },
-                },
-                ...factoryPadsFrom(6),
-            ],
-            masterGain: 0.39,
-            reverbMix: 0.3,
-            delayMix: 0.15,
-            delayTime: 300,
-        }
-    ),
-    kit(
-        'glitch-bread',
-        'Glitch Crumb',
-        'Glitch/IDM kit — broken, stuttered, experimental',
-        ['glitch', 'idm', 'experimental'],
-        {
-            masterGain: 0.494,
-            pads: [
-                { ...createDefaultPad(0), name: 'Broken Kick', engineType: 'kick-analog', drive: 5, tune: -8 },
-                { ...createDefaultPad(1), name: 'Noise Hit', engineType: 'snare-analog', tone: 0.9, drive: 4 },
-                {
-                    ...createDefaultPad(2),
-                    name: 'Glitch CH',
-                    engineType: 'fm-perc',
-                    tune: 15,
-                    decay: 0.05,
-                    engineParams: { mod_ratio: 11, mod_amount: 7, feedback: 0.6 },
-                },
-                {
-                    ...createDefaultPad(3),
-                    name: 'Zap',
-                    engineType: 'fm-perc',
-                    decay: 0.08,
-                    engineParams: { mod_ratio: 1, mod_amount: 8, feedback: 0.8 },
-                },
-                { ...createDefaultPad(4), name: 'Click', engineType: 'rimshot', drive: 3 },
-                { ...createDefaultPad(5), name: 'Texture', engineType: 'shaker', tone: 0.9 },
-                ...factoryPadsFrom(6),
-            ],
-            lofiBits: 10,
-            lofiRate: 22050,
-            lofiMix: 0.3,
-        }
-    ),
-    kit('latin-bread', 'Latin Loaf', 'Latin percussion — salsa, bossa, samba rhythms', ['latin', 'salsa', 'bossa'], {
+    kit('fm-metallic', {
+        percussion: [METALLIC_PAIR[0], { ...METALLIC_PAIR[1], volume: 1, pan: 0.4 }],
+        pads: [
+            { ...createDefaultPad(0), name: 'FM Kick', engineType: 'fm-kick', decay: 0.36, tone: 0.6, drive: 2 },
+            {
+                ...createDefaultPad(1),
+                name: 'FM Snare',
+                engineType: 'fm-perc',
+                tune: 5,
+                engineParams: { mod_ratio: 2.3, mod_amount: 3, feedback: 0.2 },
+            },
+            {
+                ...createDefaultPad(2),
+                name: 'FM Hat',
+                engineType: 'fm-perc',
+                tune: 12,
+                decay: 0.15,
+                engineParams: { mod_ratio: 7.1, mod_amount: 5, feedback: 0.5 },
+            },
+            {
+                ...createDefaultPad(3),
+                name: 'FM Bell',
+                engineType: 'fm-perc',
+                tune: 8,
+                decay: 0.7,
+                engineParams: { mod_ratio: 3.5, mod_amount: 2, feedback: 0.1 },
+            },
+            {
+                ...createDefaultPad(4),
+                name: 'FM Clang',
+                engineType: 'fm-perc',
+                tune: -3,
+                engineParams: { mod_ratio: 5.7, mod_amount: 4, feedback: 0.4 },
+            },
+            {
+                ...createDefaultPad(5),
+                name: 'FM Zap',
+                engineType: 'fm-perc',
+                tune: 0,
+                decay: 0.1,
+                engineParams: { mod_ratio: 1, mod_amount: 6, feedback: 0.7 },
+            },
+            ...factoryPadsFrom(6),
+        ],
+        masterGain: 0.39,
+        reverbMix: 0.3,
+        delayMix: 0.15,
+        delayTime: 300,
+    }),
+    kit('glitch-bread', {
+        percussion: [METALLIC_PAIR[0], { ...METALLIC_PAIR[1], volume: 0.98 }],
+        masterGain: 0.494,
+        pads: [
+            { ...createDefaultPad(0), name: 'Broken Kick', engineType: 'kick-analog', drive: 5, tune: -8 },
+            { ...createDefaultPad(1), name: 'Noise Hit', engineType: 'snare-analog', tone: 0.9, drive: 4 },
+            {
+                ...createDefaultPad(2),
+                name: 'Glitch CH',
+                engineType: 'fm-perc',
+                tune: 15,
+                decay: 0.05,
+                engineParams: { mod_ratio: 11, mod_amount: 7, feedback: 0.6 },
+            },
+            {
+                ...createDefaultPad(3),
+                name: 'Zap',
+                engineType: 'fm-perc',
+                decay: 0.08,
+                engineParams: { mod_ratio: 1, mod_amount: 8, feedback: 0.8 },
+            },
+            { ...createDefaultPad(4), name: 'Click', engineType: 'rimshot', drive: 3 },
+            createAuthoredPercussionPad(5, {
+                ...FILTERED_RATTLE,
+                name: 'Noise Tick',
+                tune: 9,
+                tone: 0.9,
+                filterCutoff: 7800,
+                decay: 0,
+            }),
+            ...factoryPadsFrom(6),
+        ],
+        lofiBits: 10,
+        lofiRate: 22050,
+        lofiMix: 0.3,
+    }),
+    kit('latin-bread', {
+        percussion: HAND_PAIR,
         pads: [
             { ...createDefaultPad(0), name: 'Kick', engineType: 'kick-analog', decay: 0.2, tone: 0.4 },
             { ...createDefaultPad(1), name: 'Snare', engineType: 'snare-analog', tone: 0.5 },
@@ -587,7 +583,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(4), name: 'Conga Hi', engineType: 'modal-bongo', tune: 4 },
             { ...createDefaultPad(5), name: 'Conga Lo', engineType: 'modal-bongo', tune: -2 },
             { ...createDefaultPad(6), name: 'Timbale', engineType: 'modal-metal', tune: 8 },
-            { ...createDefaultPad(7), name: 'Guiro', engineType: 'shaker' },
+            withHandPercussionArticulation({ ...createDefaultPad(7), name: 'Guiro', engineType: 'shaker' }, 'guiro'),
             { ...createDefaultPad(8), name: 'Clave', engineType: 'clave' },
             { ...createDefaultPad(9), name: 'Cowbell', engineType: 'cowbell' },
             {
@@ -598,8 +594,13 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 decay: 0.3,
                 engineParams: { mod_ratio: 2.8, mod_amount: 1.5 },
             },
-            { ...createDefaultPad(11), name: 'Cabasa', engineType: 'shaker', tone: 0.7 },
-            ...Array.from({ length: 4 }, (_, index) => createDefaultPad(12 + index)),
+            withHandPercussionArticulation(
+                { ...createDefaultPad(11), name: 'Cabasa', engineType: 'shaker', tone: 0.7 },
+                'cabasa'
+            ),
+            ...factoryPadsFrom(12, {
+                12: { name: 'CR-78 Drum', engineType: 'cr78-drum', decay: 0.32, volume: 0.34 },
+            }),
         ],
         reverbMix: 0.15,
     }),

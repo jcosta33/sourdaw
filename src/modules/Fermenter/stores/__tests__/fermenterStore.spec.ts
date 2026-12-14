@@ -6,9 +6,9 @@ import {
     getFermenterState,
     loadFermenterPatch,
     setFermenterParam,
-    setFermenterTelemetry,
     setFermenterUiLevel,
 } from '../fermenterStore';
+import { fermenterTelemetry, setFermenterTelemetry } from '../fermenterTelemetryStore';
 import { fermenterStore as barrelFermenterStore, setFermenterTelemetry as barrelSetFermenterTelemetry } from '../index';
 
 async function flushPendingFrame(): Promise<void> {
@@ -33,9 +33,6 @@ describe('fermenterStore', () => {
         expect(state.activeVoices).toBe(0);
         expect(state.engineReady).toBe(false);
         expect(state.uiLevel).toBe(2);
-        expect(state.peakL).toBe(0);
-        expect(state.peakR).toBe(0);
-        expect(state.scopeBuffer).toBeNull();
     });
 
     it('should set a single patch param for a device without disturbing other devices', () => {
@@ -83,32 +80,55 @@ describe('fermenterStore', () => {
         expect(state.engineReady).toBe(true);
     });
 
+    it('does not notify patch subscribers for telemetry frames while patch writes still notify', async () => {
+        const listener = vi.fn();
+        const unsubscribe = fermenterStore.subscribe(listener);
+        setFermenterParam('device-a', 'filterCutoff', 3300);
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(getFermenterState('device-a').patch.filterCutoff).toBe(3300);
+        listener.mockClear();
+
+        setFermenterTelemetry('device-a', 0.5, 0.4, new Float32Array([0.2]));
+        await flushPendingFrame();
+
+        expect(listener).not.toHaveBeenCalled();
+        expect(fermenterStore.value?.['device-a']).not.toHaveProperty('peakL');
+        expect(fermenterStore.value?.['device-a']).not.toHaveProperty('scopeBuffer');
+        expect(fermenterTelemetry).not.toHaveProperty('set');
+        expect(fermenterTelemetry.value?.['device-a']).not.toHaveProperty('patch');
+        unsubscribe();
+    });
+
     it('should batch telemetry updates and apply peak levels and scope buffer on the next frame', async () => {
         const scopeBuffer = new Float32Array([0.1, 0.2, 0.3]);
 
-        setFermenterTelemetry('device-a', 0.6, 0.4, scopeBuffer);
+        setFermenterTelemetry('device-frame', 0.6, 0.4, scopeBuffer);
 
         // Before the animation frame fires, the store has not been updated yet.
-        expect(getFermenterState('device-a').peakL).toBe(0);
+        expect(fermenterTelemetry.value?.['device-frame']).toBeUndefined();
 
         await flushPendingFrame();
 
-        const state = getFermenterState('device-a');
+        const state = fermenterTelemetry.value!['device-frame']!;
         expect(state.peakL).toBe(0.6);
         expect(state.peakR).toBe(0.4);
         expect(state.scopeBuffer).toBe(scopeBuffer);
     });
 
     it('should coalesce multiple telemetry writes for the same device into the latest values', async () => {
+        const listener = vi.fn();
+        const unsubscribe = fermenterTelemetry.subscribe(listener);
         setFermenterTelemetry('device-a', 0.1, 0.1, new Float32Array([0]));
         setFermenterTelemetry('device-a', 0.9, 0.8, new Float32Array([1]));
 
         await flushPendingFrame();
 
-        const state = getFermenterState('device-a');
+        const state = fermenterTelemetry.value!['device-a']!;
         expect(state.peakL).toBe(0.9);
         expect(state.peakR).toBe(0.8);
         expect(state.scopeBuffer).toEqual(new Float32Array([1]));
+        expect(listener).toHaveBeenCalledTimes(1);
+        unsubscribe();
     });
 
     it('should apply queued telemetry independently per device', async () => {
@@ -117,8 +137,10 @@ describe('fermenterStore', () => {
 
         await flushPendingFrame();
 
-        expect(getFermenterState('device-a').peakL).toBe(0.2);
-        expect(getFermenterState('device-b').peakL).toBe(0.7);
+        expect(fermenterTelemetry.value?.['device-a']?.peakL).toBe(0.2);
+        expect(fermenterTelemetry.value?.['device-b']?.peakL).toBe(0.7);
+        expect(fermenterStore.value).not.toHaveProperty('device-a');
+        expect(fermenterStore.value).not.toHaveProperty('device-b');
     });
 
     it('should preserve the device patch when applying a telemetry update', async () => {

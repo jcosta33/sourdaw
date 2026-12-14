@@ -1509,7 +1509,7 @@ jobs:
 
   validation-gate:
     name: Validation result
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs:
       - decide
       - static
@@ -1532,7 +1532,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require selected validation jobs to succeed
-        if: ${{ always() }}
+        if: ${{ !cancelled() }}
         env:
           RESULTS: ${{ toJSON(needs) }}
           PULL_REQUEST: ${{ github.event.pull_request != null }}

@@ -62,8 +62,6 @@ const mocks = vi.hoisted(() => ({
         debug: vi.fn<Logger['debug']>(),
         setWriters: vi.fn<Logger['setWriters']>(),
     } satisfies Logger,
-    setSemanticContext: vi.fn(),
-    clearSemanticContext: vi.fn(),
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(() => []),
     commitUndoEntry: vi.fn(),
     recordAction: vi.fn(),
@@ -79,8 +77,6 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: mocks.agentProjectRepairStateStore,
     captureProjectIdentity: vi.fn(() => 'command-batch-project'),
     captureProjectRootIdentity: vi.fn(() => 'command-batch-root'),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
     branchStore: mocks.branchStore,
     actionHistoryStore: mocks.actionHistoryStore,
     MAIN_BRANCH_ID: 'main',
@@ -1707,7 +1703,6 @@ describe('executeAppActionBatch', () => {
         });
         expect(shouldExecute).toHaveBeenCalledTimes(2);
         expect(execute).toHaveBeenCalledOnce();
-        expect(mocks.setSemanticContext).not.toHaveBeenCalled();
         expect(mocks.recordAction).not.toHaveBeenCalled();
         expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
         expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
@@ -1737,7 +1732,6 @@ describe('executeAppActionBatch', () => {
         });
         expect(executeRuntime).not.toHaveBeenCalled();
         expect(executeProject).not.toHaveBeenCalled();
-        expect(mocks.setSemanticContext).not.toHaveBeenCalled();
     });
 
     it('cancels a runtime no-op when authority changes after snapshot admission', async () => {
