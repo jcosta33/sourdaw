@@ -7,8 +7,8 @@ import { initProject } from '../../projectTemplates/templateHelpers/initProject'
 import { templateDeviceContent } from '../../projectTemplates/templateHelpers/templateDeviceContent';
 import { applyPreset } from '../demoUtils/applyPreset';
 
-import { createAmberCrumbBuses } from './createAmberCrumbBuses';
 import { BPM, TOTAL_BEATS } from './amberCrumbConstants';
+import { createAmberCrumbBuses } from './createAmberCrumbBuses';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { AmberCrumbBuses } from './createAmberCrumbBuses';

@@ -15,6 +15,7 @@ import {
     sanitizeTrackSnapshot,
     trackStore,
     vcaGroupStore,
+    type Device,
     type MarkerStoreState,
     type Track,
     type VcaGroupState,
@@ -651,10 +652,12 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
     for (const [trackName, devices] of Object.entries(AMBER_CRUMB_EXPECTED_DEVICE_PARAMETERS)) {
         const track = trackByName.get(trackName);
         assert.isDefined(track, trackName);
-        for (const [deviceType, parameterValues] of Object.entries(devices)) {
-            const device = track.devices.find((candidate) => candidate.type === deviceType);
-            assert.isDefined(device, `${trackName} ${deviceType}`);
-            expect(device.parameterValues, `${trackName} ${deviceType}`).toEqual(parameterValues);
+        for (const [expectedDeviceType, parameterValues] of Object.entries(devices)) {
+            const matchedDevice: Device | undefined = track.devices.find(
+                (candidate) => candidate.type === expectedDeviceType
+            );
+            assert.isDefined(matchedDevice, `${trackName} ${expectedDeviceType}`);
+            expect(matchedDevice.parameterValues, `${trackName} ${expectedDeviceType}`).toEqual(parameterValues);
         }
     }
     expect(trackByName.get('Spring Room')?.devices[0]?.type).toBe('faust-spring-reverb');
