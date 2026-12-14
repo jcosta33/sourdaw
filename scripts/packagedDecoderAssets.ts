@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve, relative } from 'node:path';
 
-import type { Plugin } from 'vite';
-
 import { wasmArtifacts } from './wasm-artifacts.ts';
+
+import type { Plugin } from 'vite';
 
 /** Check the public decoder pair in a completed renderer output. */
 export function verifyPackagedDecoderAssets(outDir: string): void {

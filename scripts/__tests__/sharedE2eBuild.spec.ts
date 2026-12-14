@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { build } from 'vite';
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { packagedDecoderAssets } from '../packagedDecoderAssets.ts';
