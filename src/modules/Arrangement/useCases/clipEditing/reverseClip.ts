@@ -9,6 +9,7 @@ import { updateClip } from '../../repositories/track/updateClip';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
+import { findReversedBufferIdRefusal } from './findReversedBufferIdRefusal';
 import { reversedClipAudioOffsetBeats } from './reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from './reversedClipAudioSource';
 
@@ -31,6 +32,9 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
     const track = state.tracks.find((candidate) => candidate.id === target.trackId);
     const clip = track?.clips.find((candidate) => candidate.id === target.clipId);
     if (!clip || clip.type !== 'audio' || !clip.audioBufferId) {
+        return false;
+    }
+    if (findReversedBufferIdRefusal(reversedBufferId, state) !== null) {
         return false;
     }
 

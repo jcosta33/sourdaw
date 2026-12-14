@@ -13,6 +13,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
     cacheAudioBuffer,
+    clearCachedAudioBuffers,
     configureAudioDeviceRuntimeSink,
     getCachedAudioBuffer,
     getCompensationDelay,
@@ -233,6 +234,7 @@ beforeEach(() => {
         ghostClips: [],
     });
     flushAutomergeStorageWrites();
+    clearCachedAudioBuffers();
     cacheAudioBuffer({ bufferId: 'buffer-1', buffer: pcmBuffer(384000) });
     cache.mockClear();
 });
@@ -241,6 +243,7 @@ afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     flushAutomergeStorageWrites();
+    clearCachedAudioBuffers();
     clearHandlerRegistry();
     clearUndoHistory();
     resetActionReplayAuthority();
