@@ -58,7 +58,8 @@ type AppendRecordedMidiNote = (input: { clipId: string; note: { id: string } }) 
 
 function make_dependencies(
     frozen: boolean,
-    appendRecordedMidiNote: AppendRecordedMidiNote
+    appendRecordedMidiNote: AppendRecordedMidiNote,
+    bufferRecordedMidiNote: AppendRecordedMidiNote = () => {}
 ): HandleWebMidiNoteOffDependencies {
     return {
         getCompensationDelay: () => 0,
@@ -78,6 +79,7 @@ function make_dependencies(
         playheadPositionRef: { current: 2 },
         createMidiNote: () => ({ id: 'note-1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }),
         appendRecordedMidiNote,
+        bufferRecordedMidiNote,
         getSynthParamsForTrack: () => ({ release: 0.3 }),
         processRealtimeMidiInput: async () => [],
         stepRecordNoteOff: () => {},
@@ -138,22 +140,26 @@ describe('handleWebMidiNoteOff on an armed track that is frozen (issue #7239)', 
         recording_admission.retire.mockReset();
     });
 
-    it('appends the played note to the clip while the armed track is not frozen', async () => {
+    it('buffers the played overdub note for the clip while the armed track is not frozen', async () => {
         const append = vi.fn<AppendRecordedMidiNote>();
+        const buffer = vi.fn<AppendRecordedMidiNote>();
         holdNote();
 
-        await handleWebMidiNoteOff._factory(make_dependencies(false, append))(0, 60, 0);
-
-        expect(append).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-1' }));
-    });
-
-    it('appends nothing for a note played on the armed frozen track', async () => {
-        const append = vi.fn<AppendRecordedMidiNote>();
-        holdNote();
-
-        await handleWebMidiNoteOff._factory(make_dependencies(true, append))(0, 60, 0);
+        await handleWebMidiNoteOff._factory(make_dependencies(false, append, buffer))(0, 60, 0);
 
         expect(append).not.toHaveBeenCalled();
+        expect(buffer).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-1' }));
+    });
+
+    it('appends or buffers nothing for a note played on the armed frozen track', async () => {
+        const append = vi.fn<AppendRecordedMidiNote>();
+        const buffer = vi.fn<AppendRecordedMidiNote>();
+        holdNote();
+
+        await handleWebMidiNoteOff._factory(make_dependencies(true, append, buffer))(0, 60, 0);
+
+        expect(append).not.toHaveBeenCalled();
+        expect(buffer).not.toHaveBeenCalled();
     });
 
     it('keeps an admitted note in the take that was open when the track froze', async () => {

@@ -98,6 +98,7 @@ function make_dependencies(
             velocity: 100,
         }),
         appendRecordedMidiNote: () => {},
+        bufferRecordedMidiNote: () => {},
         getSynthParamsForTrack: () => ({ release: 0.3 }),
         processRealtimeMidiInput: async () => [],
         stepRecordNoteOff: () => {},

@@ -77,6 +77,99 @@ function afterRestoreClipSplitState(
     return projected;
 }
 
+function readRowId(row: unknown): string | undefined {
+    if (typeof row !== 'object' || row === null) {
+        return undefined;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(row, 'id');
+    return typeof descriptor?.value === 'string' ? descriptor.value : undefined;
+}
+
+function appendBucketRows<TRow extends { id: string }>(
+    bucket: { present: boolean; value: readonly unknown[] },
+    appended: readonly TRow[]
+): { present: boolean; value: readonly unknown[] } {
+    if (appended.length === 0) {
+        return bucket;
+    }
+    const existingIds = new Set(bucket.value.map(readRowId).filter((id): id is string => id !== undefined));
+    const toAdd = appended.filter((row) => !existingIds.has(row.id));
+    if (toAdd.length === 0) {
+        return bucket;
+    }
+    return { present: true, value: [...bucket.value, ...toAdd] };
+}
+
+function removeBucketRows(
+    bucket: { present: boolean; value: readonly unknown[] },
+    ids: readonly string[],
+    listExisted: boolean
+): { present: boolean; value: readonly unknown[] } {
+    if (!bucket.present || ids.length === 0) {
+        return bucket;
+    }
+    const idSet = new Set(ids);
+    const kept = bucket.value.filter((row) => {
+        const id = readRowId(row);
+        return id === undefined || !idSet.has(id);
+    });
+    if (kept.length === bucket.value.length) {
+        return bucket;
+    }
+    if (kept.length === 0 && !listExisted) {
+        return { present: false, value: [] };
+    }
+    return { present: true, value: kept };
+}
+
+function afterAppendOverdubControllers(
+    action: ActionOf<'appendOverdubControllers'>,
+    clipId: string,
+    snapshot: ProjectedMidiSnapshot
+): ProjectedMidiSnapshot {
+    let notes = snapshot.notes;
+    let controlChanges = snapshot.controlChanges;
+    let pitchBends = snapshot.pitchBends;
+    for (const clip of action.payload.clips) {
+        if (clip.clipId !== clipId) {
+            continue;
+        }
+        if (clip.notes) {
+            notes = appendBucketRows(notes, clip.notes);
+        }
+        controlChanges = appendBucketRows(controlChanges, clip.cc);
+        pitchBends = appendBucketRows(pitchBends, clip.pitchBend);
+    }
+    if (notes === snapshot.notes && controlChanges === snapshot.controlChanges && pitchBends === snapshot.pitchBends) {
+        return snapshot;
+    }
+    return { notes, controlChanges, pitchBends };
+}
+
+function afterRemoveOverdubControllers(
+    action: ActionOf<'removeOverdubControllers'>,
+    clipId: string,
+    snapshot: ProjectedMidiSnapshot
+): ProjectedMidiSnapshot {
+    let notes = snapshot.notes;
+    let controlChanges = snapshot.controlChanges;
+    let pitchBends = snapshot.pitchBends;
+    for (const clip of action.payload.clips) {
+        if (clip.clipId !== clipId) {
+            continue;
+        }
+        if (clip.noteIds && clip.noteIds.length > 0) {
+            notes = removeBucketRows(notes, clip.noteIds, clip.notesListExisted ?? true);
+        }
+        controlChanges = removeBucketRows(controlChanges, clip.ccIds, clip.ccListExisted);
+        pitchBends = removeBucketRows(pitchBends, clip.pitchBendIds, clip.pitchBendListExisted);
+    }
+    if (notes === snapshot.notes && controlChanges === snapshot.controlChanges && pitchBends === snapshot.pitchBends) {
+        return snapshot;
+    }
+    return { notes, controlChanges, pitchBends };
+}
+
 // Every action type states how it changes one clip's MIDI data: a new action does not compile until it does.
 const midiSnapshotByActionType: {
     readonly [Type in AppActionType]: (
@@ -483,8 +576,8 @@ const midiSnapshotByActionType: {
     commitRecording: unchangedSnapshot,
     discardRecording: unchangedSnapshot,
     restoreRecording: unchangedSnapshot,
-    appendOverdubControllers: unchangedSnapshot,
-    removeOverdubControllers: unchangedSnapshot,
+    appendOverdubControllers: afterAppendOverdubControllers,
+    removeOverdubControllers: afterRemoveOverdubControllers,
 };
 
 function lookup<Type extends AppActionType>(

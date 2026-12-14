@@ -1,3 +1,5 @@
+import { isMidiNoteSnapshot } from './isMidiNoteSnapshot';
+
 type JsonRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -30,19 +32,29 @@ function isPitchBendRow(value: unknown): boolean {
 }
 
 function isClipRows(value: unknown): boolean {
-    return (
-        isRecord(value) &&
-        typeof value.clipId === 'string' &&
-        Array.isArray(value.cc) &&
-        value.cc.every(isCcRow) &&
-        Array.isArray(value.pitchBend) &&
-        value.pitchBend.every(isPitchBendRow)
-    );
+    if (
+        !isRecord(value) ||
+        typeof value.clipId !== 'string' ||
+        !Array.isArray(value.cc) ||
+        !value.cc.every(isCcRow) ||
+        !Array.isArray(value.pitchBend) ||
+        !value.pitchBend.every(isPitchBendRow)
+    ) {
+        return false;
+    }
+    if (Object.hasOwn(value, 'notes') && value.notes !== undefined && !isMidiNoteSnapshot(value.notes)) {
+        return false;
+    }
+    return true;
 }
 
 function hasDistinctRowIds(clips: readonly JsonRecord[]): boolean {
     const ids = clips.flatMap((clip) =>
-        [...(clip.cc as JsonRecord[]), ...(clip.pitchBend as JsonRecord[])].map((row) => row.id)
+        [
+            ...((clip.notes as JsonRecord[] | undefined) ?? []),
+            ...(clip.cc as JsonRecord[]),
+            ...(clip.pitchBend as JsonRecord[]),
+        ].map((row) => row.id)
     );
     return new Set(ids).size === ids.length;
 }
