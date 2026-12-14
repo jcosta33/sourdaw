@@ -191,7 +191,8 @@ describe.each([44_100, 48_000, 96_000])('simultaneous factory overlaps at %d Hz'
             throw new Error('Expected the factory kit to serialize');
         }
         const patch = projectToasterKitToNativePatch({ deviceState: state });
-        const orders = [[0, 1, 2, 4, 14, 15], ...(EXTRA_OVERLAPS[id] ?? [])];
+        const standardOverlap: number[][] = [[0, 1, 2, 4, 14, 15]];
+        const orders = standardOverlap.concat(EXTRA_OVERLAPS[id] ?? []);
         for (const order of orders) {
             const padOrder = order.join(',');
             let previousRms = 0;
