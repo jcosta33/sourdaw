@@ -578,11 +578,6 @@
       "count": 1
     }
   },
-  "src/modules/SampleLibrary/useCases/seedFactoryLibrary.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
     "@eslint-react/set-state-in-effect": {
       "count": 2

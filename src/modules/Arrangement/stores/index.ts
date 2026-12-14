@@ -19,7 +19,6 @@ export type { TakeLaneStoreState } from './takeLaneStore';
 
 export {
     timelineViewStore,
-    zoomTimeline,
     scrollTimeline,
     setScrollX,
     setAutoScroll,

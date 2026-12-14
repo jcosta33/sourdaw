@@ -1035,11 +1035,9 @@ export async function scheduleMidiNotes(
                     applyTrackMidiFx({
                         midiFx: track.midiFx,
                         notes: passNotes,
-                        pass: {
-                            projectProbabilitySeed: midiState.probabilitySeed,
-                            clipId: frozenSource?.sourceClipId ?? clip.id,
-                            absoluteOccurrenceIndex,
-                        },
+                        clip,
+                        projectProbabilitySeed: midiState.probabilitySeed,
+                        absoluteOccurrenceIndex,
                         selectProbability: shouldPlayMidiEvent,
                     });
                 let iterNotes: readonly (LiveYeastNote &
