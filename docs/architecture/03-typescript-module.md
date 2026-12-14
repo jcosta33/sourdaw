@@ -603,6 +603,8 @@ Use cases reach owner-private repositories for storage. An eager store may compo
 
 ### Good repository behavior
 
+A completion marker for multiple writes must be recorded only after every required transaction commits successfully. Request success alone is not a commit.
+
 A storage read that authorizes automatic reconciliation must distinguish failure from an empty successful read. Callers must not reconcile persisted data after a failed read.
 
 - translate inputs/outputs
