@@ -254,6 +254,11 @@ They describe:
 
 They do **not** own behavior through class methods in normal TypeScript module architecture.
 
+Model computations used to replay or project recorded state must return the same result for the
+same inputs. Pass recorded identities, timestamps or seeds into those computations. A creation
+boundary may mint a new identity or capture the clock once, provided the resulting value is carried
+in the created data and used on replay. Legacy identity migration is also a creation boundary.
+
 ### Good
 
 ```typescript
@@ -628,6 +633,14 @@ Each repository file should export exactly one function.
 ## 4.10 `transformers/`
 
 Transformers are pure mapping functions between representations.
+
+Given the same inputs, a transformer must produce the same output. Pass a seed or captured time
+explicitly instead of reading ambient randomness or the clock. The static dependency guard checks
+direct property reads of clock and random APIs, `Date()` with any arguments, and `new Date()` with
+no arguments in production module `transformers/` source, including literal bracket and global-object
+forms. `new Date(recordedTimestamp)` is allowed. The guard does not trace calls through helpers or
+aliases, so code review must still check those paths. Creation factories outside this scope may mint
+values once.
 
 Use them to map:
 

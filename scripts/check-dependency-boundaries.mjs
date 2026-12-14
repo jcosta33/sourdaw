@@ -2173,6 +2173,74 @@ export function findModuleTierState(repositoryRoot = root, manifest = loadModule
     return collectModuleTierState({ repositoryRoot, files, sourceFileFor, manifest });
 }
 
+const ambientTransformerMembers = [
+    ['Math', 'random'],
+    ['crypto', 'randomUUID'],
+    ['crypto', 'getRandomValues'],
+    ['Date', 'now'],
+    ['performance', 'now'],
+];
+
+function directMember(node) {
+    if (ts.isPropertyAccessExpression(node)) {
+        return { object: node.expression, name: node.name.text };
+    }
+    if (
+        ts.isElementAccessExpression(node) &&
+        node.argumentExpression &&
+        ts.isStringLiteralLike(node.argumentExpression)
+    ) {
+        return { object: node.expression, name: node.argumentExpression.text };
+    }
+    return null;
+}
+
+function unparenthesized(node) {
+    while (ts.isParenthesizedExpression(node)) {
+        node = node.expression;
+    }
+    return node;
+}
+
+function isAmbientGlobal(context, sourceFile, node, name) {
+    node = unparenthesized(node);
+    if (ts.isIdentifier(node)) {
+        return node.text === name && isAmbientIdentifier(context, sourceFile, node);
+    }
+    const member = directMember(node);
+    if (!member || member.name !== name) {
+        return false;
+    }
+    const root = unparenthesized(member.object);
+    return ts.isIdentifier(root) && globalObjectNames.has(root.text) && isAmbientIdentifier(context, sourceFile, root);
+}
+
+function findAmbientTransformerInputs(sourceFile, file, checker) {
+    const findings = [];
+    const context = { checker };
+    function visit(node) {
+        const member = directMember(node);
+        const ambientMember =
+            member &&
+            ambientTransformerMembers.some(
+                ([owner, name]) => member.name === name && isAmbientGlobal(context, sourceFile, member.object, owner)
+            );
+        const ambientDate =
+            (ts.isCallExpression(node) || (ts.isNewExpression(node) && (node.arguments?.length ?? 0) === 0)) &&
+            isAmbientGlobal(context, sourceFile, node.expression, 'Date');
+        if (ambientMember || ambientDate) {
+            findings.push({
+                file,
+                line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+                reason: 'ambient input in transformer; pass a recorded value or seed',
+            });
+        }
+        ts.forEachChild(node, visit);
+    }
+    visit(sourceFile);
+    return findings;
+}
+
 // One walk and one type program feed the hard static refusal findings, the contract-folder
 // re-export register and the module tier scan, so `main()` never builds the program twice.
 function buildStaticGuardState(repositoryRoot) {
@@ -2219,6 +2287,20 @@ function buildStaticGuardState(repositoryRoot) {
         const sourceFile = sourceFilesByPath.get(normalizeFileName(absolutePath));
         return sourceFile ? findCommonJsSurfaceFindings({ checker, repositoryRoot, sourceFile }) : [];
     });
+    const transformerInputFindings = files
+        .filter(
+            ({ repoPath }) =>
+                /^src\/modules\/[^/]+\/transformers\//.test(repoPath) &&
+                sourceFilePath.test(repoPath) &&
+                !specFilePath.test(repoPath) &&
+                !nonProductionSegment.test(repoPath)
+        )
+        .flatMap(({ absolutePath, repoPath }) => {
+            const sourceFile = sourceFilesByPath.get(normalizeFileName(absolutePath));
+            return sourceFile && !sourceFile.isDeclarationFile
+                ? findAmbientTransformerInputs(sourceFile, repoPath, checker)
+                : [];
+        });
     const repositorySourcePaths = sourcePaths.filter((filePath) => isRepositorySourceFile(repositoryRoot, filePath));
     const consumerTargetsByFile = new Map();
     findRepositoryConsumerPaths(
@@ -2250,6 +2332,7 @@ function buildStaticGuardState(repositoryRoot) {
     // Dependency-cruiser sees resolved edges, so inspect repository declarations to close type laundering through local aliases.
     const findings = [
         ...commonJsFindings,
+        ...transformerInputFindings,
         ...rootIndexes,
         ...mixedExports,
         ...modelCasingFindings,

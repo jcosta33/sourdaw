@@ -67,6 +67,11 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
 - Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`).
+- Replay and projection computations use recorded identities, times and seeds; creation boundaries may
+  mint values once and carry them in the resulting data. The static guard rejects direct property reads
+  of ambient clock and random APIs, `Date()` with any arguments, and `new Date()` with no arguments
+  in production module transformers, including literal bracket and global forms. It allows
+  `new Date(recordedTimestamp)` and does not follow helpers or aliases, so review those separately.
 
 Modules follow the tier order and form no cycle. `scripts/boundaries/dependency-cruiser.module-tiers.cjs` places every module in a tier and says which tiers it may depend on. The `moduleTiers` gate in `scripts/check-dependency-boundaries.mjs` aggregates every production import, re-export, dynamic `import()` and type-only edge to module pairs, fails an upward cross-module edge, and reports every module-level cycle; edges with presentation code on either end, tests, and `testing/` helpers are outside it. The gate has no baseline: the manifest's `allowedCycles` and `acceptedTierEdges`, each with its reason, are its only accepted rows, and `--write-baseline` refuses it. A module's tier follows its role, never its current imports, so an upward or cyclic edge is either removed or argued in review as a reasoned manifest entry — never fixed by moving a module to the tier its imports want. PR CI runs the gate inside `pnpm deps:validate`, so an upward or cyclic module edge fails there.
 
