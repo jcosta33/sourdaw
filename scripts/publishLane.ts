@@ -6,6 +6,7 @@ import { devNull } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { readCustomLaneId } from './customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -1273,9 +1274,10 @@ export function publishLane(
     metadataFlags?: PublishMetadataFlags,
     title?: string
 ): number {
+    const worktrees = port.worktrees();
     const lane = resolveAuthorLane(
         issue,
-        port.worktrees(),
+        worktrees,
         port.cwd(),
         realpathSync,
         (branch) => port.existingOpenPullRequest(branch) !== undefined
@@ -1309,7 +1311,7 @@ export function publishLane(
     // Name the resolved selection before anything mutates, so an incorrect target remains visible
     // even when a later gate refuses it.
     port.log(`publishing ${lane.path} on ${lane.branch}`);
-    const laneName = basename(lane.path);
+    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
     const guardFailure = port.guardFailure(laneName);
     if (guardFailure !== undefined) {
         fail(

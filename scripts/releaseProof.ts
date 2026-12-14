@@ -34,8 +34,14 @@ import { FuseV1Options, type FuseState } from '@electron/fuses';
 import { Unzip, UnzipInflate } from 'fflate';
 
 import { checkReleaseInventory, readReleaseInventory, type ReleaseInventory } from './checkReleaseInventory.ts';
-import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from './electronRuntimeContract.ts';
+import {
+    ELECTRON_RUNTIME_CONTRACT,
+    MACOS_ELECTRON_FFMPEG_PATH,
+    MACOS_ELECTRON_FRAMEWORK_VERSION_PATH,
+    type ElectronRuntimeContract,
+} from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
+import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
@@ -44,13 +50,12 @@ const PROOF_FILE = 'release-proof.json';
 const DESKTOP_APP_ROOT = 'Sourdaw.app';
 const DESKTOP_RESOURCE_ROOT = `${DESKTOP_APP_ROOT}/Contents/Resources`;
 const DESKTOP_EXECUTABLE = `${DESKTOP_APP_ROOT}/Contents/MacOS/Sourdaw`;
-const DESKTOP_FRAMEWORK_EXECUTABLE = `${DESKTOP_APP_ROOT}/Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Sourdaw Framework`;
-const DESKTOP_FFMPEG = `${DESKTOP_APP_ROOT}/Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib`;
+const DESKTOP_FRAMEWORK_EXECUTABLE = `${DESKTOP_APP_ROOT}/${MACOS_ELECTRON_FRAMEWORK_VERSION_PATH}/Electron Framework`;
+const DESKTOP_FFMPEG = `${DESKTOP_APP_ROOT}/${MACOS_ELECTRON_FFMPEG_PATH}`;
 const DESKTOP_NATIVE_ADDON = `${DESKTOP_RESOURCE_ROOT}/sourdaw-native.node`;
 const DESKTOP_SCAN_HELPER = `${DESKTOP_RESOURCE_ROOT}/sourdaw-plugin-scan-helper`;
 const DESKTOP_ASAR = `${DESKTOP_RESOURCE_ROOT}/app.asar`;
-const ELECTRON_RUNTIME_FFMPEG =
-    'node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib';
+const ELECTRON_RUNTIME_FFMPEG = `node_modules/electron/dist/Electron.app/${MACOS_ELECTRON_FFMPEG_PATH}`;
 const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
 const MACH_HEADER_64_SIZE = 32;
 const CPU_TYPE_ARM64 = 0x0100000c;
@@ -84,15 +89,7 @@ const WEBLLM_SURFACE_ID = 'webllm-qwen-artifacts';
 const PUBLIC_LEGAL_PREFIX = 'public/legal/';
 const PACKAGED_LEGAL_PREFIX = 'legal/';
 
-export const ELECTRON_FFMPEG_BUILD_INPUTS = [
-    '.github/actions/build-electron/action.yml',
-    'DEPS',
-    'build/args/all.gn',
-    'build/args/release.gn',
-    'patches/config.json',
-    'patches/ffmpeg/.patches',
-    'patches/ffmpeg/link_with_loader_path.patch',
-] as const;
+export { ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 
 const ELECTRON_CONFIGURE_COMMAND =
     'TARGET_ARCH=arm64 e init -f --root=. --out=Default release --import release --target-cpu arm64';
@@ -3860,10 +3857,10 @@ function gitRevision(root: string): string {
     return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 }
 
-function assertClean(root: string): void {
+function assertClean(root: string, label = 'release proof assembly'): void {
     const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
     if (status.trim() !== '') {
-        throw new Error('release proof assembly requires a clean worktree');
+        throw new Error(`${label} requires a clean worktree`);
     }
 }
 
@@ -4374,28 +4371,107 @@ export async function assembleReleaseProof(
     }
 }
 
-async function main(args: readonly string[]): Promise<void> {
-    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+function openCorrespondingSourceCandidate(candidate: string, snapshots: string, fileReader = releaseProofFileReader) {
+    const budget = candidateSnapshotBudget(fileReader);
+    return {
+        readArchive: (path: string) =>
+            snapshotCandidateFile(
+                candidate,
+                join(candidate, path),
+                snapshots,
+                RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
+                budget,
+                fileReader
+            ),
+        readFile: (path: string, limit: number, label: string) =>
+            readBoundedFile(candidate, join(candidate, path), limit, label, fileReader, budget),
+        readJson: (path: string, errors: string[]) =>
+            readJsonForValidation(candidate, join(candidate, path), path, errors, fileReader, budget),
+        listFiles: (errors: string[]) => listFiles(candidate, 'corresponding source candidate', errors),
+    };
+}
+
+async function publishCorrespondingSourceCandidate(
+    output: string,
+    assemble: (candidate: string) => () => Promise<string[]>
+): Promise<void> {
+    if (existsSync(output)) {
+        throw new Error('assembly output must not already exist');
+    }
+    const publisher = prepareAtomicDirectoryPublisher();
+    try {
+        mkdirSync(dirname(output), { recursive: true });
+        const candidate = mkdtempSync(join(dirname(output), `.${basename(output)}.source-`));
+        const identity = directoryIdentity(candidate);
+        try {
+            const validate = assemble(candidate);
+            const snapshot = validateDirectorySnapshot(candidate);
+            const errors = await validate();
+            if (errors.length > 0) {
+                throw new Error(errors.join('\n'));
+            }
+            publishValidatedDirectory(publisher, snapshot, output);
+        } catch (error) {
+            throwAfterOwnedPathCleanup(
+                error,
+                removeOwnedPath(candidate, identity),
+                'corresponding source assembly candidate'
+            );
+        }
+    } finally {
+        publisher.dispose();
+    }
+}
+
+export const { assembleCorrespondingSourceProof, validateCorrespondingSourceProof } = createCorrespondingSourceProof({
+    typeLimits: RELEASE_PROOF_TYPE_LIMITS,
+    archiveLimits: RELEASE_PROOF_ARCHIVE_LIMITS,
+    assertClean,
+    assertOwnedPathCleanup,
+    commitTree,
+    createGitArchive,
+    directoryIdentity,
+    gitFile,
+    gitRevision,
+    openCandidate: openCorrespondingSourceCandidate,
+    publishCandidate: publishCorrespondingSourceCandidate,
+    removeOwnedPath,
+    sameDirectoryIdentity,
+    sha256Bytes,
+    sha256File,
+    validateArchivePaths,
+    verifyGitCheckout,
+    writeJson,
+});
+
+export async function runReleaseProofCli(
+    args: readonly string[],
+    root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+): Promise<string> {
     const mode = args[0] ?? 'check';
-    if (mode === 'check') {
-        const candidate = argument(args, '--candidate');
-        const revision = gitRevision(root);
-        const errors = await validateReleaseProof({ root, candidate: resolve(candidate), expectedRevision: revision });
+    if (mode === 'check' || mode === 'check-source') {
+        const candidate = resolve(argument(args, '--candidate'));
+        const expectedRevision = gitRevision(root);
+        const validate = mode === 'check-source' ? validateCorrespondingSourceProof : validateReleaseProof;
+        const label = mode === 'check-source' ? 'corresponding source proof' : 'release proof';
+        const errors = await validate({ root, candidate, expectedRevision, runtimeContract });
         if (errors.length > 0) {
             throw new Error(errors.join('\n'));
         }
-        process.stdout.write(`release proof valid: ${revision}\n`);
-        return;
+        return `${label} valid: ${expectedRevision}\n`;
     }
-    if (mode === 'assemble') {
-        await assembleReleaseProof(
+    if (mode === 'assemble' || mode === 'assemble-source') {
+        const assemble = mode === 'assemble-source' ? assembleCorrespondingSourceProof : assembleReleaseProof;
+        const label = mode === 'assemble-source' ? 'corresponding source proof' : 'release proof';
+        await assemble(
             root,
             resolve(argument(args, '--output')),
             resolve(argument(args, '--electron-source')),
-            resolve(argument(args, '--ffmpeg-source'))
+            resolve(argument(args, '--ffmpeg-source')),
+            runtimeContract
         );
-        process.stdout.write(`release proof assembled: ${gitRevision(root)}\n`);
-        return;
+        return `${label} assembled: ${gitRevision(root)}\n`;
     }
     throw new Error(`unknown release-proof mode: ${mode}`);
 }
@@ -4403,7 +4479,7 @@ async function main(args: readonly string[]): Promise<void> {
 const entry = process.argv[1];
 if (entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry)) {
     try {
-        await main(process.argv.slice(2));
+        process.stdout.write(await runReleaseProofCli(process.argv.slice(2)));
     } catch (error) {
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
         process.exitCode = 1;

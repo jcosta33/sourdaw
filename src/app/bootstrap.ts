@@ -86,10 +86,12 @@ import {
 } from '#/modules/Command/useCases';
 import { setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
 import {
+    captureProjectRootIdentity,
     initBranchState,
     inspectAgentProjectDivergence,
     createCommandPreviewWorkspace,
     createCommandRecoveryWorkspace,
+    subscribeToActiveRootInstallations,
     subscribeToPublishedActionHistory,
     registerCrdtStorageRuntime,
 } from '#/modules/CrdtDocument/useCases';
@@ -130,6 +132,7 @@ import {
 } from '#/modules/Project/useCases';
 import { clearProofMeters, updateProofMeters } from '#/modules/Proof/stores';
 import { registerProofDevice, unregisterProofDevice, syncFullPatch } from '#/modules/Proof/useCases';
+import { resetLoopStationForProject, stopLoopsForRemovedTrack } from '#/modules/SessionLauncher/useCases';
 import { setSetlistEventBus } from '#/modules/Setlist/useCases';
 import {
     initToasterKitPersistence,
@@ -593,6 +596,15 @@ function startDeviceStateSubscribers(): void {
 }
 
 function startProjectObservers(): void {
+    eventBus.on('track.removed', stopLoopsForRemovedTrack);
+    let loopStationRoot = captureProjectRootIdentity();
+    subscribeToActiveRootInstallations(() => {
+        const installedRoot = captureProjectRootIdentity();
+        if (installedRoot !== loopStationRoot) {
+            loopStationRoot = installedRoot;
+            resetLoopStationForProject();
+        }
+    });
     initStalenessDetection();
     initTimelineViewReconciliation();
 

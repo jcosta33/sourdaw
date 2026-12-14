@@ -22,13 +22,6 @@ allowBuilds:
     # lifecycle script at all. Its ~300 MB platform binary is fetched by the
     # `install-electron` bin instead, which is why `desktop:dev` calls it.
     electron: true
-    # Reached only through `electron-builder`'s Squirrel.Windows target, which
-    # this repository does not build — the Windows target is NSIS. Its install
-    # script fetches the Squirrel toolchain, so denying it costs nothing and
-    # keeps a Windows-only download out of every developer's install. Same
-    # reason as above for stating it at all: an undecided dependency fails every
-    # script in the workspace.
-    electron-winstaller: false
     # The postinstall only hard-links the native binary from the already-installed
     # platform optional dependency over the JS fallback shim — audited as fs
     # link/copy, no network. Denying it leaves every `pnpm exec ast-grep` spawning
@@ -39,6 +32,15 @@ allowBuilds:
 # passes its checksummed download through tar 8's streaming input API.
 overrides:
     app-builder-lib@26.18.1>tar: 8.0.2
+    # Electron Builder 27 uses these archive API versions. Keep the three
+    # packaging matcher imports on the patched release.
+    'app-builder-lib@26.18.1>@electron/asar': 4.3.2
+    'app-builder-lib@26.18.1>@electron/universal': 3.0.6
+    app-builder-lib@26.18.1>minimatch: 11.0.10
+    '@electron/asar@4.3.2>minimatch': 11.0.10
+    glob@14.0.6>minimatch: 11.0.10
+    # Builder only loads this peer for Squirrel.Windows. Our Windows target is NSIS.
+    app-builder-lib@26.18.1>electron-builder-squirrel-windows:peer: '-'
     node-gyp@12.4.0>tar: 8.0.2
     cross-spawn@^7: 7.1.2
 

@@ -346,7 +346,47 @@ const STOCK_FILTER_PARAM_NAMES = new Map([
 
 const STOCK_GAIN_PARAM_NAMES = new Map([['gain-level', 'gain_db']]);
 
+function stockScalarBody(entries: readonly (readonly [string, string])[]): NativeBuiltinBody {
+    const names = new Map(entries);
+    return {
+        soundsNotes: false,
+        parameterName: (paramId) => names.get(paramId) ?? paramId,
+        projectPatch: tablePatch(({ paramId }) => names.get(paramId) ?? null),
+        addressesParameter: (paramId) => names.has(paramId),
+        takesClipNoteReleases: true,
+        latencyCompensatedByEngine: false,
+    };
+}
+
+function stockModulationBody(prefix: 'trem' | 'autopan'): NativeBuiltinBody {
+    return stockScalarBody([
+        [`${prefix}-rate`, 'rate_hz'],
+        [`${prefix}-depth`, 'depth'],
+        [`${prefix}-shape`, 'shape'],
+    ]);
+}
+
 const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
+    ['builtin-tremolo', stockModulationBody('trem')],
+    ['builtin-autopan', stockModulationBody('autopan')],
+    [
+        'builtin-delay',
+        stockScalarBody([
+            ['delay-time', 'time_ms'],
+            ['delay-feedback', 'feedback'],
+            ['delay-lowcut', 'lowcut_hz'],
+            ['delay-highcut', 'highcut_hz'],
+            ['delay-mix', 'mix'],
+        ]),
+    ],
+    [
+        'builtin-bitcrusher',
+        stockScalarBody([
+            ['crush-bits', 'bits'],
+            ['crush-rate', 'rate'],
+            ['crush-mix', 'mix'],
+        ]),
+    ],
     [
         'builtin-eq',
         {

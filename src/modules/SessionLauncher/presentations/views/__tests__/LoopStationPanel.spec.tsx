@@ -30,9 +30,11 @@ const mocks = vi.hoisted(() => ({
         syncToTransport: true,
         fixedLoopLength: 0,
     },
-    trackState: { tracks: [] as Array<{ id: string; name: string; color: string | null; kind?: string }> },
+    trackState: {
+        tracks: [] as Array<{ id: string; name: string; color: string | null; kind?: string; armed?: boolean }>,
+    },
     transportState: { playheadPosition: 0, timeSignatureNumerator: 4 },
-    toggleRecord: vi.fn(),
+    executeUserAppAction: vi.fn().mockResolvedValue(undefined),
     stopAllSlots: vi.fn(),
     toggleArm: vi.fn(),
     toggleSync: vi.fn(),
@@ -102,7 +104,10 @@ vi.mock('../../../useCases/loopStation/setFixedLoopLength', () => ({
 vi.mock('../../../useCases/loopStation/stopAllSlots', () => ({ stopAllSlots: mocks.stopAllSlots }));
 vi.mock('../../../useCases/loopStation/stopSlot', () => ({ stopSlot: mocks.stopSlot }));
 vi.mock('../../../useCases/loopStation/toggleArm', () => ({ toggleArm: mocks.toggleArm }));
-vi.mock('../../../useCases/loopStation/toggleRecord', () => ({ toggleRecord: mocks.toggleRecord }));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: mocks.executeUserAppAction,
+}));
 vi.mock('../../../useCases/loopStation/toggleSync', () => ({ toggleSync: mocks.toggleSync }));
 vi.mock('../../../useCases/loopStation/triggerScene', () => ({ triggerScene: mocks.triggerScene }));
 vi.mock('../../../useCases/loopStation/triggerSlot', () => ({ triggerSlot: mocks.triggerSlot }));
@@ -189,8 +194,8 @@ describe('LoopStationPanel', () => {
         expect(screen.getByText('No tracks to loop')).toBeInTheDocument();
     });
 
-    it('should trigger toggleRecord when the record button on a slot is clicked', () => {
-        mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null }];
+    it('dispatches Record only for an armed audio track', () => {
+        mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: false }];
         mocks.loopState.slots = [
             {
                 id: 'slot-1',
@@ -206,10 +211,17 @@ describe('LoopStationPanel', () => {
                 fadeBeats: 0,
             },
         ];
+        const unarmed = renderPanel();
+        expect(screen.queryByRole('button', { name: /record or overdub slot 1/i })).not.toBeInTheDocument();
+        unarmed.unmount();
+
+        mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
         renderPanel();
-        const recButton = screen.getByRole('button', { name: /record or overdub slot 1/i });
-        fireEvent.click(recButton);
-        expect(mocks.toggleRecord).toHaveBeenCalledWith('slot-1');
+        fireEvent.click(screen.getByRole('button', { name: /record or overdub slot 1/i }));
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'toggleLoopRecord',
+            payload: { slotId: 'slot-1' },
+        });
     });
 
     it('plays only the clicked slot, leaving the other columns alone', () => {

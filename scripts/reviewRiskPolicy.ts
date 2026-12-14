@@ -150,6 +150,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/cleanupLaneBookkeeping.ts',
     'scripts/cleanupLanes.ts',
     'scripts/confirmReviewRepairs.ts',
+    'scripts/customLanePath.ts',
     'scripts/cutRelease.ts',
     'scripts/deliverGithubRest.ts',
     'scripts/deliverLedgerMeasurement.ts',

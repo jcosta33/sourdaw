@@ -95,11 +95,11 @@ export const JOB_NAME_EXPRESSION_PINS: JobPins<string> = {
     'desktop-package-smoke.yml': { packages: 'Desktop packages (${{ matrix.label }})' },
     'heavy-gates.yml': { e2e: 'Affected end-to-end ${{ matrix.id }}' },
     'nightly.yml': {
-        unit: 'Unit suite ${{ matrix.shard }}/4',
+        unit: 'Unit suite ${{ matrix.shard }}/6',
         e2e: 'End-to-end ${{ matrix.shard }}/12',
         'e2e-coverage': 'End-to-end coverage ${{ matrix.shard }}/12',
     },
-    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/4' },
+    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/6' },
 };
 
 type WorkflowRecord = Readonly<Record<string, unknown>>;

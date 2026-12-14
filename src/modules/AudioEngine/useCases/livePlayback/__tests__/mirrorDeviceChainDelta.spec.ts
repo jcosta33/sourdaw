@@ -634,7 +634,7 @@ describe('mirrorDeviceChainDelta', () => {
     it('leaves the pass in flight alone when the device that joined has no native body', async () => {
         await mirrorDeviceChainDelta({
             before: track([device('eq'), device('comp')]),
-            after: track([device('eq'), device('comp'), device('pan', { type: 'builtin-autopan' })]),
+            after: track([device('eq'), device('comp'), device('flanger', { type: 'builtin-flanger' })]),
         });
 
         expect(vi.mocked(rearmNativeLiveAutomationWriterInPlace)).not.toHaveBeenCalled();

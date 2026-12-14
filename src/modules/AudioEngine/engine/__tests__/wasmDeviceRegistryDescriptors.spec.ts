@@ -230,6 +230,92 @@ describe('wasmDeviceRegistry descriptors', () => {
             expect(requestRuntimeRecovery).toHaveBeenCalledOnce();
             expect(requestRuntimeRecovery).toHaveBeenCalledWith(placeholder);
         });
+
+        it('aborts a pending load cleanly without warning when destroy rejects the ready handshake', async () => {
+            const readiness = Promise.withResolvers<Record<string, unknown>>();
+            const destroy = vi.fn(() => {
+                readiness.reject(new Error('FermenterNode destroyed before ready'));
+            });
+            const result: FermenterNodeResult = {
+                ...makeFermenterResult(),
+                destroy,
+                ready: readiness.promise,
+            };
+            factoryMocks.createFermenterNode.mockResolvedValue(result);
+            const abortController = new AbortController();
+            const deps = createDeps({
+                deviceType: 'fermenter',
+                deviceId: 'fermenter-aborted',
+                signal: abortController.signal,
+            });
+
+            const { loadPromise } = requireDescriptor('fermenter').create(deps);
+            await Promise.resolve();
+            abortController.abort();
+            await loadPromise;
+
+            expect(destroy).toHaveBeenCalledOnce();
+            expect(deps.onLoaded).not.toHaveBeenCalled();
+            expect(factoryMocks.loggerWarn).not.toHaveBeenCalled();
+        });
+
+        it('suppresses failure warnings when ready rejects synchronously inside an earlier abort listener', async () => {
+            const readiness = Promise.withResolvers<Record<string, unknown>>();
+            const result: FermenterNodeResult = {
+                ...makeFermenterResult(),
+                ready: readiness.promise,
+            };
+            factoryMocks.createFermenterNode.mockResolvedValue(result);
+            const abortController = new AbortController();
+            abortController.signal.addEventListener(
+                'abort',
+                () => {
+                    readiness.reject(new Error('FermenterNode destroyed before ready'));
+                },
+                { once: true }
+            );
+            const deps = createDeps({
+                deviceType: 'fermenter',
+                deviceId: 'fermenter-aborted-race',
+                signal: abortController.signal,
+            });
+
+            const { loadPromise } = requireDescriptor('fermenter').create(deps);
+            await Promise.resolve();
+            abortController.abort();
+            await loadPromise;
+
+            expect(result.destroy).toHaveBeenCalledOnce();
+            expect(deps.onLoaded).not.toHaveBeenCalled();
+            expect(factoryMocks.loggerWarn).not.toHaveBeenCalled();
+        });
+
+        it('destroys and logs a warning when ready rejects without an abort', async () => {
+            const readiness = Promise.withResolvers<Record<string, unknown>>();
+            const result: FermenterNodeResult = {
+                ...makeFermenterResult(),
+                ready: readiness.promise,
+            };
+            factoryMocks.createFermenterNode.mockResolvedValue(result);
+            const abortController = new AbortController();
+            const deps = createDeps({
+                deviceType: 'fermenter',
+                deviceId: 'fermenter-init-error',
+                signal: abortController.signal,
+            });
+
+            const { loadPromise } = requireDescriptor('fermenter').create(deps);
+            await Promise.resolve();
+            readiness.reject(new Error('wasm init failed'));
+            await loadPromise;
+
+            expect(result.destroy).toHaveBeenCalledOnce();
+            expect(deps.onLoaded).not.toHaveBeenCalled();
+            expect(factoryMocks.loggerWarn).toHaveBeenCalledOnce();
+            expect(factoryMocks.loggerWarn).toHaveBeenCalledWith(
+                '[WebAudioEngine] fermenter failed: Error: wasm init failed'
+            );
+        });
     });
 
     describe('toaster', () => {

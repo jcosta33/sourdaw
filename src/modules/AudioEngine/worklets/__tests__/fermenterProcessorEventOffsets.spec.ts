@@ -130,6 +130,7 @@ class FermenterInstanceMock {
         return pendingEventCount > 0 ? 0 : 3;
     }
     advance_silence(): void {}
+    free(): void {}
 }
 
 vi.mock('../../wasm/daw_dsp.js', () => ({
@@ -366,9 +367,14 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
 
     it('faults once instead of growing without bound under sustained producer overload', async () => {
         const proc = await loadProcessor();
+        const savedHandler = proc.port.onmessage;
+        expect(savedHandler).toBeTypeOf('function');
+        if (!savedHandler) {
+            throw new Error('Expected processor port onmessage handler');
+        }
         const queueCapacity = 32_768;
 
-        for (let index = 0; index <= queueCapacity; index++) {
+        for (let index = 0; index < queueCapacity; index++) {
             send(proc, {
                 type: 'noteOn',
                 note: 60,
@@ -376,9 +382,19 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
                 sampleFrame: index + FRAMES,
             });
         }
-
         expect(proc._queue).toHaveLength(queueCapacity);
+        expect(proc._faulted).toBe(false);
+
+        send(proc, {
+            type: 'noteOn',
+            note: 60,
+            velocity: 100,
+            sampleFrame: queueCapacity + FRAMES,
+        });
+
+        expect(proc._queue).toHaveLength(0);
         expect(proc._faulted).toBe(true);
+        expect(proc.port.onmessage).toBeNull();
         expect(proc.port.postMessage.mock.calls.filter(([message]) => isErrorMessage(message))).toEqual([
             [
                 {
@@ -388,15 +404,18 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
             ],
         ]);
 
-        send(proc, { type: 'noteOn', note: 61, velocity: 100, sampleFrame: queueCapacity + FRAMES + 1 });
-        send(proc, {
-            type: 'init-sab',
-            sab: new SharedArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT),
-            byteOffset: 0,
+        savedHandler({ data: { type: 'noteOn', note: 61, velocity: 100, sampleFrame: queueCapacity + FRAMES + 1 } });
+        savedHandler({
+            data: {
+                type: 'init-sab',
+                sab: new SharedArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT),
+                byteOffset: 0,
+            },
         });
 
-        expect(proc._queue).toHaveLength(queueCapacity);
+        expect(proc._queue).toHaveLength(0);
         expect(proc._telemetryView).toBeNull();
+        expect(proc.process([], [makeChannels(2, FRAMES)])).toBe(false);
         expect(proc.port.postMessage.mock.calls.filter(([message]) => isErrorMessage(message))).toHaveLength(1);
     });
 

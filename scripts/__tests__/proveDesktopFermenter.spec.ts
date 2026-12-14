@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { runGrandBouleBufferComparison } from '../compareDesktopGrandBouleBuffer.ts';
 import { type EditorFamilyDrive } from '../desktopEditorFamilyEvidence.ts';
 import { driveDesktopEditorWorkspace, runWorkspaceGroups } from '../desktopEditorWorkspaceDrive.ts';
 import {
@@ -33,7 +34,15 @@ import { heldReadingsMatch } from '../desktopEditorWorkspacePlayhead.ts';
 import { scaleStep } from '../desktopEditorWorkspaceScale.ts';
 import * as editorSession from '../desktopFermenterDrive.ts';
 import { FermenterDriveError, FERMENTER_OBSERVATIONS, type FermenterDrive } from '../desktopFermenterEvidence.ts';
-import { CaptureReadError } from '../desktopGrandBouleAuditionEvidence.ts';
+import {
+    CaptureReadError,
+    freshAuditionObservations,
+    measureEarlyPreview,
+    measurePreviewCoverage,
+    measureReferencePhase,
+    measureSignalWindow,
+    type AuditionObservations,
+} from '../desktopGrandBouleAuditionEvidence.ts';
 import { readPayloadIdentity } from '../desktopLatencyRecord.ts';
 import {
     captureBuildReceipt,
@@ -176,7 +185,7 @@ const completeFamilyDrive: EditorFamilyDrive = async (_binary, observations) => 
     observations.appQuit = true;
 };
 
-function fixture() {
+function fixture(attempt = '2') {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-fermenter-spec-'));
     tempDirs.push(directory);
     const git = (args: string[]): string =>
@@ -202,7 +211,7 @@ function fixture() {
     const env = {
         GITHUB_SHA: git(['rev-parse', 'HEAD']),
         GITHUB_RUN_ID: '12345678',
-        GITHUB_RUN_ATTEMPT: '2',
+        GITHUB_RUN_ATTEMPT: attempt,
         FERMENTER_CAPTURE_OUTCOME: 'success',
     };
     const receipt = captureBuildReceipt(options, env, true);
@@ -1207,4 +1216,257 @@ describe('bound Grand Boule audition record', () => {
         expect(record.failureCode).toBe('build-receipt-run-mismatch');
         expect(drive).not.toHaveBeenCalled();
     });
+});
+
+const bufferArms = ['held', 'release', 'close'] as const;
+
+function bufferObservation(frames: number): AuditionObservations {
+    const sampleRate = 48000;
+    const tone = (firstFrame: number, length: number, a3: number, c4: number) => ({
+        firstFrame,
+        endFrame: firstFrame + length,
+        sampleRate,
+        values: Array.from({ length }, (_, index) => {
+            const time = (firstFrame + index) / sampleRate;
+            return a3 * Math.sin(2 * Math.PI * 220 * time) + c4 * Math.sin(2 * Math.PI * 261.625565 * time);
+        }),
+    });
+    return {
+        ...freshAuditionObservations(),
+        input: 'BlackHole 2ch',
+        output: 'BlackHole 2ch',
+        trackId: 'grand-boule-track',
+        referenceTrackId: '220hz-track',
+        deviceId: 'grand-boule',
+        appQuit: true,
+        quiet: measureSignalWindow(tone(0, 32768, 0, 0)),
+        trials: bufferArms.map((kind) => {
+            const actionFrame = 70144;
+            const late = tone(69632, 98304, 0.02, kind === 'held' ? 0.002 : 0);
+            return {
+                kind,
+                pressFrame: 32768,
+                scheduled: measureSignalWindow(tone(0, 32768, 0.02, 0)),
+                positive: measureSignalWindow(tone(36864, 32768, 0.02, 0.02)),
+                late: measureSignalWindow(late),
+                early: measureEarlyPreview(late, actionFrame),
+                coverage: measurePreviewCoverage(late),
+                referencePhase: measureReferencePhase(late),
+                actionFrame,
+                nativeCarrier: true,
+                advancing: true,
+            };
+        }),
+        receiverIntegrity: bufferArms.map((kind, index) => ({
+            kind,
+            status: 'complete',
+            reason: null,
+            events: 800,
+            peakBufferUsage: 0.3,
+            onData: 300,
+            provideInput: 300,
+            fifoFull: 0,
+            underruns: 0,
+            upstream: {
+                status: 'complete',
+                rendererClock: { pid: 1, tid: 2, rendererMs: index * 8000, traceUs: index * 8_000_000 },
+                captureCallbacks: 100,
+                captureBlockSizes: [{ frames, callbacks: 100 }],
+                captureBlockSizesOmitted: 0,
+                faultCount: 0,
+                faults: [],
+            },
+        })),
+    };
+}
+
+async function comparisonFixture(attempt = '1') {
+    const { options, env, tracked } = fixture(attempt);
+    const scheduled = {
+        ...env,
+        RUNNER_ENVIRONMENT: 'github-hosted',
+        GITHUB_EVENT_NAME: 'schedule',
+        GITHUB_REF: 'refs/heads/main',
+    };
+    const baseline = join(options.checkout, 'canonical-audition.json');
+    const observations = bufferObservation(128);
+    observations.trials[1]!.referencePhase = null;
+    const canonical = await runGrandBouleAuditionProof(options, env, {
+        hostSupported: true,
+        async drive(_binary, o) {
+            Object.assign(o, observations);
+        },
+    });
+    expect(canonical).toMatchObject({
+        scope: 'packaged-grand-boule-output-audition',
+        verdict: 'failed',
+        failureCode: 'reference-continuity-invalid',
+    });
+    expect(canonical).not.toHaveProperty('requestedReceiverSink');
+    writeFileSync(baseline, JSON.stringify(canonical));
+    return { options: { ...options, baseline }, scheduled, canonical, tracked };
+}
+
+describe('scheduled BlackHole buffer comparison', () => {
+    it('writes the standalone diagnostic on refused admission and refuses to write it at the baseline path', () => {
+        const { options, env } = fixture();
+        const script = fileURLToPath(new URL('../compareDesktopGrandBouleBuffer.ts', import.meta.url));
+        const baseline = join(options.checkout, 'canonical-audition.json');
+        const diagnostic = join(options.checkout, 'buffer-comparison.json');
+        const run = (output: string) =>
+            spawnSync(
+                process.execPath,
+                [script, '--baseline', baseline, '--receipt', options.receipt, '--json', output],
+                {
+                    cwd: options.checkout,
+                    env: { ...process.env, ...env, GITHUB_SHA: 'invalid' },
+                    encoding: 'utf8',
+                }
+            );
+
+        expect(run(baseline).status).toBe(2);
+        expect(() => readFileSync(baseline)).toThrow();
+
+        const result = run(diagnostic);
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('Grand Boule buffer comparison: inconclusive.');
+        const record: unknown = JSON.parse(readFileSync(diagnostic, 'utf8'));
+        expect(record).toMatchObject({
+            diagnostic: 'inconclusive',
+            scope: 'packaged-grand-boule-buffer-comparison',
+            requestedReceiverSink: 'none',
+            audition: { verdict: 'not-run', failureCode: 'invalid-run-identity', build: null },
+        });
+        expect(record).not.toHaveProperty('verdict');
+        expect(() => readFileSync(baseline)).toThrow();
+    });
+
+    it.each([
+        ['self-hosted', 'schedule', 'refs/heads/main', '1'],
+        ['github-hosted', 'workflow_dispatch', 'refs/heads/main', '1'],
+        ['github-hosted', 'schedule', 'refs/heads/other', '1'],
+        ['github-hosted', 'schedule', 'refs/heads/main', '2'],
+    ])('refuses runner=%s event=%s ref=%s attempt=%s before launch', async (host, event, ref, attempt) => {
+        const { options, scheduled } = await comparisonFixture(attempt);
+        const drive = vi.fn();
+        const result = await runGrandBouleBufferComparison(
+            options,
+            { ...scheduled, RUNNER_ENVIRONMENT: host, GITHUB_EVENT_NAME: event, GITHUB_REF: ref },
+            { hostSupported: true, drive }
+        );
+        expect(result).toMatchObject({
+            diagnostic: 'inconclusive',
+            audition: { verdict: 'not-run', failureCode: 'buffer-comparison-not-scheduled-hosted-main' },
+        });
+        expect(drive).not.toHaveBeenCalled();
+    });
+
+    it.each(['scope', 'schema', 'expected-run', 'build-source', 'executable-digest', 'payload-digest', 'quit'])(
+        'rejects a baseline with foreign %s before launch',
+        async (kind) => {
+            const { options, scheduled, canonical } = await comparisonFixture();
+            const build = canonical.build!;
+            const changes = {
+                scope: { scope: 'packaged-grand-boule-buffer-comparison' },
+                schema: { schemaVersion: 2 },
+                'expected-run': { expected: { ...canonical.expected, runId: '4321' } },
+                'build-source': { build: { ...build, sourceSha: 'a'.repeat(40) } },
+                'executable-digest': { build: { ...build, executableSha256: 'a'.repeat(64) } },
+                'payload-digest': { build: { ...build, payloadSha256: 'a'.repeat(64) } },
+                quit: { observations: { ...canonical.observations, appQuit: false } },
+            };
+            writeFileSync(options.baseline, JSON.stringify({ ...canonical, ...changes[kind as keyof typeof changes] }));
+            const drive = vi.fn();
+            const result = await runGrandBouleBufferComparison(options, scheduled, { hostSupported: true, drive });
+            expect(result).toMatchObject({
+                diagnostic: 'inconclusive',
+                baselineSha256: null,
+                audition: { verdict: 'not-run', failureCode: 'buffer-comparison-baseline-invalid' },
+            });
+            expect(drive).not.toHaveBeenCalled();
+        }
+    );
+
+    it('does not launch a second app when the canonical buffer measurement is incomplete', async () => {
+        const { options, scheduled, canonical } = await comparisonFixture();
+        canonical.observations.receiverIntegrity.pop();
+        writeFileSync(options.baseline, JSON.stringify(canonical));
+        const drive = vi.fn();
+        const result = await runGrandBouleBufferComparison(options, scheduled, { hostSupported: true, drive });
+        expect(result).toMatchObject({
+            diagnostic: 'inconclusive',
+            audition: { verdict: 'not-run', failureCode: 'buffer-comparison-baseline-unmeasured' },
+        });
+        expect(drive).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { change: 'larger buffer', diagnostic: 'improved-in-this-pair', verdict: 'proven', code: null },
+        { change: 'unchanged', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: '256 frames', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: 'mixed', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: 'omitted', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: 'wrong callback total', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        {
+            change: 'same failure',
+            diagnostic: 'failure-reproduced',
+            verdict: 'failed',
+            code: 'reference-continuity-invalid',
+        },
+        {
+            change: 'different failure',
+            diagnostic: 'inconclusive',
+            verdict: 'failed',
+            code: 'receiver-integrity-invalid',
+        },
+        { change: 'changed checkout', diagnostic: 'inconclusive', verdict: 'failed', code: 'checkout-changed' },
+    ])(
+        'records $change as $diagnostic while retaining the strict B verdict',
+        async ({ change, diagnostic, verdict, code }) => {
+            const { options, scheduled, canonical, tracked } = await comparisonFixture();
+            const bytes = readFileSync(options.baseline);
+            const observations = bufferObservation(change === 'unchanged' ? 128 : 512);
+            const trace = observations.receiverIntegrity[1]!.upstream!;
+            if (change === '256 frames') {
+                for (const arm of observations.receiverIntegrity) {
+                    arm.upstream!.captureBlockSizes[0]!.frames = 256;
+                }
+            } else if (change === 'mixed') {
+                trace.captureBlockSizes = [
+                    { frames: 512, callbacks: 99 },
+                    { frames: 128, callbacks: 1 },
+                ];
+            } else if (change === 'omitted') {
+                trace.captureBlockSizesOmitted = 1;
+            } else if (change === 'wrong callback total') {
+                trace.captureBlockSizes[0]!.callbacks = 99;
+            } else if (change === 'same failure') {
+                observations.trials[1]!.referencePhase = null;
+            } else if (change === 'different failure') {
+                observations.receiverIntegrity[1]!.underruns = 1;
+            }
+            const drive = vi.fn(async (_binary: string, o: AuditionObservations) => {
+                Object.assign(o, observations);
+                if (change === 'changed checkout') {
+                    writeFileSync(tracked, 'changed after drive');
+                }
+            });
+            const result = await runGrandBouleBufferComparison(options, scheduled, { hostSupported: true, drive });
+            expect(result).toMatchObject({
+                scope: 'packaged-grand-boule-buffer-comparison',
+                requestedFrames: 512,
+                requestedReceiverSink: 'none',
+                sampleRate: 48000,
+                diagnostic,
+                baselineSha256: createHash('sha256').update(bytes).digest('hex'),
+                audition: { verdict, failureCode: code, build: canonical.build, observations },
+            });
+            expect(result).not.toHaveProperty('verdict');
+            expect(drive).toHaveBeenCalledExactlyOnceWith(
+                join(options.app, 'Contents/MacOS/Sourdaw'),
+                expect.any(Object)
+            );
+            expect(readFileSync(options.baseline)).toEqual(bytes);
+        }
+    );
 });

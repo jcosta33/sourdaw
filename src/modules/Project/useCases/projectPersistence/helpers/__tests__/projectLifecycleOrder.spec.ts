@@ -27,6 +27,11 @@ const record = vi.hoisted(() => (step: string) => () => {
     calls.push(step);
 });
 
+vi.mock('#/modules/SessionLauncher/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/SessionLauncher/useCases')>()),
+    resetLoopStationForProject: vi.fn(record('SessionLauncher.resetLoopStationForProject')),
+}));
+
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     resetArrangementStoresForProject: vi.fn(record('Arrangement.resetArrangementStoresForProject')),
@@ -125,6 +130,7 @@ const STORE_WRITES = {
  * Project's own stores and before any transport or device store is reset.
  */
 const FULL_RESET_ORDER = [
+    'SessionLauncher.resetLoopStationForProject',
     'Arrangement.resetArrangementStoresForProject',
     'Project.arrangementStore',
     'Project.missingMediaStore',

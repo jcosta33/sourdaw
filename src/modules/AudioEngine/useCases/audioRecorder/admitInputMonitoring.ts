@@ -1,5 +1,6 @@
 import { startInputMonitoring as startInputMonitoringRepo } from '../../repositories/audioRecorder/inputMonitoring';
 import { captureInputMonitoringProjectRootIdentity } from '../../stores/inputMonitoringProjectAccess';
+import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 import { inputMonitoringAdmissions, type Admission, type ReadIntent } from './inputMonitoringAdmission';
 
@@ -21,6 +22,10 @@ export function admitInputMonitoring(
         return Promise.resolve(false);
     }
     const requestedInputId = captureInputId === undefined ? intent.inputId : captureInputId;
+    const usesDefaultOn = requestedInputId === null && intent.inputMonitoring === 'on';
+    if (!usesDefaultOn) {
+        retireNativeInputMonitoring(trackId, 'retarget');
+    }
     const admission: Admission = {
         selectorInputId: intent.inputId,
         captureInputId: requestedInputId,
@@ -37,7 +42,23 @@ export function admitInputMonitoring(
         }
         return current.canAttach === false ? 'retain' : true;
     };
+    function handOffDefaultGrant(): void {
+        if (!usesDefaultOn || inputMonitoringAdmissions.get(trackId) !== admission) {
+            return;
+        }
+        const current = readAuthorizedIntent();
+        if (
+            current?.inputMonitoring === 'on' &&
+            current.inputId === admission.selectorInputId &&
+            current.canAttach !== false
+        ) {
+            retireNativeInputMonitoring(trackId, 'renew-default');
+        }
+    }
     return startInputMonitoringRepo(trackId, requestedInputId, isCurrent).then((opened) => {
+        if (opened) {
+            handOffDefaultGrant();
+        }
         if (!opened && inputMonitoringAdmissions.get(trackId) === admission) {
             const current = readAuthorizedIntent();
             // A held retarget can outlive its cancelled old grant. Keep its

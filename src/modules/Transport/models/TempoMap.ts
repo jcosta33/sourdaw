@@ -570,3 +570,24 @@ export function splitRangeAtTempoChanges(
         toBeat: boundaries[index + 1]!,
     }));
 }
+
+/** Return the one BPM governing the entire half-open range, when it is flat. */
+export function getConstantTempoInRange(
+    changes: readonly TempoChange[],
+    fromBeat: number,
+    toBeat: number,
+    defaultTempo: number
+): number | null {
+    if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || fromBeat >= toBeat) {
+        return null;
+    }
+    const sorted = sortTempoChanges(changes);
+    const tempo = getTempoAtBeatFromSorted(sorted, fromBeat, defaultTempo);
+    for (const range of splitRangeAtTempoChanges(changes, fromBeat, toBeat)) {
+        const { startTempo, active, target } = getSegmentShape(sorted, range.fromBeat, defaultTempo);
+        if (startTempo !== tempo || (active?.curve === 'linear' && target && target.tempo !== active.tempo)) {
+            return null;
+        }
+    }
+    return tempo;
+}

@@ -1,14 +1,11 @@
+import { DEFAULT_KNEAD_CLIP_SETTINGS } from '../models/KneadClipDefaults';
 import { kneadStore, type KneadClipState } from '../stores/kneadStore';
 
 function defaultClipState(clipId: string): KneadClipState {
     return {
         clipId,
         blobs: [],
-        retuneSpeedMs: 25,
-        toleranceCents: 25,
-        toleranceTimeMs: 30,
-        humanizePercent: 40,
-        formantPreserve: true,
+        ...DEFAULT_KNEAD_CLIP_SETTINGS,
     };
 }
 

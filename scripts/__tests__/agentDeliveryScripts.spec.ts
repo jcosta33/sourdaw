@@ -520,6 +520,9 @@ function runPackageRoute(repository: string, args: string[]): string {
 
 function trustedPublishFixture(root: string, policy: string): void {
     mkdirSync(join(root, 'scripts'), { recursive: true });
+    for (const path of trustedDependencyPaths('lane:publish')) {
+        writeFileSync(join(root, path), 'export {};\n', { flag: 'wx' });
+    }
     writeFileSync(
         join(root, 'package.json'),
         JSON.stringify({
@@ -541,15 +544,6 @@ function trustedPublishFixture(root: string, policy: string): void {
     );
     writeFileSync(join(root, 'scripts/githubAppIdentity.ts'), 'export const publishingPermission = "ordinary";\n');
     writeFileSync(join(root, 'scripts/prContract.ts'), PR_CONTRACT_TRUSTED_ENV_STUB);
-    for (const path of [
-        ...stackSummarySources,
-        'scripts/tokenBearingChildPlacement.ts',
-        'scripts/isolatedGitTransport.ts',
-        'scripts/testInstructions.ts',
-        'scripts/testInstructionVocabulary.ts',
-    ]) {
-        writeFileSync(join(root, path), 'export {};\n');
-    }
     runGit(root, ['init', '-b', 'main']);
     runGit(root, ['config', 'user.name', 'Fixture']);
     runGit(root, ['config', 'user.email', 'fixture@example.com']);
@@ -1201,6 +1195,7 @@ describe('package scripts and gitignore', () => {
             'scripts/canonicalRecord.ts',
             'scripts/cleanupLaneBookkeeping.ts',
             'scripts/cleanupLanes.ts',
+            'scripts/customLanePath.ts',
             'scripts/deliveryGit.ts',
             'scripts/deliveryLockLegacyIncidents.ts',
             'scripts/deliveryRemoteInspection.ts',
@@ -1369,6 +1364,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/canonicalRecord.ts',
                     'scripts/cleanupLaneBookkeeping.ts',
                     'scripts/cleanupLanes.ts',
+                    'scripts/customLanePath.ts',
                     'scripts/deliveryGit.ts',
                     'scripts/deliveryLockLegacyIncidents.ts',
                     'scripts/deliveryRemoteInspection.ts',
@@ -1619,6 +1615,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
                     'scripts/publishLane.ts',
+                    'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
@@ -2593,6 +2590,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',

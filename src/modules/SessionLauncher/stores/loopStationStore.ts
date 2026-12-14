@@ -7,7 +7,7 @@
 
 import { createStore } from '#/infra/store/createStore';
 
-export type LoopSlotState = 'empty' | 'recording' | 'playing' | 'overdubbing' | 'stopped';
+export type LoopSlotState = 'empty' | 'waiting' | 'recording' | 'finishing' | 'playing' | 'overdubbing' | 'stopped';
 
 export type LoopLayer = {
     id: string;
@@ -33,6 +33,8 @@ export type LoopSlot = {
     state: LoopSlotState;
     /** Loop duration in beats (set after first recording) */
     lengthBeats: number;
+    /** Resident cache identity for the committed first pass. */
+    audioBufferId?: string;
     /** Overdub layers */
     layers: LoopLayer[];
     /** Number of times the loop has repeated */

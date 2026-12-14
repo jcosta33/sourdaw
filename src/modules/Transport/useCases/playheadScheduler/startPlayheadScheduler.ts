@@ -56,6 +56,7 @@ import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
 import { panicYeastRuntime } from '../transportControls/panicYeastRuntime';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
+import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
@@ -413,6 +414,7 @@ export function startPlayheadScheduler(
     // here too: the count must describe the same epoch the store position
     // does, or a backwards capture bounds at the wrong traversal.
     playheadClockRef.generation = schedulerGeneration;
+    schedulerSession.browserPreviewClock = null;
     playheadWrapCountRef.current = 0;
     playheadClockRef.pendingLoopSeam = null;
     schedulerSession.lastScheduledBeat = state.playheadPosition - INITIAL_HIGH_WATER_OFFSET_BEATS;
@@ -484,6 +486,7 @@ export function startPlayheadScheduler(
         if (!initial && initialSchedulingAnchor !== undefined && now < initialSchedulingAnchor) {
             return;
         }
+        schedulerSession.observeTempoPreviewClock?.();
         const nativeCaptureBeat = readNativeEngineCursorBeats();
         const captureRead = readCapture();
         const browserCapture = captureRead.carrier === 'browser';
@@ -832,7 +835,7 @@ export function startPlayheadScheduler(
                 current.tempo
             );
             newPosition = current.loopStart + positiveModulo(wrappedPastSeam - current.loopStart, loopLength);
-            advanceSchedulerDiscontinuityEpoch();
+            advanceSchedulerDiscontinuityEpoch(!reemitAfterEdit);
             rackDiscontinuity = true;
             // Anchor the next window at the seam itself. The gate is inclusive
             // at its lower bound, so `loopStart` exactly — nudging below it
@@ -885,7 +888,7 @@ export function startPlayheadScheduler(
             // pass instead of scheduling across it.
             const wrappedUpTo = projectedSeam.wrappedUpTo;
 
-            advanceSchedulerDiscontinuityEpoch();
+            advanceSchedulerDiscontinuityEpoch(!reemitAfterEdit);
             rackDiscontinuity = true;
             tickStartPosition = current.loopStart;
             // The handover between the two windows happens between their
@@ -1078,6 +1081,8 @@ export function startPlayheadScheduler(
             if (!rackDiscontinuity) {
                 advanceSchedulerDiscontinuityEpoch();
                 rackDiscontinuity = true;
+            } else {
+                advancePreviewRelocationEpoch();
             }
         }
 
@@ -1147,6 +1152,12 @@ export function startPlayheadScheduler(
             }
             playheadClockRef.beat = publishedBeat;
             playheadClockRef.audioTimeSeconds = now;
+            schedulerSession.browserPreviewClock = {
+                relocationEpoch: schedulerSession.previewRelocationEpoch,
+                loop: current.isLooping ? { start: current.loopStart, end: current.loopEnd } : null,
+                tempo: current.tempo,
+                tempoChanges: liveChanges,
+            };
             // A late wrap (or the seam-edit re-anchor) commits its wrapped position
             // this tick, so the published beat above is the first wrapped one and
             // the wrap count moves with it, before a seam the wrapped pass
@@ -1716,8 +1727,7 @@ export function startPlayheadScheduler(
                 sources,
                 current,
                 initial ? initialSchedulingAnchor : undefined,
-                unfrozeMidiMedia,
-                trackId
+                { mediaOwnerTransition: unfrozeMidiMedia, onlyTrackId: trackId }
             );
             retireSupersededMidiMedia([track], ctx, audio, frozen, sources);
         }
@@ -1850,7 +1860,7 @@ export function startPlayheadScheduler(
                     dyingBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    { mediaOwnerTransition }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(dyingBufferPool, seam.passHighWater, seam.passUpTo, bufferInput);
@@ -1940,7 +1950,7 @@ export function startPlayheadScheduler(
                     incomingBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    { mediaOwnerTransition }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(
@@ -2014,7 +2024,10 @@ export function startPlayheadScheduler(
                     windowBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    {
+                        mediaOwnerTransition,
+                        rollingSchedulingAnchor: !initial && !current.isLooping ? eventSchedulingAnchor : undefined,
+                    }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(

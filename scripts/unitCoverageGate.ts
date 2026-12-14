@@ -384,7 +384,7 @@ export async function mergeUnitCoverage(
 ): Promise<number[]> {
     const names = Array.from({ length: unitCoverageShardCount }, (_, index) => `shard-${index + 1}.json`);
     if (readdirSync(input).sort().join('\0') !== names.join('\0')) {
-        throw new Error('Coverage requires exactly one report from each of the four unit shards');
+        throw new Error('Coverage requires exactly one report from each of the six unit shards');
     }
     const sourceRoots = new Set<string>();
     const shards: ShardCoverage[] = names.map((name, index) => {

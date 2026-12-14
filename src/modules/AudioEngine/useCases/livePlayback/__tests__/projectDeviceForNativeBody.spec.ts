@@ -198,7 +198,7 @@ describe('projectDeviceForNativeBody', () => {
     });
 
     it('returns a device of a type the engine builds no body for exactly as it stands', () => {
-        const device = createDevice({ id: 'device-a', type: 'builtin-autopan', parameterValues: { oscEngine: 2 } });
+        const device = createDevice({ id: 'device-a', type: 'builtin-flanger', parameterValues: { oscEngine: 2 } });
 
         expect(projectDeviceForNativeBody(device)).toBe(device);
     });
@@ -299,7 +299,7 @@ describe('projectDeviceForNativeBody', () => {
         });
 
         projectDeviceForNativeBody(
-            createDevice({ id: 'device-a', type: 'builtin-autopan', deviceState: A_DEVICE_STATE })
+            createDevice({ id: 'device-a', type: 'builtin-flanger', deviceState: A_DEVICE_STATE })
         );
 
         expect(called).toBe(false);

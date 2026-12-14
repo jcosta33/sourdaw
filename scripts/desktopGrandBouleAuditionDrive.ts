@@ -499,7 +499,8 @@ async function observeTrials(
 
 export async function driveDesktopGrandBouleAudition(
     binary: string,
-    observations: AuditionObservations
+    observations: AuditionObservations,
+    captureLatency?: number
 ): Promise<void> {
     try {
         assert.equal(audio(['-c', '-t', 'output']), DEVICE);
@@ -540,7 +541,7 @@ export async function driveDesktopGrandBouleAudition(
         try {
             capture = await step(
                 'admit BlackHole media capture',
-                () => captureGrandBouleBlackHole(page, allowHiddenDefault),
+                () => captureGrandBouleBlackHole(page, allowHiddenDefault, captureLatency),
                 STEP_TIMEOUT_MS
             );
         } catch (error) {

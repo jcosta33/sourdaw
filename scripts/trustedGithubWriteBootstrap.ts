@@ -183,6 +183,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/canonicalRecord.ts',
         'scripts/cleanupLaneBookkeeping.ts',
         'scripts/cleanupLanes.ts',
+        'scripts/customLanePath.ts',
         'scripts/deliveryGit.ts',
         'scripts/deliveryLockLegacyIncidents.ts',
         'scripts/deliveryRemoteInspection.ts',
@@ -244,6 +245,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     'lane:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/publishLane.ts',
+        'scripts/customLanePath.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/isolatedGitTransport.ts',
@@ -261,6 +263,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/syncParentLane.ts',
         'scripts/publishLane.ts',
+        'scripts/customLanePath.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/isolatedGitTransport.ts',

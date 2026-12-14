@@ -45,7 +45,9 @@ credentials after the check. When the primary check fails, report the blocker.
    existing claim or overlap. Inspect live diffs and trace changed inputs to generated fields.
    Apply root [lane limits and overlap rules](../../../AGENTS.md#delivery).
 2. Open `pnpm lane:open [issue] [slug] --type <type> --model <model>` with the
-   author's actual model. This opens the lane from `origin/main` and stamps author identity.
+   author's actual model. For a host-selected location, add `--path <absolute-checkout-path>`
+   and attach the printed checkout. Omitting the option uses `.agents/worktrees/`. The command
+   opens the lane from `origin/main` and stamps author identity.
    For a dependent lane add `--stack-on <absolute-parent-lane>`.
    If opening prints a guidance warning, read the instructions at the named lane revision before proceeding.
 3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Verify the claim

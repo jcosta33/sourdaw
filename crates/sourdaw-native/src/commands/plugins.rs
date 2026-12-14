@@ -4147,6 +4147,9 @@ fn release_then_retire_engine_plugin(
     engine
         .remove_plugin(engine_plugin_id)
         .map_err(PluginCommandError::Engine)?;
+    // Scheduler retirement purges its detector edge even if the preceding
+    // fenced chain release was refused.
+    registry.clear_detector_for_effect(engine_plugin_id);
     Ok(reports)
 }
 

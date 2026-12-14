@@ -15,6 +15,7 @@ use std::sync::Arc;
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
+use crate::plugin_slot::{DetectorBinding, DetectorInput};
 use crate::scheduler::StripPeak;
 use triple_buffer::{Input, Output};
 
@@ -51,6 +52,56 @@ pub enum RouteTarget {
     Master,
     Bus(usize),
     Track(usize),
+}
+
+/// The stereo source channel copied to the detector input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DetectorSourceChannel {
+    Left,
+    Right,
+}
+
+/// One ordering edge and its already resolved detector binding.
+#[derive(Clone, Copy, Debug)]
+pub struct DetectorRoute {
+    pub source: RouteTarget,
+    pub source_channel: DetectorSourceChannel,
+    pub target: RouteTarget,
+    pub effect_id: usize,
+    pub port: DetectorPort,
+}
+
+/// The resolved live binding and, for CLAP, the independent offline port ID.
+#[derive(Clone, Copy, Debug)]
+pub enum DetectorPort {
+    Clap {
+        port_id: u32,
+        layout: u64,
+        channel: usize,
+    },
+    Vst3 {
+        token: u64,
+    },
+}
+
+impl DetectorPort {
+    fn binding(self) -> DetectorBinding {
+        match self {
+            Self::Clap {
+                layout, channel, ..
+            } => DetectorBinding::Clap { layout, channel },
+            Self::Vst3 { token } => DetectorBinding::Vst3 { token },
+        }
+    }
+}
+
+impl DetectorRoute {
+    fn tap(self, left: &[f32], right: &[f32], scratch: &mut [f32]) {
+        scratch.copy_from_slice(match self.source_channel {
+            DetectorSourceChannel::Left => left,
+            DetectorSourceChannel::Right => right,
+        });
+    }
 }
 
 /// Where on the channel strip a send takes its signal.
@@ -1323,6 +1374,12 @@ pub struct StripSend {
     delay: Box<CompensationDelay>,
 }
 
+/// A stereo slice of the current device capture block.
+pub(crate) struct MonitorInput<'a> {
+    pub(crate) left: &'a [f32],
+    pub(crate) right: &'a [f32],
+}
+
 /// One track: an input sum, clips, a device chain, a solo gate, sends, a fader,
 /// a mute, a panner, and an output.
 ///
@@ -1350,6 +1407,8 @@ pub struct StripSend {
 /// exactly as on web.
 pub struct TimelineTrack {
     id: usize,
+    monitors_input: bool,
+    owns_source: bool,
     input_left: Vec<f32>,
     input_right: Vec<f32>,
     clips: Vec<Box<TimelineClip>>,
@@ -1396,6 +1455,8 @@ impl TimelineTrack {
     pub fn new(id: usize) -> Box<Self> {
         Box::new(Self {
             id,
+            monitors_input: false,
+            owns_source: true,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
             input_right: vec![0.0; MAX_CALLBACK_FRAMES],
             clips: Vec::with_capacity(MAX_TRACK_CLIPS),
@@ -1595,7 +1656,14 @@ impl TimelineBus {
 /// than owning it.
 pub(crate) trait DeviceChain {
     /// Run one effect over the chain signal, which it transforms in place.
-    fn run_device(&mut self, effect_id: usize, left: &mut [f32], right: &mut [f32], frames: usize);
+    fn run_device(
+        &mut self,
+        effect_id: usize,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        detector: Option<DetectorInput<'_>>,
+    );
 
     /// Run one generator: it produces its own material into the cleared
     /// scratch pair the caller sums in, and holds the chain signal passing
@@ -1864,6 +1932,8 @@ pub struct TimelineGraph {
     mix_in_degree: Vec<usize>,
     /// Kahn ready-queue scratch for a mix-order rebuild.
     mix_ready: Vec<usize>,
+    detector_route: Option<DetectorRoute>,
+    detector_scratch: Vec<f32>,
     master_gain: RampedParam,
     master_fader: MasterFader,
     scratch_left: Vec<f32>,
@@ -1912,6 +1982,8 @@ impl TimelineGraph {
             mix_order: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_in_degree: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_ready: Vec::with_capacity(MIX_NODE_CAPACITY),
+            detector_route: None,
+            detector_scratch: vec![0.0; MAX_CALLBACK_FRAMES],
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
             scratch_left: vec![0.0; MAX_CALLBACK_FRAMES],
@@ -1943,6 +2015,8 @@ impl TimelineGraph {
             mix_order: Vec::new(),
             mix_in_degree: Vec::new(),
             mix_ready: Vec::new(),
+            detector_route: None,
+            detector_scratch: Vec::new(),
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
             scratch_left: Vec::new(),
@@ -2058,6 +2132,12 @@ impl TimelineGraph {
         };
 
         let track = self.tracks.remove(index);
+        if self.detector_route.is_some_and(|route| {
+            let strip = RouteTarget::Track(id);
+            route.source == strip || route.target == strip
+        }) {
+            self.detector_route = None;
+        }
         let _ = self.rebuild_mix_order();
         Some(track)
     }
@@ -2084,8 +2164,66 @@ impl TimelineGraph {
         };
 
         let bus = self.buses.remove(index);
+        if self.detector_route.is_some_and(|route| {
+            let strip = RouteTarget::Bus(id);
+            route.source == strip || route.target == strip
+        }) {
+            self.detector_route = None;
+        }
         let _ = self.rebuild_mix_order();
         Some(bus)
+    }
+
+    pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
+        if self
+            .detector_route
+            .is_some_and(|route| route.effect_id == effect_id)
+        {
+            self.set_detector_route(None);
+        }
+    }
+
+    pub(crate) fn set_detector_route(&mut self, route: Option<DetectorRoute>) {
+        if let Some(route) = route {
+            if self.detector_route.is_some() {
+                self.diagnostics.record_id_collision();
+                return;
+            }
+            let source = self.strip_chain(route.source);
+            let target = self
+                .strip_chain(route.target)
+                .and_then(|chain| chain.first());
+            if !source.is_some_and(<[_]>::is_empty)
+                || !target.is_some_and(|entry| {
+                    entry.effect_id == route.effect_id && entry.kind == DeviceKind::Effect
+                })
+            {
+                self.diagnostics.record_unknown_target();
+                return;
+            }
+        }
+        let previous = std::mem::replace(&mut self.detector_route, route);
+        if !self.rebuild_mix_order() {
+            self.detector_route = previous;
+            self.diagnostics.record_routing_cycle_refused();
+            let _ = self.rebuild_mix_order();
+        }
+    }
+
+    fn strip_chain(&self, target: RouteTarget) -> Option<&[ChainEntry]> {
+        match target {
+            RouteTarget::Master => None,
+            RouteTarget::Track(id) => self
+                .tracks
+                .iter()
+                .find(|track| track.id == id)
+                .map(|track| track.chain.as_slice()),
+            RouteTarget::Bus(id) => self
+                .buses
+                .iter()
+                .find(|bus| bus.id == id)
+                .map(|bus| bus.chain.as_slice()),
+        }
     }
 
     pub(crate) fn set_track_output(&mut self, id: usize, target: RouteTarget) {
@@ -2116,6 +2254,23 @@ impl TimelineGraph {
             self.diagnostics.record_routing_cycle_refused();
             let _ = self.rebuild_mix_order();
         }
+    }
+
+    pub(crate) fn set_track_input_monitoring(&mut self, id: usize, enabled: bool) {
+        let Some(track) = self.track_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        track.monitors_input = enabled;
+    }
+
+    pub(crate) fn release_track_input_carrier(&mut self, id: usize) {
+        let Some(track) = self.track_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        track.monitors_input = false;
+        track.owns_source = false;
     }
 
     pub(crate) fn set_track_mute(&mut self, id: usize, muted: bool) {
@@ -2209,6 +2364,7 @@ impl TimelineGraph {
         };
 
         track.chain.remove(index);
+        self.clear_detector_for_effect(effect_id);
         true
     }
 
@@ -2255,6 +2411,7 @@ impl TimelineGraph {
         };
 
         bus.chain.remove(index);
+        self.clear_detector_for_effect(effect_id);
         true
     }
 
@@ -2640,18 +2797,28 @@ impl TimelineGraph {
         acyclic
     }
 
-    /// Every strip `node` feeds: its output, and each bus one of its sends
-    /// lands on. A bus's sends are edges exactly as a track's are, so a send
+    /// Every strip `node` feeds: its output, each bus one of its sends lands on,
+    /// and the strip receiving its detector signal. A bus's sends are edges
+    /// exactly as a track's are, so a send
     /// from a bus into a bus that already feeds it is refused as a cycle by the
     /// same walk, and the bus it lands on is ordered after it.
     fn for_each_successor(&self, node: usize, track_count: usize, mut visit: impl FnMut(usize)) {
-        let (output, sends) = if node < track_count {
+        let (strip, output, sends) = if node < track_count {
             let track = &self.tracks[node];
-            (track.output, &track.sends)
+            (RouteTarget::Track(track.id), track.output, &track.sends)
         } else {
             let bus = &self.buses[node - track_count];
-            (bus.output, &bus.sends)
+            (RouteTarget::Bus(bus.id), bus.output, &bus.sends)
         };
+        if let Some(route) = self.detector_route.filter(|route| strip == route.source) {
+            visit_route_target(
+                route.target,
+                &self.tracks,
+                &self.buses,
+                track_count,
+                &mut visit,
+            );
+        }
         visit_route_target(output, &self.tracks, &self.buses, track_count, &mut visit);
         for send in sends {
             visit_route_target(
@@ -2863,8 +3030,8 @@ impl TimelineGraph {
         &mut self,
         block_start: u64,
         frames: usize,
-        render_clips: bool,
-        pass: LoopPass,
+        clip_pass: Option<LoopPass>,
+        monitor: Option<MonitorInput<'_>>,
         devices: &mut impl DeviceChain,
         master_left: &mut [f32],
         master_right: &mut [f32],
@@ -2873,6 +3040,8 @@ impl TimelineGraph {
             tracks,
             buses,
             mix_order,
+            detector_route,
+            detector_scratch,
             scratch_left,
             scratch_right,
             generator_left,
@@ -2885,8 +3054,20 @@ impl TimelineGraph {
             ..
         } = self;
 
+        let detector_scratch = if detector_route.is_some() {
+            &mut detector_scratch[..frames]
+        } else {
+            &mut []
+        };
+        detector_scratch.fill(0.0);
+
         for track in tracks.iter_mut() {
-            track.clear_input(frames);
+            if let Some(input) = monitor.as_ref().filter(|_| track.monitors_input) {
+                track.input_left[..frames].copy_from_slice(input.left);
+                track.input_right[..frames].copy_from_slice(input.right);
+            } else {
+                track.clear_input(frames);
+            }
         }
         for bus in buses.iter_mut() {
             bus.clear_input(frames);
@@ -2902,26 +3083,34 @@ impl TimelineGraph {
                         let track = &mut tracks[index];
                         left.copy_from_slice(&track.input_left[..frames]);
                         right.copy_from_slice(&track.input_right[..frames]);
-                        render_track_source(
-                            track,
-                            block_start,
-                            frames,
-                            render_clips.then_some(pass),
-                            left,
-                            right,
-                            &mut source_left[..frames],
-                            &mut source_right[..frames],
-                        );
+                        if track.owns_source {
+                            render_track_source(
+                                track,
+                                block_start,
+                                frames,
+                                clip_pass,
+                                left,
+                                right,
+                                &mut source_left[..frames],
+                                &mut source_right[..frames],
+                            );
+                        }
                     }
 
+                    let target = RouteTarget::Track(tracks[index].id);
                     run_device_chain(
                         &tracks[index].chain,
                         devices,
                         frames,
                         left,
                         right,
-                        &mut generator_left[..frames],
-                        &mut generator_right[..frames],
+                        (
+                            &mut generator_left[..frames],
+                            &mut generator_right[..frames],
+                        ),
+                        detector_route
+                            .filter(|route| route.target == target)
+                            .map(|route| (route, &*detector_scratch)),
                     );
 
                     {
@@ -2985,6 +3174,9 @@ impl TimelineGraph {
                         // and solo hand it silence or the glide toward it,
                         // never nothing — so the ring keeps pace with the
                         // strip.
+                        if let Some(route) = detector_route.filter(|route| route.source == target) {
+                            route.tap(left, right, detector_scratch);
+                        }
                         track.output_delay.run(left, right, frames);
                         // What this strip hands its route, after the fader,
                         // pan, mute and output delay above — the same pair
@@ -3018,14 +3210,20 @@ impl TimelineGraph {
 
                     // The bus's inserts run over its summed input and ahead of its
                     // fader, which is where a track's chain sits on its own strip.
+                    let target = RouteTarget::Bus(buses[index].id);
                     run_device_chain(
                         &buses[index].chain,
                         devices,
                         frames,
                         left,
                         right,
-                        &mut generator_left[..frames],
-                        &mut generator_right[..frames],
+                        (
+                            &mut generator_left[..frames],
+                            &mut generator_right[..frames],
+                        ),
+                        detector_route
+                            .filter(|route| route.target == target)
+                            .map(|route| (route, &*detector_scratch)),
                     );
 
                     // Solo-in-place, ahead of both send taps, matching the
@@ -3076,6 +3274,9 @@ impl TimelineGraph {
                     // track's output line is: mute and solo hand the line
                     // silence or the glide toward it, never nothing, so
                     // nothing above skips the line.
+                    if let Some(route) = detector_route.filter(|route| route.source == target) {
+                        route.tap(left, right, detector_scratch);
+                    }
                     buses[index].output_delay.run(left, right, frames);
 
                     route_sum(
@@ -3108,8 +3309,8 @@ impl TimelineGraph {
         self.render_on_pass(
             block_start,
             frames,
-            render_clips,
-            LoopPass::Entry,
+            render_clips.then_some(LoopPass::Entry),
+            None,
             devices,
             master_left,
             master_right,
@@ -3294,12 +3495,20 @@ fn run_device_chain(
     frames: usize,
     left: &mut [f32],
     right: &mut [f32],
-    generator_left: &mut [f32],
-    generator_right: &mut [f32],
+    (generator_left, generator_right): (&mut [f32], &mut [f32]),
+    detector: Option<(DetectorRoute, &[f32])>,
 ) {
     for entry in chain {
         match entry.kind {
-            DeviceKind::Effect => devices.run_device(entry.effect_id, left, right, frames),
+            DeviceKind::Effect => {
+                let detector = detector
+                    .filter(|(route, _)| route.effect_id == entry.effect_id)
+                    .map(|(route, samples)| DetectorInput {
+                        binding: route.port.binding(),
+                        samples,
+                    });
+                devices.run_device(entry.effect_id, left, right, frames, detector);
+            }
             DeviceKind::Generator => {
                 generator_left.fill(0.0);
                 generator_right.fill(0.0);
@@ -3643,6 +3852,7 @@ mod tests {
             _left: &mut [f32],
             _right: &mut [f32],
             _frames: usize,
+            _detector: Option<DetectorInput<'_>>,
         ) {
         }
 
@@ -3656,6 +3866,16 @@ mod tests {
             _frames: usize,
         ) {
         }
+    }
+
+    #[test]
+    fn a_vacated_graph_can_render_without_detector_scratch() {
+        let mut graph = TimelineGraph::vacated();
+        let mut left = [0.25; 4];
+        let mut right = [-0.5; 4];
+        graph.render(0, 4, false, &mut NoDevices, &mut left, &mut right);
+        assert_eq!(left, [0.25; 4]);
+        assert_eq!(right, [-0.5; 4]);
     }
 
     /// Runs one scaling effect and one generator that emits a constant,
@@ -3674,6 +3894,7 @@ mod tests {
             left: &mut [f32],
             right: &mut [f32],
             frames: usize,
+            _detector: Option<DetectorInput<'_>>,
         ) {
             if effect_id != self.scaler_id {
                 return;

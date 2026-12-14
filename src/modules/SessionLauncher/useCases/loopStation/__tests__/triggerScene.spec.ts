@@ -1,109 +1,85 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type LoopSlot, type LoopStationState } from '../../../stores/loopStationStore';
-import { loopStationStore } from '../../../stores/loopStationStore';
+import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
 import { triggerScene } from '../triggerScene';
+import { triggerSlot } from '../triggerSlot';
 
-const loopStationStoreMock = vi.hoisted(() => ({
-    value: null as import('../../../stores/loopStationStore').LoopStationState | null,
-    set: vi.fn<(state: import('../../../stores/loopStationStore').LoopStationState) => void>(),
+vi.mock('../triggerSlot', () => ({
+    triggerSlot: vi.fn((id: string) =>
+        loopStationStore.update(
+            (state) =>
+                state && {
+                    ...state,
+                    slots: state.slots.map((slot) => (slot.id === id ? { ...slot, state: 'playing' } : slot)),
+                }
+        )
+    ),
 }));
 
-vi.mock('../../../stores/loopStationStore', () => ({
-    loopStationStore: loopStationStoreMock,
-}));
-
-function emptyLoopState(): LoopStationState {
+function makeSlot(id: string, column: number, state: LoopSlot['state']): LoopSlot {
     return {
-        slots: [],
-        sceneCount: 8,
-        activeScene: 0,
-        armed: false,
-        syncToTransport: true,
-        fixedLoopLength: 0,
+        id,
+        trackId: 't1',
+        row: 0,
+        column,
+        state,
+        lengthBeats: 4,
+        loopCount: 0,
+        volume: 1,
+        quantize: true,
+        fadeBeats: 0.125,
+        layers:
+            state === 'empty' ? [] : [{ id: `layer-${id}`, layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
     };
 }
 
 describe('triggerScene', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        loopStationStore.set({
+            slots: [],
+            sceneCount: 8,
+            activeScene: 0,
+            armed: false,
+            syncToTransport: true,
+            fixedLoopLength: 0,
+        });
     });
 
-    it('sets activeScene', () => {
-        loopStationStoreMock.value = emptyLoopState();
-
+    it('does not publish when no session is loaded', () => {
+        loopStationStore.set(null);
         triggerScene(3);
-
-        expect(loopStationStore.set).toHaveBeenCalledWith(expect.objectContaining({ activeScene: 3 }));
+        expect(loopStationStore.value).toBeNull();
     });
 
-    it('does not update the store when no session is loaded', () => {
-        loopStationStoreMock.value = null;
-
-        triggerScene(3);
-
-        expect(loopStationStore.set).not.toHaveBeenCalled();
-    });
-
-    it('starts the triggered slot, stops other playing slots, and leaves the rest untouched', () => {
-        const triggeredWithLayers: LoopSlot = {
-            id: 'slot-a',
-            trackId: 't1',
-            row: 0,
-            column: 3,
-            state: 'stopped',
-            lengthBeats: 4,
-            layers: [{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
-            loopCount: 0,
-            volume: 1,
-            quantize: true,
-            fadeBeats: 0.125,
-        };
-        const triggeredWithoutLayers: LoopSlot = { ...triggeredWithLayers, id: 'slot-b', state: 'empty', layers: [] };
-        const otherColumnPlaying: LoopSlot = { ...triggeredWithLayers, id: 'slot-c', column: 1, state: 'playing' };
-        const otherColumnIdle: LoopSlot = { ...triggeredWithLayers, id: 'slot-d', column: 1, state: 'empty' };
-
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [triggeredWithLayers, triggeredWithoutLayers, otherColumnPlaying, otherColumnIdle],
-        };
-
-        triggerScene(3);
-
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.activeScene).toBe(3);
-        expect(next.slots.find((s) => s.id === 'slot-a')!.state).toBe('playing');
-        expect(next.slots.find((s) => s.id === 'slot-b')!.state).toBe('empty');
-        expect(next.slots.find((s) => s.id === 'slot-c')!.state).toBe('stopped');
-        expect(next.slots.find((s) => s.id === 'slot-d')!.state).toBe('empty');
-    });
-
-    it('stops an overdubbing slot in another scene, matching stopAllSlots (F6)', () => {
-        // Regression for F6: triggerScene previously demoted only
-        // state === 'playing' slots in other columns, leaving an overdubbing
-        // slot in a different scene running (red LED) after the switch.
-        const overdubbingElsewhere: LoopSlot = {
-            id: 'slot-e',
-            trackId: 't1',
-            row: 0,
-            column: 1,
-            state: 'overdubbing',
-            lengthBeats: 4,
-            layers: [{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
-            loopCount: 0,
-            volume: 1,
-            quantize: true,
-            fadeBeats: 0.125,
-        };
-
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [overdubbingElsewhere],
-        };
-
-        triggerScene(3);
-
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots.find((s) => s.id === 'slot-e')!.state).toBe('stopped');
+    it('publishes one scene snapshot with the launched and retired slots', () => {
+        loopStationStore.set({
+            ...loopStationStore.value!,
+            slots: [
+                makeSlot('recorded', 3, 'stopped'),
+                makeSlot('empty', 3, 'empty'),
+                makeSlot('playing', 1, 'playing'),
+                makeSlot('overdub', 1, 'overdubbing'),
+            ],
+        });
+        const subscriber = vi.fn();
+        const unsubscribe = loopStationStore.subscribe(subscriber);
+        try {
+            triggerScene(3);
+            expect(triggerSlot).toHaveBeenCalledExactlyOnceWith('recorded');
+            expect(subscriber).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    activeScene: 3,
+                    slots: [
+                        expect.objectContaining({ id: 'recorded', state: 'playing' }),
+                        expect.objectContaining({ id: 'empty', state: 'empty' }),
+                        expect.objectContaining({ id: 'playing', state: 'stopped' }),
+                        expect.objectContaining({ id: 'overdub', state: 'stopped' }),
+                    ],
+                })
+            );
+        } finally {
+            unsubscribe();
+        }
     });
 });

@@ -15,6 +15,7 @@ import { levainStore } from '#/modules/Levain/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences, updatePreferences } from '#/modules/Preferences/useCases';
 import { proofStore } from '#/modules/Proof/stores';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
 import { defaultToasterState, toasterStore } from '#/modules/Toaster/stores';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
@@ -110,11 +111,44 @@ type Expectation = {
 const GRAND_BOULE_DEVICE_ID = 'outgoing-grand-boule';
 
 /**
- * What the pre-registry `resetModuleStoresToDefault` did to each module, keyed
- * by the module that owns it, read off that code rather than off the
- * registration it is checked against.
+ * Expected reset effects by owner, covering the pre-registry behavior and the
+ * Loop Station reset. The expectations are independent of the registration
+ * they check.
  */
 const RESET_EXPECTATIONS: Record<string, readonly Expectation[]> = {
+    SessionLauncher: [
+        {
+            dirty: () => {
+                const state = loopStationStore.value;
+                if (!state) {
+                    throw new Error('Loop Station state is missing before the project reset');
+                }
+                loopStationStore.set({
+                    ...state,
+                    activeScene: 2,
+                    slots: [
+                        {
+                            id: 'outgoing-loop-slot',
+                            trackId: 'outgoing-audio-track',
+                            row: 0,
+                            column: 2,
+                            state: 'empty',
+                            lengthBeats: 0,
+                            layers: [],
+                            loopCount: 0,
+                            volume: 1,
+                            quantize: true,
+                            fadeBeats: 0.125,
+                        },
+                    ],
+                });
+            },
+            verify: () => {
+                expect(loopStationStore.value?.slots).toEqual([]);
+                expect(loopStationStore.value?.activeScene).toBe(0);
+            },
+        },
+    ],
     Arrangement: [
         {
             dirty: () => undefined,
@@ -442,7 +476,7 @@ describe('project lifecycle preservation', () => {
         midiLearnStore.set({ mappingsSchemaVersion: 1, mappings: [], isLearning: false, learningTarget: null });
     });
 
-    it('registers a reset for exactly the modules a project switch reset before the registry', () => {
+    it('registers exactly the expected project reset owners', () => {
         expect(registeredModules('resetForProject')).toEqual(new Set(Object.keys(RESET_EXPECTATIONS)));
     });
 
@@ -450,7 +484,7 @@ describe('project lifecycle preservation', () => {
         expect(registeredModules('hydrateFromProjectData')).toEqual(new Set(Object.keys(HYDRATE_EXPECTATIONS)));
     });
 
-    it('leaves every module where the pre-registry reset left it', () => {
+    it('applies the expected project reset for every registered owner', () => {
         const expectations = Object.values(RESET_EXPECTATIONS).flat();
         for (const { dirty } of expectations) {
             dirty();

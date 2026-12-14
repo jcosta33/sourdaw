@@ -7,6 +7,7 @@
  * Messages from main thread:
  *   { type: 'init' }
  *   { type: 'init-sab', sab: SharedArrayBuffer, byteOffset: number }
+ *   { type: 'dispose' }
  *   { type: 'noteOn', note, velocity, sampleFrame? }
  *   { type: 'noteOff', note, sampleFrame? }
  *   { type: 'param', name, value }
@@ -124,9 +125,7 @@ type NoteExpressionMsg = {
     slide: number;
     sampleFrame?: number;
 };
-type FermenterMsg =
-    | { type: 'init' }
-    | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
+type FermenterControlMsg =
     | { type: 'noteOn'; note: number; velocity: number; sampleFrame?: number; channel?: number }
     | { type: 'noteOff'; note: number; sampleFrame?: number; channel?: number }
     | NoteExpressionMsg
@@ -134,6 +133,12 @@ type FermenterMsg =
     | { type: 'param'; name: string; value: number }
     | { type: 'paramAutomation'; paramId: number; segments: ParamAutomationSegment[] }
     | { type: 'patch'; patch: Record<string, number | number[]> };
+
+type FermenterMsg =
+    | { type: 'init' }
+    | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
+    | { type: 'dispose' }
+    | FermenterControlMsg;
 
 type FermenterScheduledEvent =
     | { type: 'noteOn'; note: number; velocity: number; sampleFrame: number; channel?: number }
@@ -160,11 +165,33 @@ function queuedEventComesBefore(left: FermenterQueued, right: FermenterQueued): 
     return left.queueSequence < right.queueSequence;
 }
 
+function silenceOutput(outputs: Float32Array[][]): void {
+    const output = outputs[0];
+    if (!output) {
+        return;
+    }
+    for (let channel = 0; channel < output.length; channel++) {
+        output[channel]?.fill(0);
+    }
+}
+
+function safeFreeInstance(instance: FermenterInstance | null): void {
+    if (!instance) {
+        return;
+    }
+    try {
+        instance.free();
+    } catch (error) {
+        console.error('FermenterProcessor instance free failed:', error);
+    }
+}
+
 class FermenterProcessor extends AudioWorkletProcessor {
     _instance: FermenterInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
     _faulted = false;
+    _disposed = false;
     _schedulingMode: FermenterSchedulingMode;
     _queue: FermenterQueued[] = [];
     _nextQueueSequence = 0;
@@ -185,11 +212,16 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this._schedulingMode = resolveSchedulingMode(args[0]);
         let wasmModule = resolveProcessorWasmModule(args[0]);
         this.port.onmessage = (event: MessageEvent<FermenterMsg>) => {
-            if (this._faulted) {
+            if (this._isTerminated()) {
                 return;
             }
             const msg = event.data;
             try {
+                if (msg.type === 'dispose') {
+                    wasmModule = null;
+                    this._dispose();
+                    return;
+                }
                 if (msg.type === 'init') {
                     if (this._ready) {
                         return;
@@ -197,8 +229,9 @@ class FermenterProcessor extends AudioWorkletProcessor {
                     if (!wasmModule) {
                         throw new TypeError('FermenterProcessor requires a compiled WASM module');
                     }
-                    this._initWasm(wasmModule);
+                    const moduleToInit = wasmModule;
                     wasmModule = null;
+                    this._initWasm(moduleToInit);
                 } else if (msg.type === INIT_SAB_MESSAGE_TYPE) {
                     this._telemetryView = new Float32Array(msg.sab, msg.byteOffset, TELEMETRY_SLOT_FLOATS);
                     this._telemetrySeqView = new Int32Array(msg.sab, msg.byteOffset, TELEMETRY_SLOT_FLOATS);
@@ -210,20 +243,65 @@ class FermenterProcessor extends AudioWorkletProcessor {
                 // Same policy as the process() catch below. A throw at the wasm
                 // boundary may leave the instance trapped, and a trap carries no
                 // message, so it cannot be told apart from a recoverable error.
-                // Reporting only while `!_ready` left a post-startup fault in a
-                // worklet console, with the device still accepting work after.
-                console.error('FermenterProcessor error:', error);
-                this._faulted = true;
-                this.port.postMessage({
-                    type: 'error',
-                    message: error instanceof Error ? error.message : String(error),
-                });
+                // Terminate the 0-input processor cleanly so it stops rendering.
+                wasmModule = null;
+                this._fault(error);
             }
         };
     }
 
+    _isTerminated(): boolean {
+        return this._disposed || this._faulted;
+    }
+
+    _clearRuntimeState(): FermenterInstance | null {
+        this._queue.length = 0;
+        this._nextQueueSequence = 0;
+        this._paramAutomation.length = 0;
+        this._telemetryView = null;
+        this._telemetrySeqView = null;
+        this._lastPublishedLifecycleState = null;
+        this._outLeftView = new WasmView();
+        this._outRightView = new WasmView();
+        const instance = this._instance;
+        this._instance = null;
+        this._memory = null;
+        this.port.onmessage = null;
+        return instance;
+    }
+
+    _dispose(): void {
+        if (this._disposed) {
+            return;
+        }
+        this._disposed = true;
+        this._ready = false;
+        const instance = this._clearRuntimeState();
+        safeFreeInstance(instance);
+        this.port.close();
+    }
+
+    _fault(error: unknown): void {
+        if (this._isTerminated()) {
+            return;
+        }
+        this._faulted = true;
+        this._ready = false;
+        const message = error instanceof Error ? error.message : String(error);
+        console.error('FermenterProcessor error:', error);
+        // ADR 0052: never call `free()` on an engine that may be trapped —
+        // `daw-dsp` aborts on panic over one shared singleton allocator heap,
+        // and freeing inside a faulting render quantum is not RT-safe.
+        this._clearRuntimeState();
+        this.port.postMessage({ type: 'error', message });
+        this.port.close();
+    }
+
     _initWasm(wasmModule: WebAssembly.Module): void {
         const wasmExports = initSync({ module: wasmModule });
+        if (this._isTerminated()) {
+            return;
+        }
         this._memory = wasmExports.memory;
         this._instance = new FermenterInstance(sampleRate, 32);
         this._ready = true;
@@ -287,7 +365,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
         return first;
     }
 
-    _handleMessage(msg: FermenterMsg): void {
+    _handleMessage(msg: FermenterControlMsg): void {
         if (msg.type === 'paramAutomation') {
             if (
                 !Number.isInteger(msg.paramId) ||
@@ -328,17 +406,12 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this._dispatch(msg);
     }
 
-    _dispatch(msg: FermenterMsg | FermenterQueued): void {
+    _dispatch(msg: FermenterControlMsg | FermenterQueued): void {
         const inst = this._instance;
         if (!inst) {
             return;
         }
         switch (msg.type) {
-            // Both are consumed by the constructor's port handler and never
-            // reach the dispatcher; listed so the switch stays exhaustive.
-            case 'init':
-            case INIT_SAB_MESSAGE_TYPE:
-                break;
             case 'noteOn':
                 inst.note_on_with_channel(msg.note, msg.velocity, msg.channel ?? 0);
                 break;
@@ -516,8 +589,9 @@ class FermenterProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-        if (this._faulted) {
-            return this._ready;
+        if (this._isTerminated()) {
+            silenceOutput(outputs);
+            return false;
         }
         if (!this._ready) {
             return true;
@@ -582,9 +656,9 @@ class FermenterProcessor extends AudioWorkletProcessor {
             // waveform. Skipped entirely when no slot was supplied.
             this._publishTelemetry(outL, outR, frames, lifecycleState);
         } catch (error) {
-            this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
-            return true;
+            silenceOutput(outputs);
+            this._fault(error);
+            return false;
         }
 
         return true;

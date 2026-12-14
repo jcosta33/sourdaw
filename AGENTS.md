@@ -42,8 +42,8 @@ leave behind, with enough detail for a new session to act.
 
 ## Worktrees
 
-One change, one owned lane under `.agents/worktrees/`, one PR. Edit tracked files only in that lane
-and run local checks there. Keep ordinary check outputs in the lane or the designated
+One change, one owned lane, one PR. The default lane directory is `.agents/worktrees/`. Edit tracked
+files and run local checks only in the owned lane. Keep ordinary check outputs in the lane or the designated
 [artifact workspace](#artifacts). Keep scratch files and check outputs containing unpublished or
 secret work in the artifact workspace. Stash, processes, disk, and author locks are shared across
 worktrees.
@@ -53,7 +53,9 @@ files (including review bundles and their caller documents), and safe fast-forwa
 of `main` with `origin/main`. Keep loose files out of the primary.
 
 - Survey live lanes, PRs and overlaps before opening. Open with
-  `pnpm lane:open [issue] [slug] --type <type> --model <model>`. Use the actual author model and a
+  `pnpm lane:open [issue] [slug] --type <type> --model <model>`. When the host specifies a checkout
+  location, pass `--path <absolute-checkout-path>` to the same command and attach the printed
+  checkout. Use the actual author model and a
   conventional PR title type. The command locks the new lane as `active:sourdaw-author` without
   minting an App token or running `gh`. Claim bound issues immediately with
   `pnpm issue:claim <issue>` from the protected primary. Bound PRs close their issue by default.

@@ -23,9 +23,11 @@ use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, RecordState};
 use daw_engine::midi::channel_message_shedding::push_keeping_held_events;
 use daw_engine::midi_fx::MidiEventBuffer;
 use daw_engine::plugin_slot::{
-    CaptureInputBlock, MidiChannelMessage, MidiNoteEvent, NativePlugin, TransportState,
+    CaptureInputBlock, DetectorBinding, DetectorInput, MidiChannelMessage, MidiNoteEvent,
+    NativePlugin, TransportState,
 };
 use daw_engine::{CaptureFirstInput, CapturePeriodObservation};
+use daw_plugin_host::traits::ClapDetectorBinding;
 use daw_plugin_host::{
     signal_pending_process_refusal, HostMidiEvent, HostMidiMessage, HostParameterUpdate,
     HostTransport, HostedPluginRuntime, HostedRuntime, PluginError, PluginParameter,
@@ -2324,6 +2326,18 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
         midi_events: &[MidiNoteEvent],
         transport: &TransportState,
     ) {
+        self.process_with_detector(left, right, num_samples, midi_events, transport, None);
+    }
+
+    fn process_with_detector(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        num_samples: usize,
+        midi_events: &[MidiNoteEvent],
+        transport: &TransportState,
+        detector: Option<DetectorInput<'_>>,
+    ) {
         let n = num_samples.min(MAX_BUFFER);
 
         // Stage the block's deliverable set, oldest first: events kept over
@@ -2363,12 +2377,29 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
             let out_r = &mut self.out_r_scratch;
             {
                 let mut outputs: [&mut [f32]; 2] = [&mut out_l[..n], &mut out_r[..n]];
-                wrapper.process_with_midi_and_parameters(
+                let detector = detector.map(|input| {
+                    (
+                        match input.binding {
+                            DetectorBinding::Clap { layout, channel } => {
+                                daw_plugin_host::HostedDetectorBinding::Clap(ClapDetectorBinding {
+                                    layout,
+                                    channel,
+                                })
+                            }
+                            DetectorBinding::Vst3 { token } => {
+                                daw_plugin_host::HostedDetectorBinding::Vst3(token)
+                            }
+                        },
+                        input.samples,
+                    )
+                });
+                wrapper.process_with_detector(
                     &inputs,
                     &mut outputs,
                     n,
                     &event_buf[..count],
                     &self.pending_parameter_scratch[..parameter_count],
+                    detector,
                 );
             }
             left[..n].copy_from_slice(&out_l[..n]);

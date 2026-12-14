@@ -33,14 +33,13 @@ function indexStripRoutes(topology: readonly AudioGraphCommand[]): ReadonlyMap<s
 
 function downstreamStripIds(
     sourceStripIds: ReadonlySet<string>,
-    topology: readonly AudioGraphCommand[]
+    routes: ReadonlyMap<string, readonly string[]>
 ): ReadonlySet<string> {
     const downstream = new Set<string>();
     if (sourceStripIds.size === 0) {
         return downstream;
     }
 
-    const routes = indexStripRoutes(topology);
     const stripsToVisit = [...sourceStripIds];
     for (const stripId of stripsToVisit) {
         for (const destination of routes.get(stripId) ?? []) {
@@ -54,8 +53,11 @@ function downstreamStripIds(
     return downstream;
 }
 
-export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology: readonly AudioGraphCommand[] = []): void {
+export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology?: readonly AudioGraphCommand[]): void {
+    if (topology) {
+        nativeLiveGraphSession.stripRoutes = indexStripRoutes(topology);
+    }
     nativeLiveGraphSession.carriedStripIds = stripIds;
-    nativeLiveGraphSession.downstreamStripIds = downstreamStripIds(stripIds, topology);
+    nativeLiveGraphSession.downstreamStripIds = downstreamStripIds(stripIds, nativeLiveGraphSession.stripRoutes);
     setNativeCarriedTracks(stripIds);
 }

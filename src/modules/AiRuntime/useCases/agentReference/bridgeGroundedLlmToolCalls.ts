@@ -61,10 +61,10 @@ import {
     createCompiledTargetAdmission,
     type CompiledSelectorTerms,
     type CompiledTargetAdmission,
-    type CompiledTargetAuthority,
     type CompiledTargetCallTerms,
 } from './admitCompiledTargets';
 import { admitCreativeCommandBatch, type CreativeCallAdmission } from './admitCreativeCommandBatch';
+import { admitsCompiledTargetWithoutReferenceResolution } from './admitsCompiledTargetWithoutReferenceResolution';
 import { type BatchLocalActionIdentity } from './BatchLocalActionIdentity';
 import {
     BATCH_LOCAL_BINDING_PATTERN,
@@ -86,7 +86,9 @@ import { bridgeBackingVocalPlatePlan } from './bridgeBackingVocalPlatePlan';
 import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan';
 import { bridgeParallelCompressionBusPlan } from './bridgeParallelCompressionBusPlan';
 import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
+import { buildCompiledNumericPromptScope } from './buildCompiledNumericPromptScope';
 import { clipProtectionReading } from './clipProtectionReading';
+import { collectBatchWrittenValueTargets } from './collectBatchWrittenValueTargets';
 import {
     getSpentCreationBudgetReason,
     SPENT_CREATION_BUDGET_INFIX,
@@ -100,6 +102,8 @@ import {
     type BassProcessingCopyRequestScope,
 } from './getBassProcessingCopyPromptScope';
 import { getBulkDeviceInsertionTrackScope } from './getBulkDeviceInsertionTrackScope';
+import { getCompiledSelectorTermsByCallIndex } from './getCompiledSelectorTermsByCallIndex';
+import { getCompiledTargetRefusalReason } from './getCompiledTargetRefusalReason';
 import {
     getDrumPreviewBranchesPromptScope,
     type DrumPreviewBranchesRequestScope,
@@ -146,7 +150,6 @@ import { getReferencedCancellationAction } from './groundingStrategies/getRefere
 import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
-import { getUniversalTrackControlIntentPhrases } from './groundingStrategies/getUniversalTrackControlIntentPhrases';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
@@ -174,6 +177,7 @@ import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingSt
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
+import { hasCompiledSelectionNumericTrackConflict } from './hasCompiledSelectionNumericTrackConflict';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
 import { popQualifiedLevelScope } from './popQualifiedLevelScope';
@@ -4482,44 +4486,6 @@ function resolveAgentReferenceArray({
     return { status: 'resolved', ids: [...assertedIds] };
 }
 
-function compiledTargetRefusalReason(authority: CompiledTargetAuthority, argument: string): string | null {
-    if (authority.status === 'admitted') {
-        return null;
-    }
-    if (authority.reason === 'protected-or-excluded') {
-        return `Compiled target ${argument} is protected or excluded`;
-    }
-    return `Compiled target ${argument} is not authorized by the user request`;
-}
-
-/**
- * The selector each compiled call's targets came from, keyed by call index across the whole batch:
- * a `match` selector's compiled fields, a set slice's replay fields, or a `where`-only selector's own.
- */
-function getCompiledSelectorTermsByCallIndex(
-    evidence: ArbitraryCommandListEvidence | undefined,
-    callIndexOffset: number
-): ReadonlyMap<number, CompiledSelectorTerms> {
-    const termsByCallIndex = new Map<number, CompiledSelectorTerms>();
-    for (const item of evidence?.items ?? []) {
-        const selector = evidence?.selectors.find((candidate) => candidate.itemId === item.itemId);
-        if (selector === undefined) {
-            continue;
-        }
-        const replay = selector.slice?.selector;
-        const terms: CompiledSelectorTerms = {
-            targetArgument: item.targetArgument,
-            where: selector.where ?? selector.predicate?.where ?? replay?.where,
-            match: selector.predicate?.match ?? replay?.match,
-        };
-        const ownIndexes = Array.from({ length: item.commandCount }, (_, offset) => item.commandStart + offset);
-        for (const commandIndex of new Set([...ownIndexes, ...item.representativeCommandIndexes])) {
-            termsByCallIndex.set(commandIndex + callIndexOffset, terms);
-        }
-    }
-    return termsByCallIndex;
-}
-
 /**
  * The text values a call writes: its string arguments that are not target references, and not the
  * batch-local binding a creation names its result by, which nothing writes.
@@ -4533,15 +4499,6 @@ function getWrittenValueTexts(call: ToolCallResult): string[] {
     );
 }
 
-/**
- * Every text value any call of the batch writes, whatever its action, so neither "Rename Keys to
- * Pads and Vocals to Piano Lead" nor "rename Kick to Snare 2 and set Vocals volume to 75%" reads a
- * written name as a target.
- */
-function getBatchWrittenValueTexts(calls: readonly ToolCallResult[]): string[] {
-    return [...new Set(calls.flatMap(getWrittenValueTexts))];
-}
-
 /** Where the request states the clause a call was grounded in, when that clause has a place in it. */
 function getInstructionRange(
     scope: (ActionPromptScope & Partial<Pick<PromptClauseScope, 'start'>>) | null
@@ -4550,16 +4507,6 @@ function getInstructionRange(
         return undefined;
     }
     return { start: scope.start, end: scope.start + scope.text.length };
-}
-
-function admitsCompilerResolvedTargetWithoutReferenceResolution(actionName: string, prompt: string): boolean {
-    if (actionName === 'renameClip') {
-        return false;
-    }
-    if (actionName === 'muteTrack' || actionName === 'soloTrack') {
-        return getUniversalTrackControlIntentPhrases(prompt).length > 0;
-    }
-    return true;
 }
 
 /**
@@ -5154,8 +5101,9 @@ function groundToolCall({
                     `Compiler-resolved target ${targetRule.argument} does not match the command target contract`
                 );
             }
-            const setRefusal = compiledTargetRefusalReason(
+            const setRefusal = getCompiledTargetRefusalReason(
                 compiledTargetAdmission({
+                    actionName: call.name,
                     argument: targetRule.argument,
                     capability: targetRule.capability,
                     context,
@@ -5284,24 +5232,43 @@ function groundToolCall({
             groundedArguments[targetRule.argument] = assertedValue;
             continue;
         }
+        const dependencyId = typeof dependencyValue === 'string' ? dependencyValue : undefined;
         const compiledTargetAuthority: CompiledTargetCallTerms | null =
             compilerTargetOverride !== undefined && 'stableIds' in compilerTargetOverride
                 ? {
+                      actionName: call.name,
                       argument: targetRule.argument,
                       capability: targetRule.capability,
                       context,
-                      dependencyId: typeof dependencyValue === 'string' ? dependencyValue : undefined,
+                      dependencyId,
                       referenceResolved: false,
                       selectorTerms: compiledSelectorTerms,
                       instruction,
                       targetIds: compilerTargetOverride.stableIds,
                   }
                 : null;
+        const numericPromptScope = buildCompiledNumericPromptScope({
+            actionScope,
+            catalog,
+            compiledTargetAuthority,
+            context,
+            instruction,
+            prompt,
+            promptRole: targetRule.promptRole,
+            targetPrompt,
+            valueTexts: getWrittenValueTexts(call),
+        });
         if (
-            compiledTargetAuthority !== null &&
+            numericPromptScope !== null &&
             compilerTargetOverride !== undefined &&
             'stableIds' in compilerTargetOverride &&
-            admitsCompilerResolvedTargetWithoutReferenceResolution(call.name, prompt)
+            admitsCompiledTargetWithoutReferenceResolution({
+                actionName: call.name,
+                assertedValue,
+                capability: targetRule.capability,
+                ...numericPromptScope,
+                selectorTerms: compiledSelectorTerms,
+            })
         ) {
             if (
                 compilerTargetOverride.cardinality !== 'one' ||
@@ -5315,8 +5282,8 @@ function groundToolCall({
                     `Compiler-resolved target ${targetRule.argument} does not match the command target contract`
                 );
             }
-            const compiledRefusal = compiledTargetRefusalReason(
-                compiledTargetAdmission(compiledTargetAuthority),
+            const compiledRefusal = getCompiledTargetRefusalReason(
+                compiledTargetAdmission(numericPromptScope.compiledTargetAuthority),
                 targetRule.argument
             );
             if (compiledRefusal !== null) {
@@ -5359,7 +5326,7 @@ function groundToolCall({
             assertedId: assertedValue,
             capability: targetRule.capability,
             context,
-            dependencyId: typeof dependencyValue === 'string' ? dependencyValue : undefined,
+            dependencyId,
             excludedIds: [
                 ...(typeof distinctValue === 'string' ? [distinctValue] : []),
                 ...bulkSiblingTargetIds,
@@ -5381,12 +5348,26 @@ function groundToolCall({
             }
             return rejection(index, call.name, `Target ${targetRule.argument} is not grounded in the user request`);
         }
+        if (
+            hasCompiledSelectionNumericTrackConflict({
+                capability: targetRule.capability,
+                compiledTargetAuthority,
+                numericPromptScope,
+                resultEvidence: result.evidence,
+            })
+        ) {
+            return rejection(
+                index,
+                call.name,
+                `Compiled target ${targetRule.argument} is not authorized by the user request`
+            );
+        }
         // An action that resolves compiled targets against the request like a direct call has its
         // naming evidence from that resolution, and still answers to the request's protections.
         const resolvedRefusal =
             compiledTargetAuthority === null
                 ? null
-                : compiledTargetRefusalReason(
+                : getCompiledTargetRefusalReason(
                       compiledTargetAdmission({ ...compiledTargetAuthority, referenceResolved: true }),
                       targetRule.argument
                   );
@@ -8359,7 +8340,20 @@ function bridgeUnrefinedLlmToolCalls(
         compilerExcludedIds,
         prompt,
         requestProtections,
-        valueTexts: getBatchWrittenValueTexts(effectiveCalls),
+        ...collectBatchWrittenValueTargets({
+            calls: effectiveCalls,
+            catalog,
+            compilerTargetOverridesByCallIndex,
+            context,
+            getInstructionRange,
+            getStatedNames,
+            getValueTexts: getWrittenValueTexts,
+            prompt,
+            resolveActionPromptScope,
+            stripBinding: stripBatchLocalBinding,
+            transformCallCount: transformCalls.length,
+            workflowCapabilityId,
+        }),
     });
     let prospectiveContext = context;
     for (const [index, providerCall] of effectiveCalls.entries()) {

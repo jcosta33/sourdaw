@@ -92,6 +92,7 @@ function releaseOrphan(orphan: AudioGraphBackend): void {
     invalidateNativeAuditionMonitoring(false);
     orphan.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
+    nativeLiveGraphSession.inputMonitorTrackIds = [];
 }
 
 function offerNativeSessionRearm(): void {

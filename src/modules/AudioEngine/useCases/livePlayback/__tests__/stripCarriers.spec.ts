@@ -411,13 +411,13 @@ describe('projectStripCarriers', () => {
         const carrier = carrierOf(
             {
                 stripTracks: [
-                    createTrack({ id: 'audio-1', devices: [createDevice({ id: 'd', type: 'builtin-autopan' })] }),
+                    createTrack({ id: 'audio-1', devices: [createDevice({ id: 'd', type: 'builtin-flanger' })] }),
                 ],
             },
             'audio-1'
         );
 
-        expect(carrier).toEqual({ carrier: 'web', reason: 'device builtin-autopan has no native body' });
+        expect(carrier).toEqual({ carrier: 'web', reason: 'device builtin-flanger has no native body' });
     });
 
     it('carries a track whose whole chain the engine builds', () => {

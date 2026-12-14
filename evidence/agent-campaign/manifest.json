@@ -7,10 +7,10 @@
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
-        "digest": "14d6bf3cc4379300979ddf2d2ce105741b2cc4ea0d5cb3546a4ee929619de178"
+        "digest": "9129351c354ded1a5b9b2819921b41199c218504b7363db27c567a1fb7a48a4e"
     },
     "census": {
-        "digest": "77571eb6a8a8fc4ab35ed5c174abe4a3c3b05ab931a40ea0df045fe55a559db2"
+        "digest": "52b56e2c49ab1d47f7606bd0027b8e0716c67e3e297154ecb28fb80eb3dc9925"
     },
     "environment": ["package.json", "pnpm-lock.yaml", "Cargo.lock", "tsconfig.json", "vite.config.ts"],
     "tasks": [
@@ -370,7 +370,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/applicationOwnedToolLoop.spec.ts",
-                    "digest": "0049fa82a5ced6567b69279ccd8aedfab5048a17ed9f720bd1c9c3c2b5c8181a"
+                    "digest": "5ca8449f0835a67611690a92da0ca4e356bef7b6f8c575746c6987578c6a23b4"
                 }
             ]
         },
@@ -518,7 +518,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentToolCatalog.spec.ts",
-                    "digest": "d72a901d30a0c95ac02cb0ccc542fc736fd962aa4474a42dc895ab57f3c51499"
+                    "digest": "ea3de955793c4a8905da21e27b4e995f8144b7f8412c89bb75668c610ba9d361"
                 }
             ]
         },
@@ -682,7 +682,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/wholeProjectVibeMixPlan.spec.ts",
-                    "digest": "84213bfb26d0a7c7ad610e8a9846a80b38e4c9f68b9406a10d55a1181eff9131"
+                    "digest": "71ae251c6b523bfcb29f21726b9282f71f0ca9e84aa1be50360ed05fef75861d"
                 }
             ]
         },

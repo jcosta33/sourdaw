@@ -4,6 +4,7 @@ import {
     readRecordingPublication,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
+    RECORDING_RING_COUNT_LOW_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_HIGH_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX,
@@ -163,6 +164,45 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         proc.process([[new Float32Array([0.5])]]);
 
         expect(publishedSampleZeroFrame(control)).toBe(0);
+    });
+
+    it('publishes stereo as complete left/right pairs across wrap on the same frame clock', () => {
+        const { sab, control, ring } = makeSab(6);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 200);
+        proc.process([[new Float32Array([1, 2]), new Float32Array([-1, -2])]]);
+        vi.stubGlobal('currentFrame', 202);
+        proc.process([[new Float32Array([3, 4]), new Float32Array([-3, -4])]]);
+        send(proc, { type: 'stop' });
+
+        expect(Array.from(ring)).toEqual([4, -4, 2, -2, 3, -3]);
+        expect(publishedCount(control)).toBe(8);
+        expect(publishedSampleZeroFrame(control)).toBe(200);
+        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'stopped', publishedSampleCount: 8 });
+    });
+
+    it('fails instead of publishing a partial stereo quantum', () => {
+        const { sab, control } = makeSab(8);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+        expect(proc.process([[new Float32Array([1, 2])]])).toBe(false);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(0);
+        expect(proc.port.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('rejects a discontinuity rather than dating later stereo frames to the discarded interval', () => {
+        const { sab, control } = makeSab(8);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 300);
+        proc.process([[new Float32Array([1]), new Float32Array([-1])]]);
+        vi.stubGlobal('currentFrame', 302);
+        expect(proc.process([[new Float32Array([2]), new Float32Array([-2])]])).toBe(false);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(2);
+        expect(proc.port.postMessage).not.toHaveBeenCalled();
     });
 
     it('stop sets inactive and acknowledges the final cumulative sample count', () => {
