@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { type Readable } from 'node:stream';
 
 import { type Page } from 'playwright';
 
@@ -141,6 +142,53 @@ function parseObservation(line: string): StartupObservation | null {
     return { operation, phase: 'returned', elapsedMs, status };
 }
 
+function readStartup(stdout: Readable) {
+    const ready = Promise.withResolvers<'ready'>();
+    let pending = '';
+    let discarding = false;
+    let stageCount = 0;
+    const startupTrace: StartupObservation[] = [];
+    function acceptLine(line: string) {
+        if (line === `stage ${stageCount + 1}` && stageCount < STARTUP_STAGES.length) {
+            stageCount += 1;
+            return;
+        }
+        if (line === 'ready') {
+            ready.resolve('ready');
+            return;
+        }
+        const observation = parseObservation(line);
+        if (observation && startupTrace.length < 32) {
+            startupTrace.push(observation);
+        }
+    }
+    stdout.setEncoding('utf8');
+    stdout.on('data', (part: string) => {
+        for (const character of part) {
+            if (character === '\n') {
+                if (!discarding) {
+                    acceptLine(pending);
+                }
+                pending = '';
+                discarding = false;
+                continue;
+            }
+            if (discarding) {
+                continue;
+            }
+            pending += character;
+            if (pending.length > 128) {
+                pending = '';
+                discarding = true;
+            }
+        }
+    });
+    return {
+        ready: ready.promise,
+        snapshot: () => ({ lastStartupStage: STARTUP_STAGES[stageCount - 1] ?? null, trace: startupTrace.slice() }),
+    };
+}
+
 type CaptureResult =
     | { state: 'measured'; pair: ReturnType<typeof compareGrandBouleReferencePair> }
     | {
@@ -177,49 +225,9 @@ export async function captureReferencePair(
     const exited = Promise.withResolvers<{ code: number | null }>();
     child.once('error', () => exited.resolve({ code: null }));
     child.once('close', (code) => exited.resolve({ code }));
-    const ready = Promise.withResolvers<'ready'>();
-    let pending = '';
-    let discarding = false;
-    let stageCount = 0;
-    const startupTrace: StartupObservation[] = [];
-    function acceptLine(line: string) {
-        if (line === `stage ${stageCount + 1}` && stageCount < STARTUP_STAGES.length) {
-            stageCount += 1;
-            return;
-        }
-        if (line === 'ready') {
-            ready.resolve('ready');
-            return;
-        }
-        const observation = parseObservation(line);
-        if (observation && startupTrace.length < 32) {
-            startupTrace.push(observation);
-        }
-    }
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (part: string) => {
-        for (const character of part) {
-            if (character === '\n') {
-                if (!discarding) {
-                    acceptLine(pending);
-                }
-                pending = '';
-                discarding = false;
-                continue;
-            }
-            if (discarding) {
-                continue;
-            }
-            pending += character;
-            if (pending.length > 128) {
-                pending = '';
-                discarding = true;
-            }
-        }
-    });
-    const startup = await within(Promise.race([ready.promise, exited.promise]), TOOL_TIMEOUT_MS);
-    const lastStartupStage = STARTUP_STAGES[stageCount - 1] ?? null;
-    const trace = startupTrace.slice();
+    const reader = readStartup(child.stdout);
+    const startup = await within(Promise.race([reader.ready, exited.promise]), TOOL_TIMEOUT_MS);
+    const { lastStartupStage, trace } = reader.snapshot();
     let endedEarly = false;
     let exit: { code: number | null } | null;
     try {

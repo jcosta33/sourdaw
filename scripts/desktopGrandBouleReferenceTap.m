@@ -161,17 +161,25 @@ static OSStatus disableOutput(AudioObjectID device, AudioDeviceIOProcID proc) {
 
 static OSStatus startInput(Input *input, AudioObjectID device, Capture *capture, bool disableDeviceOutput) {
     input->device = device;
-    if (!disableDeviceOutput) traceEntered("source-create");
+    if (!disableDeviceOutput) {
+        traceEntered("source-create");
+    }
     OSStatus status = AudioDeviceCreateIOProcID(device, captureInput, capture, &input->proc);
-    if (!disableDeviceOutput) traceReturned("source-create", status);
+    if (!disableDeviceOutput) {
+        traceReturned("source-create", status);
+    }
     if (status != noErr) return status;
     if (disableDeviceOutput) {
         status = disableOutput(device, input->proc);
         if (status != noErr) return status;
     }
-    if (!disableDeviceOutput) traceEntered("source-start");
+    if (!disableDeviceOutput) {
+        traceEntered("source-start");
+    }
     status = AudioDeviceStart(device, input->proc);
-    if (!disableDeviceOutput) traceReturned("source-start", status);
+    if (!disableDeviceOutput) {
+        traceReturned("source-start", status);
+    }
     input->running = status == noErr;
     return status;
 }
@@ -179,14 +187,22 @@ static OSStatus startInput(Input *input, AudioObjectID device, Capture *capture,
 static bool endInput(Input *input, bool trace, const char *stopOperation, const char *destroyOperation) {
     OSStatus stoppedStatus = noErr, destroyedStatus = noErr;
     if (input->running) {
-        if (trace) traceEntered(stopOperation);
+        if (trace) {
+            traceEntered(stopOperation);
+        }
         stoppedStatus = AudioDeviceStop(input->device, input->proc);
-        if (trace) traceReturned(stopOperation, stoppedStatus);
+        if (trace) {
+            traceReturned(stopOperation, stoppedStatus);
+        }
     }
     if (input->proc) {
-        if (trace) traceEntered(destroyOperation);
+        if (trace) {
+            traceEntered(destroyOperation);
+        }
         destroyedStatus = AudioDeviceDestroyIOProcID(input->device, input->proc);
-        if (trace) traceReturned(destroyOperation, destroyedStatus);
+        if (trace) {
+            traceReturned(destroyOperation, destroyedStatus);
+        }
     }
     return stoppedStatus == noErr && destroyedStatus == noErr;
 }
@@ -290,13 +306,21 @@ int main(int argc, const char *argv[]) {
         bool sourceClosed = endInput(&source, traceCleanup, "source-stop", "source-destroy");
         if (!receiverClosed || !sourceClosed) _Exit(6);
         if (aggregate) {
-            if (traceCleanup) traceEntered("aggregate-destroy");
+            if (traceCleanup) {
+                traceEntered("aggregate-destroy");
+            }
             OSStatus status = AudioHardwareDestroyAggregateDevice(aggregate);
-            if (traceCleanup) traceReturned("aggregate-destroy", status);
+            if (traceCleanup) {
+                traceReturned("aggregate-destroy", status);
+            }
         }
-        if (traceCleanup) traceEntered("tap-destroy");
+        if (traceCleanup) {
+            traceEntered("tap-destroy");
+        }
         OSStatus tapStatus = AudioHardwareDestroyProcessTap(tap);
-        if (traceCleanup) traceReturned("tap-destroy", tapStatus);
+        if (traceCleanup) {
+            traceReturned("tap-destroy", tapStatus);
+        }
         if (result == 0 && (!writeCapture(argv[3], sourceCapture) || !writeCapture(argv[4], inputCapture))) result = 5;
         free(inputCapture);
         free(sourceCapture);
