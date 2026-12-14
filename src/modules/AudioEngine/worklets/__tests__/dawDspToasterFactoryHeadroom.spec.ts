@@ -19,11 +19,8 @@ const HEADROOM_PEAK = 10 ** (-1 / 20);
 const wasm = initSync({ module: new WebAssembly.Module(readFileSync('public/wasm/daw-dsp/daw_dsp_bg.wasm')) });
 
 const FACTORY_KITS = [
-    ...getToasterPresets()
-        // Metallic Grain's voice and accent calibration is tracked together in #8227.
-        .filter(({ id }) => id !== 'fm-metallic')
-        .map(({ id, name }) => ({ name, state: getToasterPresetDeviceState(id) })),
-    { name: 'newly inserted Plain Bread', state: createDefaultToasterDeviceState() },
+    ...getToasterPresets().map(({ id, name }) => ({ id, name, state: getToasterPresetDeviceState(id) })),
+    { id: 'new-device', name: 'newly inserted Plain Bread', state: createDefaultToasterDeviceState() },
 ] as const;
 
 type Patch = ReturnType<typeof projectToasterKitToNativePatch>;
@@ -85,24 +82,28 @@ function measureAccent(patch: Patch, { rate, order, velocity, routed = [] }: Acc
 }
 
 describe.each([44_100, 48_000, 96_000] as const)('shipped Toaster six-pad accents at %d Hz', (rate) => {
-    it.each(FACTORY_KITS)('leaves 1 dB of headroom and keeps velocity dynamics on $name', ({ state }) => {
-        if (!state) {
-            throw new Error('Expected the factory kit to serialize');
-        }
-        const patch = projectToasterKitToNativePatch({ deviceState: state });
-        for (const order of [SIX_PADS, SIX_PADS.toReversed()]) {
-            const soft = measureAccent(patch, { rate, order, velocity: 36 });
-            const medium = measureAccent(patch, { rate, order, velocity: 80 });
-            const hard = measureAccent(patch, { rate, order, velocity: 127 });
-
-            for (const accent of [soft, medium, hard]) {
-                expect(accent.combinedPeak).toBeLessThanOrEqual(HEADROOM_PEAK);
+    // Metallic Grain's voice and accent calibration is tracked together in #8227.
+    it.each(FACTORY_KITS.filter(({ id }) => id !== 'fm-metallic'))(
+        'leaves 1 dB of headroom and keeps velocity dynamics on $name',
+        ({ state }) => {
+            if (!state) {
+                throw new Error('Expected the factory kit to serialize');
             }
-            expect(soft.parentRms).toBeGreaterThan(0.005);
-            expect(medium.parentRms).toBeGreaterThan(soft.parentRms * 1.2);
-            expect(hard.parentRms).toBeGreaterThan(medium.parentRms * 1.1);
+            const patch = projectToasterKitToNativePatch({ deviceState: state });
+            for (const order of [SIX_PADS, SIX_PADS.toReversed()]) {
+                const soft = measureAccent(patch, { rate, order, velocity: 36 });
+                const medium = measureAccent(patch, { rate, order, velocity: 80 });
+                const hard = measureAccent(patch, { rate, order, velocity: 127 });
+
+                for (const accent of [soft, medium, hard]) {
+                    expect(accent.combinedPeak).toBeLessThanOrEqual(HEADROOM_PEAK);
+                }
+                expect(soft.parentRms).toBeGreaterThan(0.005);
+                expect(medium.parentRms).toBeGreaterThan(soft.parentRms * 1.2);
+                expect(hard.parentRms).toBeGreaterThan(medium.parentRms * 1.1);
+            }
         }
-    });
+    );
 });
 
 it.each([
@@ -150,4 +151,57 @@ it('uses the saved factory gain once on a routed pad and its parent delay', () =
     expect(patch.master_gain).toBe(0.676);
     expect(saved.parentRms / unity.parentRms).toBeCloseTo(0.676, 5);
     expect(saved.tapRms / unity.tapRms).toBeCloseTo(0.676, 5);
+});
+
+const EXTRA_OVERLAPS: Record<string, readonly (readonly number[])[]> = {
+    '808-classic': [[6, 7, 8, 11, 12, 13]],
+    'lofi-crust': [[0, 1, 2, 4, 14, 13]],
+    'minimal-techno': [[0, 1, 2, 4, 14, 5]],
+    'house-classic': [
+        [0, 1, 2, 4, 14, 5],
+        [0, 1, 2, 4, 14, 13],
+    ],
+    'ambient-perc': [
+        [0, 1, 2, 4, 14, 5],
+        [0, 1, 2, 4, 14, 13],
+    ],
+    reggaeton: [[0, 1, 2, 4, 14, 5]],
+    'world-perc': [
+        [0, 1, 2, 4, 14, 11],
+        [0, 1, 2, 4, 14, 12],
+        [0, 1, 2, 4, 14, 13],
+    ],
+    'cinematic-perc': [[0, 1, 2, 4, 14, 5]],
+    'garage-2step': [[0, 1, 2, 4, 14, 5]],
+    afrobeat: [
+        [0, 1, 2, 4, 14, 11],
+        [0, 1, 2, 4, 14, 12],
+        [0, 1, 2, 4, 14, 13],
+    ],
+    'glitch-bread': [[0, 1, 2, 4, 14, 5]],
+    'latin-bread': [
+        [0, 1, 2, 4, 14, 12],
+        [0, 1, 2, 4, 14, 13],
+    ],
+};
+
+describe.each([44_100, 48_000, 96_000])('simultaneous factory overlaps at %d Hz', (rate) => {
+    it.each(FACTORY_KITS)('protects parent and routed outputs on $name', ({ id, state }) => {
+        if (!state) {
+            throw new Error('Expected the factory kit to serialize');
+        }
+        const patch = projectToasterKitToNativePatch({ deviceState: state });
+        const orders = [[0, 1, 2, 4, 14, 15], ...(EXTRA_OVERLAPS[id] ?? [])];
+        for (const order of orders) {
+            let previousRms = 0;
+            for (const velocity of [32, 64, 100, 127]) {
+                const parent = measureAccent(patch, { rate, order, velocity });
+                const routed = measureAccent(patch, { rate, order, velocity, routed: order });
+                expect(parent.combinedPeak, `${id} ${order} velocity ${velocity} parent`).toBeLessThan(HEADROOM_PEAK);
+                expect(routed.combinedPeak, `${id} ${order} velocity ${velocity} routed`).toBeLessThan(HEADROOM_PEAK);
+                expect(parent.parentRms, `${id} ${order} velocity ${velocity} dynamics`).toBeGreaterThan(previousRms);
+                previousRms = parent.parentRms;
+            }
+        }
+    });
 });
