@@ -1045,11 +1045,11 @@ describe('ordinary merge stack synchronization', () => {
             session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
             capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
             run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
                 if (args.includes('fetch') && args.some((arg) => arg.includes(remoteHead))) {
                     git(f.root, 'fetch', remote, unrelatedHead);
                 }
-                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
-                git(options?.cwd ?? childLane, ...local);
             },
         });
         expect(() => port.fetchParent('agent/parent', remoteHead)).not.toThrow();
