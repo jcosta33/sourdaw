@@ -1,8 +1,8 @@
 import { inject } from '#/infra/di/inject';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { AudioEngineToken } from './audioEngineToken';
 
-export const removeSend = inject({ audioEngine })(
+export const removeSend = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function removeSend(sourceTrackId: string, busId: string): void {
             audioEngine.removeSend(sourceTrackId, busId);

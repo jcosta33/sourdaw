@@ -35,7 +35,7 @@ test.describe('Track Management', () => {
         await expect(firstTrackRow).toContainText('Synth Lead');
 
         // Verify there is exactly 1 track named Synth Lead
-        const synthLeadTrackNames = trackList.getByTitle('Double-click to rename').filter({ hasText: 'Synth Lead' });
+        const synthLeadTrackNames = trackList.locator('[data-track-name]').filter({ hasText: 'Synth Lead' });
         await expect(synthLeadTrackNames).toHaveCount(1);
 
         // Wait for rename menu to be fully dismissed

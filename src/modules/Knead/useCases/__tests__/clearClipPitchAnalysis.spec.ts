@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Clip, updateClipInStore } from '#/modules/Arrangement/stores';
-
 import {
     defaultKneadState,
     kneadStore,
@@ -10,28 +8,7 @@ import {
     type PitchContour,
 } from '../../stores/kneadStore';
 import { clearClipPitchAnalysis } from '../clearClipPitchAnalysis';
-
-vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
-    return { ...actual, updateClipInStore: vi.fn() };
-});
-
-function baseClip(): Clip {
-    return {
-        id: 'clip-1',
-        trackId: 'track-1',
-        name: 'Take',
-        startBeat: 0,
-        endBeat: 4,
-        type: 'audio',
-        fadeInBeats: 0,
-        fadeOutBeats: 0,
-        gain: 1,
-        color: '#ffffff',
-        locked: false,
-        muted: false,
-    };
-}
+import { kneadClipOperations } from '../kneadClipOperations';
 
 function contour(lastTimeMs: number): PitchContour {
     return {
@@ -74,8 +51,13 @@ function clipState(clipId: string, blobs: NoteBlob[]): KneadClipState {
     };
 }
 
+const updateState = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateState']>(() => true);
+const updateAudio = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateAudio']>(() => true);
+const captureRootIdentity = (): string => 'test-root';
+
 describe('clearClipPitchAnalysis', () => {
     beforeEach(() => {
+        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
         vi.clearAllMocks();
         kneadStore.set({
             ...defaultKneadState,
@@ -121,21 +103,15 @@ describe('clearClipPitchAnalysis', () => {
     // is the declared `ClipKneadState` shape (#2571), not the store-shaped state
     // the clear built — reverting the projection would put the 7-key store shape
     // back on the clip.
-    it('mirrors the cleared blobs onto the clip as the declared ClipKneadState shape', () => {
+    it('passes cleared blobs as the declared ClipKneadState shape', () => {
         clearClipPitchAnalysis('clip-1');
 
-        expect(updateClipInStore).toHaveBeenCalledTimes(1);
-        const [clipId, updater] = vi.mocked(updateClipInStore).mock.calls[0]!;
+        expect(updateState).toHaveBeenCalledTimes(1);
+        const [clipId, persisted] = updateState.mock.calls[0]!;
         expect(clipId).toBe('clip-1');
 
-        const persisted = updater(baseClip());
-        expect(persisted.kneadState?.blobs).toEqual([]);
-        expect(Object.keys(persisted.kneadState!).sort()).toEqual([
-            'blobs',
-            'formantPreserve',
-            'humanizePercent',
-            'retuneSpeedMs',
-        ]);
+        expect(persisted.blobs).toEqual([]);
+        expect(Object.keys(persisted).sort()).toEqual(['blobs', 'formantPreserve', 'humanizePercent', 'retuneSpeedMs']);
     });
 
     it('does not touch the clip when there were no blobs to clear', () => {
@@ -144,7 +120,7 @@ describe('clearClipPitchAnalysis', () => {
         clearClipPitchAnalysis('clip-1');
 
         expect(kneadStore.value?.contours['clip-1']).toBeUndefined();
-        expect(updateClipInStore).not.toHaveBeenCalled();
+        expect(updateState).not.toHaveBeenCalled();
     });
 
     it('is a no-op when the clip has neither contour nor blobs', () => {

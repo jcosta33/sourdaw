@@ -12,7 +12,13 @@ vi.mock('../../../stores/resolveEligibleClipWriteTarget', () => ({
     resolveEligibleClipWriteTarget: mocks.resolveEligibleClipWriteTarget,
 }));
 
-import { defaultTransportState, readSecondsAtBeat, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import {
+    defaultTransportState,
+    readSecondsAtBeat,
+    readTempoAtBeat,
+    tempoMapStore,
+    transportStore,
+} from '#/modules/Transport/stores';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
@@ -72,7 +78,7 @@ function loopedReaderSourceSecondsAt(clip: Clip, beat: number): number {
         iterationStartBeat: beat,
         iterationEndBeat: clip.endBeat,
         stretchRatio: clip.stretchMode && clip.stretchMode !== 'off' ? (clip.stretchRatio ?? 1) : 1,
-        tempoAtClipStart: 60,
+        tempoAtClipStart: readTempoAtBeat({ beat: clip.startBeat }),
         secondsAtBeat: (at) => readSecondsAtBeat({ beat: at }),
     })[0];
     if (!segment) {
@@ -152,6 +158,27 @@ describe('crossfadeClips', () => {
             expect(after.audioOffsetSeconds).toBeCloseTo(0, 12);
             expect(after.audioOffsetSeconds).toBeGreaterThanOrEqual(0);
             expect(readerSourceSecondsAt(after, 10)).toBeCloseTo(0.5, 12);
+        });
+
+        it('bounds a promoted legacy loop by seconds across a tempo change', () => {
+            tempoMapStore.set({
+                changes: [
+                    { id: 'slow', beat: 0, tempo: 60, curve: 'instant' },
+                    { id: 'fast', beat: 8, tempo: 120, curve: 'instant' },
+                ],
+            });
+            const before = makeClip('b', 8, 16, {
+                audioOffsetBeats: 0.5,
+                stretchMode: 'repitch',
+                stretchRatio: 2,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 8,
+            });
+            const after = crossfadeB(before, 8, 1);
+            expect(after.startBeat).toBeCloseTo(7.875, 10);
+            expect(after.audioOffsetSeconds).toBeCloseTo(0, 10);
+            expect(loopedReaderSourceSecondsAt(after, 8)).toBeCloseTo(loopedReaderSourceSecondsAt(before, 8), 10);
         });
 
         it('keeps a signed leading-silence entry and its start in place', () => {
@@ -626,18 +653,7 @@ describe('crossfadeClips', () => {
         expect(clipA).toMatchObject({ endBeat: 4.5, fadeOutBeats: 1.0 });
     });
 
-    it('shifts a looped stretched clip B anchor so the crossfade keeps the loop region', () => {
-        // The finding's figures: clipA [0,8), clipB [8,16) looped at 8 with
-        // offset 4 — region [4,8), advance 0 — and ratio 2. A 1-beat
-        // crossfade retreats the start by the raw −0.5 and the offset by the
-        // stretched −1: carried unshifted, the anchor 8 derives advance −0.5
-        // and the region reads 3.5 at entry phase 3.5, displaced by
-        // −0.5 × (2 − 1) source beats. The anchor therefore shifts by
-        // clipBDelta − contentDelta = +0.5 to 8.5: advance −1 recovers the
-        // region 3 − (−1) = 4, and the head's entry phase −1 mod 4 = 3 is the
-        // region tail the pre-roll plays cyclically before the seam — at the
-        // overlap beat 8 the read is 3 + 0.5 × 2 = 4, the source's own head
-        // entry, unbroken under the fade.
+    it('keeps a stretched loop on the same source at the old beats', () => {
         const clips = [
             makeClip('a', 0, 8),
             makeClip('b', 8, 16, {
@@ -660,12 +676,52 @@ describe('crossfadeClips', () => {
         }
         expect(clipB.startBeat).toBe(7.5);
         expect(clipB.audioOffsetBeats).toBe(3);
-        expect(clipB.loopOriginBeat).toBe(8.5);
-        const advance = clipB.startBeat - (clipB.loopOriginBeat ?? clipB.startBeat);
-        expect((clipB.audioOffsetBeats ?? 0) - advance).toBe(4);
-        // The seam continuity: at the old boundary beat 8 the stretched read
-        // is the source's own entry into the region.
-        expect((clipB.audioOffsetBeats ?? 0) + (8 - clipB.startBeat) * 2.0).toBe(4);
+        expect(clipB.loopOriginBeat).toBe(8);
+        for (const beat of [8, 9, 12, 15]) {
+            expect(loopedReaderSourceSecondsAt(clipB, beat)).toBeCloseTo(loopedReaderSourceSecondsAt(clips[1]!, beat));
+        }
+    });
+
+    it('keeps a sub-unity stretched loop on its old source positions', () => {
+        const clips = [
+            makeClip('a', 0, 4),
+            makeClip('b', 4, 12, {
+                audioOffsetBeats: 1,
+                stretchMode: 'repitch',
+                stretchRatio: 0.5,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 4,
+            }),
+        ];
+        mocks.getTrackState.mockReturnValue({ tracks: [makeTrack(clips)], selectedTrackId: 't1' });
+        expect(crossfadeClips('a', 'b', 1)).toBe(true);
+        const after = capturedMapper()(makeTrack(clips)).clips[1]!;
+        expect(after.startBeat).toBe(3.5);
+        for (const beat of [4, 5, 8, 11]) {
+            expect(loopedReaderSourceSecondsAt(after, beat)).toBeCloseTo(loopedReaderSourceSecondsAt(clips[1]!, beat));
+        }
+    });
+
+    it.each([0, -0.5])('keeps nonpositive legacy offset %s with an anchor ahead of the clip', (offset) => {
+        const clips = [
+            makeClip('a', 0, 4),
+            makeClip('b', 4, 12, {
+                audioOffsetBeats: offset,
+                stretchMode: 'repitch',
+                stretchRatio: 2,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 4.25,
+            }),
+        ];
+        mocks.getTrackState.mockReturnValue({ tracks: [makeTrack(clips)], selectedTrackId: 't1' });
+        expect(crossfadeClips('a', 'b', 1)).toBe(true);
+        const clip = capturedMapper()(makeTrack(clips)).clips[1]!;
+        expect(clip.startBeat).toBe(4);
+        expect(clip.audioOffsetBeats).toBe(offset);
+        expect(clip.audioOffsetSeconds).toBeUndefined();
+        expect(clip.loopOriginBeat).toBe(4.25);
     });
 
     it('keeps an unstretched looped clip B anchor and region exactly', () => {

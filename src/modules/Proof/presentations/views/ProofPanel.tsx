@@ -1,14 +1,9 @@
-import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
+import { type ReactElement, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
-import { DawEffectDisclosure } from '#/components/daw/DawEffectDisclosure';
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginChoiceRow } from '#/components/daw/DawPluginChoiceRow';
-import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { DawPluginMetricStrip } from '#/components/daw/DawPluginMetricStrip';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
-import { DawPluginRail } from '#/components/daw/DawPluginRail';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
-import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
@@ -17,12 +12,6 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
-import {
-    effectDisclosureLevel,
-    effectDisclosureTierFromLevel,
-    type EffectDisclosureTier,
-    isEffectDisclosureStageVisible,
-} from '#/utils/UI/effectDisclosureTier';
 
 import { getLinkedBandValues } from '../../models/LinkedBandValues';
 import { proofDisclosureLevelFromState } from '../../models/ProofDisclosure';
@@ -31,19 +20,12 @@ import {
     getProofPatchSnapshot,
     PROOF_PATCH_RANGES,
     TARGET_LABELS,
-    TARGET_LUFS,
     type ProofPatch,
     type ProofPatchEdit,
     type ProofTarget,
 } from '../../models/ProofPatch';
 import { PROOF_LOUDNESS_HISTORY_LENGTH } from '../../stores/proofLoudnessHistory';
-import {
-    proofStore,
-    setProofAbBypass,
-    getProofState,
-    DEFAULT_PROOF_STATE,
-    type ProofState,
-} from '../../stores/proofStore';
+import { proofStore, setProofAbBypass, getProofState, DEFAULT_PROOF_STATE } from '../../stores/proofStore';
 import { hydrateProofDisclosureFromProject } from '../../useCases/hydrateProofDisclosureFromProject';
 import { prepareProofPatchSelection } from '../../useCases/prepareProofPatchSelection';
 import { proofLimiterCeiling } from '../../useCases/proofParamBridge/proofLimiterCeiling';
@@ -54,7 +36,6 @@ import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetInte
 import { setProofParam } from '../../useCases/proofParamBridge/setProofParam';
 import { setProofParamWithPatch } from '../../useCases/proofParamBridge/setProofParamWithPatch';
 import { PROOF_PRESETS } from '../../useCases/proofPresets';
-import { setProofPanelUiLevel } from '../../useCases/setProofPanelUiLevel';
 import { LoudnessHistory } from '../components/LoudnessHistory';
 import { ProofDynSection } from '../components/ProofDynSection';
 import { ProofEqSection } from '../components/ProofEqSection';
@@ -79,11 +60,10 @@ const MODULE_COLORS = [
 ] as const;
 
 // Selectable delivery targets. `custom` is deliberately absent: it is the state
-// a saved project can carry, not one the user picks here. Label and loudness
-// both come from the model so a chip cannot disagree with the alert copy.
-const TARGET_OPTIONS: { value: ProofTarget; label: string; lufs: number }[] = (
+// a saved project can carry, not one the user picks here.
+const TARGET_OPTIONS: { value: ProofTarget; label: string }[] = (
     ['streaming', 'cd', 'club', 'broadcast', 'podcast'] as const
-).map((value) => ({ value, label: TARGET_LABELS[value], lufs: TARGET_LUFS[value] }));
+).map((value) => ({ value, label: TARGET_LABELS[value] }));
 
 type ProofPatchChange = (edit: ProofPatchEdit) => void;
 
@@ -101,172 +81,8 @@ function formatDb(v: number): string {
     return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
 }
 
-function getLevelMeta(level: ProofState['uiLevel']): {
-    title: string;
-    description: string;
-} {
-    if (level === 1) {
-        return {
-            title: 'Target desk',
-            description: 'Set the landing zone, check what streaming will do, and keep the finish obvious.',
-        };
-    }
-
-    if (level === 2) {
-        return {
-            title: 'Chain shape',
-            description: 'Balance the mastering stages with their primary controls.',
-        };
-    }
-
-    if (level === 3) {
-        return {
-            title: 'Module detail',
-            description: 'Drop into the heavy controls without losing the mastering frame around them.',
-        };
-    }
-
-    if (level === 4) {
-        return {
-            title: 'Chain route',
-            description: 'Reorder the path like hardware on a bench, with the mission still in sight.',
-        };
-    }
-
-    return {
-        title: 'Check bench',
-        description: 'Deep metering, loudness history, and edge-case verification live here.',
-    };
-}
-
-const SideCard = ({
-    title,
-    detail,
-    children,
-}: {
-    title: string;
-    detail?: string;
-    children: ReactElement | ReactElement[];
-}): ReactElement => (
-    <DawPluginSectionCard
-        className="proof-window shrink-0"
-        title={title}
-        detail={detail}
-        titleClassName="text-[var(--color-accent-mint)]/70"
-    >
-        {children}
-    </DawPluginSectionCard>
-);
-
-type ProofLevelContentProps = {
-    patch: ProofPatch;
-    uiLevel: ProofState['uiLevel'];
-    deviceId: string;
-    gestureOwner: number;
-    gestureAuthority?: GestureAuthority;
-    onPatchChange: ProofPatchChange;
-    onTargetSelection: (target: ProofTarget) => void;
-    onChainReorder: (order: ProofPatch['chainOrder']) => void;
-};
-
-function ProofControlStage({
-    selected,
-    stage,
-    children,
-}: {
-    selected: EffectDisclosureTier;
-    stage: EffectDisclosureTier;
-    children: ReactNode;
-}): ReactElement | null {
-    if (!isEffectDisclosureStageVisible(selected, stage)) {
-        return null;
-    }
-    const title = stage.charAt(0).toUpperCase() + stage.slice(1);
-    return (
-        <section aria-label={`${title} controls`} className="shrink-0">
-            <h3 className="mb-3 text-[10px] uppercase tracking-[0.22em] text-[var(--color-accent-mint)]/70">{title}</h3>
-            {children}
-        </section>
-    );
-}
-
-const ProofLevelContent = ({
-    patch,
-    uiLevel,
-    deviceId,
-    gestureOwner,
-    gestureAuthority,
-    onPatchChange,
-    onTargetSelection,
-    onChainReorder,
-}: ProofLevelContentProps): ReactElement => {
-    const tier = effectDisclosureTierFromLevel(uiLevel);
-    return (
-        <Stack gap={6}>
-            <ProofControlStage selected={tier} stage="play">
-                <Level1Play
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                    onTargetSelection={onTargetSelection}
-                />
-            </ProofControlStage>
-            <ProofControlStage selected={tier} stage="shape">
-                <Level2Shape
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            </ProofControlStage>
-            <ProofControlStage selected={tier} stage="build">
-                <Level3Build
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            </ProofControlStage>
-            <ProofControlStage selected={tier} stage="route">
-                <Level4Route
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                    onChainReorder={onChainReorder}
-                />
-            </ProofControlStage>
-            <ProofControlStage selected={tier} stage="lab">
-                <Level5Lab patch={patch} deviceId={deviceId} />
-            </ProofControlStage>
-        </Stack>
-    );
-};
-
-function isModuleBypassed(patch: ProofPatch, moduleIndex: number): boolean {
-    if (moduleIndex === 0) {
-        return patch.eqBypassed;
-    }
-
-    if (moduleIndex === 1) {
-        return patch.dynBypassed;
-    }
-
-    if (moduleIndex === 2) {
-        return patch.imgBypassed;
-    }
-
-    if (moduleIndex === 3) {
-        return patch.excBypassed;
-    }
-
-    return patch.limBypassed;
-}
+const SECTIONS = ['Macros', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Signal Chain', 'Metering'] as const;
+type ProofSection = (typeof SECTIONS)[number];
 
 // ── Meter leaves ─────────────────────────────────────────────────────────────
 //
@@ -287,7 +103,7 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
     const lra = useProofMeter(deviceId, (state) => state.lra);
 
     return (
-        <DawPluginMetricStrip>
+        <div className="grid min-w-0 grid-cols-2 gap-2 @md:grid-cols-4">
             <DawPluginMetricTile
                 className="proof-window"
                 label="In"
@@ -312,13 +128,14 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
                 value={`${lra.toFixed(1)} LU`}
                 detail="Loudness range"
             />
-        </DawPluginMetricStrip>
+        </div>
     );
 };
 
 const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement => {
     const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
     const correlation = useProofMeter(deviceId, (state) => state.correlation);
+    const shortTerm = useProofMeter(deviceId, (state) => state.outputStLufs);
     const limiterGrDb = useProofMeter(deviceId, (state) => state.limiterGrDb);
 
     return (
@@ -328,6 +145,7 @@ const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement 
                 value={`${formatLufs(integratedLufs)} LUFS`}
                 valueClassName="text-foreground/85"
             />
+            <DawReadoutRow label="Short-term" value={`${formatLufs(shortTerm)} LUFS`} />
             <DawReadoutRow label="Correlation" value={correlation.toFixed(2)} valueClassName="text-foreground/85" />
             <DawReadoutRow
                 label="Limiter GR"
@@ -556,292 +374,239 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         });
     };
 
-    const levelMeta = getLevelMeta(uiLevel);
-    const targetLabel = TARGET_OPTIONS.find((option) => option.value === patch.target)?.label ?? patch.target;
+    const [selection, setSelection] = useState<{ deviceId: string; section: ProofSection }>({
+        deviceId,
+        section: 'Macros',
+    });
+    if (selection.deviceId !== deviceId) {
+        setSelection({ deviceId, section: 'Macros' });
+    }
+    const section = selection.deviceId === deviceId ? selection.section : 'Macros';
+    const presetValue = PROOF_PRESETS.some((preset) => preset.id === patch.presetId) ? patch.presetId : '';
 
     return (
-        <div
+        <Stack
+            as="section"
             role="region"
             aria-label="Proof mastering panel"
-            className="proof-faceplate h-full min-h-0 overflow-auto rounded-[26px] p-3"
+            tabIndex={0}
+            className="proof-faceplate @container h-full min-h-0 overflow-y-auto rounded-[26px] p-3 [&>*]:shrink-0"
         >
-            {/* Keep the EQ surface usable by scrolling the grid horizontally
-                in narrow panels. No height floor lets the rails scroll within
-                the available panel height. */}
-            <div className="grid h-full min-h-0 grid-cols-[12rem_minmax(34rem,1fr)_13rem] gap-3">
-                <DawPluginRail>
-                    <SideCard
-                        title="Mission"
-                        detail="Choose the target, the preset, and the depth of the mastering desk."
+            <Stack gap={3} className="min-w-0">
+                <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-mint)]/70">
+                    Mastering desk
+                </div>
+                <div className="flex min-w-0 flex-wrap items-end gap-2">
+                    <label className="flex min-w-0 flex-col gap-1 text-xs">
+                        Preset
+                        <DawCompactSelect
+                            className="max-w-full"
+                            aria-label="Preset"
+                            value={presetValue}
+                            onChange={(event) => handlePresetSelection(event.target.value)}
+                        >
+                            {!presetValue && (
+                                <option value="">{patch.name === 'Init' ? 'Init' : `Custom · ${patch.name}`}</option>
+                            )}
+                            {PROOF_PRESETS.map((preset) => (
+                                <option key={preset.id} value={preset.id}>
+                                    {preset.name}
+                                </option>
+                            ))}
+                        </DawCompactSelect>
+                    </label>
+                    <label className="flex min-w-0 flex-col gap-1 text-xs">
+                        Target
+                        <DawCompactSelect
+                            className="max-w-full"
+                            aria-label="Target"
+                            value={patch.target}
+                            onChange={(event) => {
+                                const option = TARGET_OPTIONS.find(({ value }) => value === event.target.value);
+                                if (option) {
+                                    handleTargetSelection(option.value);
+                                }
+                            }}
+                        >
+                            {patch.target === 'custom' && (
+                                <option value="custom" disabled>
+                                    Custom
+                                </option>
+                            )}
+                            {TARGET_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                    {option.label}
+                                </option>
+                            ))}
+                        </DawCompactSelect>
+                    </label>
+                    <output aria-label="Target loudness" className="text-xs tabular-nums">
+                        {formatLufs(patch.targetLufs)} LUFS
+                    </output>
+                    <DawPluginChip
+                        type="button"
+                        tone="mint"
+                        size="sm"
+                        disabled={!presetValue}
+                        onClick={() => {
+                            if (presetValue) {
+                                handlePresetSelection(presetValue);
+                            }
+                        }}
                     >
-                        <Stack gap={2}>
-                            <Stack gap={1}>
-                                <div className="text-[10px] font-medium text-foreground">Presets</div>
-                                <Stack gap={1}>
-                                    {PROOF_PRESETS.map((preset) => {
-                                        const active = patch.presetId === preset.id;
-                                        return (
-                                            <DawPluginChoiceRow
-                                                key={preset.id}
-                                                className="proof-window"
-                                                active={active}
-                                                title={preset.name}
-                                                subtitle={`${preset.patch.target} · ${formatLufs(preset.patch.targetLufs)} LUFS`}
-                                                onPress={() => handlePresetSelection(preset.id)}
-                                            />
-                                        );
-                                    })}
-                                </Stack>
-                            </Stack>
-
-                            <Stack gap={1}>
-                                <div className="text-[10px] font-medium text-foreground">Targets</div>
-                                <Row align="stretch" wrap gap={1.5}>
-                                    {TARGET_OPTIONS.map((option) => {
-                                        const active = patch.target === option.value;
-                                        return (
-                                            <DawPluginChip
-                                                key={option.value}
-                                                active={active}
-                                                tone="mint"
-                                                size="sm"
-                                                onClick={() => handleTargetSelection(option.value)}
-                                            >
-                                                {option.label}
-                                            </DawPluginChip>
-                                        );
-                                    })}
-                                </Row>
-                            </Stack>
-
-                            <Stack gap={1}>
-                                <div className="text-[10px] font-medium text-foreground">Desk depth</div>
-                                <DawEffectDisclosure
-                                    tier={effectDisclosureTierFromLevel(uiLevel)}
-                                    onChange={(tier) =>
-                                        void setProofPanelUiLevel(deviceId, effectDisclosureLevel(tier))
-                                    }
-                                />
-                            </Stack>
-                        </Stack>
-                    </SideCard>
-                </DawPluginRail>
-
-                <Stack as="section" gap={3} className="min-w-0">
-                    <Row align="start" justify="between" gap={3}>
-                        <Stack gap={2}>
-                            <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-mint)]/70">
-                                Mastering desk
-                            </div>
-                            <div className="text-[16px] font-semibold text-foreground">{levelMeta.title}</div>
-                            <span className="sr-only">{levelMeta.description}</span>
-                        </Stack>
-
-                        <ProofDeskMetrics deviceId={deviceId} />
-                    </Row>
-
-                    <div className="proof-window min-h-40 flex-1 overflow-auto p-3">
-                        <ProofLevelContent
-                            patch={patch}
-                            uiLevel={uiLevel}
-                            deviceId={deviceId}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                            onTargetSelection={handleTargetSelection}
-                            onChainReorder={handleChainReorder}
-                        />
-                    </div>
-                </Stack>
-
-                <DawPluginRail>
-                    <SideCard title="Quick read" detail="Keep the mission, the chain, and the compare switch in reach.">
-                        <DawPluginReadoutList>
-                            <DawReadoutRow label="Preset" value={patch.name} valueClassName="text-foreground/85" />
-                            <DawReadoutRow label="Target" value={targetLabel} valueClassName="text-foreground/85" />
-                            <ProofQuickReadMeters deviceId={deviceId} />
-                        </DawPluginReadoutList>
-                    </SideCard>
-
-                    <SideCard
-                        title="Chain"
-                        detail="The mastering stations stay visible even when you dive into one deck."
+                        Apply preset
+                    </DawPluginChip>
+                    <DawPluginChip
+                        type="button"
+                        tone="mint"
+                        size="sm"
+                        disabled={patch.target === 'custom'}
+                        onClick={() => handleTargetSelection(patch.target)}
                     >
-                        <Stack gap={1.5}>
-                            {patch.chainOrder.map((moduleIndex, slot) => {
-                                const label = MODULE_LABELS[moduleIndex] ?? '?';
-                                const bypassed = isModuleBypassed(patch, moduleIndex);
-                                return (
-                                    <DawPluginChoiceRow
-                                        key={moduleIndex}
-                                        className="proof-window"
-                                        title={label}
-                                        startSlot={
-                                            <span className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground/45">
-                                                {slot + 1}
-                                            </span>
-                                        }
-                                        endSlot={
-                                            <DawPluginLed tone="mint" className={bypassed ? 'opacity-50' : ''}>
-                                                {bypassed ? 'Bypass' : 'Live'}
-                                            </DawPluginLed>
-                                        }
-                                    />
-                                );
-                            })}
-                        </Stack>
-                    </SideCard>
-
-                    <SideCard title="Check" detail="Compare and reset without hunting through the deck.">
-                        <Stack gap={2}>
-                            <ProofAbCompareChip deviceId={deviceId} />
-                            <DawPluginChip
-                                type="button"
-                                tone="mint"
-                                size="sm"
-                                onClick={() => resetIntegratedMeters(deviceId)}
-                            >
-                                Reset loudness
-                            </DawPluginChip>
-                            <Stack align="center" gap={1} className="pt-1">
-                                <RotaryKnob
-                                    value={patch.limCeiling}
-                                    aria-label="Master limiter ceiling"
-                                    onChange={(value, isTransient) =>
-                                        handlePatchChange({
-                                            key: 'limCeiling',
-                                            value,
-                                            isTransient,
-                                        })
-                                    }
-                                    gestureOwner={gestureOwner}
-                                    gestureAuthority={gestureAuthority}
-                                    min={-12}
-                                    max={0}
-                                    step={0.1}
-                                    defaultValue={-1}
-                                    size="md"
-                                    tone="cyan"
-                                />
-                                <span className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground/60">
-                                    Ceiling
-                                </span>
-                                <span className="font-mono text-[9px] text-foreground/85">
-                                    {patch.limCeiling.toFixed(1)} dBTP
-                                </span>
-                            </Stack>
-                        </Stack>
-                    </SideCard>
-                </DawPluginRail>
-            </div>
-        </div>
+                        Apply target
+                    </DawPluginChip>
+                    <ProofAbCompareChip deviceId={deviceId} />
+                    <DawPluginChip type="button" tone="mint" size="sm" onClick={() => resetIntegratedMeters(deviceId)}>
+                        Reset loudness
+                    </DawPluginChip>
+                    <RotaryKnob
+                        value={patch.limCeiling}
+                        aria-label="Master limiter ceiling"
+                        onChange={(value, isTransient) => handlePatchChange({ key: 'limCeiling', value, isTransient })}
+                        gestureOwner={gestureOwner}
+                        gestureAuthority={gestureAuthority}
+                        min={-12}
+                        max={0}
+                        step={0.1}
+                        defaultValue={-1}
+                        size="md"
+                        tone="cyan"
+                    />
+                    <span className="text-xs">Ceiling {patch.limCeiling.toFixed(1)} dBTP</span>
+                </div>
+                <div role="group" aria-label="Proof editor sections" className="flex flex-wrap gap-1">
+                    {SECTIONS.map((name) => (
+                        <DawPluginChip
+                            key={name}
+                            type="button"
+                            active={section === name}
+                            aria-pressed={section === name}
+                            tone="mint"
+                            size="sm"
+                            onClick={() => setSelection({ deviceId, section: name })}
+                        >
+                            {name}
+                        </DawPluginChip>
+                    ))}
+                </div>
+                <ProofDeskMetrics deviceId={deviceId} />
+                <DawPluginReadoutList className="proof-window min-w-0 p-3">
+                    <ProofQuickReadMeters deviceId={deviceId} />
+                </DawPluginReadoutList>
+                <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
+                <ProofSectionContent
+                    section={section}
+                    patch={patch}
+                    deviceId={deviceId}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={handlePatchChange}
+                    onChainReorder={handleChainReorder}
+                />
+            </Stack>
+        </Stack>
     );
 };
 
-// ── Level 1: Play ────────────────────────────────────────────────────────────
+type ProofSectionContentProps = {
+    section: ProofSection;
+    patch: ProofPatch;
+    deviceId: string;
+    gestureOwner: number;
+    gestureAuthority: GestureAuthority;
+    onPatchChange: ProofPatchChange;
+    onChainReorder: (order: ProofPatch['chainOrder']) => void;
+};
 
-const Level1Play = ({
+const ProofSectionContent = ({
+    section,
     patch,
     deviceId,
     gestureOwner,
     gestureAuthority,
     onPatchChange,
-    onTargetSelection,
-}: {
-    patch: ProofPatch;
-    deviceId: string;
-    gestureOwner: number;
-    gestureAuthority?: GestureAuthority;
-    onPatchChange: ProofPatchChange;
-    onTargetSelection: (target: ProofTarget) => void;
-}): ReactElement => {
-    return (
-        <Row justify="center" grow className="gap-12 px-8">
-            {/* Target selector */}
-            <Stack align="center" gap={2}>
-                <span className="text-[8px] text-muted-foreground uppercase tracking-widest">Target</span>
-                <Stack gap={1}>
-                    {TARGET_OPTIONS.map((opt) => (
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            key={opt.value}
-                            type="button"
-                            className={`px-3 py-1 rounded text-[9px] font-medium transition-colors cursor-pointer ${
-                                patch.target === opt.value
-                                    ? 'bg-[var(--color-accent-mint)]/20 text-[var(--color-accent-mint)] border border-[var(--color-accent-mint)]/30'
-                                    : 'text-muted-foreground hover:text-foreground border border-transparent hover:border-border/30'
-                            }`}
-                            onClick={() => {
-                                onTargetSelection(opt.value);
-                            }}
-                        >
-                            {opt.label} ({opt.lufs} LUFS)
-                        </Button>
-                    ))}
-                </Stack>
-            </Stack>
+    onChainReorder,
+}: ProofSectionContentProps): ReactElement => (
+    <section aria-label={`${section} controls`} className="proof-window min-w-0 p-3">
+        {section === 'Macros' && (
+            <ProofMacros
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'EQ' && (
+            <ProofEqSection
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Dynamics' && (
+            <ProofDynSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Imager' && (
+            <ProofImagerSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Exciter' && (
+            <ProofExciterSection
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Limiter' && (
+            <ProofLimiterSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Signal Chain' && (
+            <ProofSignalChain
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+                onChainReorder={onChainReorder}
+            />
+        )}
+        {section === 'Metering' && <ProofMetering patch={patch} deviceId={deviceId} />}
+    </section>
+);
 
-            {/* Big LUFS meters */}
-            <Level1Meters patch={patch} deviceId={deviceId} />
+// ── Macros ───────────────────────────────────────────────────────────
 
-            {/* Ceiling knob */}
-            <Stack align="center" gap={1}>
-                <span className="text-[8px] text-muted-foreground uppercase tracking-widest">Ceiling</span>
-                <RotaryKnob
-                    value={patch.limCeiling}
-                    aria-label="Mission limiter ceiling"
-                    onChange={(value, isTransient) => onPatchChange({ key: 'limCeiling', value, isTransient })}
-                    gestureOwner={gestureOwner}
-                    min={-12}
-                    max={0}
-                    step={0.1}
-                    defaultValue={-1}
-                    size="lg"
-                    tone="cyan"
-                    gestureAuthority={gestureAuthority}
-                />
-                <span className="text-[8px] text-muted-foreground font-mono">{patch.limCeiling.toFixed(1)} dBTP</span>
-            </Stack>
-        </Row>
-    );
-};
-
-const Level1Meters = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string }): ReactElement => {
-    const inputLufs = useProofMeter(deviceId, (state) => state.inputLufs);
-    const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
-    const outputStLufs = useProofMeter(deviceId, (state) => state.outputStLufs);
-    const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
-    const correlation = useProofMeter(deviceId, (state) => state.correlation);
-    return (
-        <Stack align="center" gap={3}>
-            <Row align="stretch" gap={8}>
-                <Stack align="center">
-                    <span className="text-[8px] text-muted-foreground uppercase tracking-widest mb-1">Input</span>
-                    <span className="text-2xl font-mono text-foreground tabular-nums">{formatLufs(inputLufs)}</span>
-                    <span className="text-[8px] text-muted-foreground">LUFS</span>
-                </Stack>
-                <div className="w-px h-16 bg-border/20 self-center" />
-                <Stack align="center">
-                    <span className="text-[8px] text-muted-foreground uppercase tracking-widest mb-1">Output</span>
-                    <span className="text-2xl font-mono text-foreground tabular-nums">{formatLufs(outputLufs)}</span>
-                    <span className="text-[8px] text-muted-foreground">LUFS</span>
-                </Stack>
-            </Row>
-            <Row align="stretch" gap={4} className="text-[8px] text-muted-foreground font-mono">
-                <span>Integrated: {formatLufs(integratedLufs)}</span>
-                <span>Short-term: {formatLufs(outputStLufs)}</span>
-                <span>Correlation: {correlation.toFixed(2)}</span>
-            </Row>
-
-            <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
-        </Stack>
-    );
-};
-
-// ── Level 2: Shape ───────────────────────────────────────────────────────────
-
-const Level2Shape = ({
+const ProofMacros = ({
     patch,
     deviceId,
     gestureOwner,
@@ -860,7 +625,7 @@ const Level2Shape = ({
     return (
         <Stack grow gap={2} className="px-3 py-2">
             {/* Signal chain strip with inline meters */}
-            <Row gap={1}>
+            <Row wrap gap={1}>
                 {/* Input meter */}
                 <ProofTapMeter deviceId={deviceId} tapIndex={0} label="IN" />
 
@@ -897,7 +662,7 @@ const Level2Shape = ({
             </Row>
 
             {/* Primary knobs per module */}
-            <Row align="start" justify="around" grow className="pt-2">
+            <Row wrap align="start" justify="around" grow className="pt-2">
                 <KnobColumn
                     label="Dynamics"
                     sublabel="Threshold"
@@ -1027,90 +792,8 @@ const Level2Shape = ({
                     color={MODULE_COLORS[3]}
                     defaultValue={0}
                 />
-                <KnobColumn
-                    label="Limiter"
-                    sublabel="Ceiling"
-                    bypassed={patch.limBypassed}
-                    value={patch.limCeiling}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onChange={(value, isTransient) => onPatchChange({ key: 'limCeiling', value, isTransient })}
-                    min={-12}
-                    max={0}
-                    unit="dBTP"
-                    color={MODULE_COLORS[4]}
-                    defaultValue={-1}
-                />
             </Row>
         </Stack>
-    );
-};
-
-// ── Level 3: Build ───────────────────────────────────────────────────────────
-
-const Level3Build = ({
-    patch,
-    deviceId,
-    gestureOwner,
-    gestureAuthority,
-    onPatchChange,
-}: {
-    patch: ProofPatch;
-    deviceId: string;
-    gestureOwner: number;
-    gestureAuthority?: GestureAuthority;
-    onPatchChange: ProofPatchChange;
-}): ReactElement => {
-    // The desk window (the level's overflow-auto host) owns all scrolling.
-    // An inner scroll or clip box here would zero the module column's
-    // automatic minimum size, letting the fixed-width meter aside crush it
-    // and paint over the module surfaces at constrained panel sizes.
-    return (
-        <Row align="stretch" className="min-w-fit">
-            {/* Module controls */}
-            <Stack grow gap={3} className="py-2">
-                <ProofEqSection
-                    patch={patch}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-                <div className="mx-2 border-t border-border/20" />
-                <ProofDynSectionWithMeters
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-                <div className="mx-2 border-t border-border/20" />
-                <ProofImagerSectionWithMeters
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-                <div className="mx-2 border-t border-border/20" />
-                <ProofExciterSection
-                    patch={patch}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-                <div className="mx-2 border-t border-border/20" />
-                <ProofLimiterSectionWithMeters
-                    patch={patch}
-                    deviceId={deviceId}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onPatchChange={onPatchChange}
-                />
-            </Stack>
-
-            {/* Right: Loudness history + summary */}
-            <Level3MeterAside deviceId={deviceId} targetLufs={patch.targetLufs} />
-        </Row>
     );
 };
 
@@ -1187,60 +870,9 @@ const ProofLimiterSectionWithMeters = ({
     );
 };
 
-const Level3MeterAside = ({ deviceId, targetLufs }: { deviceId: string; targetLufs: number }): ReactElement => {
-    const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
-    const outputStLufs = useProofMeter(deviceId, (state) => state.outputStLufs);
-    const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
-    const lra = useProofMeter(deviceId, (state) => state.lra);
-    const truePeakDb = useProofMeter(deviceId, (state) => state.truePeakDb);
-    const correlation = useProofMeter(deviceId, (state) => state.correlation);
-    const samples = useProofLoudnessHistory(deviceId);
+// ── Signal chain ───────────────────────────────────────────────────────────
 
-    return (
-        <Stack gap={2} shrink={false} className="w-[200px] border-l border-border/20 p-2">
-            <LoudnessHistory
-                samples={samples}
-                capacity={PROOF_LOUDNESS_HISTORY_LENGTH}
-                targetLufs={targetLufs}
-                integratedLufs={integratedLufs}
-                width={184}
-                height={120}
-            />
-            <Stack gap={1} className="text-[8px] font-mono">
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">Momentary</span>
-                    <span className="text-foreground">{formatLufs(outputLufs)} LUFS</span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">Short-term</span>
-                    <span className="text-foreground">{formatLufs(outputStLufs)} LUFS</span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">Integrated</span>
-                    <span className="text-foreground">{formatLufs(integratedLufs)} LUFS</span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">LRA</span>
-                    <span className="text-foreground">{lra.toFixed(1)} LU</span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">True Peak</span>
-                    <span className={truePeakDb > -1 ? 'text-[var(--color-state-danger)]' : 'text-foreground'}>
-                        {formatDb(truePeakDb)} dBTP
-                    </span>
-                </Row>
-                <Row align="stretch" justify="between">
-                    <span className="text-muted-foreground">Correlation</span>
-                    <span className="text-foreground">{correlation.toFixed(2)}</span>
-                </Row>
-            </Stack>
-        </Stack>
-    );
-};
-
-// ── Level 4: Route ───────────────────────────────────────────────────────────
-
-const Level4Route = ({
+const ProofSignalChain = ({
     patch,
     deviceId,
     gestureOwner,
@@ -1270,14 +902,14 @@ const Level4Route = ({
     return (
         <Stack grow gap={4} className="px-4 py-3">
             {/* Chain reorder */}
-            <div>
+            <div className="relative">
                 <span
                     id={`${deviceId}-chain-order-label`}
                     className="text-[8px] font-bold text-muted-foreground uppercase tracking-wider mb-2 block"
                 >
                     Signal Chain Order
                 </span>
-                <Row gap={1} role="group" aria-labelledby={`${deviceId}-chain-order-label`}>
+                <Row wrap gap={1} role="group" aria-labelledby={`${deviceId}-chain-order-label`}>
                     <span className="text-[7px] text-muted-foreground">IN</span>
                     <div className="w-4 h-px bg-border/30" />
                     {patch.chainOrder.map((moduleIdx, slot) => {
@@ -1394,24 +1026,22 @@ const ProofLatencyReadout = ({ deviceId }: { deviceId: string }): ReactElement =
     );
 };
 
-// ── Level 5: Lab ─────────────────────────────────────────────────────────────
+// ── Metering ─────────────────────────────────────────────────────────────
 
-const Level5Lab = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string }): ReactElement => {
+const ProofMetering = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string }): ReactElement => {
     const targetLufs = patch.targetLufs;
     const { status, fftData, fftVersion, sampleRate, fftSize } = useProofAnalyser(deviceId);
 
-    // Same contract as Level3Build: the desk window owns all scrolling, so
-    // the fixed-width gain comparison can never crush the metering column.
     return (
-        <Row align="stretch" className="min-w-fit">
-            {/* Left: Advanced metering dashboard */}
-            <Stack grow gap={3} className="py-2 px-3">
+        <div className="grid min-w-0 grid-cols-1 @3xl:grid-cols-[minmax(0,1fr)_10rem]">
+            {/* Advanced metering dashboard */}
+            <Stack gap={3} className="min-w-0 py-2">
                 {/* Loudness history */}
                 <div>
                     <span className="text-[8px] font-bold text-muted-foreground uppercase tracking-wider mb-1 block">
                         Loudness History
                     </span>
-                    <Level5LoudnessHistory deviceId={deviceId} targetLufs={targetLufs} />
+                    <ProofLoudnessHistory deviceId={deviceId} targetLufs={targetLufs} />
                 </div>
 
                 {/* Tonal balance vs Harman target */}
@@ -1432,7 +1062,7 @@ const Level5Lab = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string })
                 </div>
 
                 {/* Full metering grid */}
-                <Level5MeterGrid deviceId={deviceId} />
+                <ProofMeterGrid deviceId={deviceId} />
 
                 {/* Platform normalization info */}
 
@@ -1447,13 +1077,13 @@ const Level5Lab = ({ patch, deviceId }: { patch: ProofPatch; deviceId: string })
                     Reset Integrated LUFS + True Peak
                 </Button>
             </Stack>
-            {/* Right: Input vs Output comparison */}
-            <Level5GainComparison deviceId={deviceId} />
-        </Row>
+            {/* Input vs Output comparison */}
+            <ProofGainComparison deviceId={deviceId} />
+        </div>
     );
 };
 
-const Level5LoudnessHistory = ({ deviceId, targetLufs }: { deviceId: string; targetLufs: number }): ReactElement => {
+const ProofLoudnessHistory = ({ deviceId, targetLufs }: { deviceId: string; targetLufs: number }): ReactElement => {
     const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
     const samples = useProofLoudnessHistory(deviceId);
 
@@ -1469,7 +1099,7 @@ const Level5LoudnessHistory = ({ deviceId, targetLufs }: { deviceId: string; tar
     );
 };
 
-const Level5MeterGrid = ({ deviceId }: { deviceId: string }): ReactElement => {
+const ProofMeterGrid = ({ deviceId }: { deviceId: string }): ReactElement => {
     const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
     const outputStLufs = useProofMeter(deviceId, (state) => state.outputStLufs);
     const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
@@ -1490,7 +1120,6 @@ const Level5MeterGrid = ({ deviceId }: { deviceId: string }): ReactElement => {
 };
 
 const ProofNormalizationAlert = ({ deviceId, patch }: { deviceId: string; patch: ProofPatch }): ReactElement | null => {
-    const includeAdvice = useStoreSelector(proofStore, (instances) => instances?.[deviceId]?.uiLevel === 5);
     const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
     const alert = getProofLoudnessAlert({
         target: patch.target,
@@ -1508,17 +1137,17 @@ const ProofNormalizationAlert = ({ deviceId, patch }: { deviceId: string; patch:
             aria-live="polite"
             className="px-3 py-2 rounded bg-[var(--color-accent-peach)]/10 border border-[var(--color-accent-peach)]/20 text-[9px] text-[var(--color-accent-peach)]"
         >
-            {includeAdvice ? `${alert.message} ${alert.advice}` : alert.message}
+            {`${alert.message} ${alert.advice}`}
         </div>
     );
 };
 
-const Level5GainComparison = ({ deviceId }: { deviceId: string }): ReactElement => {
+const ProofGainComparison = ({ deviceId }: { deviceId: string }): ReactElement => {
     const inputLufs = useProofMeter(deviceId, (state) => state.inputLufs);
     const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
 
     return (
-        <Stack justify="center" gap={2} shrink={false} className="w-[160px] border-l border-border/20 p-2">
+        <Stack justify="center" gap={2} className="min-w-0 border-t border-border/20 p-2 @3xl:border-t-0 @3xl:border-l">
             <div className="text-center">
                 <span className="text-[7px] text-muted-foreground uppercase tracking-wider block mb-1">Input</span>
                 <span className="text-lg font-mono text-foreground">{formatLufs(inputLufs)}</span>

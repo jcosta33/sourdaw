@@ -10,3 +10,6 @@ export * as audio from '../../src/modules/AudioEngine/useCases';
 export * as command from '../../src/modules/Command/useCases';
 export * as yeast from '../../src/modules/Yeast/stores';
 export * as toaster from '../../src/modules/Toaster/stores';
+export * as collaboration from '../../src/modules/Collaboration/useCases';
+export * as transport from '../../src/modules/Transport/stores';
+export * as collaborationStores from '../../src/modules/Collaboration/stores';

@@ -20,11 +20,13 @@ import {
     grooveTemplateStore,
     midiStore,
 } from '#/modules/MIDI/stores';
+import { readPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
 import {
-    CURRENT_PROJECT_VERSION,
+    CANONICAL_PROJECT_ID_VERSION,
+    PAIRED_CLAP_RETURNS_PROJECT_VERSION,
     isCanonicalProjectId,
     type ProjectData,
     type ProjectExportedAudioBuffer,
@@ -157,6 +159,16 @@ function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: numb
     return updatedAt;
 }
 
+function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRoutes' | 'clapAuxReturn'> {
+    const sidechainRoutes = getAllSidechainRoutes();
+    const clapAuxReturn = readPersistedClapAuxReturn();
+    return {
+        version: Array.isArray(clapAuxReturn) ? PAIRED_CLAP_RETURNS_PROJECT_VERSION : CANONICAL_PROJECT_ID_VERSION,
+        sidechainRoutes,
+        clapAuxReturn,
+    };
+}
+
 /**
  * Serialize the live module stores into the canonical {@link ProjectData}
  * snapshot — the single source of truth for the `.sourdaw` export *and* the
@@ -280,8 +292,9 @@ export async function buildProjectData({
           }
         : undefined;
 
+    const { version, ...routing } = serializeProjectRouting();
     const data: ProjectData = {
-        version: CURRENT_PROJECT_VERSION,
+        version,
         meta: {
             projectId: project.projectId,
             name: project.name,
@@ -354,7 +367,7 @@ export async function buildProjectData({
         })),
         midiLearn,
         takeLanes: takeLaneStore.value ?? undefined,
-        sidechainRoutes: getAllSidechainRoutes(),
+        ...routing,
         arrangements: arrState.arrangements.map((snapshot) => {
             const snapshotMidi: Parameters<typeof serializeProjectMidi>[0] = {
                 notesByClipId: snapshot.midi.notesByClipId,

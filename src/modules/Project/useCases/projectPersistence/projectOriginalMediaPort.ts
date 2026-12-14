@@ -21,7 +21,12 @@ export type ProjectOriginalMediaPort = {
         shouldContinue: () => boolean
     ): Promise<CapturedProjectOriginals>;
     /** Restore verified original bytes under their project identity before the project is visible. */
-    restore(projectId: string, media: ReadonlyMap<string, Uint8Array>, shouldContinue: () => boolean): Promise<void>;
+    restore(
+        projectId: string,
+        media: ReadonlyMap<string, Uint8Array>,
+        shouldContinue: () => boolean,
+        provenance?: 'committed-folder'
+    ): Promise<void>;
     /** Suppress peer requests for every original just restored from a local project. */
     activate(projectId: string, hashes: readonly string[], shouldContinue: () => boolean): Promise<void>;
 };
@@ -30,7 +35,9 @@ let port: ProjectOriginalMediaPort | null = null;
 
 function requirePort(): ProjectOriginalMediaPort {
     if (port === null) {
-        throw new Error('Project original media is unavailable');
+        throw new Error(
+            'projectOriginalMediaPort: no original media provider is registered; call projectOriginalMediaPort.configure() from configureProjectOriginalMediaPort() in src/app/configureProjectOriginalMediaPort.ts'
+        );
     }
     return port;
 }
@@ -39,14 +46,14 @@ export const projectOriginalMediaPort = {
     capture(projectId: string, hashes: readonly string[], shouldContinue: () => boolean) {
         return requirePort().capture(projectId, hashes, shouldContinue);
     },
-    restore(projectId: string, media: ReadonlyMap<string, Uint8Array>, shouldContinue: () => boolean) {
-        return requirePort().restore(projectId, media, shouldContinue);
+    restore(...args: Parameters<ProjectOriginalMediaPort['restore']>) {
+        return requirePort().restore(...args);
     },
     activate(projectId: string, hashes: readonly string[], shouldContinue: () => boolean) {
         return requirePort().activate(projectId, hashes, shouldContinue);
     },
     /** The composition root registers Collaboration's contract surface here. */
-    configure(next: ProjectOriginalMediaPort | null): void {
+    configure(next: ProjectOriginalMediaPort): void {
         port = next;
     },
 };

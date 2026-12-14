@@ -25,11 +25,11 @@ Root sources, worklets, buses, automation targets, metering, and monitor output 
 
 ### 2. Custom real-time DSP runs in `AudioWorklet`
 
-Never `ScriptProcessorNode`. Worklet code stays isolated from app modules, helpers, and the desktop bridge. The depcruise `worklets-*` rules are **error** but match `src/modules/<M>/worklets/**` only; processors under `public/audio/worklets/` fall outside them, so nothing checks those and the isolation there rests on you.
+Never `ScriptProcessorNode`. Worklet code stays isolated from app modules, helpers, and the desktop bridge. The depcruise `worklets-*` rules cover `src/modules/<M>/worklets/**`. The dedicated `public/audio/worklets/` tree admits only portable `.js` and `.mjs` files and directories. The release inventory validates every file there, allowing only static relative imports of files in that tree and rejecting dynamic imports.
 
 **Why:** `ScriptProcessorNode` runs on the main thread; worklets run on the audio render thread and must stay isolated.
 
-**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` for `src/modules/<M>/worklets/**` only; `ScriptProcessorNode` and `public/audio/worklets/` isolation are review only.
+**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` for `src/modules/<M>/worklets/**`; `audioWorkletReleaseInventoryContract` checks the public worklet tree. `ScriptProcessorNode` is review only.
 
 ### 3. Continuous control uses `AudioParam`
 
@@ -72,6 +72,8 @@ Never on an RT-adjacent path: unbounded allocation, locks, DOM/React updates, fi
 
 **Enforced by:** review only.
 
+Built-in worklets with terminal render-fault handling use one per-instance preallocated record with fixed text and code and the corrected quantum frame. Latch before posting once. The browser serializes that bounded record, and later quanta do not allocate fault data or flood messages. Effects use their existing dry fallback on the faulting quantum. Instruments silence partial output. Offline-only timing faults, such as a missed Faust render quantum, retain their explicit exceptions.
+
 ### 8. Engine executes; project truth decides
 
 - **Engine owns:** live graph, schedule windows, playhead execution, meter accumulators.
@@ -84,6 +86,8 @@ UI displays summaries and requests changes via commands. It never owns playback 
 **Why:** conflating runtime handles with project meaning makes save/load and collaboration impossible.
 
 **Enforced by:** dependency-cruiser `presentation-no-engine-runtime-imports` and `react-only-in-presentation`.
+
+The playhead scheduler owns its timer worker and its generation. Restart advances the generation and retires queued messages and in-flight work, including when it reuses the worker. Stop and disposal send the stop command and terminate the worker. Awaited tick continuations check their generation before touching the live session, so a retired tick cannot release a successor's in-flight latch or schedule after an await. `src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts` exercises the scheduler through a worker double. `src/modules/Transport/workers/__tests__/schedulerWorker.spec.ts` exercises the timer entry point and its generation protocol.
 
 ### 9. Recording rings publish a cumulative, versioned position
 

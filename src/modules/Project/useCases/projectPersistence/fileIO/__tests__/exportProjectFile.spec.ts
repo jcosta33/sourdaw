@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 import { exportCachedAudioBuffers } from '#/modules/AudioEngine/useCases';
@@ -6,7 +6,7 @@ import { captureProjectOriginalMedia } from '#/modules/Collaboration/useCases';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { CURRENT_PROJECT_VERSION, type ProjectData } from '../../../../models/ProjectData';
+import { CANONICAL_PROJECT_ID_VERSION, type ProjectData } from '../../../../models/ProjectData';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
 import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { pluginStateEditCount } from '../../saveProject/pluginStateEditCount';
@@ -191,14 +191,14 @@ describe('exportProjectFile', () => {
         trackStoreMock.value = { tracks: [] };
     });
 
-    it('writes the current project version into the exported data', async () => {
+    it('writes the compatible canonical-ID version into an ordinary export', async () => {
         pluginStateEditCount.record();
 
         await exportProjectFile();
 
         expect(downloadProjectFile).toHaveBeenCalledTimes(1);
         const written = vi.mocked(downloadProjectFile).mock.calls[0]?.[0].data as ProjectData;
-        expect(written.version).toBe(CURRENT_PROJECT_VERSION);
+        expect(written.version).toBe(CANONICAL_PROJECT_ID_VERSION);
         expect(notifyUser).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledWith('Project exported successfully', 'info');
     });
@@ -436,8 +436,4 @@ describe('exportProjectFile', () => {
         expect(notifyUser).toHaveBeenCalledWith('Failed to export project', 'error');
         expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
     });
-});
-
-afterEach(() => {
-    projectOriginalMediaPort.configure(null);
 });

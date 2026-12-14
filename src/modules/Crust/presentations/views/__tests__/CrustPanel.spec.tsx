@@ -242,18 +242,33 @@ describe('CrustPanel', () => {
         expect(useCaseMocks.hydrateCrustPatchFromProject).toHaveBeenCalledWith('crust-1');
     });
 
-    it('routes named disclosure choices through the Crust panel use case with its device id', () => {
-        render(<CrustPanel deviceId="crust-1" />);
+    it('opens in Limiter and keeps the selected section through patch and meter updates', () => {
+        crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 5 }) };
+        const panel = render(<CrustPanel deviceId="crust-1" />);
+        const selector = screen.getByRole('combobox', { name: 'Crust section' });
+        expect(selector).toHaveValue('Limiter');
+        expect(screen.getByRole('switch', { name: 'Attack auto' })).toBeVisible();
 
-        fireEvent.click(screen.getByRole('button', { name: 'route' }));
+        fireEvent.change(selector, { target: { value: 'Routing' } });
+        expect(screen.getByRole('button', { name: '3band' })).toBeVisible();
+        expect(screen.queryByRole('switch', { name: 'Attack auto' })).toBeNull();
 
-        expect(useCaseMocks.setCrustPanelUiLevel).toHaveBeenCalledWith('crust-1', 4);
+        crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 1, name: 'Punchy Bus' }) };
+        useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -7 });
+        panel.rerender(<CrustPanel deviceId="crust-1" />);
+        expect(selector).toHaveValue('Routing');
+        expect(screen.getByRole('button', { name: '3band' })).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Style LOUD' })).toBeVisible();
+        expect(screen.getByRole('slider', { name: 'Input gain' })).toBeVisible();
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toBeVisible();
+        expect(screen.getByRole('button', { name: 'True peak' })).toBeVisible();
+        expect(useCaseMocks.setCrustPanelUiLevel).not.toHaveBeenCalled();
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 
-    it('keeps Build saturation on the existing parameter carrier', () => {
-        crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 3 }) };
+    it('keeps saturation on the existing parameter carrier', () => {
         render(<CrustPanel deviceId="crust-1" />);
+        fireEvent.change(screen.getByRole('combobox', { name: 'Crust section' }), { target: { value: 'Saturation' } });
 
         fireEvent.click(screen.getByRole('switch', { name: 'Saturation' }));
         expect(useCaseMocks.setCrustParamWithAudio).toHaveBeenCalledWith('crust-1', 'satEnabled', true);
@@ -279,7 +294,6 @@ describe('CrustPanel', () => {
         // Enumerated from the model's list, not retyped here — the retyped copy
         // this replaces is how 2x went missing from the panel while the cascade
         // in `crates/daw-dsp/src/crust/oversample.rs` had a stage for it.
-        crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 2 }) };
         render(<CrustPanel deviceId="crust-1" />);
 
         for (const factor of CRUST_OVERSAMPLE_FACTORS) {
@@ -289,7 +303,6 @@ describe('CrustPanel', () => {
     });
 
     it('dispatches the 2x numeric choice through the private gesture adapter', () => {
-        crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 2 }) };
         const start = vi.fn(() => 1);
         const change = vi.fn(() => Promise.resolve());
         const create = vi.spyOn(gestureUseCase, 'createCrustParameterGesture').mockReturnValueOnce({
@@ -326,12 +339,8 @@ describe('CrustPanel', () => {
         expect(screen.getByRole('region', { name: 'Crust controls' })).toHaveAttribute('tabindex', '0');
     });
 
-    it('uses opaque semantic foregrounds for desk and section labels', () => {
+    it('uses opaque semantic foregrounds for section labels', () => {
         render(<CrustPanel deviceId="crust-1" />);
-
-        const deskLabel = screen.getByText('Loudness desk');
-        expect(deskLabel).toHaveClass('text-[var(--color-accent-copper)]');
-        expect(deskLabel.className).not.toMatch(/text-\[var\(--color-accent-copper\)\]\//u);
 
         const sectionLabel = screen.getByText('Mission control');
         expect(sectionLabel).toHaveClass('text-muted-foreground');

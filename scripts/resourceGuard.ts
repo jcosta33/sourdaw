@@ -43,12 +43,13 @@ import {
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
 import {
     darwinExternalBorrowers,
-    inspectedProcessLeft,
     missedProcessHeirs,
     processFileSnapshot,
     readDarwinProcessBirths,
 } from './resourceGuardDarwinFileProof.ts';
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
+import { parseLsofCensus } from './resourceGuardLsofCensus.ts';
+import { classifyLsofRefusals, type LsofRefusal } from './resourceGuardLsofRefusals.ts';
 import {
     boundedProcessTreeObservation,
     createProcessTreeState,
@@ -75,7 +76,6 @@ import {
     diskStorageFailure,
     resolveGuardStorageRoot,
     sameUserProcessIds,
-    parseLsofCensus,
     readStorageOwner,
     referencesStoragePath,
     DEFAULT_DISK_RESERVE_BYTES,
@@ -194,8 +194,10 @@ const measuredScriptBudgets = new Map<string, number>([
     ['exec', 4608 * 1024 ** 2],
     // A dependency add peaked at 2360 MiB under the guard.
     ['add', 3072 * 1024 ** 2],
-    // A focused lint over two large scheduler specs peaked at 4181 MiB under the guard.
-    ['lint', 4864 * 1024 ** 2],
+    // Directory lints peaked at 4528, 5787 and 6010 MiB under the guard; one was killed at 6184 MiB still climbing.
+    ['lint', 7168 * 1024 ** 2],
+    // lint:fix runs the same lint pipeline with --fix, so it carries the same budget.
+    ['lint:fix', 7168 * 1024 ** 2],
     // A full lint (node scripts/runLint.ts --full) peaked at 6201 MiB under the guard.
     ['lint:full', 6500 * 1024 ** 2],
     // The agent campaign harness and acceptance corpora specs run together peaked at 6794 MiB.
@@ -205,7 +207,7 @@ const measuredScriptBudgets = new Map<string, number>([
     ['test:command-schema', 2 * 1024 ** 3],
     // A guarded pnpm typecheck peaked at 4101 MiB under the guard.
     ['typecheck', 4864 * 1024 ** 2],
-    // A guarded pnpm typecheck:test (tsc -p tsconfig.test.json) peaked at 7966 MiB.
+    // A guarded pnpm typecheck:test peaked at 7966 MiB.
     ['typecheck:test', 9216 * 1024 ** 2],
     // A single-worker targeted browser diagnostic peaked at 7034 MiB under the guard.
     ['test:e2e', 8 * 1024 ** 3],
@@ -1260,30 +1262,29 @@ function scopedDarwinFileState(
         return { kind: 'unavailable', reason: 'lsof-scoped-command-unavailable' };
     }
     let parseReason = 'unclassified';
-    let parseDetail: string | undefined;
-    let parsePid: number | undefined;
+    const refusals: LsofRefusal[] = [];
     const census =
         result.stdout === ''
             ? { pids: new Set<number>(), files: [] }
             : parseLsofCensus(result.stdout, (reason, detail, pid) => {
+                  if (reason === 'file-inspection-diagnostic' && detail !== undefined && pid !== undefined) {
+                      refusals.push({ pid, detail });
+                      return;
+                  }
                   parseReason = reason;
-                  parseDetail = detail;
-                  parsePid = pid;
               });
     if (census === undefined) {
-        if (
-            parseReason === 'file-inspection-diagnostic' &&
-            parsePid !== undefined &&
-            inspectedProcessLeft(parsePid, uid, deadline)
-        ) {
-            return { kind: 'uncovered', pids };
-        }
-        if (parseReason === 'file-inspection-diagnostic') {
+        const { liveOrUnknown, departed } =
+            parseReason === 'unclassified' ? classifyLsofRefusals(refusals, uid, deadline) : {};
+        if (liveOrUnknown !== undefined) {
             return {
                 kind: 'uncovered',
                 pids,
-                reason: `lsof-scoped-fields-unusable:${parseReason}${parseDetail === undefined ? '' : `:${parseDetail}`}`,
+                reason: `lsof-scoped-fields-unusable:file-inspection-diagnostic:${liveOrUnknown.detail}`,
             };
+        }
+        if (departed !== undefined) {
+            return { kind: 'uncovered', pids };
         }
         return parseReason === 'descriptor-type-missing'
             ? { kind: 'uncovered', pids }
@@ -1731,27 +1732,25 @@ export function storageFileState(
                     return unproved('lsof-command-unavailable');
                 }
                 let parseReason = 'unclassified';
-                let parseDetail: string | undefined;
-                let parsePid: number | undefined;
+                const refusals: LsofRefusal[] = [];
                 const census = parseLsofCensus(result.stdout, (reason, detail, pid) => {
+                    if (reason === 'file-inspection-diagnostic' && detail !== undefined && pid !== undefined) {
+                        refusals.push({ pid, detail });
+                        return;
+                    }
                     parseReason = reason;
-                    parseDetail = detail;
-                    parsePid = pid;
                 });
                 if (census === undefined) {
                     // A descriptor can close or become uninspectable between lsof's field reads. Discard
                     // that catalog; only a wholly valid fresh observation can prove safety.
-                    if (
-                        parseReason === 'file-inspection-diagnostic' &&
-                        parseDetail !== undefined &&
-                        parsePid !== undefined &&
-                        inspectedProcessLeft(parsePid, uid, deadline)
-                    ) {
-                        uncovered = `lsof-inspected-pid-left:${parseDetail}`;
+                    const { liveOrUnknown, departed } =
+                        parseReason === 'unclassified' ? classifyLsofRefusals(refusals, uid, deadline) : {};
+                    if (liveOrUnknown !== undefined) {
+                        inspectionDiagnostic ??= `lsof-fields-unusable:file-inspection-diagnostic:${liveOrUnknown.detail}`;
                         continue;
                     }
-                    if (parseReason === 'file-inspection-diagnostic') {
-                        inspectionDiagnostic ??= `lsof-fields-unusable:${parseReason}${parseDetail === undefined ? '' : `:${parseDetail}`}`;
+                    if (departed !== undefined) {
+                        uncovered = `lsof-inspected-pid-left:${departed.detail}`;
                         continue;
                     }
                     if (parseReason === 'descriptor-type-missing') {

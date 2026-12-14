@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { takeLaneStore, type Clip, type Device, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
@@ -33,6 +34,7 @@ import { type NativeGraphWireCommand } from '../../../repositories/nativeGraph/s
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { type NativeOfflineHostedRuntime } from '../nativeOfflineHostedDevice';
@@ -129,6 +131,10 @@ function capturingTransport(frames: number): {
     };
     return { transport: withNativeTimelineMaterialTransport(transport), commands };
 }
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('renderOfflineWithNativeEngine — routing', () => {
     beforeEach(() => {
@@ -814,6 +820,62 @@ describe('renderOfflineWithNativeEngine — a loaded hosted plugin (#4592, #6777
                 parameterValues: {},
                 externalPluginId: 'valhalla',
                 externalInstanceId: 'instance-1',
+            },
+        ]);
+    });
+
+    it('prints a mixed rack in saved order with the Delay and Bitcrusher controls', async () => {
+        const frames = 480;
+        const { transport, commands } = capturingTransport(frames);
+        const result = await renderOneTrack({
+            transport,
+            frames,
+            devices: [
+                {
+                    id: 'delay',
+                    name: 'Delay',
+                    type: 'builtin-delay',
+                    bypassed: false,
+                    parameterValues: {
+                        'delay-time': 137.5,
+                        'delay-feedback': 0.4,
+                        'delay-lowcut': 300,
+                        'delay-highcut': 9000,
+                        'delay-mix': 0.6,
+                    },
+                },
+                hostedReverb,
+                {
+                    id: 'crush',
+                    name: 'Bitcrusher',
+                    type: 'builtin-bitcrusher',
+                    bypassed: false,
+                    parameterValues: { 'crush-bits': 5, 'crush-rate': 3.25, 'crush-mix': 0.7 },
+                },
+            ],
+            hostedPluginRuntime: loadedEffect,
+        });
+
+        expect(result.outcome).toBe('rendered');
+        const strip = commands.find(
+            (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                command.kind === 'create-track-strip' && command.trackId === 'audio-1'
+        );
+        expect(strip?.devices).toEqual([
+            {
+                id: 'delay',
+                name: 'Delay',
+                type: 'builtin-delay',
+                bypassed: false,
+                parameterValues: { time_ms: 137.5, feedback: 0.4, lowcut_hz: 300, highcut_hz: 9000, mix: 0.6 },
+            },
+            hostedReverb,
+            {
+                id: 'crush',
+                name: 'Bitcrusher',
+                type: 'builtin-bitcrusher',
+                bypassed: false,
+                parameterValues: { bits: 5, rate: 3.25, mix: 0.7 },
             },
         ]);
     });

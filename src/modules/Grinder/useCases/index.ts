@@ -20,3 +20,4 @@ export { captureOfflineGrinder } from './captureOfflineGrinder';
 export { prepareOfflineGrinder } from './prepareOfflineGrinder';
 export { initGrinderSubscribers } from './grinderSubscriber';
 export { reconcileGrinderNeuralModelsFromProject } from './reconcileGrinderNeuralModelsFromProject';
+export { grinderParameterPersistencePort } from './grinderParameterPersistencePort';

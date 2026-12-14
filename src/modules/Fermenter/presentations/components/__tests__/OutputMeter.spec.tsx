@@ -1,15 +1,14 @@
 import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
-import { DEFAULT_FERMENTER_STATE, fermenterStore } from '../../../stores/fermenterStore';
+import { setFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
 import { OutputMeter } from '../OutputMeter';
 
 const DEVICE = 'device-meter';
 
-function setPeaks(peakL: number, peakR: number): void {
-    fermenterStore.set({
-        [DEVICE]: { ...DEFAULT_FERMENTER_STATE, peakL, peakR },
-    });
+async function setPeaks(peakL: number, peakR: number): Promise<void> {
+    setFermenterTelemetry(DEVICE, peakL, peakR, new Float32Array());
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 /**
@@ -34,19 +33,15 @@ function barStyle(side: 'L' | 'R'): { height: string; opacity: number } {
 }
 
 describe('OutputMeter', () => {
-    beforeEach(() => {
-        fermenterStore.set({});
-    });
-
     it('renders L and R channel labels', () => {
         render(<OutputMeter deviceId={DEVICE} height={48} />);
         expect(screen.getByText('L')).toBeInTheDocument();
         expect(screen.getByText('R')).toBeInTheDocument();
     });
 
-    it('renders a flat, dimmed bar for a silent channel (peak ≈ 0)', () => {
+    it('renders a flat, dimmed bar for a silent channel (peak ≈ 0)', async () => {
         const height = 48;
-        setPeaks(0, 0);
+        await setPeaks(0, 0);
         render(<OutputMeter deviceId={DEVICE} height={height} />);
 
         const l = barStyle('L');
@@ -55,10 +50,10 @@ describe('OutputMeter', () => {
         expect(l.opacity).toBe(0.2);
     });
 
-    it('maps a mid-level peak to the proportional bar height and full opacity', () => {
+    it('maps a mid-level peak to the proportional bar height and full opacity', async () => {
         const height = 80;
         const peak = 0.5; // dB ≈ −6.02 → peach zone, full opacity
-        setPeaks(peak, peak);
+        await setPeaks(peak, peak);
         render(<OutputMeter deviceId={DEVICE} height={height} />);
 
         const pct = expectedPercent(peak);
@@ -67,9 +62,9 @@ describe('OutputMeter', () => {
         expect(l.opacity).toBe(1);
     });
 
-    it('reflects independent L and R peak levels in their respective bars', () => {
+    it('reflects independent L and R peak levels in their respective bars', async () => {
         const height = 100;
-        setPeaks(1.0, 0.25);
+        await setPeaks(1.0, 0.25);
         render(<OutputMeter deviceId={DEVICE} height={height} />);
 
         const lPct = expectedPercent(1.0);
@@ -78,10 +73,10 @@ describe('OutputMeter', () => {
         expect(parseFloat(barStyle('R').height)).toBeCloseTo(Math.max(1, rPct * height), 3);
     });
 
-    it('clamps an over-unity peak to 100% bar height', () => {
+    it('clamps an over-unity peak to 100% bar height', async () => {
         const height = 50;
         // peak > 1 → dB > 0 → percent clamps to 1 → full height.
-        setPeaks(2.0, 2.0);
+        await setPeaks(2.0, 2.0);
         render(<OutputMeter deviceId={DEVICE} height={height} />);
 
         expect(barStyle('L').height).toBe(`${height}px`);

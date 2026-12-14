@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PATCH, type GlutenTopology } from '../../../models/GlutenPatch';
@@ -252,6 +252,8 @@ function renderPanelWithTopology(topology: GlutenTopology): void {
         [DEVICE_ID]: { patch: { ...DEFAULT_PATCH, topology }, uiLevel: 5 },
     };
     render(<GlutenPanel deviceId={DEVICE_ID} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    expect(screen.getByRole('region', { name: 'Character' })).toBeVisible();
 }
 
 /**

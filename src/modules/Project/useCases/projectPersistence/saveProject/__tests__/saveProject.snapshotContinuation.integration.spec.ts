@@ -50,7 +50,13 @@ let lockManager: ControlledLockManager;
 /** A fresh module graph per case: the save queue and every store are module state. */
 async function openProjectWithCachedStereoClip() {
     const [
-        { audioEngine, cacheAudioBuffer, configureDurableAudioBufferOwnership, restoreCachedAudioBuffersFromIdb },
+        {
+            cacheAudioBuffer,
+            configureDurableAudioBufferOwnership,
+            createAudioEngine,
+            registerAudioEngine,
+            restoreCachedAudioBuffersFromIdb,
+        },
         { audioBufferCache },
         { addClip, addTrack, getArrangementHandlers, renameTrack, setArrangementEventBus },
         project,
@@ -93,6 +99,8 @@ async function openProjectWithCachedStereoClip() {
         import('#/app/__tests__/fillTransportRegisteredPorts'),
     ]);
     injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
+    const audioEngine = createAudioEngine();
+    registerAudioEngine(audioEngine);
     const context = audioEngine.context as AudioContext & { createBuffer: typeof createAudioBuffer };
     context.createBuffer = createAudioBuffer;
     await restoreCachedAudioBuffersFromIdb({ audioContext: context });

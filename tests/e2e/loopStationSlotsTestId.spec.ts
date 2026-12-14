@@ -26,7 +26,7 @@ async function recordFirstPass(page: Page): Promise<void> {
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     await waitForLoopStationInputFrames(page);
-    await record.click();
+    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
     await expect(region.getByText('1L')).toBeVisible();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
 }

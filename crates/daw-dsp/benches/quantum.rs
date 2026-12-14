@@ -179,9 +179,9 @@
 //! * **Fermenter's constructed 32 voices are now reachable.** `MasterSynth::new`
 //!   enforces the instance-wide ceiling across layers, so the shipped
 //!   single-layer patch can use all 32 voices it requests.
-//! * **Levain's constructed 64 voices settle at 32.** Legato ships enabled and
-//!   collapses any note within 12 semitones of a held one onto the held voice,
-//!   so 64 notes spread over 88 keys become 32 sounding voices.
+//! * **Levain's constructed 64 voices settle at one continuous line.** Legato
+//!   ships enabled and keeps rebinding the sounding slot as each successive
+//!   note arrives, so 64 notes spread over 88 keys reuse one sounding voice.
 
 #![allow(
     clippy::unwrap_used,
@@ -1290,14 +1290,14 @@ fn load_levain_bank(instance: &mut daw_dsp::levain::LevainInstance, frame_count:
 /// Legato ships enabled (`DEFAULT_LEGATO_CONFIG.enabled = true`,
 /// `LevainPatch.ts:225`) and `LegatoEngine::note_on` returns `SyntheticGlide`
 /// for a note within `MAX_LEGATO_INTERVAL` — 12 semitones,
-/// `levain/types.rs:199` — of a held one, which *reuses* the held voice rather
-/// than triggering the freshly allocated one. 64 notes spread across 88 keys
-/// are ~1.4 semitones apart, so every other note glides and the pool settles at
-/// 32.
+/// `levain/types.rs:199` — of a held one. Each synthetic glide rebinds the
+/// registered held-note target to the actual sounding slot, so the next note
+/// reuses that voice too. 64 notes spread across 88 keys are ~1.4 semitones
+/// apart and therefore settle at one continuous line.
 ///
-/// Reported at the 32 it reaches, not at a 64 obtained by switching off a
-/// shipped default. Same shape as the Fermenter finding: a constructed pool
-/// size the device cannot fill.
+/// Reported at the single voice it reaches, not at a 64 obtained by switching
+/// off a shipped default. Same shape as the Fermenter finding: a constructed
+/// pool size the device cannot fill.
 fn row_levain() -> Row {
     let frame_count = 48_000_u32;
     let mut instance = daw_dsp::levain::LevainInstance::new(SAMPLE_RATE, 64);
@@ -1311,11 +1311,11 @@ fn row_levain() -> Row {
     let active = instance.active_voices();
     Row {
         id: "levain",
-        label: "Levain (32 sounding voices, looped zone)",
-        load: "levainProcessor.ts:155 constructs 64 = MAX_VOICES_WASM; shipped legato collapses 64 note-ons to 32",
+        label: "Levain (1 continuous legato voice, looped zone)",
+        load: "levainProcessor.ts:155 constructs 64 = MAX_VOICES_WASM; shipped legato rebinds 64 note-ons to one continuous voice",
         distribution: summarise(samples),
-        occupancy: format!("active_voices() = {active}, expected 32 from 64 note-ons"),
-        occupancy_ok: active == 32,
+        occupancy: format!("active_voices() = {active}, expected 1 from 64 note-ons"),
+        occupancy_ok: active == 1,
     }
 }
 

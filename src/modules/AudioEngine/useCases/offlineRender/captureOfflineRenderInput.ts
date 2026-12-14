@@ -8,6 +8,7 @@ import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNati
 import { captureOfflineRenderRuntimeInput } from './captureOfflineRenderRuntimeInput';
 import { captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { type OfflineRenderProjectSource, type OfflineRenderRuntimeSource } from './OfflineRenderSource';
+import { refuseUnsupportedClapAuxReturn } from './refuseUnsupportedClapAuxReturn';
 import { requiresOfflineGrinderNeuralHydration } from './requiresOfflineGrinderNeuralHydration';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { type OfflineRenderOptions } from './types';
@@ -88,6 +89,7 @@ export function captureOfflineRenderInput(
             changes: context.changes,
         }),
     };
+    refuseUnsupportedClapAuxReturn(renderContext.tracks, project);
     const tracks = renderContext.tracks?.tracks ?? [];
     const runtime = source?.runtime ?? captureOfflineRenderRuntimeInput(tracks, { projectOnly: project !== undefined });
     const sink = getAudioDeviceRuntimeSink();

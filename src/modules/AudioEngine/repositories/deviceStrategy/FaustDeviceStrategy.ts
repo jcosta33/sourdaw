@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type DeviceRuntimeOfflineFacts } from '../../models/BuiltinDeviceRuntime';
 import { type Device } from '../../models/TrackViewTypes';
-import { type OfflineDeviceNode } from '../devices/types';
+import { type FaustDeviceNode } from '../faustDeviceFactory';
 
 import {
     type AudioDeviceStrategy,
@@ -45,10 +45,7 @@ function buildFaustParamAddressCache(parameters: ReadonlyMap<string, AudioParam>
     return cache;
 }
 
-type FaustDeviceCreator = (input: {
-    ctx: BaseAudioContext;
-    faustModuleId: string;
-}) => Promise<OfflineDeviceNode | null>;
+type FaustDeviceCreator = (input: { ctx: BaseAudioContext; faustModuleId: string }) => Promise<FaustDeviceNode | null>;
 
 export const FAUST_OFFLINE_RUNTIME: DeviceRuntimeOfflineFacts = {
     source: 'AudioEngine.faustDeviceStrategy',
@@ -60,10 +57,11 @@ export const FAUST_OFFLINE_RUNTIME: DeviceRuntimeOfflineFacts = {
 const FAUST_BASE_CHANNEL = 0;
 
 export class FaustDeviceStrategy implements AudioDeviceStrategy {
+    public readonly runtimeFailure?: Promise<never>;
     private readonly paramAddressCache: Map<string, string>;
 
     constructor(
-        public readonly node: OfflineDeviceNode,
+        public readonly node: FaustDeviceNode,
         private readonly faustNode: FaustNodeLike,
         /**
          * Whether this module is a Faust *instrument*, as recorded by
@@ -76,27 +74,17 @@ export class FaustDeviceStrategy implements AudioDeviceStrategy {
         /** Needed to turn the scheduler's sample frame into the seconds Faust wants. */
         private readonly sampleRate: number
     ) {
+        this.runtimeFailure = node.runtimeFailure;
         this.paramAddressCache = buildFaustParamAddressCache(faustNode.parameters);
     }
 
-    /**
-     * Voice a note offline through the same control surface the live descriptor
-     * wires (`wamControls.keyOn`), which `createFaustDevice` already backs with
-     * an `OfflineAudioContext`-aware scheduler that batches each sample frame
-     * behind one `ctx.suspend`. Until this existed, a Faust instrument's chain
-     * entry carried no note surface, `scheduleTrackClips` read the track as
-     * having no instrument, and the part bounced as the builtin fallback synth
-     * — a sawtooth at 0.3 gain — while playing correctly in the session.
-     */
-    noteOn({ noteOrPad, velocity, sampleFrame, channel }: DeviceNoteOnRequest): void {
-        this.node.wamControls?.keyOn?.(channel ?? FAUST_BASE_CHANNEL, noteOrPad, velocity, this.toSeconds(sampleFrame));
+    noteOn({ noteOrPad: pitch, velocity, sampleFrame, channel = FAUST_BASE_CHANNEL }: DeviceNoteOnRequest): void {
+        this.node.wamControls?.keyOn?.(channel, pitch, velocity, this.toSeconds(sampleFrame));
     }
 
-    noteOff({ noteOrPad, sampleFrame, channel }: DeviceNoteOffRequest): void {
-        // Faust's `keyOff` takes a release velocity in slot 3. Offline note-offs
-        // carry none, and the poly voice allocator only needs the note released,
-        // so it goes out at zero.
-        this.node.wamControls?.keyOff?.(channel ?? FAUST_BASE_CHANNEL, noteOrPad, 0, this.toSeconds(sampleFrame));
+    noteOff({ noteOrPad: pitch, sampleFrame, channel = FAUST_BASE_CHANNEL }: DeviceNoteOffRequest): void {
+        // The offline note carries no release velocity.
+        this.node.wamControls?.keyOff?.(channel, pitch, 0, this.toSeconds(sampleFrame));
     }
 
     /** `undefined` means "as soon as possible", which the Faust scheduler honours. */

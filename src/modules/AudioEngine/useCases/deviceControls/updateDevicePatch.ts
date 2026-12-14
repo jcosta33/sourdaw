@@ -6,7 +6,7 @@ import {
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { extractBacteriaModAssignments } from '../../engine/BacteriaNode';
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 import { sendNativeDeviceParameters } from '../livePlayback/sendNativeDeviceParameters';
 import { sendNativeGrinderNeuralPatch } from '../livePlayback/sendNativeGrinderNeuralPatch';
 
@@ -66,7 +66,7 @@ export function updateDevicePatch(
     patch: Record<string, unknown>,
     options?: { webOnly?: boolean }
 ): void {
-    audioEngine.updateDevicePatch(trackId, deviceId, patch);
+    readAudioEngine().updateDevicePatch(trackId, deviceId, patch);
     if (options?.webOnly) {
         return;
     }

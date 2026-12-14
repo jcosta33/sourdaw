@@ -50,6 +50,37 @@ describe('buildExternalPluginParameterRows', () => {
         expect(rows.map((row) => row.step)).toEqual([0.25, 1, 1, 20]);
     });
 
+    it('still classifies and steps a finite stepped range by its step count', () => {
+        const rows = buildExternalPluginParameterRows([
+            parameter({ id: 1, minValue: 0, maxValue: 1, stepCount: 1 }),
+            parameter({ id: 2, minValue: 0, maxValue: 12, stepCount: 12 }),
+            parameter({ id: 3, minValue: -2, maxValue: 2, stepCount: 4 }),
+        ]);
+
+        expect(rows.map((row) => row.kind)).toEqual(['toggle', 'stepped', 'stepped']);
+        expect(rows.map((row) => row.step)).toEqual([1, 1, 1]);
+    });
+
+    it('steps a continuous control with a non-finite range finely and never by NaN', () => {
+        const rows = buildExternalPluginParameterRows([
+            parameter({ id: 1, minValue: Number.NaN, maxValue: 1 }),
+            parameter({ id: 2, minValue: 0, maxValue: Number.NaN }),
+            parameter({ id: 3, minValue: Number.NEGATIVE_INFINITY, maxValue: Number.POSITIVE_INFINITY }),
+            parameter({ id: 4, minValue: 0, maxValue: Number.POSITIVE_INFINITY }),
+        ]);
+
+        expect(rows.map((row) => row.kind)).toEqual(['continuous', 'continuous', 'continuous', 'continuous']);
+        expect(rows.map((row) => row.step)).toEqual([0.001, 0.001, 0.001, 0.001]);
+    });
+
+    it('builds the row of a continuous parameter whose current value is NaN without throwing', () => {
+        const rows = buildExternalPluginParameterRows([parameter({ id: 1, value: Number.NaN })]);
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.value).toBeNaN();
+        expect(rows[0]?.valueText).toBe('NaN');
+    });
+
     it('lets a 0..1 list with no step count reach values between its ends', () => {
         const [row] = buildExternalPluginParameterRows([parameter({ id: 1, isList: true })]);
 

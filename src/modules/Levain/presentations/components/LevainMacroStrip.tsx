@@ -5,6 +5,7 @@
 import { type ReactElement } from 'react';
 
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
+import { Grid, Stack } from '#/components/layout';
 
 type LevainMacroStripProps = {
     macros: readonly number[];
@@ -21,30 +22,32 @@ export const LevainMacroStrip = ({
     spaceAvailable = true,
     compact,
 }: LevainMacroStripProps): ReactElement => (
-    <div className={compact ? 'grid grid-cols-4 gap-1' : 'flex items-center gap-2 flex-wrap'}>
-        {labels.map((label, i) => {
-            const spaceUnavailable = label === 'Space' && !spaceAvailable;
-            return (
-                <div key={label} className="flex min-w-0 flex-col items-center gap-1 text-center">
-                    <RotaryKnob
-                        value={macros[i] ?? 0.5}
-                        onChange={(v) => onMacroChange(i, v)}
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        defaultValue={0.5}
-                        size={compact ? 'sm' : 'md'}
-                        label={label}
-                        className="min-w-0 max-w-full [&>span]:wrap-anywhere [&>span]:whitespace-normal"
-                        tone="amber"
-                        disabled={spaceUnavailable}
-                        title={spaceUnavailable ? 'Space requires a loaded Room microphone position.' : undefined}
-                    />
-                    {spaceUnavailable ? (
-                        <span className="text-caption text-muted-foreground">Requires a Room mic</span>
-                    ) : null}
-                </div>
-            );
-        })}
-    </div>
+    <Stack className="shrink-0">
+        <Grid cols={4} gap={1} className="@[28rem]/levain:grid-cols-8">
+            {labels.map((label, i) => {
+                const spaceUnavailable = label === 'Space' && !spaceAvailable;
+                return (
+                    <div key={label} className="flex min-w-0 flex-col items-center gap-1 text-center">
+                        <RotaryKnob
+                            value={macros[i] ?? 0.5}
+                            onChange={(v) => onMacroChange(i, v)}
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={0.5}
+                            size={compact ? 'sm' : 'md'}
+                            label={label}
+                            className="min-w-0 max-w-full [&>span]:wrap-anywhere [&>span]:whitespace-normal"
+                            tone="amber"
+                            disabled={spaceUnavailable}
+                            title={spaceUnavailable ? 'Space requires a loaded Room microphone position.' : undefined}
+                        />
+                    </div>
+                );
+            })}
+        </Grid>
+        <span className="text-caption text-muted-foreground" aria-hidden={spaceAvailable || undefined}>
+            {spaceAvailable ? '\u00A0' : 'Requires a Room mic'}
+        </span>
+    </Stack>
 );

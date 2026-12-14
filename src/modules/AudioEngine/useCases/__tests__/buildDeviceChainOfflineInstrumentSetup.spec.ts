@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { createOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
 import { type Device } from '../../models/TrackViewTypes';
@@ -129,7 +131,7 @@ describe('buildDeviceChain offline instrument setup', () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     it('uses the captured owner preparation after asynchronous node construction', async () => {
@@ -141,7 +143,7 @@ describe('buildDeviceChain offline instrument setup', () => {
             return ready.promise;
         });
         const liveSetup = vi.fn(async () => {});
-        setAudioDeviceRuntimeSink({ prepareOfflineInstrument: liveSetup });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument: liveSetup });
         const { input, output } = makeChainEnds();
         const instruments = new Map([
             [
@@ -156,6 +158,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         });
         await entered.promise;
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: async ({ port }) => {
                 port.postMessage({ type: 'param', name: 'wrong-live-value', value: 0.9 });
             },
@@ -173,6 +176,7 @@ describe('buildDeviceChain offline instrument setup', () => {
     it('asks the owning module to prepare a levain device, handing it that device port', async () => {
         const received: PrepareInput[] = [];
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: (input) => {
                 received.push(input);
                 return Promise.resolve();
@@ -195,6 +199,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         const received: PrepareInput[] = [];
         const deviceState = { version: 1, data: { kit: { name: 'snapshot kit' } } };
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: (input) => {
                 received.push(input);
                 return Promise.resolve();
@@ -218,6 +223,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         // the composition root's sink dispatches only what it recognises.
         const received: PrepareInput[] = [];
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: (prepareInput) => {
                 received.push(prepareInput);
                 return Promise.resolve();
@@ -232,7 +238,7 @@ describe('buildDeviceChain offline instrument setup', () => {
 
     it('does not ask for setup for a device with no worklet port', async () => {
         const prepareOfflineInstrument = vi.fn(() => Promise.resolve());
-        setAudioDeviceRuntimeSink({ prepareOfflineInstrument });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument });
         const { input, output } = makeChainEnds();
 
         const entries = await buildDeviceChain(
@@ -260,6 +266,7 @@ describe('buildDeviceChain offline instrument setup', () => {
     // `external-plugin` type has no offline matcher at all.
     it('keeps a device whose setup rejects in the chain, with its note surface intact', async () => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: () => Promise.reject(new Error('manifest 404')),
         });
         const { input, output } = makeChainEnds();
@@ -283,6 +290,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         try {
             let observedSignal: AbortSignal | undefined;
             setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
                 prepareOfflineInstrument: ({ signal }) =>
                     new Promise<void>((_resolve, reject) => {
                         observedSignal = signal;
@@ -328,12 +336,12 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
 
     afterEach(() => {
         vi.unstubAllGlobals();
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     it('starts no setup for an already-aborted render and unwinds with Export cancelled', async () => {
         const prepareOfflineInstrument = vi.fn(() => Promise.resolve());
-        setAudioDeviceRuntimeSink({ prepareOfflineInstrument });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument });
         const { input, output } = makeChainEnds();
         const controller = new AbortController();
         controller.abort();
@@ -350,6 +358,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         let setupSignal: AbortSignal | undefined;
         let releaseSetup: ((value: void) => void) | undefined;
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: ({ signal }) =>
                 new Promise<void>((resolve, reject) => {
                     setupSignal = signal;
@@ -394,6 +403,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
     it('discards a setup result that completes after cancellation', async () => {
         let releaseSetup: ((value: void) => void) | undefined;
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: () =>
                 new Promise<void>((resolve) => {
                     releaseSetup = resolve;
@@ -418,6 +428,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         try {
             let observedSignal: AbortSignal | undefined;
             setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
                 prepareOfflineInstrument: ({ signal }) =>
                     new Promise<void>((_resolve, reject) => {
                         observedSignal = signal;
@@ -465,6 +476,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         });
         let setupStarted: ((value: void) => void) | undefined;
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: () =>
                 new Promise<void>((resolve) => {
                     setupStarted = resolve;
@@ -493,6 +505,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
 
     it('keeps degrading a genuinely failed setup when no cancellation signal is threaded', async () => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: () => Promise.reject(new Error('manifest 404')),
         });
         const { input, output } = makeChainEnds();

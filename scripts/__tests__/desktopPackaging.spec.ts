@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,7 +17,13 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
-import { packageReceipt, readPackagedRuntimeProvenance } from '../smokeDesktopPackage';
+import { capturePackagedAppOutput } from '../packagedAppSession';
+import {
+    directAppImageReceipt,
+    packageReceipt,
+    readPackagedRuntimeProvenance,
+    verifyAppImageMount,
+} from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@electron/fuses')>()),
@@ -317,5 +324,171 @@ describe('installed desktop runtime provenance', () => {
         await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
             'libffmpeg.so: expected a nonempty packaged file'
         );
+    });
+});
+
+describe('AppImage mount and package smoke evidence', () => {
+    const mount = '/tmp/.mount_sourda123456';
+    const appImage = '/tmp/sourdaw-package-A/Sourdaw.AppImage';
+    const observed = {
+        executable: `${mount}/sourdaw`,
+        appDir: mount,
+        appImage,
+        filesystem: 'fuse.Sourdaw',
+    };
+    const head = 'a'.repeat(40);
+    const artifact = { name: 'Sourdaw.AppImage', sha256: digest(appImage) };
+    const runner = { os: 'Ubuntu 22.04.5 LTS', kernel: '6.8.0-1045-azure' };
+    const provenance = { electronRevision: 'electron', ffmpegRevision: 'ffmpeg', files: [] };
+
+    it('attributes the live FUSE mount to the selected AppImage', () => {
+        expect(verifyAppImageMount(appImage, observed)).toBe('fuse.Sourdaw');
+    });
+
+    it('rejects an extracted executable even when AppImage environment points at a FUSE mount', () => {
+        expect(() => verifyAppImageMount(appImage, { ...observed, executable: '/tmp/squashfs-root/sourdaw' })).toThrow(
+            'browser executable'
+        );
+    });
+
+    it('rejects a non-FUSE mount with the expected executable and artifact paths', () => {
+        expect(() => verifyAppImageMount(appImage, { ...observed, filesystem: 'ext4' })).toThrow('FUSE');
+    });
+
+    it('rejects a mounted executable that identifies a different AppImage with the same name', () => {
+        expect(() =>
+            verifyAppImageMount(appImage, { ...observed, appImage: '/tmp/sourdaw-package-B/Sourdaw.AppImage' })
+        ).toThrow('APPIMAGE');
+    });
+
+    const runtimeLine = 'SOURDAW-PACKAGED-RUNTIME node=24.23.0 electron=45.6.1\n';
+
+    async function launcherOutput(stdout: string, stderr: string) {
+        const child = spawn(
+            process.execPath,
+            ['-e', 'process.stdout.write(process.argv[1]); process.stderr.write(process.argv[2]);', stdout, stderr],
+            { stdio: ['ignore', 'pipe', 'pipe'] }
+        );
+        const capture = capturePackagedAppOutput(child);
+        expect(await once(child, 'exit')).toEqual([0, null]);
+        const output = await capture.outputAfterClose();
+        expect(output).toEqual({ stdout, stderr });
+        return output;
+    }
+
+    it('withholds incomplete capture when the launcher keeps its output open', async () => {
+        const child = spawn(
+            process.execPath,
+            ['-e', 'process.stdout.write(process.argv[1]); process.stdin.resume();', runtimeLine],
+            { stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+        const capture = capturePackagedAppOutput(child);
+        const closed = once(child, 'close');
+        try {
+            await vi.waitFor(() => expect(capture.output()).toBe(runtimeLine));
+            expect(await capture.outputAfterClose(25)).toBeUndefined();
+        } finally {
+            child.stdin.end();
+            await closed;
+        }
+    });
+
+    it.each(['dmg', 'zip', 'nsis', 'appimage'] as const)(
+        'binds the captured runtime observation to the %s receipt',
+        async (format) => {
+            const line = format === 'nsis' ? runtimeLine.replaceAll('\n', '\r\n') : runtimeLine;
+            const output = await launcherOutput(line, 'unrelated diagnostic\n');
+            const receipt = packageReceipt(head, format, 'passed', artifact, provenance, output);
+            expect(receipt).toMatchObject({
+                runtimeObservation: {
+                    node: '24.23.0',
+                    electron: '45.6.1',
+                    channel: 'stdout',
+                    artifactSha256: artifact.sha256,
+                    head,
+                    platform: receipt.platform,
+                    arch: receipt.arch,
+                    launchMethod: receipt.launchMethod,
+                },
+            });
+        }
+    );
+
+    it('binds the direct-FUSE runtime observation to its own launch method', async () => {
+        const output = await launcherOutput(runtimeLine, '');
+        expect(
+            directAppImageReceipt(head, artifact, runner, {
+                filesystem: 'fuse.Sourdaw',
+                runtimeProvenance: provenance,
+                output,
+            })
+        ).toMatchObject({
+            runtimeObservation: {
+                node: '24.23.0',
+                electron: '45.6.1',
+                channel: 'stdout',
+                artifactSha256: artifact.sha256,
+                head,
+                platform: 'linux',
+                arch: 'x64',
+                launchMethod: 'execute AppImage via FUSE under Xvfb in CI',
+            },
+        });
+    });
+
+    it.each([
+        ['missing', '', ''],
+        ['malformed', runtimeLine.replace('24.23.0', '24.23'), ''],
+        ['unterminated', runtimeLine.trimEnd(), ''],
+        ['duplicate', runtimeLine + runtimeLine, ''],
+        ['valid plus malformed', `${runtimeLine}SOURDAW-PACKAGED-RUNTIME?\n`, ''],
+        ['valid plus truncated', `${runtimeLine}SOURDAW-PACKAGED-RUNTIME`, ''],
+        ['stderr only', '', runtimeLine],
+        ['stderr decoy', runtimeLine, runtimeLine],
+    ])(
+        'keeps legacy smoke passing without a runtime observation when launcher output is %s',
+        async (_name, stdout, stderr) => {
+            const output = await launcherOutput(stdout, stderr);
+            const receipt = packageReceipt(head, 'appimage', 'passed', artifact, provenance, output);
+            expect(receipt).toHaveProperty('status', 'passed');
+            expect(receipt).not.toHaveProperty('runtimeObservation');
+        }
+    );
+
+    it('records direct evidence separately from the release verifier’s extracted receipt', () => {
+        const extracted = packageReceipt(head, 'appimage', 'passed', artifact, provenance);
+        expect(extracted).toMatchObject({
+            artifact,
+            format: 'appimage',
+            launchMethod: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
+        });
+        expect(
+            directAppImageReceipt(head, artifact, runner, { filesystem: 'fuse.Sourdaw', runtimeProvenance: provenance })
+        ).toMatchObject({
+            artifact,
+            format: 'appimage',
+            launchMethod: 'execute AppImage via FUSE under Xvfb in CI',
+            requestedMode: 'direct-fuse',
+            runner,
+            status: 'passed',
+            filesystem: 'fuse.Sourdaw',
+            runtimeProvenance: provenance,
+            renderer: 'launch-screen',
+            rendererUrlPrefix: 'app://sourdaw/',
+            sample: 'app://sourdaw/samples/levain/bassoon/PSBassoon_A1_v1_1.wav',
+            nativeIpc: 'is_scan_path_authorized returned true',
+            plugin: { descriptorId: 'com.sourdaw.harness-tone', format: 'clap', matchesInstalledFixture: true },
+        });
+        expect(directAppImageReceipt(head, artifact, runner, undefined)).toEqual({
+            head,
+            platform: 'linux',
+            arch: 'x64',
+            format: 'appimage',
+            launchMethod: 'execute AppImage via FUSE under Xvfb in CI',
+            requestedMode: 'direct-fuse',
+            status: 'failed',
+            artifact,
+            runner,
+        });
     });
 });

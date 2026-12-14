@@ -32,6 +32,8 @@ export const DESKTOP_MEASURE_STEPS = [
     'Upload the Grand Boule buffer comparison record',
     'Observe Crumbs Sampler in the packaged app',
     'Upload the Crumbs Sampler record',
+    'Diagnose the Grand Boule reference across Core Audio',
+    'Upload the Grand Boule reference witness record',
 ] as const;
 
 export const DESKTOP_MEASURE_CONDITIONAL_STEPS: ReadonlyArray<readonly [string, string]> = [
@@ -57,6 +59,14 @@ export const DESKTOP_MEASURE_CONDITIONAL_STEPS: ReadonlyArray<readonly [string, 
     [
         'Upload the Crumbs Sampler record',
         "${{ !cancelled() && (steps.prove-crumbs-sampler.outcome == 'success' || steps.prove-crumbs-sampler.outcome == 'failure') }}",
+    ],
+    [
+        'Diagnose the Grand Boule reference across Core Audio',
+        "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && steps.prove-grand-boule-audition.outcome == 'failure' }}",
+    ],
+    [
+        'Upload the Grand Boule reference witness record',
+        "${{ !cancelled() && steps.diagnose-grand-boule-reference.outcome == 'success' }}",
     ],
     ['Capture the Fermenter build receipt', FERMENTER_ADMISSION],
     ['Prove Fermenter in the packaged app', FERMENTER_ADMISSION],

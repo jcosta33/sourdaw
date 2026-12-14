@@ -54,6 +54,7 @@ function createFixture(overrides: Partial<AudioPreviewPorts> = {}) {
         readContext: () => stub.context,
         readProgrammeGate: () => gate as unknown as GainNode,
         readMonitorMono: () => monitorMono as unknown as GainNode,
+        readMainOutput: () => stub.context.destination,
         isDisposed: () => false,
         isFallback: () => false,
         ...overrides,

@@ -45,30 +45,30 @@ import { listToasterPatternsOutsideArrangement } from '#/modules/Toaster/useCase
 import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import {
+    EXPORT_SAMPLE_RATES,
+    MAX_MANUAL_TAIL_SECONDS,
+    MIN_EXPORT_TARGET_LUFS,
+    MAX_EXPORT_TARGET_LUFS,
+    R128_CEILING_DB_TP,
+    R128_TARGET_LUFS,
+    type ExportDither,
+    type ExportFormat,
+    type ExportNormalization,
+    type Mp3BitRate,
+} from '../../models/ExportSettings';
 import { applyDeliveryPreset } from '../../useCases/applyDeliveryPreset';
 import { selectNativeAudioExportDirectory } from '../../useCases/audioExport/selectNativeAudioExportDirectory';
 import { selectNativeAudioExportFile } from '../../useCases/audioExport/selectNativeAudioExportFile';
 import { streamExport } from '../../useCases/audioExport/streamExport';
 import { validateWavLoudnessReportPlan } from '../../useCases/audioExport/validateWavLoudnessReportPlan';
 import { getDeliveryPresets } from '../../useCases/getDeliveryPresets';
+import { loadExportSettings } from '../../useCases/loadExportSettings';
 import { renderToClip } from '../../useCases/renderToClip';
 import { resolveDeliveryTargets } from '../../useCases/resolveDeliveryTargets';
+import { saveExportSettings } from '../../useCases/saveExportSettings';
 
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
-import {
-    EXPORT_SAMPLE_RATES,
-    loadExportSettings,
-    MAX_MANUAL_TAIL_SECONDS,
-    MIN_EXPORT_TARGET_LUFS,
-    MAX_EXPORT_TARGET_LUFS,
-    R128_CEILING_DB_TP,
-    R128_TARGET_LUFS,
-    saveExportSettings,
-    type ExportDither,
-    type ExportFormat,
-    type ExportNormalization,
-    type Mp3BitRate,
-} from './exportSettings';
 import { resolveExportBitDepths } from './resolveExportBitDepths';
 import { resolveExportDither } from './resolveExportDither';
 
@@ -259,7 +259,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     };
     const cancelledRef = useRef(false);
     const commitStartedRef = useRef(false);
-    const activeExportCancellationRef = useRef<AbortController | null>(null);
+    const activeExportRef = useRef<{ session: number; cancellation: AbortController } | null>(null);
 
     // AppShell keeps this dialog mounted and toggles only `open`, so the last
     // export's progress, status and error would otherwise survive a close — a
@@ -281,7 +281,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 if (commitStartedRef.current) {
                     return;
                 }
-                const cancellation = activeExportCancellationRef.current;
+                const cancellation = activeExportRef.current?.cancellation;
                 if (cancellation && !cancellation.signal.aborted) {
                     cancelledRef.current = true;
                     cancellation.abort();
@@ -434,7 +434,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             return;
         }
         cancelledRef.current = true;
-        activeExportCancellationRef.current?.abort();
+        activeExportRef.current?.cancellation.abort();
         cancelExport();
         setStatusText('Cancelling export…');
     };
@@ -442,12 +442,16 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const handleClose = () => {
         cancelledRef.current = true;
         if (!commitStartedRef.current) {
-            activeExportCancellationRef.current?.abort();
+            activeExportRef.current?.cancellation.abort();
             cancelExport();
         }
         onClose();
     };
     const handleExport = async () => {
+        const session = openSessionRef.current;
+        if (activeExportRef.current?.session === session) {
+            return;
+        }
         setErrorText('');
         const audioContextSnapshot = getAudioContext();
         const exportMode = mode === 'stems' ? 'stems' : 'mixdown';
@@ -496,16 +500,16 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         cancelledRef.current = false;
         commitStartedRef.current = false;
         const cancellation = new AbortController();
-        activeExportCancellationRef.current = cancellation;
-        const clearActiveCancellation = () => {
-            if (activeExportCancellationRef.current === cancellation) {
-                activeExportCancellationRef.current = null;
+        const activeExport = { session, cancellation };
+        activeExportRef.current = activeExport;
+        const clearActiveExport = () => {
+            if (activeExportRef.current === activeExport) {
+                activeExportRef.current = null;
                 commitStartedRef.current = false;
             }
         };
         const canonicalSampleRate =
             targetPlan.length > 0 ? Math.max(...targetPlan.map((target) => target.sampleRate)) : sampleRate;
-        const session = openSessionRef.current;
         const currentSession = () => sessionOwnsDialog(session);
         const destinationBelongsToSession = () => !cancellation.signal.aborted && currentSession();
         const finishCancelledPreparation = () => {
@@ -541,7 +545,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     ) {
                         nativeDirPath = await selectNativeAudioExportDirectory();
                         if (!nativeDirPath) {
-                            clearActiveCancellation();
+                            clearActiveExport();
                             return;
                         }
                     } else {
@@ -550,14 +554,14 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             suggestedName: `${baseName}.${targetPlan[0]!.formats[0] ?? 'wav'}`,
                         });
                         if (!nativeFilePath) {
-                            clearActiveCancellation();
+                            clearActiveExport();
                             return;
                         }
                     }
                 }
                 if (cancellation.signal.aborted || !currentSession()) {
                     finishCancelledPreparation();
-                    clearActiveCancellation();
+                    clearActiveExport();
                     return;
                 }
                 const archive =
@@ -595,17 +599,17 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 }
             } catch (error) {
                 if (!currentSession()) {
-                    clearActiveCancellation();
+                    clearActiveExport();
                     return;
                 }
                 if (cancelledRef.current) {
                     finishCancelledPreparation();
-                    clearActiveCancellation();
+                    clearActiveExport();
                     return;
                 }
                 if (error instanceof Error && error.name === 'AbortError') {
                     setExporting(false);
-                    clearActiveCancellation();
+                    clearActiveExport();
                     return;
                 }
                 const message = error instanceof Error ? error.message : 'Export storage is unavailable.';
@@ -614,7 +618,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 setStatusText('Export failed.');
                 setProgress(0);
                 notifyUser(message, 'error');
-                clearActiveCancellation();
+                clearActiveExport();
                 return;
             }
         }
@@ -628,7 +632,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             if (cancellation.signal.aborted && currentSession()) {
                 finishCancelledPreparation();
             }
-            clearActiveCancellation();
+            clearActiveExport();
             return;
         }
 
@@ -869,7 +873,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             if (output) {
                 await output.commit(() => {
                     committed = true;
-                    if (activeExportCancellationRef.current === cancellation) {
+                    if (activeExportRef.current === activeExport) {
                         commitStartedRef.current = true;
                     }
                 });
@@ -927,7 +931,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 // progress===100 drives the Close button state; exporting===false re-enables export.
                 setExporting(false);
             }
-            clearActiveCancellation();
+            clearActiveExport();
         }
     };
 

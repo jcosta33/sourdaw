@@ -33,6 +33,8 @@ import {
     isFunctionDeclaration,
     isFunctionExpression,
     isIdentifier,
+    isImportDeclaration,
+    isNamedImports,
     isNoSubstitutionTemplateLiteral,
     isNonNullExpression,
     isObjectLiteralExpression,
@@ -105,7 +107,7 @@ const SINK_DEFINITIONS: Record<SinkFamily, SinkDefinition> = {
 
 const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
     'persistence-runtime': {
-        'src/app/bootstrap.ts': 9,
+        'src/app/bootstrap.ts': 7,
         // Count provenance: new file entry, measured 2 — the import and one
         // direct engine restoration used only by Command abort cleanup. The
         // Automerge transaction restores project truth separately; this sink
@@ -137,6 +139,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // file holds no write at all.
         // 'src/modules/Arrangement/stores/clampDeviceParamWrite.ts': removed (0),
         'src/modules/Arrangement/stores/persistDeviceParam.ts': 1,
+        // The owner operation names the writer in the import, module path and call.
+        'src/modules/Arrangement/useCases/device/setDeviceParameter/persistBridgedDeviceParameter.ts': 3,
         // Count provenance: measured 2 — import + one afterCommit loop pushing
         // committed parameterValues through AudioEngine `updateDeviceParam`.
         // Project truth is written first via `writeDeviceToProject`; this is the
@@ -210,14 +214,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Automation/useCases/modulation/applyModulationToEngine.ts': 1,
         'src/modules/Automation/useCases/modulation/modulationDependencies.ts': 1,
         'src/modules/Automation/useCases/modulation/revertMappingsToBase.ts': 1,
-        'src/modules/Bacteria/useCases/bacteriaParamBridge/bacteriaParamBridgeDependencies.ts': 6,
+        'src/modules/Bacteria/useCases/bacteriaParamBridge/bacteriaParamBridgeDependencies.ts': 5,
         // Count provenance: measured 2 — the `updateDeviceParam` and
         // `persistDeviceParam` bridges the morph flush shares with the other
         // panel param paths. Each interpolated scalar is one ordinary
         // device-param write through the shared rAF batcher; the morph never
         // touches a store directly.
         'src/modules/Bacteria/useCases/bacteriaParamBridge/applyBacteriaMorph.ts': 2,
-        'src/modules/Bacteria/useCases/bacteriaParamBridge/helpers.ts': 6,
+        'src/modules/Bacteria/useCases/bacteriaParamBridge/helpers.ts': 4,
         // The committed factory reconcile sends one patch batch to the runtime.
         'src/modules/Bacteria/useCases/bacteriaParamBridge/reconcileBacteriaFactoryPatch.ts': 2,
         'src/modules/Bacteria/useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio.ts': 2,
@@ -253,7 +257,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // The frame flush persists the algorithm derived from style. Presets
         // replay through the separate sink after the owning command commits.
         'src/modules/Crust/useCases/crustParamBridge/createFlushHandlers.ts': 3,
-        'src/modules/Crust/useCases/crustParamBridge/helpers.ts': 8,
+        'src/modules/Crust/useCases/crustParamBridge/helpers.ts': 6,
         // The batch import and its single call replay the committed preset.
         'src/modules/Crust/useCases/crustParamBridge/syncCrustPresetRuntime.ts': 2,
         // Count provenance: new file entry, measured 2 — the `updateDeviceParam`
@@ -262,14 +266,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // session true-peak maximum, so a store-only reset is undone by the
         // next meter poll.
         'src/modules/Crust/useCases/resetCrustTruePeakIndicator.ts': 2,
-        // Count provenance: measured 4 in code — the four declared DI
+        // Count provenance: measured 3 in code — the three declared DI
         // signatures, one per identifier. This file is a type declaration plus
         // the holder — it performs no write. The `clampDeviceParameterValue`
         // port's doc comment explains why the range has to be resolved before
         // Fermenter's camelCase key is mapped to its snake_case DSP key:
         // `updateDeviceParam`'s own clamp looks the parameter up on the
         // descriptor and the DSP key matches no entry there.
-        'src/modules/Fermenter/useCases/fermenterDependencies.ts': 4,
+        'src/modules/Fermenter/useCases/fermenterDependencies.ts': 3,
         // Runtime automation maps and clamps Fermenter's descriptor key before
         // one engine-only write. The two matches are the destructured
         // updateDeviceParam dependency and its single guarded call; this path
@@ -278,7 +282,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: removed handler 1 and continuous wrappers 6/4/6.
         // All now delegate to prepareFermenterPatchWrite -> Command -> the
         // guarded Arrangement atomic patch owner; none contains a direct sink.
-        'src/modules/Fermenter/useCases/fermenterParamBridge/helpers.ts': 2,
+        'src/modules/Fermenter/useCases/fermenterParamBridge/helpers.ts': 1,
         // Count provenance: new file, measured 1 — the after-commit effect
         // restores only the audible engine from the committed whole patch.
         'src/modules/Fermenter/useCases/reconcileFermenterPatchFromProject.ts': 1,
@@ -291,7 +295,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // `grep -o` over the four sink identifiers: updateDeviceParam 3,
         // persistDeviceParam 2, persistDevicePatch 0, updateDevicePatch 0.
         'src/modules/Gluten/useCases/glutenParamBridge/createFlushHandlers.ts': 5,
-        'src/modules/Gluten/useCases/glutenParamBridge/helpers.ts': 8,
+        'src/modules/Gluten/useCases/glutenParamBridge/helpers.ts': 6,
         // The factory preset handler calls this runtime sink after the guarded project commit.
         'src/modules/Gluten/useCases/glutenParamBridge/syncGlutenPresetRuntime.ts': 1,
         // Count provenance: 0 in code, was 2 lexical — both matches were
@@ -308,8 +312,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // writes the engine through `GrandBouleEngineHandle.setParam`, which is
         // the `direct-built-in` family, not this one.
         // 'src/modules/GrandBoule/useCases/grandBouleParamBridge/helpers.ts': removed (0),
-        'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 6,
-        'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 4,
+        'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 5,
+        'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 3,
         'src/modules/Grinder/useCases/grinderParamBridge/moveGrinderPedalInChainWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/recallGrinderSnapshotWithAudio.ts': 3,
@@ -328,11 +332,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // codec carries instead. The write itself is `commitLevainDeviceState`,
         // which goes through `executeAppAction`.
         // 'src/modules/Levain/models/LevainDeviceState.ts': removed (0),
-        // Count provenance: measured 4 in code — the `persistDeviceParam`
-        // import, the DI type field and its `typeof` twin, and the one
-        // committing call in `flushParam`.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 4,
-        'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts': 2,
+        // The remaining two references are the DI field and the flush call;
+        // its callable type now comes from Levain's local port.
+        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts': 1,
         // Count provenance: measured 2 in code — the `updateDeviceParam` import
         // and its single call in `sendProofParam`, the door every live Proof
         // parameter write now reaches the DSP through instead of the worklet
@@ -545,7 +548,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // the handler commits through the existing device patch action boundary.
         'src/modules/Toaster/models/ToasterMasterGainPatch.ts': 1,
         'src/modules/Toaster/handlers/handleSetToasterMasterGain.ts': 2,
-        'src/app/bootstrap.ts': 1,
+        // Count provenance: moved from bootstrap.ts with the runtime sink fill,
+        // measured 1 — the sink forwards the engine's `audioDevice.loaded`
+        // announcement to the event bus and writes no device state.
+        'src/app/configureDeviceRuntimeSink.ts': 1,
         // Count provenance: the AC-011 preflight calls the pure topology
         // compiler for the live and isolated project projections. These three
         // references are one import and two calls; the file holds no device or
@@ -1356,12 +1362,41 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: 4 lexical device keys plus 1 member assignment (#7166),
         // `track.devices = preset.devices.map(…)`.
         'src/modules/Project/useCases/demoProjects/demoUtils/applyPreset.ts': 5,
+        // Count provenance: measured 3 — device arrays passed to `createBus`,
+        // which owns their track assignment.
+        'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseTracks.ts': 3,
+        // Count provenance: measured 8 — the Proof Chamber device array plus seven
+        // template-local chain assignments before finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseShowcase.ts': 8,
+        // Count provenance: measured 1 — the Master Width chain assignment before
+        // finalizeTemplate publishes the master track.
+        'src/modules/Project/useCases/demoProjects/concretePulse/setupConcretePulseMaster.ts': 1,
         // Count provenance: measured 7 in code — the `parameterValues:` patch
         // literals. A header-comment mention of `devices: []` on the child MIDI
         // tracks no longer counts. Plus 12 member assignments (#7166): `.devices = …`
         // on time, toasterFolder, child MIDI tracks, the five levain tracks,
         // tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
         'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts': 19,
+        // Count provenance: measured 8 — Levain string-section device arrays plus template-local
+        // chain assignments before finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyBuses.ts': 8,
+        // Count provenance: measured 1 — the first Levain device assignment before the template
+        // publishes its track rows.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyTracks.ts': 1,
+        // Count provenance: measured 1 — the master chain assignment before finalizeTemplate
+        // publishes the master track.
+        'src/modules/Project/useCases/demoProjects/glassCanopy/setupGlassCanopyMaster.ts': 1,
+        // Count provenance: measured 6 — the six device arrays passed to createBus for
+        // Spring Room, Tape Echo, Dust Bus, Drums Bus, Keys Bus, and Texture Bus before
+        // finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbBuses.ts': 6,
+        // Count provenance: measured 4 — member assignments on the Toaster folder, its
+        // child pads, Warm Sub Bass, and Muted Pluck before finalizeTemplate publishes
+        // the tracks.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts': 4,
+        // Count provenance: measured 1 — the master chain assignment before finalizeTemplate
+        // publishes the master track.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/setupAmberCrumbMaster.ts': 1,
         // Immutable agent-facing project projection; it performs no write.
         'src/modules/Project/useCases/getAgentProjectModelContract.ts': 1,
         'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 1,
@@ -2760,5 +2795,52 @@ describe('device write boundary closure', () => {
     ])('rejects $name through the production closure assertion', ({ path, source }) => {
         const files = readProductionSources(process.cwd());
         expect(() => assertProductionClosure([...files, productionSource(path, source)])).toThrow(path);
+    });
+});
+
+function importsStoreWriter(source: string): boolean {
+    const file = createSourceFile('bridge.ts', source, ScriptTarget.Latest, true);
+    return file.statements.some((statement) => {
+        if (
+            !isImportDeclaration(statement) ||
+            !isStringLiteral(statement.moduleSpecifier) ||
+            statement.moduleSpecifier.text !== '#/modules/Arrangement/stores'
+        ) {
+            return false;
+        }
+        const clause = statement.importClause;
+        if (!clause || clause.isTypeOnly || !clause.namedBindings || !isNamedImports(clause.namedBindings)) {
+            return false;
+        }
+        return clause.namedBindings.elements.some(
+            (element) => !element.isTypeOnly && (element.propertyName ?? element.name).text === 'persistDeviceParam'
+        );
+    });
+}
+
+describe('device bridge persistence ownership', () => {
+    it('does not import the Arrangement store writer by name in migrated bindings', () => {
+        const paths = [
+            'src/modules/Bacteria/useCases/bacteriaParamBridge/bacteriaParamBridgeDependencies.ts',
+            'src/modules/Crust/useCases/crustParamBridge/helpers.ts',
+            'src/modules/Gluten/useCases/glutenParamBridge/helpers.ts',
+            'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts',
+            'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts',
+        ];
+        for (const path of paths) {
+            expect(importsStoreWriter(readFileSync(path, 'utf8')), path).toBe(false);
+        }
+    });
+
+    it('distinguishes writer imports from legal read and type imports', () => {
+        expect(importsStoreWriter("import { persistDeviceParam as write } from '#/modules/Arrangement/stores';")).toBe(
+            true
+        );
+        expect(
+            importsStoreWriter("import { trackStore, type persistDeviceParam } from '#/modules/Arrangement/stores';")
+        ).toBe(false);
+        expect(importsStoreWriter("import type { persistDeviceParam } from '#/modules/Arrangement/stores';")).toBe(
+            false
+        );
     });
 });

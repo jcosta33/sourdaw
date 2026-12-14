@@ -8,7 +8,7 @@ import {
     getCompensationDelay,
     getCurrentTime,
 } from '#/modules/AudioEngine/useCases';
-import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
 import {
     applyGainCurveAnchorsToParam,
     envelopeGainDbToLinear,
@@ -261,7 +261,7 @@ type AudioPassPreparation = Pick<
     TrackAudioEmission,
     'changes' | 'transport' | 'fromBeat' | 'floorsToWindowStart' | 'initialSchedulingAnchor' | 'compensation'
 > & {
-    passSegments: ReturnType<typeof projectAudioLoopPassSegments>;
+    passSegments: ReturnType<typeof projectAudioPlaybackPassSegments>;
     iterStartBeat: number;
     iterStartTime: number;
     now: number;
@@ -505,14 +505,19 @@ function emitAudioPart(
             outputNode = envGainNode;
         }
 
-        const passSegments = projectAudioLoopPassSegments({
+        function secondsAtBeat(beat: number) {
+            return secondsBetweenBeats(changes, 0, beat, transport.tempo);
+        }
+        const passSegments = projectAudioPlaybackPassSegments({
             clip,
             loopLengthBeats: loopLen,
             iterationStartBeat: iterStartBeat,
             iterationEndBeat: iterStartBeat + iterDurationBeats,
             stretchRatio,
             tempoAtClipStart: clipTempo,
-            secondsAtBeat: (beat) => secondsBetweenBeats(changes, 0, beat, transport.tempo),
+            secondsAtBeat,
+            isFirstIteration: isFirstIter,
+            fadeInBeats: clip.fadeInBeats,
         });
 
         // The pass head's time is read before `now`, in the same order
@@ -706,8 +711,7 @@ export function scheduleAudioClips(
     activeAudioSources: AudioBufferSourceNode[],
     transport: TransportState,
     initialSchedulingAnchor?: number,
-    mediaOwnerTransition = false,
-    onlyTrackId?: string
+    options: { mediaOwnerTransition?: boolean; onlyTrackId?: string; rollingSchedulingAnchor?: number } = {}
 ): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -773,7 +777,7 @@ export function scheduleAudioClips(
     for (const track of tracks) {
         if (
             (track.kind !== 'audio' && track.kind !== 'midi') ||
-            (onlyTrackId !== undefined && track.id !== onlyTrackId)
+            (options.onlyTrackId !== undefined && track.id !== options.onlyTrackId)
         ) {
             continue;
         }
@@ -839,7 +843,7 @@ export function scheduleAudioClips(
         'detect'
     );
     const rejoinsAtPlayhead =
-        (cutAny || mediaOwnerTransition || supersededOwnerPresent) &&
+        (cutAny || options.mediaOwnerTransition || supersededOwnerPresent) &&
         !floorsToWindowStart &&
         accumulatedPosition < fromBeat;
 
@@ -854,10 +858,12 @@ export function scheduleAudioClips(
         // the look-ahead the flat rate placed the clip at the wrong instant
         // and sized it wrongly, drifting against MIDI, which converts through
         // the map. Source entry is canonical seconds, or legacy beats read
-        // at the clip's start tempo.
+        // at the clip's start tempo. The rolling tick anchor shares the
+        // metronome clock without changing the initial window's media floor;
+        // the emitter still reads the current clock to clamp late starts.
         function beatToAudioTime(beat: number): number {
             return (
-                (initialSchedulingAnchor ?? getCurrentTime()) +
+                (initialSchedulingAnchor ?? options.rollingSchedulingAnchor ?? getCurrentTime()) +
                 secondsBetweenBeats(changes, accumulatedPosition, beat, transport.tempo) +
                 compensation
             );
