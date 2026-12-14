@@ -101,6 +101,8 @@ Use cases reach owner-private repositories for storage. An eager store may compo
 
 A completion marker for multiple writes must follow successful commit of every required transaction; request success alone is not a commit.
 
+Storage reads that authorize automatic reconciliation distinguish failure from an empty success; callers do not reconcile after a failed read.
+
 I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
 
 Model artifact HTTP and platform hashing belong in repositories. Keep consent, admission,

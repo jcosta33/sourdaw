@@ -191,7 +191,9 @@ export const useAppInitialization = (): void => {
         // Fire-and-forget best-effort library restore at mount; the seed step
         // already reports its own failures and there is no caller to await.
         void (async () => {
-            await restoreLibrary();
+            if ((await restoreLibrary()) !== 'restored') {
+                return;
+            }
             try {
                 await seedFactoryLibrary(getAudioContext());
             } catch (error) {

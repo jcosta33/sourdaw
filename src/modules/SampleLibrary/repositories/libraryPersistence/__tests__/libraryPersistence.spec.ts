@@ -444,10 +444,15 @@ describe('Library Persistence', () => {
     });
 
     describe('restoreLibrary', () => {
-        it('should catch errors silently if DB fails to open', async () => {
+        it('reports a failed read separately from an empty library', async () => {
             vi.spyOn(helpers, 'openDb').mockRejectedValue(new Error('no db'));
-            await restoreLibrary();
+            await expect(restoreLibrary()).resolves.toBeNull();
             expect(helpers.openDb).toHaveBeenCalled();
+            expect(mockNotificationEventBus.emit).toHaveBeenCalledWith('ui.notify', {
+                message: 'Could not load your saved sample library. It may be unavailable this session.',
+                level: 'error',
+                action: undefined,
+            });
         });
 
         it('should probe restored native roots through the native directory reader', async () => {
@@ -516,7 +521,7 @@ describe('Library Persistence', () => {
 
             const restoredRootIds = await restoreLibrary();
 
-            expect(restoredRootIds).toEqual([]);
+            expect(restoredRootIds).toBeNull();
             expect(batchStoreUpdates).not.toHaveBeenCalled();
             expect(addLibraryRoot).not.toHaveBeenCalled();
             expect(addSamples).not.toHaveBeenCalled();
