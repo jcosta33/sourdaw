@@ -3869,6 +3869,7 @@
           "scripts/electronRuntimeContract.ts",
           "scripts/flipElectronFuses.ts",
           "scripts/installHarnessPlugin.ts",
+          "scripts/nsisDefaultLifecycle.ts",
           "scripts/packagedAppSession.ts",
           "scripts/packagedLegalPayload.ts",
           "scripts/packagedRuntimeObservation.ts",
@@ -3966,6 +3967,15 @@
               "CSC_FOR_PULL_REQUEST": "${{ runner.os == 'macOS' && 'true' || 'false' }}"
             },
             "run": "pnpm desktop:build"
+          },
+          {
+            "name": "Verify default Windows NSIS install and uninstall",
+            "if": "runner.os == 'Windows' && matrix.format == 'nsis'",
+            "env": {
+              "SOURDAW_NSIS_DEFAULT_LIFECYCLE": "hosted-package-smoke"
+            },
+            "shell": "bash",
+            "run": "node scripts/smokeDesktopPackage.ts nsis \"$RUNNER_TEMP/desktop-package-smoke\" --nsis-default-lifecycle"
           },
           {
             "name": "Launch the macOS DMG or installed Windows package and scan the fixture",

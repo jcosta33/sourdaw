@@ -30,6 +30,7 @@ import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
 import { ELECTRON_RUNTIME_CONTRACT, MACOS_MINIMUM_SYSTEM_VERSION } from './electronRuntimeContract.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
 import { launchPackagedApp, step, type PackagedAppOutput } from './packagedAppSession.ts';
+import { admitDefaultLifecycle, defaultNsisLifecycle } from './nsisDefaultLifecycle.ts';
 import {
     captureLegalPayload,
     publishSelectedLegalPayload,
@@ -442,10 +443,10 @@ export function directAppImageReceipt(
     } as const;
 }
 
-async function writeReceipt(
+async function writeReceipt<T extends { status: ReceiptStatus; artifact: PackageArtifact | undefined }>(
     directory: string,
     name: string,
-    receipt: { status: ReceiptStatus; artifact: PackageArtifact | undefined }
+    receipt: T
 ): Promise<void> {
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, `${name}.json`), `${JSON.stringify(receipt, null, 2)}\n`);
@@ -517,18 +518,21 @@ function smokeArguments() {
     const mode = process.argv[4];
     const directFuse = mode === '--direct-fuse';
     const exportLegal = mode === '--export-legal';
+    const defaultLifecycle = mode === '--nsis-default-lifecycle';
     assert(
         (mode === undefined && process.argv.length === 4) ||
             (directFuse && format === 'appimage' && process.argv.length === 5) ||
+            (defaultLifecycle && format === 'nsis' && process.argv.length === 5) ||
             (exportLegal && process.argv.length === 6),
-        'Use --direct-fuse for AppImage or --export-legal <package-sha256>'
+        'Use --direct-fuse for AppImage, --nsis-default-lifecycle for NSIS, or --export-legal <package-sha256>'
     );
     const expectedDigest = process.argv[5];
-    return { format, receipts, directFuse, exportLegal, expectedDigest };
+    return { format, receipts, directFuse, exportLegal, expectedDigest, defaultLifecycle };
 }
 
 async function main(): Promise<void> {
-    const { format, receipts, directFuse, exportLegal, expectedDigest } = smokeArguments();
+    const { format, receipts, directFuse, exportLegal, expectedDigest, defaultLifecycle } = smokeArguments();
+    if (defaultLifecycle) admitDefaultLifecycle(process.platform, process.arch, process.env);
     const sourceSnapshot = await prepareLegalSource(exportLegal, expectedDigest);
     const target = FORMATS[format];
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -568,22 +572,25 @@ async function main(): Promise<void> {
                 assert(expectedDigest !== undefined);
                 verifyPackageDigest(artifact.sha256, expectedDigest);
             }
+            const inspect = async (binary: string, expectedRoot: string, pluginPath: string) => {
+                const result = await inspectInstalledPackage(
+                    binary,
+                    expectedRoot,
+                    scratch,
+                    target,
+                    sourceSnapshot,
+                    exportLegal,
+                    pluginPath,
+                    diagnostics
+                );
+                runtimeProvenance = result.runtimeProvenance;
+                legalPayload = result.legalPayload;
+                outputAfterLaunch = result.output;
+            };
             await withFreshHarnessPlugin((pluginPath) =>
-                withInstalledPackage(format, copy, scratch, async (binary, expectedRoot) => {
-                    const result = await inspectInstalledPackage(
-                        binary,
-                        expectedRoot,
-                        scratch,
-                        target,
-                        sourceSnapshot,
-                        exportLegal,
-                        pluginPath,
-                        diagnostics
-                    );
-                    runtimeProvenance = result.runtimeProvenance;
-                    legalPayload = result.legalPayload;
-                    outputAfterLaunch = result.output;
-                })
+                defaultLifecycle
+                    ? defaultNsisLifecycle(copy, (binary, root) => inspect(binary, root, pluginPath))
+                    : withInstalledPackage(format, copy, scratch, (binary, root) => inspect(binary, root, pluginPath))
             );
             if (directFuse) {
                 await writeReceipt(
@@ -601,7 +608,17 @@ async function main(): Promise<void> {
         completed = true;
     } finally {
         printDiagnostics(diagnostics);
-        if (!directFuse || status === 'failed') {
+        if (defaultLifecycle) {
+            await writeReceipt(receipts, 'nsis-default-lifecycle', {
+                status,
+                artifact,
+                requestedHead: process.env.SOURDAW_PACKAGE_HEAD,
+                observedHead: head,
+                ...(status === 'passed'
+                    ? { defaultInstall: true, launchAndQuit: true, registeredQuietUninstall: true, removal: true }
+                    : {}),
+            });
+        } else if (!directFuse || status === 'failed') {
             await writeReceipt(
                 receipts,
                 format,
