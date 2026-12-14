@@ -335,8 +335,12 @@ function createElasticMarkerConflictFixture(
             }
         },
         cleanup: () => {
-            if (previousEditor) elasticAudioStore.set(previousEditor);
-            if (previousWarpStates) warpStateStore.set(previousWarpStates);
+            if (previousEditor) {
+                elasticAudioStore.set(previousEditor);
+            }
+            if (previousWarpStates) {
+                warpStateStore.set(previousWarpStates);
+            }
             previousEditor = null;
             previousWarpStates = null;
             expectedWarpStates = null;
