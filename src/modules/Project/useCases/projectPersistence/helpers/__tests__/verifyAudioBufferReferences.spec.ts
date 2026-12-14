@@ -2,25 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const notifyUser = vi.fn();
 
-const trackStoreMock = vi.hoisted(() => {
-    const value: unknown = null;
-    return { value };
-});
+const trackStoreMock = vi.hoisted(() => ({
+    subscribe: () => () => undefined,
+    value: null as unknown,
+}));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: trackStoreMock,
 }));
 
-vi.mock('#/modules/Arrangement/useCases', () => ({
-    getHeldClips: (track: Track) => [
-        ...track.clips,
-        ...track.alternatives.flatMap((alternative) =>
-            alternative.id === track.activeAlternativeId ? [] : alternative.clips
-        ),
-    ],
-}));
-
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCachedAudioBuffer: vi.fn(),
 }));
 

@@ -235,21 +235,37 @@ const STUB_BUFFER = {
 } satisfies AudioBuffer;
 
 type ClipSeed = { id: string; name: string; audioBufferId?: string; type?: 'audio' | 'midi' };
-type TrackSeed = { id: string; name: string; clips?: ClipSeed[]; frozenBufferId?: string };
+type AlternativeSeed = { id: string; name: string; clips: ClipSeed[] };
+type TrackSeed = {
+    id: string;
+    name: string;
+    clips?: ClipSeed[];
+    activeAlternativeId?: string;
+    alternatives?: AlternativeSeed[];
+    frozenBufferId?: string;
+};
+
+function mapClipSeed(trackId: string, clip: ClipSeed) {
+    return {
+        audioBufferId: clip.audioBufferId,
+        id: clip.id,
+        name: clip.name,
+        trackId,
+        type: clip.type ?? 'audio',
+    };
+}
 
 function seedTracks(tracks: TrackSeed[]): void {
     mocks.trackStoreValue.value = {
         selectedTrackId: null,
         tracks: tracks.map((track) => ({
-            activeAlternativeId: 'alt-1',
-            alternatives: [],
-            clips: (track.clips ?? []).map((clip) => ({
-                audioBufferId: clip.audioBufferId,
-                id: clip.id,
-                name: clip.name,
-                trackId: track.id,
-                type: clip.type ?? 'audio',
+            activeAlternativeId: track.activeAlternativeId ?? 'alt-1',
+            alternatives: (track.alternatives ?? []).map((alternative) => ({
+                id: alternative.id,
+                name: alternative.name,
+                clips: alternative.clips.map((clip) => mapClipSeed(track.id, clip)),
             })),
+            clips: (track.clips ?? []).map((clip) => mapClipSeed(track.id, clip)),
             freezeState: track.frozenBufferId
                 ? { frozenBufferId: track.frozenBufferId, status: 'frozen' }
                 : { status: 'unfrozen' },
@@ -365,5 +381,44 @@ describe('missing media on project load', () => {
 
         expect(missingMediaStore.value?.items).toEqual([]);
         expect(mocks.getCachedAudioBuffer).not.toHaveBeenCalled();
+    });
+
+    it('records and warns on missing audio in an inactive alternative while ignoring the stale active snapshot', async () => {
+        seedTracks([
+            {
+                id: 'track-1',
+                name: 'Vocals',
+                activeAlternativeId: 'alt-active',
+                clips: [{ audioBufferId: 'buf-ok', id: 'clip-live', name: 'Live Vocal' }],
+                alternatives: [
+                    {
+                        id: 'alt-active',
+                        name: 'Take 1',
+                        clips: [{ audioBufferId: 'buf-stale-gone', id: 'clip-stale', name: 'Stale Take' }],
+                    },
+                    {
+                        id: 'alt-inactive',
+                        name: 'Take 2',
+                        clips: [{ audioBufferId: 'buf-alt-gone', id: 'clip-inactive', name: 'Alt Take 2' }],
+                    },
+                ],
+            },
+        ]);
+        resolveAllExcept(['buf-stale-gone', 'buf-alt-gone']);
+
+        await expect(loadProject()).resolves.toBe(true);
+
+        expect(missingMediaStore.value?.items).toEqual([
+            {
+                bufferId: 'buf-alt-gone',
+                clipId: 'clip-inactive',
+                kind: 'clip',
+                label: 'Alt Take 2',
+                trackId: 'track-1',
+                trackName: 'Vocals',
+            },
+        ]);
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/Alt Take 2/), 'warning');
+        expect(mocks.getCachedAudioBuffer).not.toHaveBeenCalledWith({ bufferId: 'buf-stale-gone' });
     });
 });
