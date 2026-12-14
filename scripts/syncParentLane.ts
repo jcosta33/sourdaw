@@ -497,6 +497,11 @@ export function syncParentShellPort(input: {
         run: (args) => run(gitPath, args, { cwd: primaryRoot, env: session.env }),
     };
     const credential = { token: session.env.GH_TOKEN ?? '', helperDir: session.configDir };
+    const fetchIsolatedCommit = (refspec: string, targetRef: string) =>
+        withIsolatedGitTransport(primaryGit, credential, (transport) => {
+            transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, refspec]);
+            return transport.capture(['rev-parse', '--verify', `${targetRef}^{commit}`]);
+        });
     const disabledHooks = join(session.configDir, 'disabled-hooks');
     mkdirSync(disabledHooks, { recursive: true });
     return {
@@ -511,21 +516,15 @@ export function syncParentShellPort(input: {
             }
             return local(['status', '--porcelain=v1', '--untracked-files=all']) === '';
         },
-        main: () => {
-            withIsolatedGitTransport(primaryGit, credential, (transport) => {
-                transport.run(['fetch', GITHUB_HTTPS_REMOTE, '+refs/heads/main:refs/remotes/origin/main']);
-            });
-            return local(['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']);
-        },
+        main: () => fetchIsolatedCommit('+refs/heads/main:refs/remotes/origin/main', 'refs/remotes/origin/main'),
         parents: (branch) =>
             parseStackParents(capture(ghPath, stackParentQuery(branch), { cwd: primaryRoot, env: session.env })),
         isAncestor: (ancestor, descendant) => isAncestorCommit(lane, ancestor, descendant, localEnv, gitPath),
         fetchParent: (_branch, expectedHead) => {
-            const fetchRef = 'refs/sourdaw/fetch-parent';
-            const fetched = withIsolatedGitTransport(primaryGit, credential, (transport) => {
-                transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, `+${expectedHead}:${fetchRef}`]);
-                return transport.capture(['rev-parse', '--verify', `${fetchRef}^{commit}`]);
-            });
+            const fetched = fetchIsolatedCommit(
+                `+${expectedHead}:refs/sourdaw/fetch-parent`,
+                'refs/sourdaw/fetch-parent'
+            );
             if (fetched !== expectedHead) {
                 fail('stack parent moved during fetch');
             }
