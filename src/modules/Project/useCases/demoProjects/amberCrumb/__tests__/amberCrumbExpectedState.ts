@@ -154,7 +154,7 @@ export const AMBER_CRUMB_EXPECTED_DEVICE_PARAMETERS = {
     },
     'Drums Bus': {
         gluten: {
-            topology: 3,
+            topology: 0,
             amount: 36,
             threshold: -18,
             ratio: 2.5,
@@ -290,7 +290,7 @@ export const AMBER_CRUMB_EXPECTED_DEVICE_PARAMETERS = {
     },
     Master: {
         gluten: {
-            topology: 3,
+            topology: 0,
             amount: 40,
             threshold: -16,
             ratio: 2,

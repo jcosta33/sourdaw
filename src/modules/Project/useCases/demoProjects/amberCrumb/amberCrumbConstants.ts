@@ -1,6 +1,7 @@
 export const BPM = 84;
 export const TOTAL_BARS = 64;
-export const TOTAL_BEATS = TOTAL_BARS * 4;
+export const BEATS_PER_BAR = 4;
+export const TOTAL_BEATS = TOTAL_BARS * BEATS_PER_BAR;
 
 export const SECTION = {
     rainIntro: 0,

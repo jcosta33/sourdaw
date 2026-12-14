@@ -1,76 +1,52 @@
-import { harmonyAtBeat, SECTION } from './amberCrumbConstants';
-import {
-    addClip,
-    addGroove,
-    addScoredClip,
-    bars,
-    BEATS_PER_BAR,
-    entryAt,
-    eventsToNotes,
-    hit,
-} from './amberCrumbMidiHelpers';
+import { BEATS_PER_BAR, harmonyAtBeat, SECTION } from './amberCrumbConstants';
+import { FADE_CADENCE, HOOK_MELODY, TAPE_REFLECTION } from './amberCrumbScores';
+import { addClip, addGroove, addScoredClip, bars, entryAt, eventsToNotes, hit } from './amberCrumbMidiHelpers';
 
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 import type { ClipSpan, NotesByClipId, ScoredNote } from './amberCrumbMidiHelpers';
 import type { AmberCrumbTracks } from './createAmberCrumbTracks';
 
-function readScore(token: string): ScoredNote {
-    const [offset, duration, pitch, velocity, extra] = token.trim().split(/\s+/).map(Number);
-    if (
-        offset === undefined ||
-        duration === undefined ||
-        pitch === undefined ||
-        velocity === undefined ||
-        extra !== undefined ||
-        [offset, duration, pitch, velocity].some(Number.isNaN)
-    ) {
-        throw new Error(`Amber Crumb score is malformed: ${token.trim()}`);
-    }
-    return { offset, duration, pitch, velocity };
-}
-
-/** `offset duration pitch velocity`, with `|` between notes in one bar or phrase. */
-function notes(pattern: string): ScoredNote[] {
-    return pattern.split('|').map(readScore);
-}
-
-const HOOK_MELODY = [
-    notes('0 1.5 69 78 | 2 1.25 72 74'),
-    notes('0.5 1 76 80 | 2 1.4 74 76 | 3.5 0.4 72 68'),
-    notes('0 1.5 71 78 | 2 1.5 74 74'),
-    notes('0.5 1 67 70 | 2.5 1.2 71 76'),
-    notes('0 2 67 76 | 2.5 1.2 71 72'),
-    notes('0 1.5 74 80 | 2 1.5 71 74'),
-    notes('0 1.5 64 74 | 2 1.5 67 78'),
-    notes('0.5 2 72 82 | 3 0.8 67 70'),
-    notes('0 1 72 84 | 1.5 1.4 76 86 | 3.25 0.55 74 72'),
-    notes('0.5 2 69 78 | 3 0.8 72 74'),
-    notes('0 2 74 82 | 2.5 1.2 71 76'),
-    notes('0 1.5 67 74 | 2 1 71 78 | 3.5 0.4 74 70'),
+const CELLO_HOOK: readonly ScoredNote[] = [
+    { offset: 0, duration: 12, pitch: 50, velocity: 68 },
+    { offset: 8, duration: 12, pitch: 53, velocity: 72 },
+    { offset: 16, duration: 10, pitch: 57, velocity: 70 },
+    { offset: 24, duration: 12, pitch: 55, velocity: 74 },
+    { offset: 32, duration: 10, pitch: 52, velocity: 66 },
+    { offset: 40, duration: 7.5, pitch: 50, velocity: 70 },
 ];
-
-const TAPE_REFLECTION = [
-    notes('0 3 65 72 | 3.5 2 69 76 | 6 1.7 74 70'),
-    notes('0.5 3 64 74 | 4 2 67 70 | 6.5 1.3 72 68'),
-    notes('0 3.5 62 72 | 4 2 65 76 | 6.5 1.3 70 70'),
-    notes('0 2 67 74 | 2.5 2 64 70 | 5 2.6 73 78'),
+const CELLO_TAPE: readonly ScoredNote[] = [
+    { offset: 0, duration: 10, pitch: 53, velocity: 70 },
+    { offset: 6, duration: 8, pitch: 50, velocity: 64 },
+    { offset: 12, duration: 8, pitch: 52, velocity: 72 },
+    { offset: 16, duration: 8, pitch: 57, velocity: 68 },
+    { offset: 20, duration: 8, pitch: 55, velocity: 74 },
+    { offset: 24, duration: 6, pitch: 53, velocity: 66 },
+    { offset: 26, duration: 5.5, pitch: 52, velocity: 70 },
 ];
-
-const FADE_CADENCE = [
-    ...notes('0 6 67 70 | 2 5 71 64 | 8 7 69 72 | 12 3.5 67 60 | 16 15.5 62 74'),
-    ...notes('16.25 15.2 65 66 | 16.5 15 69 68 | 17 14.5 72 62 | 20 11.5 76 56'),
+const CELLO_REPRISE: readonly ScoredNote[] = [
+    { offset: 0, duration: 12, pitch: 57, velocity: 72 },
+    { offset: 8, duration: 12, pitch: 55, velocity: 68 },
+    { offset: 16, duration: 12, pitch: 53, velocity: 74 },
+    { offset: 24, duration: 12, pitch: 52, velocity: 70 },
+    { offset: 32, duration: 15.5, pitch: 50, velocity: 66 },
 ];
-
-const CELLO_HOOK = notes('0 12 50 68 | 8 12 53 72 | 16 10 57 70 | 24 12 55 74 | 32 10 52 66 | 40 7.5 50 70');
-const CELLO_TAPE = notes('0 10 53 70 | 6 8 50 64 | 12 8 52 72 | 16 8 57 68 | 20 8 55 74 | 24 6 53 66 | 26 5.5 52 70');
-const CELLO_REPRISE = notes('0 12 57 72 | 8 12 55 68 | 16 12 53 74 | 24 12 52 70 | 32 15.5 50 66');
-const BELL_CELL = [
-    ...notes('0.5 0.35 74 64 | 1.75 0.28 77 58 | 2.5 0.4 81 70 | 3.25 0.22 79 52'),
-    ...notes('4.75 0.32 76 60 | 6 0.45 74 66 | 7.5 0.3 72 54'),
+const BELL_CELL: readonly ScoredNote[] = [
+    { offset: 0.5, duration: 0.35, pitch: 74, velocity: 64 },
+    { offset: 1.75, duration: 0.28, pitch: 77, velocity: 58 },
+    { offset: 2.5, duration: 0.4, pitch: 81, velocity: 70 },
+    { offset: 3.25, duration: 0.22, pitch: 79, velocity: 52 },
+    { offset: 4.75, duration: 0.32, pitch: 76, velocity: 60 },
+    { offset: 6, duration: 0.45, pitch: 74, velocity: 66 },
+    { offset: 7.5, duration: 0.3, pitch: 72, velocity: 54 },
 ];
-const STUTTER = [
-    ...notes('0 0.14 74 72 | 0.25 0.12 77 64 | 0.5 0.14 81 76 | 1 0.14 79 70'),
-    ...notes('1.25 0.12 76 62 | 1.5 0.12 74 68 | 1.75 0.12 72 58'),
+const STUTTER: readonly ScoredNote[] = [
+    { offset: 0, duration: 0.14, pitch: 74, velocity: 72 },
+    { offset: 0.25, duration: 0.12, pitch: 77, velocity: 64 },
+    { offset: 0.5, duration: 0.14, pitch: 81, velocity: 76 },
+    { offset: 1, duration: 0.14, pitch: 79, velocity: 70 },
+    { offset: 1.25, duration: 0.12, pitch: 76, velocity: 62 },
+    { offset: 1.5, duration: 0.12, pitch: 74, velocity: 68 },
+    { offset: 1.75, duration: 0.12, pitch: 72, velocity: 58 },
 ];
 
 const RHODES_TIMELINE = [

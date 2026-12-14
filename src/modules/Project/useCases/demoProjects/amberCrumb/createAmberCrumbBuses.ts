@@ -95,7 +95,7 @@ function createDrumsBus(): Track {
                 type: 'gluten',
                 name: 'Drum Glue',
                 params: {
-                    topology: 3,
+                    topology: 0,
                     amount: 36,
                     threshold: -18,
                     ratio: 2.5,

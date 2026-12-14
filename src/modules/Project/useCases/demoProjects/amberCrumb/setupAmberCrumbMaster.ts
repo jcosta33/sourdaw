@@ -9,7 +9,7 @@ export function setupAmberCrumbMaster(masterTrack: Track): string {
         type: 'gluten',
         name: 'Warm Glue',
         params: {
-            topology: 3,
+            topology: 0,
             amount: 40,
             threshold: -16,
             ratio: 2,

@@ -1,7 +1,7 @@
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 
-import { SECTION, TOTAL_BEATS } from './amberCrumbConstants';
+import { BEATS_PER_BAR, SECTION, TOTAL_BEATS } from './amberCrumbConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
@@ -66,8 +66,6 @@ type AddScoredClipInput = {
     events: readonly ScoredNote[];
     notesByClipId: NotesByClipId;
 };
-
-export const BEATS_PER_BAR = 4;
 
 export const GROOVE = [
     { name: 'Dusty Pocket', startBeat: SECTION.pocketA, endBeat: SECTION.lanternHook },
