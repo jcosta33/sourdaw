@@ -17406,7 +17406,7 @@
     },
     "src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Transport/useCases/__tests__/repairRuntimeGraphFromProject.autoMonitoring.spec.ts": {
