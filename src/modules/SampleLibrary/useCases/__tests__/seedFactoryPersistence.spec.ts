@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { awaitRequest } from '#/infra/storage/awaitIndexedDb';
 import { FACTORY_SEED_FLAG_KEY } from '#/modules/FactorySynthesis/useCases';
+
 import { openDb } from '../../repositories/libraryPersistence/helpers';
 import { persistLibraryRoots } from '../../repositories/libraryPersistence/persistLibraryRoots';
 import { persistSamples } from '../../repositories/libraryPersistence/persistSamples';
