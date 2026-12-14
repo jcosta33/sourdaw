@@ -1,5 +1,5 @@
 import { ACTIVE_TOASTER_PADS, BEATS_PER_BAR, SECTION } from './amberCrumbConstants';
-import { addBarSection, addGroove, entryAt, hit } from './amberCrumbMidiHelpers';
+import { amberCrumbMidi } from './amberCrumbMidiHelpers';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { MidiNote } from '../../../models/DemoProjectTypes';
@@ -52,38 +52,38 @@ function kickBar(relativeStart: number, barIndex: number): MidiNote[] {
     const pitch = drumPitch(ACTIVE_TOASTER_PADS.kick);
     if (barIndex % 4 === 3) {
         return [
-            hit({ pitch, beat: relativeStart, duration: 0.22, velocity: 112 }),
-            hit({ pitch, beat: relativeStart + 0.75, duration: 0.14, velocity: 72 }),
-            hit({ pitch, beat: relativeStart + 2.5, duration: 0.18, velocity: 96 }),
-            hit({ pitch, beat: relativeStart + 3.5, duration: 0.16, velocity: 102 }),
+            amberCrumbMidi.hit({ pitch, beat: relativeStart, duration: 0.22, velocity: 112 }),
+            amberCrumbMidi.hit({ pitch, beat: relativeStart + 0.75, duration: 0.14, velocity: 72 }),
+            amberCrumbMidi.hit({ pitch, beat: relativeStart + 2.5, duration: 0.18, velocity: 96 }),
+            amberCrumbMidi.hit({ pitch, beat: relativeStart + 3.5, duration: 0.16, velocity: 102 }),
         ];
     }
     return [
-        hit({ pitch, beat: relativeStart, duration: 0.22, velocity: 108 }),
-        hit({ pitch, beat: relativeStart + 1.75, duration: 0.16, velocity: 86 }),
-        hit({ pitch, beat: relativeStart + 2.5, duration: 0.2, velocity: 98 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart, duration: 0.22, velocity: 108 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 1.75, duration: 0.16, velocity: 86 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 2.5, duration: 0.2, velocity: 98 }),
     ];
 }
 
 function snareBar(relativeStart: number, barIndex: number): MidiNote[] {
     const pitch = drumPitch(ACTIVE_TOASTER_PADS.snare);
     return [
-        hit({ pitch, beat: relativeStart + 1, duration: 0.2, velocity: 92 + (barIndex % 4) * 2 }),
-        hit({ pitch, beat: relativeStart + 3, duration: 0.2, velocity: 94 + (barIndex % 4) * 2 }),
-        hit({ pitch, beat: relativeStart + 1.75, duration: 0.08, velocity: 32 + (barIndex % 4) * 3 }),
-        hit({ pitch, beat: relativeStart + 3.75, duration: 0.08, velocity: 34 + (barIndex % 4) * 3 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 1, duration: 0.2, velocity: 92 + (barIndex % 4) * 2 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 3, duration: 0.2, velocity: 94 + (barIndex % 4) * 2 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 1.75, duration: 0.08, velocity: 32 + (barIndex % 4) * 3 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 3.75, duration: 0.08, velocity: 34 + (barIndex % 4) * 3 }),
     ];
 }
 
 function closedHatBar(relativeStart: number, barIndex: number): MidiNote[] {
     const pitch = drumPitch(ACTIVE_TOASTER_PADS.closedHat);
-    const steps = entryAt({
+    const steps = amberCrumbMidi.entryAt({
         values: CLOSED_HAT_BARS,
         index: barIndex % CLOSED_HAT_BARS.length,
         label: 'closed hat bar',
     });
     return steps.map((step) =>
-        hit({ pitch, beat: relativeStart + step, duration: 0.08, velocity: hatVelocity(step, barIndex) })
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + step, duration: 0.08, velocity: hatVelocity(step, barIndex) })
     );
 }
 
@@ -93,7 +93,7 @@ function sparseHatBar(relativeStart: number, barIndex: number): MidiNote[] {
     }
     const pitch = drumPitch(ACTIVE_TOASTER_PADS.closedHat);
     return [0.5, 1.5, 2.5, 3.5].map((step) =>
-        hit({ pitch, beat: relativeStart + step, duration: 0.1, velocity: 46 + (barIndex % 2) * 8 })
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + step, duration: 0.1, velocity: 46 + (barIndex % 2) * 8 })
     );
 }
 
@@ -102,14 +102,16 @@ function openHatBar(relativeStart: number, barIndex: number): MidiNote[] {
         return [];
     }
     const pitch = drumPitch(ACTIVE_TOASTER_PADS.openHat);
-    return [hit({ pitch, beat: relativeStart + 3.5, duration: 0.28, velocity: 58 + (barIndex % 3) * 5 })];
+    return [
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 3.5, duration: 0.28, velocity: 58 + (barIndex % 3) * 5 }),
+    ];
 }
 
 function rimBar(relativeStart: number, velocity: number): MidiNote[] {
     const pitch = drumPitch(ACTIVE_TOASTER_PADS.rim);
     return [
-        hit({ pitch, beat: relativeStart + 1, duration: 0.16, velocity }),
-        hit({ pitch, beat: relativeStart + 3, duration: 0.16, velocity }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 1, duration: 0.16, velocity }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 3, duration: 0.16, velocity }),
     ];
 }
 
@@ -124,7 +126,12 @@ function shakerBar(relativeStart: number, barIndex: number): MidiNote[] {
     for (let stepIndex = 0; stepIndex < 16; stepIndex += 1) {
         const step = stepIndex / 4;
         notes.push(
-            hit({ pitch, beat: relativeStart + step, duration: 0.07, velocity: shakerVelocity(step, barIndex) })
+            amberCrumbMidi.hit({
+                pitch,
+                beat: relativeStart + step,
+                duration: 0.07,
+                velocity: shakerVelocity(step, barIndex),
+            })
         );
     }
     return notes;
@@ -136,9 +143,9 @@ function tomFill(relativeStart: number, barIndex: number): MidiNote[] {
     }
     const pitch = drumPitch(ACTIVE_TOASTER_PADS.lowTom);
     return [
-        hit({ pitch, beat: relativeStart + 2.5, duration: 0.2, velocity: 58 }),
-        hit({ pitch, beat: relativeStart + 3.25, duration: 0.16, velocity: 66 }),
-        hit({ pitch, beat: relativeStart + 3.75, duration: 0.12, velocity: 74 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 2.5, duration: 0.2, velocity: 58 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 3.25, duration: 0.16, velocity: 66 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 3.75, duration: 0.12, velocity: 74 }),
     ];
 }
 
@@ -147,47 +154,54 @@ function clapBar(relativeStart: number, barIndex: number): MidiNote[] {
     const accent = 62 + (barIndex % 4) * 4;
     if (barIndex % 2 === 0) {
         return [
-            hit({ pitch, beat: relativeStart + 2.75, duration: 0.12, velocity: accent - 10 }),
-            hit({ pitch, beat: relativeStart + 3, duration: 0.16, velocity: accent }),
+            amberCrumbMidi.hit({ pitch, beat: relativeStart + 2.75, duration: 0.12, velocity: accent - 10 }),
+            amberCrumbMidi.hit({ pitch, beat: relativeStart + 3, duration: 0.16, velocity: accent }),
         ];
     }
     return [
-        hit({ pitch, beat: relativeStart + 1, duration: 0.16, velocity: accent }),
-        hit({ pitch, beat: relativeStart + 3, duration: 0.16, velocity: accent + 4 }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 1, duration: 0.16, velocity: accent }),
+        amberCrumbMidi.hit({ pitch, beat: relativeStart + 3, duration: 0.16, velocity: accent + 4 }),
     ];
 }
 
 function addKickAndSnare(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     const kick = padTrack(tracks, ACTIVE_TOASTER_PADS.kick);
-    addGroove(kick, notesByClipId, (barIndex, relativeStart) => kickBar(relativeStart, barIndex));
-    addBarSection({
+    amberCrumbMidi.addGroove(kick, notesByClipId, (barIndex, relativeStart) => kickBar(relativeStart, barIndex));
+    amberCrumbMidi.addBarSection({
         track: kick,
         name: 'Tape Drop',
         span: { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket },
         notesByClipId,
         writeBar: (_barIndex, relativeStart) => [
-            hit({ pitch: drumPitch(ACTIVE_TOASTER_PADS.kick), beat: relativeStart, duration: 0.24, velocity: 104 }),
+            amberCrumbMidi.hit({
+                pitch: drumPitch(ACTIVE_TOASTER_PADS.kick),
+                beat: relativeStart,
+                duration: 0.24,
+                velocity: 104,
+            }),
         ],
     });
-    addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.snare), notesByClipId, (barIndex, relativeStart) =>
+    amberCrumbMidi.addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.snare), notesByClipId, (barIndex, relativeStart) =>
         snareBar(relativeStart, barIndex)
     );
 }
 
 function addHatsAndClap(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     const closedHat = padTrack(tracks, ACTIVE_TOASTER_PADS.closedHat);
-    addGroove(closedHat, notesByClipId, (barIndex, relativeStart) => closedHatBar(relativeStart, barIndex));
-    addBarSection({
+    amberCrumbMidi.addGroove(closedHat, notesByClipId, (barIndex, relativeStart) =>
+        closedHatBar(relativeStart, barIndex)
+    );
+    amberCrumbMidi.addBarSection({
         track: closedHat,
         name: 'Tape Drop',
         span: { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket },
         notesByClipId,
         writeBar: (barIndex, relativeStart) => sparseHatBar(relativeStart, barIndex),
     });
-    addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.openHat), notesByClipId, (barIndex, relativeStart) =>
+    amberCrumbMidi.addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.openHat), notesByClipId, (barIndex, relativeStart) =>
         openHatBar(relativeStart, barIndex)
     );
-    addGroove(
+    amberCrumbMidi.addGroove(
         padTrack(tracks, ACTIVE_TOASTER_PADS.clap),
         notesByClipId,
         (barIndex, relativeStart) => clapBar(relativeStart, barIndex),
@@ -199,7 +213,7 @@ function addHatsAndClap(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId):
 }
 
 function addRimClips(rim: Track, notesByClipId: NotesByClipId): void {
-    addBarSection({
+    amberCrumbMidi.addBarSection({
         track: rim,
         name: 'Rain on Glass',
         span: { startBeat: SECTION.rainIntro, endBeat: SECTION.pocketA },
@@ -211,14 +225,14 @@ function addRimClips(rim: Track, notesByClipId: NotesByClipId): void {
             return rimBar(relativeStart, 52 + (Math.floor(absoluteStart / 4) % 3) * 5);
         },
     });
-    addBarSection({
+    amberCrumbMidi.addBarSection({
         track: rim,
         name: 'Tape Drop',
         span: { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket },
         notesByClipId,
         writeBar: (barIndex, relativeStart) => rimBar(relativeStart, 60 + (barIndex % 3) * 4),
     });
-    addBarSection({
+    amberCrumbMidi.addBarSection({
         track: rim,
         name: 'Late Night Reprise',
         span: { startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro },
@@ -230,7 +244,7 @@ function addRimClips(rim: Track, notesByClipId: NotesByClipId): void {
             return rimBar(relativeStart, lateRimVelocity(absoluteStart));
         },
     });
-    addBarSection({
+    amberCrumbMidi.addBarSection({
         track: rim,
         name: 'Warm Fade',
         span: { startBeat: SECTION.fadeOutro, endBeat: SECTION.end },
@@ -246,7 +260,7 @@ function addRimClips(rim: Track, notesByClipId: NotesByClipId): void {
 
 function addShakerClips(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     const shaker = padTrack(tracks, ACTIVE_TOASTER_PADS.shaker);
-    addBarSection({
+    amberCrumbMidi.addBarSection({
         track: shaker,
         name: 'Rain on Glass',
         span: { startBeat: SECTION.rainIntro, endBeat: SECTION.pocketA },
@@ -254,7 +268,7 @@ function addShakerClips(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId):
         writeBar: (barIndex, relativeStart, absoluteStart) =>
             absoluteStart < 12 ? [] : shakerBar(relativeStart, barIndex),
     });
-    addGroove(shaker, notesByClipId, (barIndex, relativeStart) => shakerBar(relativeStart, barIndex), [
+    amberCrumbMidi.addGroove(shaker, notesByClipId, (barIndex, relativeStart) => shakerBar(relativeStart, barIndex), [
         { name: 'Amber Hook', startBeat: SECTION.lanternHook, endBeat: SECTION.tapeBreak },
         { name: 'Tape Drop', startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket },
         { name: 'Late Night Reprise', startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro },
@@ -264,7 +278,7 @@ function addShakerClips(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId):
 function addRimShakerAndTom(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     addRimClips(padTrack(tracks, ACTIVE_TOASTER_PADS.rim), notesByClipId);
     addShakerClips(tracks, notesByClipId);
-    addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.lowTom), notesByClipId, (barIndex, relativeStart) =>
+    amberCrumbMidi.addGroove(padTrack(tracks, ACTIVE_TOASTER_PADS.lowTom), notesByClipId, (barIndex, relativeStart) =>
         tomFill(relativeStart, barIndex)
     );
 }

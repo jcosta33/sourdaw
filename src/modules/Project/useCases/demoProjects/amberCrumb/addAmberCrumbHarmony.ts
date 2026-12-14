@@ -1,6 +1,6 @@
 import { BEATS_PER_BAR, harmonyAtBeat, SECTION } from './amberCrumbConstants';
+import { amberCrumbMidi } from './amberCrumbMidiHelpers';
 import { FADE_CADENCE, HOOK_MELODY, TAPE_REFLECTION } from './amberCrumbScores';
-import { addClip, addGroove, addScoredClip, bars, entryAt, eventsToNotes, hit } from './amberCrumbMidiHelpers';
 
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 import type { ClipSpan, NotesByClipId, ScoredNote } from './amberCrumbMidiHelpers';
@@ -76,7 +76,12 @@ function rhodesVelocity(beat: number, index: number): number {
 
 function rolledChord(pitches: readonly number[], start: number, duration: number, sectionBeat: number): MidiNote[] {
     return pitches.map((pitch, index) =>
-        hit({ pitch, beat: start + index * 0.02, duration, velocity: rhodesVelocity(sectionBeat, index) })
+        amberCrumbMidi.hit({
+            pitch,
+            beat: start + index * 0.02,
+            duration,
+            velocity: rhodesVelocity(sectionBeat, index),
+        })
     );
 }
 
@@ -92,10 +97,15 @@ function bassBar(relativeStart: number, absoluteStart: number, barIndex: number)
     const root = voicingAt(absoluteStart).bass;
     if (barIndex % 4 === 3) {
         return [
-            hit({ pitch: root, beat: relativeStart, duration: 0.4, velocity: 106 }),
-            hit({ pitch: root + 7, beat: relativeStart + 0.75, duration: 0.18, velocity: 78 }),
-            hit({ pitch: root + 12, beat: relativeStart + 2.5, duration: 0.35, velocity: 96 }),
-            hit({ pitch: voicingAt(absoluteStart + 4).bass, beat: relativeStart + 3.5, duration: 0.32, velocity: 100 }),
+            amberCrumbMidi.hit({ pitch: root, beat: relativeStart, duration: 0.4, velocity: 106 }),
+            amberCrumbMidi.hit({ pitch: root + 7, beat: relativeStart + 0.75, duration: 0.18, velocity: 78 }),
+            amberCrumbMidi.hit({ pitch: root + 12, beat: relativeStart + 2.5, duration: 0.35, velocity: 96 }),
+            amberCrumbMidi.hit({
+                pitch: voicingAt(absoluteStart + 4).bass,
+                beat: relativeStart + 3.5,
+                duration: 0.32,
+                velocity: 100,
+            }),
         ];
     }
     const fifth = root + 7;
@@ -103,41 +113,48 @@ function bassBar(relativeStart: number, absoluteStart: number, barIndex: number)
     const pickup = barIndex % 2 === 0 ? fifth : octave;
     const answer = barIndex % 2 === 0 ? octave : fifth;
     return [
-        hit({ pitch: root, beat: relativeStart, duration: 0.45, velocity: 104 }),
-        hit({ pitch: pickup, beat: relativeStart + 1.75, duration: 0.2, velocity: 80 }),
-        hit({ pitch: answer, beat: relativeStart + 2.5, duration: 0.4, velocity: 96 }),
+        amberCrumbMidi.hit({ pitch: root, beat: relativeStart, duration: 0.45, velocity: 104 }),
+        amberCrumbMidi.hit({ pitch: pickup, beat: relativeStart + 1.75, duration: 0.2, velocity: 80 }),
+        amberCrumbMidi.hit({ pitch: answer, beat: relativeStart + 2.5, duration: 0.4, velocity: 96 }),
     ];
 }
 
 function sustainedRoots(span: ClipSpan): MidiNote[] {
     const notes: MidiNote[] = [];
     for (let beat = span.startBeat; beat < span.endBeat; beat += 8) {
-        notes.push(hit({ pitch: voicingAt(beat).bass, beat: beat - span.startBeat, duration: 7.5, velocity: 94 }));
+        notes.push(
+            amberCrumbMidi.hit({
+                pitch: voicingAt(beat).bass,
+                beat: beat - span.startBeat,
+                duration: 7.5,
+                velocity: 94,
+            })
+        );
     }
     return notes;
 }
 
 function upperAnswer(relativeStart: number, absoluteStart: number, barIndex: number): MidiNote[] {
     const upper = voicingAt(absoluteStart).upper;
-    const pitch = entryAt({ values: upper, index: barIndex % upper.length, label: 'upper voice' });
+    const pitch = amberCrumbMidi.entryAt({ values: upper, index: barIndex % upper.length, label: 'upper voice' });
     const velocity = 66 + (barIndex % 3) * 4;
     if (barIndex % 2 === 1) {
-        return [hit({ pitch, beat: relativeStart + 3.5, duration: 0.42, velocity })];
+        return [amberCrumbMidi.hit({ pitch, beat: relativeStart + 3.5, duration: 0.42, velocity })];
     }
-    return [hit({ pitch, beat: relativeStart + 3, duration: 0.9, velocity })];
+    return [amberCrumbMidi.hit({ pitch, beat: relativeStart + 3, duration: 0.9, velocity })];
 }
 
 function repriseAnswer(relativeStart: number, absoluteStart: number): MidiNote[] {
     const upper = voicingAt(absoluteStart).upper;
     return [
-        hit({
-            pitch: entryAt({ values: upper, index: 0, label: 'reprise answer' }),
+        amberCrumbMidi.hit({
+            pitch: amberCrumbMidi.entryAt({ values: upper, index: 0, label: 'reprise answer' }),
             beat: relativeStart + 1,
             duration: 0.8,
             velocity: 72,
         }),
-        hit({
-            pitch: entryAt({ values: upper, index: upper.length - 1, label: 'reprise answer' }),
+        amberCrumbMidi.hit({
+            pitch: amberCrumbMidi.entryAt({ values: upper, index: upper.length - 1, label: 'reprise answer' }),
             beat: relativeStart + 3.5,
             duration: 0.42,
             velocity: 78,
@@ -149,8 +166,8 @@ function melodyBars(table: readonly (readonly ScoredNote[])[], span: ClipSpan): 
     const notes: MidiNote[] = [];
     let barIndex = 0;
     for (let absoluteStart = span.startBeat; absoluteStart < span.endBeat; absoluteStart += BEATS_PER_BAR) {
-        const phrase = entryAt({ values: table, index: barIndex, label: 'melody bar' });
-        notes.push(...eventsToNotes(phrase, absoluteStart - span.startBeat));
+        const phrase = amberCrumbMidi.entryAt({ values: table, index: barIndex, label: 'melody bar' });
+        notes.push(...amberCrumbMidi.eventsToNotes(phrase, absoluteStart - span.startBeat));
         barIndex += 1;
     }
     if (barIndex !== table.length) {
@@ -163,8 +180,8 @@ function chordPhrases(table: readonly (readonly ScoredNote[])[], span: ClipSpan)
     const notes: MidiNote[] = [];
     let chordIndex = 0;
     for (let absolute = span.startBeat; absolute < span.endBeat; absolute += 8) {
-        const phrase = entryAt({ values: table, index: chordIndex, label: 'phrase' });
-        notes.push(...eventsToNotes(phrase, absolute - span.startBeat));
+        const phrase = amberCrumbMidi.entryAt({ values: table, index: chordIndex, label: 'phrase' });
+        notes.push(...amberCrumbMidi.eventsToNotes(phrase, absolute - span.startBeat));
         chordIndex += 1;
     }
     return notes;
@@ -187,7 +204,7 @@ function bellNotes(span: ClipSpan, variant: 'hook' | 'reprise'): MidiNote[] {
     const notes: MidiNote[] = [];
     let cell = 0;
     for (let absolute = span.startBeat; absolute < span.endBeat; absolute += 8) {
-        notes.push(...eventsToNotes(bellPhrase(cell, variant), absolute - span.startBeat));
+        notes.push(...amberCrumbMidi.eventsToNotes(bellPhrase(cell, variant), absolute - span.startBeat));
         cell += 1;
     }
     return notes;
@@ -196,14 +213,14 @@ function bellNotes(span: ClipSpan, variant: 'hook' | 'reprise'): MidiNote[] {
 function pluckBar(relativeStart: number, absoluteStart: number, barIndex: number): MidiNote[] {
     const pitches = voicingAt(absoluteStart).rhodes;
     const notes = [
-        hit({
-            pitch: entryAt({ values: pitches, index: (barIndex + 1) % pitches.length, label: 'pluck' }),
+        amberCrumbMidi.hit({
+            pitch: amberCrumbMidi.entryAt({ values: pitches, index: (barIndex + 1) % pitches.length, label: 'pluck' }),
             beat: relativeStart + 0.75,
             duration: 0.28,
             velocity: 70 + (barIndex % 3) * 4,
         }),
-        hit({
-            pitch: entryAt({ values: pitches, index: barIndex % pitches.length, label: 'pluck' }),
+        amberCrumbMidi.hit({
+            pitch: amberCrumbMidi.entryAt({ values: pitches, index: barIndex % pitches.length, label: 'pluck' }),
             beat: relativeStart + 2.25,
             duration: 0.36,
             velocity: 74 + (barIndex % 2) * 6,
@@ -211,8 +228,8 @@ function pluckBar(relativeStart: number, absoluteStart: number, barIndex: number
     ];
     if (barIndex % 2 === 0) {
         notes.push(
-            hit({
-                pitch: entryAt({ values: pitches, index: 0, label: 'pluck' }),
+            amberCrumbMidi.hit({
+                pitch: amberCrumbMidi.entryAt({ values: pitches, index: 0, label: 'pluck' }),
                 beat: relativeStart + 3.5,
                 duration: 0.4,
                 velocity: 66,
@@ -223,14 +240,14 @@ function pluckBar(relativeStart: number, absoluteStart: number, barIndex: number
 }
 
 function addBassAndRhodes(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
-    addGroove(
+    amberCrumbMidi.addGroove(
         tracks.ampedRhodes,
         notesByClipId,
         (_barIndex, relativeStart, absoluteStart) => rhodesBar(relativeStart, absoluteStart),
         RHODES_TIMELINE
     );
     const tapeSpan = { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket };
-    addGroove(
+    amberCrumbMidi.addGroove(
         tracks.subBass,
         notesByClipId,
         (barIndex, relativeStart, absoluteStart) => bassBar(relativeStart, absoluteStart, barIndex),
@@ -239,7 +256,7 @@ function addBassAndRhodes(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId
             { name: 'Amber Hook', startBeat: SECTION.lanternHook, endBeat: SECTION.tapeBreak },
         ]
     );
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.subBass,
         name: 'Tape Drop',
         startBeat: tapeSpan.startBeat,
@@ -247,7 +264,7 @@ function addBassAndRhodes(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId
         notes: sustainedRoots(tapeSpan),
         notesByClipId,
     });
-    addGroove(
+    amberCrumbMidi.addGroove(
         tracks.subBass,
         notesByClipId,
         (barIndex, relativeStart, absoluteStart) => bassBar(relativeStart, absoluteStart, barIndex),
@@ -261,13 +278,13 @@ function addBassAndRhodes(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId
 function addFeltPiano(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     const hookSpan = { startBeat: SECTION.lanternHook, endBeat: SECTION.tapeBreak };
     const tapeSpan = { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket };
-    addGroove(
+    amberCrumbMidi.addGroove(
         tracks.feltPiano,
         notesByClipId,
         (barIndex, relativeStart, absoluteStart) => upperAnswer(relativeStart, absoluteStart, barIndex),
         [{ name: 'Dusty Pocket', startBeat: SECTION.pocketA, endBeat: SECTION.lanternHook }]
     );
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.feltPiano,
         name: 'Amber Hook',
         startBeat: hookSpan.startBeat,
@@ -275,7 +292,7 @@ function addFeltPiano(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): v
         notes: melodyBars(HOOK_MELODY, hookSpan),
         notesByClipId,
     });
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.feltPiano,
         name: 'Tape Drop',
         startBeat: tapeSpan.startBeat,
@@ -283,13 +300,13 @@ function addFeltPiano(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): v
         notes: chordPhrases(TAPE_REFLECTION, tapeSpan),
         notesByClipId,
     });
-    addGroove(
+    amberCrumbMidi.addGroove(
         tracks.feltPiano,
         notesByClipId,
         (_barIndex, relativeStart, absoluteStart) => repriseAnswer(relativeStart, absoluteStart),
         [{ name: 'Late Night Reprise', startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro }]
     );
-    addScoredClip({
+    amberCrumbMidi.addScoredClip({
         track: tracks.feltPiano,
         name: 'Warm Fade',
         span: { startBeat: SECTION.fadeOutro, endBeat: SECTION.end },
@@ -301,7 +318,7 @@ function addFeltPiano(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): v
 function addBellsAndPluck(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     const hookSpan = { startBeat: SECTION.lanternHook, endBeat: SECTION.tapeBreak };
     const repriseSpan = { startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro };
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.fmBells,
         name: 'Amber Hook',
         startBeat: hookSpan.startBeat,
@@ -309,7 +326,7 @@ function addBellsAndPluck(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId
         notes: bellNotes(hookSpan, 'hook'),
         notesByClipId,
     });
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.fmBells,
         name: 'Late Night Reprise',
         startBeat: repriseSpan.startBeat,
@@ -317,7 +334,7 @@ function addBellsAndPluck(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId
         notes: bellNotes(repriseSpan, 'reprise'),
         notesByClipId,
     });
-    addGroove(tracks.karplusPluck, notesByClipId, (barIndex, relativeStart, absoluteStart) =>
+    amberCrumbMidi.addGroove(tracks.karplusPluck, notesByClipId, (barIndex, relativeStart, absoluteStart) =>
         pluckBar(relativeStart, absoluteStart, barIndex)
     );
 }
@@ -327,7 +344,7 @@ function addPianoBellsAndPluck(tracks: AmberCrumbTracks, notesByClipId: NotesByC
     addBellsAndPluck(tracks, notesByClipId);
 }
 
-export function addKeysMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
+function addKeysMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     addBassAndRhodes(tracks, notesByClipId);
     addPianoBellsAndPluck(tracks, notesByClipId);
 }
@@ -337,18 +354,18 @@ function grainPedal(length: number, velocities: readonly [number, number, number
     const starts = [0, 0.5, 1] as const;
     const end = length - 0.25;
     return pitches.map((pitch, index) => {
-        const start = entryAt({ values: starts, index, label: 'grain entrance' });
-        const velocity = entryAt({ values: velocities, index, label: 'grain velocity' });
-        return hit({ pitch, beat: start, duration: end - start, velocity });
+        const start = amberCrumbMidi.entryAt({ values: starts, index, label: 'grain entrance' });
+        const velocity = amberCrumbMidi.entryAt({ values: velocities, index, label: 'grain velocity' });
+        return amberCrumbMidi.hit({ pitch, beat: start, duration: end - start, velocity });
     });
 }
 
 function stutterBars(span: ClipSpan): MidiNote[] {
-    return bars(span, (barIndex, relativeStart) => {
+    return amberCrumbMidi.bars(span, (barIndex, relativeStart) => {
         if (barIndex % 8 !== 7) {
             return [];
         }
-        return eventsToNotes(STUTTER, relativeStart + 2);
+        return amberCrumbMidi.eventsToNotes(STUTTER, relativeStart + 2);
     });
 }
 
@@ -356,9 +373,21 @@ function addCelloMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): v
     const hookSpan = { startBeat: SECTION.lanternHook, endBeat: SECTION.tapeBreak };
     const tapeSpan = { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket };
     const repriseSpan = { startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro };
-    addScoredClip({ track: tracks.celloWarmth, name: 'Amber Hook', span: hookSpan, events: CELLO_HOOK, notesByClipId });
-    addScoredClip({ track: tracks.celloWarmth, name: 'Tape Drop', span: tapeSpan, events: CELLO_TAPE, notesByClipId });
-    addScoredClip({
+    amberCrumbMidi.addScoredClip({
+        track: tracks.celloWarmth,
+        name: 'Amber Hook',
+        span: hookSpan,
+        events: CELLO_HOOK,
+        notesByClipId,
+    });
+    amberCrumbMidi.addScoredClip({
+        track: tracks.celloWarmth,
+        name: 'Tape Drop',
+        span: tapeSpan,
+        events: CELLO_TAPE,
+        notesByClipId,
+    });
+    amberCrumbMidi.addScoredClip({
         track: tracks.celloWarmth,
         name: 'Late Night Reprise',
         span: repriseSpan,
@@ -369,7 +398,7 @@ function addCelloMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): v
 
 function addGrainCloudMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     const tapeSpan = { startBeat: SECTION.tapeBreak, endBeat: SECTION.finalPocket };
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.grainCloud,
         name: 'Rain on Glass',
         startBeat: SECTION.rainIntro,
@@ -377,7 +406,7 @@ function addGrainCloudMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipI
         notes: grainPedal(SECTION.pocketA - SECTION.rainIntro, [52, 48, 44]),
         notesByClipId,
     });
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.grainCloud,
         name: 'Tape Drop',
         startBeat: tapeSpan.startBeat,
@@ -385,7 +414,7 @@ function addGrainCloudMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipI
         notes: grainPedal(tapeSpan.endBeat - tapeSpan.startBeat, [54, 50, 46]),
         notesByClipId,
     });
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.grainCloud,
         name: 'Warm Fade',
         startBeat: SECTION.fadeOutro,
@@ -398,7 +427,7 @@ function addGrainCloudMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipI
 function addGrainStutterMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     const hookSpan = { startBeat: SECTION.lanternHook, endBeat: SECTION.tapeBreak };
     const repriseSpan = { startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro };
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.grainStutter,
         name: 'Amber Hook',
         startBeat: hookSpan.startBeat,
@@ -406,7 +435,7 @@ function addGrainStutterMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByCli
         notes: stutterBars(hookSpan),
         notesByClipId,
     });
-    addClip({
+    amberCrumbMidi.addClip({
         track: tracks.grainStutter,
         name: 'Late Night Reprise',
         startBeat: repriseSpan.startBeat,
@@ -416,8 +445,13 @@ function addGrainStutterMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByCli
     });
 }
 
-export function addTextureMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
+function addTextureMidi(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
     addCelloMidi(tracks, notesByClipId);
     addGrainCloudMidi(tracks, notesByClipId);
     addGrainStutterMidi(tracks, notesByClipId);
+}
+
+export function addAmberCrumbHarmony(tracks: AmberCrumbTracks, notesByClipId: NotesByClipId): void {
+    addKeysMidi(tracks, notesByClipId);
+    addTextureMidi(tracks, notesByClipId);
 }

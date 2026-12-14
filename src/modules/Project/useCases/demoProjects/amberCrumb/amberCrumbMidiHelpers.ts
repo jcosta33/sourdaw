@@ -73,7 +73,7 @@ export const GROOVE = [
     { name: 'Late Night Reprise', startBeat: SECTION.finalPocket, endBeat: SECTION.fadeOutro },
 ] as const;
 
-export function entryAt<TValue>(input: EntryAtInput<TValue>): TValue {
+function entryAt<TValue>(input: EntryAtInput<TValue>): TValue {
     const value = input.values[input.index];
     if (value === undefined) {
         throw new Error(`Amber Crumb is missing ${input.label} at index ${input.index}`);
@@ -81,17 +81,17 @@ export function entryAt<TValue>(input: EntryAtInput<TValue>): TValue {
     return value;
 }
 
-export function hit(input: HitInput): MidiNote {
+function hit(input: HitInput): MidiNote {
     return note(input.pitch, input.beat, input.duration, input.velocity);
 }
 
-export function eventsToNotes(events: readonly ScoredNote[], origin: number): MidiNote[] {
+function eventsToNotes(events: readonly ScoredNote[], origin: number): MidiNote[] {
     return events.map((event) =>
         hit({ pitch: event.pitch, beat: origin + event.offset, duration: event.duration, velocity: event.velocity })
     );
 }
 
-export function bars(span: ClipSpan, writeBar: BarWriter): MidiNote[] {
+function bars(span: ClipSpan, writeBar: BarWriter): MidiNote[] {
     const notes: MidiNote[] = [];
     let barIndex = 0;
     for (let absoluteStart = span.startBeat; absoluteStart < span.endBeat; absoluteStart += BEATS_PER_BAR) {
@@ -101,7 +101,7 @@ export function bars(span: ClipSpan, writeBar: BarWriter): MidiNote[] {
     return notes;
 }
 
-export function addClip(input: AddClipInput): void {
+function addClip(input: AddClipInput): void {
     const { track, name, startBeat, endBeat, notes, notesByClipId } = input;
     if (notes.length === 0) {
         throw new Error(`${name} has no Amber Crumb performance`);
@@ -120,7 +120,7 @@ export function addClip(input: AddClipInput): void {
     notesByClipId[clip.id] = [...notes];
 }
 
-export function addBarSection(input: AddBarSectionInput): void {
+function addBarSection(input: AddBarSectionInput): void {
     const { track, name, span, notesByClipId, writeBar } = input;
     addClip({
         track,
@@ -132,7 +132,7 @@ export function addBarSection(input: AddBarSectionInput): void {
     });
 }
 
-export function addScoredClip(input: AddScoredClipInput): void {
+function addScoredClip(input: AddScoredClipInput): void {
     const { track, name, span, events, notesByClipId } = input;
     addClip({
         track,
@@ -144,7 +144,7 @@ export function addScoredClip(input: AddScoredClipInput): void {
     });
 }
 
-export function addGroove(
+function addGroove(
     track: Track,
     notesByClipId: NotesByClipId,
     writeBar: BarWriter,
@@ -154,3 +154,14 @@ export function addGroove(
         addBarSection({ track, name: span.name, span, notesByClipId, writeBar });
     }
 }
+
+export const amberCrumbMidi = {
+    entryAt,
+    hit,
+    eventsToNotes,
+    bars,
+    addClip,
+    addBarSection,
+    addScoredClip,
+    addGroove,
+} as const;
