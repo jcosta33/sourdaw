@@ -1,0 +1,183 @@
+import { createBus } from '../../projectTemplates/templateHelpers/createBus';
+
+import { BPM } from './amberCrumbConstants';
+
+import type { Track } from '#/modules/Arrangement/stores';
+
+export type AmberCrumbBuses = {
+    springBus: Track;
+    tapeDelayBus: Track;
+    dustBus: Track;
+    drumsBus: Track;
+    keysBus: Track;
+    textureBus: Track;
+    dustBacteriaDeviceId: string;
+};
+
+function createSharedSpaces() {
+    const springBus = createBus({
+        name: 'Spring Room',
+        color: 'oklch(0.54 0.08 55)',
+        gain: 0.56,
+        devices: [{ type: 'faust-spring-reverb', name: 'Spring Room', params: {} }],
+    });
+    const tapeDelayBus = createBus({
+        name: 'Tape Echo',
+        color: 'oklch(0.56 0.09 185)',
+        gain: 0.48,
+        devices: [
+            {
+                type: 'faust-tape-delay',
+                name: 'Tape Echo',
+                params: { delay: (60 / BPM) * 0.75, feedback: 0.46, dry_wet: 1 },
+            },
+        ],
+    });
+    const dustBus = createBus({
+        name: 'Dust Bus',
+        color: 'oklch(0.48 0.09 35)',
+        gain: 0.52,
+        devices: [
+            {
+                type: 'bacteria',
+                name: 'Bacteria Dust',
+                params: {
+                    mix: 0.72,
+                    bandCount: 3,
+                    crossoverFreq1: 220,
+                    crossoverFreq2: 2_600,
+                    distortionMode: 1,
+                    drive: 34,
+                    lofiAmount: 38,
+                    bitDepth: 12,
+                    sampleRateReduce: 2,
+                    filterCutoff: 5_800,
+                    filterResonance: 0.25,
+                },
+            },
+            {
+                type: 'builtin-eq',
+                name: 'Dust Tilt',
+                params: {
+                    'eq-low-gain': -2,
+                    'eq-low-freq': 120,
+                    'eq-low-q': 0.8,
+                    'eq-mid-gain': 1,
+                    'eq-mid-freq': 1_200,
+                    'eq-mid-q': 0.9,
+                    'eq-high-gain': -4.5,
+                    'eq-high-freq': 6_800,
+                    'eq-high-q': 0.7,
+                },
+            },
+        ],
+    });
+    return { springBus, tapeDelayBus, dustBus };
+}
+
+function createSectionBuses() {
+    const drumsBus = createBus({
+        name: 'Drums Bus',
+        color: 'oklch(0.52 0.11 30)',
+        gain: 0.68,
+        devices: [
+            {
+                type: 'gluten',
+                name: 'Drum Glue',
+                params: {
+                    topology: 2,
+                    amount: 36,
+                    threshold: -18,
+                    ratio: 2.5,
+                    attack: 18,
+                    release: 160,
+                    knee: 8,
+                    makeup: 0,
+                    mix: 1,
+                    autoMakeup: 1,
+                    autoRelease: 1,
+                },
+            },
+            {
+                type: 'bacteria',
+                name: 'Tape Crunch',
+                params: {
+                    mix: 0.28,
+                    bandCount: 2,
+                    crossoverFreq1: 300,
+                    distortionMode: 0,
+                    drive: 26,
+                    lofiAmount: 22,
+                    filterCutoff: 9_200,
+                },
+            },
+        ],
+    });
+    const keysBus = createBus({
+        name: 'Keys Bus',
+        color: 'oklch(0.62 0.11 85)',
+        gain: 0.64,
+        devices: [
+            {
+                type: 'builtin-eq',
+                name: 'Keys Warmth',
+                params: {
+                    'eq-low-gain': -1.5,
+                    'eq-low-freq': 110,
+                    'eq-low-q': 0.8,
+                    'eq-mid-gain': 1.2,
+                    'eq-mid-freq': 900,
+                    'eq-mid-q': 0.9,
+                    'eq-high-gain': -2.5,
+                    'eq-high-freq': 7_500,
+                    'eq-high-q': 0.7,
+                },
+            },
+        ],
+    });
+    const textureBus = createBus({
+        name: 'Texture Bus',
+        color: 'oklch(0.56 0.08 270)',
+        gain: 0.56,
+        devices: [
+            {
+                type: 'dutch-oven',
+                name: 'Amber Air',
+                params: {
+                    fdn_damping_version: 2,
+                    mix: 0.34,
+                    decay: 0.68,
+                    damping: 0.48,
+                    predelay: 24,
+                    size: 0.76,
+                    mod_rate: 0.28,
+                    mod_depth: 0.38,
+                    diffusion: 0.8,
+                    high_cut: 6_400,
+                    low_cut: 160,
+                    width: 1.45,
+                    shimmer: 0,
+                    shimmer_amount: 0,
+                },
+            },
+        ],
+    });
+    return { drumsBus, keysBus, textureBus };
+}
+
+function bacteriaDeviceId(dustBus: Track): string {
+    const bacteria = dustBus.devices.find((device) => device.type === 'bacteria');
+    if (bacteria === undefined) {
+        throw new Error('Amber Crumb requires the Bacteria device on Dust Bus');
+    }
+    return bacteria.id;
+}
+
+export function createAmberCrumbBuses(): AmberCrumbBuses {
+    const shared = createSharedSpaces();
+    return {
+        ...shared,
+        ...createSectionBuses(),
+        dustBacteriaDeviceId: bacteriaDeviceId(shared.dustBus),
+    };
+}

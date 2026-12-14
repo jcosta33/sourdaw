@@ -1,0 +1,42 @@
+import { buildDevice } from '../../projectTemplates/templateHelpers/buildDevice';
+import { setMasterChain } from '../../projectTemplates/templateHelpers/setMasterChain';
+
+import type { Track } from '#/modules/Arrangement/stores';
+
+export function setupAmberCrumbMaster(masterTrack: Track): string {
+    setMasterChain(masterTrack, 'lofi');
+    const widener = buildDevice({
+        type: 'builtin-stereo-widener',
+        name: 'Amber Width',
+        params: { 'width-amount': 0.88, 'width-mono-bass-steep': 1 },
+    });
+    const crust = buildDevice({
+        type: 'crust',
+        name: 'Crust Limiter',
+        params: {
+            gain: 2.2,
+            ceiling: -1,
+            lookahead: 2,
+            attackAuto: 1,
+            releaseAuto: 1,
+            truePeak: 1,
+            oversampling: 4,
+            satEnabled: 1,
+            satDrive: 2.8,
+            satMix: 28,
+            scHpfFreq: 80,
+        },
+    });
+    const proofIndex = masterTrack.devices.findIndex((device) => device.type === 'proof');
+    if (proofIndex < 0) {
+        throw new Error('The lo-fi master chain requires Proof');
+    }
+    masterTrack.devices = [
+        ...masterTrack.devices.slice(0, proofIndex),
+        widener,
+        ...masterTrack.devices.slice(proofIndex, proofIndex + 1),
+        crust,
+        ...masterTrack.devices.slice(proofIndex + 1),
+    ];
+    return widener.id;
+}

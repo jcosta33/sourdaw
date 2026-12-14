@@ -1,0 +1,734 @@
+import * as Automerge from '@automerge/automerge';
+import { assert, expect, it, vi } from 'vitest';
+
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import {
+    flushAutomergeStorageWrites,
+    resetAutomergeStorageProjections,
+} from '#/infra/store/storage/createAutomergeStorage';
+import {
+    defaultVcaGroupState,
+    markerStore,
+    sanitizeTrackSnapshot,
+    trackStore,
+    vcaGroupStore,
+    type MarkerStoreState,
+    type Track,
+    type VcaGroupState,
+} from '#/modules/Arrangement/stores';
+import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
+import { registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { executeAppAction, getUndoRedoHandlers } from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    inspectCurrentAgentProjectRepairState,
+    projectCrdtToStores,
+    registerCrdtStorageRuntime,
+    replaceCrdtDocInLineage,
+} from '#/modules/CrdtDocument/useCases';
+import {
+    chordTrackStore,
+    defaultGrooveTemplateState,
+    grooveTemplateStore,
+    midiStore,
+    type ChordTrackState,
+    type GrooveTemplateAssignment,
+    type GrooveTemplateState,
+    type MidiStoreState,
+} from '#/modules/MIDI/stores';
+import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { sidechainStore } from '#/modules/Routing/stores';
+import {
+    defaultTransportState,
+    timeSignatureMapStore,
+    transportStore,
+    type TimeSignatureMapStoreState,
+    type TransportState,
+} from '#/modules/Transport/stores';
+import { getTimeSignatureAtBeat } from '#/modules/Transport/useCases';
+
+import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
+import {
+    arrangementStore,
+    defaultArrangementStoreState,
+    type ArrangementStoreState,
+} from '../../../../stores/arrangementStore';
+import { defaultProjectStoreState, projectStore, type ProjectStoreState } from '../../../../stores/projectStore';
+
+import { AMBER_CRUMB_EXPECTED_AUTOMATION, AMBER_CRUMB_EXPECTED_DEVICE_PARAMETERS } from './amberCrumbExpectedState';
+
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    projectTrackToLiveStrip: vi.fn(),
+}));
+
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [] })),
+}));
+
+const ARRANGEMENT_END = 256;
+const SWING = 0.055;
+
+const TOASTER_PADS = [
+    ['Toaster Kick', 0],
+    ['Toaster Snare', 1],
+    ['Toaster Closed HH', 2],
+    ['Toaster Open HH', 3],
+    ['Toaster Clap', 4],
+    ['Toaster Rim', 5],
+    ['Toaster Low Tom', 6],
+    ['Toaster Cowbell', 11],
+] as const;
+
+const FLAGSHIP_DEVICE_TYPES = [
+    'toaster',
+    'faust-rhodes',
+    'grinder',
+    'grand-boule',
+    'fermenter',
+    'levain',
+    'bacteria',
+    'gluten',
+    'proof',
+    'crust',
+    'dutch-oven',
+    'faust-spring-reverb',
+    'faust-tape-delay',
+] as const;
+
+function absoluteNotes(track: Track) {
+    return track.clips.flatMap((clip) => {
+        const notes = midiStore.value?.notesByClipId[clip.id];
+        assert.isDefined(notes, clip.name);
+        return notes.map((note) => ({ ...note, absoluteStart: clip.startBeat + note.startBeat }));
+    });
+}
+
+type DurableMidiState = Pick<MidiStoreState, 'notesByClipId' | 'ccByClipId' | 'pitchBendByClipId'>;
+
+type DurableTransportState = Omit<
+    TransportState,
+    'isPlaying' | 'isRecording' | 'overdubEnabled' | 'playheadPosition' | 'scheduleGrainMs'
+>;
+type DurableProjectState = Pick<
+    ProjectStoreState,
+    'projectId' | 'name' | 'createdAt' | 'updatedAt' | 'keyRoot' | 'scaleName' | 'tuning' | 'productionBrief'
+>;
+type RawCrdtEntity<Value> = { deleted: boolean; value: Value };
+type RawGrooveTemplateState = {
+    templates: Record<string, RawCrdtEntity<GrooveTemplateState['templates'][number]>>;
+    assignments: Record<string, RawCrdtEntity<GrooveTemplateAssignment>>;
+};
+type RawProjectRoot = {
+    tracks: { tracks: Track[] };
+    midi: DurableMidiState;
+    automation: { lanes: AutomationLane[] };
+    chordTrack: {
+        enabled: boolean;
+        events: Record<string, RawCrdtEntity<ChordTrackState['events'][number]>>;
+    };
+    transport: DurableTransportState;
+    projectMeta: DurableProjectState;
+    markers: MarkerStoreState;
+    vcaGroups: VcaGroupState;
+    grooveTemplates: RawGrooveTemplateState;
+    arrangements: ArrangementStoreState;
+    timeSignatureMap?: TimeSignatureMapStoreState;
+};
+
+type DurableSnapshotInput = {
+    tracks: readonly Track[];
+    midi: DurableMidiState;
+    chordTrack: ChordTrackState | null | undefined;
+    automationLanes: readonly AutomationLane[];
+    transport: DurableTransportState;
+    projectMeta: DurableProjectState;
+    markers: MarkerStoreState;
+    vcaGroups: VcaGroupState;
+    grooveTemplates: GrooveTemplateState;
+    arrangements: ArrangementStoreState;
+    timeSignatureMap: TimeSignatureMapStoreState;
+};
+
+function cloneDurableTracks(tracks: readonly Track[]): Track[] {
+    return sanitizeTrackSnapshot({ tracks: structuredClone(tracks), selectedTrackId: null }).tracks;
+}
+
+function durableTransportState(state: TransportState | null | undefined): DurableTransportState {
+    const {
+        tempo,
+        timeSignatureNumerator,
+        timeSignatureDenominator,
+        isLooping,
+        loopStart,
+        loopEnd,
+        metronomeEnabled,
+        metronomeVolume,
+        punchInEnabled,
+        punchInBeat,
+        punchOutBeat,
+        countInEnabled,
+        countInBars,
+        preRollEnabled,
+        preRollBars,
+        masterGain,
+    } = state ?? defaultTransportState;
+    return {
+        tempo,
+        timeSignatureNumerator,
+        timeSignatureDenominator,
+        isLooping,
+        loopStart,
+        loopEnd,
+        metronomeEnabled,
+        metronomeVolume,
+        punchInEnabled,
+        punchInBeat,
+        punchOutBeat,
+        countInEnabled,
+        countInBars,
+        preRollEnabled,
+        preRollBars,
+        masterGain,
+    };
+}
+
+function durableProjectState(state: ProjectStoreState | null | undefined): DurableProjectState {
+    const { projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief } =
+        state ?? defaultProjectStoreState;
+    return structuredClone({ projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief });
+}
+
+function activeCrdtValues<Value>(entities: Record<string, RawCrdtEntity<Value>>): Value[] {
+    return Object.entries(entities)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .flatMap(([, entity]) => (entity.deleted ? [] : [structuredClone(entity.value)]));
+}
+
+function durableSnapshot(input: DurableSnapshotInput) {
+    const grooveTemplates = structuredClone(input.grooveTemplates);
+    grooveTemplates.templates.sort((left, right) => left.id.localeCompare(right.id));
+    grooveTemplates.assignments.sort(
+        (left, right) =>
+            left.consumerType.localeCompare(right.consumerType) || left.consumerId.localeCompare(right.consumerId)
+    );
+    return {
+        tracks: cloneDurableTracks(input.tracks),
+        notesByClipId: structuredClone(input.midi.notesByClipId),
+        ccByClipId: structuredClone(input.midi.ccByClipId),
+        pitchBendByClipId: structuredClone(input.midi.pitchBendByClipId),
+        automationLanes: structuredClone(input.automationLanes),
+        chordTrack: {
+            enabled: input.chordTrack?.enabled ?? false,
+            events: structuredClone(input.chordTrack?.events ?? []),
+        },
+        transport: structuredClone(input.transport),
+        projectMeta: structuredClone(input.projectMeta),
+        markers: structuredClone(input.markers),
+        vcaGroups: structuredClone(input.vcaGroups),
+        grooveTemplates,
+        arrangements: structuredClone(input.arrangements),
+        timeSignatureMap: structuredClone(input.timeSignatureMap),
+    };
+}
+
+function rawDurableSnapshot(doc: Automerge.Doc<RawProjectRoot>) {
+    const raw = Automerge.toJS(doc);
+    const events = activeCrdtValues(raw.chordTrack.events);
+    events.sort((left, right) => left.beat - right.beat || left.id.localeCompare(right.id));
+    return durableSnapshot({
+        tracks: raw.tracks.tracks,
+        midi: raw.midi,
+        chordTrack: { enabled: raw.chordTrack.enabled, events },
+        automationLanes: raw.automation.lanes,
+        transport: raw.transport,
+        projectMeta: raw.projectMeta,
+        markers: raw.markers,
+        vcaGroups: raw.vcaGroups,
+        grooveTemplates: {
+            templates: activeCrdtValues(raw.grooveTemplates.templates),
+            assignments: activeCrdtValues(raw.grooveTemplates.assignments),
+        },
+        arrangements: raw.arrangements,
+        timeSignatureMap: raw.timeSignatureMap ?? { changes: [] },
+    });
+}
+
+function projectedDurableSnapshot() {
+    const midi = midiStore.value ?? { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} };
+    return durableSnapshot({
+        tracks: trackStore.value?.tracks ?? [],
+        midi,
+        chordTrack: chordTrackStore.value,
+        automationLanes: automationStore.value?.lanes ?? [],
+        transport: durableTransportState(transportStore.value),
+        projectMeta: durableProjectState(projectStore.value),
+        markers: markerStore.value ?? { markers: [], sections: [] },
+        vcaGroups: vcaGroupStore.value ?? defaultVcaGroupState,
+        grooveTemplates: grooveTemplateStore.value ?? defaultGrooveTemplateState,
+        arrangements: arrangementStore.value ?? defaultArrangementStoreState,
+        timeSignatureMap: timeSignatureMapStore.value ?? { changes: [] },
+    });
+}
+
+function emptyDurableProjection() {
+    return durableSnapshot({
+        tracks: [],
+        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+        chordTrack: null,
+        automationLanes: [],
+        transport: durableTransportState(null),
+        projectMeta: { ...durableProjectState(null), projectId: undefined },
+        markers: { markers: [], sections: [] },
+        vcaGroups: defaultVcaGroupState,
+        grooveTemplates: defaultGrooveTemplateState,
+        arrangements: defaultArrangementStoreState,
+        timeSignatureMap: { changes: [] },
+    });
+}
+
+function expectFourFourMeter(): void {
+    expect([transportStore.value?.timeSignatureNumerator, transportStore.value?.timeSignatureDenominator]).toEqual([
+        4, 4,
+    ]);
+    expect([0, 4, 252, 255].map((beat) => getTimeSignatureAtBeat(beat))).toEqual([
+        { numerator: 4, denominator: 4 },
+        { numerator: 4, denominator: 4 },
+        { numerator: 4, denominator: 4 },
+        { numerator: 4, denominator: 4 },
+    ]);
+}
+
+function isSwungOffbeatSixteenth(beat: number): boolean {
+    const straight = beat - SWING;
+    const wrapped = ((straight % 0.5) + 0.5) % 0.5;
+    return Math.abs(wrapped - 0.25) < 1e-6;
+}
+
+function expectPlayableMidi(tracks: readonly Track[], toasterFolderId: string): void {
+    const playableTracks = tracks.filter((track) => track.kind === 'midi');
+    expect(playableTracks).toHaveLength(16);
+    const swungOnsets: number[] = [];
+    for (const track of playableTracks) {
+        expect(track.clips, `${track.name}: clips`).not.toHaveLength(0);
+        const notes = absoluteNotes(track);
+        expect(notes, `${track.name}: notes`).not.toHaveLength(0);
+        for (const clip of track.clips) {
+            const clipNotes = midiStore.value?.notesByClipId[clip.id];
+            assert.isDefined(clipNotes, `${track.name}: ${clip.name}`);
+            expect(clipNotes, `${track.name}: ${clip.name}`).not.toHaveLength(0);
+            const clipDuration = clip.endBeat - clip.startBeat;
+            expect(
+                clip.startBeat + clipDuration,
+                `${track.name}: clip stays inside the arrangement`
+            ).toBeLessThanOrEqual(ARRANGEMENT_END);
+            for (const note of clipNotes) {
+                expect(note.startBeat, `${track.name}: note starts inside its clip`).toBeGreaterThanOrEqual(0);
+                expect(note.duration, `${track.name}: note duration`).toBeGreaterThan(0);
+                expect(
+                    clip.startBeat + note.startBeat + note.duration,
+                    `${track.name}: note ends inside its clip`
+                ).toBeLessThanOrEqual(clip.startBeat + clipDuration);
+            }
+        }
+        for (const note of notes) {
+            if (isSwungOffbeatSixteenth(note.absoluteStart)) {
+                swungOnsets.push(note.absoluteStart);
+            }
+        }
+    }
+    expect(swungOnsets, 'swung offbeat sixteenth onsets').not.toHaveLength(0);
+
+    for (const [trackName, padIndex] of TOASTER_PADS) {
+        const pad = playableTracks.find((track) => track.name === trackName);
+        assert.isDefined(pad, trackName);
+        expect(pad.devices, `${trackName}: folder-hosted pads carry no device`).toEqual([]);
+        expect(pad.outputId, `${trackName}: output`).toBe(toasterFolderId);
+        expect(pad.parentId, `${trackName}: parent`).toBe(toasterFolderId);
+        expect(new Set(absoluteNotes(pad).map((note) => note.pitch)), `${trackName}: pad pitch`).toEqual(
+            new Set([36 + padIndex])
+        );
+    }
+}
+
+async function expectRealMidiEditCanBeUndone(clipId: string): Promise<void> {
+    const current = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(current, 'Amber Crumb document before a real edit');
+    const originalRawNotes = structuredClone(rawDurableSnapshot(current).notesByClipId[clipId]);
+    const originalProjectedNotes = structuredClone(midiStore.value?.notesByClipId[clipId]);
+    assert.isDefined(originalRawNotes, 'raw theme notes');
+    expect(originalProjectedNotes).toEqual(originalRawNotes);
+    const originalPastLength = undoStore.value?.past.length ?? 0;
+    const originalFutureLength = undoStore.value?.future.length ?? 0;
+    const addedNote = {
+        id: 'amber-crumb-editability-note',
+        pitch: 74,
+        startBeat: 3.75,
+        duration: 0.25,
+        velocity: 72,
+    };
+
+    await executeAppAction({ type: 'addNotes', payload: { clipId, notes: [addedNote] } });
+
+    const edited = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(edited, 'Amber Crumb document after a real edit');
+    const editedNotes = [
+        { source: 'raw CRDT', notes: rawDurableSnapshot(edited).notesByClipId[clipId] },
+        { source: 'MIDI projection', notes: midiStore.value?.notesByClipId[clipId] },
+    ];
+    for (const { source, notes } of editedNotes) {
+        expect(notes, `${source} contains the edit`).toHaveLength(originalRawNotes.length + 1);
+        expect(notes, `${source} contains the added note`).toContainEqual(expect.objectContaining(addedNote));
+    }
+    expect(undoStore.value?.past).toHaveLength(originalPastLength + 1);
+    expect(undoStore.value?.past.at(-1)?.label).toBe('Add 1 MIDI note');
+    expect(undoStore.value?.future).toHaveLength(originalFutureLength);
+
+    await executeAppAction({ type: 'undo' });
+
+    const undone = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(undone, 'Amber Crumb document after Undo');
+    expect(rawDurableSnapshot(undone).notesByClipId[clipId], 'Undo restores raw CRDT notes exactly').toEqual(
+        originalRawNotes
+    );
+    expect(midiStore.value?.notesByClipId[clipId], 'Undo restores the MIDI projection exactly').toEqual(
+        originalProjectedNotes
+    );
+    expect(undoStore.value?.past).toHaveLength(originalPastLength);
+    expect(undoStore.value?.future).toHaveLength(originalFutureLength + 1);
+}
+
+function expectColdReopenPreservesDurableState(): void {
+    const current = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(current, 'Amber Crumb root document');
+    const originalRaw = rawDurableSnapshot(current);
+    const originalProjection = projectedDurableSnapshot();
+    for (const key of Object.keys(originalProjection) as Array<keyof typeof originalProjection>) {
+        expect(originalRaw[key], `initial raw CRDT ${key} matches its projection`).toEqual(originalProjection[key]);
+    }
+    expect(originalRaw.tracks).toHaveLength(26);
+    expect(originalRaw.tracks.filter((track) => track.kind === 'midi')).toHaveLength(16);
+    expect(
+        originalRaw.tracks.flatMap((track) => track.devices).filter((device) => device.type === 'levain')
+    ).toHaveLength(1);
+    expect(
+        originalRaw.tracks.flatMap((track) => track.devices).filter((device) => device.type === 'fermenter')
+    ).toHaveLength(4);
+    expect(
+        originalRaw.tracks.flatMap((track) => track.devices).filter((device) => device.type === 'toaster')
+    ).toHaveLength(1);
+    expect(Object.keys(originalRaw.notesByClipId)).toHaveLength(56);
+    expect(Object.values(originalRaw.notesByClipId).every((notes) => notes.length > 0)).toBe(true);
+    expect(originalRaw.ccByClipId).toEqual({});
+    expect(originalRaw.pitchBendByClipId).toEqual({});
+    expect(originalRaw.automationLanes).toHaveLength(8);
+    expect(originalRaw.chordTrack.events).toHaveLength(32);
+
+    flushAutomergeStorageWrites();
+    const loaded = Automerge.load<RawProjectRoot>(Automerge.save(current));
+    expect(rawDurableSnapshot(loaded), 'serialized raw CRDT truth survives Automerge.load').toEqual(originalRaw);
+    resetAutomergeStorageProjections('root');
+    expect(projectedDurableSnapshot(), 'reopen starts from independently cleared projections').toEqual(
+        emptyDurableProjection()
+    );
+    replaceCrdtDocInLineage({ id: 'root', doc: loaded });
+    expect(inspectCurrentAgentProjectRepairState(), 'loaded project repair inspection').toBeNull();
+    expect(agentProjectRepairStateStore.value, 'published repair gate before hydration').toBeNull();
+
+    projectCrdtToStores({ resetProjections: true });
+    expect(inspectCurrentAgentProjectRepairState(), 'reopened project repair inspection').toBeNull();
+    expect(agentProjectRepairStateStore.value, 'published repair gate after hydration').toBeNull();
+    const reopened = getCrdtDoc<RawProjectRoot>('root');
+    assert.isDefined(reopened, 'reopened Amber Crumb root document');
+    const reopenedRaw = rawDurableSnapshot(reopened);
+    const reopenedProjection = projectedDurableSnapshot();
+    expect(reopenedRaw, 'reopened raw CRDT truth').toEqual(originalRaw);
+    expect(reopenedProjection, 'freshly hydrated projections').toEqual(originalProjection);
+    expect(reopenedProjection, 'reopened projections match reopened raw CRDT truth').toEqual(reopenedRaw);
+    expectFourFourMeter();
+}
+
+it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async () => {
+    registerCrdtStorageRuntime();
+    fillActionDispatchRegisteredPorts();
+    registerDeviceEnginePorts();
+    registerProjectLifecycle();
+    registerProjectSlotProjections();
+    registerHandlerMap({
+        createProjectFromTemplate: handleCreateProjectFromTemplate,
+        ...getMidiNoteTransformHandlers(),
+        ...getUndoRedoHandlers(),
+    });
+    createCrdtDoc('root');
+
+    await executeAppAction({ type: 'createProjectFromTemplate', payload: { templateId: 'demo-amber-crumb' } });
+
+    expect(projectStore.value).toMatchObject({ name: 'Amber Crumb', keyRoot: 2, scaleName: 'dorian' });
+    expect(transportStore.value).toMatchObject({ tempo: 84, loopEnd: ARRANGEMENT_END, isLooping: true });
+    expectFourFourMeter();
+    expect(ARRANGEMENT_END * (60 / 84)).toBeCloseTo(182.86, 2);
+
+    const tracks = trackStore.value?.tracks ?? [];
+    const trackByName = new Map(tracks.map((track) => [track.name, track]));
+    expect(tracks.map((track) => [track.name, track.kind])).toEqual([
+        ['Master', 'master'],
+        ['Spring Room', 'bus'],
+        ['Tape Echo', 'bus'],
+        ['Dust Bus', 'bus'],
+        ['Drums Bus', 'bus'],
+        ['Keys Bus', 'bus'],
+        ['Texture Bus', 'bus'],
+        ['Drums — Toaster Kit', 'folder'],
+        ['Toaster Kick', 'midi'],
+        ['Toaster Snare', 'midi'],
+        ['Toaster Closed HH', 'midi'],
+        ['Toaster Open HH', 'midi'],
+        ['Toaster Clap', 'midi'],
+        ['Toaster Rim', 'midi'],
+        ['Toaster Low Tom', 'midi'],
+        ['Toaster Cowbell', 'midi'],
+        ['Bass & Keys', 'folder'],
+        ['Warm Sub Bass', 'midi'],
+        ['Amped Rhodes', 'midi'],
+        ['Felt Grand Boule', 'midi'],
+        ['Dusty FM Bells', 'midi'],
+        ['Muted Pluck', 'midi'],
+        ['Textures & Strings', 'folder'],
+        ['Cello Warmth', 'midi'],
+        ['Grain Cloud', 'midi'],
+        ['Grain Stutter', 'midi'],
+    ]);
+
+    const toasterFolder = trackByName.get('Drums — Toaster Kit');
+    const drumsBus = trackByName.get('Drums Bus');
+    const springRoom = trackByName.get('Spring Room');
+    const dustBus = trackByName.get('Dust Bus');
+    const keysFolder = trackByName.get('Bass & Keys');
+    const keysBus = trackByName.get('Keys Bus');
+    const textureFolder = trackByName.get('Textures & Strings');
+    const textureBus = trackByName.get('Texture Bus');
+    const master = trackByName.get('Master');
+    assert.isDefined(toasterFolder, 'Drums — Toaster Kit');
+    assert.isDefined(drumsBus, 'Drums Bus');
+    assert.isDefined(springRoom, 'Spring Room');
+    assert.isDefined(dustBus, 'Dust Bus');
+    assert.isDefined(keysFolder, 'Bass & Keys');
+    assert.isDefined(keysBus, 'Keys Bus');
+    assert.isDefined(textureFolder, 'Textures & Strings');
+    assert.isDefined(textureBus, 'Texture Bus');
+    assert.isDefined(master, 'Master');
+
+    expect(toasterFolder.outputId).toBe(drumsBus.id);
+    expect(toasterFolder.devices).toMatchObject([
+        {
+            type: 'toaster',
+            name: 'Toaster',
+            parameterValues: { masterGain: 1.1, reverbMix: 0.14, delayMix: 0.06, swing: 0.08 },
+        },
+    ]);
+    expect(toasterFolder.sends).toEqual([
+        { busId: springRoom.id, level: 0.14, preFader: false },
+        { busId: dustBus.id, level: 0.22, preFader: false },
+    ]);
+
+    const keysOutputByTrack: Record<string, string> = {
+        'Warm Sub Bass': master.id,
+        'Amped Rhodes': keysBus.id,
+        'Felt Grand Boule': keysBus.id,
+        'Dusty FM Bells': keysBus.id,
+        'Muted Pluck': keysBus.id,
+    };
+    for (const [trackName, outputId] of Object.entries(keysOutputByTrack)) {
+        const track = trackByName.get(trackName);
+        assert.isDefined(track, trackName);
+        expect(track.parentId, `${trackName}: parent`).toBe(keysFolder.id);
+        expect(track.outputId, `${trackName}: output`).toBe(outputId);
+    }
+    for (const trackName of ['Cello Warmth', 'Grain Cloud', 'Grain Stutter']) {
+        const track = trackByName.get(trackName);
+        assert.isDefined(track, trackName);
+        expect(track.parentId, `${trackName}: parent`).toBe(textureFolder.id);
+        expect(track.outputId, `${trackName}: output`).toBe(textureBus.id);
+    }
+
+    const subBass = trackByName.get('Warm Sub Bass');
+    assert.isDefined(subBass, 'Warm Sub Bass');
+    const kickDuck = subBass.devices.find((device) => device.name === 'Kick Duck');
+    assert.isDefined(kickDuck, 'Kick Duck');
+    expect(kickDuck).toMatchObject({
+        type: 'builtin-sidechain-compressor',
+        parameterValues: {
+            'sc-comp-threshold': -24,
+            'sc-comp-ratio': 3.5,
+            'sc-comp-attack': 6,
+            'sc-comp-release': 130,
+            'sc-comp-makeup': 2,
+        },
+    });
+    expect(sidechainStore.value?.routes).toEqual([
+        expect.objectContaining({
+            sourceTrackId: toasterFolder.id,
+            targetTrackId: subBass.id,
+            targetDeviceId: kickDuck.id,
+            targetParameterId: 'sc-comp-threshold',
+            gain: 1,
+        }),
+    ]);
+
+    const cello = trackByName.get('Cello Warmth');
+    assert.isDefined(cello, 'Cello Warmth');
+    expect(cello.devices[0]).toMatchObject({
+        type: 'levain',
+        deviceState: {
+            version: 1,
+            data: { instrumentId: 'cello', currentArticulation: 'sustain', disclosureTier: 'basic' },
+        },
+    });
+
+    const presentDeviceTypes = new Set(tracks.flatMap((track) => track.devices.map((device) => device.type)));
+    for (const deviceType of FLAGSHIP_DEVICE_TYPES) {
+        expect(presentDeviceTypes.has(deviceType), deviceType).toBe(true);
+    }
+    for (const [trackName, devices] of Object.entries(AMBER_CRUMB_EXPECTED_DEVICE_PARAMETERS)) {
+        const track = trackByName.get(trackName);
+        assert.isDefined(track, trackName);
+        for (const [deviceType, parameterValues] of Object.entries(devices)) {
+            const device = track.devices.find((candidate) => candidate.type === deviceType);
+            assert.isDefined(device, `${trackName} ${deviceType}`);
+            expect(device.parameterValues, `${trackName} ${deviceType}`).toEqual(parameterValues);
+        }
+    }
+    expect(trackByName.get('Spring Room')?.devices[0]?.type).toBe('faust-spring-reverb');
+    expect(trackByName.get('Tape Echo')?.devices[0]?.type).toBe('faust-tape-delay');
+    expect(trackByName.get('Texture Bus')?.devices[0]?.type).toBe('dutch-oven');
+    expect(master.devices.map((device) => device.type)).toEqual([
+        'builtin-eq',
+        'builtin-bitcrusher',
+        'gluten',
+        'builtin-stereo-widener',
+        'proof',
+        'crust',
+        'builtin-lufs-meter',
+    ]);
+    for (const trackName of ['Dusty FM Bells', 'Muted Pluck', 'Grain Cloud', 'Grain Stutter']) {
+        expect(
+            trackByName.get(trackName)?.devices.some((device) => device.type === 'fermenter'),
+            trackName
+        ).toBe(true);
+    }
+
+    const trackNameById = new Map(tracks.map((track) => [track.id, track.name]));
+    const actualAutomation = (automationStore.value?.lanes ?? []).map((lane) => [
+        trackNameById.get(lane.trackId),
+        lane.parameterId,
+        lane.parameterName,
+        lane.minValue,
+        lane.maxValue,
+        lane.points.map((point) => [point.beat, point.value, point.curve, point.tension]),
+    ]);
+    const expectedAutomation = AMBER_CRUMB_EXPECTED_AUTOMATION.map((lane) => {
+        const track = trackByName.get(lane.trackName);
+        assert.isDefined(track, lane.trackName);
+        const scopedDevice =
+            'deviceType' in lane ? track.devices.find((device) => device.type === lane.deviceType) : undefined;
+        if ('deviceType' in lane) {
+            assert.isDefined(scopedDevice, `${lane.trackName} ${lane.deviceType}`);
+        }
+        const parameterId = scopedDevice === undefined ? lane.parameterId : `${scopedDevice.id}:${lane.parameterId}`;
+        return [lane.trackName, parameterId, lane.parameterName, lane.minValue, lane.maxValue, lane.points];
+    });
+    expect(actualAutomation, 'all automation lanes and complete ordered points').toEqual(expectedAutomation);
+    for (const lane of automationStore.value?.lanes ?? []) {
+        const separator = lane.parameterId.indexOf(':');
+        if (separator < 0) {
+            continue;
+        }
+        const track = tracks.find((candidate) => candidate.id === lane.trackId);
+        assert.isDefined(track, lane.parameterName);
+        const device = track.devices.find((candidate) => candidate.id === lane.parameterId.slice(0, separator));
+        assert.isDefined(device, `${track.name}: ${lane.parameterName} resolves to a device`);
+        expect(device.parameterValues, `${track.name}: ${lane.parameterName}`).toHaveProperty(
+            lane.parameterId.slice(separator + 1)
+        );
+    }
+
+    expect(markerStore.value?.sections.map((section) => [section.name, section.startBeat, section.endBeat])).toEqual([
+        ['Rain on Glass', 0, 32],
+        ['Dusty Pocket', 32, 96],
+        ['Amber Hook', 96, 144],
+        ['Tape Drop', 144, 176],
+        ['Late Night Reprise', 176, 224],
+        ['Warm Fade', 224, 256],
+    ]);
+    expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
+        ['Rain on Glass', 0],
+        ['Dusty Pocket', 32],
+        ['Amber Hook', 96],
+        ['Tape Drop', 144],
+        ['Late Night Reprise', 176],
+        ['Warm Fade', 224],
+    ]);
+    expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
+        'Drums VCA',
+        'Bass & Keys VCA',
+        'Textures VCA',
+    ]);
+    const playableTracks = tracks.filter((track) => track.kind === 'midi');
+    const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
+    expect(new Set(vcaMembership).size).toBe(16);
+    expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
+
+    const groove = grooveTemplateStore.value?.templates.find((template) => template.id === 'amber-crumb-mpc-swing');
+    assert.isDefined(groove, 'amber-crumb-mpc-swing');
+    expect(groove).toMatchObject({
+        name: 'MPC-60 Pocket 64%',
+        subdivision: '1/16',
+        provenance: { type: 'builtin', sourceId: 'project-template:amber-crumb-mpc-swing' },
+    });
+    expect(groove.slots.map((slot) => [slot.index, slot.dynamicsOffset])).toEqual(
+        [1, 3, 5, 7, 9, 11, 13, 15].map((index) => [index, 0])
+    );
+    for (const slot of groove.slots) {
+        expect(slot.timingOffset).toBeCloseTo(0.12 / 0.25, 10);
+    }
+    expect(grooveTemplateStore.value?.assignments).toContainEqual({
+        consumerType: 'sequencer',
+        consumerId: 'project',
+        templateId: 'amber-crumb-mpc-swing',
+        amount: 0.64,
+    });
+    const expectedChordCycle = [
+        [2, 'min9'],
+        [7, '7'],
+        [0, 'maj7'],
+        [9, 'min7'],
+    ] as const;
+    const expectedChords = Array.from({ length: 32 }, (_, index) => {
+        const [root, quality] = expectedChordCycle[index % expectedChordCycle.length]!;
+        return [index * 8, root, quality, 8];
+    });
+    expect(
+        chordTrackStore.value?.events.map((event) => [event.beat, event.root, event.quality, event.duration])
+    ).toEqual(expectedChords);
+
+    expectPlayableMidi(tracks, toasterFolder.id);
+
+    const arrangementState = arrangementStore.value;
+    const arrangement = arrangementState?.arrangements.find(({ id }) => id === arrangementState.activeArrangementId);
+    assert.isDefined(arrangement);
+    expect(arrangement.tracks.tracks.map((track) => track.id)).toEqual(tracks.map((track) => track.id));
+    expect(arrangement.midi.notesByClipId).toEqual(midiStore.value?.notesByClipId);
+    expect(arrangement.midi.ccByClipId).toEqual(midiStore.value?.ccByClipId);
+    expect(arrangement.midi.pitchBendByClipId).toEqual(midiStore.value?.pitchBendByClipId);
+
+    expectColdReopenPreservesDurableState();
+    const rhodesClip = trackByName.get('Amped Rhodes')?.clips[0];
+    assert.isDefined(rhodesClip, 'Amped Rhodes clip');
+    await expectRealMidiEditCanBeUndone(rhodesClip.id);
+}, 60_000);

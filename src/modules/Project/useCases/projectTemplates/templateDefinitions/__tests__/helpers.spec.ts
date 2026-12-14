@@ -29,13 +29,14 @@ describe('helpers', () => {
         }
     });
 
-    it('exposes all three bundled demos with executable app-action templates', () => {
+    it('exposes all four bundled demos with executable app-action templates', () => {
         const demos = templates.filter((template) => template.category === 'demo');
 
         expect(demos.map((template) => template.id)).toEqual([
             'demo-nebula-drift',
             'demo-concrete-pulse',
             'demo-glass-canopy',
+            'demo-amber-crumb',
         ]);
         expect(demos[0]).toMatchObject({
             name: 'Nebula Drift',
@@ -54,5 +55,11 @@ describe('helpers', () => {
         expect(demos[2]?.description).toContain('74 BPM D-major orchestral');
         expect(demos[2]?.description).toContain('ten expressive Levain string layers');
         expect(typeof demos[2]?.create).toBe('function');
+        expect(demos[3]).toMatchObject({
+            name: 'Amber Crumb',
+            executionBoundary: 'app-action',
+        });
+        expect(demos[3]?.description).toContain('84 BPM D-Dorian boom-bap');
+        expect(typeof demos[3]?.create).toBe('function');
     });
 });
