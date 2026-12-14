@@ -1,4 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+    addMidiFxToStrip,
+    removeMidiFxFromStrip,
+    updateMidiFxBypass,
+    updateMidiFxParam,
+} from '#/modules/AudioEngine/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { trackStore } from '../../../stores/trackStore';
 import type { Track } from '../../../stores/trackStore';
@@ -55,6 +63,7 @@ const baseTrack: Track = {
 
 describe('midiFxHandlers', () => {
     beforeEach(() => {
+        vi.clearAllMocks();
         trackStore.set({
             tracks: [
                 {
@@ -75,23 +84,55 @@ describe('midiFxHandlers', () => {
         });
     });
 
-    it('handleAddMidiFx executes, describes, and provides inverse remove action', () => {
+    it('handleAddMidiFx executes, does not mutate payload, provides guarded inverse/redo, and syncs store + engine', () => {
         const action = {
             type: 'addMidiFx' as const,
             payload: { trackId: 'track-1', fxType: 'velocity' as const, name: 'Velocity', fxId: 'fx2' },
         };
+        const snapshot = structuredClone(action);
         const desc = handleAddMidiFx.describe(action);
+        expect(action).toEqual(snapshot);
         expect(desc.label).toBe('Add Velocity');
         expect(desc.inverseAction).toEqual({
             type: 'removeMidiFx',
-            payload: { trackId: 'track-1', fxId: 'fx2' },
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx2',
+                expectedMidiFxIds: ['fx1', 'fx2'],
+                expectedFx: {
+                    id: 'fx2',
+                    name: 'Velocity',
+                    type: 'velocity',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'addMidiFx',
+            payload: {
+                trackId: 'track-1',
+                fxType: 'velocity',
+                name: 'Velocity',
+                fxId: 'fx2',
+                expectedMidiFxIds: ['fx1'],
+            },
         });
 
         const res = handleAddMidiFx.execute(action);
         expect(res).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.midiFx).toHaveLength(2);
+        expect(trackStore.value?.tracks[0]?.midiFx[1]).toEqual({
+            id: 'fx2',
+            name: 'Velocity',
+            type: 'velocity',
+            bypassed: false,
+            parameterValues: {},
+        });
+        expect(addMidiFxToStrip).toHaveBeenCalledWith('track-1', 'fx2', 'velocity');
     });
 
-    it('handleAddMidiFx handles restore payload with bypassed state and parameter values', () => {
+    it('handleAddMidiFx handles restore payload with bypassed state and parameter values and syncs engine', () => {
         const action = {
             type: 'addMidiFx' as const,
             payload: {
@@ -109,8 +150,21 @@ describe('midiFxHandlers', () => {
                 },
             },
         };
+        const snapshot = structuredClone(action);
         const desc = handleAddMidiFx.describe(action);
+        expect(action).toEqual(snapshot);
         expect(desc.label).toBe('Restore Velocity Restored');
+        expect(desc.redoAction).toBeUndefined();
+        expect(desc.inverseAction).toEqual({
+            type: 'removeMidiFx',
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx-restored',
+                expectedMidiFxIds: ['fx-restored', 'fx1'],
+                expectedFx: action.payload.restore.fx,
+            },
+        });
+
         const res = handleAddMidiFx.execute(action);
         expect(res).toEqual({ status: 'written' });
         expect(trackStore.value?.tracks[0]?.midiFx[0]).toEqual({
@@ -120,9 +174,12 @@ describe('midiFxHandlers', () => {
             bypassed: true,
             parameterValues: { scale: 1.5 },
         });
+        expect(addMidiFxToStrip).toHaveBeenCalledWith('track-1', 'fx-restored', 'velocity');
+        expect(updateMidiFxBypass).toHaveBeenCalledWith('track-1', 'fx-restored', true);
+        expect(updateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx-restored', 'scale', 1.5);
     });
 
-    it('handleRemoveMidiFx checks isNoop, describes, executes, and provides inverse add action with restore', () => {
+    it('handleRemoveMidiFx checks isNoop, describes, executes, and syncs store + engine', () => {
         const noopAction = { type: 'removeMidiFx' as const, payload: { trackId: 'track-1', fxId: 'nonexistent' } };
         expect(handleRemoveMidiFx.isNoop?.(noopAction)).toBe(true);
 
@@ -131,13 +188,14 @@ describe('midiFxHandlers', () => {
 
         const desc = handleRemoveMidiFx.describe(action);
         expect(desc.label).toBe('Remove Arpeggiator');
-        expect(desc.inverseAction).toMatchObject({
+        expect(desc.inverseAction).toEqual({
             type: 'addMidiFx',
             payload: {
                 trackId: 'track-1',
                 fxType: 'arp',
                 name: 'Arpeggiator',
                 fxId: 'fx1',
+                expectedMidiFxIds: [],
                 restore: {
                     fx: {
                         id: 'fx1',
@@ -150,12 +208,29 @@ describe('midiFxHandlers', () => {
                 },
             },
         });
+        expect(desc.redoAction).toEqual({
+            type: 'removeMidiFx',
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                expectedMidiFxIds: ['fx1'],
+                expectedFx: {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: { rate: 0.25 },
+                },
+            },
+        });
 
         const res = handleRemoveMidiFx.execute(action);
         expect(res).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.midiFx).toEqual([]);
+        expect(removeMidiFxFromStrip).toHaveBeenCalledWith('track-1', 'fx1');
     });
 
-    it('handleBypassMidiFx checks isNoop, describes, and executes', () => {
+    it('handleBypassMidiFx checks isNoop, describes, executes, and syncs store + engine', () => {
         const missingAction = {
             type: 'bypassMidiFx' as const,
             payload: { trackId: 'track-1', fxId: 'nonexistent', bypassed: true },
@@ -176,14 +251,20 @@ describe('midiFxHandlers', () => {
         expect(desc.label).toBe('Bypass MIDI FX');
         expect(desc.inverseAction).toEqual({
             type: 'bypassMidiFx',
-            payload: { trackId: 'track-1', fxId: 'fx1', bypassed: false },
+            payload: { trackId: 'track-1', fxId: 'fx1', bypassed: false, expectedBypassed: true },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'bypassMidiFx',
+            payload: { trackId: 'track-1', fxId: 'fx1', bypassed: true, expectedBypassed: false },
         });
 
         const res = handleBypassMidiFx.execute(action);
         expect(res).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.midiFx[0]?.bypassed).toBe(true);
+        expect(updateMidiFxBypass).toHaveBeenCalledWith('track-1', 'fx1', true);
     });
 
-    it('handleUpdateMidiFxParam checks isNoop, describes, and executes including deleteParameter and restore unset param', () => {
+    it('handleUpdateMidiFxParam checks isNoop, describes, executes, and syncs store + engine', () => {
         const noopAction = {
             type: 'updateMidiFxParam' as const,
             payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.25 },
@@ -200,11 +281,31 @@ describe('midiFxHandlers', () => {
         expect(desc.label).toBe('Set Arpeggiator rate');
         expect(desc.inverseAction).toEqual({
             type: 'updateMidiFxParam',
-            payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.25 },
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.25,
+                expectedValue: 0.5,
+                expectedValuePresent: true,
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.5,
+                expectedValue: 0.25,
+                expectedValuePresent: true,
+            },
         });
 
         const res = handleUpdateMidiFxParam.execute(action);
         expect(res).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.midiFx[0]?.parameterValues.rate).toBe(0.5);
+        expect(updateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx1', 'rate', 0.5);
 
         // Test deleteParameter (initially unset param or deleting param)
         const deleteAction = {
@@ -221,10 +322,29 @@ describe('midiFxHandlers', () => {
         const descUnset = handleUpdateMidiFxParam.describe(setUnsetParamAction);
         expect(descUnset.inverseAction).toEqual({
             type: 'updateMidiFxParam',
-            payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'unsetValue', value: 2, deleteParameter: true },
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'unsetValue',
+                value: 2,
+                deleteParameter: true,
+                expectedValue: 2,
+                expectedValuePresent: true,
+            },
+        });
+        expect(descUnset.redoAction).toEqual({
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'unsetValue',
+                value: 2,
+                expectedValuePresent: false,
+            },
         });
         expect(handleUpdateMidiFxParam.execute(setUnsetParamAction)).toEqual({ status: 'written' });
         expect(trackStore.value?.tracks[0]?.midiFx[0]?.parameterValues).toHaveProperty('unsetValue', 2);
+        expect(updateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx1', 'unsetValue', 2);
 
         const removeSetParamAction = {
             type: 'updateMidiFxParam' as const,
@@ -233,6 +353,151 @@ describe('midiFxHandlers', () => {
         expect(handleUpdateMidiFxParam.isNoop?.(removeSetParamAction)).toBe(false);
         expect(handleUpdateMidiFxParam.execute(removeSetParamAction)).toEqual({ status: 'written' });
         expect(trackStore.value?.tracks[0]?.midiFx[0]?.parameterValues).not.toHaveProperty('unsetValue');
+        expect(updateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx1', 'unsetValue', 2);
+    });
+
+    it('plans and validates multi-step batches using getPlannedTrackState context', () => {
+        const batch: AppAction[] = [
+            { type: 'addMidiFx', payload: { trackId: 'track-1', fxType: 'velocity', name: 'Velocity', fxId: 'fx2' } },
+            { type: 'updateMidiFxParam', payload: { trackId: 'track-1', fxId: 'fx2', paramId: 'scale', value: 1.5 } },
+            { type: 'bypassMidiFx', payload: { trackId: 'track-1', fxId: 'fx2', bypassed: true } },
+            { type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: 'fx2' } },
+        ];
+
+        expect(
+            handleAddMidiFx.validate?.(batch[0] as Extract<AppAction, { type: 'addMidiFx' }>, {
+                actions: batch,
+                actionIndex: 0,
+            })
+        ).toBe(true);
+        expect(
+            handleUpdateMidiFxParam.validate?.(batch[1] as Extract<AppAction, { type: 'updateMidiFxParam' }>, {
+                actions: batch,
+                actionIndex: 1,
+            })
+        ).toBe(true);
+        expect(
+            handleBypassMidiFx.validate?.(batch[2] as Extract<AppAction, { type: 'bypassMidiFx' }>, {
+                actions: batch,
+                actionIndex: 2,
+            })
+        ).toBe(true);
+        expect(
+            handleRemoveMidiFx.validate?.(batch[3] as Extract<AppAction, { type: 'removeMidiFx' }>, {
+                actions: batch,
+                actionIndex: 3,
+            })
+        ).toBe(true);
+
+        const paramDesc = handleUpdateMidiFxParam.describe(
+            batch[1] as Extract<AppAction, { type: 'updateMidiFxParam' }>,
+            { actions: batch, actionIndex: 1 }
+        );
+        expect(paramDesc.inverseAction).toEqual({
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx2',
+                paramId: 'scale',
+                value: 1.5,
+                deleteParameter: true,
+                expectedValue: 1.5,
+                expectedValuePresent: true,
+            },
+        });
+
+        const removeDesc = handleRemoveMidiFx.describe(batch[3] as Extract<AppAction, { type: 'removeMidiFx' }>, {
+            actions: batch,
+            actionIndex: 3,
+        });
+        expect(removeDesc.inverseAction).toEqual({
+            type: 'addMidiFx',
+            payload: {
+                trackId: 'track-1',
+                fxType: 'velocity',
+                name: 'Velocity',
+                fxId: 'fx2',
+                expectedMidiFxIds: ['fx1'],
+                restore: {
+                    fx: {
+                        id: 'fx2',
+                        name: 'Velocity',
+                        type: 'velocity',
+                        bypassed: true,
+                        parameterValues: { scale: 1.5 },
+                    },
+                    atIndex: 1,
+                },
+            },
+        });
+    });
+
+    it('returns conflict on diverged expected* guards, reports isNoop false, and exposes canReapplyAfterDivergence', () => {
+        const divergedAdd = {
+            type: 'addMidiFx' as const,
+            payload: { trackId: 'track-1', fxType: 'velocity' as const, fxId: 'fx2', expectedMidiFxIds: [] },
+        };
+        expect(handleAddMidiFx.canReapplyAfterDivergence?.(divergedAdd)).toBe(true);
+        expect(
+            handleAddMidiFx.canReapplyAfterDivergence?.({
+                type: 'addMidiFx',
+                payload: { trackId: 'track-1', fxType: 'velocity', fxId: 'fx2' },
+            })
+        ).toBe(false);
+        expect(handleAddMidiFx.execute(divergedAdd)).toEqual({ status: 'conflict' });
+        expect(
+            handleAddMidiFx.execute({
+                type: 'addMidiFx',
+                payload: { trackId: 'track-1', fxType: 'arp', fxId: 'fx1' },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        const divergedRemove = {
+            type: 'removeMidiFx' as const,
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                expectedMidiFxIds: ['fx1'],
+                expectedFx: {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp' as const,
+                    bypassed: true,
+                    parameterValues: { rate: 0.25 },
+                },
+            },
+        };
+        expect(handleRemoveMidiFx.canReapplyAfterDivergence?.(divergedRemove)).toBe(true);
+        expect(handleRemoveMidiFx.isNoop?.(divergedRemove)).toBe(false);
+        expect(handleRemoveMidiFx.execute(divergedRemove)).toEqual({ status: 'conflict' });
+
+        const divergedBypass = {
+            type: 'bypassMidiFx' as const,
+            payload: { trackId: 'track-1', fxId: 'fx1', bypassed: false, expectedBypassed: true },
+        };
+        expect(handleBypassMidiFx.canReapplyAfterDivergence?.(divergedBypass)).toBe(true);
+        expect(handleBypassMidiFx.isNoop?.(divergedBypass)).toBe(false);
+        expect(handleBypassMidiFx.execute(divergedBypass)).toEqual({ status: 'conflict' });
+
+        const divergedParam = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.5,
+                expectedValue: 0.75,
+                expectedValuePresent: true,
+            },
+        };
+        expect(handleUpdateMidiFxParam.canReapplyAfterDivergence?.(divergedParam)).toBe(true);
+        expect(handleUpdateMidiFxParam.isNoop?.(divergedParam)).toBe(false);
+        expect(handleUpdateMidiFxParam.execute(divergedParam)).toEqual({ status: 'conflict' });
+
+        expect(addMidiFxToStrip).not.toHaveBeenCalled();
+        expect(removeMidiFxFromStrip).not.toHaveBeenCalled();
+        expect(updateMidiFxBypass).not.toHaveBeenCalled();
+        expect(updateMidiFxParam).not.toHaveBeenCalled();
     });
 
     it('validates session replay entries for all four MIDI FX handlers and rejects malformed pairs', () => {
@@ -245,9 +510,16 @@ describe('midiFxHandlers', () => {
             handleAddMidiFx.validateSessionEntry?.({
                 action: addAction,
                 inverseAction: addDesc.inverseAction,
-                redoAction: undefined,
+                redoAction: addDesc.redoAction,
             })
         ).toBe(true);
+        expect(
+            handleAddMidiFx.validateSessionEntry?.({
+                action: { type: 'addMidiFx', payload: { trackId: 'track-1', fxType: 'velocity', fxId: '' } },
+                inverseAction: { type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: '' } },
+                redoAction: undefined,
+            })
+        ).toBe(false);
         expect(
             handleAddMidiFx.validateSessionEntry?.({
                 action: addAction,
@@ -280,7 +552,7 @@ describe('midiFxHandlers', () => {
             handleRemoveMidiFx.validateSessionEntry?.({
                 action: removeAction,
                 inverseAction: removeDesc.inverseAction,
-                redoAction: undefined,
+                redoAction: removeDesc.redoAction,
             })
         ).toBe(true);
         expect(
@@ -289,6 +561,30 @@ describe('midiFxHandlers', () => {
                 inverseAction: {
                     type: 'addMidiFx',
                     payload: { trackId: 'track-1', fxType: 'arp', fxId: 'fx1' },
+                },
+                redoAction: undefined,
+            })
+        ).toBe(false);
+        expect(
+            handleRemoveMidiFx.validateSessionEntry?.({
+                action: removeAction,
+                inverseAction: {
+                    type: 'addMidiFx',
+                    payload: {
+                        trackId: 'track-1',
+                        fxType: 'velocity',
+                        fxId: 'fx1',
+                        restore: {
+                            fx: {
+                                id: 'fx1',
+                                name: 'Arpeggiator',
+                                type: 'arp',
+                                bypassed: false,
+                                parameterValues: { rate: 0.25 },
+                            },
+                            atIndex: 0,
+                        },
+                    },
                 },
                 redoAction: undefined,
             })
@@ -303,14 +599,21 @@ describe('midiFxHandlers', () => {
             handleBypassMidiFx.validateSessionEntry?.({
                 action: bypassAction,
                 inverseAction: bypassDesc.inverseAction,
-                redoAction: undefined,
+                redoAction: bypassDesc.redoAction,
             })
         ).toBe(true);
         expect(
             handleBypassMidiFx.validateSessionEntry?.({
                 action: bypassAction,
+                inverseAction: { type: 'bypassMidiFx', payload: { trackId: 'track-1', fxId: 'fx1', bypassed: true } },
+                redoAction: undefined,
+            })
+        ).toBe(false);
+        expect(
+            handleBypassMidiFx.validateSessionEntry?.({
+                action: bypassAction,
                 inverseAction: bypassDesc.inverseAction,
-                redoAction: bypassAction,
+                redoAction: { type: 'bypassMidiFx', payload: { trackId: 'track-1', fxId: 'fx1', bypassed: false } },
             })
         ).toBe(false);
 
@@ -323,9 +626,35 @@ describe('midiFxHandlers', () => {
             handleUpdateMidiFxParam.validateSessionEntry?.({
                 action: paramAction,
                 inverseAction: paramDesc.inverseAction,
-                redoAction: undefined,
+                redoAction: paramDesc.redoAction,
             })
         ).toBe(true);
+        expect(
+            handleUpdateMidiFxParam.validateSessionEntry?.({
+                action: paramAction,
+                inverseAction: {
+                    type: 'updateMidiFxParam',
+                    payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.5 },
+                },
+                redoAction: undefined,
+            })
+        ).toBe(false);
+        expect(
+            handleUpdateMidiFxParam.validateSessionEntry?.({
+                action: paramAction,
+                inverseAction: {
+                    type: 'updateMidiFxParam',
+                    payload: {
+                        trackId: 'track-1',
+                        fxId: 'fx1',
+                        paramId: 'rate',
+                        value: 0.25,
+                        deleteParameter: true,
+                    },
+                },
+                redoAction: undefined,
+            })
+        ).toBe(false);
         expect(
             handleUpdateMidiFxParam.validateSessionEntry?.({
                 action: { ...paramAction, payload: { ...paramAction.payload, deleteParameter: true } },

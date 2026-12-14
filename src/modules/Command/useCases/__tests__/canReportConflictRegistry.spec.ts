@@ -783,6 +783,100 @@ function createToasterConflictFixture(actionType: 'setToasterFactoryKit' | 'setT
     };
 }
 
+function createMidiFxConflictFixture(
+    actionType: 'addMidiFx' | 'removeMidiFx' | 'bypassMidiFx' | 'updateMidiFxParam'
+): DivergedFixture {
+    let previousTrackState: NonNullable<typeof trackStore.value> | null = null;
+    let verifyNonEffects: (() => void) | undefined;
+    return {
+        title: `${actionType} refuses to write against a diverged MIDI FX chain`,
+        actionType,
+        createDivergedAction: () => {
+            const current = trackStore.value ?? { ...defaultTrackState, tracks: [] };
+            previousTrackState = structuredClone(current);
+            const midiTrack: Track = {
+                ...createTrack({ id: 'midi-fx-live', name: 'MIDI FX Live', kind: 'midi', withoutDefaultDevice: true }),
+                midiFx: [
+                    {
+                        id: 'fx-live',
+                        name: 'Arpeggiator',
+                        type: 'arp',
+                        bypassed: false,
+                        parameterValues: { rate: 0.25 },
+                    },
+                ],
+            };
+            const seededState = {
+                ...current,
+                tracks: [...current.tracks, midiTrack],
+            };
+            setTrackStoreState(seededState);
+            const expectedAfterRefusal = structuredClone(trackStore.value);
+            verifyNonEffects = () => {
+                expect(trackStore.value).toEqual(expectedAfterRefusal);
+            };
+            if (actionType === 'addMidiFx') {
+                return {
+                    type: 'addMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxType: 'velocity',
+                        name: 'Velocity',
+                        fxId: 'fx-new',
+                        expectedMidiFxIds: [],
+                    },
+                };
+            }
+            if (actionType === 'removeMidiFx') {
+                return {
+                    type: 'removeMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxId: 'fx-live',
+                        expectedMidiFxIds: ['fx-live'],
+                        expectedFx: {
+                            id: 'fx-live',
+                            name: 'Renamed elsewhere',
+                            type: 'arp',
+                            bypassed: false,
+                            parameterValues: { rate: 0.25 },
+                        },
+                    },
+                };
+            }
+            if (actionType === 'bypassMidiFx') {
+                return {
+                    type: 'bypassMidiFx',
+                    payload: {
+                        trackId: 'midi-fx-live',
+                        fxId: 'fx-live',
+                        bypassed: false,
+                        expectedBypassed: true,
+                    },
+                };
+            }
+            return {
+                type: 'updateMidiFxParam',
+                payload: {
+                    trackId: 'midi-fx-live',
+                    fxId: 'fx-live',
+                    paramId: 'rate',
+                    value: 0.5,
+                    expectedValue: 0.75,
+                    expectedValuePresent: true,
+                },
+            };
+        },
+        verifyRefusalNonEffects: () => verifyNonEffects?.(),
+        cleanup: () => {
+            if (previousTrackState) {
+                setTrackStoreState(previousTrackState);
+                previousTrackState = null;
+            }
+        },
+    };
+}
+
 function createBacteriaConflictFixture(): DivergedFixture {
     type BacteriaRoot = { tracks: { tracks: Track[] } };
     const deviceId = 'bacteria-conflict';
@@ -1789,6 +1883,10 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
             return { type: 'restoreTimeOperationState', payload: { plan: { version: 1 } } };
         },
     },
+    createMidiFxConflictFixture('addMidiFx'),
+    createMidiFxConflictFixture('removeMidiFx'),
+    createMidiFxConflictFixture('bypassMidiFx'),
+    createMidiFxConflictFixture('updateMidiFxParam'),
 ];
 
 /** Every action type a fixture proves — the one legal flagged set. */

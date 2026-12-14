@@ -43,11 +43,18 @@ export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
             options?: { transient?: boolean; deleteParameter?: boolean }
         ): boolean {
             const track = getTrackById(trackId);
-            if (!track || !getTrackEligibility(track.kind).acceptsMidiFxUpdate) {
+            if (!track || !getTrackEligibility(track.kind).acceptsMidiFxUpdate || track.kind !== 'midi') {
+                return false;
+            }
+            const targetFx = track.midiFx?.find((fx) => fx.id === fxId);
+            if (!targetFx) {
+                return false;
+            }
+            if (options?.deleteParameter && !Object.hasOwn(targetFx.parameterValues, paramId)) {
                 return false;
             }
 
-            let fxType: string | undefined;
+            let fxType: string | undefined = targetFx.type;
             if (!options?.transient) {
                 updateTrack(trackId, (track) => {
                     if (track.kind !== 'midi') {
@@ -59,16 +66,18 @@ export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
                                 fxType = fx.type;
                                 return {
                                     ...fx,
-                                    parameterValues: buildNextParameterValues(fx.parameterValues, paramId, value, options?.deleteParameter),
+                                    parameterValues: buildNextParameterValues(
+                                        fx.parameterValues,
+                                        paramId,
+                                        value,
+                                        options?.deleteParameter
+                                    ),
                                 };
                             }
                             return fx;
                         }) ?? [];
                     return { ...track, midiFx: nextMidiFx };
                 });
-            } else {
-                const fx = track.midiFx?.find((f) => f.id === fxId);
-                fxType = fx?.type;
             }
 
             let engineValue = value;

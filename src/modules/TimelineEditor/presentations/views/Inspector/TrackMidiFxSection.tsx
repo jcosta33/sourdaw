@@ -175,6 +175,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                             <RotaryKnob
                                                 aria-label={`${fx.name} ${index + 1} rate`}
                                                 size="sm"
+                                                defaultValue={TRACK_MIDI_FX_PARAMETERS.arp.rate.fallback}
                                                 value={readDisplayValue(
                                                     fx,
                                                     'rate',
@@ -218,6 +219,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                             <RotaryKnob
                                                 aria-label={`${fx.name} ${index + 1} scale`}
                                                 size="sm"
+                                                defaultValue={TRACK_MIDI_FX_PARAMETERS.velocity.scale.fallback}
                                                 value={readDisplayValue(
                                                     fx,
                                                     'scale',
@@ -236,6 +238,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                             <RotaryKnob
                                                 aria-label={`${fx.name} ${index + 1} offset`}
                                                 size="sm"
+                                                defaultValue={TRACK_MIDI_FX_PARAMETERS.velocity.offset.fallback}
                                                 value={readDisplayValue(
                                                     fx,
                                                     'offset',
@@ -258,6 +261,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                             <RotaryKnob
                                                 aria-label={`${fx.name} ${index + 1} chance`}
                                                 size="sm"
+                                                defaultValue={TRACK_MIDI_FX_PARAMETERS.probability.chance.fallback}
                                                 value={readDisplayValue(
                                                     fx,
                                                     'chance',
@@ -276,6 +280,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                             <RotaryKnob
                                                 aria-label={`${fx.name} ${index + 1} seed`}
                                                 size="sm"
+                                                defaultValue={TRACK_MIDI_FX_PARAMETERS.probability.seed.fallback}
                                                 value={readDisplayValue(
                                                     fx,
                                                     'seed',

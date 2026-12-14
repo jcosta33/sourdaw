@@ -10,7 +10,10 @@ export const removeMidiFx = inject({ logger: RuntimeLogger })(
         function removeMidiFx(trackId: string, fxId: string): boolean {
             let removed = false;
             updateTrack(trackId, (track) => {
-                if (!getTrackEligibility(track.kind).removesMidiFxProjectResidue) {
+                if (
+                    !getTrackEligibility(track.kind).removesMidiFxProjectResidue ||
+                    (track.kind !== 'midi' && track.kind !== 'vca')
+                ) {
                     return track;
                 }
                 const existing = track.midiFx ?? [];

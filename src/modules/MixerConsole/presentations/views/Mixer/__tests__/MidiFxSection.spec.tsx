@@ -145,7 +145,7 @@ describe('MidiFxSection', () => {
             />
         );
 
-        fireEvent.click(screen.getByText('♪ Arpeggiator'));
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
 
         const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
         expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
@@ -197,7 +197,7 @@ describe('MidiFxSection', () => {
             />
         );
 
-        fireEvent.click(screen.getByText('♪ Arpeggiator'));
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
         const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
 
         fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
@@ -398,16 +398,17 @@ describe('MidiFxSection', () => {
             />
         );
 
-        expect(screen.getByRole('button', { name: /Bypass Arpeggiator 1/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Remove Arpeggiator 1/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Enable Arpeggiator 2/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Remove Arpeggiator 2/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Arpeggiator 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove Arpeggiator 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Arpeggiator 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Enable Arpeggiator 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove Arpeggiator 2' })).toBeInTheDocument();
 
-        const secondArp = screen.getAllByText('♪ Arpeggiator').at(1);
-        if (!secondArp) {
-            throw new Error('Expected second arpeggiator');
-        }
-        fireEvent.click(secondArp);
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator 1' }));
+        expect(screen.getByRole('slider', { name: /Arpeggiator 1 rate/i })).toHaveAttribute('aria-valuenow', '0.25');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator 2' }));
         expect(screen.getByRole('slider', { name: /Arpeggiator 2 rate/i })).toHaveAttribute('aria-valuenow', '0.5');
     });
 });

@@ -205,10 +205,18 @@ function projectRemovedSend(action: ActionOf<'removeSend'>, projected: Track): v
 }
 
 function projectAddedMidiFx(action: ActionOf<'addMidiFx'>, projected: Track): void {
-    if (projected.id !== action.payload.trackId || !getTrackEligibility(projected.kind).acceptsMidiFxAdd) {
+    if (
+        projected.id !== action.payload.trackId ||
+        !getTrackEligibility(projected.kind).acceptsMidiFxAdd ||
+        projected.kind !== 'midi'
+    ) {
         return;
     }
     const nextMidiFx = [...(projected.midiFx ?? [])];
+    const nextId = action.payload.restore ? action.payload.restore.fx.id : (action.payload.fxId ?? '');
+    if (nextId !== '' && nextMidiFx.some((fx) => fx.id === nextId)) {
+        return;
+    }
     if (action.payload.restore) {
         const { fx, atIndex } = action.payload.restore;
         const index = Math.max(0, Math.min(nextMidiFx.length, atIndex));
@@ -232,7 +240,11 @@ function projectAddedMidiFx(action: ActionOf<'addMidiFx'>, projected: Track): vo
 }
 
 function projectRemovedMidiFx(action: ActionOf<'removeMidiFx'>, projected: Track): void {
-    if (projected.id !== action.payload.trackId || !getTrackEligibility(projected.kind).removesMidiFxProjectResidue) {
+    if (
+        projected.id !== action.payload.trackId ||
+        !getTrackEligibility(projected.kind).removesMidiFxProjectResidue ||
+        (projected.kind !== 'midi' && projected.kind !== 'vca')
+    ) {
         return;
     }
     projected.midiFx = (projected.midiFx ?? []).filter((fx) => fx.id !== action.payload.fxId);

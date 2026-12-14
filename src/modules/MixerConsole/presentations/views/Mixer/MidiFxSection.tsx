@@ -90,6 +90,7 @@ export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | nul
                             <Row align="center" gap={0.5} onClick={(event) => event.stopPropagation()}>
                                 <PopoverTrigger asChild>
                                     <MixerInsetButton
+                                        aria-label={labelPrefix}
                                         className={cn(
                                             'flex-1 min-w-0 truncate shadow-[inset_0_1px_2px_rgba(0,0,0,0.4)]',
                                             fx.bypassed ? 'opacity-40 line-through' : undefined

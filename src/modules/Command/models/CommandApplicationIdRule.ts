@@ -408,7 +408,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     discardRecording: noApplicationIdRule,
     restoreRecording: noApplicationIdRule,
     appendOverdubControllers: noApplicationIdRule,
-    addMidiFx: noApplicationIdRule,
+    addMidiFx: { argument: 'fxId', prefix: 'midi-fx-command-' },
     removeMidiFx: noApplicationIdRule,
     bypassMidiFx: noApplicationIdRule,
     updateMidiFxParam: noApplicationIdRule,

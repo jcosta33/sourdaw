@@ -1,5 +1,9 @@
 import { logger } from '#/infra/logger/appLogger';
-import { addMidiFxToStrip, updateMidiFxBypass, updateMidiFxParam as engineUpdateMidiFxParam } from '#/modules/AudioEngine/useCases';
+import {
+    addMidiFxToStrip,
+    updateMidiFxBypass,
+    updateMidiFxParam as engineUpdateMidiFxParam,
+} from '#/modules/AudioEngine/useCases';
 
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { getTrackEligibility } from '../../stores/trackEligibility';
@@ -18,12 +22,18 @@ export function addMidiFx(
     }
 ): boolean {
     const track = getTrackById(trackId);
-    if (!track || !getTrackEligibility(track.kind).acceptsMidiFxAdd) {
+    if (!track || !getTrackEligibility(track.kind).acceptsMidiFxAdd || track.kind !== 'midi') {
         return false;
     }
     const fxId = options?.fxId ?? `midi-fx-${crypto.randomUUID().slice(0, 8)}`;
+    if (track.midiFx?.some((fx) => fx.id === fxId)) {
+        return false;
+    }
 
     updateTrack(trackId, (track) => {
+        if (track.kind !== 'midi' || track.midiFx?.some((fx) => fx.id === fxId)) {
+            return track;
+        }
         const nextMidiFx = [...(track.midiFx || [])];
         const newFx = {
             id: fxId,
@@ -32,7 +42,10 @@ export function addMidiFx(
             bypassed: options?.bypassed ?? false,
             parameterValues: options?.parameterValues ? { ...options.parameterValues } : {},
         };
-        const atIndex = options?.atIndex !== undefined ? Math.max(0, Math.min(nextMidiFx.length, options.atIndex)) : nextMidiFx.length;
+        const atIndex =
+            options?.atIndex !== undefined
+                ? Math.max(0, Math.min(nextMidiFx.length, options.atIndex))
+                : nextMidiFx.length;
         nextMidiFx.splice(atIndex, 0, newFx);
         return { ...track, midiFx: nextMidiFx };
     });

@@ -31,6 +31,7 @@ export type ArrangementDeviceAppAction =
               fxType: MidiFxTypeSnapshot;
               name?: string;
               fxId?: string;
+              expectedMidiFxIds?: readonly string[];
               restore?: {
                   readonly fx: MidiFxSnapshot;
                   readonly atIndex: number;
@@ -42,6 +43,8 @@ export type ArrangementDeviceAppAction =
           payload: {
               trackId: string;
               fxId: string;
+              expectedMidiFxIds?: readonly string[];
+              expectedFx?: MidiFxSnapshot;
           };
       }
     | {
@@ -50,6 +53,8 @@ export type ArrangementDeviceAppAction =
               trackId: string;
               fxId: string;
               bypassed: boolean;
+              expectedBypassed?: boolean;
+              expectedMidiFxIds?: readonly string[];
           };
       }
     | {
@@ -60,6 +65,9 @@ export type ArrangementDeviceAppAction =
               paramId: string;
               value: number;
               deleteParameter?: boolean;
+              expectedValue?: number;
+              expectedValuePresent?: boolean;
+              expectedMidiFxIds?: readonly string[];
           };
       }
     | {

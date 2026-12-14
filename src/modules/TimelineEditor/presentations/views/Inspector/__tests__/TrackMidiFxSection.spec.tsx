@@ -1,6 +1,8 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
+
 import { TrackMidiFxSection } from '../TrackMidiFxSection';
 
 import type { Track, MidiFx } from '../../../../models/TrackViewTypes';
@@ -32,15 +34,24 @@ vi.mock('#/components/daw/DawHeaderBand', () => ({
 vi.mock('#/components/daw/RotaryKnob', () => ({
     RotaryKnob: ({
         value,
+        defaultValue,
         onChange,
         'aria-label': ariaLabel,
     }: {
         value: number;
+        defaultValue?: number;
         onChange: (v: number, isTransient?: boolean) => void;
         'aria-label'?: string;
     }) => (
         <div data-testid="knob-wrapper">
-            <button aria-label={ariaLabel} data-testid="knob" data-value={value} onClick={() => onChange(0.5)}>
+            <button
+                aria-label={ariaLabel}
+                data-testid="knob"
+                data-value={value}
+                data-default-value={defaultValue}
+                onClick={() => onChange(0.5)}
+                onDoubleClick={() => onChange(defaultValue ?? 50)}
+            >
                 knob
             </button>
             <button
@@ -314,5 +325,63 @@ describe('TrackMidiFxSection', () => {
         render(<TrackMidiFxSection track={makeTrack([configured])} />);
         expect(screen.getByTestId('knob').getAttribute('data-value')).toBe('0.75');
         expect(screen.getByRole('combobox')).toHaveValue('2');
+    });
+
+    it('passes TRACK_MIDI_FX_PARAMETERS fallback as defaultValue and resets to fallback on double-click', async () => {
+        render(
+            <TrackMidiFxSection
+                track={makeTrack([
+                    { ...arpFx, parameterValues: { rate: 0.9 } },
+                    { ...velocityFx, parameterValues: { scale: 1.8, offset: 24 } },
+                    { ...probabilityFx, parameterValues: { chance: 40, seed: 999 } },
+                ])}
+            />
+        );
+
+        const expectedDefaults = [
+            {
+                label: 'Arpeggiator 1 rate',
+                fxId: arpFx.id,
+                paramId: 'rate',
+                fallback: TRACK_MIDI_FX_PARAMETERS.arp.rate.fallback,
+            },
+            {
+                label: 'Velocity 2 scale',
+                fxId: velocityFx.id,
+                paramId: 'scale',
+                fallback: TRACK_MIDI_FX_PARAMETERS.velocity.scale.fallback,
+            },
+            {
+                label: 'Velocity 2 offset',
+                fxId: velocityFx.id,
+                paramId: 'offset',
+                fallback: TRACK_MIDI_FX_PARAMETERS.velocity.offset.fallback,
+            },
+            {
+                label: 'Probability 3 chance',
+                fxId: probabilityFx.id,
+                paramId: 'chance',
+                fallback: TRACK_MIDI_FX_PARAMETERS.probability.chance.fallback,
+            },
+            {
+                label: 'Probability 3 seed',
+                fxId: probabilityFx.id,
+                paramId: 'seed',
+                fallback: TRACK_MIDI_FX_PARAMETERS.probability.seed.fallback,
+            },
+        ];
+
+        for (const { label, fxId, paramId, fallback } of expectedDefaults) {
+            const knob = screen.getByRole('button', { name: label });
+            expect(knob.getAttribute('data-default-value')).toBe(String(fallback));
+            fireEvent.doubleClick(knob);
+            expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
+                type: 'updateMidiFxParam',
+                payload: { trackId: 'track-1', fxId, paramId, value: fallback },
+            });
+        }
+        await act(async () => {
+            await Promise.resolve();
+        });
     });
 });

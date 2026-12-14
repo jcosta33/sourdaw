@@ -73,21 +73,25 @@ describe('dormant VCA MIDI FX eligibility', () => {
     });
 
     it('removes dormant VCA residue from project truth and engine state', () => {
-        removeMidiFx('vca-1', 'fx-1');
+        expect(removeMidiFx('vca-1', 'fx-1')).toBe(true);
 
         expect(mocks.updatedTrack).toEqual({ kind: 'vca', midiFx: [] });
         expect(mocks.removeMidiFxFromStrip).toHaveBeenCalledWith('vca-1', 'fx-1');
     });
 
-    it('preserves the non-MIDI project no-op while still attempting engine cleanup', () => {
-        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
-            mocks.updatedTrack = updater({ kind: 'audio', midiFx: [residue] });
-        });
+    it('preserves the non-MIDI project no-op and returns false while still attempting engine cleanup', () => {
+        for (const kind of ['audio', 'bus', 'master', 'folder'] as const) {
+            vi.clearAllMocks();
+            mocks.updatedTrack = null;
+            mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
+                mocks.updatedTrack = updater({ kind, midiFx: [residue] });
+            });
 
-        removeMidiFx('audio-1', 'fx-1');
+            expect(removeMidiFx(`${kind}-1`, 'fx-1')).toBe(false);
 
-        expect(mocks.updatedTrack).toEqual({ kind: 'audio', midiFx: [residue] });
-        expect(mocks.removeMidiFxFromStrip).toHaveBeenCalledWith('audio-1', 'fx-1');
+            expect(mocks.updatedTrack).toEqual({ kind, midiFx: [residue] });
+            expect(mocks.removeMidiFxFromStrip).toHaveBeenCalledWith(`${kind}-1`, 'fx-1');
+        }
     });
 });
 
@@ -180,57 +184,49 @@ describe('MIDI-track MIDI FX operations', () => {
         expect(mocks.addMidiFxToStrip).not.toHaveBeenCalled();
     });
 
-    it('leaves a non-midi track untouched on bypass and param update but still syncs the engine', () => {
-        // bypassMidiFx/updateMidiFxParam early-return the track inside the
-        // updater when kind !== 'midi', so the fx list is unchanged even though
-        // the engine call still fires.
-        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
-            mocks.updatedTrack = updater({ kind: 'audio', midiFx: [residue] });
-        });
+    it('rejects addMidiFx, bypassMidiFx, and updateMidiFxParam on non-MIDI tracks (audio, bus, vca) without mutating or calling engine', () => {
+        for (const kind of ['audio', 'bus', 'vca'] as const) {
+            vi.clearAllMocks();
+            mocks.getTrackById.mockReturnValue({ id: `${kind}-1`, kind, midiFx: [residue] });
 
-        bypassMidiFx('audio-1', 'fx-1', true);
-        expect(mocks.updatedTrack).toEqual({ kind: 'audio', midiFx: [residue] });
-        expect(mocks.updateMidiFxBypass).toHaveBeenCalledWith('audio-1', 'fx-1', true);
+            expect(addMidiFx(`${kind}-1`, 'arp', 'Arp', { fxId: 'fx-new' })).toBe(false);
+            expect(bypassMidiFx(`${kind}-1`, 'fx-1', true)).toBe(false);
+            expect(updateMidiFxParam(`${kind}-1`, 'fx-1', 'rate', 0.5)).toBe(false);
 
-        mocks.updateTrack.mockClear();
-        mocks.updateMidiFxParam.mockClear();
-        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
-            mocks.updatedTrack = updater({ kind: 'audio', midiFx: [residue] });
-        });
-
-        updateMidiFxParam('audio-1', 'fx-1', 'rate', 4);
-        expect(mocks.updatedTrack).toEqual({ kind: 'audio', midiFx: [residue] });
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith('audio-1', 'fx-1', 'rate', 4);
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+            expect(mocks.addMidiFxToStrip).not.toHaveBeenCalled();
+            expect(mocks.updateMidiFxBypass).not.toHaveBeenCalled();
+            expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
+        }
     });
 
-    it('treats a midi track with no midiFx array as an empty list on bypass, update, and remove', () => {
-        // midiFx is undefined -> the `?? []` fallback must yield an empty list
-        // so map/filter never throw on a missing array.
+    it('rejects duplicate fxId in addMidiFx without mutating or calling engine', () => {
+        expect(addMidiFx('midi-1', 'arp', 'Arp', { fxId: 'fx-1' })).toBe(false);
+
+        expect(mocks.updateTrack).not.toHaveBeenCalled();
+        expect(mocks.addMidiFxToStrip).not.toHaveBeenCalled();
+    });
+
+    it('rejects bypassMidiFx and updateMidiFxParam for missing fxId or absent deleteParameter without calling updateTrack or engine', () => {
+        expect(bypassMidiFx('midi-1', 'missing-fx', true)).toBe(false);
+        expect(updateMidiFxParam('midi-1', 'missing-fx', 'rate', 0.5)).toBe(false);
+        expect(updateMidiFxParam('midi-1', 'fx-1', 'rate', 0.5, { deleteParameter: true })).toBe(false);
+
+        mocks.getTrackById.mockReturnValue({ id: 'midi-1', kind: 'midi' });
+        expect(bypassMidiFx('midi-1', 'fx-1', true)).toBe(false);
+        expect(updateMidiFxParam('midi-1', 'fx-1', 'rate', 0.5)).toBe(false);
+
+        expect(mocks.updateTrack).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxBypass).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
+    });
+
+    it('treats a midi track with no midiFx array as an empty list on removeMidiFx', () => {
         mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
             mocks.updatedTrack = updater({ kind: 'midi' } as TestTrack);
         });
 
-        bypassMidiFx('midi-1', 'fx-1', true);
-        expect(mocks.updatedTrack).toEqual({ kind: 'midi', midiFx: [] });
-        expect(mocks.updateMidiFxBypass).toHaveBeenCalledWith('midi-1', 'fx-1', true);
-
-        mocks.updateTrack.mockClear();
-        mocks.updateMidiFxParam.mockClear();
-        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
-            mocks.updatedTrack = updater({ kind: 'midi' } as TestTrack);
-        });
-
-        updateMidiFxParam('midi-1', 'fx-1', 'rate', 4);
-        expect(mocks.updatedTrack).toEqual({ kind: 'midi', midiFx: [] });
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith('midi-1', 'fx-1', 'rate', 4);
-
-        mocks.updateTrack.mockClear();
-        mocks.removeMidiFxFromStrip.mockClear();
-        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
-            mocks.updatedTrack = updater({ kind: 'midi' } as TestTrack);
-        });
-
-        removeMidiFx('midi-1', 'fx-1');
+        expect(removeMidiFx('midi-1', 'fx-1')).toBe(false);
         expect(mocks.updatedTrack).toEqual({ kind: 'midi', midiFx: [] });
         expect(mocks.removeMidiFxFromStrip).toHaveBeenCalledWith('midi-1', 'fx-1');
     });

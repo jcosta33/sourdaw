@@ -1232,9 +1232,11 @@ const DEVICE_DATA_COUNTS = {
         // writer is `writeDeviceToProject`; this is the handler's topology
         // result, not a foreign store write.
         'src/modules/Arrangement/handlers/device/handleAddDevice.ts': 1,
-        // Count provenance: measured 1 — `parameterValues: fx.parameterValues` forwarded
-        // from the restore snapshot to `addMidiFx` inside the registered handler.
-        'src/modules/Arrangement/handlers/device/handleAddMidiFx.ts': 1,
+        // Count provenance: measured 2 — `parameterValues: {}` on the `expectedFx`
+        // snapshot DTO built for the `removeMidiFx` inverse in `describe`, plus
+        // `parameterValues: fx.parameterValues` forwarded from the restore
+        // snapshot to `addMidiFx` inside `execute`.
+        'src/modules/Arrangement/handlers/device/handleAddMidiFx.ts': 2,
         // Count provenance: measured 2 — planned-owner and parameter DTOs read
         // the prior batch prefix. The parameter owner still performs the write.
         'src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts': 2,

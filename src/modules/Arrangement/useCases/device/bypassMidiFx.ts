@@ -13,6 +13,7 @@ export const bypassMidiFx = inject({ logger: RuntimeLogger })(
             if (
                 !track ||
                 !getTrackEligibility(track.kind).acceptsMidiFxUpdate ||
+                track.kind !== 'midi' ||
                 !track.midiFx?.some((fx) => fx.id === fxId)
             ) {
                 return false;

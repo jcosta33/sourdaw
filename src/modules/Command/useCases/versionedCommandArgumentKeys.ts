@@ -493,6 +493,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedMidiFxIds: 2,
             fxId: 1,
             fxType: 69,
             name: 1,
@@ -1247,6 +1248,8 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             bypassed: 13,
+            expectedBypassed: 44,
+            expectedMidiFxIds: 2,
             fxId: 1,
             trackId: 1,
         },
@@ -4130,6 +4133,8 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedFx: 71,
+            expectedMidiFxIds: 2,
             fxId: 1,
             trackId: 1,
         },
@@ -7719,6 +7724,9 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             deleteParameter: 44,
+            expectedMidiFxIds: 2,
+            expectedValue: 0,
+            expectedValuePresent: 44,
             fxId: 1,
             paramId: 1,
             trackId: 1,
