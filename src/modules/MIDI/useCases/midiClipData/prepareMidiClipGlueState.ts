@@ -85,7 +85,10 @@ export function prepareMidiClipGlueState({
                 (source.timelineEndBeat !== undefined && !Number.isFinite(source.timelineEndBeat)) ||
                 !Number.isFinite(source.visibleStartBeat) ||
                 !Number.isFinite(source.visibleEndBeat) ||
-                source.visibleEndBeat <= source.visibleStartBeat
+                source.visibleEndBeat <= source.visibleStartBeat ||
+                ((source.timelineStartBeat !== undefined || source.timelineEndBeat !== undefined) &&
+                    (source.timelineEndBeat ?? source.visibleEndBeat + source.beatOffset) <=
+                        (source.timelineStartBeat ?? source.visibleStartBeat + source.beatOffset))
         )
     ) {
         return null;

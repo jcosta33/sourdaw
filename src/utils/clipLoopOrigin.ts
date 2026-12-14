@@ -379,14 +379,14 @@ export function isBeatInClipLoopWindow({
     // loop-end note a second time, a deep trim silenced the loop head). The
     // exact predicate is
     // `relativeBeat >= windowFloorBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE &&
-    // relativeBeat < windowFloorBeat + loopLengthBeats - CLIP_LOOP_WINDOW_BEAT_TOLERANCE`:
+    // relativeBeat < windowFloorBeat + loopLengthBeats - LOOP_MODULO_NOISE_TOLERANCE`:
     // the inclusive floor also admits within tolerance below it, and the
-    // exclusive ceiling also excludes within tolerance below it, so drift
-    // lands on the musical side — the head sounds, the region end never
-    // doubles.
+    // exclusive ceiling uses `LOOP_MODULO_NOISE_TOLERANCE` so sub-tolerance
+    // `(1e-12, 1e-9]` trims do not exclude `midiOffsetBeats` at `relativeBeat = 0`,
+    // while still excluding `~1e-16` triplet-grid drift (#5198).
     return (
         relativeBeat >= windowFloorBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE &&
-        relativeBeat < windowFloorBeat + loopLengthBeats - CLIP_LOOP_WINDOW_BEAT_TOLERANCE
+        relativeBeat < windowFloorBeat + loopLengthBeats - LOOP_MODULO_NOISE_TOLERANCE
     );
 }
 

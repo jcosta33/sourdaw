@@ -1267,4 +1267,101 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
             expect(noteBeatsOf(upperSeamClip, contentBeat)).toEqual([...expectedNoteBeats]);
         }
     });
+
+    it('keeps head, entry, and wrapped note/controller placement identical for sub-tolerance trims in (1e-12, 1e-9]', () => {
+        const projection = getGrooveProjection({ templates: [], assignments: [] });
+        const noteBeatsOf = (clip: Clip, startBeat: number, duration = 0.25): number[] => {
+            const loopLengthBeats = clip.loopLength ?? clip.endBeat - clip.startBeat;
+            const { firstPassStartBeat, passCount } = resolveClipLoopPassGrid({
+                startBeat: clip.startBeat,
+                endBeat: clip.endBeat,
+                loopOriginBeat: clip.loopOriginBeat,
+                loopEnabled: clip.loopEnabled ?? false,
+                loopLengthBeats,
+                iterationCount: Math.ceil((clip.endBeat - clip.startBeat) / loopLengthBeats),
+            });
+            return Array.from({ length: passCount }, (_, pass) => pass).flatMap((pass) =>
+                projection
+                    .projectClipMidiEvents({
+                        events: [{ id: 'n', startBeat, duration, velocity: 100 }],
+                        clipId: 'clip-1',
+                        clipStartBeat: clip.startBeat,
+                        clipEndBeat: clip.endBeat,
+                        iterationStartBeat: firstPassStartBeat + pass * loopLengthBeats,
+                        loopLengthBeats,
+                        midiOffsetBeats: clip.midiOffsetBeats ?? 0,
+                        loopEnabled: clip.loopEnabled ?? false,
+                        loopOriginBeat: clip.loopOriginBeat,
+                    })
+                    .map((event) => event.startBeat)
+            );
+        };
+        const sourceCcBeatsOf = (clip: Clip, beat: number): number[] =>
+            projectClipControllerEventsWithProvenance({
+                controlChanges: [controller('cc', beat, 64, 1)],
+                clip,
+                fromBeat: clip.startBeat,
+                toBeat: clip.endBeat,
+            })
+                .filter((event) => event.origin === 'source')
+                .map((event) => event.beat);
+
+        const negativeTrimStart = 2 - 1e-10;
+        const negativeTrimClip: Clip = {
+            startBeat: negativeTrimStart,
+            endBeat: negativeTrimStart + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: negativeTrimStart + 2,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        expect(beatsOf(negativeTrimClip, [controller('head', negativeTrimClip.midiOffsetBeats!, 64, 1)])).toEqual([
+            1.9999999999, 3.9999999999,
+        ]);
+        expect(noteBeatsOf(negativeTrimClip, negativeTrimClip.midiOffsetBeats!, 0.02)).toEqual([
+            1.9999999999, 3.9999999999,
+        ]);
+        for (const [contentBeat, expectedBeats] of [
+            [2.05, [2.05, 4.05]],
+            [2.5, [2.5, 4.5]],
+        ] as const) {
+            const ccBeats = sourceCcBeatsOf(negativeTrimClip, contentBeat);
+            const noteBeats = noteBeatsOf(negativeTrimClip, contentBeat);
+            expect(ccBeats).toEqual([...expectedBeats]);
+            expect(noteBeats).toEqual([...expectedBeats]);
+            expect(ccBeats).toEqual(noteBeats);
+        }
+
+        const positiveTrimStart = 2 + 1e-10;
+        const positiveTrimClip: Clip = {
+            startBeat: positiveTrimStart,
+            endBeat: positiveTrimStart + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: positiveTrimStart + 2,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        for (const [contentBeat, expectedBeats] of [
+            [2.05, [2.05, 4.05]],
+            [2.5, [2.5, 4.5]],
+        ] as const) {
+            const ccBeats = sourceCcBeatsOf(positiveTrimClip, contentBeat);
+            const noteBeats = noteBeatsOf(positiveTrimClip, contentBeat);
+            expect(ccBeats).toEqual([...expectedBeats]);
+            expect(noteBeats).toEqual([...expectedBeats]);
+            expect(ccBeats).toEqual(noteBeats);
+        }
+        const wrappedZeroCcBeats = projectClipControllerEvents({
+            controlChanges: [controller('head', positiveTrimStart, 127, 1), controller('wrap', 2, 64, 1)],
+            clip: positiveTrimClip,
+            fromBeat: positiveTrimClip.startBeat,
+            toBeat: positiveTrimClip.endBeat,
+        })
+            .filter((event) => event.id === 'wrap')
+            .map((event) => event.beat);
+        const wrappedZeroNoteBeats = noteBeatsOf(positiveTrimClip, 2, 0);
+        expect(wrappedZeroCcBeats).toEqual([4, 6]);
+        expect(wrappedZeroNoteBeats).toEqual([4, 6]);
+        expect(wrappedZeroCcBeats).toEqual(wrappedZeroNoteBeats);
+    });
 });

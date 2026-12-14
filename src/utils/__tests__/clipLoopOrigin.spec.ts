@@ -149,6 +149,17 @@ describe('isBeatInClipLoopWindow', () => {
         expect(isBeatInClipLoopWindow({ ...ANCHORED_CLIP, relativeBeat: 3 - 1e-3 })).toBe(true);
     });
 
+    it('admits the head and excludes the region end for a -1e-10 sub-tolerance trim', () => {
+        const subToleranceClip = {
+            startBeat: 2 - 1e-10,
+            loopOriginBeat: 0,
+            loopLengthBeats: 2,
+            loopEnabled: true,
+        } as const;
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 0 })).toBe(true);
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 1e-10 })).toBe(false);
+    });
+
     it('admits everything below the loop length for a clip without an anchor', () => {
         const legacy = { startBeat: 1, loopOriginBeat: undefined, loopLengthBeats: 4, loopEnabled: true } as const;
         expect(isBeatInClipLoopWindow({ ...legacy, relativeBeat: -10 })).toBe(true);

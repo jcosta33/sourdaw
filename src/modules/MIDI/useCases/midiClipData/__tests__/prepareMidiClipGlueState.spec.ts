@@ -1140,4 +1140,76 @@ describe('prepareMidiClipGlueState', () => {
             ['head-cc', 0.05],
         ]);
     });
+
+    it.each([
+        {
+            name: 'equal explicit timeline bounds',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 0,
+                timelineStartBeat: 2,
+                timelineEndBeat: 2,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'strictly reversed explicit timeline bounds',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 0,
+                timelineStartBeat: 4,
+                timelineEndBeat: 2,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'only timelineStartBeat equal to resolved timelineEndBeat',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 0,
+                timelineStartBeat: 4,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'only timelineStartBeat past resolved timelineEndBeat',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 0,
+                timelineStartBeat: 5,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'only timelineEndBeat equal to resolved timelineStartBeat',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 2,
+                timelineEndBeat: 2,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'only timelineEndBeat before resolved timelineStartBeat',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 2,
+                timelineEndBeat: 1,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+    ])('returns null when a source has $name', ({ source }) => {
+        expect(
+            prepareMidiClipGlueState({
+                sources: [source, { clipId: 'source-b', beatOffset: 4, visibleStartBeat: 0, visibleEndBeat: 4 }],
+                targetClipId: 'target',
+            })
+        ).toBeNull();
+    });
 });

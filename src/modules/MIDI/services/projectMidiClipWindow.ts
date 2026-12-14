@@ -126,12 +126,16 @@ function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBe
  * head or clip, one ulp behind that head's own rows, where it would win the tie, so
  * it is never a visible row: it is dropped, or played where `closingLineBeat` says.
  */
+function closingLineTolerance(window: MidiClipWindow): number {
+    return Math.min(SAME_BEAT_TOLERANCE, (window.visibleEndBeat - window.visibleStartBeat) / 2);
+}
+
 function isAtOrPastVisibleEnd(beat: number, window: MidiClipWindow): boolean {
-    return beat >= window.visibleEndBeat - SAME_BEAT_TOLERANCE;
+    return beat >= window.visibleEndBeat - closingLineTolerance(window);
 }
 
 function isOnClosingLine(beat: number, window: MidiClipWindow): boolean {
-    return Math.abs(beat - window.visibleEndBeat) <= SAME_BEAT_TOLERANCE;
+    return Math.abs(beat - window.visibleEndBeat) <= closingLineTolerance(window);
 }
 
 type CarriedRow<TRow> = { row: TRow; sourceIndex: number };

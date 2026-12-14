@@ -374,6 +374,37 @@ describe('projectChannelBend', () => {
         }
     );
 
+    it('keeps a head pitch bend and suppresses earlier carry for a -1e-10 sub-tolerance trim', () => {
+        const startBeat = 2 - 1e-10;
+        const points = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat,
+                        endBeat: startBeat + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: startBeat + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [
+                        bend('before-loop', 1, 4096),
+                        bend('head', startBeat + 2, 2048),
+                        bend('wrapped', 2.05, -1024),
+                    ],
+                },
+            ],
+            frameAtBeat,
+        });
+
+        expect(points.filter(({ value }) => value === 2048).map(({ beat }) => beat)).toEqual([
+            1.9999999999, 3.9999999999,
+        ]);
+        expect(points.filter(({ value }) => value === 4096).map(({ beat }) => beat)).toEqual([2, 4]);
+        expect(points.filter(({ value }) => value === -1024).map(({ beat }) => beat)).toEqual([2.05, 4.05]);
+    });
+
     describe('the depth a move is read against', () => {
         const clip = { startBeat: 0, endBeat: 8 };
 

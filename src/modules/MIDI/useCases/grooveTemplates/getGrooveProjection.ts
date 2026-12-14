@@ -136,6 +136,7 @@ type LoopPassInterval = {
     durationBeats: number;
     loopLengthBeats: number;
     eventsAreAbsolute: boolean;
+    preserveSubToleranceStart?: boolean;
 };
 
 /**
@@ -150,10 +151,18 @@ type LoopPassInterval = {
  */
 function segmentLoopPass<Event extends ClipMidiEvent>(
     source: ProjectedSegmentSource<Event>,
-    { startBeat, durationBeats, loopLengthBeats, eventsAreAbsolute }: LoopPassInterval
+    {
+        startBeat,
+        durationBeats,
+        loopLengthBeats,
+        eventsAreAbsolute,
+        preserveSubToleranceStart = false,
+    }: LoopPassInterval
 ): ProjectedSegment<Event>[] {
     const { iterationStartBeat } = source;
-    const wrappedStartBeat = loopPassProducedNoteStartBeat(startBeat, iterationStartBeat, loopLengthBeats);
+    const wrappedStartBeat = preserveSubToleranceStart
+        ? startBeat
+        : loopPassProducedNoteStartBeat(startBeat, iterationStartBeat, loopLengthBeats);
     const firstEndBeat = loopPassNoteEndBeat(wrappedStartBeat, durationBeats, iterationStartBeat, loopLengthBeats);
     const firstSegments = createProjectedSegment(source, wrappedStartBeat, firstEndBeat, 0);
     const overflowBeats = loopPassNoteOverflowBeats(
@@ -267,9 +276,13 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
                     anchorGeometry.entryOffsetBeat
                 );
             } else {
+                const wrappedStartBeat =
+                    anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0
+                        ? iterationStartBeat + (loopLengthBeats - anchorGeometry.remainderBeats)
+                        : iterationStartBeat;
                 absoluteStartBeat = placeClipContentBeat(
                     event.startBeat,
-                    iterationStartBeat,
+                    wrappedStartBeat,
                     anchorGeometry.regionStartBeat
                 );
             }
@@ -314,6 +327,12 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
                 durationBeats: intervalDurationBeats,
                 loopLengthBeats,
                 eventsAreAbsolute,
+                preserveSubToleranceStart: Boolean(
+                    anchorGeometry?.headOnSeam &&
+                    anchorGeometry.remainderBeats > 0 &&
+                    event.startBeat < anchorGeometry.entryOffsetBeat &&
+                    intervalStartBeat === absoluteStartBeat
+                ),
             });
         });
     }

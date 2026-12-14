@@ -675,4 +675,108 @@ describe('a clip head and the clip before it, through the live projection (#7685
             secondsOf(fixture, start),
         ]);
     });
+
+    it('orders a controller ahead of its note at the same timestamp for a -1e-10 sub-tolerance trim', () => {
+        const startBeat = 2 - 1e-10;
+        const fixture: Fixture = {
+            name: 'sub-tolerance negative trim',
+            tempo: 120,
+            changes: [],
+            offset: startBeat + 2,
+            start: startBeat,
+        };
+        const trimmed = clip({
+            id: 'clip-loop',
+            startBeat,
+            endBeat: startBeat + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: startBeat + 2,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        const events = hostedEvents(fixture, [trimmed], {
+            notes: {
+                'clip-loop': [
+                    { id: 'n-head', pitch: 60, startBeat: startBeat + 2, duration: 0.02, velocity: 100 },
+                    { id: 'n-wrap-1', pitch: 60, startBeat: 2.05, duration: 0.25, velocity: 100 },
+                    { id: 'n-wrap-2', pitch: 60, startBeat: 2.5, duration: 0.25, velocity: 100 },
+                ],
+            },
+            controllers: {
+                'clip-loop': [
+                    { id: 'cc-head', controller: 1, value: 64, beat: startBeat + 2, channel: 0 },
+                    { id: 'cc-wrap-1', controller: 1, value: 64, beat: 2.05, channel: 0 },
+                    { id: 'cc-wrap-2', controller: 1, value: 64, beat: 2.5, channel: 0 },
+                ],
+            },
+        });
+
+        const expectedPasses = [1.9999999999, 2.05, 2.5, 3.9999999999, 4.05, 4.5];
+        expect(events.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map(label)).toEqual(
+            expectedPasses.flatMap(() => ['cc1:64', 'on60'])
+        );
+        expect(
+            events.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map((event) => event.time)
+        ).toEqual(expectedPasses.flatMap((beat) => [secondsOf(fixture, beat), secondsOf(fixture, beat)]));
+    });
+
+    it('orders a controller ahead of its note at the same timestamp for a +1e-10 sub-tolerance trim', () => {
+        const startBeat = 2 + 1e-10;
+        const fixture: Fixture = {
+            name: 'sub-tolerance positive trim',
+            tempo: 120,
+            changes: [],
+            offset: startBeat + 2,
+            start: startBeat,
+        };
+        const trimmed = clip({
+            id: 'clip-loop',
+            startBeat,
+            endBeat: startBeat + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: startBeat + 2,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        const entryEvents = hostedEvents(fixture, [trimmed], {
+            notes: {
+                'clip-loop': [
+                    { id: 'n-entry-1', pitch: 60, startBeat: 2.0000000001, duration: 0.25, velocity: 100 },
+                    { id: 'n-entry-2', pitch: 60, startBeat: 2.5, duration: 0.25, velocity: 100 },
+                ],
+            },
+            controllers: {
+                'clip-loop': [
+                    { id: 'cc-entry-1', controller: 1, value: 64, beat: 2.0000000001, channel: 0 },
+                    { id: 'cc-entry-2', controller: 1, value: 64, beat: 2.5, channel: 0 },
+                ],
+            },
+        });
+        const expectedEntryPasses = [2.0000000001, 2.5, 4.0000000001, 4.5];
+        expect(entryEvents.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map(label)).toEqual(
+            expectedEntryPasses.flatMap(() => ['cc1:64', 'on60'])
+        );
+        expect(
+            entryEvents
+                .filter((event) => label(event) === 'cc1:64' || label(event) === 'on60')
+                .map((event) => event.time)
+        ).toEqual(expectedEntryPasses.flatMap((beat) => [secondsOf(fixture, beat), secondsOf(fixture, beat)]));
+
+        const wrappedZeroEvents = hostedEvents(fixture, [trimmed], {
+            notes: { 'clip-loop': [{ id: 'n-wrap-zero', pitch: 60, startBeat: 2, duration: 0, velocity: 100 }] },
+            controllers: { 'clip-loop': [{ id: 'cc-wrap-zero', controller: 1, value: 64, beat: 2, channel: 0 }] },
+        });
+        expect(wrappedZeroEvents.map((event) => [label(event), event.time])).toEqual([
+            ['cc1:64', secondsOf(fixture, 2.0000000001)],
+            ['off60', secondsOf(fixture, 4)],
+            ['cc1:64', secondsOf(fixture, 4)],
+            ['cc1:64', secondsOf(fixture, 4.0000000001)],
+            ['on60', secondsOf(fixture, 4)],
+            ['off60', secondsOf(fixture, 6)],
+            ['cc1:64', secondsOf(fixture, 6)],
+            ['on60', secondsOf(fixture, 6)],
+        ]);
+    });
 });
