@@ -366,18 +366,31 @@ mod tests {
             );
         }
 
-        // A non-finite cents calculation (e.g. target freq_hz == 0.0) must not
-        // activate the string or leak non-finite cents, and must flush subnormal
-        // confidence.
+        // Warm up string 0 until active, then zero its target `freq_hz` so the
+        // very next single-hop detection takes the `freq > 0.0 && conf > 0.4 &&
+        // !cents.is_finite()` branch directly (never the outer `else`).
         let mut tracker = PolyStringTracker::new(44100.0);
         tracker.set_guitar_standard();
         tracker.enabled = true;
+        feed_sine(&mut tracker, 82.41, 2.5);
+        assert!(
+            tracker.results[0].active,
+            "warmup must activate E2 string before testing !cents.is_finite()"
+        );
+
         tracker.strings[0].freq_hz = 0.0;
         tracker.results[0].confidence = f32::from_bits(0x0000_1000);
-        feed_sine(&mut tracker, 82.41, 1.5);
+        tracker.next_string = 0;
+        tracker.hop_counter = 0;
+        let sr = tracker.sample_rate;
+        let offset = (sr * 2.5) as usize;
+        for step in 0..tracker.hop_size {
+            let s = (TAU * 82.41 * (offset + step) as f32 / sr).sin() * 0.8;
+            tracker.process_sample(s);
+        }
         assert!(
             !tracker.results[0].active,
-            "non-finite cents must not mark string active"
+            "non-finite cents must deactivate an active string"
         );
         assert!(
             tracker.results[0].cents.is_finite(),

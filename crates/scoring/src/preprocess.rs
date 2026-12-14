@@ -166,19 +166,46 @@ mod tests {
         }
 
         // Finite extreme inputs that overflow `prev_out + input - prev_in` must
-        // reset state cleanly and recover on subsequent normal signal.
+        // reset both `prev_in` and `prev_out` cleanly and recover on subsequent
+        // normal signal with exact clean-state response.
         let mut dc = DcBlocker::new(44_100.0);
         let _ = dc.process(f32::MAX);
         let overflowed = dc.process(f32::MAX);
-        assert!(
-            overflowed.is_finite(),
-            "DcBlocker emitted non-finite on finite overflow: {overflowed}"
+        assert_eq!(
+            overflowed, 0.0,
+            "DcBlocker must return 0.0 on finite overflow"
+        );
+        assert_eq!(
+            dc.prev_in, 0.0,
+            "DcBlocker must reset prev_in to 0.0 on finite overflow"
+        );
+        assert_eq!(
+            dc.prev_out, 0.0,
+            "DcBlocker must reset prev_out to 0.0 on finite overflow"
         );
         let recovered = dc.process(0.4);
         assert!(
-            recovered.is_finite() && recovered.abs() > 0.1,
-            "DcBlocker failed to recover after finite overflow: {recovered}"
+            (recovered - 0.4 * dc.coeff).abs() < 1e-5,
+            "DcBlocker did not match clean-state response after overflow: {recovered}"
         );
+
+        // Subnormal inputs must be flushed to exact 0.0 in output, prev_in, and prev_out.
+        for bits in [1_u32, 0x0000_1000_u32] {
+            let mut dc = DcBlocker::new(44_100.0);
+            let out = dc.process(f32::from_bits(bits));
+            assert_eq!(
+                out, 0.0,
+                "DcBlocker must flush subnormal input output to 0.0"
+            );
+            assert_eq!(
+                dc.prev_in, 0.0,
+                "DcBlocker must flush subnormal prev_in to 0.0 (bits={bits:#x})"
+            );
+            assert_eq!(
+                dc.prev_out, 0.0,
+                "DcBlocker must flush subnormal prev_out to 0.0 (bits={bits:#x})"
+            );
+        }
 
         // Subnormal state decays to exact 0.0 rather than lingering subnormal.
         let mut dc = DcBlocker::new(44_100.0);
@@ -212,13 +239,48 @@ mod tests {
                 recovered_peak = recovered_peak.max(y.abs());
             }
             assert!(
-                recovered_peak > 0.2,
-                "Bandpass stayed dead after {poison:?} (peak={recovered_peak})"
+                recovered_peak > 0.2 && recovered_peak < 2.0,
+                "Bandpass recovery peak out of bounds after {poison:?} (peak={recovered_peak})"
             );
         }
 
-        // Finite extreme inputs driving the integrator past f32::MAX must reset
-        // state cleanly and recover on a subsequent normal sine wave.
+        // Seed finite integrator states so a single finite `-f32::MAX` step
+        // overflows `v3 = input - ic2`, verifying both `ic1` and `ic2` reset
+        // immediately on that call and the subsequent 0.8-amplitude sine stays
+        // within clean bounds `(0.2, 2.0)`.
+        let mut bp = Bandpass::new(500.0, 0.5, 44_100.0);
+        bp.ic1 = 1e37_f32;
+        bp.ic2 = f32::MAX * 0.5;
+        let overflowed = bp.process(-f32::MAX);
+        assert_eq!(
+            overflowed, 0.0,
+            "Bandpass must return 0.0 on finite overflow"
+        );
+        assert_eq!(
+            bp.ic1, 0.0,
+            "Bandpass must reset ic1 to 0.0 on finite overflow"
+        );
+        assert_eq!(
+            bp.ic2, 0.0,
+            "Bandpass must reset ic2 to 0.0 on finite overflow"
+        );
+        let mut reset_recovery_peak = 0.0_f32;
+        for n in 0..512 {
+            let s = (TAU * 500.0 * n as f32 / 44_100.0).sin() * 0.8;
+            let y = bp.process(s);
+            assert!(
+                y.is_finite(),
+                "Bandpass stayed non-finite after overflow reset at sample {n}"
+            );
+            reset_recovery_peak = reset_recovery_peak.max(y.abs());
+        }
+        assert!(
+            reset_recovery_peak > 0.2 && reset_recovery_peak < 2.0,
+            "Bandpass recovery peak out of bounds after overflow reset (peak={reset_recovery_peak})"
+        );
+
+        // Unseeded finite extreme sweep driving the integrator past f32::MAX
+        // must also stay finite and settle back within normal sine bounds.
         let mut bp = Bandpass::new(500.0, 0.5, 44_100.0);
         for _ in 0..64 {
             let y = bp.process(f32::MAX);
@@ -229,18 +291,20 @@ mod tests {
             assert!(y.is_finite(), "Bandpass overflowed on -f32::MAX: {y}");
         }
         let mut recovered_peak = 0.0_f32;
-        for n in 0..512 {
+        for n in 0..2560 {
             let s = (TAU * 500.0 * n as f32 / 44_100.0).sin() * 0.8;
             let y = bp.process(s);
             assert!(
                 y.is_finite(),
-                "Bandpass stayed non-finite after finite overflow at sample {n}"
+                "Bandpass stayed non-finite after finite overflow sweep at sample {n}"
             );
-            recovered_peak = recovered_peak.max(y.abs());
+            if n >= 2048 {
+                recovered_peak = recovered_peak.max(y.abs());
+            }
         }
         assert!(
-            recovered_peak > 0.2,
-            "Bandpass stayed dead after finite overflow (peak={recovered_peak})"
+            recovered_peak > 0.2 && recovered_peak < 2.0,
+            "Bandpass steady-state peak out of bounds after finite overflow sweep (peak={recovered_peak})"
         );
 
         // Subnormal state decays to exact 0.0.
@@ -272,6 +336,31 @@ mod tests {
                 "RmsTracker failed to recover after {poison:?}: level={level}"
             );
         }
+
+        // Seed large finite energy before triggering square overflow so we
+        // observe `rms_sq` and `level()` reset immediately to 0.0.
+        let mut rms = RmsTracker::new(44_100.0, 0.03);
+        let seeded = rms.update(1e19_f32);
+        assert!(seeded.is_finite() && seeded > 0.0);
+        let bad = rms.update(1e30_f32);
+        assert_eq!(bad, 0.0, "RmsTracker must return 0.0 on overflow");
+        assert_eq!(
+            rms.rms_sq, 0.0,
+            "RmsTracker must reset rms_sq to 0.0 on overflow"
+        );
+        assert_eq!(
+            rms.level(),
+            0.0,
+            "RmsTracker::level() must be 0.0 immediately after overflow reset"
+        );
+        let mut level = 0.0_f32;
+        for _ in 0..4096 {
+            level = rms.update(0.5);
+        }
+        assert!(
+            level.is_finite() && (level - 0.5).abs() < 0.05,
+            "RmsTracker failed to recover after seeded overflow: level={level}"
+        );
 
         let mut rms = RmsTracker::new(44_100.0, 0.03);
         rms.rms_sq = f32::from_bits(1);

@@ -297,6 +297,9 @@ impl ScoringEngine {
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
         match name {
             "a4_hz" | "reference" => self.tuning.set_param("a4_hz", value),
             "transpose" => self.tuning.set_param("transpose", value),
@@ -835,6 +838,44 @@ mod tests {
         let mut right = [0.25_f32; 8];
         engine.process(&mut left, &mut right);
         assert!(left.iter().chain(right.iter()).all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn set_param_ignores_non_finite_values() {
+        let mut engine = ScoringEngine::new(44100.0);
+        engine.set_param("instrument", 1.0); // 4-string bass
+        engine.set_param("poly", 1.0);
+        engine.set_param("mute", 1.0);
+        engine.set_param("tone", 1.0);
+        assert_eq!(engine.poly.string_count(), 4);
+
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            engine.set_param("instrument", poison);
+            engine.set_param("poly", poison);
+            engine.set_param("mute", poison);
+            engine.set_param("tone", poison);
+
+            assert_eq!(
+                engine.poly.string_count(),
+                4,
+                "instrument clobbered by non-finite {poison:?}"
+            );
+            assert!(
+                engine.poly.enabled,
+                "poly disabled by non-finite {poison:?}"
+            );
+            assert!(engine.mute_output, "mute disabled by non-finite {poison:?}");
+            let mut tone_peak = 0.0_f32;
+            for _ in 0..64 {
+                let s = engine.tone.tick();
+                assert!(s.is_finite());
+                tone_peak = tone_peak.max(s.abs());
+            }
+            assert!(
+                tone_peak > 0.01,
+                "tone disabled by non-finite {poison:?} (peak={tone_peak})"
+            );
+        }
     }
 
     /// Regression (PR #513 review): with a fixed 4096-sample window the

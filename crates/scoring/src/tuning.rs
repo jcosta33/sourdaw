@@ -46,13 +46,21 @@ impl TuningSystem {
             return (A4_MIDI_NOTE as i32, 9, 4, 0.0); // default A4
         }
 
+        let ratio = freq / self.a4_hz;
+        if !ratio.is_finite() || ratio <= 0.0 {
+            return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
+        }
+
         // Continuous MIDI note number relative to A4=69
-        let semitones_from_a4 = SEMITONES_PER_OCTAVE * (freq / self.a4_hz).log2();
+        let semitones_from_a4 = SEMITONES_PER_OCTAVE * ratio.log2();
         let midi_continuous = A4_MIDI_NOTE + semitones_from_a4;
 
         // Apply transpose and capo
         let adjusted =
             midi_continuous - self.transpose_semitones as f32 - self.capo_semitones as f32;
+        if !adjusted.is_finite() {
+            return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
+        }
 
         // Nearest note on the *tempered* grid. Rounding `adjusted` alone picks
         // the nearest note of an untempered 12-TET, which is the wrong note
@@ -307,6 +315,27 @@ mod tests {
                 cents, 0.0,
                 "non-finite frequency {poison:?} returned non-zero cents {cents}"
             );
+        }
+    }
+
+    #[test]
+    fn tiny_subnormal_frequency_falls_back_to_a4_without_overflow() {
+        for a4 in [440.0_f32, 490.0_f32] {
+            let mut tuning = TuningSystem::new();
+            tuning.set_param("a4_hz", a4);
+            for bits in [1_u32, 220_u32] {
+                let freq = f32::from_bits(bits);
+                let (midi, note_index, octave, cents) = tuning.map_frequency(freq);
+                assert_eq!(
+                    (midi, note_index, octave),
+                    (69, 9, 4),
+                    "subnormal freq bits={bits} at a4={a4} did not fall back to A4"
+                );
+                assert!(
+                    cents.is_finite() && cents == 0.0,
+                    "subnormal freq bits={bits} at a4={a4} returned cents={cents}"
+                );
+            }
         }
     }
 
