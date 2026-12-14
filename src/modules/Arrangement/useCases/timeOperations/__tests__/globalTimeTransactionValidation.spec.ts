@@ -61,6 +61,7 @@ vi.mock('../../../stores/markerStore', async (importOriginal) => {
 });
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { createUndoableGlobalTimeOperation } from '../createUndoableGlobalTimeOperation';
 import { executeGlobalTimeOperation } from '../executeGlobalTimeOperation';
 import { setTimeOperationDependencies, type TimeOperationDependencies } from '../timeOperationDependencies';
 
@@ -104,6 +105,9 @@ function createClip(input: {
     type?: 'audio' | 'midi';
     audioOffsetBeats?: number;
     midiOffsetBeats?: number;
+    loopEnabled?: boolean;
+    loopLength?: number;
+    loopOriginBeat?: number;
 }) {
     return {
         id: input.id,
@@ -114,6 +118,9 @@ function createClip(input: {
         type: input.type ?? 'midi',
         ...(input.audioOffsetBeats === undefined ? {} : { audioOffsetBeats: input.audioOffsetBeats }),
         ...(input.midiOffsetBeats === undefined ? {} : { midiOffsetBeats: input.midiOffsetBeats }),
+        ...(input.loopEnabled === undefined ? {} : { loopEnabled: input.loopEnabled }),
+        ...(input.loopLength === undefined ? {} : { loopLength: input.loopLength }),
+        ...(input.loopOriginBeat === undefined ? {} : { loopOriginBeat: input.loopOriginBeat }),
         fadeInBeats: 0,
         fadeOutBeats: 0,
         gain: 1,
@@ -624,6 +631,144 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
         const next = mocks.trackState.value as { tracks: Array<{ clips: Array<Record<string, unknown>> }> };
         expect(next.tracks[0]!.clips).toEqual([before, { ...after, startBeat: 7, endBeat: 10 }]);
     });
+
+    it('insert splits a straddling audio clip and shifts subsequent clips (#5449)', () => {
+        const straddler = createClip({
+            id: 'straddler',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetBeats: 0,
+        });
+        const afterClip = createClip({ id: 'after', trackId: 'track-2', startBeat: 8, endBeat: 12, type: 'audio' });
+        setStates({
+            tracks: [createTrack('track-1', 'audio', [straddler]), createTrack('track-2', 'audio', [afterClip])],
+        });
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+        registerDependencies({
+            automation: createHandle('automation', false),
+            transport: createHandle('transport', false),
+            midi: createHandle('midi', false),
+        });
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 4 } });
+        expect(result.status).toBe('applied');
+        if (result.status !== 'applied') {
+            throw new Error('Expected an applied insert');
+        }
+        const expectedTrack1After = [
+            {
+                ...straddler,
+                endBeat: 4,
+                name: 'straddler (L)',
+                audioOffsetSeconds: 0,
+                audioUnwrappedOffsetSeconds: 0,
+            },
+            {
+                ...straddler,
+                id: 'clip-it-bbbbbbbb',
+                startBeat: 8,
+                endBeat: 20,
+                name: 'straddler (R)',
+                audioOffsetBeats: 4,
+                audioOffsetSeconds: 2,
+                audioUnwrappedOffsetSeconds: 2,
+            },
+        ];
+        const expectedTrack2After = [{ ...afterClip, startBeat: 12, endBeat: 16 }];
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Array<Record<string, unknown>> }> };
+        expect(next.tracks[0]!.clips).toEqual(expectedTrack1After);
+        expect(next.tracks[1]!.clips).toEqual(expectedTrack2After);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
+        transaction.undo();
+        const undone = mocks.trackState.value as { tracks: Array<{ clips: Array<Record<string, unknown>> }> };
+        expect(undone.tracks[0]!.clips).toEqual([straddler]);
+        expect(undone.tracks[1]!.clips).toEqual([afterClip]);
+
+        transaction.redo();
+        const redone = mocks.trackState.value as { tracks: Array<{ clips: Array<Record<string, unknown>> }> };
+        expect(redone.tracks[0]!.clips).toEqual(expectedTrack1After);
+        expect(redone.tracks[1]!.clips).toEqual(expectedTrack2After);
+    });
+
+    it('insert preserves loop region and cut phase on a looped straddling audio clip', () => {
+        const straddler = createClip({
+            id: 'looped',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 0,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [straddler])] });
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+        registerDependencies();
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 5, durationBeats: 4 } });
+        expect(result.status).toBe('applied');
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Array<Record<string, unknown>> }> };
+        expect(next.tracks[0]!.clips).toEqual([
+            {
+                ...straddler,
+                endBeat: 5,
+                name: 'looped (L)',
+                audioOffsetSeconds: 0,
+                audioUnwrappedOffsetSeconds: 0,
+                audioLoopStartSeconds: 0,
+                audioLoopPassEntrySeconds: 0,
+                audioLoopPassOriginBeat: 0,
+            },
+            {
+                ...straddler,
+                id: 'clip-it-dddddddd',
+                startBeat: 9,
+                endBeat: 20,
+                name: 'looped (R)',
+                audioOffsetBeats: 5,
+                loopOriginBeat: 4,
+                loopLength: 4,
+                audioOffsetSeconds: 0.5,
+                audioUnwrappedOffsetSeconds: 2.5,
+                audioLoopStartSeconds: 0,
+                audioLoopPassEntrySeconds: 0,
+                audioLoopPassOriginBeat: 4,
+            },
+        ]);
+    });
+
+    it('insert keeps a straddling MIDI clip lengthened in place rather than splitting it', () => {
+        const midiStraddler = createClip({ id: 'midi-straddler', startBeat: 0, endBeat: 16, type: 'midi' });
+        setStates({ tracks: [createTrack('track-1', 'midi', [midiStraddler])] });
+        registerDependencies();
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 4 } });
+        expect(result.status).toBe('applied');
+        if (result.status !== 'applied') {
+            throw new Error('Expected an applied insert');
+        }
+        expect(result.replayPlan.clips).toEqual([]);
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Array<Record<string, unknown>> }> };
+        expect(next.tracks[0]!.clips).toEqual([{ ...midiStraddler, endBeat: 20 }]);
+    });
+
+    it('rejects insert cleanly when splitting a straddling audio clip overflows audioOffsetBeats', () => {
+        const overflow = createClip({
+            id: 'overflow',
+            startBeat: 0,
+            endBeat: 1e308,
+            type: 'audio',
+            audioOffsetBeats: 1e308,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [overflow])] });
+        const deps = registerDependencies();
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 9e307, durationBeats: 1 } });
+        expect(result).toEqual(REJECTED);
+        expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+    });
 });
 
 describe('executeGlobalTimeOperation marker section geometry (applied paths)', () => {
@@ -898,6 +1043,89 @@ describe('executeGlobalTimeOperation supplied replay plan validation', () => {
             },
         });
         expect(result).toEqual(REJECTED);
+    });
+
+    it('reuses the supplied replayPlan targetClipId deterministically for insert splitting a straddling audio clip', () => {
+        const straddler = createClip({
+            id: 'straddler',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetBeats: 0,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [straddler])] });
+        const uuidSpy = vi.spyOn(crypto, 'randomUUID');
+        const deps = registerDependencies();
+
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+            replayPlan: {
+                version: 1,
+                operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+                clips: [
+                    {
+                        role: 'insert-right',
+                        sourceTrackId: 'track-1',
+                        sourceClipId: 'straddler',
+                        targetClipId: 'clip-replayed-r',
+                    },
+                ],
+                midi: deps.midi.replayPlan,
+            },
+        });
+
+        expect(result.status).toBe('applied');
+        expect(uuidSpy).not.toHaveBeenCalled();
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Array<Record<string, unknown>> }> };
+        expect(next.tracks[0]!.clips.map((clip) => clip.id)).toEqual(['straddler', 'clip-replayed-r']);
+    });
+
+    it('rejects a supplied insert replayPlan with a colliding targetClipId or mismatched role', () => {
+        const straddler = createClip({
+            id: 'straddler',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetBeats: 0,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [straddler])] });
+        const deps = registerDependencies();
+
+        const colliding = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+            replayPlan: {
+                version: 1,
+                operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+                clips: [
+                    {
+                        role: 'insert-right',
+                        sourceTrackId: 'track-1',
+                        sourceClipId: 'straddler',
+                        targetClipId: 'straddler',
+                    },
+                ],
+                midi: deps.midi.replayPlan,
+            },
+        });
+        expect(colliding).toEqual(REJECTED);
+
+        const wrongRole = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+            replayPlan: {
+                version: 1,
+                operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+                clips: [
+                    {
+                        role: 'delete-right',
+                        sourceTrackId: 'track-1',
+                        sourceClipId: 'straddler',
+                        targetClipId: 'clip-replayed-r',
+                    },
+                ],
+                midi: deps.midi.replayPlan,
+            },
+        });
+        expect(wrongRole).toEqual(REJECTED);
     });
 });
 

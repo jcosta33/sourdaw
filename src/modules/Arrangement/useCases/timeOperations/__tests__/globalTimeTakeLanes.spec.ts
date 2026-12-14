@@ -317,4 +317,67 @@ describe('global time operations retire take-lane state (#4520)', () => {
         expect(lanes[0]?.takes.map((take) => take.id)).toContain(compedTake.id);
         expect(lanes[0]?.activeCompRegions).toEqual([{ startBeat: 2, endBeat: 6, takeId: compedTake.id }]);
     });
+
+    it('splits takes and active comp regions across both fragments of a straddling audio clip on insert', () => {
+        setTracks([createClip({ id: 'straddler', startBeat: 0, endBeat: 16 })]);
+        const compedTake = createTake('straddler', 'Comped take', 0, 16);
+        const lane: TakeLane = {
+            ...createTakeLane('track-1'),
+            takes: [compedTake],
+            activeCompRegions: [{ startBeat: 0, endBeat: 16, takeId: compedTake.id }],
+        };
+        takeLaneStore.set({ lanes: [lane] });
+        registerIdleDependencies();
+
+        const initialResult = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+        });
+        const applied = requireApplied(initialResult);
+
+        const clipsAfter = liveTrackClips();
+        expect(clipsAfter.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['straddler', 0, 4],
+            [clipsAfter[1]!.id, 8, 20],
+        ]);
+        const rightClipId = clipsAfter[1]!.id;
+        const rightTakeId = `${compedTake.id}:time-delete-right:4:4`;
+
+        const lanesAfter = takeLaneStore.value?.lanes ?? [];
+        expect(lanesAfter[0]?.takes).toMatchObject([
+            { id: compedTake.id, clipId: 'straddler', startBeat: 0, endBeat: 4 },
+            { id: rightTakeId, clipId: rightClipId, startBeat: 8, endBeat: 20 },
+        ]);
+        expect(lanesAfter[0]?.activeCompRegions).toMatchObject([
+            { startBeat: 0, endBeat: 4, takeId: compedTake.id },
+            { startBeat: 8, endBeat: 20, takeId: rightTakeId },
+        ]);
+        expect(resolveClipsWithComping('track-1', [...clipsAfter]).map((f) => [f.id, f.startBeat, f.endBeat])).toEqual([
+            ['straddler', 0, 4],
+            [rightClipId, 8, 20],
+        ]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: applied });
+        transaction.undo();
+
+        expect(liveTrackClips().map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([['straddler', 0, 16]]);
+        expect(takeLaneStore.value?.lanes[0]?.takes).toEqual([compedTake]);
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toEqual([
+            { startBeat: 0, endBeat: 16, takeId: compedTake.id },
+        ]);
+
+        transaction.redo();
+
+        expect(liveTrackClips().map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['straddler', 0, 4],
+            [rightClipId, 8, 20],
+        ]);
+        expect(takeLaneStore.value?.lanes[0]?.takes).toMatchObject([
+            { id: compedTake.id, clipId: 'straddler', startBeat: 0, endBeat: 4 },
+            { id: rightTakeId, clipId: rightClipId, startBeat: 8, endBeat: 20 },
+        ]);
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toMatchObject([
+            { startBeat: 0, endBeat: 4, takeId: compedTake.id },
+            { startBeat: 8, endBeat: 20, takeId: rightTakeId },
+        ]);
+    });
 });
