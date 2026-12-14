@@ -22,6 +22,11 @@ for (const { kit } of TOASTER_PRESETS) {
         }
     }
 }
+const legacyKit = fromToasterKitState(undefined);
+if (legacyKit.pads[14]?.engineType !== 'perc-generic') {
+    throw new Error('Legacy pad 14 must use perc-generic');
+}
+cases.set('perc-generic', { kit: legacyKit, pad: 14 });
 
 function render(kit: ToasterKit, pad: number, name: string, value: number): Float32Array {
     const engine = new ToasterInstance(48_000, kit.pads.length);

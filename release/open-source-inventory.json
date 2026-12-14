@@ -1687,7 +1687,7 @@
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/BuiltinSynthLayout.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx",
-                "src/modules/Toaster/repositories/toasterPresets.ts",
+                "src/modules/Toaster/repositories/toasterFactoryKit.ts",
                 "src/modules/WorkspaceShell/models/DevicePanelByDeviceType.ts",
                 "src/utils/builtinDeviceTypes.ts",
                 "src/utils/devicePatchPrecedence.ts"
@@ -2657,14 +2657,14 @@
             "value": "TR-808",
             "paths": [
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
-                "src/modules/Toaster/repositories/toasterPresets.ts"
+                "src/modules/Toaster/repositories/toasterFactoryKit.ts"
             ]
         },
         {
             "value": "TR-909",
             "paths": [
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
-                "src/modules/Toaster/repositories/toasterPresets.ts"
+                "src/modules/Toaster/repositories/toasterFactoryKit.ts"
             ]
         },
         {

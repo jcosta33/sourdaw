@@ -123,7 +123,10 @@ describe('toasterKitState codec', () => {
         const fresh = fromToasterKitState(createDefaultToasterDeviceState());
         expect(fresh.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.475, 0.641, 0.514, 0.514, 0.589, 0.641]);
         expect(fresh.pads.slice(6, 14).map((pad) => pad.volume)).toEqual(Array(8).fill(0.8));
-        expect(fresh.pads.slice(14).map((pad) => pad.volume)).toEqual([0.4, 0.4]);
+        expect(fresh.pads[14]?.name).toBe('FM Block');
+        expect(fresh.pads[14]?.volume).toBeCloseTo(0.12, 10);
+        expect(fresh.pads[15]?.name).toBe('FM Bell');
+        expect(fresh.pads[15]?.volume).toBeCloseTo(0.208, 10);
         expect(fromToasterKitState(undefined).pads[0]?.volume).toBe(0.8);
         expect(
             fromToasterKitState(undefined)

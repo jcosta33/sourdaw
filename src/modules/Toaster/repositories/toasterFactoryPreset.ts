@@ -8,24 +8,16 @@ import {
 
 import { DEFAULT_TOASTER_TAIL_GAIN, withFactoryPercussionTailGain } from './toasterFactoryPercussionTailGain';
 
+// Overlap sweeps at 44.1, 48 and 96 kHz set pair gains while preserving their balance.
 const FACTORY_ACCENT_GAINS: Record<string, number> = {
     init: DEFAULT_TOASTER_TAIL_GAIN,
     '808-classic': 0.5,
     '909-punchy': 0.5,
-    'trap-heavy': 0.85,
-    'lofi-crust': 0.75,
-    'house-classic': 0.5,
-    industrial: 0.65,
-    'ambient-perc': 0.5,
     reggaeton: 0.5,
-    'acoustic-bread': 0.65,
-    'edm-festival': 0.65,
-    'jazz-brush': 0.75,
     'cinematic-perc': 0.5,
-    'garage-2step': 0.3,
-    afrobeat: 0.4,
+    afrobeat: 0.5,
     'glitch-bread': 0.5,
-    'latin-bread': 0.65,
+    'latin-bread': 0.5,
 };
 
 export function createToasterFactoryKit(id: string, name: string, overrides: Partial<ToasterKit>): ToasterKit {

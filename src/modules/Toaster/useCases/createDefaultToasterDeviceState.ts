@@ -5,6 +5,7 @@ import {
     withAuthoredDefaultPadVoicing,
 } from '../models/ToasterKit';
 import { toToasterKitState } from '../models/ToasterKitState';
+import { createAuthoredPercussionPair } from '../models/ToasterPercussionVoicings';
 import {
     DEFAULT_TOASTER_TAIL_GAIN,
     withFactoryPercussionTailGain,
@@ -18,7 +19,7 @@ export function createDefaultToasterDeviceState(): ReturnType<typeof toToasterKi
         modalVoicing: 'named',
         voiceCalibration: BALANCED_TOASTER_VOICES,
         percussionShaping: true,
-        pads: kit.pads.map(withAuthoredDefaultPadVoicing),
+        pads: [...kit.pads.slice(0, -2).map(withAuthoredDefaultPadVoicing), ...createAuthoredPercussionPair()],
     });
     return toToasterKitState(withFactoryPercussionTailGain(authored, DEFAULT_TOASTER_TAIL_GAIN));
 }
