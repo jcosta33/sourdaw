@@ -546,6 +546,68 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(slowed[0], { when: 4.75, offset: 0.375, duration: 0.625 });
             expect(slowed[0]!.playbackRate.value).toBe(0.5);
         });
+
+        it('rejoins an unlooped short-buffer clip at the playhead when stretch ratio slows after onended', () => {
+            const shortBuffer = { duration: 1 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-1' ? shortBuffer : null
+            );
+
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 9.6, 0, { stretchMode: 'timestretch', stretchRatio: 2 })];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 9.6, 0, { stretchMode: 'timestretch', stretchRatio: 0.5 })];
+            const rejoined = steadyWindow(playback, 9.5);
+
+            expect(rejoined).toHaveLength(1);
+            expectStart(rejoined[0], { when: 4.75, offset: 0.375, duration: 0.025 });
+            expect(rejoined[0]!.playbackRate.value).toBe(0.5);
+            expect(steadyWindow(playback, 9.7)).toEqual([]);
+        });
+
+        it('rejoins the current loop iteration at the playhead when stretch ratio slows after earlier passes ended', () => {
+            const shortBuffer = { duration: 0.5 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-1' ? shortBuffer : null
+            );
+
+            const playback = newPlayback();
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 0.75,
+                    stretchMode: 'timestretch',
+                    stretchRatio: 2,
+                }),
+            ];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+            sources[0]!.onended?.();
+
+            const iter1Started = steadyWindow(playback, 8.55);
+            expect(iter1Started).toHaveLength(1);
+            iter1Started[0]!.onended?.();
+
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 0.75,
+                    stretchMode: 'timestretch',
+                    stretchRatio: 0.5,
+                }),
+            ];
+            const rejoined = steadyWindow(playback, 9.4);
+
+            expect(rejoined).toHaveLength(2);
+            expectStart(rejoined[0], { when: 4.7, offset: 0.1625, duration: 0.025 });
+            expect(rejoined[0]!.playbackRate.value).toBe(0.5);
+            expectStart(rejoined[1], { when: 4.75, offset: 0, duration: 0.1875 });
+            expect(rejoined[1]!.playbackRate.value).toBe(0.5);
+            expect(steadyWindow(playback, 9.6)).toEqual([]);
+        });
     });
 
     describe('a cut on one track rejoins its replacement on another', () => {

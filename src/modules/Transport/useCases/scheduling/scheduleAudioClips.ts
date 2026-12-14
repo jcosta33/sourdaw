@@ -203,6 +203,77 @@ function cutSupersededParts(
     return cutAny;
 }
 
+type ScheduledPartMeta = {
+    trackId: string;
+    clipId: string;
+    partKey: string;
+};
+
+const scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartMeta>>();
+
+function recordScheduledPartKey(
+    scheduledAudioClipsSet: Set<string>,
+    scheduledKey: string,
+    meta: ScheduledPartMeta
+): void {
+    let metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
+    if (!metadata) {
+        metadata = new Map();
+        scheduledPartMetadataBySet.set(scheduledAudioClipsSet, metadata);
+    }
+    metadata.set(scheduledKey, meta);
+}
+
+/**
+ * Retire dedup keys recorded for an earlier or faster source that already
+ * ended (`onended` emptied `activeAudioSources`) once the track's current
+ * resolution no longer holds that `partKey`. Returns true when a retired key's
+ * clip still has a playable cached part so the replacement rejoins at the
+ * playhead; never-emitted parts have no recorded key and stay unaffected.
+ */
+function retireSupersededKeys(
+    audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[],
+    scheduledAudioClipsSet: Set<string>
+): boolean {
+    const metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
+    if (!metadata || metadata.size === 0) {
+        return false;
+    }
+    const activeTrackKeys = new Map<string, Set<string>>();
+    const playableClipIds = new Set<string>();
+    for (const { track, parts } of audioTracks) {
+        const partKeys = new Set<string>();
+        for (const part of parts) {
+            const bufferId = playableAudioBufferId(part);
+            if (bufferId === null) {
+                continue;
+            }
+            partKeys.add(audioPartKey(part, bufferId));
+            if (getCachedAudioBuffer({ bufferId }) !== null) {
+                playableClipIds.add(part.id);
+            }
+        }
+        activeTrackKeys.set(track.id, partKeys);
+    }
+    let supersededPlayable = false;
+    for (const [scheduledKey, meta] of metadata) {
+        if (!scheduledAudioClipsSet.has(scheduledKey)) {
+            metadata.delete(scheduledKey);
+            continue;
+        }
+        const trackKeys = activeTrackKeys.get(meta.trackId);
+        if (!trackKeys || trackKeys.has(meta.partKey)) {
+            continue;
+        }
+        scheduledAudioClipsSet.delete(scheduledKey);
+        metadata.delete(scheduledKey);
+        if (playableClipIds.has(meta.clipId)) {
+            supersededPlayable = true;
+        }
+    }
+    return supersededPlayable;
+}
+
 /** One scheduling pass's view of one audio track. */
 type TrackAudioEmission = {
     trackId: string;
@@ -481,6 +552,11 @@ function emitAudioPart(
             continue;
         }
         scheduledAudioClipsSet.add(scheduledIterationKey);
+        recordScheduledPartKey(scheduledAudioClipsSet, scheduledIterationKey, {
+            trackId,
+            clipId: clip.id,
+            partKey: clipKey,
+        });
         strip ??= ensureTrackStrip(trackId);
         const partTag: ScheduledPartTag = {
             trackId,
@@ -838,18 +914,20 @@ export function scheduleAudioClips(
     }
 
     // A steady-state window opens one look-ahead past the playhead, so what an
-    // edit put in place of a cut source can still sound between the playhead
-    // and the window start, where the window never looks: a replacement ending
-    // there, or a looping part's current pass, would stay silent until its
-    // end. After a cut, each part is therefore emitted over a window opening
-    // at the playhead, which admits it only if it still sounds there and joins
-    // it through the late branch; the dedup set keeps every part an earlier
-    // pass emitted from starting again. A window that floors to its own start
-    // (a wrap handover or landing) holds nothing before it to rejoin, and a
-    // pass that cut nothing leaves the window rules alone. The scheduler can
-    // retire a MIDI owner after an awaited rack emission and report that
-    // transition here; direct callers still have their superseded owner here,
-    // so detect it without changing the replacement-onset retirement below.
+    // edit put in place of a cut or superseded retired source can still sound
+    // between the playhead and the window start, where the window never looks:
+    // a replacement ending there, or a looping part's current pass, would stay
+    // silent until its end. After a cut or retiring a superseded key, each part
+    // is therefore emitted over a window opening at the playhead, which admits
+    // it only if it still sounds there and joins it through the late branch;
+    // the dedup set keeps every part an earlier pass emitted from starting
+    // again. A window that floors to its own start (a wrap handover or
+    // landing) holds nothing before it to rejoin, and a pass that neither cut
+    // nor retired a superseded playable part leaves the window rules alone. The
+    // scheduler can retire a MIDI owner after an awaited rack emission and
+    // report that transition here; direct callers still have their superseded
+    // owner here, so detect it without changing the replacement-onset
+    // retirement below.
     const supersededOwnerPresent = retireSupersededMidiMedia(
         unfrozenTracks,
         ctx,
@@ -858,8 +936,9 @@ export function scheduleAudioClips(
         activeAudioSources,
         'detect'
     );
+    const retiredSuperseded = retireSupersededKeys(audioTracks, scheduledAudioClipsSet);
     const rejoinsAtPlayhead =
-        (cutAny || options.mediaOwnerTransition || supersededOwnerPresent) &&
+        (cutAny || retiredSuperseded || options.mediaOwnerTransition || supersededOwnerPresent) &&
         !floorsToWindowStart &&
         accumulatedPosition < fromBeat;
 
