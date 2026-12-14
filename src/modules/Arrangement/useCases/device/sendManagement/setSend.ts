@@ -11,6 +11,8 @@ import { getTrackById } from '../../../repositories/track/getTrackById';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { getTrackEligibility } from '../../../stores/trackEligibility';
 
+import { ensureSendTargetLiveStrip } from './ensureSendTargetLiveStrip';
+
 type SetSendOptions = {
     deferRuntimeEffect?: boolean;
 };
@@ -89,6 +91,7 @@ export function setSend(
         if (runtimeEffectFinalized) {
             return;
         }
+        ensureSendTargetLiveStrip(trackId, busId);
         engineSetSend(trackId, busId, level, resolvedPreFader);
         runtimeEffectFinalized = true;
     }
@@ -98,6 +101,7 @@ export function setSend(
             engineRemoveSend(trackId, busId);
             return;
         }
+        ensureSendTargetLiveStrip(trackId, busId);
         engineSetSend(trackId, busId, committedSend.level, committedSend.preFader);
     }
     if (options.deferRuntimeEffect) {

@@ -1,0 +1,346 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+await vi.hoisted(async () => {
+    const { createMockAudioContext, createMockAudioNode } = await import('#/helpers/__tests__/audioContext.mock');
+    vi.stubGlobal('AudioContext', createMockAudioContext);
+    vi.stubGlobal('AudioWorkletNode', function MockAudioWorkletNode(this: object) {
+        Object.assign(this, createMockAudioNode('audio-worklet'));
+    });
+});
+
+import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { defaultSoloModeState, soloModeStore } from '../../../../stores/soloModeStore';
+import { trackStore } from '../../../../stores/trackStore';
+import { ArrangementEventBus, setArrangementEventBus } from '../../../arrangementEventBus';
+import { getArrangementHandlers } from '../../../getArrangementHandlers';
+import { createTrack } from '../../../../models/Track';
+import { projectTrackToLiveStrip } from '../../../projectTrackToLiveStrip';
+import { restoreTrackSnapshot } from '../../../restoreTrackSnapshot';
+import {
+    configureAudioDeviceRuntimeSink,
+    configureRuntimeGraphProjectRevisionValidator,
+    configureRuntimeGraphTopologyValidator,
+    readAudioEngine,
+} from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+} from '#/modules/Command/useCases';
+import { createCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { sidechainStore } from '#/modules/Routing/stores';
+import { sendTargetStripProjection, setSend } from '#/modules/Routing/useCases';
+import { ensureTrackStrips } from '#/modules/Transport/useCases';
+
+fillAudioEngineToken();
+const audioEngine = readAudioEngine();
+
+class NoopArrangementEventBus extends ArrangementEventBus {
+    async emit(): Promise<void> {}
+}
+
+const noActionHistoryMetadataPort = {
+    record: () => [],
+    markReverted: () => ({ status: 'unavailable' as const }),
+    clear: () => undefined,
+};
+
+describe('send bus master routing integration', () => {
+    const originalContextProperties = Object.getOwnPropertyDescriptors(audioEngine.context);
+    let edges: Map<object, Set<unknown>>;
+
+    beforeEach(() => {
+        fillAudioEngineToken();
+        fillCommandRegisteredPorts();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        configureAutomergeStoragePort(null);
+        audioEngine.resetGraph();
+        configureAudioEngineRuntime();
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        setArrangementEventBus(new NoopArrangementEventBus());
+        soloModeStore.set({ ...defaultSoloModeState, soloMode: 'sip' });
+        sidechainStore.set({ routes: [] });
+
+        edges = new Map();
+        const platform = audioEngine.context as unknown as Record<string, unknown>;
+        const freshContext = createMockAudioContext();
+
+        for (const method of [
+            'createGain',
+            'createStereoPanner',
+            'createAnalyser',
+            'createBiquadFilter',
+            'createDelay',
+        ] as const) {
+            const createNode = freshContext[method] as (...args: unknown[]) => Record<string, unknown>;
+            platform[method] = (...args: unknown[]) => {
+                const node = createNode(...args);
+                if (node && typeof node.connect === 'function' && typeof node.disconnect === 'function') {
+                    const prevConnect = node.connect as (
+                        destination: AudioNode | AudioParam,
+                        output?: number,
+                        input?: number
+                    ) => unknown;
+                    const prevDisconnect = node.disconnect as (
+                        destination?: AudioNode | number,
+                        output?: number,
+                        outputIndex?: number
+                    ) => unknown;
+                    node.connect = (destination: AudioNode | AudioParam, output = 0, input = 0) => {
+                        let set = edges.get(node);
+                        if (!set) {
+                            set = new Set();
+                            edges.set(node, set);
+                        }
+                        set.add(destination);
+                        return prevConnect(destination, output, input);
+                    };
+                    node.disconnect = (destination?: AudioNode | number, output?: number, outputIndex?: number) => {
+                        if (destination === undefined) {
+                            edges.delete(node);
+                        } else if (typeof destination === 'object') {
+                            edges.get(node)?.delete(destination);
+                        }
+                        return prevDisconnect(destination, output, outputIndex);
+                    };
+
+                    for (const propName of Object.getOwnPropertyNames(node)) {
+                        const param = node[propName];
+                        if (param && typeof param === 'object' && 'setValueAtTime' in param) {
+                            const audioParam = param as Record<string, unknown> & { value: number };
+                            for (const paramMethod of [
+                                'setValueAtTime',
+                                'setTargetAtTime',
+                                'linearRampToValueAtTime',
+                            ] as const) {
+                                const prevParamMethod = audioParam[paramMethod];
+                                if (typeof prevParamMethod === 'function') {
+                                    audioParam[paramMethod] = (...paramArgs: unknown[]) => {
+                                        if (typeof paramArgs[0] === 'number') {
+                                            audioParam.value = paramArgs[0];
+                                        }
+                                        return (prevParamMethod as (...a: unknown[]) => unknown)(...paramArgs);
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+                return node;
+            };
+        }
+    });
+
+    afterEach(() => {
+        Object.defineProperties(audioEngine.context, originalContextProperties);
+        audioEngine.resetGraph();
+        sendTargetStripProjection.configure(null);
+        configureRuntimeGraphProjectRevisionValidator(null);
+        configureRuntimeGraphTopologyValidator(null);
+        audioEngine.setUseCaseDeviceCollaborators(null);
+        restoreTrackSnapshot({ tracks: [], selectedTrackId: null });
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        clearHandlerRegistry();
+        vi.restoreAllMocks();
+    });
+
+    it('routes a newly created bus send target through Master before Play or reopen and preserves transfer on cold reopen', async () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+        master.gain = 0.8;
+        master.outputId = 'hw_out';
+
+        const fermenter = createTrack({ id: 'fermenter', name: 'Fermenter', kind: 'midi', withoutDefaultDevice: true });
+        fermenter.gain = 0.8;
+        fermenter.outputId = 'master';
+
+        restoreTrackSnapshot({ tracks: [master, fermenter], selectedTrackId: null });
+        flushAutomergeStorageWrites();
+
+        projectTrackToLiveStrip({ trackId: 'master' });
+        projectTrackToLiveStrip({ trackId: 'fermenter' });
+
+        await executeAppAction({ type: 'createBus', payload: { name: 'Bus 1', busId: 'bus-1' } });
+        await executeAppAction({
+            type: 'addSend',
+            payload: { trackId: 'fermenter', busId: 'bus-1', level: 0.5, preFader: true },
+        });
+
+        const busTrack = trackStore.value?.tracks.find((t) => t.id === 'bus-1');
+        expect(busTrack?.outputId).toBe('master');
+        expect(busTrack?.gain).toBe(0.8);
+
+        const busStrip = audioEngine.getTrackStrip('bus-1');
+        const masterStrip = audioEngine.getTrackStrip('master');
+        expect(busStrip).toBeDefined();
+        expect(masterStrip).toBeDefined();
+        expect(busStrip?.outputId).toBe('master');
+        expect(busStrip?.faderNode.gain.value).toBe(0.8);
+        expect(masterStrip?.faderNode.gain.value).toBe(0.8);
+
+        const carrierDestinations = edges.get(busStrip?.carrierGate as object);
+        expect(carrierDestinations?.has(masterStrip?.gainNode)).toBe(true);
+        expect(carrierDestinations?.has(audioEngine.masterGainNode)).toBe(false);
+
+        expect(ensureTrackStrips()).toMatchObject({ status: 'ready' });
+
+        audioEngine.resetGraph();
+        expect(ensureTrackStrips()).toMatchObject({ status: 'ready' });
+        const reopenedBusStrip = audioEngine.getTrackStrip('bus-1');
+        const reopenedMasterStrip = audioEngine.getTrackStrip('master');
+        expect(reopenedBusStrip?.outputId).toBe('master');
+        const reopenedCarrierDestinations = edges.get(reopenedBusStrip?.carrierGate as object);
+        expect(reopenedCarrierDestinations?.has(reopenedMasterStrip?.gainNode)).toBe(true);
+        expect(reopenedCarrierDestinations?.has(audioEngine.masterGainNode)).toBe(false);
+    });
+
+    it('projects the saved Master route when previewing a send before addSend commits', async () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+        master.gain = 0.8;
+        master.outputId = 'hw_out';
+
+        const fermenter = createTrack({ id: 'fermenter', name: 'Fermenter', kind: 'midi', withoutDefaultDevice: true });
+        fermenter.gain = 0.8;
+        fermenter.outputId = 'master';
+
+        restoreTrackSnapshot({ tracks: [master, fermenter], selectedTrackId: null });
+        flushAutomergeStorageWrites();
+
+        projectTrackToLiveStrip({ trackId: 'master' });
+        projectTrackToLiveStrip({ trackId: 'fermenter' });
+
+        await executeAppAction({ type: 'createBus', payload: { name: 'Bus 1', busId: 'bus-1' } });
+        setSend('fermenter', 'bus-1', 0.5, true);
+
+        const busStrip = audioEngine.getTrackStrip('bus-1');
+        const masterStrip = audioEngine.getTrackStrip('master');
+        expect(busStrip?.outputId).toBe('master');
+        const carrierDestinations = edges.get(busStrip?.carrierGate as object);
+        expect(carrierDestinations?.has(masterStrip?.gainNode)).toBe(true);
+        expect(carrierDestinations?.has(audioEngine.masterGainNode)).toBe(false);
+    });
+
+    it('preserves the distinction between saved Master routing and explicit Hardware Out on a routed Toaster pad send before and after reopen', async () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+        master.gain = 0.8;
+        master.outputId = 'hw_out';
+
+        const toasterParent = createTrack({
+            id: 'toaster-parent',
+            name: 'Toaster Parent',
+            kind: 'folder',
+            outputId: 'master',
+        });
+        toasterParent.devices = [
+            {
+                id: 'toaster-1',
+                name: 'Toaster',
+                type: 'toaster',
+                bypassed: false,
+                parameterValues: {},
+            },
+        ];
+
+        const padChild = createTrack({
+            id: 'pad-child',
+            name: 'Pad Child',
+            kind: 'midi',
+            parentId: toasterParent.id,
+            outputId: toasterParent.id,
+            withoutDefaultDevice: true,
+        });
+
+        const busMaster = createTrack({
+            id: 'bus-master',
+            name: 'Bus Master',
+            kind: 'bus',
+            withoutDefaultDevice: true,
+        });
+        busMaster.outputId = 'master';
+        const busHwOut = createTrack({ id: 'bus-hw', name: 'Bus HW', kind: 'bus', withoutDefaultDevice: true });
+        busHwOut.outputId = 'hw_out';
+
+        restoreTrackSnapshot({
+            tracks: [master, toasterParent, padChild, busMaster, busHwOut],
+            selectedTrackId: null,
+        });
+        flushAutomergeStorageWrites();
+
+        projectTrackToLiveStrip({ trackId: 'master' });
+        projectTrackToLiveStrip({ trackId: 'toaster-parent' });
+        projectTrackToLiveStrip({ trackId: 'pad-child' });
+
+        await executeAppAction({
+            type: 'muteTrack',
+            payload: { trackId: 'pad-child', muted: true, expectedMuted: false },
+        });
+        await executeAppAction({
+            type: 'addSend',
+            payload: { trackId: 'pad-child', busId: 'bus-master', level: 0.5, preFader: true },
+        });
+        await executeAppAction({
+            type: 'addSend',
+            payload: { trackId: 'pad-child', busId: 'bus-hw', level: 0.5, preFader: true },
+        });
+
+        const stripMaster = audioEngine.getTrackStrip('bus-master');
+        const stripHw = audioEngine.getTrackStrip('bus-hw');
+        const masterStrip = audioEngine.getTrackStrip('master');
+        const padStrip = audioEngine.getTrackStrip('pad-child');
+
+        expect(padStrip?.muted).toBe(true);
+        expect(padStrip?.postFaderGain.gain.value).toBe(0);
+
+        const preFaderSendTargets = Array.from(edges.get(padStrip?.preFaderSendGate as object) ?? []);
+        expect(preFaderSendTargets.some((node) => edges.get(node as object)?.has(stripMaster?.gainNode))).toBe(true);
+        expect(preFaderSendTargets.some((node) => edges.get(node as object)?.has(stripHw?.gainNode))).toBe(true);
+
+        expect(stripMaster?.outputId).toBe('master');
+        expect(stripHw?.outputId).toBe('hw_out');
+
+        const destMaster = edges.get(stripMaster?.carrierGate as object);
+        expect(destMaster?.has(masterStrip?.gainNode)).toBe(true);
+        expect(destMaster?.has(audioEngine.masterGainNode)).toBe(false);
+
+        const destHw = edges.get(stripHw?.carrierGate as object);
+        expect(destHw?.has(audioEngine.masterGainNode)).toBe(true);
+        expect(destHw?.has(masterStrip?.gainNode)).toBe(false);
+
+        audioEngine.resetGraph();
+        expect(ensureTrackStrips()).toMatchObject({ status: 'ready' });
+
+        const reopenedMaster = audioEngine.getTrackStrip('bus-master');
+        const reopenedHw = audioEngine.getTrackStrip('bus-hw');
+        const reopenedMasterStrip = audioEngine.getTrackStrip('master');
+
+        expect(reopenedMaster?.outputId).toBe('master');
+        expect(reopenedHw?.outputId).toBe('hw_out');
+
+        const reopenedDestMaster = edges.get(reopenedMaster?.carrierGate as object);
+        expect(reopenedDestMaster?.has(reopenedMasterStrip?.gainNode)).toBe(true);
+
+        const reopenedDestHw = edges.get(reopenedHw?.carrierGate as object);
+        expect(reopenedDestHw?.has(audioEngine.masterGainNode)).toBe(true);
+    });
+});

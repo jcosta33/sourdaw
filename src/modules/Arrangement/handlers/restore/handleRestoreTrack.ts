@@ -140,14 +140,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                 if (undoEntryId !== undefined) {
                     forgetDiscardedPluginStates(undoEntryId);
                 }
-                const effects: Array<() => void | Promise<void>> = [];
-                if (trackKind === 'bus') {
-                    effects.push(
-                        () => ensureBusStrip(alpha.payload.trackId),
-                        () => setBusGain(alpha.payload.trackId, trackGain)
-                    );
-                }
-                effects.push(
+                const effects: Array<() => void | Promise<void>> = [
                     () => {
                         projectTrackToLiveStrip({
                             trackId: alpha.payload.trackId,
@@ -155,6 +148,14 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                             activateDormantExternalPlugins: true,
                         });
                     },
+                ];
+                if (trackKind === 'bus') {
+                    effects.push(
+                        () => ensureBusStrip(alpha.payload.trackId),
+                        () => setBusGain(alpha.payload.trackId, trackGain)
+                    );
+                }
+                effects.push(
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
                     }),
@@ -174,20 +175,21 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     runtimeAuthority.guard(() => wireSidechainRoutes())();
                     return;
                 }
-                const effects: Array<() => void | Promise<void>> = [];
+                const effects: Array<() => void | Promise<void>> = [
+                    () => {
+                        projectTrackToLiveStrip({
+                            trackId: committedTrack.id,
+                            deferSidechainWiring: true,
+                            activateDormantExternalPlugins: true,
+                        });
+                    },
+                ];
                 if (committedTrack.kind === 'bus') {
                     effects.push(
                         () => ensureBusStrip(committedTrack.id),
                         () => setBusGain(committedTrack.id, committedTrack.gain)
                     );
                 }
-                effects.push(() => {
-                    projectTrackToLiveStrip({
-                        trackId: committedTrack.id,
-                        deferSidechainWiring: true,
-                        activateDormantExternalPlugins: true,
-                    });
-                });
                 for (const patch of routingPatches) {
                     if (committedState.tracks.some((track) => track.id === patch.trackId)) {
                         effects.push(() => {

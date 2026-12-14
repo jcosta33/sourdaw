@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     updateTrack: vi.fn(),
     engineSetSend: vi.fn(),
     engineRemoveSend: vi.fn(),
+    ensureSendTargetLiveStrip: vi.fn(),
     getAllSidechainRoutes: vi.fn(),
 }));
 
@@ -21,6 +22,10 @@ vi.mock('../../../../repositories/track/getAllTracks', () => ({
 
 vi.mock('../../../../repositories/track/updateTrack', () => ({
     updateTrack: mocks.updateTrack,
+}));
+
+vi.mock('../ensureSendTargetLiveStrip', () => ({
+    ensureSendTargetLiveStrip: mocks.ensureSendTargetLiveStrip,
 }));
 
 vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
@@ -71,18 +76,29 @@ describe('setSend', () => {
         const runtimeEffect = setSend('t1', 'bus1', 0.5, false, { deferRuntimeEffect: true });
 
         expect(mocks.updateTrack).toHaveBeenCalledWith('t1', expect.any(Function));
+        expect(mocks.ensureSendTargetLiveStrip).not.toHaveBeenCalled();
         expect(mocks.engineSetSend).not.toHaveBeenCalled();
         if (!runtimeEffect) {
             throw new Error('expected a deferred runtime effect');
         }
         runtimeEffect.afterCommit();
         runtimeEffect.afterCommit();
+        expect(mocks.ensureSendTargetLiveStrip).toHaveBeenCalledOnce();
+        expect(mocks.ensureSendTargetLiveStrip).toHaveBeenCalledWith('t1', 'bus1');
         expect(mocks.engineSetSend).toHaveBeenCalledOnce();
         expect(mocks.engineSetSend).toHaveBeenCalledWith('t1', 'bus1', 0.5, false);
+        expect(mocks.ensureSendTargetLiveStrip.mock.invocationCallOrder[0]).toBeLessThan(
+            mocks.engineSetSend.mock.invocationCallOrder[0]!
+        );
 
         source.sends = [{ busId: 'bus1', level: 0.7, preFader: true }];
         runtimeEffect.afterAmbiguousCommit();
+        expect(mocks.ensureSendTargetLiveStrip).toHaveBeenCalledTimes(2);
+        expect(mocks.ensureSendTargetLiveStrip).toHaveBeenLastCalledWith('t1', 'bus1');
         expect(mocks.engineSetSend).toHaveBeenLastCalledWith('t1', 'bus1', 0.7, true);
+        expect(mocks.ensureSendTargetLiveStrip.mock.invocationCallOrder[1]).toBeLessThan(
+            mocks.engineSetSend.mock.invocationCallOrder[1]!
+        );
     });
 
     it('updates an existing send maintaining preFader state', () => {

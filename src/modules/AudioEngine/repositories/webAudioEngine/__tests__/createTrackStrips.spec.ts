@@ -102,6 +102,22 @@ describe('createTrackStrips', () => {
         expect(runtimeGraph.current()).toBe(0);
     });
 
+    it('routes a newly created bus strip to master when a live master strip exists', () => {
+        const { strips, node } = createStrips();
+        strips.ensureTrackStrip('master');
+        strips.ensureBusStrip('bus-1');
+        expect(node('bus-1').strip.outputId).toBe('master');
+    });
+
+    it('preserves an explicit hw_out route when wrapping an already-initialized bus strip', () => {
+        const { strips, node } = createStrips();
+        strips.ensureTrackStrip('master');
+        strips.ensureTrackStrip('bus-hw');
+        strips.setTrackOutput('bus-hw', 'hw_out');
+        strips.ensureBusStrip('bus-hw');
+        expect(node('bus-hw').strip.outputId).toBe('hw_out');
+    });
+
     it('sweeps the removed strip routing, reroutes its sources to hw_out and takes its devices out', () => {
         const { strips, order, runtimeGraph, node } = createStrips();
         strips.ensureTrackStrip('target');
@@ -169,6 +185,20 @@ describe('createTrackStrips', () => {
 
         expect(ensureTrackStripThroughEngine).toHaveBeenCalledExactlyOnceWith('t1');
         expect(node('t1').setMute).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it('does not materialize bare strips for unmute or solo-gate updates on an absent strip', () => {
+        const engine: { strips?: ReturnType<typeof createTrackStrips> } = {};
+        const ensureTrackStripThroughEngine = vi.fn((trackId: string) => engine.strips?.ensureTrackStrip(trackId));
+        const { strips } = createStrips({ ensureTrackStripThroughEngine });
+        engine.strips = strips;
+
+        strips.setTrackMute('cold-bus', false);
+        strips.setTrackSoloGate('cold-bus', false);
+        strips.setTrackSoloGate('cold-bus', true);
+
+        expect(ensureTrackStripThroughEngine).not.toHaveBeenCalled();
+        expect(strips.trackNodes.has('cold-bus')).toBe(false);
     });
 
     it('refuses an output route to an absent destination and leaves the output alone', () => {

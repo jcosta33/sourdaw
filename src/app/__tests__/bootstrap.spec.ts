@@ -495,6 +495,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTimeOperationDependencies: setTimeOperationDependenciesMock,
     setVcaRuntimeProjectionDependencies: setVcaRuntimeProjectionDependenciesMock,
     getSongStructureHandlers: sentinelHandlers('SongStructure'),
+    ensureSendTargetLiveStrip: noop,
     runtimeGraphTopology: runtimeGraphTopologyMock,
 }));
 
@@ -828,6 +829,7 @@ vi.mock('#/modules/PunchRecording/useCases', () => ({
 
 vi.mock('#/modules/Routing/useCases', () => ({
     getRoutingHandlers: sentinelHandlers('NodeView'),
+    sendTargetStripProjection: { configure: noop, ensureTargetStrip: noop },
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
