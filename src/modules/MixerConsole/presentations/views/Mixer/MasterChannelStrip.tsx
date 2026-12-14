@@ -357,8 +357,10 @@ function createMasterGainClipboardActions(
         if (!observation || !observation.authority.isCurrent()) {
             return;
         }
+        let failed = false;
         const fail = (): void => {
-            if (observation.authority.isCurrent()) {
+            if (!failed && observation.authority.isCurrent()) {
+                failed = true;
                 notifyUser('Could not copy master gain to the clipboard.', 'error');
             }
         };
@@ -383,7 +385,7 @@ function createMasterGainClipboardActions(
                 return new Blob([`gain:${String(percent / 100)}`], { type: 'text/plain' });
             });
             // A platform rejection can occur before it consumes the promised data.
-            void payload.catch(() => undefined);
+            void payload.catch(fail);
             const item = new ClipboardItem({ 'text/plain': payload });
             void navigator.clipboard.write([item]).catch(fail);
         } catch {

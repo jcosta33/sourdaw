@@ -107,8 +107,9 @@ describe('QrInvite', () => {
         });
         expect(screen.getByText(/Copied/i)).toBeInTheDocument();
         await act(async () => {
-            old.reject(new Error('private'));
-            await old.promise.catch(() => undefined);
+            const error = new Error('private');
+            old.reject(error);
+            await expect(old.promise).rejects.toBe(error);
         });
         expect(screen.getByText(/Copied/i)).toBeInTheDocument();
         const { notifyUser } = await import('#/utils/Notification/notifyUser');

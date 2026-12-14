@@ -365,8 +365,9 @@ describe('CollaborationPanel', () => {
             expect(mocks.clipboardWriteText).toHaveBeenCalledWith('invite-copy');
             expect(screen.queryByRole('button', { name: 'Copied invite code' })).not.toBeInTheDocument();
             await act(async () => {
-                pending.reject(new Error('secret'));
-                await pending.promise.catch(() => undefined);
+                const error = new Error('secret');
+                pending.reject(error);
+                await expect(pending.promise).rejects.toBe(error);
             });
             expect(mocks.notifyUser).toHaveBeenCalledWith('Could not copy to the clipboard.', 'error');
             expect(screen.queryByRole('button', { name: 'Copied invite code' })).not.toBeInTheDocument();
