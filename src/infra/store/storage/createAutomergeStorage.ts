@@ -51,6 +51,8 @@ type AutomergeStorageMutationInput = {
     didApply?: () => void;
     isCurrent?: () => boolean;
     prepared?: PreparedStorageReuse;
+    decoderState?: AutomergeStorageDecoderState<unknown>;
+    onPublished?: () => void;
 };
 
 /**
@@ -987,6 +989,21 @@ function commitAutomergeStorageMutations(
         }
     };
     return runWithAutomergeStorageMutationOwner(owner, () => {
+        const decoderSnapshots = mutations.map((mutation) =>
+            mutation.decoderState
+                ? { decoderState: mutation.decoderState, snapshot: mutation.decoderState.capture() }
+                : null
+        );
+        let published = false;
+        const publishMutations = (): void => {
+            if (published) {
+                return;
+            }
+            published = true;
+            for (const mutation of mutations) {
+                mutation.onPublished?.();
+            }
+        };
         try {
             const input: AutomergeStoragePortMutationInput = {
                 docId: firstMutation.docId,
@@ -1055,6 +1072,7 @@ function commitAutomergeStorageMutations(
                     beforePublication: finishApplication,
                     onPublished: () => {
                         application.appliedChangeFn = true;
+                        publishMutations();
                         if (preparedCandidate !== undefined) {
                             const installed = performance.now();
                             performance.measure('automerge-storage-prepared-publication', {
@@ -1077,10 +1095,15 @@ function commitAutomergeStorageMutations(
                 }
             } else {
                 port.mutateDoc(input);
+                publishMutations();
             }
         } catch (error) {
             if (application.appliedChangeFn) {
+                publishMutations();
                 return { status: 'ambiguous', error };
+            }
+            for (const entry of decoderSnapshots.toReversed()) {
+                entry?.decoderState.restore(entry.snapshot);
             }
             return { status: 'rolled-back', error };
         }
@@ -1716,13 +1739,21 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (!document || !mutation) {
             throw new Error(`Automerge storage preview document is unavailable: ${docId}`);
         }
-        context.documents.set(
-            docId,
-            change(document, (draft) => {
+        const decoderSnapshot = options?.decoderState?.capture();
+        let updated: Doc<AutomergeStorageMutableDoc>;
+        try {
+            updated = change(document, (draft) => {
                 mutation.changeFn(draft);
-            })
-        );
+            });
+        } catch (error) {
+            if (options?.decoderState) {
+                options.decoderState.restore(decoderSnapshot);
+            }
+            throw error;
+        }
+        context.documents.set(docId, updated);
         context.values.set(previewIdentity, clonePreviewValue(value));
+        mutation.onPublished?.();
     };
 
     // Slot absence is still authoritative once hydrate has observed a document.
@@ -1883,6 +1914,21 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         // never carried.
         const crdtBaseValue = baseValue !== null && toCrdt ? toCrdt(baseValue) : baseValue;
 
+        const refreshDecoderOnPublish = options?.decoderState
+            ? (): void => {
+                  const publishedDoc = activeAutomergeStoragePreview
+                      ? activeAutomergeStoragePreview.documents.get(docId)
+                      : getAutomergeStoragePort()?.getDoc(docId);
+                  if (!publishedDoc) {
+                      return;
+                  }
+                  const decoded = decodeDocumentValue(publishedDoc);
+                  if (decoded === undefined) {
+                      hydrateMissing?.();
+                  }
+              }
+            : undefined;
+
         return {
             docId,
             key,
@@ -1946,6 +1992,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 absencePresentation = value === null ? 'null' : 'default';
             },
             isCurrent: execution?.isCurrent,
+            decoderState: options?.decoderState,
+            onPublished: refreshDecoderOnPublish,
         };
     };
 

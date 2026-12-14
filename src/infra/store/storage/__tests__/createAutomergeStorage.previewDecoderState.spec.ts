@@ -6,6 +6,7 @@ import {
     createAutomergeStorage,
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
+    runWithAutomergeStorageTransaction,
 } from '../createAutomergeStorage';
 
 type RootDocument = Record<string, unknown>;
@@ -137,5 +138,44 @@ describe('createAutomergeStorage preview scope decoder state', () => {
         flushAutomergeStorageWrites();
 
         expect(liveDocument[slotKey]).toEqual({ label: 'written', mirror: 'decoded:live' });
+    });
+
+    it('restores decoderState when a committed transaction rolls back and refreshes it on valid publish', () => {
+        const slotKey = 'decoder-state-transaction-rollback';
+        const { decoder, storage } = createStatefulAdapter(slotKey);
+        let liveDocument = documentWith(slotKey, 'live');
+        configureAutomergeStoragePort({
+            getDoc: () => liveDocument,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                liveDocument = change(liveDocument, (draft) => changeFn(draft));
+            },
+        });
+        storage.hydrate?.();
+        expect(decoder.remembered).toBe('decoded:live');
+
+        const rejected = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ label: 'rejected' });
+        });
+        rejected.validateDocument('root', () => {
+            decoder.remembered = 'mutated-during-change';
+            return 'reject commit';
+        });
+
+        expect(() => rejected.commit()).toThrow('reject commit');
+        expect(decoder.remembered).toBe('decoded:live');
+        rejected.abort();
+        expect(decoder.remembered).toBe('decoded:live');
+        expect(liveDocument[slotKey]).toEqual({ label: 'live' });
+
+        const accepted = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ label: 'published' });
+        });
+        accepted.validateDocument('root', () => null);
+        accepted.commit();
+
+        expect(liveDocument[slotKey]).toEqual({ label: 'published', mirror: 'decoded:live' });
+        expect(decoder.remembered).toBe('decoded:published');
     });
 });
