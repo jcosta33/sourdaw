@@ -72,6 +72,8 @@ Never on an RT-adjacent path: unbounded allocation, locks, DOM/React updates, fi
 
 **Enforced by:** review only.
 
+Built-in worklets with terminal render-fault handling use one per-instance preallocated record with fixed text and code and the corrected quantum frame. Latch before posting once. The browser serializes that bounded record, and later quanta do not allocate fault data or flood messages. Effects use their existing dry fallback on the faulting quantum. Instruments silence partial output. Offline-only timing faults, such as a missed Faust render quantum, retain their explicit exceptions.
+
 ### 8. Engine executes; project truth decides
 
 - **Engine owns:** live graph, schedule windows, playhead execution, meter accumulators.

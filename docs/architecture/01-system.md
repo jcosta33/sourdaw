@@ -106,6 +106,8 @@ Nothing on the real-time audio path may:
 
 All state read by the audio callback or equivalent RT path must be prepared ahead of time and handed off through RT-safe mechanisms.
 
+Built-in worklets with terminal render-fault handling latch the affected processor and post one bounded, preallocated fault record with the corrected quantum frame. Browser message serialization is the one bounded fault notification. The callback does not format the thrown value or allocate a new record per quantum. Effects use their existing dry fallback on the faulting quantum and instruments silence partial output. Offline-only timing faults, such as a missed Faust render quantum, retain their explicit exceptions.
+
 ### 3.2 The project model is the source of truth
 
 All persistent, serializable, undoable state lives in the project model.
