@@ -27,6 +27,20 @@ its required ledger, and module tiers compare the reasoned allowances in its man
 | types                   | `scripts/boundaries/dependency-cruiser.types.cjs`        | type-only-specific duplicate boundary rules             |
 | tests                   | `scripts/boundaries/dependency-cruiser.tests.cjs`        | test-inclusive barrel boundaries                        |
 
+## Module direction and runtime coupling
+
+Trace the invoking code, the imported export and the operation it reaches to establish where
+responsibility and runtime coupling live. The module tiers gate excludes edges with a
+presentation endpoint; views and hooks can read foreign store barrels and call owner operations,
+while shell use cases can compose core contracts. A core use case reading shell state reverses that
+direction and can also close a core module cycle. The main `business-no-presentations` rule checks
+the separate core-to-presentation direction that tiers exclude. Inspect presentation-inclusive
+cycles too; a green core graph does not prove they are absent.
+
+When sharing an Arrangement operation, expose a narrow Arrangement-owned operation through its
+contract path, preserve the allowed dependency direction, and keep shell callers out of its runtime
+dependencies. A reverse shell dependency can close a cycle.
+
 ## Worker spawns
 
 `new Worker(new URL('./x.ts', import.meta.url))` is a URL reference, not an import, so dependency-cruiser

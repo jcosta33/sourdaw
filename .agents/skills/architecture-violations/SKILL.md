@@ -21,7 +21,7 @@ Establish the architecture so the code flows through the right boundary. Never: 
 
 **Why:** the architecture encodes non-negotiable DAW constraints. A green check that re-introduces the hazard — now invisible — is a regression.
 
-For cycles and upward tier edges, follow [architecture rule 4](../architecture/SKILL.md#core-rules) for gate scope, tier ownership, and reasoned manifest allowances. Check the presentation-inclusive module graph when the dependency can close through a view or other presentation code. That cycle can escape both the file-level `no-circular` check and the `moduleTiers` gate.
+For cycles and upward tier edges, follow [architecture rule 4](../architecture/SKILL.md#core-rules) for gate scope, tier ownership, and reasoned manifest allowances. Check the presentation-inclusive module graph when the dependency can close through a view or other presentation code. That cycle can escape both the file-level `no-circular` check and the `moduleTiers` gate. Trace the invoking code, imported export and operation it reaches to establish responsibility and runtime coupling: views and hooks may read foreign stores and call owner operations, while shell composition can read core contracts. Core code must not gain a reverse shell dependency. Route shared Arrangement operations through narrow Arrangement-owned paths without a runtime dependency back to their shell callers.
 
 ### 2. A boundary is only real if responsibility changes across it
 
