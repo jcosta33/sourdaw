@@ -3,16 +3,12 @@
  */
 
 import {
-    BALANCED_TOASTER_VOICES,
     CALIBRATED_TOM_ENGINE_PARAM,
     type PadState,
     type ToasterKit,
-    createDefaultKit,
     createDefaultPad,
     createFactoryShakerPad,
     TOASTER_PAD_COUNT,
-    with808ResonatorTuning,
-    withAuthoredDefaultPadVoicing,
     withCymbalArticulation,
     withDefaultPadArticulation,
     withHandPercussionArticulation,
@@ -20,6 +16,7 @@ import {
 
 import { ACOUSTIC_LOFI_PADS } from './toasterAcousticLofiPads';
 import { createCinematicHits } from './toasterCinematicHits';
+import { createToasterFactoryKit } from './toasterFactoryPreset';
 import { createRye909Pads } from './toasterRye909Pads';
 import { createSourdough808AccentPads } from './toasterSourdough808Accents';
 
@@ -51,22 +48,12 @@ function factoryPadsFrom(start: number): PadState[] {
 }
 
 function kit(id: string, name: string, desc: string, tags: string[], overrides: Partial<ToasterKit>): ToasterKitPreset {
-    const defaults = createDefaultKit();
     return {
         id,
         name,
         description: desc,
         tags: ['toaster', ...tags],
-        kit: with808ResonatorTuning({
-            ...defaults,
-            name,
-            ...overrides,
-            circuitCrunch: true,
-            modalVoicing: 'named',
-            voiceCalibration: BALANCED_TOASTER_VOICES,
-            percussionShaping: true,
-            pads: overrides.pads ?? defaults.pads.map(withAuthoredDefaultPadVoicing),
-        }),
+        kit: createToasterFactoryKit(id, name, overrides),
     };
 }
 
@@ -216,6 +203,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
         'Classic house kit — four-on-the-floor foundation',
         ['house', 'dance', 'classic'],
         {
+            masterGain: 0.86,
             pads: [
                 { ...createDefaultPad(0), name: 'House Kick', engineType: 'kick-909', decay: 0.35 },
                 { ...createDefaultPad(1), name: 'Clap', engineType: 'clap', sendReverb: 0.3 },

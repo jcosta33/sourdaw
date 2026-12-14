@@ -103,6 +103,9 @@ describe('TOASTER_PRESETS', () => {
             ...shaker,
             engineParams: { ...shaker.engineParams, resonator_tuning: 1, hand_percussion_articulation: 4 },
         };
+        for (const index of [14, 15]) {
+            pads[index] = { ...pads[index]!, volume: 0.4 };
+        }
         expect(initPreset?.kit).toEqual({
             ...legacyKit,
             name: 'Blank Flour',
