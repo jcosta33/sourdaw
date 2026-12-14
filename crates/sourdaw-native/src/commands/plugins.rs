@@ -14,7 +14,9 @@ use crate::host::plugin_registry_store::{
     InconclusiveOutcome, PersistedPluginEntry, PersistedQuarantineEntry, PluginRegistryStore,
     RescanAttempt, RescanClaim, ScanRow,
 };
-use crate::host::plugin_scan_policy::{PluginScanPolicy, ScanPathRefusal};
+use crate::host::plugin_scan_policy::{
+    AuthorizedDirectory, AuthorizedScanRoot, PluginScanPolicy, ScanPathRefusal, ScanRootOpenError,
+};
 use crate::host::plugin_scan_worker::{self, ScanAttempt, ScanFailure};
 use crate::host::plugin_window::{NoWindowHost, PluginWindowHost};
 use crate::host::tail_watcher::next_tail_sequence;
@@ -1504,44 +1506,67 @@ pub async fn get_default_plugin_paths() -> Result<Vec<String>, String> {
 /// before `retain_first_candidate_per_path` runs, and a large-enough folder
 /// walked twice exhausts `MAX_SCAN_CANDIDATES` on its own duplicate and drops
 /// every root behind it.
-fn authorize_scan_roots(
+fn prepare_authorized_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
-) -> (Vec<PinnedDirectory>, Vec<String>) {
+) -> (Vec<(PathBuf, AuthorizedScanRoot)>, Vec<String>) {
     let mut ranked = Vec::new();
     let mut already_authorized = HashSet::new();
     let mut errors = Vec::new();
 
     for path in requested {
-        let canonical = match policy.authorize_scan_root(&path) {
-            Ok(canonical) => canonical,
-            Err(error) => {
+        let authorized = match policy.authorize_scan_root_with_identity(&path) {
+            Ok(authorized) => authorized,
+            Err(ScanRootOpenError::Policy(error)) => {
                 errors.push(error.to_string());
                 continue;
             }
+            Err(ScanRootOpenError::Pin(refusal)) => {
+                errors.push(format!(
+                    "Cannot open plugin scan path {}: {refusal}",
+                    path.display()
+                ));
+                continue;
+            }
         };
-        if already_authorized.insert(canonical.clone()) {
-            ranked.push((path, canonical));
+        if already_authorized.insert(authorized.canonical.clone()) {
+            ranked.push((path, authorized));
         }
     }
     // Ranked before the limit applies, so the folders dropped are the
     // lowest-ranked ones, never the platform's own ahead of a user's.
-    ranked.sort_by_key(|(_, canonical)| policy.root_rank(canonical).unwrap_or(usize::MAX));
+    ranked.sort_by_key(|(_, root)| policy.root_rank(&root.canonical).unwrap_or(usize::MAX));
+    (ranked, errors)
+}
 
+fn open_authorized_scan_roots(
+    policy: &PluginScanPolicy,
+    ranked: Vec<(PathBuf, AuthorizedScanRoot)>,
+    errors: &mut Vec<String>,
+) -> Vec<PinnedDirectory> {
     let mut authorized = Vec::new();
-    for (path, canonical) in ranked {
+    for (path, root) in ranked {
         if authorized.len() == MAX_SCAN_ROOTS {
             errors.push(format!(
                 "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
             ));
             break;
         }
-        // The walk is handed the directory opened here, on the path just
-        // authorized, and never resolves that path again.
-        let root = match PinnedDirectory::open(&canonical) {
-            Ok(root) => root,
+        // Re-open the directory and verify it carries the exact platform
+        // identity recorded when the policy authorized it.
+        let open_result = match root.directory {
+            AuthorizedDirectory::Present(expected) => {
+                PinnedDirectory::open_with_identity(&root.canonical, expected)
+            }
+            AuthorizedDirectory::Absent => match PinnedDirectory::open(&root.canonical) {
+                Ok(_) => Err(PinRefusal::Moved),
+                Err(error) => Err(error),
+            },
+        };
+        let pinned = match open_result {
+            Ok(pinned) => pinned,
             Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => {
-                if !policy.is_platform_default_root(&canonical) {
+                if !policy.is_platform_default_root(&root.canonical) {
                     errors.push(format!("Not a directory: {}", path.display()));
                 }
                 continue;
@@ -1554,8 +1579,17 @@ fn authorize_scan_roots(
                 continue;
             }
         };
-        authorized.push(root);
+        authorized.push(pinned);
     }
+    authorized
+}
+
+fn authorize_scan_roots(
+    policy: &PluginScanPolicy,
+    requested: Vec<PathBuf>,
+) -> (Vec<PinnedDirectory>, Vec<String>) {
+    let (ranked, mut errors) = prepare_authorized_scan_roots(policy, requested);
+    let authorized = open_authorized_scan_roots(policy, ranked, &mut errors);
     (authorized, errors)
 }
 
@@ -12796,6 +12830,59 @@ mod tests {
 
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(names, vec!["Kept.clap".to_string()], "{walk_errors:?}");
+    }
+
+    /// A real directory (not a link) renamed into the root's place between
+    /// authorization and open must be refused rather than opened as the root.
+    #[test]
+    fn a_real_directory_renamed_into_the_roots_place_between_authorization_and_open_is_refused() {
+        let temp_root = kept_and_planted_tree("real-dir-swap-between-auth-and-open");
+        let root = temp_root.join("root");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
+
+        let (ranked, mut errors) = prepare_authorized_scan_roots(&policy, vec![root.clone()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ranked.len(), 1);
+
+        std::fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        std::fs::rename(temp_root.join("outside"), &root).expect("replacement moved into place");
+
+        let opened = open_authorized_scan_roots(&policy, ranked, &mut errors);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+            "{errors:?}"
+        );
+    }
+
+    /// A missing root that becomes a real directory between authorization and
+    /// open was not present when authorized and must be refused.
+    #[test]
+    fn an_absent_root_replaced_by_a_real_directory_before_open_is_refused() {
+        let temp_root = kept_and_planted_tree("absent-dir-replaced-before-open");
+        let missing = temp_root.join("missing");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![missing.clone()]);
+
+        let (ranked, mut errors) = prepare_authorized_scan_roots(&policy, vec![missing.clone()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ranked.len(), 1);
+
+        std::fs::rename(temp_root.join("outside"), &missing).expect("replacement moved into place");
+
+        let opened = open_authorized_scan_roots(&policy, ranked, &mut errors);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+            "{errors:?}"
+        );
     }
 
     /// The same window one level down: a folder the walk has opened is
