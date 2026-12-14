@@ -105,7 +105,7 @@ function spaceAutomation(tracks: AmberCrumbTracks): AutomationLane[] {
     return [
         automation({
             track: tracks.dustBus,
-            parameterId: `${tracks.dustBacteriaDeviceId}:lofiAmount`,
+            parameterId: `${tracks.dustBacteriaDeviceId}:band1_lofiAmount`,
             parameterName: 'Dust Bus Grit',
             minValue: 0,
             maxValue: 100,

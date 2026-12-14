@@ -39,6 +39,53 @@ function createTapeEcho(): Track {
     });
 }
 
+function bacteriaBand(bandIndex: number, params: Record<string, number>): Record<string, number> {
+    const prefixed: Record<string, number> = {};
+    for (const [key, value] of Object.entries(params)) {
+        prefixed[`band${bandIndex}_${key}`] = value;
+    }
+    return prefixed;
+}
+
+function dustBacteriaBands(): Record<string, number> {
+    return {
+        ...bacteriaBand(0, {
+            distortionEnabled: 1,
+            distortionMode: 0,
+            drive: 18,
+            lofiEnabled: 1,
+            lofiAmount: 16,
+            filterEnabled: 1,
+            filterCutoff: 5_800,
+            filterResonance: 0.2,
+        }),
+        ...bacteriaBand(1, {
+            distortionEnabled: 1,
+            distortionMode: 4,
+            drive: 34,
+            lofiEnabled: 1,
+            lofiAmount: 38,
+            bitDepth: 12,
+            sampleRateReduce: 2,
+            filterEnabled: 1,
+            filterCutoff: 5_800,
+            filterResonance: 0.25,
+        }),
+        ...bacteriaBand(2, {
+            distortionEnabled: 1,
+            distortionMode: 4,
+            drive: 24,
+            lofiEnabled: 1,
+            lofiAmount: 42,
+            bitDepth: 12,
+            sampleRateReduce: 2,
+            filterEnabled: 1,
+            filterCutoff: 5_800,
+            filterResonance: 0.25,
+        }),
+    };
+}
+
 function createDustBus(): Track {
     return createBus({
         name: 'Dust Bus',
@@ -54,16 +101,7 @@ function createDustBus(): Track {
                     bandCount: 3,
                     crossoverFreq1: 220,
                     crossoverFreq2: 2_600,
-                    distortionEnabled: 1,
-                    distortionMode: 4,
-                    drive: 34,
-                    lofiEnabled: 1,
-                    lofiAmount: 38,
-                    bitDepth: 12,
-                    sampleRateReduce: 2,
-                    filterEnabled: 1,
-                    filterCutoff: 5_800,
-                    filterResonance: 0.25,
+                    ...dustBacteriaBands(),
                 },
             },
             {
@@ -83,6 +121,29 @@ function createDustBus(): Track {
             },
         ],
     });
+}
+
+function drumsBacteriaBands(): Record<string, number> {
+    return {
+        ...bacteriaBand(0, {
+            distortionEnabled: 1,
+            distortionMode: 0,
+            drive: 20,
+            lofiEnabled: 1,
+            lofiAmount: 12,
+            filterEnabled: 1,
+            filterCutoff: 9_200,
+        }),
+        ...bacteriaBand(1, {
+            distortionEnabled: 1,
+            distortionMode: 0,
+            drive: 26,
+            lofiEnabled: 1,
+            lofiAmount: 22,
+            filterEnabled: 1,
+            filterCutoff: 9_200,
+        }),
+    };
 }
 
 function createDrumsBus(): Track {
@@ -116,13 +177,7 @@ function createDrumsBus(): Track {
                     mix: 0.28,
                     bandCount: 2,
                     crossoverFreq1: 300,
-                    distortionEnabled: 1,
-                    distortionMode: 0,
-                    drive: 26,
-                    lofiEnabled: 1,
-                    lofiAmount: 22,
-                    filterEnabled: 1,
-                    filterCutoff: 9_200,
+                    ...drumsBacteriaBands(),
                 },
             },
         ],
