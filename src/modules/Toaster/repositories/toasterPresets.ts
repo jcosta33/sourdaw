@@ -7,6 +7,8 @@ import {
     type PadState,
     createDefaultPad,
     withCymbalArticulation,
+    createFactoryShakerPad,
+    withHandPercussionArticulation,
 } from '../models/ToasterKit';
 import { createAuthoredPercussionPad } from '../models/ToasterPercussionVoicings';
 
@@ -143,7 +145,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             },
             { ...createDefaultPad(3), name: 'Loose OH', engineType: 'hihat-open', chokeGroup: 1, volume: 0.5 },
             { ...createDefaultPad(4), name: 'Rim', engineType: 'rimshot', volume: 0.5 },
-            { ...createDefaultPad(5), name: 'Shaker', engineType: 'shaker', volume: 0.4 },
+            createFactoryShakerPad(5, 0.4),
             ...factoryPadsFrom(6, { 13: { ...FILTERED_RATTLE, decay: 0.025 } }),
         ],
         reverbMix: 0.25,
@@ -216,7 +218,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 decay: 0.4,
                 volume: 0.6,
             },
-            { ...createDefaultPad(4), name: 'Shaker', engineType: 'shaker', volume: 0.5 },
+            createFactoryShakerPad(4, 0.5),
             createAuthoredPercussionPad(5, {
                 name: 'FM Block',
                 engineType: 'fm-perc',
@@ -341,7 +343,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(2), name: 'Bongo Lo', engineType: 'modal-bongo', tune: -3 },
             { ...createDefaultPad(3), name: 'Woodblock', engineType: 'modal-woodblock' },
             { ...createDefaultPad(4), name: 'Metal', engineType: 'modal-metal' },
-            { ...createDefaultPad(5), name: 'Shaker', engineType: 'shaker' },
+            { ...createFactoryShakerPad(5), filterCutoff: 8250, filterResonance: 7, drive: 1.5 },
             { ...createDefaultPad(6), name: 'Clave', engineType: 'clave' },
             { ...createDefaultPad(7), name: 'Cowbell', engineType: 'cowbell' },
             { ...createDefaultPad(8), name: 'Tom Lo', engineType: 'tom', tune: -5 },
@@ -472,7 +474,10 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(3), name: 'OH', engineType: 'hihat-open', chokeGroup: 1 },
             { ...createDefaultPad(4), name: 'Conga Hi', engineType: 'modal-bongo', tune: 3 },
             { ...createDefaultPad(5), name: 'Conga Lo', engineType: 'modal-bongo', tune: -3 },
-            { ...createDefaultPad(6), name: 'Shekere', engineType: 'shaker' },
+            withHandPercussionArticulation(
+                { ...createDefaultPad(6), name: 'Shekere', engineType: 'shaker' },
+                'shekere'
+            ),
             { ...createDefaultPad(7), name: 'Bell', engineType: 'cowbell' },
             { ...createDefaultPad(8), name: 'Clave', engineType: 'clave' },
             { ...createDefaultPad(9), name: 'Woodblock', engineType: 'modal-woodblock' },
@@ -587,7 +592,7 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
             { ...createDefaultPad(4), name: 'Conga Hi', engineType: 'modal-bongo', tune: 4 },
             { ...createDefaultPad(5), name: 'Conga Lo', engineType: 'modal-bongo', tune: -2 },
             { ...createDefaultPad(6), name: 'Timbale', engineType: 'modal-metal', tune: 8 },
-            { ...createDefaultPad(7), name: 'Guiro', engineType: 'shaker' },
+            withHandPercussionArticulation({ ...createDefaultPad(7), name: 'Guiro', engineType: 'shaker' }, 'guiro'),
             { ...createDefaultPad(8), name: 'Clave', engineType: 'clave' },
             { ...createDefaultPad(9), name: 'Cowbell', engineType: 'cowbell' },
             {
@@ -598,10 +603,12 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 decay: 0.3,
                 engineParams: { mod_ratio: 2.8, mod_amount: 1.5 },
             },
-            { ...createDefaultPad(11), name: 'Cabasa', engineType: 'shaker', tone: 0.7 },
+            withHandPercussionArticulation(
+                { ...createDefaultPad(11), name: 'Cabasa', engineType: 'shaker', tone: 0.7 },
+                'cabasa'
+            ),
             ...factoryPadsFrom(12, {
                 12: { name: 'CR-78 Drum', engineType: 'cr78-drum', decay: 0.32, volume: 0.34 },
-                13: { name: 'Low Tom', engineType: 'tom', tune: -4, decay: 0.16, tone: 0.38, volume: 0.37 },
             }),
         ],
         reverbMix: 0.15,

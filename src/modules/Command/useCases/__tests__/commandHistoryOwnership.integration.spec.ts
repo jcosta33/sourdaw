@@ -1,6 +1,8 @@
+import { applyChanges, clone, decodeChange, getChanges, getHistory } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+    captureAutomergeStorageTransactionScope,
     configureAutomergeStoragePort,
     createAutomergeStorage,
     flushAutomergeStorageWrites,
@@ -36,9 +38,11 @@ import { executeAppActionBatch } from '../executeAppActionBatch';
 import { executeVersionedCommandBatchEnvelope } from '../executeVersionedCommandBatchEnvelope';
 import { getActionReplayStatus } from '../getActionReplayStatus';
 import { issueCommandApprovalBinding } from '../issueCommandApprovalBinding';
+import { redo } from '../redo';
 import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 import { syncActionReplayMetadata } from '../syncActionReplayMetadata';
+import { undo } from '../undo';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -189,6 +193,80 @@ describe('command-owned durable history publication', () => {
         });
         return { result, finalized, unavailable };
     }
+
+    it('keeps the outer change label after an overlapping rejection without labeling an unscoped write', async () => {
+        const beforeRejection = createAutomergeStorage<{ value: number }>('root', 'beforeRejection');
+        const unrelated = createAutomergeStorage<{ value: number }>('root', 'unrelatedMetadataTest');
+        const release = Promise.withResolvers<void>();
+        const started = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            setTempo: {
+                undoable: true,
+                describe: () => ({ label: 'Outer tempo', inverseAction: { type: 'setTempo', payload: { bpm: 120 } } }),
+                execute: async (action) => {
+                    const scope = captureAutomergeStorageTransactionScope();
+                    started.resolve();
+                    await release.promise;
+                    scope(() => tempo.set({ bpm: action.payload.bpm }));
+                },
+            },
+            togglePlayback: {
+                undoable: true,
+                describe: () => ({ label: 'Rejected inner' }),
+                execute: () => {
+                    throw new Error('inner rejected');
+                },
+            },
+        });
+        const before = getHistory(getCrdtDoc('root')!).length;
+        const outer = executeAppAction({ type: 'setTempo', payload: { bpm: 128 } });
+        try {
+            await started.promise;
+            beforeRejection.set({ value: 1 });
+            flushAutomergeStorageWrites();
+            await expect(executeAppAction({ type: 'togglePlayback' })).rejects.toThrow('inner rejected');
+            unrelated.set({ value: 1 });
+            flushAutomergeStorageWrites();
+        } finally {
+            release.resolve();
+            await outer;
+        }
+        const changes = getHistory(getCrdtDoc('root')!)
+            .slice(before)
+            .map(({ change }) => change.message);
+        expect(changes).toEqual([null, null, 'Outer tempo']);
+        expect(actionHistoryStore.value?.entries.map(({ label }) => label)).toEqual(['Outer tempo']);
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('publishes a grouped label once while preserving member history, undo, and remote replay', async () => {
+        const before = clone(getCrdtDoc('root')!);
+        await expect(
+            executeAppActionBatch(
+                [
+                    { type: 'setTempo', payload: { bpm: 128 } },
+                    { type: 'setTempo', payload: { bpm: 132 } },
+                ],
+                { groupId: 'tempo-group', groupLabel: 'Tempo group' }
+            )
+        ).resolves.toMatchObject({ status: 'committed' });
+        const after = getCrdtDoc('root')!;
+        const changes = getChanges(before, after);
+        expect(changes).toHaveLength(1);
+        expect(decodeChange(changes[0]!).message).toBe('Tempo group');
+        const [remote] = applyChanges(clone(before), changes);
+        expect(remote.historyTempo).toEqual({ bpm: 132 });
+        expect(remote.actionHistory).toEqual(after.actionHistory);
+        expect(actionHistoryStore.value?.entries).toMatchObject([
+            { label: 'Set tempo', actionKind: 'setTempo', groupId: 'tempo-group', groupLabel: 'Tempo group' },
+            { label: 'Set tempo', actionKind: 'setTempo', groupId: 'tempo-group', groupLabel: 'Tempo group' },
+        ]);
+        await undo();
+        expect(tempo.get()).toEqual({ bpm: 120 });
+        await redo();
+        expect(tempo.get()).toEqual({ bpm: 132 });
+    });
 
     it('keeps single-command history within the handler publication owner', async () => {
         let ownsCommand: (() => boolean) | undefined;

@@ -123,7 +123,9 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         send(proc, { type: 'init', sab });
         send(proc, { type: 'start' });
         // Block of 3 then 2 → head advances to 5, ring wraps (4-slot).
+        vi.stubGlobal('currentFrame', 0);
         proc.process([[new Float32Array([1, 2, 3])]]);
+        vi.stubGlobal('currentFrame', 3);
         proc.process([[new Float32Array([4, 5])]]);
         expect(publishedCount(control)).toBe(5);
         // Slot 0 overwritten by sample index 4 (value 5) of the second block.
@@ -152,7 +154,7 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(Atomics.load(control, RECORDING_RING_SAMPLE_ZERO_FRAME_HIGH_INDEX) >>> 0).toBe(1);
         expect(Array.from(ring.slice(0, 2))).toEqual([0.25, -0.5]);
 
-        vi.stubGlobal('currentFrame', 0x1_0000_0000 + 151);
+        vi.stubGlobal('currentFrame', 0x1_0000_0000 + 25);
         proc.process([[new Float32Array([0.75])]]);
 
         expect(Atomics.load(control, RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX) >>> 0).toBe(23);
@@ -332,6 +334,42 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(proc.port.postMessage).not.toHaveBeenCalled();
     });
 
+    it.each([
+        { name: 'skipped quantum', acceptedFrames: [0], expected: 128, observed: 256, count: 128 },
+        { name: 'clock regression', acceptedFrames: [0, 128], expected: 256, observed: 0, count: 256 },
+    ])(
+        'rejects an untimed mono $name without appending undated PCM',
+        ({ acceptedFrames, expected, observed, count }) => {
+            const { sab, control, ring } = makeSab(1024);
+            const sideband = new Int32Array(
+                new SharedArrayBuffer(RECORDING_DIAGNOSTIC.words * Int32Array.BYTES_PER_ELEMENT)
+            );
+            send(proc, { type: 'init', sab, channelCount: 1, ringDiagnosticSab: sideband.buffer });
+            send(proc, { type: 'start' });
+            for (const frame of acceptedFrames) {
+                vi.stubGlobal('currentFrame', frame);
+                expect(proc.process([[new Float32Array(128).fill(0.5)]])).toBe(true);
+            }
+            vi.stubGlobal('currentFrame', observed);
+            expect(proc.process([[new Float32Array(128).fill(0.75)]])).toBe(false);
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(readRecordingProducerDiagnostic(sideband)).toMatchObject({
+                reason: 'continuity',
+                currentFrame: observed,
+                firstFrame: observed,
+                expectedFrame: expected,
+                publishedSampleCount: count,
+            });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(count);
+            expect(ring.slice(0, count).every((sample) => sample === 0.5)).toBe(true);
+            expect(ring.slice(count).every((sample) => sample === 0)).toBe(true);
+            vi.stubGlobal('currentFrame', expected);
+            expect(proc.process([[new Float32Array(128).fill(1)]])).toBe(true);
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(count);
+            expect(ring.slice(count).every((sample) => sample === 0)).toBe(true);
+        }
+    );
+
     describe('an empty render quantum in a placed take', () => {
         const QUANTUM = 128;
         const quantum = (value: number): Float32Array => new Float32Array(QUANTUM).fill(value);
@@ -485,6 +523,29 @@ describe('RecordingWorkletProcessor (real instance)', () => {
                 type: 'stopped',
                 publishedSampleCount: 3 * QUANTUM * 2,
             });
+        });
+
+        it('corrects consecutive repeated labels in an untimed mono take', () => {
+            const { sab, control, ring } = makeSab(1024);
+            send(proc, { type: 'init', sab, channelCount: 1 });
+            send(proc, { type: 'start' });
+
+            for (const [frame, sample] of [
+                [384, 1],
+                [384, 2],
+                [384, 3],
+                [768, 4],
+            ] as const) {
+                at(frame);
+                expect(proc.process([[quantum(sample)]])).toBe(true);
+            }
+
+            expect(publishedSampleZeroFrame(control)).toBe(384);
+            expect(publishedCount(control)).toBe(4 * QUANTUM);
+            expect(stableCorrectedQuanta(control)).toBe(2);
+            expect(Array.from(ring.slice(126, 130))).toEqual([1, 1, 2, 2]);
+            expect(Array.from(ring.slice(254, 258))).toEqual([2, 2, 3, 3]);
+            expect(Array.from(ring.slice(382, 386))).toEqual([3, 3, 4, 4]);
         });
 
         it('still abandons a take whose next quantum skipped one', () => {

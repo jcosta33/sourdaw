@@ -149,6 +149,8 @@ It is not:
 
 Anything that matters outside the shell must live outside shell-specific code.
 
+IPC contract tests should exercise the production caller through the bridge and registered router to the native receiver, with distinguishable values and legal and illegal inputs. Assert units, identity, cancellation, errors and binary results where applicable. A delivery double gives in-process evidence of the commands that reach the native receiver.
+
 ### 3.5 Writes and reads are different concerns
 
 Writes happen through explicit actions and commands.

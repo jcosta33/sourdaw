@@ -26,6 +26,7 @@ describe('toasterKitState codec', () => {
         ]);
         expect(authored.modalVoicing).toBe('named');
         expect(authored.percussionShaping).toBe(true);
+        expect(authored.pads[13]?.engineParams.hand_percussion_articulation).toBe(4);
         expect(authored).not.toHaveProperty('circuitCrunch');
         expect(toToasterKitState(authored)).toEqual(created);
 
@@ -45,6 +46,9 @@ describe('toasterKitState codec', () => {
             expect(reopened).not.toHaveProperty('circuitCrunch');
             expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
             expect(reopened.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
+            expect(reopened.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'hand_percussion_articulation'))).toBe(
+                true
+            );
         }
         const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
         expect(legacy.pads[0]?.tune).toBe(-5);
