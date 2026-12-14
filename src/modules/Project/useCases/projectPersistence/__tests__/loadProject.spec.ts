@@ -14,6 +14,7 @@ import { projectStore, type ProjectStoreState } from '../../../stores/projectSto
 import { projectLoadEpoch, runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { loadProject } from '../loadProject';
+import { newProject } from '../newProject';
 import { setProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
 import { resetProjectIdentityTransitionDependencies } from '../resetProjectIdentityTransitionDependencies';
 import { saveProject } from '../saveProject/saveProject';
@@ -1552,5 +1553,74 @@ describe('loadProject', () => {
         await expect(loadProject({ transaction: runProjectLoadTransaction(), explicit: true })).resolves.toBe(true);
 
         expect(projectLoadFailureStore.value).toBeNull();
+    });
+
+    it('restores inherited initialized: false after saveProject rewrites projectStore and shouldContinue flips false', async () => {
+        mocks.projectStoreValue.value = {
+            ...mocks.projectStoreValue.value,
+            createdAt: 1,
+            loading: false,
+            initialized: true,
+        };
+        const olderEntered = Promise.withResolvers<void>();
+        const olderShutdown = Promise.withResolvers<void>();
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => {
+                olderEntered.resolve();
+                return olderShutdown.promise;
+            },
+            resumeDurableAssetOwnerHandoffsAfterProjectLoad: mocks.resumeDurableAssetOwnerHandoffsAfterProjectLoad,
+        });
+        const first = newProject('First');
+        await olderEntered.promise;
+        expect(mocks.projectStoreValue.value).toMatchObject({ loading: true, initialized: false });
+
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => Promise.resolve(),
+            resumeDurableAssetOwnerHandoffsAfterProjectLoad: mocks.resumeDurableAssetOwnerHandoffsAfterProjectLoad,
+        });
+        mocks.stopPlayback.mockImplementationOnce(() => {
+            mocks.settledTakes.value += 1;
+            return Promise.resolve();
+        });
+        mocks.saveProject.mockImplementationOnce(() => {
+            projectStore.set({
+                ...projectStore.value!,
+                updatedAt: 12345,
+                dirty: false,
+            });
+            unsavedClosedTakes.markSavedThrough(mocks.settledTakes.value);
+            return Promise.resolve(true);
+        });
+        let keepGoing = true;
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(() => {
+                keepGoing = false;
+                return Promise.resolve({ status: 'transport-active' as const });
+            }),
+        };
+
+        await expect(
+            loadProject({
+                directory,
+                transaction: runProjectLoadTransaction(),
+                explicit: true,
+                shouldContinue: () => keepGoing,
+            })
+        ).resolves.toBe(false);
+
+        olderShutdown.resolve();
+        await expect(first).resolves.toBe(false);
+
+        expect(mocks.projectStoreValue.value).toMatchObject({
+            loading: false,
+            initialized: true,
+        });
     });
 });

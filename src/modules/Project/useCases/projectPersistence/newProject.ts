@@ -28,13 +28,13 @@ import { createFreshProjectMetadata } from '../createFreshProjectMetadata';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { markOutgoingProjectDirtyAfterAbort } from './helpers/markOutgoingProjectDirtyAfterAbort';
-import { retainedProjectTransition } from './helpers/retainedProjectTransition';
 import {
     resetCrdtProjectWithTransportStopped,
     type OutgoingProjectDisposition,
     type ReplacedProject,
 } from './helpers/resetCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
+import { retainedProjectTransition } from './helpers/retainedProjectTransition';
 import {
     projectLoadEpoch,
     type ProjectLoadTransaction,
@@ -62,10 +62,11 @@ type ActivateNewProjectInput = {
 };
 
 function failNewProjectActivation({ transaction }: Pick<ActivateNewProjectInput, 'transaction'>): void {
-    if (transaction.isCurrent() || transaction.canActivate()) {
-        if (retainedProjectTransition.restoreAfterAbort(transaction)) {
-            markOutgoingProjectDirtyAfterAbort();
-        }
+    if (!transaction.isCurrent() && !transaction.canActivate()) {
+        return;
+    }
+    if (retainedProjectTransition.restoreAfterAbort(transaction)) {
+        markOutgoingProjectDirtyAfterAbort();
     }
 }
 

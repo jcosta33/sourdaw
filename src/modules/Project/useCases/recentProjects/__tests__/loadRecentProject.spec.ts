@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
     getAudioContext,
     importCachedAudioBuffers,
@@ -7,10 +8,9 @@ import {
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
 import { compactProject, resetCrdtProject, startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
+import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
@@ -24,8 +24,8 @@ import { unsavedClosedTakes } from '../../projectPersistence/helpers/unsavedClos
 import { loadProject } from '../../projectPersistence/loadProject';
 import { prepareProjectDirectoryRead } from '../../projectPersistence/projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectPersistence/projectIdentityTransitionDependencies';
-import { saveProject } from '../../projectPersistence/saveProject/saveProject';
 import { initProjectDirtyTracking } from '../../projectPersistence/saveProject/initProjectDirtyTracking';
+import { saveProject } from '../../projectPersistence/saveProject/saveProject';
 import { loadRecentProject } from '../loadRecentProject';
 
 const documentIdentity = vi.hoisted(() => ({ epoch: 0 }));

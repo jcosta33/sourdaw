@@ -12,12 +12,12 @@ import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
 
 import { setAutoSaveHandle } from './autoSaveHandle';
 import { markOutgoingProjectDirtyAfterAbort } from './markOutgoingProjectDirtyAfterAbort';
-import { retainedProjectTransition } from './retainedProjectTransition';
 import {
     replaceCrdtProjectWithTransportStopped,
     type OutgoingProjectDisposition,
     type ReplacedProject,
 } from './replaceCrdtProjectWithTransportStopped';
+import { retainedProjectTransition } from './retainedProjectTransition';
 import { projectLoadEpoch, type ProjectLoadTransaction } from './runProjectLoadTransaction';
 import { stopActiveAutoSave } from './stopActiveAutoSave';
 
@@ -72,16 +72,14 @@ function restartPreviousProjectPersistence(): void {
 }
 
 function shouldRestoreTransientState(
-    previousTransientState: TransientProjectFlags,
-    claimedProjectState: ProjectStoreState | null,
+    {
+        previousTransientState,
+        claimedProjectState,
+    }: Pick<SwitchState, 'previousTransientState' | 'claimedProjectState'>,
     project: ProjectStoreState,
-    current: boolean,
-    transaction: ProjectLoadTransaction
+    canRestoreAsOwner: boolean
 ): boolean {
-    if (!retainedProjectTransition.isOwner(transaction)) {
-        return false;
-    }
-    if (current || project === claimedProjectState) {
+    if (canRestoreAsOwner || project === claimedProjectState) {
         return true;
     }
     // `settleClosedTakes()` can call `saveProject()`, writing a fresh
@@ -89,7 +87,25 @@ function shouldRestoreTransientState(
     // superseding `newProject` / `replaceProjectData` claims
     // `initialized: false`, so requiring both flags restores `loading: false`
     // without clobbering the successor.
-    return previousTransientState.initialized && project.loading && project.initialized;
+    return Boolean(previousTransientState?.initialized) && project.loading && project.initialized;
+}
+
+function restoreRetainedStateIfOwned(state: SwitchState, current: boolean, transaction: ProjectLoadTransaction): void {
+    if (!retainedProjectTransition.isOwner(transaction)) {
+        return;
+    }
+    const canRestoreAsOwner = current || transaction.canActivate();
+    if (state.previousTransientState) {
+        const project = projectStore.value;
+        if (!project || !shouldRestoreTransientState(state, project, canRestoreAsOwner)) {
+            return;
+        }
+    } else if (!canRestoreAsOwner) {
+        return;
+    }
+    if (retainedProjectTransition.restoreAfterAbort(transaction)) {
+        markOutgoingProjectDirtyAfterAbort();
+    }
 }
 
 /**
@@ -113,26 +129,10 @@ function restorePreSwitchState(
     if (!current && captureProjectIdentity() !== state.outgoingProjectIdentity) {
         return;
     }
-    const project = projectStore.value;
-    if (
-        (project &&
-            state.previousTransientState &&
-            shouldRestoreTransientState(
-                state.previousTransientState,
-                state.claimedProjectState,
-                project,
-                current,
-                transaction
-            )) ||
-        (!state.previousTransientState && (current || transaction.canActivate()))
-    ) {
-        if (retainedProjectTransition.restoreAfterAbort(transaction)) {
-            markOutgoingProjectDirtyAfterAbort();
-        }
-    }
     if (explicit && state.graphTeardownStarted) {
         restorePreviousAudioGraph();
     }
+    restoreRetainedStateIfOwned(state, current, transaction);
     if (state.previousPersistenceStopped) {
         restartPreviousProjectPersistence();
     }

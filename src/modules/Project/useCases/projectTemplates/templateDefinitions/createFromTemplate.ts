@@ -9,9 +9,8 @@ import { settleProjectSwitchPluginTeardown, unloadPluginsBeforeProjectSwitch } f
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 
 import { projectStore } from '../../../stores/projectStore';
-import { markOutgoingProjectDirtyAfterAbort } from '../../projectPersistence/helpers/markOutgoingProjectDirtyAfterAbort';
-import { retainedProjectTransition } from '../../projectPersistence/helpers/retainedProjectTransition';
 import { setAutoSaveHandle } from '../../projectPersistence/helpers/autoSaveHandle';
+import { markOutgoingProjectDirtyAfterAbort } from '../../projectPersistence/helpers/markOutgoingProjectDirtyAfterAbort';
 import { markProjectDurabilityPending } from '../../projectPersistence/helpers/markProjectDurabilityPending';
 import {
     resetCrdtProjectWithTransportStopped,
@@ -19,6 +18,7 @@ import {
     type ReplacedProject,
 } from '../../projectPersistence/helpers/resetCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from '../../projectPersistence/helpers/resetModuleStoresToDefault';
+import { retainedProjectTransition } from '../../projectPersistence/helpers/retainedProjectTransition';
 import {
     projectLoadEpoch,
     type ProjectLoadTransaction,
@@ -87,11 +87,57 @@ async function finalizeTemplatePersistence(templateId: string, replaced: Replace
 }
 
 function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): void {
-    if (transaction.isCurrent() || transaction.canActivate()) {
-        if (retainedProjectTransition.restoreAfterAbort(transaction)) {
-            markOutgoingProjectDirtyAfterAbort();
-        }
+    if (!transaction.isCurrent() && !transaction.canActivate()) {
+        return;
     }
+    if (retainedProjectTransition.restoreAfterAbort(transaction)) {
+        markOutgoingProjectDirtyAfterAbort();
+    }
+}
+
+async function executeTemplateBuildAndPersist(
+    templateId: string,
+    transaction: ProjectLoadTransaction,
+    replaced: ReplacedProject
+): Promise<boolean> {
+    retainedProjectTransition.commitAuthority();
+    // Point of no return: the template owns the document now, so the
+    // previous project's latched pedals can no longer be replayed. Above
+    // this line `restoreAudioGraph` still puts the old graph back.
+    forgetProjectLatchedPedals();
+    projectActionHistoryToStore();
+    resetModuleStoresToDefault({ createNewMidiProbabilitySeed: true });
+    // Commit the teardown baseline before the async rebuild action runs.
+    // resetModuleStoresToDefault writes an empty tracks slot to the
+    // CRDT-backed trackStore OUTSIDE the executeAppAction transaction, so it
+    // schedules an unscoped requestAnimationFrame flush. Because the template
+    // handler is async, that deferred empty write can land AFTER the rebuilt
+    // tracks are set, reverting the projection to zero tracks (the workspace
+    // then shows an empty "Untitled Project"). Flushing here commits the empty
+    // baseline now, so no stale write survives to overwrite the built project.
+    flushAutomergeStorageWrites();
+    clearUndoHistory();
+    await executeAppAction(
+        { type: 'createProjectFromTemplate', payload: { templateId } },
+        { skipMacroRecording: true }
+    );
+    if (!transaction.isCurrent()) {
+        logger.info(`[createFromTemplate] superseded during the template action for "${templateId}"`);
+        return false;
+    }
+    // The template's project writes — tracks, selection, metadata — are now
+    // committed by the action above. Publish workspace-ready ONLY now, never
+    // during the async build (initProject deliberately leaves `initialized`
+    // false), so a track the user clicks the instant the workspace paints is
+    // not clobbered by a late template write (CC-10). Monotonic per #687: this
+    // is the single ready latch on the template path and is never un-set.
+    const readyProject = projectStore.value;
+    if (readyProject) {
+        projectStore.set({ ...readyProject, loading: false, initialized: true });
+    }
+    await compactProject();
+    await finalizeTemplatePersistence(templateId, replaced);
+    return true;
 }
 
 /** Prepare and activate the template's transition unless a newer one or the caller withdrew it. */
@@ -200,46 +246,9 @@ export async function createFromTemplate(
             return false;
         }
         replaced = reset;
-        retainedProjectTransition.commitAuthority();
-        // Point of no return: the template owns the document now, so the
-        // previous project's latched pedals can no longer be replayed. Above
-        // this line `restoreAudioGraph` still puts the old graph back.
-        forgetProjectLatchedPedals();
-        projectActionHistoryToStore();
-        resetModuleStoresToDefault({ createNewMidiProbabilitySeed: true });
-        // Commit the teardown baseline before the async rebuild action runs.
-        // resetModuleStoresToDefault writes an empty tracks slot to the
-        // CRDT-backed trackStore OUTSIDE the executeAppAction transaction, so it
-        // schedules an unscoped requestAnimationFrame flush. Because the template
-        // handler is async, that deferred empty write can land AFTER the rebuilt
-        // tracks are set, reverting the projection to zero tracks (the workspace
-        // then shows an empty "Untitled Project"). Flushing here commits the empty
-        // baseline now, so no stale write survives to overwrite the built project.
-        flushAutomergeStorageWrites();
-        clearUndoHistory();
-        await executeAppAction(
-            { type: 'createProjectFromTemplate', payload: { templateId } },
-            { skipMacroRecording: true }
-        );
-        if (!transaction.isCurrent()) {
-            logger.info(`[createFromTemplate] superseded during the template action for "${templateId}"`);
-            releaseRuntimeTransition();
-            return false;
-        }
-        // The template's project writes — tracks, selection, metadata — are now
-        // committed by the action above. Publish workspace-ready ONLY now, never
-        // during the async build (initProject deliberately leaves `initialized`
-        // false), so a track the user clicks the instant the workspace paints is
-        // not clobbered by a late template write (CC-10). Monotonic per #687: this
-        // is the single ready latch on the template path and is never un-set.
-        const readyProject = projectStore.value;
-        if (readyProject) {
-            projectStore.set({ ...readyProject, loading: false, initialized: true });
-        }
-        await compactProject();
-        await finalizeTemplatePersistence(templateId, replaced);
+        const completed = await executeTemplateBuildAndPersist(templateId, transaction, replaced);
         releaseRuntimeTransition();
-        return true;
+        return completed;
     } catch (error) {
         // Past the authority switch there is nothing to restore: the previous
         // project is out of the stores, and restarting autosave would compact

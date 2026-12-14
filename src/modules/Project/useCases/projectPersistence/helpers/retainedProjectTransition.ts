@@ -149,7 +149,7 @@ export const retainedProjectTransition = {
     },
 
     /** Run audio-graph teardown/rebuild without recording store writes as outgoing edits. */
-    runWithoutOutgoingEditTracking<T>(operation: () => T): T {
+    runWithoutOutgoingEditTracking<TResult>(operation: () => TResult): TResult {
         teardownSuppressionDepth += 1;
         try {
             return operation();

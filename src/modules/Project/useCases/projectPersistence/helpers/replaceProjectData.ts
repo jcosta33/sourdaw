@@ -208,6 +208,10 @@ export async function replaceProjectData({
         return { status: 'failed' };
     }
 
+    if (!transaction.canActivate() || (shouldProceed !== undefined && !shouldProceed())) {
+        return abortProjectReplacement();
+    }
+
     try {
         if (
             !(await transaction.prepare()) ||

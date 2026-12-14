@@ -10,6 +10,11 @@ const mocks = vi.hoisted(() => ({
     stopPlayback: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     unloadPluginsBeforeProjectSwitch: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     executeAppAction: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    loadCrdtProject: vi.fn<typeof import('#/modules/CrdtDocument/useCases').loadCrdtProject>(),
+}));
+
+const actualCrdtDocumentUseCases = vi.hoisted(() => ({
+    loadCrdtProject: undefined as typeof import('#/modules/CrdtDocument/useCases').loadCrdtProject | undefined,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -34,6 +39,14 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
     stopPlayback: mocks.stopPlayback,
     countSettledTakes: vi.fn(() => 0),
 }));
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
+    actualCrdtDocumentUseCases.loadCrdtProject = actual.loadCrdtProject;
+    return {
+        ...actual,
+        loadCrdtProject: mocks.loadCrdtProject,
+    };
+});
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     clearUndoHistory: vi.fn(),
@@ -73,6 +86,7 @@ import { defaultProjectStoreState, projectStore } from '../../../../stores/proje
 import { importSclFile } from '../../../importSclFile';
 import { createFromTemplate } from '../../../projectTemplates/templateDefinitions/createFromTemplate';
 import { captureProjectTransitionAuthority } from '../../captureProjectTransitionAuthority';
+import { replaceProjectData } from '../../helpers/replaceProjectData';
 import { runProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
 import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
 import { loadProject } from '../../loadProject';
@@ -97,6 +111,12 @@ describe('overlapping failed newProject dirty tracking', () => {
         mocks.stopPlayback.mockImplementation(() => Promise.resolve());
         mocks.unloadPluginsBeforeProjectSwitch.mockImplementation(() => Promise.resolve());
         mocks.executeAppAction.mockImplementation(() => Promise.resolve());
+        mocks.loadCrdtProject.mockImplementation((input) => {
+            if (!actualCrdtDocumentUseCases.loadCrdtProject) {
+                throw new Error('Expected CrdtDocument useCases loadCrdtProject to be initialized');
+            }
+            return actualCrdtDocumentUseCases.loadCrdtProject(input);
+        });
         projectOriginalMediaPort.configure({
             capture: vi.fn(),
             restore: vi.fn().mockResolvedValue(undefined),
@@ -275,7 +295,7 @@ describe('overlapping failed newProject dirty tracking', () => {
 
     it('keeps loading intact while superseding createFromTemplate is active after directory load aborts', async () => {
         const commitEntered = Promise.withResolvers<void>();
-        const commitGate = Promise.withResolvers<{ status: 'transport-active' }>();
+        const commitGate = Promise.withResolvers<Awaited<ReturnType<PreparedProjectDirectoryRead['commitDocument']>>>();
         const directory: PreparedProjectDirectoryRead = {
             projectId: 'dir-project-2',
             projectName: 'Directory Project',
@@ -285,7 +305,7 @@ describe('overlapping failed newProject dirty tracking', () => {
             media: new Map(),
             commitDocument: vi.fn(() => {
                 commitEntered.resolve();
-                return commitGate.promise as ReturnType<PreparedProjectDirectoryRead['commitDocument']>;
+                return commitGate.promise;
             }),
         };
 
@@ -378,6 +398,99 @@ describe('overlapping failed newProject dirty tracking', () => {
 
         expect(projectStore.value).toMatchObject({
             name: 'First New',
+            loading: false,
+            initialized: true,
+        });
+    });
+
+    it('does not restore retained outgoing flags or dirty state after non-directory loadCrdtProject commits authority', async () => {
+        const olderEntered = Promise.withResolvers<void>();
+        const olderShutdown = Promise.withResolvers<void>();
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => {
+                olderEntered.resolve();
+                return olderShutdown.promise;
+            },
+        });
+        const first = newProject('First New');
+        await olderEntered.promise;
+        expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+        tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+        expect(projectStore.value?.dirty).toBe(false);
+
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => Promise.resolve(),
+        });
+        let crdtLoadContinue = true;
+        mocks.loadCrdtProject.mockImplementationOnce(async () => {
+            crdtLoadContinue = false;
+            return true;
+        });
+
+        const loaded = loadProject({
+            explicit: true,
+            transaction: runProjectLoadTransaction(),
+            shouldContinue: () => crdtLoadContinue,
+        });
+        await expect(loaded).resolves.toBe(false);
+
+        olderShutdown.resolve();
+        await expect(first).resolves.toBe(false);
+
+        await expect(createFromTemplate('pop-song', { shouldProceed: () => false })).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            name: 'Retained Project',
+            loading: true,
+            initialized: false,
+            dirty: false,
+        });
+    });
+
+    it('does not let a pre-aborted replaceProjectData revoke an active overlapping transition', async () => {
+        const olderEntered = Promise.withResolvers<void>();
+        const olderShutdown = Promise.withResolvers<void>();
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => {
+                olderEntered.resolve();
+                return olderShutdown.promise;
+            },
+        });
+        const first = newProject('First New');
+        await olderEntered.promise;
+        expect(projectStore.value).toMatchObject({ loading: true, initialized: false });
+
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => Promise.resolve(),
+        });
+        const second = replaceProjectData({
+            context: 'applyImportedProjectData',
+            data: {
+                version: 1,
+                meta: {
+                    name: 'Pre-Aborted Import',
+                    createdAt: 1_700_000_000_000,
+                    updatedAt: 1_700_000_100_000,
+                    keyRoot: 5,
+                    scaleName: 'minor',
+                    tuning: { name: 'Equal Temperament', frequencies: [440] },
+                },
+                arrangement: {
+                    tracks: [{ id: 'imported-track', name: 'Imported Track', kind: 'audio', clips: [] }],
+                },
+            },
+            shouldProceed: () => false,
+            transaction: runProjectLoadTransaction(),
+        });
+
+        await expect(second).resolves.toEqual({ status: 'aborted' });
+
+        olderShutdown.reject(new Error('older collab shutdown failed'));
+        await expect(first).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            name: 'Retained Project',
             loading: false,
             initialized: true,
         });

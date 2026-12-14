@@ -57,8 +57,8 @@ const {
 } = vi.hoisted(() => ({
     mockLogger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
     mockGetAudioContext: vi.fn(() => ({ sampleRate: 44_100 })),
-    mockImportCachedAudioBuffers: vi.fn(() =>
-        Promise.resolve({ publish: vi.fn(), persist: () => Promise.resolve(true) })
+    mockImportCachedAudioBuffers: vi.fn<() => Promise<{ publish: () => void; persist: () => Promise<boolean> } | null>>(
+        () => Promise.resolve({ publish: vi.fn(), persist: () => Promise.resolve(true) })
     ),
     // Mirrors `prepareBuffersFromIdb`: its null is produced by `shouldContinue`
     // and never independently of it (`audioBufferCache.ts:643`, `:647`, `:662`,
@@ -495,7 +495,7 @@ const restoringAborts: Array<{ label: string; arrange: () => void }> = [
         // (`audioBufferCache.ts:1051`, `:1067`), not only on `shouldContinue`,
         // so this one is reachable with the transition still activatable.
         arrange: () => {
-            mockImportCachedAudioBuffers.mockResolvedValue(null as never);
+            mockImportCachedAudioBuffers.mockResolvedValue(null);
         },
     },
     {
@@ -891,7 +891,7 @@ describe('interrupted project load dirty tracking', () => {
             expect(projectStore.value?.dirty).toBe(false);
 
             settledTakes.count += 1;
-            mockResetCrdtProject.mockResolvedValueOnce({ status: 'refused', reason: 'not-ready' } as never);
+            mockResetCrdtProject.mockResolvedValueOnce({ status: 'refused', reason: 'not-ready' });
             bufferRead.resolve({ cancel: vi.fn(), publish: vi.fn() });
 
             await expect(replacement).resolves.toEqual({ status: 'aborted' });
