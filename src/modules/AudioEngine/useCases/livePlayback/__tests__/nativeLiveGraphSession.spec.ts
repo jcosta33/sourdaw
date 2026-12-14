@@ -51,9 +51,9 @@ import {
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
+import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { nativeClapAuxReturnStatusStore } from '../../../stores/nativeClapAuxReturnStatusStore';
-import { audioDeviceStore } from '../../audioDeviceSelection/helpers';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
 import { startInputMonitoring } from '../../audioRecorder/startInputMonitoring';
 import { stopTrackInputMonitoring } from '../../audioRecorder/stopTrackInputMonitoring';

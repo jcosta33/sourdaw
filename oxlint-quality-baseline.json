@@ -9962,11 +9962,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioRendering/presentations/views/exportSettings.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/AudioRendering/presentations/views/resolveExportBitDepths.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1

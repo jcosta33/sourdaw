@@ -1,6 +1,6 @@
 import { createStore } from '#/infra/store/createStore';
 
-export type AudioDeviceState = {
+type AudioDeviceState = {
     selectedOutputId: string | null;
     selectedInputId: string | null;
 };

@@ -23,6 +23,10 @@ Establish the architecture so the code flows through the right boundary. Never: 
 
 For cycles and upward tier edges, follow [architecture rule 4](../architecture/SKILL.md#core-rules) for gate scope, tier ownership, and reasoned manifest allowances. Check the presentation-inclusive module graph when the dependency can close through a view or other presentation code. That cycle can escape both the file-level `no-circular` check and the `moduleTiers` gate. Trace the invoking code, imported export and operation it reaches to establish responsibility and runtime coupling: views and hooks may read foreign stores and call owner operations, while shell composition can read core contracts. Core code must not gain a reverse shell dependency. Route shared Arrangement operations through narrow Arrangement-owned paths without a runtime dependency back to their shell callers.
 
+Runtime-computed imports of bundled or public assets require an output boundary, not just a source import check.
+The decoder Vite build verifies the copied glue and its WASM sibling; desktop
+release proof compares the packaged renderer to that same build output.
+
 ### 2. A boundary is only real if responsibility changes across it
 
 Real compliance improves or preserves ownership, write discipline, runtime isolation, testability, truth-vs-projection separation, framework independence of business logic, and real-time safety. Pass-through laundering and renamed entry points with the same coupling are fake compliance.
