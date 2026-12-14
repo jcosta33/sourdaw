@@ -13,7 +13,9 @@
  *       wire up a mono or frame-interleaved stereo ring before start
  *   ← { type: 'start', startFrame?: number }      begin at this frame, or immediately
  *   ← { type: 'stop', endFrame?: number }         stop before this frame, or immediately
+ *   ← { type: 'stop', prefixEndFrame: number }   stop immediately, date the retained mono prefix
  *   → { type: 'stopped', publishedSampleCount: number } total samples written
+ *       A prefix request also returns its end frame, prefix frame count and sample-zero frame.
  */
 
 import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
@@ -21,6 +23,7 @@ import { advanceWorkletFrameClock, createWorkletFrameClock } from '#/infra/audio
 
 import {
     beginRecordingRingWrite,
+    isRecordingSampleCount,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
     publishInvalidRecordingInput,
@@ -31,9 +34,16 @@ import {
 } from '../models/RecordingRingProtocol';
 
 type RecordingMsg =
-    | { type: 'init'; sab: SharedArrayBuffer; channelCount?: 1 | 2; ringDiagnosticSab?: SharedArrayBuffer }
+    | {
+          type: 'init';
+          sab: SharedArrayBuffer;
+          channelCount?: 1 | 2;
+          trackStopPrefix?: true;
+          ringDiagnosticSab?: SharedArrayBuffer;
+      }
     | { type: 'start'; startFrame?: number }
-    | { type: 'stop'; endFrame?: number };
+    | { type: 'stop'; endFrame?: number; prefixEndFrame?: never }
+    | { type: 'stop'; prefixEndFrame: number; endFrame?: never };
 
 type RingTarget = { ring: Float32Array; control: Int32Array };
 type InputRange = {
@@ -109,6 +119,14 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _startFrame: number | undefined;
     _endFrame: number | undefined;
     _stopped = { type: 'stopped', publishedSampleCount: 0 };
+    private stopPrefixEnabled = false;
+    private readonly stoppedWithPrefix = {
+        type: 'stopped',
+        publishedSampleCount: 0,
+        prefixEndFrame: 0,
+        prefixFrameCount: null as number | null,
+        sampleZeroContextFrame: null as number | null,
+    };
     _active = false;
     _diagnostic: Int32Array | null = null;
 
@@ -121,6 +139,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
                     this._target = { control, ring: new Float32Array(sab, RECORDING_RING_CONTROL_BYTES) };
                     this._channelCount = data.channelCount ?? 1;
+                    this.stopPrefixEnabled = data.trackStopPrefix === true && this._channelCount === 1;
                     this._diagnostic = data.ringDiagnosticSab ? new Int32Array(data.ringDiagnosticSab) : null;
                     this._publishedSampleCount = 0;
                     this._correctedQuanta = 0;
@@ -138,17 +157,23 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     this._active = true;
                     break;
                 case 'stop':
-                    if (
-                        data.endFrame === undefined ||
-                        (this._active && this._nextContextFrame !== null && data.endFrame <= this._nextContextFrame)
-                    ) {
-                        this.acknowledgeStop();
-                    } else if (this._active && this._endFrame === undefined) {
-                        this._endFrame = data.endFrame;
-                    }
+                    this.stop(data);
                     break;
             }
         };
+    }
+
+    private stop(data: Extract<RecordingMsg, { type: 'stop' }>): void {
+        if (data.prefixEndFrame !== undefined) {
+            this.acknowledgePrefixStop(data.prefixEndFrame);
+        } else if (
+            data.endFrame === undefined ||
+            (this._active && this._nextContextFrame !== null && data.endFrame <= this._nextContextFrame)
+        ) {
+            this.acknowledgeStop();
+        } else if (this._active && this._endFrame === undefined) {
+            this._endFrame = data.endFrame;
+        }
     }
 
     process(inputs: Float32Array[][]): boolean {
@@ -290,6 +315,34 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         }
         const expected = this._nextContextFrame ?? this._startFrame;
         return expected === undefined || firstFrame === expected ? 0 : RECORDING_DIAGNOSTIC.continuity;
+    }
+
+    private prefixFramesAt(endFrame: number, sampleZeroContextFrame: number | null): number | null {
+        if (!this.stopPrefixEnabled || this._startFrame !== undefined || !isRecordingSampleCount(endFrame)) {
+            return null;
+        }
+        if (!this._active && this._publishedSampleCount !== 0) {
+            return null;
+        }
+        if (sampleZeroContextFrame === null) {
+            return 0;
+        }
+        return Math.max(0, Math.min(endFrame - sampleZeroContextFrame, this._publishedSampleCount));
+    }
+
+    private acknowledgePrefixStop(endFrame: number): void {
+        // Every accepted mono frame is contiguous on the corrected clock. The final
+        // accepted end and the raw count therefore recover the original sample zero.
+        const nextFrame = this._nextContextFrame;
+        const sampleZeroContextFrame =
+            this.stopPrefixEnabled && nextFrame !== null ? nextFrame - this._publishedSampleCount : null;
+        const message = this.stoppedWithPrefix;
+        message.prefixFrameCount = this.prefixFramesAt(endFrame, sampleZeroContextFrame);
+        message.prefixEndFrame = endFrame;
+        message.sampleZeroContextFrame = sampleZeroContextFrame;
+        message.publishedSampleCount = this._publishedSampleCount;
+        this._active = false;
+        this.port.postMessage(message);
     }
 
     private acknowledgeStop(): void {

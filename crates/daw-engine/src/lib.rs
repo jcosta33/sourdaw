@@ -2112,7 +2112,11 @@ mod tests {
             .try_recv()
             .expect("the swapped-in retirement ring");
 
-        // One drain: swap fence, then the whole batch, atomically.
+        // One drain: swap fence, then the whole batch, atomically. The debug
+        // allocator also rejects freeing the abandoned ring on the callback.
+        #[cfg(debug_assertions)]
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        #[cfg(not(debug_assertions))]
         scheduler.update_graph();
 
         assert_eq!(scheduler.timeline().track_count(), 1);
@@ -2120,10 +2124,15 @@ mod tests {
 
         // Everything the batch gave up crossed the new retirement ring: the
         // 150 removed tracks plus the swapped-out old command consumer.
-        let mut retirements = 0;
-        while new_retired_rx.pop().is_ok() {
-            retirements += 1;
-        }
+        let retirements = std::thread::spawn(move || {
+            let mut count = 0;
+            while new_retired_rx.pop().is_ok() {
+                count += 1;
+            }
+            count
+        })
+        .join()
+        .expect("the retirement reclaimer must finish");
         assert_eq!(retirements, 151);
     }
 

@@ -23,7 +23,7 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
     };
 });
 
-const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { probabilityPercent: number }) => true));
+const shouldPlayProbability = vi.hoisted(() => vi.fn<typeof import('#/modules/MIDI/useCases').shouldPlayMidiEvent>());
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
@@ -235,7 +235,7 @@ function fx(type: MidiFx['type'], parameterValues: Record<string, number>, overr
 
 /**
  * The notes each device must produce from CHORD, as [pitch, startBeat, durationBeats, velocity]. The offline route
- * spec (`scheduleTrackClipsTrackMidiFx.spec.ts`) pins the same table, so equal tables are live/offline parity.
+ * spec (`scheduleTrackClips.spec.ts`) pins the same table, so equal tables are live/offline parity.
  */
 const FX_CASES: FxCase[] = [
     {
@@ -295,13 +295,17 @@ describe('scheduleMidiNotes — track MIDI FX', () => {
         shouldPlayProbability.mockImplementation(({ probabilityPercent }) => probabilityPercent > 0);
     });
 
-    async function scheduledNotes(midiFx: MidiFx[], clipOverrides: Record<string, unknown> = {}): Promise<number[][]> {
+    async function scheduledNotes(
+        midiFx: MidiFx[],
+        clipOverrides: Record<string, unknown> = {},
+        toBeat = 4
+    ): Promise<number[][]> {
         (trackStore as { value: unknown }).value = {
             tracks: [midiTrack({ clips: [midiClip(clipOverrides)], midiFx })],
         };
-        (midiStore as { value: unknown }).value = { probabilitySeed: 7, notesByClipId: { 'clip-1': CHORD } };
+        (midiStore as { value: unknown }).value = { probabilitySeed: 0xdecafbad, notesByClipId: { 'clip-1': CHORD } };
 
-        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+        await scheduleMidiNotes(0, toBeat, 0, new Set<string>(), [], defaultTransportState, 120);
 
         // 120 bpm: one beat is half a second.
         return vi
@@ -312,6 +316,75 @@ describe('scheduleMidiNotes — track MIDI FX', () => {
 
     it.each(FX_CASES)('plays $name as the law says', async ({ midiFx, expected }) => {
         expect(await scheduledNotes(midiFx)).toEqual(expected);
+    });
+
+    it('rolls a frozen fragment on its source clip key and later occurrence', async () => {
+        // This is the same second-repeat roll the native and offline specs exercise with the real selector.
+        shouldPlayProbability.mockImplementation((input) => {
+            if (input.probabilityPercent === 100) {
+                return true;
+            }
+            return (
+                input.projectProbabilitySeed === 0xdecafba5 &&
+                input.clipId === 'source-clip:midi-fx:fx-probability' &&
+                input.eventId === 'selected-row' &&
+                input.absoluteOccurrenceIndex === 1
+            );
+        });
+        vi.mocked(resolveClipsWithComping).mockImplementation((_trackId, clips) =>
+            clips.map((clip) => ({
+                ...clip,
+                regionStartBeat: clip.startBeat,
+                regionEndBeat: clip.endBeat,
+                sourceStartBeat: 0,
+                midiTakeId: 'selected',
+                midiTakeRecordingPassIndex: 1,
+                midiTakeSource: {
+                    sourceClipId: 'source-clip',
+                    sourceEntryBeat: 5,
+                    sourceEndBeat: 9,
+                    phaseHeadBeat: 0,
+                    passLengthBeats: 4,
+                    occurrenceOriginDepthBeats: 0,
+                    rows: {
+                        notes: {
+                            present: true,
+                            value: [
+                                {
+                                    id: 'selected-row',
+                                    pitch: 67,
+                                    startBeat: 5.5,
+                                    duration: 1,
+                                    velocity: 100,
+                                    recordingPassIndex: 1,
+                                },
+                            ],
+                        },
+                        controlChanges: { present: false, value: [] },
+                        pitchBends: { present: false, value: [] },
+                    },
+                },
+            }))
+        );
+
+        const played = await scheduledNotes(
+            [fx('probability', { chance: 50, seed: 8 })],
+            { endBeat: 8, loopEnabled: true, loopLength: 4 },
+            8
+        );
+
+        expect(played).toEqual([[67, 4.5, 1, 100]]);
+        const firstPass = {
+            projectProbabilitySeed: 0xdecafba5,
+            clipId: 'source-clip:midi-fx:fx-probability',
+            eventId: 'selected-row',
+            probabilityPercent: 50,
+            absoluteOccurrenceIndex: 0,
+        };
+        const fxRolls = shouldPlayProbability.mock.calls
+            .map(([input]) => input)
+            .filter(({ probabilityPercent }) => probabilityPercent === 50);
+        expect(fxRolls).toEqual([firstPass, { ...firstPass, absoluteOccurrenceIndex: 1 }]);
     });
 
     it('applies the chain to every pass of a looping clip', async () => {

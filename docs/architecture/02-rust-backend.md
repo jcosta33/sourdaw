@@ -494,6 +494,10 @@ RT SIDE
 
 ## 8.2 RT rules
 
+Owned objects the callback gives up, including swapped command-ring consumers,
+leave through the retirement path and are destroyed off the callback; see
+[ADR 0020](../../.agents/decisions/0020-deferred-deallocation-off-the-audio-thread.md).
+
 On the RT path, never:
 
 - allocate unpredictably
@@ -632,6 +636,20 @@ A relay exists to:
 - push it outward over a shell-friendly mechanism
 
 A relay is not the source of truth.
+
+---
+
+## 10.3 Offline pitch analysis
+
+Pitch analysis currently has separate native-command and DSP export loops. A future
+shared pure contour routine must preserve first-channel selection at the carrier,
+2048-sample frames, 256-sample hops, and the existing terminal policy. Lengths at
+or below 2048 emit no points. For greater lengths it emits `(length - 2048) / 256`
+points, omitting the final complete window. Including that window is a separate
+behavior change. The native parity test `crates/sourdaw-native/tests/pitch_analysis_parity.rs` pins boundary
+counts, timestamps, voicing, and channel selection by calling the native command and
+the Rust function behind the WASM export. Browser channel selection is covered at
+the WASM call seam in `analyzePitchForClip.spec.ts`.
 
 ---
 

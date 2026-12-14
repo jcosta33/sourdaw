@@ -26,13 +26,14 @@ import {
     undo,
 } from '#/modules/Command/useCases';
 import {
+    captureProjectRootIdentity,
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultKneadState, kneadStore } from '#/modules/Knead/stores';
-import { updateClipKneadState } from '#/modules/Knead/useCases';
+import { kneadClipOperations, updateClipKneadState } from '#/modules/Knead/useCases';
 import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -43,9 +44,16 @@ import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/c
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { updateKneadClipAudio } from '../../../useCases/updateKneadClipAudio';
+import { updateKneadClipState } from '../../../useCases/updateKneadClipState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    kneadClipOperations.configure({
+        updateAudio: updateKneadClipAudio,
+        updateState: updateKneadClipState,
+        captureRootIdentity: captureProjectRootIdentity,
+    });
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
 });
 
