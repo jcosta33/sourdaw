@@ -79,7 +79,7 @@ describe('Arrangement Knead operations', () => {
         ).toBe(false);
         expect(trackStore.value).toBe(before);
         const track = before.tracks[0]!;
-        const legacyTrack = { ...track };
+        const legacyTrack = TrackDummy.create({ id: track.id, clips: track.clips });
         Object.defineProperty(legacyTrack, 'kind', { configurable: true, enumerable: true, value: 'vca' });
         trackStore.set({ ...before, tracks: [legacyTrack] });
         const ineligible = trackStore.value;
