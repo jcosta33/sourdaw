@@ -38,7 +38,7 @@ function seedLane(
 ): TakeLane {
     const lane: TakeLane = {
         ...createTakeLane(TRACK_ID),
-        takes: takes.map((take) => ({ ...take, name: take.id, selected: false })),
+        takes: takes.map((take) => ({ selected: false, ...take, name: take.id })),
         activeCompRegions: [...activeCompRegions],
     };
     takeLaneStore.set({ lanes: [lane] });
@@ -905,5 +905,45 @@ describe('flattenComp', () => {
         expect(midiStore.value).toEqual(originalMidi);
         expect(laneIds()).toEqual([lane.id]);
         expect(undoDepth()).toBe(0);
+    });
+
+    it('materializes only the promoted selected take clip when activeCompRegions is empty and supports undo', async () => {
+        clearUndoHistory();
+        const clip1 = ClipDummy.create({
+            id: 'clip-1',
+            trackId: TRACK_ID,
+            startBeat: 0,
+            endBeat: 8,
+            audioBufferId: 'buf-1',
+        });
+        const clip2 = ClipDummy.create({
+            id: 'clip-2',
+            trackId: TRACK_ID,
+            startBeat: 0,
+            endBeat: 8,
+            audioBufferId: 'buf-2',
+        });
+        seedTrack([clip1, clip2]);
+
+        const lane = seedLane(
+            [
+                { id: 'take-1', clipId: 'clip-1', startBeat: 0, endBeat: 8, selected: false },
+                { id: 'take-2', clipId: 'clip-2', startBeat: 0, endBeat: 8, selected: true },
+            ],
+            []
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        expect(liveClips()).toHaveLength(1);
+        expect(liveClips()[0]).toMatchObject({ audioBufferId: 'buf-2', startBeat: 0, endBeat: 8 });
+        expect(liveClips().some((clip) => clip.audioBufferId === 'buf-1')).toBe(false);
+        expect(laneIds()).toEqual([]);
+
+        await undo();
+        expect(liveClips().map((c) => c.id)).toEqual(['clip-1', 'clip-2']);
+        expect(laneIds()).toEqual([lane.id]);
+        const restoredLane = takeLaneStore.value!.lanes.find((l) => l.id === lane.id);
+        const restoredTake2 = restoredLane?.takes.find((t) => t.id === 'take-2');
+        expect(restoredTake2?.selected).toBe(true);
     });
 });

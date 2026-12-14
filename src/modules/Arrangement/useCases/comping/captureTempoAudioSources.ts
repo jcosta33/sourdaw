@@ -17,6 +17,7 @@ import {
 
 import { captureResolvedAudioSourceSnapshot } from './captureResolvedAudioSourceSnapshot';
 import { resolveCompingProgramme } from './resolveCompingProgramme';
+import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
 
 type CaptureContext = {
     tracks: readonly Track[];
@@ -161,7 +162,7 @@ function captureLane(
         return false;
     }
     // With no comp mask or existing tiles the whole clip owns its entry.
-    if (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length) {
+    if (resolveEffectiveCompRegions(lane).length === 0 && !lane.baseGapAudioSources?.length) {
         return true;
     }
     const laneGapStart = gaps.length;
@@ -290,7 +291,7 @@ function captureTrack(track: Track, context: CaptureContext): boolean {
         return false;
     }
     if (
-        trackLanes.some((lane) => lane.activeCompRegions.length > 0 || lane.baseGapAudioSources?.length) &&
+        trackLanes.some((lane) => resolveEffectiveCompRegions(lane).length > 0 || lane.baseGapAudioSources?.length) &&
         collections.some((collection) =>
             collection.clips.some((clip) => clip.type === 'audio' && (clipOwnerCounts.get(clip.id) ?? 0) > 1)
         )

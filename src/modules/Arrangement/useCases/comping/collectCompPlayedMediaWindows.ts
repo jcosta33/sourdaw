@@ -2,6 +2,8 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip } from '../../stores/trackStore';
 import { resolveClipsWithComping } from '../resolveComping';
 
+import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
+
 /** One window of a clip's media, in the clip's own note coordinates. */
 export type CompPlayedMediaWindow = {
     start: number;
@@ -42,10 +44,11 @@ export function collectCompPlayedMediaWindows({
 }: CollectCompPlayedMediaWindowsInput): readonly CompPlayedMediaWindow[] {
     const laneState = takeLaneStore.value;
     const lane = laneState?.lanes.find((candidate) => candidate.trackId === trackId);
-    if (!lane || lane.activeCompRegions.length === 0) {
+    const effectiveRegions = lane ? resolveEffectiveCompRegions(lane) : [];
+    if (!lane || effectiveRegions.length === 0) {
         return [];
     }
-    const overlapsClip = lane.activeCompRegions.some(
+    const overlapsClip = effectiveRegions.some(
         (region) => region.startBeat < clip.endBeat && region.endBeat > clip.startBeat
     );
     if (!overlapsClip) {

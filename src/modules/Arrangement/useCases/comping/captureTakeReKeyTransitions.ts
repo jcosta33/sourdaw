@@ -16,6 +16,7 @@ import { captureTakeSource } from './captureTakeSource';
 import { prepareMidiTakeSourceCapture } from './prepareMidiTakeSourceCapture';
 import { relocateMidiTakeSource } from './relocateMidiTakeSource';
 import { resolveCompingProgramme } from './resolveCompingProgramme';
+import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
 import { type TakeReKeyClipWindow, type TakeReKeyLaneTransition } from './takeReKeyTransition';
 
 type CaptureTakeReKeyTransitionsInput = {
@@ -213,6 +214,7 @@ function planTakeFragments(
     if (sourceClip?.type !== 'midi') {
         return pieces.map((piece) => ({ soundingPiece: piece, takePiece: piece }));
     }
+    const effectiveRegions = resolveEffectiveCompRegions(lane);
     const plans: FragmentPlan[] = [];
     for (const soundingPiece of mapRangeThroughWindows(sourceClip.startBeat, sourceClip.endBeat, takeWindows)) {
         const takePiece = pieces.find(
@@ -221,7 +223,7 @@ function planTakeFragments(
                 piece.preImageStartBeat >= soundingPiece.preImageStartBeat &&
                 piece.preImageEndBeat <= soundingPiece.preImageEndBeat
         );
-        const isComped = lane.activeCompRegions.some((region) => isRegionOverPiece(region, take, soundingPiece));
+        const isComped = effectiveRegions.some((region) => isRegionOverPiece(region, take, soundingPiece));
         if (takePiece || isComped) {
             plans.push({ soundingPiece, takePiece });
         }
@@ -609,12 +611,13 @@ function captureBaseGapSources(
     }
     const transformed = new Set(windows.map((window) => window.sourceClipId));
     const tiles = (lane.baseGapAudioSources ?? []).filter((tile) => !transformed.has(tile.clipId));
+    const effectiveRegions = resolveEffectiveCompRegions(lane);
     const timeline = input.timeline ?? liveTempoTimeline;
     for (const fragment of resolveCompingProgramme(lane.trackId, clips, { lanes: [lane] }, timeline)) {
         if (
             fragment.type !== 'audio' ||
             !transformed.has(fragment.id) ||
-            lane.activeCompRegions.some(
+            effectiveRegions.some(
                 (region) => region.startBeat < fragment.endBeat && region.endBeat > fragment.startBeat
             )
         ) {

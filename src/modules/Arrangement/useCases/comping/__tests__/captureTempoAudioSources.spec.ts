@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { tempoAudioSourceCoverageMatches } from '#/modules/Transport/stores';
+
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type TakeLane } from '../../../models/TakeLane';
@@ -323,5 +325,47 @@ describe('captureTempoAudioSources', () => {
             ],
         };
         expect(captureTempoAudioSources([track], [lane], timeline)).toBeNull();
+    });
+
+    it('captures base gaps and gapFieldPresence for a partial-span promoted take when activeCompRegions is empty', () => {
+        const track = TrackDummy.create({ id: 'audio', clips: [source()] });
+        const lane: TakeLane = {
+            id: 'lane',
+            trackId: 'audio',
+            activeCompRegions: [],
+            takes: [
+                {
+                    id: 'selected',
+                    clipId: 'source',
+                    name: 'Selected',
+                    startBeat: 0,
+                    endBeat: 4,
+                    selected: true,
+                    sourceOffsetBeats: 4,
+                },
+            ],
+        };
+        const plan = captureTempoAudioSources([track], [lane], timeline);
+        expect(plan).not.toBeNull();
+        expect(plan?.gaps).toEqual([
+            expect.objectContaining({
+                trackId: 'audio',
+                laneId: 'lane',
+                clipId: 'source',
+                startBeat: 4,
+                endBeat: 12,
+                after: {
+                    present: true,
+                    value: expect.objectContaining({
+                        startBeat: 4,
+                        audioOffsetSeconds: 6,
+                    }),
+                },
+            }),
+        ]);
+        expect(plan?.gapFieldPresence).toEqual([{ trackId: 'audio', laneId: 'lane', before: false, after: true }]);
+        expect(
+            tempoAudioSourceCoverageMatches({ tracks: { tracks: [track] }, takeLanes: { lanes: [lane] } }, plan!)
+        ).toBe(true);
     });
 });

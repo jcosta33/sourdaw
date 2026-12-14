@@ -97,4 +97,31 @@ describe('describeSubgraphPrintInput session rows', () => {
     ])('describes another value when %s', (_name, rows) => {
         expect(describeRows(rows)).not.toEqual(printedBaseline);
     });
+
+    it('describes another value when activeCompRegions is empty and take.selected changes', () => {
+        const noRegionsSource = (selected: boolean): SubgraphPrintInputSource => ({
+            ...sourceWith({ ...baseline, take: { ...take, selected } }),
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane-1',
+                        trackId: SOURCE_ID,
+                        takes: [{ ...take, selected }],
+                        activeCompRegions: [],
+                    },
+                ],
+            },
+        });
+        const describeNoRegions = (selected: boolean) => {
+            const source = noRegionsSource(selected);
+            const input = selectSubgraphPrintInput({
+                targetTrackId: TARGET_ID,
+                renderTracks: source.tracks?.tracks ?? [],
+                source,
+            });
+            return describeSubgraphPrintInput(input, () => null);
+        };
+
+        expect(describeNoRegions(true)).not.toEqual(describeNoRegions(false));
+    });
 });

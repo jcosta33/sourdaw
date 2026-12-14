@@ -281,15 +281,25 @@ function collectLaneRequirement(
     if (!regions) {
         return false;
     }
+    const effectiveSpans =
+        regions.length > 0
+            ? regions
+            : lane.takes
+                  .filter(
+                      (take): take is Record<string, unknown> & { startBeat: number; endBeat: number } =>
+                          isRecord(take) && take.selected === true && ranged(take) && take.endBeat > take.startBeat
+                  )
+                  .map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat }))
+                  .sort((a, b) => a.startBeat - b.startBeat);
     const tiles = lane.baseGapAudioSources ?? [];
     if (!Array.isArray(tiles) || !tiles.every(isAudioSourceTile) || !hasValidAudioSourceTiles(tiles)) {
         return false;
     }
-    if (regions.length === 0 && tiles.length === 0) {
+    if (effectiveSpans.length === 0 && tiles.length === 0) {
         return true;
     }
     for (const owner of laneOwners) {
-        for (const gap of compBaseGapWindows(owner.clip, regions)) {
+        for (const gap of compBaseGapWindows(owner.clip, effectiveSpans)) {
             for (const window of partitionAudioSourceTiles(owner.clipId, gap.startBeat, gap.endBeat, tiles)) {
                 if (!window.audioSource) {
                     required.set(ownerKey(owner), owner);

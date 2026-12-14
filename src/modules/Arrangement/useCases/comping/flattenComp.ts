@@ -150,7 +150,12 @@ export function flattenComp(trackId: string): boolean {
     }
     const laneIndex = laneState.lanes.indexOf(lane);
 
-    if ((lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length) || track.clips.length === 0) {
+    const hasSelectedTake = lane.takes.some((take) => take.selected && take.endBeat > take.startBeat);
+
+    if (
+        (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length && !hasSelectedTake) ||
+        track.clips.length === 0
+    ) {
         removeTakeLane(lane.id);
         // The entry captures only the removed lane (#4081): replaying a
         // whole-store snapshot on undo erased every later edit to any other lane.

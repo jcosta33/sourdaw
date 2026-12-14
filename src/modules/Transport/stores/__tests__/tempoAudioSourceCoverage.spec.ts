@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+
+import { type TempoAudioSourcePromotionSnapshot } from '../../events/tempoAudioSourceSnapshots';
+import { getTempoAudioSourceRequirements, tempoAudioSourceCoverageMatches } from '../tempoAudioSourceCoverage';
+
+describe('tempoAudioSourceCoverage', () => {
+    it('requires and matches base gap capture for a partial-span selected take when activeCompRegions is empty', () => {
+        const document = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 'audio',
+                        activeAlternativeId: 'main',
+                        clips: [
+                            {
+                                id: 'source',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 12,
+                                audioBufferId: 'bursts',
+                                audioOffsetBeats: 8,
+                            },
+                        ],
+                        alternatives: [],
+                    },
+                ],
+            },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'audio',
+                        activeCompRegions: [],
+                        takes: [
+                            {
+                                id: 'selected',
+                                clipId: 'source',
+                                name: 'Selected',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                                sourceOffsetBeats: 4,
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        const requirements = getTempoAudioSourceRequirements(document);
+        expect(requirements).not.toBeNull();
+        expect(requirements?.regions).toEqual([]);
+        expect(requirements?.gaps).toEqual([
+            expect.objectContaining({
+                trackId: 'audio',
+                laneId: 'lane',
+                clipId: 'source',
+                startBeat: 4,
+                endBeat: 12,
+            }),
+        ]);
+
+        const snapshot = {
+            startBeat: 4,
+            audioOffsetSeconds: 6,
+            audioLoopStartSeconds: 6,
+            audioLoopPassEntrySeconds: 6,
+            audioLoopPassOriginBeat: 4,
+            loopOriginBeat: 4,
+            loopLength: 8,
+        };
+        const promotionWithGap: TempoAudioSourcePromotionSnapshot = {
+            version: 1,
+            clips: [
+                {
+                    trackId: 'audio',
+                    collection: 'active',
+                    alternativeId: 'main',
+                    clipId: 'source',
+                    inputs: {
+                        startBeat: 0,
+                        endBeat: 12,
+                        audioBufferId: 'bursts',
+                        audioOffsetBeats: 8,
+                    },
+                    before: {},
+                    after: {
+                        audioOffsetSeconds: 4,
+                        audioUnwrappedOffsetSeconds: 4,
+                    },
+                },
+            ],
+            takes: [
+                {
+                    trackId: 'audio',
+                    laneId: 'lane',
+                    takeId: 'selected',
+                    clipId: 'source',
+                    inputs: { startBeat: 0, endBeat: 4, sourceOffsetBeats: 4 },
+                    before: {},
+                    after: { sourceOffsetSeconds: 2 },
+                },
+            ],
+            regions: [],
+            gaps: [
+                {
+                    trackId: 'audio',
+                    laneId: 'lane',
+                    clipId: 'source',
+                    startBeat: 4,
+                    endBeat: 12,
+                    before: { present: false },
+                    after: { present: true, value: snapshot },
+                },
+            ],
+            gapFieldPresence: [{ trackId: 'audio', laneId: 'lane', before: false, after: true }],
+        };
+
+        expect(tempoAudioSourceCoverageMatches(document, promotionWithGap)).toBe(true);
+        expect(
+            tempoAudioSourceCoverageMatches(document, {
+                ...promotionWithGap,
+                gaps: [],
+                gapFieldPresence: [],
+            })
+        ).toBe(false);
+    });
+});

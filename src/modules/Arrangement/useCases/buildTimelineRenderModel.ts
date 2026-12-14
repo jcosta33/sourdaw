@@ -287,7 +287,9 @@ export function buildTimelineRenderModel(
             const compLane = takeLaneState?.lanes.find((lane) => lane.trackId === track.id);
             const hasAudibleProgramme =
                 compLane !== undefined &&
-                (compLane.activeCompRegions.length > 0 || (compLane.baseGapAudioSources?.length ?? 0) > 0);
+                (compLane.activeCompRegions.length > 0 ||
+                    (compLane.baseGapAudioSources?.length ?? 0) > 0 ||
+                    compLane.takes.some((take) => take.selected && take.endBeat > take.startBeat));
             const programmeByClip = new Map<string, AudioWaveformProgrammePart[]>();
             if (hasAudibleProgramme) {
                 for (const resolved of resolveCompingProgramme(track.id, track.clips, takeLaneState, timeline)) {

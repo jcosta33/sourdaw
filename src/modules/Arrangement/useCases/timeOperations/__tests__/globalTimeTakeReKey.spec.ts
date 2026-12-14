@@ -797,4 +797,53 @@ describe('delete time re-keys take-lane state (#4841)', () => {
         const slot = applied.inversePlan.takeLanes as { reKeyedLanes?: Array<{ regionsAfter: unknown }> } | null;
         expect(slot?.reKeyedLanes?.[0]?.regionsAfter).toEqual([]);
     });
+
+    it('passes played pass retainOnSourceWindows to MIDI during deleteTime for a promoted loop take with empty activeCompRegions', () => {
+        const clip: Clip = {
+            ...createClip({ id: 'midi-loop', startBeat: 0, endBeat: 8 }),
+            type: 'midi',
+        };
+        setTracks([clip]);
+        const pass1 = createTake('midi-loop', 'Pass 1', 0, 8);
+        const pass2 = { ...createTake('midi-loop', 'Pass 2', 0, 8, 4), selected: true, recordingPassIndex: 1 };
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...createTakeLane('track-1'),
+                    takes: [pass1, pass2],
+                    activeCompRegions: [],
+                },
+            ],
+        });
+        const capturedRetainWindows: Array<readonly { start: number; end: number }[] | undefined> = [];
+        const idle = {
+            status: 'ready' as const,
+            hasChanges: false,
+            replayPlan: { version: 1 as const, notes: [] },
+            inversePlan: null,
+            apply: () => true,
+            revert: () => true,
+        };
+        setTimeOperationDependencies({
+            savedRestorePlanValidators: { automation: () => false, midi: () => false, timelineMap: () => false },
+            prepareAutomationTimeOperation: () => idle,
+            prepareAutomationTimeStateRestore: () => idle,
+            prepareTimelineMapTimeOperation: () => idle,
+            prepareTimelineMapStateRestore: () => idle,
+            prepareMidiGlobalTimeTransaction: (txInput) => {
+                if (txInput.operation.type === 'delete') {
+                    for (const split of txInput.operation.splits ?? []) {
+                        capturedRetainWindows.push(split.retainOnSourceWindows);
+                    }
+                }
+                return idle;
+            },
+            prepareMidiTimeStateRestore: () => idle,
+        });
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'delete', startBeat: 2, endBeat: 4 } });
+
+        expect(result.status).toBe('applied');
+        expect(capturedRetainWindows).toEqual([[{ start: 4, end: 6 }]]);
+    });
 });
