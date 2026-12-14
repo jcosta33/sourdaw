@@ -159,17 +159,17 @@ function getEffectiveTarget(target: SixteenLevelsTarget, capabilities: PadCapabi
     return target;
 }
 
-function findDeviceStateInTracks(
+function findDeviceInTracks(
     tracks: readonly Track[] | undefined,
     deviceId: string
-): Track['devices'][number]['deviceState'] | undefined {
+): Track['devices'][number] | undefined {
     if (!tracks) {
         return undefined;
     }
     for (const track of tracks) {
         const device = track.devices.find((candidate) => candidate.id === deviceId);
         if (device) {
-            return device.deviceState;
+            return device;
         }
     }
     return undefined;
@@ -351,11 +351,13 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     const grooveState = useStore(grooveTemplateStore, defaultGrooveTemplateState);
     const selectedTrackId = trackState?.selectedTrackId ?? null;
     const hasInstance = instances[deviceId] !== undefined;
-    const projectDeviceState = findDeviceStateInTracks(trackState?.tracks, deviceId);
+    const projectDevice = findDeviceInTracks(trackState?.tracks, deviceId);
+    const hasProjectDevice = projectDevice !== undefined;
+    const projectDeviceState = projectDevice?.deviceState;
 
     useEffect(() => {
         ensureToasterDeviceFromProject(deviceId);
-    }, [deviceId, hasInstance, projectDeviceState]);
+    }, [deviceId, hasInstance, hasProjectDevice, projectDeviceState]);
     const [presetQuery, setPresetQuery] = useState('');
     const [section, setSection] = useState<'Kits' | 'Pad' | 'Pattern' | 'Mixer'>('Kits');
     const [eucHits, setEucHits] = useState(4);

@@ -20,7 +20,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import { clearUndoHistory, executeAppAction, resetActionReplayAuthority, undo } from '#/modules/Command/useCases';
 import {
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -44,6 +44,7 @@ import {
 import { createDefaultKit } from '../../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
 import { registerToasterDevice, toasterStore } from '../../../stores/toasterStore';
+import { disposeToasterDevice } from '../../../useCases/disposeToasterDevice';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { resetToasterForProject } from '../../../useCases/resetToasterForProject';
@@ -69,6 +70,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     setMasterGainValue: vi.fn(),
     getTrackStrip: vi.fn(() => ({ deviceNodes: [] })),
     ensureTrackStrip: vi.fn(() => ({ status: 'ready', externalPluginActivations: [] })),
+    applyRuntimeGraphDelta: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
+    mirrorDeviceChainDelta: vi.fn(() => Promise.resolve()),
+    deactivateTrackStrip: vi.fn(),
+    clearReportedLatency: vi.fn(),
+    initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
+    matchesRuntimeDeviceChainTopology: vi.fn(() => true),
     getToasterDeviceControls: vi.fn(() => ({
         ready: true,
         setParam: vi.fn(),
@@ -522,5 +529,54 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
             .find((track) => track.id === 'track-1')
             ?.devices.find((device) => device.id === 'toaster-1');
         assertKickStepsInKit(postEditDevice1?.deviceState, [0, 2, 3, 5]);
+    });
+
+    it('restores the saved Kick step matrix and persists post-Undo edits when removeDevice is undone before audioDevice.loaded', async () => {
+        render(<ToasterPanel deviceId="toaster-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
+
+        const spinbuttons = screen.getAllByRole('spinbutton');
+        const hitsInput = spinbuttons[0];
+        const stepsInput = spinbuttons[1];
+        if (!hitsInput || !stepsInput) {
+            throw new Error('Fill spinbuttons not found');
+        }
+        fireEvent.change(hitsInput, { target: { value: '3' } });
+        fireEvent.change(stepsInput, { target: { value: '8' } });
+        fireEvent.click(screen.getByRole('button', { name: /toast/i }));
+
+        await waitFor(() => {
+            const deviceState = trackStore.value?.tracks
+                .find((track) => track.id === 'track-1')
+                ?.devices.find((device) => device.id === 'toaster-1')?.deviceState;
+            assertKickStepsInKit(deviceState, [0, 3, 5]);
+        });
+
+        cleanup();
+
+        await executeAppAction({ type: 'removeDevice', payload: { deviceId: 'toaster-1' } });
+        expect(trackStore.value?.tracks.find((track) => track.id === 'track-1')?.devices).toEqual([]);
+        disposeToasterDevice('toaster-1');
+        expect(toasterStore.value?.['toaster-1']).toBeUndefined();
+
+        const undoResult = await undo();
+        expect(undoResult.headConsumed).toBe(true);
+        expect(toasterStore.value?.['toaster-1']).toBeUndefined();
+
+        render(<ToasterPanel deviceId="toaster-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
+        assertKickStepsInDom([0, 3, 5]);
+
+        fireEvent.keyDown(screen.getByTestId('toaster-step-0-2'), { key: 'Enter' });
+        assertKickStepsInDom([0, 2, 3, 5]);
+
+        await waitFor(() => {
+            const deviceState = trackStore.value?.tracks
+                .find((track) => track.id === 'track-1')
+                ?.devices.find((device) => device.id === 'toaster-1')?.deviceState;
+            assertKickStepsInKit(deviceState, [0, 2, 3, 5]);
+        });
     });
 });
