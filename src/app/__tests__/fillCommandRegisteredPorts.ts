@@ -5,6 +5,7 @@ import {
     setActionHistoryMetadataPort,
     productionBriefAdmissionPort,
     undoReplayPreparationPort,
+    undoRecordingSettlementPort,
 } from '#/modules/Command/useCases';
 import { captureProjectMutationAuthorization, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 
@@ -49,6 +50,7 @@ export const fillCommandRegisteredPorts = (): void => {
     productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
     productionBriefAdmissionPort.setSubscription(() => () => undefined);
     undoReplayPreparationPort.setProvider(() => null);
+    undoRecordingSettlementPort.setProvider(() => Promise.resolve());
     fillCommandProjectRevisionPort();
     fillCommandDeviceVersionsPort();
     fillCommandTrackDefaultsPort();

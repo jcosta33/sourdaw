@@ -6,6 +6,7 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undo } from '../undo';
+import { undoRecordingSettlementPort } from '../undoRecordingSettlementPort';
 
 import type { ActionUndoEntry, CallbackUndoEntry, UndoEntry } from '../../models/UndoEntry';
 
@@ -142,6 +143,46 @@ describe('undo', () => {
             past: [],
             future: [entry],
         });
+    });
+
+    it('waits for undoRecordingSettlementPort before reading undoStore and executing undo (#5589)', async () => {
+        const e1 = actionEntry({ id: 'e1', label: 'E1' });
+        const e2 = actionEntry({ id: 'e2', label: 'E2' });
+        const { promise: settlementPromise, resolve: resolveSettlement } = Promise.withResolvers<void>();
+
+        undoRecordingSettlementPort.setProvider(async () => {
+            mocks.undoStoreValue.value = { past: [e1, e2], future: [] };
+            resolveSettlement();
+        });
+
+        mocks.undoStoreValue.value = { past: [e1], future: [] };
+
+        const undoPromise = undo();
+        await settlementPromise;
+        await undoPromise;
+
+        expect(mocks.undoStoreValue.value.past).toEqual([e1]);
+        expect(mocks.undoStoreValue.value.future).toEqual([e2]);
+    });
+
+    it('waits for in-flight take commit settlement before undoing when past starts empty (#5589)', async () => {
+        const e1 = actionEntry({ id: 'e1', label: 'E1' });
+        const { promise: settlementPromise, resolve: resolveSettlement } = Promise.withResolvers<void>();
+
+        undoRecordingSettlementPort.setProvider(async () => {
+            mocks.undoStoreValue.value = { past: [e1], future: [] };
+            resolveSettlement();
+        });
+
+        mocks.undoStoreValue.value = { past: [], future: [] };
+
+        const undoPromise = undo();
+        await settlementPromise;
+        const result = await undoPromise;
+
+        expect(result).toEqual({ headConsumed: true });
+        expect(mocks.undoStoreValue.value.past).toEqual([]);
+        expect(mocks.undoStoreValue.value.future).toEqual([e1]);
     });
 
     it('preserves a normal commit made while callback undo yields', async () => {

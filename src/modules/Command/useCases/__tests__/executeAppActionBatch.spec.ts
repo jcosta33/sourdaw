@@ -25,6 +25,7 @@ import {
     fillCommandTrackDefaultsPort,
     fillProductionBriefAdmissionPort,
     fillUndoReplayPreparationPort,
+    fillUndoRecordingSettlementPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { type UndoEntry } from '../../models/UndoEntry';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
@@ -39,6 +40,7 @@ import { undo } from '../undo';
 beforeEach(() => {
     fillProductionBriefAdmissionPort();
     fillUndoReplayPreparationPort();
+    fillUndoRecordingSettlementPort();
     fillCommandProjectRevisionPort();
     fillCommandDeviceVersionsPort();
     fillCommandTrackDefaultsPort();

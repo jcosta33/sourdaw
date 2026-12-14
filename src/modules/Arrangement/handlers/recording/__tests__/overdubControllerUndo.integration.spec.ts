@@ -16,6 +16,7 @@ const liveMidi = vi.hoisted(() => {
 });
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -81,6 +82,7 @@ import { takeOwnsRecordingRoot } from '../../../useCases/recording/takeOwnsRecor
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    registerKernelPorts();
 });
 
 registerDeviceEnginePorts();
@@ -767,6 +769,70 @@ describe('overdubbed controller rows and undo', () => {
 
             expect(countSettledTakes()).toBe(settledBefore);
             expect(isTransportIdle()).toBe(true);
+        });
+
+        it('Delayed overdub landing behind transactSnapshot', async () => {
+            const clipId = await recordFirstTake();
+            const takeRows = readRows(clipId);
+            const held = await holdSnapshotTransaction();
+            playOverdubPass();
+            const stopping = stopPlayback();
+            let undone = false;
+            const undoing = undo().then(() => {
+                undone = true;
+            });
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            const undoneBeforeRelease = undone;
+            held.release();
+            await held.settled;
+            await stopping;
+            await undoing;
+            flushAutomergeStorageWrites();
+
+            expect(undoneBeforeRelease).toBe(false);
+            expect(readRows(clipId)).toEqual(takeRows);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(readRows(clipId)).not.toEqual(takeRows);
+        });
+
+        it('Normal Stop (no transactSnapshot barrier)', async () => {
+            const clipId = await recordFirstTake();
+            const takeRows = readRows(clipId);
+            playOverdubPass();
+            const stopping = stopPlayback();
+            const undoing = undo();
+            await Promise.all([stopping, undoing]);
+            flushAutomergeStorageWrites();
+
+            expect(readRows(clipId)).toEqual(takeRows);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+        });
+
+        it('In-flight take commit behind transactSnapshot', async () => {
+            const clipId = await startLiveTake();
+            sendLive(4.5, 0xb0, 1, 55);
+            sendLive(8, 0xe0, 104, 71);
+            const held = await holdSnapshotTransaction();
+            const stopping = stopPlayback();
+            let undone = false;
+            const undoing = undo().then(() => {
+                undone = true;
+            });
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            const undoneBeforeRelease = undone;
+            held.release();
+            await held.settled;
+            await stopping;
+            await undoing;
+            flushAutomergeStorageWrites();
+
+            expect(undoneBeforeRelease).toBe(false);
+            expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+            expect(undoHistoryStore.value?.future ?? []).toHaveLength(1);
+            expect(midiStore.value?.ccByClipId[clipId]).toBeUndefined();
         });
     });
 
