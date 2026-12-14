@@ -237,48 +237,107 @@ describe('nightly coverage map retrieval', () => {
         }
     });
 
-    it('times out per request when a fetch stalls', async () => {
-        const { dependencies, written, outputs, logs } = harness({
+    it('times out per request when listing stalls', async () => {
+        const { dependencies, written, outputs, logs, requests } = harness({
             [LISTING]: stallUntilAborted,
         });
         await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 10, totalMs: 1000 });
+        expect(requests).toEqual([LISTING]);
         expect(written.size).toBe(0);
         expect(outputs).toEqual([]);
         expect(logs).toHaveLength(1);
-        expect(logs[0]).toMatch(/timed out after 10ms/);
+        expect(logs[0]).toMatch(/\/actions\/artifacts timed out after 10ms/);
     });
 
-    it('times out overall when multiple candidate runs stall sequentially', async () => {
+    it('times out per request when run lookup stalls', async () => {
+        const artifacts = [artifact({ id: 2, runId: 12, createdAt: '2026-11-01T03:40:00Z', headSha: SHA('2') })];
+        const { dependencies, written, outputs, logs, requests } = harness({
+            [LISTING]: json({ artifacts }),
+            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: stallUntilAborted,
+        });
+        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 10, totalMs: 1000 });
+        expect(requests).toEqual([LISTING, `${API}/repos/${REPOSITORY}/actions/runs/12`]);
+        expect(written.size).toBe(0);
+        expect(outputs).toEqual([]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatch(/\/actions\/runs\/12 timed out after 10ms/);
+    });
+
+    it('times out per request when artifact download stalls', async () => {
+        const artifacts = [artifact({ id: 2, runId: 12, createdAt: '2026-11-01T03:40:00Z', headSha: SHA('2') })];
+        const { dependencies, written, outputs, logs, requests } = harness({
+            [LISTING]: json({ artifacts }),
+            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: json(run(12, SHA('2'))),
+            [`${API}/zip/2`]: stallUntilAborted,
+        });
+        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 10, totalMs: 1000 });
+        expect(requests).toEqual([LISTING, `${API}/repos/${REPOSITORY}/actions/runs/12`, `${API}/zip/2`]);
+        expect(written.size).toBe(0);
+        expect(outputs).toEqual([]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatch(/artifact 2 download timed out after 10ms/);
+    });
+
+    it('times out per request when artifact download response body stalls', async () => {
+        const artifacts = [artifact({ id: 2, runId: 12, createdAt: '2026-11-01T03:40:00Z', headSha: SHA('2') })];
+        const { dependencies, written, outputs, logs, requests } = harness({
+            [LISTING]: json({ artifacts }),
+            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: json(run(12, SHA('2'))),
+            [`${API}/zip/2`]: (signal) =>
+                new Response(
+                    new ReadableStream({
+                        start(controller) {
+                            if (signal.aborted) {
+                                controller.error(signal.reason);
+                                return;
+                            }
+                            signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+                        },
+                    })
+                ),
+        });
+        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 10, totalMs: 1000 });
+        expect(requests).toEqual([LISTING, `${API}/repos/${REPOSITORY}/actions/runs/12`, `${API}/zip/2`]);
+        expect(written.size).toBe(0);
+        expect(outputs).toEqual([]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatch(/artifact 2 download timed out after 10ms/);
+    });
+
+    it('times out overall when artifact download exceeds total retrieval deadline', async () => {
+        const artifacts = [artifact({ id: 2, runId: 12, createdAt: '2026-11-01T03:40:00Z', headSha: SHA('2') })];
+        const { dependencies, written, outputs, logs, requests } = harness({
+            [LISTING]: json({ artifacts }),
+            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: json(run(12, SHA('2'))),
+            [`${API}/zip/2`]: stallUntilAborted,
+        });
+        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 1000, totalMs: 15 });
+        expect(requests).toEqual([LISTING, `${API}/repos/${REPOSITORY}/actions/runs/12`, `${API}/zip/2`]);
+        expect(written.size).toBe(0);
+        expect(outputs).toEqual([]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatch(/coverage map retrieval timed out after 15ms/);
+    });
+
+    it('times out overall across multiple candidate runs deterministically', async () => {
         const artifacts = [
             artifact({ id: 2, runId: 12, createdAt: '2026-11-01T03:40:00Z', headSha: SHA('2') }),
             artifact({ id: 3, runId: 13, createdAt: '2026-11-01T02:40:00Z', headSha: SHA('3') }),
         ];
-        const { dependencies, written, outputs, logs } = harness({
+        const { dependencies, written, outputs, logs, requests } = harness({
             [LISTING]: json({ artifacts }),
-            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: (signal) =>
-                new Promise((resolve, reject) => {
-                    if (signal.aborted) {
-                        reject(signal.reason);
-                        return;
-                    }
-                    const timer = setTimeout(() => {
-                        resolve(Response.json(run(12, SHA('2'), { event: 'pull_request' })));
-                    }, 15);
-                    signal.addEventListener(
-                        'abort',
-                        () => {
-                            clearTimeout(timer);
-                            reject(signal.reason);
-                        },
-                        { once: true }
-                    );
-                }),
+            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: json(run(12, SHA('2'), { event: 'pull_request' })),
             [`${API}/repos/${REPOSITORY}/actions/runs/13`]: stallUntilAborted,
         });
-        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 50, totalMs: 20 });
+        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 1000, totalMs: 15 });
+        expect(requests).toEqual([
+            LISTING,
+            `${API}/repos/${REPOSITORY}/actions/runs/12`,
+            `${API}/repos/${REPOSITORY}/actions/runs/13`,
+        ]);
         expect(written.size).toBe(0);
         expect(outputs).toEqual([]);
         expect(logs).toHaveLength(1);
-        expect(logs[0]).toMatch(/timed out after 20ms/);
+        expect(logs[0]).toMatch(/coverage map retrieval timed out after 15ms/);
     });
 });
