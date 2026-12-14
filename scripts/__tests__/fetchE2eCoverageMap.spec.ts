@@ -59,7 +59,7 @@ type Harness = {
 };
 
 function harness(
-    routes: Readonly<Record<string, () => Response>>,
+    routes: Readonly<Record<string, (signal: AbortSignal) => Response | Promise<Response>>>,
     archives: Readonly<Record<string, string>> = {}
 ): Harness {
     const written = new Map<string, string>();
@@ -72,10 +72,12 @@ function harness(
         logs,
         requests,
         dependencies: {
-            fetch: async (url) => {
+            fetch: async (url, init) => {
                 requests.push(url);
+                expect(init.signal).toBeInstanceOf(AbortSignal);
+                expect(init.signal.aborted).toBe(false);
                 const route = routes[url];
-                return route === undefined ? new Response('not found', { status: 404 }) : route();
+                return route === undefined ? new Response('not found', { status: 404 }) : route(init.signal);
             },
             extract: (archive) => {
                 const text = archives[new TextDecoder().decode(archive)];
@@ -223,5 +225,61 @@ describe('nightly coverage map retrieval', () => {
             expect(requests).toEqual([]);
             expect(written.size).toBe(0);
         }
+    });
+
+    it('times out per request when a fetch stalls', async () => {
+        const artifacts = [artifact({ id: 2, runId: 12, createdAt: '2026-11-01T03:40:00Z', headSha: SHA('2') })];
+        const { dependencies, written, outputs, logs } = harness({
+            [LISTING]: async (signal) => {
+                await new Promise((resolve, reject) => {
+                    if (signal.aborted) {
+                        reject(signal.reason);
+                        return;
+                    }
+                    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                });
+                return Response.json({});
+            },
+        });
+        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 10, totalMs: 1000 });
+        expect(written.size).toBe(0);
+        expect(outputs).toEqual([]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatch(/timed out after 10ms/);
+    });
+
+    it('times out overall when multiple candidate runs stall sequentially', async () => {
+        const artifacts = [
+            artifact({ id: 2, runId: 12, createdAt: '2026-11-01T03:40:00Z', headSha: SHA('2') }),
+            artifact({ id: 3, runId: 13, createdAt: '2026-11-01T02:40:00Z', headSha: SHA('3') }),
+        ];
+        const { dependencies, written, outputs, logs } = harness({
+            [LISTING]: json({ artifacts }),
+            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: async (signal) => {
+                await new Promise((resolve, reject) => {
+                    if (signal.aborted) {
+                        reject(signal.reason);
+                        return;
+                    }
+                    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                });
+                return Response.json({});
+            },
+            [`${API}/repos/${REPOSITORY}/actions/runs/13`]: async (signal) => {
+                await new Promise((resolve, reject) => {
+                    if (signal.aborted) {
+                        reject(signal.reason);
+                        return;
+                    }
+                    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                });
+                return Response.json({});
+            },
+        });
+        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 1000, totalMs: 20 });
+        expect(written.size).toBe(0);
+        expect(outputs).toEqual([]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatch(/timed out after 20ms/);
     });
 });

@@ -25,6 +25,15 @@ const SHA = /^[0-9a-f]{40}$/;
 // The output file is line oriented, so only a plain ISO timestamp may reach it.
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
+const REQUEST_TIMEOUT_MS = 15_000;
+const RETRIEVE_TIMEOUT_MS = 45_000;
+const EXTRACT_TIMEOUT_MS = 15_000;
+
+export type FetchTimeouts = {
+    requestMs?: number;
+    totalMs?: number;
+};
+
 type Artifact = {
     id: number;
     name: string;
@@ -38,7 +47,7 @@ type Artifact = {
 };
 
 export type FetchDependencies = {
-    fetch: (url: string, init: { headers: Record<string, string> }) => Promise<Response>;
+    fetch: (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
     /** The named member of a zip archive, as text. */
     extract: (archive: Uint8Array, member: string) => string;
     writeMap: (path: string, text: string) => void;
@@ -123,69 +132,141 @@ export function isTrustedNightlyRun(run: unknown, repository: string, artifact: 
     );
 }
 
-async function getJson(dependencies: FetchDependencies, url: string, token: string): Promise<unknown> {
-    const response = await dependencies.fetch(url, {
-        headers: {
-            Accept: 'application/vnd.github+json',
-            Authorization: `Bearer ${token}`,
-            'X-GitHub-Api-Version': API_VERSION,
-        },
-    });
-    if (!response.ok) {
-        throw new Error(`GET ${new URL(url).pathname} answered ${response.status}`);
+async function withRequestTimeout<T>(
+    overallSignal: AbortSignal,
+    requestMs: number,
+    label: string,
+    run: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+    if (overallSignal.aborted) {
+        throw overallSignal.reason instanceof Error
+            ? overallSignal.reason
+            : new Error(`coverage map fetch aborted: ${String(overallSignal.reason)}`);
     }
-    return response.json();
+    const requestController = new AbortController();
+    const timeout = setTimeout(() => {
+        requestController.abort(new DOMException(`${label} timed out after ${String(requestMs)}ms`, 'TimeoutError'));
+    }, requestMs);
+    const signal = AbortSignal.any([overallSignal, requestController.signal]);
+    try {
+        return await run(signal);
+    } finally {
+        clearTimeout(timeout);
+    }
 }
 
-async function download(dependencies: FetchDependencies, artifact: Artifact, token: string): Promise<Uint8Array> {
-    const response = await dependencies.fetch(artifact.downloadUrl, {
-        headers: { Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': API_VERSION },
+async function getJson(
+    dependencies: FetchDependencies,
+    url: string,
+    token: string,
+    overallSignal: AbortSignal,
+    requestMs: number
+): Promise<unknown> {
+    return await withRequestTimeout(overallSignal, requestMs, `GET ${new URL(url).pathname}`, async (signal) => {
+        const response = await dependencies.fetch(url, {
+            headers: {
+                Accept: 'application/vnd.github+json',
+                Authorization: `Bearer ${token}`,
+                'X-GitHub-Api-Version': API_VERSION,
+            },
+            signal,
+        });
+        if (!response.ok) {
+            throw new Error(`GET ${new URL(url).pathname} answered ${response.status}`);
+        }
+        return response.json();
     });
-    if (!response.ok) {
-        throw new Error(`artifact ${artifact.id} download answered ${response.status}`);
-    }
-    const archive = new Uint8Array(await response.arrayBuffer());
-    if (archive.byteLength > MAX_ARCHIVE_BYTES) {
-        throw new Error(`artifact ${artifact.id} exceeds ${MAX_ARCHIVE_BYTES} bytes`);
-    }
-    return archive;
 }
 
-async function retrieve(environment: FetchEnvironment, dependencies: FetchDependencies): Promise<string> {
+async function download(
+    dependencies: FetchDependencies,
+    artifact: Artifact,
+    token: string,
+    overallSignal: AbortSignal,
+    requestMs: number
+): Promise<Uint8Array> {
+    return await withRequestTimeout(overallSignal, requestMs, `artifact ${artifact.id} download`, async (signal) => {
+        const response = await dependencies.fetch(artifact.downloadUrl, {
+            headers: { Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': API_VERSION },
+            signal,
+        });
+        if (!response.ok) {
+            throw new Error(`artifact ${artifact.id} download answered ${response.status}`);
+        }
+        const archive = new Uint8Array(await response.arrayBuffer());
+        if (archive.byteLength > MAX_ARCHIVE_BYTES) {
+            throw new Error(`artifact ${artifact.id} exceeds ${MAX_ARCHIVE_BYTES} bytes`);
+        }
+        return archive;
+    });
+}
+
+async function retrieve(
+    environment: FetchEnvironment,
+    dependencies: FetchDependencies,
+    timeouts?: FetchTimeouts
+): Promise<string> {
     const { token, repository, mapPath } = environment;
     if (!token || !repository || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !mapPath) {
         throw new Error('requires a token, GITHUB_REPOSITORY and E2E_COVERAGE_MAP');
     }
     const api = environment.apiUrl.replace(/\/+$/, '');
-    const listing = await getJson(
-        dependencies,
-        `${api}/repos/${repository}/actions/artifacts?name=${ARTIFACT_NAME}&per_page=100`,
-        token
-    );
-    for (const artifact of candidateArtifacts(listing)) {
-        if (!SHA.test(artifact.headSha) || artifact.sizeInBytes > MAX_ARCHIVE_BYTES) {
-            continue;
+    const requestMs = timeouts?.requestMs ?? REQUEST_TIMEOUT_MS;
+    const totalMs = timeouts?.totalMs ?? RETRIEVE_TIMEOUT_MS;
+
+    const overallController = new AbortController();
+    const totalTimeout = setTimeout(() => {
+        overallController.abort(
+            new DOMException(`coverage map retrieval timed out after ${String(totalMs)}ms`, 'TimeoutError')
+        );
+    }, totalMs);
+
+    try {
+        const listing = await getJson(
+            dependencies,
+            `${api}/repos/${repository}/actions/artifacts?name=${ARTIFACT_NAME}&per_page=100`,
+            token,
+            overallController.signal,
+            requestMs
+        );
+        for (const artifact of candidateArtifacts(listing)) {
+            if (!SHA.test(artifact.headSha) || artifact.sizeInBytes > MAX_ARCHIVE_BYTES) {
+                continue;
+            }
+            const run = await getJson(
+                dependencies,
+                `${api}/repos/${repository}/actions/runs/${artifact.runId}`,
+                token,
+                overallController.signal,
+                requestMs
+            );
+            if (!isTrustedNightlyRun(run, repository, artifact)) {
+                continue;
+            }
+            const archive = await download(dependencies, artifact, token, overallController.signal, requestMs);
+            const text = dependencies.extract(archive, MAP_FILE);
+            const map = parseCoverageMap(text);
+            if (map.commit !== artifact.headSha) {
+                throw new Error(`artifact ${artifact.id} maps ${map.commit}, not its run's ${artifact.headSha}`);
+            }
+            dependencies.writeMap(mapPath, text);
+            dependencies.appendOutput(`created-at=${artifact.createdAt}`);
+            return `retrieved artifact ${artifact.id} for ${map.commit}, created ${artifact.createdAt}`;
         }
-        const run = await getJson(dependencies, `${api}/repos/${repository}/actions/runs/${artifact.runId}`, token);
-        if (!isTrustedNightlyRun(run, repository, artifact)) {
-            continue;
-        }
-        const text = dependencies.extract(await download(dependencies, artifact, token), MAP_FILE);
-        const map = parseCoverageMap(text);
-        if (map.commit !== artifact.headSha) {
-            throw new Error(`artifact ${artifact.id} maps ${map.commit}, not its run's ${artifact.headSha}`);
-        }
-        dependencies.writeMap(mapPath, text);
-        dependencies.appendOutput(`created-at=${artifact.createdAt}`);
-        return `retrieved artifact ${artifact.id} for ${map.commit}, created ${artifact.createdAt}`;
+        throw new Error('no artifact from a scheduled or dispatched nightly on main');
+    } finally {
+        clearTimeout(totalTimeout);
     }
-    throw new Error('no artifact from a scheduled or dispatched nightly on main');
 }
 
 /** Retrieve the map, or report one line and write nothing. Never fails the job. */
-export async function fetchCoverageMap(environment: FetchEnvironment, dependencies: FetchDependencies): Promise<void> {
+export async function fetchCoverageMap(
+    environment: FetchEnvironment,
+    dependencies: FetchDependencies,
+    timeouts?: FetchTimeouts
+): Promise<void> {
     try {
-        dependencies.log(`e2e coverage map: ${await retrieve(environment, dependencies)}`);
+        dependencies.log(`e2e coverage map: ${await retrieve(environment, dependencies, timeouts)}`);
     } catch (error) {
         dependencies.log(
             `e2e coverage map unavailable; the full browser suite stays selected: ${error instanceof Error ? error.message : String(error)}`
@@ -199,7 +280,11 @@ function extractWithUnzip(archive: Uint8Array, member: string): string {
         const zip = join(directory, 'artifact.zip');
         writeFileSync(zip, archive);
         // `-p` streams the one member to stdout, so no archive path ever reaches the filesystem.
-        return execFileSync('unzip', ['-p', zip, member], { encoding: 'utf8', maxBuffer: 4 * MAX_ARCHIVE_BYTES });
+        return execFileSync('unzip', ['-p', zip, member], {
+            encoding: 'utf8',
+            maxBuffer: 4 * MAX_ARCHIVE_BYTES,
+            timeout: EXTRACT_TIMEOUT_MS,
+        });
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
