@@ -318,6 +318,28 @@ describe('Toaster real controls', () => {
         expect(state().kit.pads[3]?.decay).toBe(0.36);
         expect(savedKit().pads[3]?.decay).toBe(0.36);
     });
+    it('cancels a Hit drag when the selected hat changes articulation', async () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
+        await waitFor(() => expect(state().kit.pads[2]?.engineType).toBe('hihat-fm-closed'));
+        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger CH' }));
+        const hit = screen.getByRole('slider', { name: 'Hit' });
+        const initialDecay = state().kit.pads[2]!.decay;
+        fireEvent.pointerDown(hit, { button: 0, pointerId: 4, clientY: 100 });
+        fireEvent.pointerMove(hit, { pointerId: 4, clientY: 70 });
+        const transientDecay = state().kit.pads[2]!.decay;
+        expect(transientDecay).not.toBe(initialDecay);
+        await waitFor(() => expect(savedKit().pads[2]?.decay).toBe(transientDecay));
+        const current = state();
+        const kit = structuredClone(current.kit);
+        kit.pads[2]!.engineParams.open = 1;
+        act(() => toasterStore.set({ ...toasterStore.value, [DEVICE]: { ...current, kit } }));
+        expect(Number(hit.getAttribute('aria-valuenow'))).toBeCloseTo(transientDecay, 8);
+        fireEvent.pointerUp(hit, { pointerId: 4 });
+        expect(state().kit.pads[2]?.decay).toBe(transientDecay);
+        expect(savedKit().pads[2]?.decay).toBe(transientDecay);
+    });
     it('keeps the open FM hat Hit mapping until its articulation is explicitly closed', async () => {
         render(<ToasterPanel deviceId={DEVICE} />);
         fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
