@@ -4,7 +4,6 @@ import { lstat, stat } from 'node:fs/promises';
 import { win32 } from 'node:path';
 
 const GUID = 'cb2ec773-9238-5261-b518-4ba3b6543c76';
-const TIMEOUT = 300_000;
 
 // This program reads fixed registry paths only; no registry value is evaluated as code.
 export const OBSERVE = String.raw`

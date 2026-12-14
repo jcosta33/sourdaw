@@ -83,9 +83,10 @@ describe('default NSIS lifecycle evidence', () => {
         const events: string[] = [];
         let installed = false;
         let leaveFiles = false;
+        let leaveRegistration = false;
         let now = 0;
         const probes = {
-            observe: () => ({ ...observation(installed), unsafe: false }),
+            observe: () => ({ ...observation(installed || leaveRegistration), unsafe: false }),
             exists: async () => installed || leaveFiles,
             regular: async () => {
                 events.push('regular');
@@ -127,6 +128,11 @@ describe('default NSIS lifecycle evidence', () => {
         expect(events).not.toContain('uninstall');
         installed = false;
         leaveFiles = true;
+        await expect(
+            runOwnedLifecycle('candidate', root, observation(false).programs, launch, effects, probes)
+        ).rejects.toThrow('did not remove');
+        leaveFiles = false;
+        leaveRegistration = true;
         await expect(
             runOwnedLifecycle('candidate', root, observation(false).programs, launch, effects, probes)
         ).rejects.toThrow('did not remove');
