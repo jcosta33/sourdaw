@@ -242,6 +242,56 @@ describe('pad capabilities against shipped Toaster PCM', () => {
         expect(getToasterPadCapabilities(reopened, reopened.pads[pad]!).tone).toBe(false);
     });
 
+    it('resolves closed FM Hit only when the projected voice and articulation are known', () => {
+        const { kit, pad } = variant('hihat-fm-closed', () => {});
+        const target = kit.pads[pad]!;
+        expect(getToasterPadCapabilities(kit, target).closedFmHit).toBe(true);
+        target.engineParams.open = 1;
+        expect(getToasterPadCapabilities(kit, target).closedFmHit).toBe(false);
+        target.engineParams.open = 0.500000001;
+        expect(getToasterPadCapabilities(kit, target).closedFmHit).toBe(true);
+        target.engineParams.engine_type = 3;
+        expect(getToasterPadCapabilities(kit, target).closedFmHit).toBe(false);
+        target.engineParams.engine_type = 2.9;
+        expect(getToasterPadCapabilities(kit, target).closedFmHit).toBe(true);
+        target.engineType = 'hihat-fm-open';
+        delete target.engineParams.open;
+        expect(getToasterPadCapabilities(kit, target).closedFmHit).toBe(false);
+        target.engineParams.open = 0;
+        expect(getToasterPadCapabilities(kit, target).closedFmHit).toBe(true);
+        target.engineType = 'kick-analog';
+        delete target.engineParams.open;
+        expect(getToasterPadCapabilities(kit, target).closedFmHit).toBe(false);
+    });
+
+    it.each(['Sourdough Acoustic', 'Jazz Crouton'])(
+        '%s closed FM Hit spans audible shipped PCM and preserves legacy saturation',
+        (name) => {
+            const preset = TOASTER_PRESETS.find(({ kit }) => kit.name === name);
+            if (!preset) {
+                throw new Error(`Missing kit ${name}`);
+            }
+            const kit = structuredClone(preset.kit);
+            const pad = kit.pads.findIndex((candidate) => candidate.engineType === 'hihat-fm-closed');
+            expect(pad).toBeGreaterThanOrEqual(0);
+            const cap = (0.06 - 0.01) / 0.79;
+            for (const calibration of [kit.voiceCalibration, undefined]) {
+                kit.voiceCalibration = calibration;
+                const low = render(kit, pad, 'decay', 0);
+                const middle = render(kit, pad, 'decay', cap / 2);
+                const high = render(kit, pad, 'decay', cap);
+                const oldHigh = render(kit, pad, 'decay', 0.5);
+                expect(low.some((sample, i) => sample !== middle[i])).toBe(true);
+                expect(middle.some((sample, i) => sample !== high[i])).toBe(true);
+                expect(high).toEqual(oldHigh);
+                kit.pads[pad]!.decay = 0.5;
+                const reopened = fromToasterKitState(toToasterKitState(kit));
+                expect(reopened.pads[pad]!.decay).toBe(0.5);
+                expect(render(reopened, pad, 'decay', reopened.pads[pad]!.decay)).toEqual(oldHigh);
+            }
+        }
+    );
+
     it('keeps unknown prior voices usable and resolves a finite override', () => {
         const { kit, pad } = variant('clap', (draft, index) => {
             Object.assign(draft.pads[index]!, { engineType: 'future-voice' });
@@ -251,6 +301,7 @@ describe('pad capabilities against shipped Toaster PCM', () => {
             hit: true,
             tone: true,
             crunch: true,
+            closedFmHit: false,
         });
         kit.pads[pad]!.engineParams.engine_type = 19;
         expect(getToasterPadCapabilities(kit, kit.pads[pad]!).tone).toBe(false);

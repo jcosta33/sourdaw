@@ -118,6 +118,9 @@ describe('TOASTER_PRESETS', () => {
             ...shaker,
             engineParams: { ...shaker.engineParams, resonator_tuning: 1, hand_percussion_articulation: 4 },
         };
+        for (const index of [14, 15]) {
+            pads[index] = { ...pads[index]!, volume: 0.4 };
+        }
         expect(initPreset?.kit).toEqual({
             ...legacyKit,
             name: 'Blank Flour',
@@ -127,6 +130,39 @@ describe('TOASTER_PRESETS', () => {
             percussionShaping: true,
             pads: [...pads.slice(0, 14), ...authoredPair],
         });
+    });
+
+    it('applies the measured factory-only tail factors while preserving pair balance', () => {
+        const levels: Record<string, readonly [number, number]> = {
+            init: [0.12, 0.208],
+            '808-classic': [0.16, 0.26],
+            '909-punchy': [0.215, 0.41],
+            'trap-heavy': [0.32, 0.52],
+            'lofi-crust': [0.25, 0.33],
+            'minimal-techno': [0.43, 0.82],
+            'dnb-roller': [0.43, 0.33],
+            'house-classic': [0.43, 0.82],
+            industrial: [0.52, 0.76],
+            'ambient-perc': [0.24, 0.37],
+            reggaeton: [0.16, 0.26],
+            'acoustic-bread': [0.25, 0.33],
+            'world-perc': [0.1, 0.11],
+            'edm-festival': [0.43, 0.82],
+            'jazz-brush': [0.24, 0.37],
+            'sp1200-crunch': [0.25, 0.33],
+            'cinematic-perc': [0.0425, 0.185],
+            'garage-2step': [0.43, 0.82],
+            afrobeat: [0.135, 0.24],
+            'fm-metallic': [0.52, 1],
+            'glitch-bread': [0.26, 0.49],
+            'latin-bread': [0.135, 0.24],
+        };
+        for (const { id, kit } of TOASTER_PRESETS) {
+            const expected = levels[id]!;
+            expect(kit.pads[14]!.volume, id).toBeCloseTo(expected[0], 10);
+            expect(kit.pads[15]!.volume, id).toBeCloseTo(expected[1], 10);
+        }
+        expect(TOASTER_PRESETS.find(({ id }) => id === 'house-classic')!.kit.masterGain).toBe(1);
     });
 
     it('opts in named hand percussion on both custom and inherited pads without changing aliases', () => {

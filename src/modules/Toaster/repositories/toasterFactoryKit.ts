@@ -1,9 +1,4 @@
-import {
-    BALANCED_TOASTER_VOICES,
-    type ToasterKit,
-    createDefaultKit,
-    with808ResonatorTuning,
-} from '../models/ToasterKit';
+import { type ToasterKit } from '../models/ToasterKit';
 import {
     createAuthoredPercussionPair,
     type PercussionPair,
@@ -11,6 +6,7 @@ import {
 } from '../models/ToasterPercussionVoicings';
 
 import { factoryPadsFrom } from './toasterFactoryPads';
+import { createToasterFactoryKit } from './toasterFactoryPreset';
 
 export type ToasterKitPreset = {
     id: string;
@@ -271,14 +267,8 @@ export function kit(
         name,
         description,
         tags: ['toaster', ...tags],
-        kit: with808ResonatorTuning({
-            ...createDefaultKit(),
-            name,
+        kit: createToasterFactoryKit(id, name, {
             ...overrides,
-            circuitCrunch: true,
-            modalVoicing: 'named',
-            voiceCalibration: BALANCED_TOASTER_VOICES,
-            percussionShaping: true,
             pads: [...pads, ...createAuthoredPercussionPair(percussion)],
         }),
     };

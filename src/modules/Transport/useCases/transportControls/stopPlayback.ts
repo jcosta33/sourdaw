@@ -18,6 +18,7 @@ import { tempoMapStore } from '../../stores/tempoMapStore';
 import { stopPlayheadScheduler } from '../playheadScheduler/stopPlayheadScheduler';
 import { secondsBetweenBeats } from '../secondsBetweenBeats';
 
+import { captureManualRecordingEnd, type ManualRecordingGesture } from './captureManualRecordingEnd';
 import { panicYeastRuntime } from './panicYeastRuntime';
 import { stopActiveRecording } from './stopActiveRecording';
 
@@ -30,10 +31,13 @@ function captureTeardown(teardown: () => void | Promise<void>): Promise<void> {
     }
 }
 
-function haltTransport(engine: Pick<ReturnType<typeof readAudioEngine>, 'setTransportInfo'>): Promise<void> {
+function haltTransport(
+    engine: Pick<ReturnType<typeof readAudioEngine>, 'setTransportInfo'>,
+    recordingEnd: ManualRecordingGesture
+): Promise<void> {
     // Runtime recording can still be flushing after transport state turns false,
     // and this also cancels a pending count-in.
-    const recordingFlush = captureTeardown(stopActiveRecording);
+    const recordingFlush = captureTeardown(() => stopActiveRecording(undefined, recordingEnd));
     const state = getTransportState();
     if (!state) {
         return recordingFlush;
@@ -102,7 +106,8 @@ function haltTransport(engine: Pick<ReturnType<typeof readAudioEngine>, 'setTran
 export const stopPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function stopPlayback(): Promise<void> {
+            const recordingEnd = getTransportState()?.isRecording ? captureManualRecordingEnd() : undefined;
             audioEngine.beginAudioPreviewIntent().release();
-            return batchStoreUpdates(() => haltTransport(audioEngine));
+            return batchStoreUpdates(() => haltTransport(audioEngine, recordingEnd));
         }
 );
