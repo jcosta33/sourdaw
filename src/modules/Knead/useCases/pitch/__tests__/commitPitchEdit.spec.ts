@@ -40,7 +40,10 @@ let testRootIdentity = 'root-a';
 const captureTestRootIdentity = (): string => testRootIdentity;
 
 const projectIdentity = vi.hoisted(() => ({ value: 'project-1' as string | undefined }));
-vi.mock('#/modules/Project/stores', () => ({ getSettledProjectId: () => projectIdentity.value }));
+vi.mock('#/modules/Project/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Project/stores')>()),
+    getSettledProjectId: () => projectIdentity.value,
+}));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
