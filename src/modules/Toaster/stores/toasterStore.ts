@@ -94,6 +94,10 @@ export function getToasterViewState(
 const retiredDeviceIds = new Set<string>();
 const deviceLifetimes = new Map<string, object>();
 
+export function isToasterDeviceRetired(deviceId: string): boolean {
+    return retiredDeviceIds.has(deviceId);
+}
+
 export function captureToasterDeviceLifetime(deviceId: string): object | null {
     if (!toasterStore.value?.[deviceId]) {
         return null;

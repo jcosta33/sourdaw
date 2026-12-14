@@ -14,7 +14,7 @@ import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 import { useStore } from '#/infra/store/useStore';
-import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { defaultTrackState, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getAllTracks } from '#/modules/Arrangement/useCases';
 import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
 import { getStraightGrooveTemplateId } from '#/modules/MIDI/useCases';
@@ -34,6 +34,7 @@ import {
 import { applyEuclideanToTrack } from '../../useCases/applyEuclidean';
 import { assignToasterPatternGroove } from '../../useCases/assignToasterPatternGroove';
 import { copyMorphTargetPattern } from '../../useCases/copyMorphTargetPattern';
+import { ensureToasterDeviceFromProject } from '../../useCases/ensureToasterDeviceFromProject';
 import { enter16Levels } from '../../useCases/enter16Levels';
 import { exit16Levels } from '../../useCases/exit16Levels';
 import { exportPatternToTimeline } from '../../useCases/exportPatternToTimeline';
@@ -156,6 +157,22 @@ function getEffectiveTarget(target: SixteenLevelsTarget, capabilities: PadCapabi
         return 'velocity';
     }
     return target;
+}
+
+function findDeviceStateInTracks(
+    tracks: readonly Track[] | undefined,
+    deviceId: string
+): Track['devices'][number]['deviceState'] | undefined {
+    if (!tracks) {
+        return undefined;
+    }
+    for (const track of tracks) {
+        const device = track.devices.find((candidate) => candidate.id === deviceId);
+        if (device) {
+            return device.deviceState;
+        }
+    }
+    return undefined;
 }
 
 function SixteenLevelsTargetSelect({
@@ -333,6 +350,12 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     const trackState = useStore(trackStore, defaultTrackState);
     const grooveState = useStore(grooveTemplateStore, defaultGrooveTemplateState);
     const selectedTrackId = trackState?.selectedTrackId ?? null;
+    const hasInstance = instances[deviceId] !== undefined;
+    const projectDeviceState = findDeviceStateInTracks(trackState?.tracks, deviceId);
+
+    useEffect(() => {
+        ensureToasterDeviceFromProject(deviceId);
+    }, [deviceId, hasInstance, projectDeviceState]);
     const [presetQuery, setPresetQuery] = useState('');
     const [section, setSection] = useState<'Kits' | 'Pad' | 'Pattern' | 'Mixer'>('Kits');
     const [eucHits, setEucHits] = useState(4);

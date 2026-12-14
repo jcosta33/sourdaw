@@ -195,6 +195,17 @@ Split out (a stance matching one carries that file, not this one): replay agains
     Removing the default write must fail the reused-pad PCM comparison in
     `toasterProcessorShipped909Hat.spec.ts`.
 
+    - Saved Toaster A1 Kick step matrix and kit state stayed absent from the live `ToasterPanel` after
+      `applyImportedProjectData` until `audioDevice.loaded` fired (#7028; introducing PR `#937` / `7b2c76215c`,
+      historical private review draws unknown). `hydrateToasterKitFromProject` was only wired to
+      `audioDevice.loaded`, while `applyImportedProjectData` calls `resetToasterForProject` and defers audio-graph
+      creation until Play; existing tests called `registerToasterDevice` directly or stubbed
+      `resetModuleStoresToDefault`. Probe: import a multi-instance snapshot with baked pad clips into a fresh state
+      without `audioDevice.loaded`, mount the actual `ToasterPanel` before Play, and verify the saved step matrix,
+      independent second-instance state, post-import step edit persistence, and re-export round-trip; reverting
+      `ensureToasterDeviceFromProject` from `ToasterPanel` must fail the cold import-before-Play assertions in
+      `ToasterPanel.projectImportHydration.integration.spec.tsx`.
+
 12. **A cold reopen reopens the project's own original before any library or peer (#5778).** Failure: resolving a
     missing asset reads an authorized mapped library or asks a peer although the project already durably owns the
     verified original, so revoking the grant or ending the session takes the source with it. Probe: save a mapped
