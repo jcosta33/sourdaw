@@ -172,33 +172,6 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
     };
 }
 
-function hasMidLoopClosingLiftConflict(
-    source: MidiTakeSourceSnapshot,
-    geometry: FrozenWindowGeometry,
-    closingLineBeat: number | undefined
-): boolean {
-    const firstRepeat = geometry.repeats[0];
-    if (
-        closingLineBeat === undefined ||
-        source.readEndBeat === undefined ||
-        geometry.repeats.length <= 1 ||
-        !firstRepeat
-    ) {
-        return false;
-    }
-    const loopEndInSource = geometry.fragmentStartInSource + firstRepeat.strideBeats;
-    if (closingLineBeat >= loopEndInSource - SAME_BEAT_TOLERANCE) {
-        return false;
-    }
-    const readEndCutoff = source.readEndBeat - SAME_BEAT_TOLERANCE;
-    return source.rows.controlChanges.value.some(
-        (row) =>
-            row.beat >= readEndCutoff &&
-            Math.abs(row.beat - closingLineBeat) <= SAME_BEAT_TOLERANCE &&
-            isPedalControllerLift(row.controller, row.value)
-    );
-}
-
 function hasBendRangeMismatch(
     sourceControlChanges: readonly MidiCC[],
     nextControlChanges: readonly MidiCC[],
@@ -356,26 +329,6 @@ function hasSubToleranceEmittedControls(
     );
 }
 
-function hasPartialOrDroppedSubToleranceControls(
-    input: MaterializeFrozenMidiTakeRowsInput,
-    geometry: FrozenWindowGeometry,
-    headBeat: number,
-    readEnd: number
-): boolean {
-    if (geometry.droppedTrailingRepeats.some((repeat) => repeatEmitsControls(input, repeat))) {
-        return true;
-    }
-    const lastRepeat = geometry.repeats.at(-1);
-    if (!lastRepeat || geometry.lastRepeatEndInSource === undefined) {
-        return false;
-    }
-    const lastWindowEnd = Math.min(geometry.lastRepeatEndInSource, readEnd);
-    if (headBeat >= lastWindowEnd - SAME_BEAT_TOLERANCE) {
-        return repeatEmitsControls(input, lastRepeat);
-    }
-    return false;
-}
-
 function resolvePreFlattenClosingLine(
     input: MaterializeFrozenMidiTakeRowsInput,
     geometry: FrozenWindowGeometry,
@@ -506,15 +459,8 @@ function materializeFrozenControlAndBendRows(
         }
         return { controlChanges: [], pitchBends: [] };
     }
-    if (hasPartialOrDroppedSubToleranceControls(input, geometry, headBeat, readEnd)) {
-        return null;
-    }
-
     const closingLine = resolvePreFlattenClosingLine(input, geometry, readEnd);
     const closingLineBeat = closingLine.granted ? closingLine.lastVisibleEnd : undefined;
-    if (hasMidLoopClosingLiftConflict(source, geometry, closingLineBeat)) {
-        return null;
-    }
     const resolved = resolveHeadControlAndBendRows({ source, geometry, headBeat, readEnd, closingLineBeat });
     return reconcileClosingLine({
         resolved,

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { midiStore } from '../../../stores/midiStore';
+import { projectFrozenMidiTakeWindow } from '../../../stores/projectFrozenMidiTakeWindow';
 import { hasFrozenMidiBendOwnerInversion } from '../hasFrozenMidiBendOwnerInversion';
 import { materializeFrozenMidiTakeRows } from '../materializeFrozenMidiTakeRows';
 import { prepareMidiClipFanOutState } from '../prepareMidiClipFanOutState';
@@ -7848,5 +7849,156 @@ describe('prepareMidiClipFanOutState', () => {
                 toBeat: 5,
             })
         ).toEqual([]);
+    });
+
+    it('preserves lossless sub-tolerance loop-end closing lifts and closing-only partial final repeats', () => {
+        // 1. Finding 1: readEndBeat = 4 - 1.5e-9 on [0, 8 - 1.5e-9) loopLength 4 with pedal lift at 4 - 0.6e-9.
+        // Repeat 0 drops the lift both pre-flatten and post-flatten (>= loopEnd - tol), and Repeat 1 emits the
+        // closing lift at 8 - 1.5e-9 on both paths -> lossless, must succeed.
+        midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
+        const nearLoopEndLiftSource = {
+            sourceClipId: 'clip-src',
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat: 4 - 1.5e-9,
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-lift', controller: 64, value: 0, beat: 4 - 0.6e-9, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        const nearLoopEndFragment = {
+            startBeat: 0,
+            endBeat: 8 - 1.5e-9,
+            loopEnabled: true,
+            loopLength: 4,
+        };
+        const nearLoopEndPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-src'],
+            copies: [
+                {
+                    sourceClipId: 'clip-src',
+                    targetClipId: 'frag-near-loop-end-lift',
+                    frozenSource: nearLoopEndLiftSource,
+                    fragmentStartBeat: nearLoopEndFragment.startBeat,
+                    fragmentEndBeat: nearLoopEndFragment.endBeat,
+                    loopEnabled: nearLoopEndFragment.loopEnabled,
+                    loopLength: nearLoopEndFragment.loopLength,
+                },
+            ],
+        });
+        expect(nearLoopEndPlan).not.toBeNull();
+        const nearLoopEndPreRepeat0 = projectFrozenMidiTakeWindow({
+            source: nearLoopEndLiftSource,
+            fragment: nearLoopEndFragment,
+            absoluteOccurrenceIndex: 0,
+            fromBeat: nearLoopEndFragment.startBeat,
+            toBeat: nearLoopEndFragment.endBeat,
+        })!;
+        const nearLoopEndPreRepeat1 = projectFrozenMidiTakeWindow({
+            source: nearLoopEndLiftSource,
+            fragment: nearLoopEndFragment,
+            absoluteOccurrenceIndex: 1,
+            fromBeat: nearLoopEndFragment.startBeat,
+            toBeat: nearLoopEndFragment.endBeat,
+        })!;
+        expect(nearLoopEndPreRepeat0.controlChanges).toEqual([]);
+        expect(nearLoopEndPreRepeat0.closingControlChanges).toEqual([]);
+        expect(nearLoopEndPreRepeat1.controlChanges).toEqual([]);
+        expect(nearLoopEndPreRepeat1.closingControlChanges).toMatchObject([
+            { controller: 64, value: 0, beat: 8 - 1.5e-9, channel: 0 },
+        ]);
+        const nearLoopEndCcs = nearLoopEndPlan!.next.clips.find((c) => c.clipId === 'frag-near-loop-end-lift')!.data
+            .controlChanges.value;
+        expect(
+            projectClipControllerEvents({
+                controlChanges: nearLoopEndCcs,
+                clip: { ...nearLoopEndFragment, midiOffsetBeats: 0 },
+                fromBeat: nearLoopEndFragment.startBeat,
+                toBeat: nearLoopEndFragment.endBeat,
+            }).map(({ controller, value, beat, closesClip }) => ({ controller, value, beat, closesClip }))
+        ).toEqual([{ controller: 64, value: 0, beat: 8 - 1.5e-9, closesClip: true }]);
+
+        // 2. Finding 2: readStartBeat = 2 on [0, 6 + 0.5e-9) loopLength 4 with pedal lift at 2 + 0.5e-9.
+        // Repeat 0 emits the CC at 2 + 0.5e-9 both pre- and post-flatten and Repeat 1 emits the closing lift at
+        // 6 + 0.5e-9 both pre- and post-flatten -> lossless, must succeed.
+        const closingOnlyPartialSource = {
+            sourceClipId: 'clip-src',
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-closing-only', controller: 64, value: 0, beat: 2 + 0.5e-9, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        const closingOnlyPartialFragment = {
+            startBeat: 0,
+            endBeat: 6 + 0.5e-9,
+            loopEnabled: true,
+            loopLength: 4,
+        };
+        const closingOnlyPartialPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-src'],
+            copies: [
+                {
+                    sourceClipId: 'clip-src',
+                    targetClipId: 'frag-closing-only-partial',
+                    frozenSource: closingOnlyPartialSource,
+                    fragmentStartBeat: closingOnlyPartialFragment.startBeat,
+                    fragmentEndBeat: closingOnlyPartialFragment.endBeat,
+                    loopEnabled: closingOnlyPartialFragment.loopEnabled,
+                    loopLength: closingOnlyPartialFragment.loopLength,
+                },
+            ],
+        });
+        expect(closingOnlyPartialPlan).not.toBeNull();
+        const closingOnlyPreRepeat0 = projectFrozenMidiTakeWindow({
+            source: closingOnlyPartialSource,
+            fragment: closingOnlyPartialFragment,
+            absoluteOccurrenceIndex: 0,
+            fromBeat: closingOnlyPartialFragment.startBeat,
+            toBeat: closingOnlyPartialFragment.endBeat,
+        })!;
+        const closingOnlyPreRepeat1 = projectFrozenMidiTakeWindow({
+            source: closingOnlyPartialSource,
+            fragment: closingOnlyPartialFragment,
+            absoluteOccurrenceIndex: 1,
+            fromBeat: closingOnlyPartialFragment.startBeat,
+            toBeat: closingOnlyPartialFragment.endBeat,
+        })!;
+        expect(closingOnlyPreRepeat0.controlChanges).toMatchObject([
+            { controller: 64, value: 0, beat: 2 + 0.5e-9, channel: 0 },
+        ]);
+        expect(closingOnlyPreRepeat0.closingControlChanges).toEqual([]);
+        expect(closingOnlyPreRepeat1.controlChanges).toEqual([]);
+        expect(closingOnlyPreRepeat1.closingControlChanges).toMatchObject([
+            { controller: 64, value: 0, beat: 6 + 0.5e-9, channel: 0 },
+        ]);
+        const closingOnlyPartialCcs = closingOnlyPartialPlan!.next.clips.find(
+            (c) => c.clipId === 'frag-closing-only-partial'
+        )!.data.controlChanges.value;
+        expect(
+            projectClipControllerEvents({
+                controlChanges: closingOnlyPartialCcs,
+                clip: { ...closingOnlyPartialFragment, midiOffsetBeats: 0 },
+                fromBeat: closingOnlyPartialFragment.startBeat,
+                toBeat: closingOnlyPartialFragment.endBeat,
+            }).map(({ controller, value, beat, closesClip }) => ({ controller, value, beat, closesClip }))
+        ).toEqual([
+            { controller: 64, value: 0, beat: 2 + 0.5e-9, closesClip: false },
+            { controller: 64, value: 0, beat: 6 + 0.5e-9, closesClip: true },
+        ]);
     });
 });
