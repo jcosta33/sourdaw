@@ -103,6 +103,14 @@ Model artifact HTTP and platform hashing belong in repositories. Keep consent, a
 integrity decisions, cancellation and operation state at the use case; an artifact repository may
 validate bytes before admitting them to its own cache.
 
+Renderers may acquire WebGPU adapters and canvas formats in the realm owning their
+canvas. They report failed device admission before canvas context acquisition to
+their caller for fallback. Dedicated workers may acquire their own adapters.
+BrowserAi hardware admission stays in its worker and rejects unavailable, fallback,
+or unverified adapters and unavailable devices.
+The Metering WebGPU spectrum factory returns null on admission failure. Analysis
+Panel uses the normal Canvas spectrum separately.
+
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 
 Infra worker entries and their local helper closure must resolve and remain independent of `src/app`,
