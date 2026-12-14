@@ -2059,13 +2059,18 @@ describe('punch audio capture loop placement', () => {
         expectProjectProjection();
     });
 
+    const recoveredPlacement = { muted: true, endBeat: 1.75, audioOffsetBeats: 0 };
     it.each([
-        { admission: 'dated', dating: 'lost' },
-        { admission: 'dated', dating: 'advancing' },
-        { admission: 'pending', dating: 'lost' },
+        { admission: 'dated', dating: 'lost', placement: recoveredPlacement },
+        {
+            admission: 'dated',
+            dating: 'advancing',
+            placement: { muted: false, endBeat: expect.closeTo(1.65, 10), audioOffsetBeats: expect.closeTo(0.1, 10) },
+        },
+        { admission: 'pending', dating: 'lost', placement: recoveredPlacement },
     ] as const)(
         'keeps a punch opened before beat zero ($admission at admission, $dating at Stop)',
-        async ({ admission, dating }) => {
+        async ({ admission, dating, placement }) => {
             vi.stubGlobal('indexedDB', new IDBFactory());
             vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
             const ensureDurable = vi.spyOn(audioBufferCache, 'ensureDurable');
@@ -2096,9 +2101,9 @@ describe('punch audio capture loop placement', () => {
             hardware.nativeTimingUnavailable = false;
             if (admission === 'pending') {
                 await tick(0);
-                flushAutomergeStorageWrites();
-                expect(lane().takes).toMatchObject([{ id: rawTake!.id, clipId, startBeat: 0, endBeat: 0 }]);
             }
+            flushAutomergeStorageWrites();
+            expect(lane().takes).toMatchObject([{ id: rawTake!.id, clipId, startBeat: 0, endBeat: 0 }]);
             expect(recordingLifecycle.readNativeCaptureClock()).toMatchObject({
                 carrier: 'native',
                 status: 'available',
@@ -2109,7 +2114,7 @@ describe('punch audio capture loop placement', () => {
             await stopPlayback();
 
             const clip = recordedClips()[0]!;
-            expect(clip).toMatchObject({ id: clipId, startBeat: 0, muted: dating === 'lost' });
+            expect(clip).toMatchObject({ id: clipId, startBeat: 0, ...placement });
             expect(clip.audioBufferId).toEqual(expect.any(String));
             const pcm = audioBufferCache.get(clip.audioBufferId!);
             expect(pcm).toBe(hardware.buffer);
@@ -2119,21 +2124,20 @@ describe('punch audio capture loop placement', () => {
             expect(lane().takes).toEqual([
                 { id: rawTake!.id, clipId, name: 'Take 1', startBeat: 0, endBeat: clip.endBeat, selected: false },
             ]);
-            if (dating === 'lost') {
-                expect(clip.endBeat).toBe(1.75);
-                expect(clip.audioOffsetBeats).toBe(0);
-                expect(notifyUser).toHaveBeenCalledWith(
-                    'Audio kept as a muted recording. Align it before playback, then save your project.',
-                    'warning'
-                );
-                expect(ensureDurable.mock.settledResults).toEqual([
-                    { type: 'fulfilled', value: expect.objectContaining({ status: 'durable' }) },
-                ]);
-            } else {
-                expect(clip.endBeat).toBeCloseTo(1.65, 10);
-                expect(clip.audioOffsetBeats).toBeCloseTo(0.1, 10);
-                expect(ensureDurable).not.toHaveBeenCalled();
-            }
+            const recoveryNotices = vi
+                .mocked(notifyUser)
+                .mock.calls.filter(([message]) => message.includes('kept as a muted recording'));
+            const recoveryNotice = [
+                'Audio kept as a muted recording. Align it before playback, then save your project.',
+                'warning',
+            ];
+            const expectedNotices = placement.muted ? [recoveryNotice] : [];
+            expect(recoveryNotices).toEqual(expectedNotices);
+            const expectedDurabilityCalls = placement.muted ? [[[clip.audioBufferId], undefined]] : [];
+            expect(ensureDurable.mock.calls).toEqual(expectedDurabilityCalls);
+            const durableReceipt = expect.objectContaining({ status: 'durable' });
+            const expectedDurabilityResults = placement.muted ? [{ type: 'fulfilled', value: durableReceipt }] : [];
+            expect(ensureDurable.mock.settledResults).toEqual(expectedDurabilityResults);
             expect(undoHistoryStore.value?.past).toHaveLength(1);
             expectProjectProjection();
             reloadSavedRecordingGeometryWithLiveHistory();
