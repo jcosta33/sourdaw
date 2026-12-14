@@ -38,7 +38,14 @@ code under `src/`, resolves the target,
 and reports a row unless it lies under `src/modules/<Module>/workers/` or `src/infra/<area>/workers/`. A target
 that is not a string literal is a row too, since nothing can check where it points. `?worker&url` is a worklet
 processor URL and is governed by `worklets/` instead. A specifier built at run time, such as `import(path)`, is
-invisible to any static reader and stays a review matter.
+invisible to static readers in general and stays a review matter outside the infra worker closure. For
+spawned infra workers, the gate resolves the entry and follows local imports, re-exports, type imports
+and literal dynamic imports through helpers. It rejects unresolved dependencies, nonliteral dynamic
+imports, paths into `src/app`, `src/modules`, `src/helpers` or desktop IPC, and checkout files outside
+the source inventory. Packages resolved by
+TypeScript are leaves. Browser bundle and runtime compatibility are established separately. Keep shared
+archive helpers independent of application code. Cycles are visited once. Public worklets and Electron
+are outside this closure check.
 
 ## The six laundering patterns
 

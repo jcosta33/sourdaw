@@ -2044,6 +2044,8 @@ const workerImportQuery = /(?:\?|&)(?:shared)?worker(?:&|$)/;
 const urlImportQuery = /(?:\?|&)url(?:&|$)/;
 const nonProductionSegment = /(?:^|\/)(?:__tests__|testing)\//;
 const unreadableWorkerTarget = '<target not a string literal>';
+const forbiddenInfraWorkerPath = /^src\/(?:app|modules|helpers)(?:\/|$)|^src\/utils\/desktopBridge(?:\.|$)/;
+const forbiddenInfraWorkerReason = 'infra worker cannot depend on app, modules, app helpers or desktop IPC';
 
 function isWorkerConstructor(expression) {
     if (ts.isIdentifier(expression)) {
@@ -2098,7 +2100,10 @@ function isWorkerSpawnOrigin(repoPath) {
 }
 
 // Rows carry no line, like the module tier rows, so moving a spawn within its file never stales the baseline.
-export function computeWorkerSpawnRows({ files, sourceFileFor }) {
+export function computeWorkerSpawnRows({ files, sourceFileFor, repositoryRoot = root }) {
+    const filesByPath = new Map(files.map((file) => [normalizeFileName(file.absolutePath), file]));
+    const environment = createRepositoryTypeEnvironment(repositoryRoot);
+    const infraRoots = new Set();
     const details = new Map();
     const rowsByKey = new Map();
     for (const { absolutePath, repoPath } of files) {
@@ -2109,6 +2114,22 @@ export function computeWorkerSpawnRows({ files, sourceFileFor }) {
         for (const { target, line } of collectWorkerSpawns(sourceFile)) {
             const targetPath = target === null ? null : moduleSpecifierRepoPath(target, repoPath);
             if (targetPath !== null && workerEntryFolderPath.test(targetPath)) {
+                if (targetPath.startsWith('src/infra/')) {
+                    const entry = resolveRepositoryModuleSpecifier(
+                        target,
+                        absolutePath,
+                        environment.options,
+                        environment.compilerHost
+                    );
+                    if (entry && filesByPath.has(entry)) {
+                        infraRoots.add(entry);
+                        continue;
+                    }
+                    const row = { type: 'worker-spawn', from: repoPath, to: targetPath };
+                    rowsByKey.set(keyOf(row), row);
+                    details.set(keyOf(row), `infra worker entry cannot be resolved; e.g. line ${line}`);
+                    continue;
+                }
                 continue;
             }
             const row = { type: 'worker-spawn', from: repoPath, to: targetPath ?? unreadableWorkerTarget };
@@ -2125,14 +2146,92 @@ export function computeWorkerSpawnRows({ files, sourceFileFor }) {
             );
         }
     }
+    const visited = new Set();
+    const visit = (absolutePath, chain) => {
+        if (visited.has(absolutePath)) {
+            return;
+        }
+        visited.add(absolutePath);
+        const file = filesByPath.get(absolutePath);
+        const sourceFile = sourceFileFor(absolutePath);
+        if (!file) {
+            return;
+        }
+        if (!sourceFile) {
+            const row = { type: 'infra-worker-dependency', from: file.repoPath, to: '<source unavailable>' };
+            rowsByKey.set(keyOf(row), row);
+            details.set(keyOf(row), `infra worker source AST is unavailable; ${[...chain, file.repoPath].join(' → ')}`);
+            return;
+        }
+        const report = (target, line, reason) => {
+            const row = { type: 'infra-worker-dependency', from: file.repoPath, to: target };
+            const key = keyOf(row);
+            rowsByKey.set(key, row);
+            details.set(key, `${reason}; ${[...chain, `${file.repoPath}:${line}`, target].join(' → ')}`);
+        };
+        const checkDynamic = (node) => {
+            if (
+                ts.isCallExpression(node) &&
+                node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+                moduleSpecifierText(node.arguments[0]) === null
+            ) {
+                report(
+                    '<nonliteral import>',
+                    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+                    'infra worker dependency must be a literal'
+                );
+            }
+            ts.forEachChild(node, checkDynamic);
+        };
+        checkDynamic(sourceFile);
+        for (const { text, line } of collectModuleSpecifiers(sourceFile)) {
+            const localPath = moduleSpecifierRepoPath(text, file.repoPath);
+            if (
+                (localPath && forbiddenInfraWorkerPath.test(localPath)) ||
+                text === '@tauri-apps' ||
+                text.startsWith('@tauri-apps/')
+            ) {
+                report(localPath ?? text, line, forbiddenInfraWorkerReason);
+                continue;
+            }
+            const resolved = resolveRepositoryModuleSpecifier(
+                text,
+                absolutePath,
+                environment.options,
+                environment.compilerHost
+            );
+            if (!resolved) {
+                report(localPath ?? text, line, 'infra worker dependency cannot be resolved');
+                continue;
+            }
+            const target = filesByPath.get(resolved);
+            if (!target) {
+                const resolvedPath = repositoryRelativePath(repositoryRoot, resolved);
+                if (localPath || (resolvedPath && !/(?:^|\/)node_modules\//.test(resolvedPath))) {
+                    report(localPath ?? resolvedPath, line, 'infra worker dependency is outside the source inventory');
+                }
+                continue;
+            }
+            if (forbiddenInfraWorkerPath.test(target.repoPath)) {
+                report(target.repoPath, line, forbiddenInfraWorkerReason);
+                continue;
+            }
+            visit(resolved, [...chain, `${file.repoPath}:${line}`]);
+        }
+    };
+    for (const entry of infraRoots) {
+        visit(entry, []);
+    }
     return { rows: sortRows(rowsByKey.values()), details };
 }
 
 export function findWorkerSpawnState(repositoryRoot = root) {
-    const files = walkFiles(resolve(repositoryRoot, 'src')).map((absolutePath) => ({
-        absolutePath,
-        repoPath: toPosixPath(relative(repositoryRoot, absolutePath)),
-    }));
+    const files = walkFiles(resolve(repositoryRoot, 'src'))
+        .filter((absolutePath) => sourceFilePath.test(absolutePath))
+        .map((absolutePath) => ({
+            absolutePath,
+            repoPath: toPosixPath(relative(repositoryRoot, absolutePath)),
+        }));
     const sourceFileFor = (absolutePath) =>
         ts.createSourceFile(
             absolutePath,
@@ -2141,7 +2240,7 @@ export function findWorkerSpawnState(repositoryRoot = root) {
             true,
             scriptKindFor(absolutePath)
         );
-    return computeWorkerSpawnRows({ files, sourceFileFor });
+    return computeWorkerSpawnRows({ files, sourceFileFor, repositoryRoot });
 }
 
 function scriptKindFor(fileName) {
@@ -2493,7 +2592,7 @@ function main() {
         manifest: moduleTierManifest,
     });
     const staticFindings = [...guardFindings, ...moduleTierState.findings];
-    const workerSpawnState = computeWorkerSpawnRows({ files: sourceFiles, sourceFileFor });
+    const workerSpawnState = computeWorkerSpawnRows({ files: sourceFiles, sourceFileFor, repositoryRoot: root });
     const staticRows = {
         contractReexports: contractReexportRows,
         workerSpawns: workerSpawnState.rows,

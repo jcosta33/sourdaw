@@ -103,6 +103,12 @@ validate bytes before admitting them to its own cache.
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 
+Infra worker entries and their local helper closure must resolve and remain independent of `src/app`,
+`src/modules`, `src/helpers` and desktop IPC. The worker-spawn gate follows helper imports, re-exports
+and types and rejects nonliteral dynamic imports. Packages resolved by TypeScript are leaves. Browser
+bundle and runtime compatibility are established separately. Keep archive helpers suitable for that
+worker realm.
+
 ## Anti-patterns
 
 ### CRITICAL — Boundary evasion (malicious compliance)
