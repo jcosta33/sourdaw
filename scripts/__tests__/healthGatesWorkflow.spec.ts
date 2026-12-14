@@ -118,7 +118,7 @@ const PULL_REQUEST_CONCURRENCY_CANCELLATION = true;
 // A cancelled upstream job must still reach the required assertion. GitHub
 // accepts skipped required checks, so the summary and its sole step use always().
 const GATE_CONDITION = '${{ always() }}';
-const HEAVY_GATE_CONDITION = '${{ always() }}';
+const INTERMEDIATE_GATE_CONDITION = '${{ !cancelled() }}';
 const AFFECTED_ADMISSION =
     "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}";
 const HEALTH_GATES_TRIGGERS = ['pull_request'] as const;
@@ -526,6 +526,7 @@ const { parsed: guestKernelCache } = loadWorkflow('guest-kernel-cache.yml');
 const { parsed: heavyWorkflow } = loadWorkflow('heavy-gates.yml');
 const { document: nightlyDocument, parsed: nightly } = loadWorkflow('nightly.yml');
 const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-report.yml');
+const { parsed: projectFields } = loadWorkflow('project-fields.yml');
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
 const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
@@ -1923,6 +1924,7 @@ type WorkflowSet = {
     heavy: UnknownRecord;
     nightly: UnknownRecord;
     nightlyEvidenceReporter: UnknownRecord;
+    projectFields: UnknownRecord;
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
@@ -1938,6 +1940,7 @@ function workflowSet(): WorkflowSet {
         heavy: heavyWorkflow,
         nightly,
         nightlyEvidenceReporter,
+        projectFields,
         hostedQuantumMeasurement,
         hostedWasm,
         desktopPackageSmoke,
@@ -1955,6 +1958,7 @@ function cloneWorkflows(label: string): WorkflowSet {
         heavy: asRecord(clone.heavy, `${label} heavy`),
         nightly: asRecord(clone.nightly, `${label} nightly`),
         nightlyEvidenceReporter: asRecord(clone.nightlyEvidenceReporter, `${label} nightly evidence reporter`),
+        projectFields: asRecord(clone.projectFields, `${label} project fields`),
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
@@ -1988,6 +1992,7 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['heavy-gates.yml', set.heavy],
         ['nightly.yml', set.nightly],
         ['nightly-evidence-report.yml', set.nightlyEvidenceReporter],
+        ['project-fields.yml', set.projectFields],
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
         ['desktop-package-smoke.yml', set.desktopPackageSmoke],
@@ -2500,8 +2505,8 @@ function assertSummaryMembership(set: WorkflowSet): void {
         throw new Error('gate must depend on exactly the pinned member list');
     }
     const heavyGate = jobAt(set.heavy, 'heavy-gate');
-    if (heavyGate.name !== HEAVY_SUMMARY_NAME || heavyGate.if !== HEAVY_GATE_CONDITION) {
-        throw new Error('the reusable browser summary must retain its non-skipping condition');
+    if (heavyGate.name !== HEAVY_SUMMARY_NAME || heavyGate.if !== INTERMEDIATE_GATE_CONDITION) {
+        throw new Error('the reusable browser summary must retain its cancellation condition');
     }
     if (JSON.stringify(arrayAt(heavyGate, 'needs')) !== JSON.stringify([...HEAVY_GATE_MEMBERS])) {
         throw new Error('HeavyGate must depend on exactly the pinned member list');
@@ -2934,7 +2939,7 @@ function assertDeployOutsideSummaries(set: WorkflowSet): void {
 function assertGateContract(candidate: UnknownRecord, jobId: string, expectedName: string, expectedIf: string): string {
     const gate = jobAt(candidate, jobId);
     if (gate.name !== expectedName || gate.if !== expectedIf) {
-        throw new Error(`the ${expectedName} job must always report under its stable name`);
+        throw new Error(`the ${expectedName} job must retain its stable name and cancellation condition`);
     }
     // Job-level `continue-on-error` concludes the required check success over
     // red needs: GitHub reports the job successful whatever the guard ran.
@@ -2944,8 +2949,8 @@ function assertGateContract(candidate: UnknownRecord, jobId: string, expectedNam
     const stepName =
         jobId === 'gate' ? 'Require selected checks to succeed' : 'Require selected browser jobs to succeed';
     const step = stepNamed(gate, stepName);
-    if (step.if !== '${{ always() }}') {
-        throw new Error(`the ${jobId} guard step must run after cancellation`);
+    if (step.if !== expectedIf) {
+        throw new Error(`the ${jobId} guard step must use its job's cancellation condition`);
     }
     if (recordAt(step, 'env').RESULTS !== '${{ toJSON(needs) }}') {
         throw new Error(`${jobId} must receive all dependency results through its environment`);
@@ -5176,7 +5181,7 @@ describe('health gates workflow contract', () => {
         const renamedHeavySummary = cloneWorkflows('renamed heavy summary');
         jobAt(renamedHeavySummary.heavy, 'heavy-gate').name = 'Heavy summary';
         expect(() => assertJobGraph(renamedHeavySummary)).toThrow(
-            'the reusable browser summary must retain its non-skipping condition'
+            'the reusable browser summary must retain its cancellation condition'
         );
 
         const narrowedHeavySummary = cloneWorkflows('narrowed heavy summary');
@@ -6829,7 +6834,7 @@ exec "$NODE_BINARY" --input-type=module -e '
         const renamedGate = asRecord(structuredClone(workflow), 'renamed gate workflow');
         jobAt(renamedGate, 'gate').name = 'Health summary';
         expect(() => assertGateContract(renamedGate, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the Gate job must always report under its stable name'
+            'the Gate job must retain its stable name and cancellation condition'
         );
 
         // A job-level continue-on-error concludes the required check success
@@ -6846,10 +6851,15 @@ exec "$NODE_BINARY" --input-type=module -e '
         const conditionalGateGuard = asRecord(structuredClone(workflow), 'conditional-guard gate workflow');
         stepNamed(jobAt(conditionalGateGuard, 'gate'), 'Require selected checks to succeed').if = 'false';
         expect(() => assertGateContract(conditionalGateGuard, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the gate guard step must run after cancellation'
+            "the gate guard step must use its job's cancellation condition"
         );
 
-        const heavyGateScript = assertGateContract(heavyWorkflow, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION);
+        const heavyGateScript = assertGateContract(
+            heavyWorkflow,
+            'heavy-gate',
+            'HeavyGate',
+            INTERMEDIATE_GATE_CONDITION
+        );
         const browserResults = (e2e: JobResult, report: JobResult, hardware: JobResult) =>
             JSON.stringify({
                 e2e: { result: e2e },
@@ -6902,11 +6912,23 @@ exec "$NODE_BINARY" --input-type=module -e '
             })
         ).not.toBe(0);
 
+        const cancelledHeavyJob = asRecord(structuredClone(heavyWorkflow), 'cancelled heavy job');
+        jobAt(cancelledHeavyJob, 'heavy-gate').if = GATE_CONDITION;
+        expect(() =>
+            assertGateContract(cancelledHeavyJob, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
+        ).toThrow();
+        const cancelledHeavyStep = asRecord(structuredClone(heavyWorkflow), 'cancelled heavy step');
+        stepNamed(jobAt(cancelledHeavyStep, 'heavy-gate'), 'Require selected browser jobs to succeed').if =
+            GATE_CONDITION;
+        expect(() =>
+            assertGateContract(cancelledHeavyStep, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
+        ).toThrow();
+
         const softenedHeavyGate = asRecord(structuredClone(heavyWorkflow), 'softened heavy gate heavyWorkflow');
         jobAt(softenedHeavyGate, 'heavy-gate')['continue-on-error'] = true;
-        expect(() => assertGateContract(softenedHeavyGate, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION)).toThrow(
-            'the HeavyGate job must not continue on error'
-        );
+        expect(() =>
+            assertGateContract(softenedHeavyGate, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
+        ).toThrow('the HeavyGate job must not continue on error');
 
         const conditionalHeavyGateGuard = asRecord(
             structuredClone(heavyWorkflow),
@@ -6915,18 +6937,29 @@ exec "$NODE_BINARY" --input-type=module -e '
         stepNamed(jobAt(conditionalHeavyGateGuard, 'heavy-gate'), 'Require selected browser jobs to succeed').if =
             'false';
         expect(() =>
-            assertGateContract(conditionalHeavyGateGuard, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION)
-        ).toThrow('the heavy-gate guard step must run after cancellation');
+            assertGateContract(conditionalHeavyGateGuard, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
+        ).toThrow("the heavy-gate guard step must use its job's cancellation condition");
     }, 320_000);
 
     // Timeout: 37 spawns x SPAWN_CEILING_MS.
     it('makes the selected tooling unit job mandatory in the validation result', () => {
         const gate = jobAt(validationWorkflow, 'validation-gate');
-        expect(gate.if).toBe(GATE_CONDITION);
+        const assertCancellation = (candidate: UnknownRecord) => {
+            const job = jobAt(candidate, 'validation-gate');
+            expect(job.if).toBe(INTERMEDIATE_GATE_CONDITION);
+            expect(stepNamed(job, 'Require selected validation jobs to succeed').if).toBe(INTERMEDIATE_GATE_CONDITION);
+        };
+        assertCancellation(validationWorkflow);
+        const cancelledJob = asRecord(structuredClone(validationWorkflow), 'cancelled validation job');
+        jobAt(cancelledJob, 'validation-gate').if = GATE_CONDITION;
+        expect(() => assertCancellation(cancelledJob)).toThrow();
+        const cancelledStep = asRecord(structuredClone(validationWorkflow), 'cancelled validation step');
+        stepNamed(jobAt(cancelledStep, 'validation-gate'), 'Require selected validation jobs to succeed').if =
+            GATE_CONDITION;
+        expect(() => assertCancellation(cancelledStep)).toThrow();
         expect(arrayAt(gate, 'needs')).toEqual(VALIDATION_JOBS.filter((job) => job !== 'validation-gate'));
         expect(gate['continue-on-error']).toBeUndefined();
         const step = stepNamed(gate, 'Require selected validation jobs to succeed');
-        expect(step.if).toBe(GATE_CONDITION);
         expect(recordAt(step, 'env').RESULTS).toBe('${{ toJSON(needs) }}');
         expect(recordAt(step, 'env').MODE).toBeUndefined();
         const script = stringAt(step, 'run');

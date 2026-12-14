@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { clipSelectionStore, trackStore, zoomTimeline } from '#/modules/Arrangement/stores';
+import { clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     acceptGhostClip,
     cancelActiveTimelineGesture,
@@ -14,6 +14,7 @@ import {
     selectClipWithFocus,
     setMarqueeSelection,
     getLastClipEndBeat,
+    zoomTimelineBy,
 } from '#/modules/Arrangement/useCases';
 import { CommandEventBus, executeUserAppAction, pushUndoEntry, redo, undo } from '#/modules/Command/useCases';
 import { loopStationStore } from '#/modules/SessionLauncher/stores';
@@ -312,10 +313,10 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
                     return true;
                 }
                 case 'zoomIn':
-                    zoomTimeline(ZOOM_STEP);
+                    zoomTimelineBy(ZOOM_STEP);
                     return true;
                 case 'zoomOut':
-                    zoomTimeline(-ZOOM_STEP);
+                    zoomTimelineBy(-ZOOM_STEP);
                     return true;
                 case 'toggleCommandPalette':
                     toggleCommandPalette();

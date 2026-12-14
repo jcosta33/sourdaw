@@ -2,6 +2,7 @@ import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { basename_from_path } from '#/utils/path-basename';
 
 import { type LibraryRoot } from '../../models/LibraryTypes';
+import { pickBrowserSampleFolder } from '../../repositories/pickBrowserSampleFolder';
 import { pickNativeSampleFolder } from '../../repositories/pickNativeSampleFolder';
 import { addLibraryRoot } from '../../stores/libraryStore';
 
@@ -9,14 +10,11 @@ import { scanBrowserDirectory } from './scanBrowserDirectory';
 import { scanNativeDirectory } from './scanNativeDirectory';
 
 async function connectFolderBrowser(): Promise<string | null> {
-    // Check for File System Access API support
-    if (!('showDirectoryPicker' in window)) {
-        // Fallback: alert the user
-        return null;
-    }
-
     try {
-        const handle = await window.showDirectoryPicker({ mode: 'read' });
+        const handle = await pickBrowserSampleFolder();
+        if (!handle) {
+            return null;
+        }
         const id = `lib-${crypto.randomUUID().slice(0, 12)}`;
 
         const root: LibraryRoot = {
