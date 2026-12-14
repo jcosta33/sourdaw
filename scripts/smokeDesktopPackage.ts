@@ -324,7 +324,11 @@ async function verifyInstalledApp(
     pluginPath: string,
     diagnostics: Diagnostics,
     observeMount?: (page: Page) => Promise<DirectAppImageMountEvidence>
-): Promise<{ mount: DirectAppImageMountEvidence | undefined; output: PackagedAppOutput | undefined }> {
+): Promise<{
+    mount: DirectAppImageMountEvidence | undefined;
+    output: PackagedAppOutput | undefined;
+    launchCompleted: true;
+}> {
     await access(binary, constants.X_OK);
     const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch);
     let mount: DirectAppImageMountEvidence | undefined;
@@ -350,7 +354,7 @@ async function verifyInstalledApp(
             process.stdout.write(`\n--- packaged app output ---\n${app.output().trim()}\n`);
         }
     }
-    return { mount, output };
+    return { mount, output, launchCompleted: true };
 }
 
 async function verifyDirectAppImage(
@@ -508,7 +512,7 @@ async function inspectInstalledPackage(
         );
     }
     const launch = await verifyInstalledApp(binary, scratch, pluginPath, diagnostics);
-    return { runtimeProvenance, legalPayload, output: launch.output };
+    return { runtimeProvenance, legalPayload, output: launch.output, launchCompleted: launch.launchCompleted };
 }
 
 function smokeArguments() {
@@ -651,7 +655,7 @@ export async function runDefaultNsisSmoke(receipts: string, effects: LifecycleEf
                 defaultNsisLifecycle(
                     copy,
                     async (binary, root) => {
-                        await inspectInstalledPackage(
+                        const inspection = await inspectInstalledPackage(
                             binary,
                             root,
                             scratch,
@@ -661,7 +665,7 @@ export async function runDefaultNsisSmoke(receipts: string, effects: LifecycleEf
                             pluginPath,
                             diagnostics
                         );
-                        return true;
+                        return inspection.launchCompleted;
                     },
                     effects
                 )
