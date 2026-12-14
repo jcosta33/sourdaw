@@ -4,17 +4,18 @@ import { isAudioBufferHeld } from '../../stores/audioBufferResidencyHolds';
 import { setLiveAudioBufferReferenceReader } from '../../stores/liveAudioBufferReferences';
 import { prepareCachedAudioBuffersForReplay } from '../prepareCachedAudioBuffersForReplay';
 
-const storage = vi.hoisted(() => ({ readFailed: false }));
+const storage = vi.hoisted(() => ({ readFailed: false, superseded: false }));
 
 vi.mock('../../stores/audioBufferCache', () => ({
     audioBufferCache: {
         has: () => false,
         restoreUnpinned: () =>
             Promise.resolve({
-                absent: storage.readFailed ? [] : ['lost-take'],
+                absent: storage.readFailed || storage.superseded ? [] : ['lost-take'],
                 initiallyUncached: ['lost-take'],
                 restored: new Map(),
                 readFailed: storage.readFailed,
+                superseded: storage.superseded,
             }),
     },
 }));
@@ -22,6 +23,7 @@ vi.mock('../../stores/audioBufferCache', () => ({
 describe('prepareCachedAudioBuffersForReplay', () => {
     afterEach(() => {
         storage.readFailed = false;
+        storage.superseded = false;
     });
 
     /**
@@ -46,6 +48,18 @@ describe('prepareCachedAudioBuffersForReplay', () => {
         await expect(prepareCachedAudioBuffersForReplay(['lost-take'])).resolves.toEqual({
             status: 'refused',
             reason: 'the audio it restores could not be read from storage',
+        });
+
+        expect(isAudioBufferHeld('lost-take')).toBe(false);
+    });
+
+    it('refuses a replay superseded by a project transition and releases its hold', async () => {
+        storage.superseded = true;
+        setLiveAudioBufferReferenceReader(() => []);
+
+        await expect(prepareCachedAudioBuffersForReplay(['lost-take'])).resolves.toEqual({
+            status: 'refused',
+            reason: 'the project changed before the audio finished loading',
         });
 
         expect(isAudioBufferHeld('lost-take')).toBe(false);

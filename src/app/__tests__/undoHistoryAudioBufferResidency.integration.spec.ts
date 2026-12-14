@@ -824,4 +824,46 @@ describe('undo history audio buffer residency (#6003)', () => {
         fillCacheWithUnrelatedBuffers('library');
         expect(audioBufferCache.has('orphan')).toBe(false);
     });
+
+    it('rehydrates a deleted clip restored from the session undo mirror after a reload (#6067)', async () => {
+        sessionStorage.removeItem('sourdaw-undo-session');
+        registerProductionContracts();
+        await addRecordedClip('mirror-deleted-take', 0.4375);
+        await removeClip();
+
+        await simulateReloadThroughSessionMirror();
+        expect(audioBufferCache.has('mirror-deleted-take')).toBe(false);
+        expect(pastEntryTypes().at(-1)).toBe('removeClip');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(liveBufferIds()).toEqual(['mirror-deleted-take']);
+        expect(residentSample('mirror-deleted-take')).toBe(Math.fround(0.4375));
+        expect(audioBufferCache.has('mirror-deleted-take')).toBe(true);
+    });
+
+    it('rehydrates a deleted clip after audioBufferCache.clear() preserves its history-owned IDB record (#6067)', async () => {
+        cacheAudioBuffer({ buffer: createAudioBuffer(0.125), bufferId: 'orphan-before-clear' });
+        await addRecordedClip('cleared-history-take', 0.3125);
+        await removeClip();
+        await settleAudioPersistence();
+
+        projectStore.set({ ...defaultProjectStoreState, loading: false });
+        flushAutomergeStorageWrites();
+        try {
+            audioBufferCache.clear();
+            await settleAudioPersistence();
+        } finally {
+            projectStore.set(defaultProjectStoreState);
+            flushAutomergeStorageWrites();
+        }
+        expect(audioBufferCache.has('cleared-history-take')).toBe(false);
+        await expect(audioBufferCache.restoreUnpinned(['orphan-before-clear'])).resolves.toMatchObject({
+            absent: ['orphan-before-clear'],
+        });
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(liveBufferIds()).toEqual(['cleared-history-take']);
+        expect(residentSample('cleared-history-take')).toBe(Math.fround(0.3125));
+        expect(audioBufferCache.has('cleared-history-take')).toBe(true);
+    });
 });

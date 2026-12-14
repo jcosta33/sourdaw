@@ -24,6 +24,7 @@ type AudioRealm = {
     cache: typeof import('../../useCases/cacheAudioBuffer').cacheAudioBuffer;
     clearRuntime: typeof import('../audioBufferCache').clearRuntimeAudioBufferCache;
     ensure: typeof import('../../useCases/ensureCachedAudioBuffersDurable').ensureCachedAudioBuffersDurable;
+    gcFreeze: typeof import('../audioBufferCache').audioBufferCache.garbageCollectFreezeFiles;
     get: typeof import('../../useCases/getCachedAudioBuffer').getCachedAudioBuffer;
     has: typeof import('../audioBufferCache').audioBufferCache.has;
     holdForSession: typeof import('../../useCases/holdAudioBufferForSession').holdAudioBufferForSession;
@@ -33,6 +34,7 @@ type AudioRealm = {
     remove: typeof import('../audioBufferCache').audioBufferCache.remove;
     restoreUnpinned: typeof import('../../useCases/restoreUnpinnedAudioBuffersFromIdb').restoreUnpinnedAudioBuffersFromIdb;
     restoreStored: typeof import('../audioBufferCache').audioBufferCache.restoreUnpinned;
+    setWithFreeze: typeof import('../audioBufferCache').audioBufferCache.set;
 };
 
 const CURRENT_STORES = [
@@ -87,6 +89,7 @@ async function loadRealm(): Promise<AudioRealm> {
         cache: cache.cacheAudioBuffer,
         clearRuntime: store.clearRuntimeAudioBufferCache,
         ensure: ensure.ensureCachedAudioBuffersDurable,
+        gcFreeze: store.audioBufferCache.garbageCollectFreezeFiles,
         get: get.getCachedAudioBuffer,
         has: store.audioBufferCache.has,
         holdForSession: hold.holdAudioBufferForSession,
@@ -96,6 +99,7 @@ async function loadRealm(): Promise<AudioRealm> {
         remove: store.audioBufferCache.remove,
         restoreUnpinned: restoreUnpinned.restoreUnpinnedAudioBuffersFromIdb,
         restoreStored: store.audioBufferCache.restoreUnpinned,
+        setWithFreeze: store.audioBufferCache.set,
     };
     realms.push(realm);
     return realm;
@@ -465,5 +469,97 @@ describe('restoring stored audio without pinning it', () => {
 
         expect(absentIds).toEqual([]);
         expect(realm.get({ bufferId: 'held-sample' })).toBeNull();
+    });
+
+    it('restores a legacy stored record without metadata the same way project load does, while keeping corrupt records out', async () => {
+        const later = await relaunch();
+        controls.committed.set('legacy-sample', {
+            sampleRate: 48_000,
+            numberOfChannels: 1,
+            channelData: [new Float32Array([0.375])],
+        });
+        controls.committed.set('corrupt-legacy', {
+            sampleRate: 48_000,
+            numberOfChannels: 2,
+            channelData: [new Float32Array([0.5])],
+        });
+
+        const { absent, readFailed, restored } = await later.restoreStored(['legacy-sample', 'corrupt-legacy']);
+
+        expect(readFailed).toBe(false);
+        expect(absent).toEqual([]);
+        expect([...restored.keys()]).toEqual(['legacy-sample']);
+        expect(cachedSample(later, 'legacy-sample')).toBe(Math.fround(0.375));
+        expect(later.has('corrupt-legacy')).toBe(false);
+    });
+
+    it('does not publish restored PCM into a new project after clearRuntimeAudioBufferCache supersedes an in-flight read', async () => {
+        const earlier = await loadRealm();
+        await persistSample(earlier, 'outgoing-history', 0.25);
+        const later = await relaunch();
+
+        const originalOpen = globalThis.indexedDB.open.bind(globalThis.indexedDB);
+        let openStarted!: () => void;
+        const waitForOpen = new Promise<void>((resolve) => {
+            openStarted = resolve;
+        });
+        let allowOpenToComplete!: () => void;
+        const openGate = new Promise<void>((resolve) => {
+            allowOpenToComplete = resolve;
+        });
+        const openSpy = vi.spyOn(globalThis.indexedDB, 'open').mockImplementation((name, version) => {
+            openSpy.mockRestore();
+            const request = originalOpen(name, version);
+            let successHandler: ((this: IDBRequest<IDBDatabase>, event: Event) => unknown) | null = null;
+            Object.defineProperty(request, 'onsuccess', {
+                configurable: true,
+                get: () => () => {
+                    void openGate.then(() => {
+                        successHandler?.call(request, new Event('success'));
+                    });
+                },
+                set: (handler: ((this: IDBRequest<IDBDatabase>, event: Event) => unknown) | null) => {
+                    successHandler = handler;
+                },
+            });
+            openStarted();
+            return request;
+        });
+
+        try {
+            const pending = later.restoreStored(['outgoing-history']);
+            await waitForOpen;
+            later.clearRuntime();
+            allowOpenToComplete();
+
+            const result = await pending;
+            expect(result.restored.size).toBe(0);
+            expect(result.absent).toEqual([]);
+            expect(result.readFailed).toBe(false);
+            expect((result as { superseded?: boolean }).superseded).toBe(true);
+            expect(later.has('outgoing-history')).toBe(false);
+        } finally {
+            openSpy.mockRestore();
+        }
+    });
+
+    it('preserves freezeProjectId ownership metadata when restoring a history-only freeze buffer after reload', async () => {
+        const earlier = await loadRealm();
+        earlier.setWithFreeze('freeze-history', runtimeBuffer(0.625), { freezeProjectId: 100 });
+        const receipt = await earlier.ensure(['freeze-history']);
+        expect(receipt.status).toBe('durable');
+        if (receipt.status === 'durable') {
+            receipt.release();
+        }
+        const later = await relaunch();
+
+        const { release } = await later.restoreUnpinned({ bufferIds: ['freeze-history'] });
+        release();
+
+        await later.gcFreeze({ activeIds: new Set(), projectId: 200 });
+        expect(later.has('freeze-history')).toBe(true);
+
+        await later.gcFreeze({ activeIds: new Set(), projectId: 100 });
+        expect(later.has('freeze-history')).toBe(false);
     });
 });
