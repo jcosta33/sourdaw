@@ -867,6 +867,41 @@ describe('interrupted project load dirty tracking', () => {
             editTheArrangement();
             expect(projectStore.value?.dirty).toBe(true);
         });
+
+        it('keeps an ordinary outgoing edit dirty when a discard replacement aborts after acknowledgeAll', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            mockPrepareCachedAudioBuffersFromIdb.mockClear();
+            const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => void } | null>();
+            mockPrepareCachedAudioBuffersFromIdb.mockReturnValueOnce(bufferRead.promise);
+
+            const replacement = replaceProjectData({
+                context: 'loadRecentProject',
+                data: projectData({
+                    name: INCOMING_PROJECT_NAME,
+                    trackId: 'incoming-track',
+                    trackName: INCOMING_TRACK_NAME,
+                }),
+                outgoingProject: 'discard',
+                transaction: loadTransaction(),
+            });
+            await vi.waitFor(() => expect(mockPrepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+            editTheArrangement();
+            expect(projectStore.value?.dirty).toBe(false);
+
+            settledTakes.count += 1;
+            mockResetCrdtProject.mockResolvedValueOnce({ status: 'refused', reason: 'not-ready' } as never);
+            bufferRead.resolve({ cancel: vi.fn(), publish: vi.fn() });
+
+            await expect(replacement).resolves.toEqual({ status: 'aborted' });
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+        });
     });
 
     /**

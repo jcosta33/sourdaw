@@ -129,7 +129,7 @@ export async function replaceProjectData({
     // returns false once a newer one is active — so skipping the write never
     // skips it for a load that goes on to publish.
     if (currentProject && transaction.canActivate() && (shouldProceed === undefined || shouldProceed())) {
-        retainedProjectTransition.claimLoading(currentProject, { loading: true, initialized: false });
+        retainedProjectTransition.claimLoading(currentProject, { loading: true, initialized: false }, transaction);
     }
 
     function abortProjectReplacement(): ProjectReplacementResult {
@@ -152,7 +152,7 @@ export async function replaceProjectData({
         // two, so `isCurrent()` implies `canActivate()`. `newProject.ts:31`
         // carries that dead disjunct; left alone, it is not this PR's file.
         if (transaction.canActivate()) {
-            if (retainedProjectTransition.restoreAfterAbort()) {
+            if (retainedProjectTransition.restoreAfterAbort(transaction)) {
                 // `markDirty` ignored the edits this window committed into the
                 // outgoing project; it is the open project again, so account for them.
                 markOutgoingProjectDirtyAfterAbort();

@@ -88,7 +88,7 @@ async function finalizeTemplatePersistence(templateId: string, replaced: Replace
 
 function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): void {
     if (transaction.isCurrent() || transaction.canActivate()) {
-        if (retainedProjectTransition.restoreAfterAbort()) {
+        if (retainedProjectTransition.restoreAfterAbort(transaction)) {
             markOutgoingProjectDirtyAfterAbort();
         }
     }
@@ -100,10 +100,15 @@ async function activateTemplateTransition(
     transaction: ProjectLoadTransaction,
     shouldProceed: () => boolean
 ): Promise<boolean> {
+    if (transaction.canActivate()) {
+        retainedProjectTransition.adoptOwner(transaction);
+    }
     const prepared = await transaction.prepare();
     const activated = prepared && shouldProceed() && transaction.activate();
     if (!activated) {
-        restoreRetainedProjectOnAbort(transaction);
+        if (prepared) {
+            restoreRetainedProjectOnAbort(transaction);
+        }
         transaction.abandon();
         // Every false return here silently kicks the user back to the
         // LaunchScreen with a generic toast — without this line the field

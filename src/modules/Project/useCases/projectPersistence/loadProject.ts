@@ -32,12 +32,14 @@ import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
+import { markOutgoingProjectDirtyAfterAbort } from './helpers/markOutgoingProjectDirtyAfterAbort';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import {
     type OutgoingProjectDisposition,
     type ReplacedProject,
 } from './helpers/replaceCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
+import { retainedProjectTransition } from './helpers/retainedProjectTransition';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 import { switchToDirectoryDocument } from './helpers/switchToDirectoryDocument';
@@ -248,6 +250,14 @@ async function runLegacyChordTrackMigration(
     return true;
 }
 
+function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): void {
+    if (transaction.isCurrent() || transaction.canActivate()) {
+        if (retainedProjectTransition.restoreAfterAbort(transaction)) {
+            markOutgoingProjectDirtyAfterAbort();
+        }
+    }
+}
+
 export async function loadProject({
     directory: providedDirectory,
     transaction: providedTransaction,
@@ -288,12 +298,25 @@ export async function loadProject({
     if (!canActivate()) {
         return false;
     }
+    const yieldsToInFlight = providedTransaction === undefined;
+    if (!yieldsToInFlight && transaction.canActivate()) {
+        retainedProjectTransition.adoptOwner(transaction);
+    }
+    let prepared = false;
     try {
-        if (!(await transaction.prepare()) || !canContinue() || !transaction.activate()) {
+        prepared = await transaction.prepare();
+        if (prepared && yieldsToInFlight && transaction.canActivate()) {
+            retainedProjectTransition.adoptOwner(transaction);
+        }
+        if (!prepared || !canContinue() || !transaction.activate()) {
+            if (prepared) {
+                restoreRetainedProjectOnAbort(transaction);
+            }
             transaction.abandon();
             return false;
         }
     } catch (error) {
+        restoreRetainedProjectOnAbort(transaction);
         transaction.abandon();
         logger.error(new Error('Failed to end collaboration before loading project', { cause: error }));
         return false;
@@ -333,9 +356,11 @@ export async function loadProject({
                 transaction.signal
             );
             if (!preparedDirectoryAudio) {
+                restoreRetainedProjectOnAbort(transaction);
                 return false;
             }
         } catch (error) {
+            restoreRetainedProjectOnAbort(transaction);
             if (!canProceedBeforeSwitch()) {
                 return false;
             }
@@ -348,6 +373,7 @@ export async function loadProject({
             outgoingProject,
             canProceedBeforeSwitch,
             isTransactionCurrent,
+            transaction,
         });
         if (switched.status === 'aborted') {
             return false;
@@ -358,6 +384,7 @@ export async function loadProject({
         try {
             const loaded = await loadCrdtProject({ shouldCommit: canProceedBeforeSwitch });
             if (!loaded) {
+                restoreRetainedProjectOnAbort(transaction);
                 if (!canProceedBeforeSwitch()) {
                     return false;
                 }
@@ -365,12 +392,14 @@ export async function loadProject({
                 return false;
             }
             if (!isTransactionCurrent()) {
+                restoreRetainedProjectOnAbort(transaction);
                 return false;
             }
             if (outgoingProject === 'discard') {
                 unsavedClosedTakes.acknowledgeAll();
             }
         } catch (error) {
+            restoreRetainedProjectOnAbort(transaction);
             if (!canProceedBeforeSwitch()) {
                 return false;
             }

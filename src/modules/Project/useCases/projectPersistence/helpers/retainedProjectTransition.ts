@@ -9,11 +9,15 @@ type ActiveClaim = {
 };
 
 let activeClaim: ActiveClaim | null = null;
+let activeOwner: unknown = null;
 let pendingOutgoingEdit = false;
 let teardownSuppressionDepth = 0;
 
 function matchesClaimedProject(claim: ActiveClaim, project: ProjectStoreState): boolean {
-    return project.loading && project.projectId === claim.projectId && project.createdAt === claim.createdAt;
+    if (!project.loading || project.createdAt !== claim.createdAt) {
+        return false;
+    }
+    return claim.projectId === undefined || project.projectId === claim.projectId;
 }
 
 /**
@@ -35,8 +39,15 @@ function matchesClaimedProject(claim: ActiveClaim, project: ProjectStoreState): 
  */
 export const retainedProjectTransition = {
     /** Claim `nextFlags` on `project`, preserving the original retained flags if already claimed. */
-    claimLoading(project: ProjectStoreState, nextFlags: Partial<RetainedTransientFlags>): RetainedTransientFlags {
+    claimLoading(
+        project: ProjectStoreState,
+        nextFlags: Partial<RetainedTransientFlags>,
+        owner?: unknown
+    ): RetainedTransientFlags {
         if (activeClaim !== null && matchesClaimedProject(activeClaim, project)) {
+            if (owner !== undefined) {
+                activeOwner = owner;
+            }
             projectStore.set({
                 ...project,
                 ...nextFlags,
@@ -53,11 +64,24 @@ export const retainedProjectTransition = {
             projectId: project.projectId,
             createdAt: project.createdAt,
         };
+        activeOwner = owner ?? null;
         projectStore.set({
             ...project,
             ...nextFlags,
         });
         return flags;
+    },
+
+    /** Transfer ownership of an active claim to a superseding transition before it claims flags. */
+    adoptOwner(owner: unknown): void {
+        if (activeClaim !== null) {
+            activeOwner = owner;
+        }
+    },
+
+    /** True when an active claim exists and belongs to `owner`. */
+    isOwner(owner: unknown): boolean {
+        return activeClaim !== null && activeOwner === owner;
     },
 
     /** True when the live store still belongs to an active pre-switch claim. */
@@ -98,15 +122,20 @@ export const retainedProjectTransition = {
     },
 
     /** Restore the retained flags on pre-switch abort; returns true if flags were restored. */
-    restoreAfterAbort(): boolean {
+    restoreAfterAbort(owner?: unknown): boolean {
+        if (owner !== undefined && activeOwner !== owner) {
+            return false;
+        }
         const claim = activeClaim;
         activeClaim = null;
-        if (!projectStore.value || !claim) {
+        activeOwner = null;
+        const currentProject = projectStore.value;
+        if (!currentProject || !claim || !matchesClaimedProject(claim, currentProject)) {
             pendingOutgoingEdit = false;
             return false;
         }
         projectStore.set({
-            ...projectStore.value,
+            ...currentProject,
             ...claim.flags,
         });
         return true;
@@ -115,6 +144,7 @@ export const retainedProjectTransition = {
     /** Clear the active claim and pending outgoing edit when CRDT authority switches. */
     commitAuthority(): void {
         activeClaim = null;
+        activeOwner = null;
         pendingOutgoingEdit = false;
     },
 

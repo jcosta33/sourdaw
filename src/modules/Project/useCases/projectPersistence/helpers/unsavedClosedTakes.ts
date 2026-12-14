@@ -16,10 +16,14 @@ import { retainedProjectTransition } from './retainedProjectTransition';
  */
 let savedThroughCount = 0;
 
-function markSavedThrough(settledCount: number): void {
+function advanceSavedThrough(settledCount: number): void {
     if (settledCount > savedThroughCount) {
         savedThroughCount = settledCount;
     }
+}
+
+function markSavedThrough(settledCount: number): void {
+    advanceSavedThrough(settledCount);
     retainedProjectTransition.clearPendingOutgoingEdit();
 }
 
@@ -28,7 +32,7 @@ export const unsavedClosedTakes = {
     markSavedThrough,
     /** Take every take settled so far as accounted for, without saving it. */
     acknowledgeAll: (): void => {
-        markSavedThrough(countSettledTakes());
+        advanceSavedThrough(countSettledTakes());
     },
     /** True when a take has closed into the open project since its last save, discard or switch. */
     hasUnsaved: (): boolean => countSettledTakes() > savedThroughCount,

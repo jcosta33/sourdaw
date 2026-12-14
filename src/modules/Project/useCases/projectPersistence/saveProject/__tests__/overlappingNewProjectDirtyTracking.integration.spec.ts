@@ -3,33 +3,53 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     pickFiles: vi.fn<() => Promise<File[] | null>>(),
     notifyUser: vi.fn(),
+    clearRuntimeCachedAudioBuffers: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    importCachedAudioBuffers: vi.fn<
+        () => Promise<{ cancel: () => void; publish: () => number; persist: () => Promise<boolean> } | null>
+    >(() => Promise.resolve({ cancel: vi.fn(), publish: () => 0, persist: () => Promise.resolve(true) })),
+    stopPlayback: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    unloadPluginsBeforeProjectSwitch: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    executeAppAction: vi.fn<() => Promise<void>>(() => Promise.resolve()),
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cancelPendingAudioBufferImport: vi.fn(),
-    clearRuntimeCachedAudioBuffers: vi.fn().mockResolvedValue(undefined),
+    clearRuntimeCachedAudioBuffers: mocks.clearRuntimeCachedAudioBuffers,
     ensureAudioEngineInitialized: vi.fn().mockResolvedValue(undefined),
     forgetProjectLatchedPedals: vi.fn(),
+    getAudioContext: vi.fn(() => ({})),
+    importCachedAudioBuffers: mocks.importCachedAudioBuffers,
     resetAudioGraph: vi.fn(),
 }));
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
     settleProjectSwitchPluginTeardown: vi.fn(),
-    unloadPluginsBeforeProjectSwitch: vi.fn().mockResolvedValue(undefined),
+    unloadPluginsBeforeProjectSwitch: mocks.unloadPluginsBeforeProjectSwitch,
 }));
 vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
     ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [] })),
     isTransportIdle: vi.fn(() => true),
-    stopPlayback: vi.fn().mockResolvedValue(undefined),
+    stopPlayback: mocks.stopPlayback,
     countSettledTakes: vi.fn(() => 0),
 }));
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     clearUndoHistory: vi.fn(),
+    executeAppAction: mocks.executeAppAction,
     reconcileSessionUndoForProject: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
+}));
+vi.mock('../../../projectTemplates/templateDefinitions/helpers', () => ({
+    templates: [
+        {
+            id: 'pop-song',
+            name: 'Pop Song',
+            executionBoundary: 'app-action',
+            create: vi.fn(),
+        },
+    ],
 }));
 vi.mock('../../../fileDialog', () => ({ pickFiles: mocks.pickFiles }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
@@ -38,21 +58,28 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    sessionUndoWitnessStampPort,
 } from '#/modules/CrdtDocument/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import references from '../../../../services/__tests__/fixtures/scalaParity.json';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { importSclFile } from '../../../importSclFile';
+import { createFromTemplate } from '../../../projectTemplates/templateDefinitions/createFromTemplate';
 import { captureProjectTransitionAuthority } from '../../captureProjectTransitionAuthority';
 import { runProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
+import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
+import { loadProject } from '../../loadProject';
 import { newProject } from '../../newProject';
+import { type PreparedProjectDirectoryRead } from '../../projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
+import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { initProjectDirtyTracking } from '../initProjectDirtyTracking';
 
 const reference = references.parsed.find((entry) => entry.id === 'mixed')!;
@@ -62,7 +89,21 @@ describe('overlapping failed newProject dirty tracking', () => {
 
     beforeEach(async () => {
         vi.clearAllMocks();
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        mocks.clearRuntimeCachedAudioBuffers.mockImplementation(() => Promise.resolve());
+        mocks.importCachedAudioBuffers.mockImplementation(() =>
+            Promise.resolve({ cancel: vi.fn(), publish: () => 0, persist: () => Promise.resolve(true) })
+        );
+        mocks.stopPlayback.mockImplementation(() => Promise.resolve());
+        mocks.unloadPluginsBeforeProjectSwitch.mockImplementation(() => Promise.resolve());
+        mocks.executeAppAction.mockImplementation(() => Promise.resolve());
+        projectOriginalMediaPort.configure({
+            capture: vi.fn(),
+            restore: vi.fn().mockResolvedValue(undefined),
+            activate: vi.fn().mockResolvedValue(undefined),
+        });
         configureAutomergeStoragePort(null);
+        sessionUndoWitnessStampPort.setProvider(() => {});
         resetCrdtProjectAuthority('Overlapping newProject dirty tracking');
         removeCrdtDoc('root');
         createCrdtDoc('root');
@@ -84,10 +125,12 @@ describe('overlapping failed newProject dirty tracking', () => {
     });
 
     afterEach(() => {
+        stopActiveAutoSave();
         stopDirtyTracking?.();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+        vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
 
@@ -180,5 +223,163 @@ describe('overlapping failed newProject dirty tracking', () => {
 
         tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
         expect(projectStore.value?.dirty).toBe(true);
+    });
+
+    it('restores retained flags and outgoing edit when directory loadProject aborts before claiming loading', async () => {
+        const olderEntered = Promise.withResolvers<void>();
+        const olderShutdown = Promise.withResolvers<void>();
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => {
+                olderEntered.resolve();
+                return olderShutdown.promise;
+            },
+        });
+        const first = newProject('First New');
+        await olderEntered.promise;
+        expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+        tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+        expect(projectStore.value?.dirty).toBe(false);
+
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => Promise.resolve(),
+        });
+        mocks.importCachedAudioBuffers.mockResolvedValueOnce(null);
+        const directory: PreparedProjectDirectoryRead = {
+            projectId: 'dir-project-1',
+            projectName: 'Directory Project',
+            createdAt: 1234,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map(),
+            commitDocument: vi.fn(),
+        };
+
+        const loaded = loadProject({
+            directory,
+            transaction: runProjectLoadTransaction(),
+            explicit: true,
+        });
+        await expect(loaded).resolves.toBe(false);
+
+        olderShutdown.resolve();
+        await expect(first).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            name: 'Retained Project',
+            loading: false,
+            initialized: true,
+            dirty: true,
+        });
+    });
+
+    it('keeps loading intact while superseding createFromTemplate is active after directory load aborts', async () => {
+        const commitEntered = Promise.withResolvers<void>();
+        const commitGate = Promise.withResolvers<{ status: 'transport-active' }>();
+        const directory: PreparedProjectDirectoryRead = {
+            projectId: 'dir-project-2',
+            projectName: 'Directory Project',
+            createdAt: 2345,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map(),
+            commitDocument: vi.fn(() => {
+                commitEntered.resolve();
+                return commitGate.promise as ReturnType<PreparedProjectDirectoryRead['commitDocument']>;
+            }),
+        };
+
+        const loading = loadProject({
+            directory,
+            transaction: runProjectLoadTransaction(),
+            explicit: true,
+        });
+        await commitEntered.promise;
+        expect(projectStore.value).toMatchObject({ loading: true, initialized: true, dirty: false });
+
+        tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+        expect(projectStore.value?.dirty).toBe(false);
+
+        const templateLeaveEntered = Promise.withResolvers<void>();
+        const templateLeaveGate = Promise.withResolvers<void>();
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => {
+                templateLeaveEntered.resolve();
+                return templateLeaveGate.promise;
+            },
+        });
+
+        let templateProceed = true;
+        const templateCreated = createFromTemplate('pop-song', {
+            shouldProceed: () => templateProceed,
+        });
+        await templateLeaveEntered.promise;
+
+        try {
+            commitGate.resolve({ status: 'transport-active' });
+            await expect(loading).resolves.toBe(false);
+
+            expect(projectStore.value).toMatchObject({
+                name: 'Retained Project',
+                loading: true,
+                dirty: false,
+            });
+        } finally {
+            templateProceed = false;
+            templateLeaveGate.resolve();
+        }
+        await expect(templateCreated).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            name: 'Retained Project',
+            loading: false,
+            initialized: true,
+            dirty: true,
+        });
+    });
+
+    it('does not let a stale aborted replacement overwrite a newly committed project', async () => {
+        const clearEntered = Promise.withResolvers<void>();
+        const clearGate = Promise.withResolvers<void>();
+        mocks.clearRuntimeCachedAudioBuffers.mockImplementationOnce(() => {
+            clearEntered.resolve();
+            return clearGate.promise;
+        });
+
+        const first = newProject('First New');
+        await clearEntered.promise;
+
+        const secondEntered = Promise.withResolvers<void>();
+        const secondShutdown = Promise.withResolvers<void>();
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => {
+                secondEntered.resolve();
+                return secondShutdown.promise;
+            },
+        });
+
+        let secondProceed = true;
+        const second = newProject('Second New', {
+            shouldProceed: () => secondProceed,
+        });
+        await secondEntered.promise;
+
+        clearGate.resolve();
+        await expect(first).resolves.toBe(true);
+        expect(projectStore.value).toMatchObject({
+            name: 'First New',
+            loading: false,
+            initialized: true,
+        });
+
+        secondProceed = false;
+        secondShutdown.resolve();
+        await expect(second).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            name: 'First New',
+            loading: false,
+            initialized: true,
+        });
     });
 });

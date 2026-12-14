@@ -63,7 +63,7 @@ type ActivateNewProjectInput = {
 
 function failNewProjectActivation({ transaction }: Pick<ActivateNewProjectInput, 'transaction'>): void {
     if (transaction.isCurrent() || transaction.canActivate()) {
-        if (retainedProjectTransition.restoreAfterAbort()) {
+        if (retainedProjectTransition.restoreAfterAbort(transaction)) {
             markOutgoingProjectDirtyAfterAbort();
         }
     }
@@ -402,7 +402,7 @@ export function newProject(
     const transaction = runProjectLoadTransaction();
     const currentProject = projectStore.value;
     if (currentProject) {
-        retainedProjectTransition.claimLoading(currentProject, { loading: true, initialized: false });
+        retainedProjectTransition.claimLoading(currentProject, { loading: true, initialized: false }, transaction);
     }
     return activateNewProject({ name, outgoingProject, shouldProceed, transaction });
 }
