@@ -463,8 +463,8 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('validation.yml', 'native-macos', 'Upload native transport mutation evidence', ALWAYS_EXPRESSION),
     pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
-    pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', ALWAYS_EXPRESSION),
-    pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),
+    pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', '${{ !cancelled() }}'),
+    pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', '${{ !cancelled() }}'),
     ...['Install pinned generation toolchain', 'Build and qualify complete artifact', 'Upload qualified artifact'].map(
         (step) => pin('wasm-artifacts.yml', 'build-artifacts', step, WASM_SELECT)
     ),

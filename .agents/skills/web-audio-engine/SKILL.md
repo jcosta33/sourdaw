@@ -72,6 +72,8 @@ Never on an RT-adjacent path: unbounded allocation, locks, DOM/React updates, fi
 
 **Enforced by:** review only.
 
+Built-in worklets with terminal render-fault handling use one per-instance preallocated record with fixed text and code and the corrected quantum frame. Latch before posting once. The browser serializes that bounded record, and later quanta do not allocate fault data or flood messages. Effects use their existing dry fallback on the faulting quantum. Instruments silence partial output. Offline-only timing faults, such as a missed Faust render quantum, retain their explicit exceptions.
+
 ### 8. Engine executes; project truth decides
 
 - **Engine owns:** live graph, schedule windows, playhead execution, meter accumulators.
@@ -84,6 +86,8 @@ UI displays summaries and requests changes via commands. It never owns playback 
 **Why:** conflating runtime handles with project meaning makes save/load and collaboration impossible.
 
 **Enforced by:** dependency-cruiser `presentation-no-engine-runtime-imports` and `react-only-in-presentation`.
+
+The playhead scheduler owns its timer worker and its generation. Restart advances the generation and retires queued messages and in-flight work, including when it reuses the worker. Stop and disposal send the stop command and terminate the worker. Awaited tick continuations check their generation before touching the live session, so a retired tick cannot release a successor's in-flight latch or schedule after an await. `src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts` exercises the scheduler through a worker double. `src/modules/Transport/workers/__tests__/schedulerWorker.spec.ts` exercises the timer entry point and its generation protocol.
 
 ### 9. Recording rings publish a cumulative, versioned position
 

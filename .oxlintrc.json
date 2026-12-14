@@ -1132,7 +1132,6 @@
                 "src/modules/CrdtDocument/repositories/branchStateAuthority.ts",
                 "src/modules/CrdtDocument/repositories/crdtPersistence/checkpointOwnerCatalogState.ts",
                 "src/modules/CrdtDocument/repositories/prospectiveMutationWorkerClient.ts",
-                "src/modules/CrdtDocument/stores/semanticChangeContext.ts",
                 "src/modules/CrdtDocument/useCases/prepareExternalProjectDocument.ts",
                 "src/modules/CrdtDocument/useCases/subscribeToPublishedActionHistory.ts",
                 "src/modules/Crumbs/useCases/crumbsLifecycle/syncCrumbsNativeInstances.ts",

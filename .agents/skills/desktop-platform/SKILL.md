@@ -38,6 +38,8 @@ Exposing a command to the renderer is a product decision recorded in `electron/c
 
 Design for the weakest target as the realism floor (WebGPU, media APIs, hardware access). Align dev and prod capability assumptions. Push platform differences behind the bridge.
 
+Contract tests should drive the production caller through the bridge and registered router to the native receiver. Use distinguishable values and legal and illegal controls for units, identity, cancellation, errors and binary results where applicable. A delivery double gives in-process evidence of the commands that reach the native receiver.
+
 **Why:** a shell that owns domain truth forks the workflow into two places; silent platform assumptions ship as works-on-my-Mac bugs.
 
 ### 3. Commands for one-shot requests; events/streams for ongoing feedback
@@ -61,6 +63,12 @@ Frontend desktop I/O belongs only in module-root `src/modules/<M>/repositories/`
 There is **no** binding-generation pipeline — Cargo does not regenerate frontend types. When changing native commands, events, or state models, align hand-maintained invoke call sites and DTOs, then verify with `pnpm guard --profile focused -- pnpm cargo:test --package sourdaw-native <filter>`, the pull request's CI TypeScript typechecks, and `pnpm guard --profile focused -- pnpm test:run electron/__tests__/commands.spec.ts` (signature and argument-order parity lives there).
 
 **Why:** serialization mismatches are invisible to a mental model and only surface at the compiler or the parity spec.
+
+### Node worker realms
+
+The inline Electron shutdown watchdog runs in a separate Node realm. Keep its dependencies limited
+to the documented worker contract and update its focused constructor and subprocess checks when it
+changes; see [worker spawns](../../../docs/architecture/05-boundary-enforcement-limits.md#worker-spawns).
 
 ## Out of scope
 

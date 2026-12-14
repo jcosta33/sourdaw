@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
+import { createDefaultToasterDeviceState } from '../createDefaultToasterDeviceState';
 import { getToasterPresetDeviceState } from '../getToasterPresetDeviceState';
 import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
 
@@ -100,6 +101,51 @@ describe('getToasterPresetDeviceState', () => {
             expect(native.pad9_cymbal_articulation).toBeUndefined();
             expect(native.pad10_cymbal_articulation).toBeUndefined();
         }
+    });
+
+    it('persists explicit hand percussion through the version 1 chunk and native patch', () => {
+        const original = getToasterPresetDeviceState('latin-bread');
+        expect(original?.version).toBe(1);
+        const reopened = toToasterKitState(fromToasterKitState(original));
+        expect(reopened).toEqual(original);
+        expect(projectToasterKitToNativePatch({ deviceState: reopened })).toMatchObject({
+            pad7_engine_type: 11,
+            pad7_hand_percussion_articulation: 1,
+            pad11_engine_type: 11,
+            pad11_hand_percussion_articulation: 3,
+            pad13_engine_type: 11,
+            pad13_hand_percussion_articulation: 4,
+        });
+        expect(projectToasterKitToNativePatch({ deviceState: createDefaultToasterDeviceState() })).toMatchObject({
+            pad13_engine_type: 11,
+            pad13_hand_percussion_articulation: 4,
+        });
+    });
+
+    it('keeps old factory and user pads, and a missing chunk, on legacy percussion', () => {
+        const original = getToasterPresetDeviceState('latin-bread');
+        const legacyFactory = fromToasterKitState(original);
+        for (const pad of legacyFactory.pads) {
+            delete pad.engineParams.hand_percussion_articulation;
+        }
+        const edited = {
+            ...legacyFactory,
+            pads: legacyFactory.pads.map((pad) => (pad.id === 7 ? { ...pad, name: 'My scrape', tune: -3 } : pad)),
+        };
+        for (const kit of [legacyFactory, edited]) {
+            const state = toToasterKitState(kit);
+            const reopened = toToasterKitState(fromToasterKitState(state));
+            expect(reopened).toEqual(state);
+            const native = projectToasterKitToNativePatch({ deviceState: reopened });
+            expect(native.pad7_engine_type).toBe(11);
+            expect(native.pad7_tune).toBe(kit.pads[7]?.tune);
+            expect(native.pad7_hand_percussion_articulation).toBeUndefined();
+            expect(native.pad11_hand_percussion_articulation).toBeUndefined();
+            expect(native.pad13_hand_percussion_articulation).toBeUndefined();
+        }
+        const fallback = projectToasterKitToNativePatch({ deviceState: null });
+        expect(fallback.pad13_engine_type).toBe(11);
+        expect(fallback.pad13_hand_percussion_articulation).toBeUndefined();
     });
 
     it('voices the DnB rides and keeps Festival Impact distinct from its Crash', () => {
