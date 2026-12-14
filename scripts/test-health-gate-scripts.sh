@@ -1387,8 +1387,7 @@ expect(
     (heavyGate?.needs ?? []).includes('browser-ai-webgpu'),
     'HeavyGate must depend on browser-ai-webgpu, which is the only runner that reaches the admitted side of AI availability'
 );
-expect(heavyGate?.if === '${{ always() }}', 'HeavyGate must evaluate cancelled selected browser checks');
-expect(heavyGateStep?.if === '${{ always() }}', 'HeavyGate assertion must run after cancellation');
+expect(heavyGate?.if === '${{ !cancelled() }}', 'HeavyGate must release cancelled workflows');
 expect(gate?.if === '${{ always() }}', 'Gate must evaluate cancelled selected checks');
 // Job-level continue-on-error concludes the required check success over red
 // needs, and a conditional guard step can skip the only refusal the summary
@@ -1406,8 +1405,8 @@ expect(
     'the HeavyGate job must not continue on error, which would conclude success over failed needs'
 );
 expect(
-    heavyGateStep?.if === '${{ always() }}',
-    'the HeavyGate guard step must run after cancellation'
+    heavyGateStep?.if === '${{ !cancelled() }}',
+    'the HeavyGate guard step must release cancelled workflows'
 );
 expect(
     Array.isArray(gateNeeds) &&

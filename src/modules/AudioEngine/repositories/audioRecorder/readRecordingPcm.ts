@@ -37,7 +37,7 @@ async function readBacking(
     context: AudioContext,
     ownsSession: () => boolean
 ): Promise<AudioBuffer | null> {
-    if (!Number.isSafeInteger(prefixFrames) || prefixFrames <= 0 || prefixFrames > frameCount) {
+    if (!Number.isSafeInteger(prefixFrames) || prefixFrames < 0 || prefixFrames > frameCount) {
         throw new Error('Requested PCM is outside the finalized recording');
     }
     const root = await navigator.storage.getDirectory();
@@ -53,10 +53,11 @@ async function readBacking(
         return null;
     }
     const frameBytes = channelCount * Float32Array.BYTES_PER_ELEMENT;
-    if (file.size !== WAV_HEADER_BYTES + frameCount * frameBytes) {
-        throw new Error('Finalized recording backing has an unexpected byte length');
-    }
+    assertBackingSize(file, frameCount, frameBytes);
 
+    if (prefixFrames === 0) {
+        return null;
+    }
     const buffer = context.createBuffer(channelCount, prefixFrames, sampleRate);
     const windowFrames = STOP_PCM_READ_BYTES / frameBytes;
     for (let frame = 0; frame < prefixFrames; frame += windowFrames) {
@@ -73,6 +74,12 @@ async function readBacking(
         copyPcm(buffer, pcm, frame, channelCount);
     }
     return buffer;
+}
+
+function assertBackingSize(file: File, frameCount: number, frameBytes: number): void {
+    if (file.size !== WAV_HEADER_BYTES + frameCount * frameBytes) {
+        throw new Error('Finalized recording backing has an unexpected byte length');
+    }
 }
 
 function copyPcm(buffer: AudioBuffer, pcm: ArrayBuffer, frame: number, channelCount: 1 | 2): void {

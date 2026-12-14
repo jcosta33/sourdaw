@@ -173,6 +173,7 @@ vi.stubGlobal('registerProcessor', (name: string, proc: new (...args: unknown[])
     registry.set(name, proc);
 });
 vi.stubGlobal('sampleRate', 48000);
+vi.stubGlobal('currentFrame', 0);
 
 // --- WASM module mock ------------------------------------------------------
 // A heap large enough for the in/out scratch pointers the processor maps.
@@ -708,6 +709,12 @@ describe('ProofProcessor message handling & process guards', () => {
             .mocked(proc.port.postMessage)
             .mock.calls.filter((c) => (c[0] as { type?: string }).type === 'error');
         expect(errors).toHaveLength(1);
+        expect(errors[0]?.[0]).toEqual({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
         // Fault path ran passthrough after the trap.
         expect(out[0]![0]).toBeCloseTo(0.5, 6);
     });

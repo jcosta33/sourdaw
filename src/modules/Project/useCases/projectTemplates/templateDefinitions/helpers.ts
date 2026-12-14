@@ -1,3 +1,4 @@
+import { createAmberCrumbDemo } from '../../demoProjects/amberCrumb/createAmberCrumbDemo';
 import { createConcretePulseDemo } from '../../demoProjects/concretePulse/createConcretePulseDemo';
 import { createGlassCanopyDemo } from '../../demoProjects/glassCanopy/createGlassCanopyDemo';
 import { demo5_NebulaDrift } from '../../demoProjects/nebulaDrift/createNebulaDriftDemo';
@@ -159,5 +160,14 @@ export const templates: ProjectTemplate[] = [
         category: 'demo',
         executionBoundary: 'app-action',
         create: () => createSuccessfulTemplate(createGlassCanopyDemo),
+    },
+    {
+        id: 'demo-amber-crumb',
+        name: 'Amber Crumb',
+        description:
+            'An 84 BPM D-Dorian boom-bap journey: 24 editable MIDI tracks (16-pad Toaster kit + 8 bass, keys, and texture parts) across a 64-bar showcase with a folder-hosted Toaster kit, Grinder-amped Rhodes, Grand Boule felt piano, Fermenter granular textures, Bacteria dust bus, Gluten + Proof + Crust mastering, automation and heavy MPC swing.',
+        category: 'demo',
+        executionBoundary: 'app-action',
+        create: () => createSuccessfulTemplate(createAmberCrumbDemo),
     },
 ];

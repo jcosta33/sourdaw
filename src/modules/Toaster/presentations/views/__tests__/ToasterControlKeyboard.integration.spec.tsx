@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -40,6 +40,7 @@ import { createDefaultToasterDeviceState } from '../../../useCases/createDefault
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { stopSequencer } from '../../../useCases/stopSequencer';
+import { setToasterPadParam } from '../../../useCases/toasterParamBridge/setToasterPadParam';
 import { ToasterPanel } from '../ToasterPanel';
 
 beforeEach(() => {
@@ -270,6 +271,91 @@ describe('Toaster real controls', () => {
         expect(modalChoices).toEqual(
             voicing === 'named' ? ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'] : []
         );
+    });
+    it('maps the closed FM hat Hit control across its audible range', async () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
+        await waitFor(() => expect(state().kit.pads[2]?.engineType).toBe('hihat-fm-closed'));
+        controls.setPadParam.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger CH' }));
+        const hit = screen.getByRole('slider', { name: 'Hit' });
+        const cap = (0.06 - 0.01) / 0.79;
+        expect(Number(hit.getAttribute('aria-valuenow'))).toBeCloseTo(0.035 / cap, 5);
+        expect(state().kit.pads[2]?.decay).toBe(0.035);
+        expect(controls.setPadParam).not.toHaveBeenCalledWith(2, 'decay', expect.anything());
+        fireEvent.keyDown(hit, { key: 'End' });
+        fireEvent.keyUp(hit, { key: 'End' });
+        await waitFor(() => expect(state().kit.pads[2]?.decay).toBeCloseTo(cap, 6));
+        expect(savedKit().pads[2]?.decay).toBeCloseTo(cap, 6);
+        await waitFor(() => expect(controls.setPadParam).toHaveBeenCalledWith(2, 'decay', expect.closeTo(cap, 6)));
+        fireEvent.keyDown(hit, { key: 'ArrowDown' });
+        fireEvent.keyUp(hit, { key: 'ArrowDown' });
+        await waitFor(() => expect(state().kit.pads[2]?.decay).toBeCloseTo(cap * 0.99, 6));
+        fireEvent.keyDown(hit, { key: 'Home' });
+        fireEvent.keyUp(hit, { key: 'Home' });
+        await waitFor(() => expect(state().kit.pads[2]?.decay).toBe(0));
+        fireEvent.doubleClick(hit);
+        await waitFor(() => expect(state().kit.pads[2]?.decay).toBeCloseTo(cap, 6));
+        act(() => setToasterPadParam(DEVICE, 2, 'decay', 0.5));
+        await waitFor(() => expect(hit).toHaveAttribute('aria-valuenow', '1'));
+        expect(savedKit().pads[2]?.decay).toBe(0.5);
+        fireEvent.keyDown(hit, { key: 'ArrowDown', shiftKey: true });
+        fireEvent.keyUp(hit, { key: 'ArrowDown', shiftKey: true });
+        await waitFor(() => expect(state().kit.pads[2]?.decay).toBeCloseTo(cap * 0.999, 6));
+    });
+    it('does not carry a closed hat Hit drag into an open hat', async () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
+        await waitFor(() => expect(state().kit.pads[2]?.engineType).toBe('hihat-fm-closed'));
+        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger CH' }));
+        const hit = screen.getByRole('slider', { name: 'Hit' });
+        fireEvent.pointerDown(hit, { button: 0, pointerId: 4, clientY: 100 });
+        fireEvent.pointerMove(hit, { pointerId: 4, clientY: 70 });
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger OH' }));
+        fireEvent.pointerUp(hit, { pointerId: 4 });
+        expect(state().kit.pads[3]?.decay).toBe(0.36);
+        expect(savedKit().pads[3]?.decay).toBe(0.36);
+    });
+    it('cancels a Hit drag when the selected hat changes articulation', async () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
+        await waitFor(() => expect(state().kit.pads[2]?.engineType).toBe('hihat-fm-closed'));
+        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger CH' }));
+        const hit = screen.getByRole('slider', { name: 'Hit' });
+        const initialDecay = state().kit.pads[2]!.decay;
+        fireEvent.pointerDown(hit, { button: 0, pointerId: 4, clientY: 100 });
+        fireEvent.pointerMove(hit, { pointerId: 4, clientY: 70 });
+        const transientDecay = state().kit.pads[2]!.decay;
+        expect(transientDecay).not.toBe(initialDecay);
+        await waitFor(() => expect(savedKit().pads[2]?.decay).toBe(transientDecay));
+        const current = state();
+        const kit = structuredClone(current.kit);
+        kit.pads[2]!.engineParams.open = 1;
+        act(() => toasterStore.set({ ...toasterStore.value, [DEVICE]: { ...current, kit } }));
+        expect(Number(hit.getAttribute('aria-valuenow'))).toBeCloseTo(transientDecay, 8);
+        fireEvent.pointerUp(hit, { pointerId: 4 });
+        expect(state().kit.pads[2]?.decay).toBe(transientDecay);
+        expect(savedKit().pads[2]?.decay).toBe(transientDecay);
+    });
+    it('keeps the open FM hat Hit mapping until its articulation is explicitly closed', async () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
+        await waitFor(() => expect(state().kit.pads[3]?.engineType).toBe('hihat-fm-open'));
+        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger OH' }));
+        const hit = screen.getByRole('slider', { name: 'Hit' });
+        expect(hit).toHaveAttribute('aria-valuenow', '0.36');
+        const current = state();
+        const kit = structuredClone(current.kit);
+        kit.pads[3]!.engineParams.open = 0;
+        act(() => toasterStore.set({ ...toasterStore.value, [DEVICE]: { ...current, kit } }));
+        expect(hit).toHaveAttribute('aria-valuenow', '1');
+        fireEvent.keyDown(hit, { key: 'ArrowDown' });
+        fireEvent.keyUp(hit, { key: 'ArrowDown' });
+        await waitFor(() => expect(state().kit.pads[3]?.decay).toBeCloseTo(((0.06 - 0.01) / 0.79) * 0.99, 6));
     });
     it('filters kits without changing the current pad or kit', () => {
         render(<ToasterPanel deviceId={DEVICE} />);

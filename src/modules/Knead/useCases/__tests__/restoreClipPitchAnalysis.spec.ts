@@ -1,32 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Clip, updateClipInStore } from '#/modules/Arrangement/stores';
-
 import { type KneadPitchBlobSnapshot, type PitchContourSnapshot } from '../../events/kneadAppActions';
 import { defaultKneadState, kneadStore, type KneadClipState } from '../../stores/kneadStore';
+import { kneadClipOperations } from '../kneadClipOperations';
 import { restoreClipPitchAnalysis } from '../restoreClipPitchAnalysis';
-
-vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
-    return { ...actual, updateClipInStore: vi.fn() };
-});
-
-function baseClip(): Clip {
-    return {
-        id: 'clip-1',
-        trackId: 'track-1',
-        name: 'Take',
-        startBeat: 0,
-        endBeat: 4,
-        type: 'audio',
-        fadeInBeats: 0,
-        fadeOutBeats: 0,
-        gain: 1,
-        color: '#ffffff',
-        locked: false,
-        muted: false,
-    };
-}
 
 function contour(): PitchContourSnapshot {
     return {
@@ -66,26 +43,14 @@ function seededClipState(): KneadClipState {
     };
 }
 
-/** Applies the real `updateClipInStore` updater closure to a base clip and
- * returns the clip the persisting write would land on. */
-function persistedClipFrom(write: () => void): Clip {
-    let persisted: Clip | undefined;
-    vi.mocked(updateClipInStore).mockImplementation((_clipId: string, updater: (clip: Clip) => Clip) => {
-        persisted = updater(baseClip());
-        return true;
-    });
+const updateState = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateState']>(() => true);
+const updateAudio = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateAudio']>(() => true);
+const captureRootIdentity = (): string => 'test-root';
 
-    write();
-
-    return persisted!;
-}
-
-// The clip's own `kneadState` is what persistence and collaboration read, and it
-// carries only the keys `ClipKneadState` declares (#2571) — the store-shaped
-// state restore rebuilds must be projected down, not mirrored raw.
 describe('restoreClipPitchAnalysis', () => {
     beforeEach(() => {
-        vi.mocked(updateClipInStore).mockReset();
+        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        updateState.mockClear();
         kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': seededClipState() } });
     });
 
@@ -98,12 +63,11 @@ describe('restoreClipPitchAnalysis', () => {
         expect(kneadStore.value?.contours['clip-1']).toEqual(contour());
     });
 
-    it('mirrors the restored analysis onto the clip as the declared ClipKneadState shape', () => {
-        const persisted = persistedClipFrom(() =>
-            restoreClipPitchAnalysis('clip-1', { blobs: [blobSnapshot()], contour: contour() })
-        );
-
-        const kneadState = persisted.kneadState!;
+    it('passes restored analysis as the declared ClipKneadState shape', () => {
+        restoreClipPitchAnalysis('clip-1', { blobs: [blobSnapshot()], contour: contour() });
+        expect(updateState).toHaveBeenCalledOnce();
+        const [clipId, kneadState] = updateState.mock.calls[0]!;
+        expect(clipId).toBe('clip-1');
         expect(Object.keys(kneadState).sort()).toEqual([
             'blobs',
             'formantPreserve',

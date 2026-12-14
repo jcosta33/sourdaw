@@ -102,8 +102,6 @@ vi.mock('#/modules/CrdtDocument/stores', async (importOriginal) => ({
         },
     },
     actionHistoryStore: { value: null },
-    clearSemanticContext: () => {},
-    setSemanticContext: () => {},
 }));
 
 vi.mock('#/modules/Routing/stores', async (importOriginal) => ({

@@ -1199,33 +1199,100 @@ describe('bound Grand Boule reference tap startup', () => {
     });
 
     it.each([
-        ['', null, '1'],
-        ['12', 'process-tap-creation', '3'],
-        ['12345', 'receiver-io-proc-start', ''],
+        {
+            name: 'process tap stalls',
+            output: 'stage 1\\nstage 2\\n',
+            stage: 'process-tap-creation',
+            trace: [],
+        },
+        {
+            name: 'receiver stalls',
+            output: 'stage 1\\nstage 2\\nstage 3\\nstage 4\\nstage 5\\n',
+            stage: 'receiver-io-proc-start',
+            trace: [],
+        },
+        {
+            name: 'create stalls',
+            stage: 'source-io-proc-start',
+            output: 'stage 1\\nstage 2\\nstage 3\\nstage 4\\ntrace source-create entered 10\\n',
+            trace: [{ operation: 'source-create', phase: 'entered', elapsedMs: 10 }],
+        },
+        {
+            name: 'start stalls after creation',
+            stage: 'source-io-proc-start',
+            output: 'stage 1\\nstage 2\\nstage 3\\nstage 4\\ntrace source-create entered 10\\ntrace source-create returned 11 0\\ntrace source-start entered 12\\n',
+            trace: [
+                { operation: 'source-create', phase: 'entered', elapsedMs: 10 },
+                { operation: 'source-create', phase: 'returned', elapsedMs: 11, status: 0 },
+                { operation: 'source-start', phase: 'entered', elapsedMs: 12 },
+            ],
+        },
+        {
+            name: 'cleanup stalls after source failure',
+            stage: 'source-io-proc-start',
+            output: 'stage 1\\nstage 2\\nstage 3\\nstage 4\\ntrace source-create entered 10\\ntrace source-create returned 11 -50\\ntrace aggregate-destroy entered 12\\n',
+            trace: [
+                { operation: 'source-create', phase: 'entered', elapsedMs: 10 },
+                { operation: 'source-create', phase: 'returned', elapsedMs: 11, status: -50 },
+                { operation: 'aggregate-destroy', phase: 'entered', elapsedMs: 12 },
+            ],
+        },
     ])(
-        'binds timeout before ready with the last observed stage from %j',
-        async (progress, lastStartupStage, cleanupProgress) => {
+        'freezes the pre-ready timeout when $name',
+        async ({ output, stage, trace }) => {
             const { report, receipt, canonicalBytes, observe, written } = await startWitness(`
-                process.stdout.write(${JSON.stringify(progress)});
-                process.on('SIGTERM', () => {
-                    process.stdout.write(${JSON.stringify(cleanupProgress)}, () => process.exit(0));
-                });
-                setInterval(() => {}, 1000);
-            `);
+            const output = '${output}';
+            process.stdout.write(output.slice(0, 7));
+            setTimeout(() => {
+                process.stdout.write(output.slice(7));
+                process.stdout.write('trace source-start returned 13');
+            }, 20);
+            process.on('SIGTERM', () => {
+                process.stdout.write(' 0\\nready\\n', () => process.exit(0));
+            });
+            setInterval(() => {}, 1000);
+        `);
             expect(report.build).toEqual(receipt);
             expect(JSON.parse(written)).toMatchObject({
                 build: receipt,
                 canonicalSha256: createHash('sha256').update(canonicalBytes).digest('hex'),
-                witness: { state: 'unavailable', reason: 'tap-admission', startupFailure: 'timeout', lastStartupStage },
+                witness: {
+                    state: 'unavailable',
+                    reason: 'tap-admission',
+                    startupFailure: 'timeout',
+                    lastStartupStage: stage,
+                    startupTrace: trace,
+                },
             });
             expect(observe).not.toHaveBeenCalled();
         },
         25_000
     );
 
+    it('retains source and cleanup statuses on a pre-ready exit and ignores malformed records', async () => {
+        const { report, observe } = await startWitness(`
+            process.stdout.write('stage 1\\nstage 2\\nstage 3\\nstage 4\\ntrace source-create entered 1\\ntrace source-create returned 2 0\\ntrace source-start entered 3\\ntrace source-start returned 4 -50\\ntrace source-destroy entered 5\\ntrace source-destroy returned 6 -7\\ntrace source-start entered 5 0\\ntrace source-start returned 6\\ntrace unknown returned 7 0\\nnot ready\\n');
+            process.exitCode = 6;
+        `);
+        expect(report.witness).toEqual({
+            state: 'unavailable',
+            reason: 'tap-admission',
+            startupFailure: 'child-failure',
+            startupTrace: [
+                { operation: 'source-create', phase: 'entered', elapsedMs: 1 },
+                { operation: 'source-create', phase: 'returned', elapsedMs: 2, status: 0 },
+                { operation: 'source-start', phase: 'entered', elapsedMs: 3 },
+                { operation: 'source-start', phase: 'returned', elapsedMs: 4, status: -50 },
+                { operation: 'source-destroy', phase: 'entered', elapsedMs: 5 },
+                { operation: 'source-destroy', phase: 'returned', elapsedMs: 6, status: -7 },
+            ],
+        });
+        expect(observe).not.toHaveBeenCalled();
+    });
+
     it('starts observation after ready and preserves the existing abnormal-exit result', async () => {
         const { report, receipt, observe } = await startWitness(
-            "process.stdout.write('12345ready\\n'); setInterval(() => {}, 1000);"
+            "process.stdout.write('stage 1\\nstage 2\\nstage 3\\nstage 4\\nstage 5\\nready\\n'); setInterval(() => {}, 1000);"
         );
         expect(report.build).toEqual(receipt);
         expect(report.witness).toEqual({ state: 'unavailable', reason: 'tap-exit' });

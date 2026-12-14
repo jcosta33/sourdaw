@@ -1,7 +1,7 @@
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import { PROCESSOR_TYPES, type ProcessorType } from '../models/ProcessorCatalog';
-import { yeastStore, type YeastProcessorInfo } from '../stores/yeastStore';
+import { PROCESSOR_TYPES, type ProcessorType } from '../../models/ProcessorCatalog';
+import { yeastStore, type YeastProcessorInfo } from '../../stores/yeastStore';
 
 /**
  * Discrete rack gestures — bypass, remove, reorder, add — bound to their

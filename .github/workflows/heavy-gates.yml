@@ -272,7 +272,7 @@ jobs:
 
   heavy-gate:
     name: HeavyGate
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs:
       - e2e
       - e2e-report
@@ -281,7 +281,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require selected browser jobs to succeed
-        if: ${{ always() }}
+        if: ${{ !cancelled() }}
         env:
           RESULTS: ${{ toJSON(needs) }}
           MATRIX: ${{ inputs.matrix }}

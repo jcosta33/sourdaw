@@ -1378,6 +1378,17 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: measured 1 — the master chain assignment before finalizeTemplate
         // publishes the master track.
         'src/modules/Project/useCases/demoProjects/glassCanopy/setupGlassCanopyMaster.ts': 1,
+        // Count provenance: measured 6 — the six device arrays passed to createBus for
+        // Spring Room, Tape Echo, Dust Bus, Drums Bus, Keys Bus, and Texture Bus before
+        // finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbBuses.ts': 6,
+        // Count provenance: measured 4 — member assignments on the Toaster folder, its
+        // child pads, Warm Sub Bass, and Muted Pluck before finalizeTemplate publishes
+        // the tracks.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts': 4,
+        // Count provenance: measured 1 — the master chain assignment before finalizeTemplate
+        // publishes the master track.
+        'src/modules/Project/useCases/demoProjects/amberCrumb/setupAmberCrumbMaster.ts': 1,
         // Immutable agent-facing project projection; it performs no write.
         'src/modules/Project/useCases/getAgentProjectModelContract.ts': 1,
         'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 1,

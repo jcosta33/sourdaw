@@ -68,23 +68,24 @@ The record is
 `previousDigest`, and `digest`, plus `headDigest` and a `dossierDigest` over the
 header identity, the approval evidence, and the recommendation. Re-publication of
 a head whose record binds its publication replays it unchanged; reviewer
-diversity and the freeze are not re-run for that replay, which posts nothing.
+diversity and the escalation warning are not re-run for that replay, which posts nothing.
 `stances.json`, `discarded.json`,
 `reassessment.json`, and a caller-written `dossier.json` are ignored with one
 log line, and `semantic-ci.json` is information only.
 
 `review:prepare` logs
 `review-round-freeze:<pr>:request-changes=<n>:threshold=<t>` from the pull
-request's public review history on every run and adds `review-round-freeze:<pr>:frozen` at the threshold.
-`review:repair` logs the count only at
-or above the threshold. A dismissed reviewer `REQUEST_CHANGES` review that owns
-an inline comment still counts. At `REVIEW_ROUND_FREEZE_THRESHOLD` (ten
-reviewer `REQUEST_CHANGES` rounds, `scripts/reviewRoundEscalation.ts`) the pull
-request is frozen: `review:publish` refuses every fresh reviewer publication,
-approve or request changes, before any remote write, and names the way out —
-respin the change as one consolidated pull request, then close the frozen one
-with `pr:supersede` once the replacement merges. `review:repair` and
-`review:confirm` stay open.
+request's public review history on every run and, at the threshold, an advisory
+escalation warning. `review:repair` logs the freeze flag and the escalation
+warning only at or above the threshold. A dismissed reviewer `REQUEST_CHANGES`
+review that owns an inline comment still counts. At `REVIEW_ROUND_FREEZE_THRESHOLD`
+(ten reviewer `REQUEST_CHANGES` rounds, `scripts/reviewRoundEscalation.ts`) the
+warning tells the agent not to silently open a replacement pull request to
+bypass the limit, and to tell the user what is going wrong on the pull request
+and ask the user to decide whether further review rounds are allowed, or
+whether to respin and supersede with `pr:supersede`. `review:publish` still
+admits the fresh reviewer publication. `review:repair` and `review:confirm`
+stay open.
 
 Legacy tolerance: a bundle with no `risk-plan.json` is admitted only for a pull
 request opened before `PLANLESS_REVIEW_BUNDLE_CUTOVER`
