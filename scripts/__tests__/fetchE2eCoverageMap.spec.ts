@@ -93,6 +93,16 @@ function harness(
     };
 }
 
+function stallUntilAborted(signal: AbortSignal): Promise<Response> {
+    return new Promise((_resolve, reject) => {
+        if (signal.aborted) {
+            reject(signal.reason);
+            return;
+        }
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+}
+
 const ENVIRONMENT: FetchEnvironment = { token: 'token', repository: REPOSITORY, apiUrl: API, mapPath: '/tmp/map.json' };
 const LISTING = `${API}/repos/${REPOSITORY}/actions/artifacts?name=e2e-coverage-map&per_page=100`;
 const json = (value: unknown) => () => Response.json(value);
@@ -228,18 +238,8 @@ describe('nightly coverage map retrieval', () => {
     });
 
     it('times out per request when a fetch stalls', async () => {
-        const artifacts = [artifact({ id: 2, runId: 12, createdAt: '2026-11-01T03:40:00Z', headSha: SHA('2') })];
         const { dependencies, written, outputs, logs } = harness({
-            [LISTING]: async (signal) => {
-                await new Promise((resolve, reject) => {
-                    if (signal.aborted) {
-                        reject(signal.reason);
-                        return;
-                    }
-                    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-                });
-                return Response.json({});
-            },
+            [LISTING]: stallUntilAborted,
         });
         await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 10, totalMs: 1000 });
         expect(written.size).toBe(0);
@@ -255,28 +255,27 @@ describe('nightly coverage map retrieval', () => {
         ];
         const { dependencies, written, outputs, logs } = harness({
             [LISTING]: json({ artifacts }),
-            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: async (signal) => {
-                await new Promise((resolve, reject) => {
+            [`${API}/repos/${REPOSITORY}/actions/runs/12`]: (signal) =>
+                new Promise((resolve, reject) => {
                     if (signal.aborted) {
                         reject(signal.reason);
                         return;
                     }
-                    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-                });
-                return Response.json({});
-            },
-            [`${API}/repos/${REPOSITORY}/actions/runs/13`]: async (signal) => {
-                await new Promise((resolve, reject) => {
-                    if (signal.aborted) {
-                        reject(signal.reason);
-                        return;
-                    }
-                    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-                });
-                return Response.json({});
-            },
+                    const timer = setTimeout(() => {
+                        resolve(Response.json(run(12, SHA('2'), { event: 'pull_request' })));
+                    }, 15);
+                    signal.addEventListener(
+                        'abort',
+                        () => {
+                            clearTimeout(timer);
+                            reject(signal.reason);
+                        },
+                        { once: true }
+                    );
+                }),
+            [`${API}/repos/${REPOSITORY}/actions/runs/13`]: stallUntilAborted,
         });
-        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 1000, totalMs: 20 });
+        await fetchCoverageMap(ENVIRONMENT, dependencies, { requestMs: 50, totalMs: 20 });
         expect(written.size).toBe(0);
         expect(outputs).toEqual([]);
         expect(logs).toHaveLength(1);

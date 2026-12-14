@@ -1095,56 +1095,59 @@ function assertLintTimeBudgets(candidate: UnknownRecord): void {
     }
 }
 
-function assertScopeTimeBudgets(candidate: UnknownRecord): void {
-    const scopeJob = jobAt(candidate, 'scope');
-    const steps = stepsOf(scopeJob);
+function assertJobStepTimeouts(workflowFile: string, jobId: string, job: UnknownRecord): number {
     let stepTotal = 0;
-    for (const step of steps) {
+    for (const step of jobSteps(workflowFile, jobId, job)) {
         const timeout = step['timeout-minutes'];
-        if (typeof timeout !== 'number' || timeout <= 0) {
-            throw new Error(`scope step ${String(step.name)} must declare a positive integer timeout-minutes`);
+        if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0) {
+            throw new Error(
+                `${workflowFile} job ${jobId} step ${String(step.name)} must declare a positive integer timeout-minutes`
+            );
         }
         stepTotal += timeout;
     }
+    return stepTotal;
+}
+
+function stepTimeoutMinutes(job: UnknownRecord, stepName: string): number {
+    const timeout = stepNamed(job, stepName)['timeout-minutes'];
+    if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0) {
+        throw new TypeError(`${stepName} timeout-minutes must be a positive integer`);
+    }
+    return timeout;
+}
+
+function assertScopeTimeBudgets(candidate: UnknownRecord): void {
+    const scopeJob = jobAt(candidate, 'scope');
+    const stepTotal = assertJobStepTimeouts('health-gates.yml', 'scope', scopeJob);
     const checkoutStep = stepNamed(scopeJob, 'Checkout');
-    if ((checkoutStep['timeout-minutes'] as number) < 5) {
+    if (stepTimeoutMinutes(scopeJob, 'Checkout') < 5) {
         throw new Error('scope checkout must declare timeout-minutes >= 5');
     }
     const env = recordAt(checkoutStep, 'env');
     if (env.GIT_HTTP_LOW_SPEED_LIMIT !== '1000' || env.GIT_HTTP_LOW_SPEED_TIME !== '60') {
         throw new Error('scope checkout must configure low-speed transport limits');
     }
-    const fetchCoverageStep = stepNamed(scopeJob, 'Fetch coverage map');
-    if ((fetchCoverageStep['timeout-minutes'] as number) > 2) {
+    if (stepTimeoutMinutes(scopeJob, 'Fetch coverage map') > 2) {
         throw new Error('Fetch coverage map timeout-minutes must be <= 2');
     }
     const jobTimeout = scopeJob['timeout-minutes'];
-    if (typeof jobTimeout !== 'number' || jobTimeout < stepTotal + 4) {
+    if (typeof jobTimeout !== 'number' || !Number.isSafeInteger(jobTimeout) || jobTimeout < stepTotal + 4) {
         throw new Error('scope job must include >= 4 minutes of runner/cleanup headroom above step budgets');
     }
 }
 
 function assertDecideTimeBudgets(candidate: UnknownRecord): void {
     const decideJob = jobAt(candidate, 'decide');
-    const steps = stepsOf(decideJob);
-    let stepTotal = 0;
-    for (const step of steps) {
-        const timeout = step['timeout-minutes'];
-        if (typeof timeout !== 'number' || timeout <= 0) {
-            throw new Error(`decide step ${String(step.name)} must declare a positive integer timeout-minutes`);
-        }
-        stepTotal += timeout;
-    }
-    const filterStep = stepNamed(decideJob, 'Filter changed paths');
-    if ((filterStep['timeout-minutes'] as number) > 2) {
+    const stepTotal = assertJobStepTimeouts('validation.yml', 'decide', decideJob);
+    if (stepTimeoutMinutes(decideJob, 'Filter changed paths') > 2) {
         throw new Error('Filter changed paths timeout-minutes must be <= 2');
     }
-    const retryStep = stepNamed(decideJob, 'Retry changed-paths filter after a transient API failure');
-    if ((retryStep['timeout-minutes'] as number) > 2) {
+    if (stepTimeoutMinutes(decideJob, 'Retry changed-paths filter after a transient API failure') > 2) {
         throw new Error('Retry changed-paths filter timeout-minutes must be <= 2');
     }
     const jobTimeout = decideJob['timeout-minutes'];
-    if (typeof jobTimeout !== 'number' || jobTimeout < stepTotal + 3) {
+    if (typeof jobTimeout !== 'number' || !Number.isSafeInteger(jobTimeout) || jobTimeout < stepTotal + 3) {
         throw new Error('decide job must include >= 3 minutes of runner headroom above step budgets');
     }
 }
@@ -5459,29 +5462,28 @@ describe('health gates workflow contract', () => {
     });
 
     it('enforces robust time budgets and transport limits on scope and decide jobs', () => {
-        const workflows = workflowSet();
-        const healthGates = workflows['health-gates.yml'];
-        const validation = workflows['validation.yml'];
-        if (!healthGates || !validation) {
-            throw new Error('workflows missing');
-        }
-        expect(() => assertScopeTimeBudgets(healthGates)).not.toThrow();
+        const { health, validation } = workflowSet();
+        expect(() => assertScopeTimeBudgets(health)).not.toThrow();
         expect(() => assertDecideTimeBudgets(validation)).not.toThrow();
 
-        const badCheckout = structuredClone(healthGates);
+        const missingStep = structuredClone(health);
+        delete stepNamed(jobAt(missingStep, 'scope'), 'Plan affected checks')['timeout-minutes'];
+        expect(() => assertScopeTimeBudgets(missingStep)).toThrow();
+
+        const badCheckout = structuredClone(health);
         stepNamed(jobAt(badCheckout, 'scope'), 'Checkout')['timeout-minutes'] = 4;
         expect(() => assertScopeTimeBudgets(badCheckout)).toThrow();
 
-        const badEnv = structuredClone(healthGates);
+        const badEnv = structuredClone(health);
         delete stepNamed(jobAt(badEnv, 'scope'), 'Checkout').env;
         expect(() => assertScopeTimeBudgets(badEnv)).toThrow();
 
-        const slowFetch = structuredClone(healthGates);
+        const slowFetch = structuredClone(health);
         stepNamed(jobAt(slowFetch, 'scope'), 'Fetch coverage map')['timeout-minutes'] = 3;
         expect(() => assertScopeTimeBudgets(slowFetch)).toThrow();
 
-        const tightScopeJob = structuredClone(healthGates);
-        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 1;
+        const tightScopeJob = structuredClone(health);
+        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 29;
         expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow();
 
         const slowFilter = structuredClone(validation);
@@ -5489,7 +5491,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertDecideTimeBudgets(slowFilter)).toThrow();
 
         const tightDecideJob = structuredClone(validation);
-        jobAt(tightDecideJob, 'decide')['timeout-minutes'] = 1;
+        jobAt(tightDecideJob, 'decide')['timeout-minutes'] = 9;
         expect(() => assertDecideTimeBudgets(tightDecideJob)).toThrow();
     });
 
