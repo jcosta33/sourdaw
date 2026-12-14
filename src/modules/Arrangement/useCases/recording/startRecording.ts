@@ -23,6 +23,14 @@ function trackRecordingBeat(kind: Track['kind'], recordBeat: number, audioClock?
     return kind === 'audio' ? (audioClock?.beat ?? recordBeat) : recordBeat;
 }
 
+function provisionalRecordingBeat(
+    kind: Track['kind'],
+    trackRecordBeat: number,
+    audioClock?: AudioRecordingClock | null
+): number {
+    return kind === 'audio' && audioClock ? Math.max(0, trackRecordBeat) : trackRecordBeat;
+}
+
 /**
  * Open recording clips on every armed, recording-eligible track.
  *
@@ -64,7 +72,7 @@ function stageRecording(
         const trackRecordBeat = trackRecordingBeat(track.kind, recordBeat, audioClock);
         // The signed audio entry still dates the PCM. Keep the provisional
         // clip and take on the project timeline so they survive projection.
-        const startBeat = track.kind === 'audio' && audioClock ? Math.max(0, trackRecordBeat) : trackRecordBeat;
+        const startBeat = provisionalRecordingBeat(track.kind, trackRecordBeat, audioClock);
         if (recordingOverdubMidiTargets(track, recordBeat, transportState).length > 0) {
             continue;
         }
