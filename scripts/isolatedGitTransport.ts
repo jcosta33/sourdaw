@@ -1,5 +1,6 @@
-import { lstatSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 import { gitAuthenticatedArgs } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
@@ -41,18 +42,9 @@ export function withIsolatedGitTransport<Result>(
     credential: { token: string; helperDir: string },
     body: (transport: GitRunner) => Result
 ): Result {
-    const objects = repository.capture(['rev-parse', '--path-format=absolute', '--git-path', 'objects']);
-    if (!isAbsolute(objects)) {
-        fail('repository object store did not resolve to an absolute path');
-    }
-    const objectFormat = repository.capture(['rev-parse', '--show-object-format']);
-    if (objectFormat !== 'sha1' && objectFormat !== 'sha256') {
-        fail(`unsupported repository object format: ${objectFormat}`);
-    }
-    const seeded = readTrackingRefs(repository.capture(trackingRefsArgs()));
     const gitDir = createIsolatedGitDirectory();
     try {
-        writeIsolatedGitDir(gitDir, objects, objectFormat, seeded);
+        const { objectFormat, seeded } = prepareIsolatedGitDir(repository, gitDir);
         const isolated = (args: string[]) => [
             `--git-dir=${gitDir}`,
             ...gitAuthenticatedArgs(credential.token, credential.helperDir, args),
@@ -68,6 +60,40 @@ export function withIsolatedGitTransport<Result>(
         releaseIsolatedGitDirectory(gitDir);
         removeIsolatedGitDir(gitDir);
     }
+}
+
+export function withIsolatedReadGitTransport<Result>(
+    repository: GitRunner,
+    body: (transport: GitRunner) => Result
+): Result {
+    const gitDir = mkdtempSync(join(tmpdir(), 'sourdaw-git-read-transport-'));
+    try {
+        prepareIsolatedGitDir(repository, gitDir);
+        const isolated = (args: string[]) => [`--git-dir=${gitDir}`, ...args];
+        return body({
+            capture: (args) => repository.capture(isolated(args)),
+            run: (args) => repository.run(isolated(args)),
+        });
+    } finally {
+        removeIsolatedGitDir(gitDir);
+    }
+}
+
+function prepareIsolatedGitDir(
+    repository: GitRunner,
+    gitDir: string
+): { objectFormat: 'sha1' | 'sha256'; seeded: TrackingRefs } {
+    const objects = repository.capture(['rev-parse', '--path-format=absolute', '--git-path', 'objects']);
+    if (!isAbsolute(objects)) {
+        fail('repository object store did not resolve to an absolute path');
+    }
+    const objectFormat = repository.capture(['rev-parse', '--show-object-format']);
+    if (objectFormat !== 'sha1' && objectFormat !== 'sha256') {
+        fail(`unsupported repository object format: ${objectFormat}`);
+    }
+    const seeded = readTrackingRefs(repository.capture(trackingRefsArgs()));
+    writeIsolatedGitDir(gitDir, objects, objectFormat, seeded);
+    return { objectFormat, seeded };
 }
 
 function trackingRefsArgs(): string[] {
