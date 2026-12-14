@@ -7,7 +7,7 @@ import { createMockAudioContext, type MockAudioContext } from '../../../../helpe
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { BuiltinDeviceNode, SendNode } from '../../models/AudioEngineState';
 

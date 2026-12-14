@@ -9,7 +9,7 @@ import { createBacteriaRuntimeParameterIds } from '../../models/BacteriaRuntimeC
 import {
     createAudioEngineTopologyTestHarness,
     type AudioEngineTopologyTestHarness,
-} from '../../repositories/__tests__/createAudioEngineTopologyTestHarness';
+} from './createAudioEngineTopologyTestHarness';
 import { cachePreviewAudioBuffer } from '../cachePreviewAudioBuffer';
 import { compileRuntimeGraphDelta } from '../compileRuntimeGraphDelta';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';

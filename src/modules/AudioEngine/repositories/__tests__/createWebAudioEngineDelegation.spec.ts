@@ -7,7 +7,7 @@ import { createPhaser } from '../devices/modulation/createPhaser';
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type {
     AdjustmentLayerTickInput,

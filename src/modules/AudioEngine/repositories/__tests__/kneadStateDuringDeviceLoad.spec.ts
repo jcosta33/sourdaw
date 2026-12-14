@@ -10,7 +10,7 @@ import { externalLatencyRegistry } from '../../useCases/latencyCompensation/comp
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { KneadNodeResult } from '../../engine/KneadNode';
 import type { AudioEngine, BuiltinDeviceNode } from '../../models/AudioEngineState';

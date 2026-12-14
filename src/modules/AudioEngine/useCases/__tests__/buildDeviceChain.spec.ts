@@ -49,6 +49,15 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     createFaustNode: mocks.createFaustNode,
     isFaustModule: mocks.isFaustModule,
     isFaustInstrumentModule: mocks.isFaustInstrumentModule,
+    get getFaustModuleLatencyMs() {
+        throw new Error('Unexpected read of getFaustModuleLatencyMs while loading device collaborators');
+    },
+    get setPluginBypass() {
+        throw new Error('Unexpected read of setPluginBypass while loading device collaborators');
+    },
+    get setPluginParameter() {
+        throw new Error('Unexpected read of setPluginParameter while loading device collaborators');
+    },
 }));
 
 vi.mock('../../repositories/faustDeviceFactory', () => ({
@@ -69,7 +78,7 @@ describe('buildDeviceChain', () => {
         mocks.isDesktopRuntime.mockReturnValue(true);
     });
 
-    it('loads device collaborators with the partial PluginHost mock', () => {
+    it('loads device collaborators without eagerly reading hosted plugin controls', () => {
         expect(engineDeviceCollaborators.createBuiltinDeviceNode).toBeTypeOf('function');
     });
 

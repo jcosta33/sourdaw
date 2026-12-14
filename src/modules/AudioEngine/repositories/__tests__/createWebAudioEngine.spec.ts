@@ -16,7 +16,7 @@ import { inputMonitoringSession } from '../audioRecorder/inputMonitoringSession'
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { AudioEngine, BuiltinDeviceNode } from '../../models/AudioEngineState';
 import type {

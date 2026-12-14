@@ -1,6 +1,6 @@
 import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
-import { composeWebAudioEngine, type WebAudioEngineInternals } from '../createWebAudioEngine';
+import { composeWebAudioEngine, type WebAudioEngineInternals } from '../../repositories/createWebAudioEngine';
 
 import type { AudioEngine } from '../../models/AudioEngineState';
 

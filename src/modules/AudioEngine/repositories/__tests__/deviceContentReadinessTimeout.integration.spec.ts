@@ -8,7 +8,7 @@ import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { CrumbsNodeResult } from '../../engine/CrumbsNode';
 import type { DeviceContentLoadOutcome } from '../../engine/deviceReadinessDiagnostics';

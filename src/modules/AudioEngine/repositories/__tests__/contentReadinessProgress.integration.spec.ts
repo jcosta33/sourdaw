@@ -24,7 +24,7 @@ import { computeLevainZoneTables } from '../../transformers/computeLevainZoneTab
 import { buildLevainZoneTables } from '../../useCases/buildLevainZoneTables';
 import { registerNativeSampleBanks } from '../nativeGraph/registerNativeSampleBanks';
 
-import { createAudioEngineTopologyTestHarness as createAudioEngine } from './createAudioEngineTopologyTestHarness';
+import { createAudioEngineTopologyTestHarness as createAudioEngine } from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { LevainNodeResult } from '../../engine/LevainNode';
 
