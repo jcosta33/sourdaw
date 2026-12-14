@@ -21,10 +21,9 @@ import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { importWorkletProcessor } from '../../testing/importWorkletProcessor';
 import { installWorkletGlobals } from '../../testing/wasmViewGrowthHarness';
 import { computeLevainZoneTables } from '../../transformers/computeLevainZoneTables';
+import { createAudioEngineTopologyTestHarness as createAudioEngine } from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 import { buildLevainZoneTables } from '../../useCases/buildLevainZoneTables';
 import { registerNativeSampleBanks } from '../nativeGraph/registerNativeSampleBanks';
-
-import { createAudioEngineTopologyTestHarness as createAudioEngine } from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { LevainNodeResult } from '../../engine/LevainNode';
 

@@ -6,15 +6,16 @@ import { BACTERIA_BAND_PARAMETER_IDS } from '#/utils/bacteriaParameterReplay';
 
 import { createMockAudioContext, type MockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { createBacteriaRuntimeParameterIds } from '../../models/BacteriaRuntimeControl';
-import {
-    createAudioEngineTopologyTestHarness,
-    type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
 import { cachePreviewAudioBuffer } from '../cachePreviewAudioBuffer';
 import { compileRuntimeGraphDelta } from '../compileRuntimeGraphDelta';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { playCachedAudioBufferPreview } from '../playCachedAudioBufferPreview';
 import { renderOffline } from '../renderOffline';
+
+import {
+    createAudioEngineTopologyTestHarness,
+    type AudioEngineTopologyTestHarness,
+} from './createAudioEngineTopologyTestHarness';
 
 const previewSeamMocks = vi.hoisted(() => ({
     getAudioContext: vi.fn(),

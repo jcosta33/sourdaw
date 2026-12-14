@@ -3,14 +3,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
-import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
-import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
-import { externalLatencyRegistry } from '../../useCases/latencyCompensation/compensation/externalLatencyRegistry';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
 } from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
+import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
+import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
+import { externalLatencyRegistry } from '../../useCases/latencyCompensation/compensation/externalLatencyRegistry';
 
 import type { KneadNodeResult } from '../../engine/KneadNode';
 import type { AudioEngine, BuiltinDeviceNode } from '../../models/AudioEngineState';
