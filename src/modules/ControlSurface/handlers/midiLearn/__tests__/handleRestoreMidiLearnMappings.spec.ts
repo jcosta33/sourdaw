@@ -15,6 +15,7 @@ vi.mock('../../../stores/midiLearnStore', () => ({
 
 import { midiLearnStore } from '../../../stores/midiLearnStore';
 import {
+    midiLearnDependenciesHolder,
     setMidiLearnDependencies,
     type MidiLearnDependencies,
 } from '../../../useCases/midiLearn/midiLearnDependencies';
@@ -76,6 +77,7 @@ const mappingB: MidiMapping = {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    midiLearnDependenciesHolder.current = null;
     resolveDeviceParameterRange.mockReset().mockReturnValue(null);
     resolveFermenterParameterRange.mockReset().mockReturnValue(null);
     mockValue = { mappingsSchemaVersion: 1, mappings: [], isLearning: false, learningTarget: null };
