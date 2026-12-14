@@ -25,6 +25,7 @@ import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasm
 import { initSync, ProofChamberInstance } from '../wasm/proof_chamber.js';
 
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * The offline automation ordinals this worklet will forward to the engine,
@@ -73,6 +74,7 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
     _ready = false;
     _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _bypassed = false;
     _paramAutomation: ParamAutomationSchedule[] = [];
     // Cached WASM channel views — reused for input and output across render
@@ -207,10 +209,6 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         out1: Float32Array,
         frames: number
     ): void {
-        if (frames > 1024 || rightIn.length < frames || out0.length < frames || out1.length < frames) {
-            throw new RangeError('ProofChamberProcessor received an invalid render span');
-        }
-
         this._applyParamAutomation(this._clock.frame);
 
         const leftPtr = inst.get_left_ptr();
@@ -266,15 +264,22 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
             return true;
         }
 
+        if (frames > 1024 || rightIn.length < frames || out0.length < frames || out1.length < frames) {
+            this._faulted = true;
+            this._passthrough(input, output);
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'invalid-span');
+            return true;
+        }
+
         try {
             const inst = this._instance;
             if (!inst) {
                 return true;
             }
             this._processActiveBlock(inst, leftIn, rightIn, out0, out1, frames);
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

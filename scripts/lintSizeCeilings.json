@@ -515,7 +515,6 @@
     "src/modules/Yeast/presentations/components/KeyboardSplit.tsx": 600,
     "src/modules/Yeast/presentations/components/ProcessorParams.tsx": 1024,
     "src/modules/Yeast/presentations/components/StepPatternEditor.tsx": 600,
-    "src/modules/Yeast/presentations/createYeastPreviewPresenter.ts": 600,
     "src/modules/Yeast/presentations/views/GrooveDropTarget.tsx": 600,
     "src/modules/Yeast/presentations/views/GrooveTemplateLifecycleControls.tsx": 600,
     "src/modules/Yeast/presentations/views/YeastPanel.tsx": 798,

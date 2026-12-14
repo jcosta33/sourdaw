@@ -921,6 +921,7 @@ impl LevainEngine {
                         // Trigger replaces this unheard attack in its own slot,
                         // cancelling its pending PCM and realism callback.
                         voice_idx = from_voice;
+                        self.legato.rebind_last_held_voice(from_voice);
                         LegatoResult::Normal
                     } else if voice.is_sounding() {
                         result
@@ -1032,6 +1033,7 @@ impl LevainEngine {
                 // must inherit the new note's expression address.
                 self.voice_pool.voices[from_voice].channel = channel;
                 self.voice_pool.voices[from_voice].held = true;
+                self.legato.rebind_last_held_voice(from_voice);
             }
         }
         if !fresh_attack {
@@ -3932,7 +3934,7 @@ mod tests {
     }
 
     #[test]
-    fn queued_legato_replacements_preserve_legacy_voicing_and_member_channel_ownership() {
+    fn queued_legato_replacements_keep_one_voice_and_member_channel_ownership() {
         for recorded_transition in [false, true] {
             let mut reference = ensemble_legato_engine(recorded_transition, LoopMode::Forward);
             reference.note_on_with_channel(64, 100, 4);
@@ -3942,20 +3944,22 @@ mod tests {
             engine.note_on_with_channel(60, 100, 2);
             engine.note_on_with_channel(62, 100, 3);
             engine.note_on_with_channel(64, 100, 4);
-            // Legato records its allocation candidate even when a slur reuses
-            // the source, so the third note retains the existing divisi voice.
-            assert_eq!(engine.active_voice_count(), 2);
+            // Each queued replacement rebinds its held slot to the active
+            // voice, so the third note replaces the second on that same voice.
+            assert_eq!(engine.active_voice_count(), 1);
             assert_eq!(active_voices_at(&engine, 60), vec![]);
-            assert_eq!(active_voices_at(&engine, 62), vec![(3, true, 0.0)]);
+            assert_eq!(active_voices_at(&engine, 62), vec![]);
             assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 0.0)]);
-            engine.note_expression(62, 2, -12.0, 0.0, 0.0);
-            engine.note_expression(62, 3, 12.0, 0.0, 0.0);
-            assert_eq!(active_voices_at(&engine, 62), vec![(3, true, 12.0)]);
             engine.note_off_on_channel(60, 2);
-            assert_eq!(engine.active_voice_count(), 2);
+            assert_eq!(engine.active_voice_count(), 1);
             engine.note_off_on_channel(62, 3);
             assert_eq!(engine.active_voice_count(), 1);
             assert_eq!(render(&mut engine, 8), expected);
+            engine.note_expression(64, 2, -12.0, 0.0, 0.0);
+            engine.note_expression(64, 3, -6.0, 0.0, 0.0);
+            assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 0.0)]);
+            engine.note_expression(64, 4, 12.0, 0.0, 0.0);
+            assert_eq!(active_voices_at(&engine, 64), vec![(4, true, 12.0)]);
         }
     }
 
@@ -4062,15 +4066,15 @@ mod tests {
     }
 
     #[test]
-    fn seeded_humanized_queued_notes_keep_the_shipped_thirty_two_voice_workload() {
+    fn seeded_humanized_queued_notes_keep_one_continuous_legato_voice() {
         let mut engine = engine_with_sawtooth_zone_voices(64);
         engine.set_instrument("violin-1");
         for index in 0..64 {
             engine.note_on((21 + index * 87 / 64) as u8, 100);
         }
-        assert_eq!(engine.active_voice_count(), 32);
+        assert_eq!(engine.active_voice_count(), 1);
         render(&mut engine, 128);
-        assert_eq!(engine.active_voice_count(), 32);
+        assert_eq!(engine.active_voice_count(), 1);
     }
 
     #[test]
@@ -4124,6 +4128,34 @@ mod tests {
                  recorded transition: {recorded_transition}"
             );
         }
+    }
+
+    #[test]
+    fn an_unheard_replacement_still_owns_the_next_synthetic_glide() {
+        let mut engine = ensemble_legato_engine(false, LoopMode::Forward);
+        engine.set_param("attack_spread", 3.23);
+        assert_eq!(
+            engine.ensemble_timing.onset_delay_samples(67, SAMPLE_RATE),
+            128
+        );
+        engine.note_on(67, 100);
+        assert!(render(&mut engine, 1).iter().all(|sample| *sample == 0.0));
+        engine.note_on(69, 100);
+        assert_eq!(engine.active_voice_count(), 1);
+        assert!(render(&mut engine, 8)
+            .iter()
+            .any(|sample| sample.abs() > 1e-6));
+
+        engine.note_on(71, 100);
+
+        assert_eq!(
+            engine.active_voice_count(),
+            1,
+            "the third note must follow the replacement voice that actually sounded"
+        );
+        assert!(render(&mut engine, 8)
+            .iter()
+            .any(|sample| sample.abs() > 1e-6));
     }
 
     #[test]

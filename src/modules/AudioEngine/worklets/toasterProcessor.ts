@@ -27,6 +27,7 @@ import {
 
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../models/ToasterAutomationParams';
 import { mapToasterKitParamToDspParam } from '../models/ToasterKitParamNames';
+import { PAD_PARAM_MAP } from '../models/ToasterPadParamNames';
 import {
     TOASTER_OFFLINE_NOTES_ADMITTED,
     type AdmitToasterOfflineNotes,
@@ -38,6 +39,7 @@ import { initSync, ToasterInstance } from '../wasm/daw_dsp.js';
 
 import { assertToasterOfflineNoteOrder } from './assertToasterOfflineNoteOrder';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminant, restated from the app-side owner
@@ -135,27 +137,6 @@ function isContiguousAutomationSchedule(value: unknown): value is ParamAutomatio
     return true;
 }
 
-/** Map camelCase pad param names from TypeScript to snake_case for Rust. */
-const PAD_PARAM_MAP: Record<string, string> = {
-    volume: 'volume',
-    pan: 'pan',
-    muted: 'muted',
-    soloed: 'soloed',
-    chokeGroup: 'choke_group',
-    tune: 'tune',
-    decay: 'decay',
-    tone: 'tone',
-    drive: 'drive',
-    filterCutoff: 'filter_cutoff',
-    filterResonance: 'filter_resonance',
-    sendReverb: 'send_reverb',
-    sendDelay: 'send_delay',
-    transientAttack: 'transient_attack',
-    transientSustain: 'transient_sustain',
-    busRoute: 'bus_route',
-    engineType: 'engine_type',
-};
-
 function toEngineKitParamValue(name: string, value: number): number {
     // ToasterKit persists delayTime in milliseconds; StereoDelay::set_param
     // consumes seconds and multiplies by sample rate. Both the live camelCase
@@ -212,6 +193,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
     _ready = false;
     _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _queue: ToasterQueued[] = [];
     _queueHead = 0;
     _fillActive = false;
@@ -585,9 +567,18 @@ class ToasterProcessor extends AudioWorkletProcessor {
                 }
             }
             this._publishLifecycle(inst.lifecycle_state());
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            for (let outputIndex = 0; outputIndex < outputs.length; outputIndex++) {
+                const output = outputs[outputIndex];
+                if (!output) {
+                    continue;
+                }
+                for (let channelIndex = 0; channelIndex < output.length; channelIndex++) {
+                    output[channelIndex]?.fill(0);
+                }
+            }
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             return false;
         }
 

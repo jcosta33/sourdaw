@@ -80,8 +80,6 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     actionHistoryStore: { value: { entries: [] as unknown[] }, subscribe: vi.fn() },
     captureProjectIdentity: mocks.captureProjectIdentity,
     captureProjectRootIdentity: vi.fn(() => 'root-identity-a'),
-    setSemanticContext: vi.fn(),
-    clearSemanticContext: vi.fn(),
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({

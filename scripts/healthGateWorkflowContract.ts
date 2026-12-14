@@ -41,6 +41,7 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'validation.yml',
     'nightly.yml',
     'nightly-evidence-report.yml',
+    'project-fields.yml',
     'quantum-measurements.yml',
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
@@ -167,6 +168,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Build the desktop packages',
             'Launch the macOS DMG or installed Windows package and scan the fixture',
             'Launch the extracted macOS ZIP and scan the fixture',
+            'Verify AppImage legal export under Xvfb',
             'Launch the AppImage payload under Xvfb and scan the fixture',
             'Upload package smoke receipts',
         ],
@@ -196,6 +198,9 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
     },
     'guest-kernel-cache.yml': {
         seed: ['Checkout', 'Refresh signed Ubuntu package metadata', 'Seed the generic guest kernel archive cache'],
+    },
+    'project-fields.yml': {
+        reconcile: ['Checkout trusted main', 'Check project reconciliation', 'Reconcile open issues'],
     },
     'quantum-measurements.yml': {
         measure: [
@@ -422,10 +427,21 @@ function pin(workflow: string, job: string, step: string, condition: string): Co
 }
 
 export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
-    ...[
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
         'Install Linux audio and display prerequisites',
-        'Launch the AppImage payload under Xvfb and scan the fixture',
-    ].map((step) => pin('desktop-package-smoke.yml', 'packages', step, "runner.os == 'Linux'")),
+        "runner.os == 'Linux'"
+    ),
+    ...['Verify AppImage legal export under Xvfb', 'Launch the AppImage payload under Xvfb and scan the fixture'].map(
+        (step) =>
+            pin(
+                'desktop-package-smoke.yml',
+                'packages',
+                step,
+                "${{ !cancelled() && runner.os == 'Linux' && steps.build-packages.outcome == 'success' }}"
+            )
+    ),
     pin(
         'desktop-package-smoke.yml',
         'packages',
@@ -447,8 +463,8 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('validation.yml', 'native-macos', 'Upload native transport mutation evidence', ALWAYS_EXPRESSION),
     pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
-    pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', ALWAYS_EXPRESSION),
-    pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),
+    pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', '${{ !cancelled() }}'),
+    pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', '${{ !cancelled() }}'),
     ...['Install pinned generation toolchain', 'Build and qualify complete artifact', 'Upload qualified artifact'].map(
         (step) => pin('wasm-artifacts.yml', 'build-artifacts', step, WASM_SELECT)
     ),

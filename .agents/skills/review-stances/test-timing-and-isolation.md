@@ -77,6 +77,12 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    a green retry as recovery, and check that the whole-case budget accommodates sequential committed
    transitions and their individual waits. Mutate a real producer to persist the wrong value and
    require the existing functional case to fail under the adjusted budget.
+   For a simulated foreign storage holder, bound or control the storage-side host census through its
+   host ports. In `scripts/__tests__/resourceGuardStorage.spec.ts`, induce slow tree and storage
+   catalogs separately and together to expose their contribution to the deadline. Keep the real child
+   exit and tree proof. Require retention with a matching owner record and a leak receipt with intact
+   payload for a mismatched record. The phase of the hosted timeout remains unknown.
+   [#7789](https://github.com/jcosta33/sourdaw/pull/7789), [#8241](https://github.com/jcosta33/sourdaw/issues/8241).
    A warm-up hook that launches a browser, bundles and loads a page under one hook deadline turns a
    stalled step into an anonymous hook timeout and a launch error into a silent skip. Bound each step
    with its own named deadline and skip only on the exact not-installed condition.
