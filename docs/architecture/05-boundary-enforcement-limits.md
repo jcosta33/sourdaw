@@ -61,6 +61,13 @@ TypeScript are leaves. Browser bundle and runtime compatibility are established 
 archive helpers independent of application code. Cycles are visited once. Public worklets and Electron
 are outside this closure check.
 
+The Electron shutdown watchdog is an inline Node eval worker, outside this browser spawn gate and
+running in its own Node realm. `electron/__tests__/shutdownWatchdog.spec.ts` checks the source passed
+to its constructor for the permitted literal `node:worker_threads` require and rejects representative
+other loader syntax. This small syntax check is not a sandbox or a general dependency-closure proof;
+review new loading forms and capabilities explicitly. `electron/__tests__/shutdown.spec.ts` exercises
+the real worker's synchronous-hang deadline in a subprocess and its cleanup through the timer seam.
+
 ## The six laundering patterns
 
 1. **Type-only imports can be invisible.** With `tsPreCompilationDeps` unset, `import type` edges do
