@@ -519,6 +519,152 @@ describe('createAutomergeStorage', () => {
         expect(doc.state).toEqual({ count: 2 });
     });
 
+    it('rebases an older open pending write over a later owner commit without snapping back or reverting the document', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { tempo: 110, loopEnd: 8 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { tempo: number; loopEnd: number; playing: boolean };
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            toCrdt: ({ tempo, loopEnd }) => ({ tempo, loopEnd }),
+            fromCrdt: (value) => ({ playing: false, ...value }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 140, loopEnd: 8, playing: false });
+        });
+
+        storage.set({ ...storage.get()!, loopEnd: 16 });
+        storage.flushPendingUnscopedWrite();
+
+        expect(storage.get()?.tempo).toBe(140);
+        expect(storage.get()?.loopEnd).toBe(16);
+        expect(doc.state).toEqual({ tempo: 110, loopEnd: 16 });
+
+        tx1.commit();
+
+        expect(doc.state).toEqual({ tempo: 140, loopEnd: 16 });
+        expect(storage.get()).toEqual({ tempo: 140, loopEnd: 16, playing: false });
+    });
+
+    it('rebases both a scoped transaction write and an unscoped write across hydrate and transaction commit', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { tempo: 110, loopEnd: 8, metronome: false },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { tempo: number; loopEnd: number; metronome: boolean };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 110, loopEnd: 16, metronome: false });
+        });
+
+        storage.set({ ...storage.get()!, tempo: 140 });
+
+        doc.state = { tempo: 110, loopEnd: 8, metronome: true };
+        expect(storage.hydrate?.()).toBe(true);
+
+        tx.commit();
+
+        expect(storage.get()).toEqual({ tempo: 140, loopEnd: 16, metronome: true });
+
+        flushAutomergeStorageWrites();
+        expect(doc.state).toEqual({ tempo: 140, loopEnd: 16, metronome: true });
+        expect(storage.get()).toEqual({ tempo: 140, loopEnd: 16, metronome: true });
+    });
+
+    it('rebases an open pending write using the store rebasePending hook when another owner commits', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { count: 10, other: 1 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        const rebasePending = vi.fn((args: { baseValue: unknown; pendingValue: unknown; hydratedValue: unknown }) => {
+            const pending = args.pendingValue as { count: number; other: number };
+            const hydrated = args.hydratedValue as { count: number; other: number };
+            return { count: pending.count, other: hydrated.other };
+        });
+
+        const storage = createAutomergeStorage<{ count: number; other: number }>('root', 'state', {
+            writeMetadata: {
+                capture: () => 'owner-1',
+                reduce: ({ captured }) => captured,
+            },
+            rebasePending,
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ count: 20, other: 1 });
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ ...storage.get()!, other: 99 });
+        });
+        tx2.commit();
+
+        expect(storage.get()).toEqual({ count: 20, other: 99 });
+        expect(rebasePending).toHaveBeenCalled();
+
+        tx1.commit();
+        flushAutomergeStorageWrites();
+        expect(doc.state).toEqual({ count: 20, other: 99 });
+    });
+
+    it('rebases remaining open pending writes during settleStaleCommittedWrite', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { tempo: 110, loopEnd: 8, metronome: false },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { tempo: number; loopEnd: number; metronome: boolean };
+
+        let mutated = false;
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            writeMetadata: {
+                capture: () => 'owner-1',
+                reduce: ({ captured }) => captured,
+            },
+        });
+
+        storage.registerInboundProjector?.(({ value }) => {
+            if (value?.loopEnd === 16 && !mutated) {
+                mutated = true;
+                doc.state = { tempo: 110, loopEnd: 16, metronome: true };
+                storage.hydrate?.();
+            }
+            return value;
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 140, loopEnd: 8, metronome: false });
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ ...storage.get()!, loopEnd: 16 });
+        });
+        tx2.commit();
+
+        expect(storage.get()).toEqual({ tempo: 140, loopEnd: 16, metronome: true });
+
+        tx1.commit();
+        flushAutomergeStorageWrites();
+        expect(doc.state).toEqual({ tempo: 140, loopEnd: 16, metronome: true });
+    });
+
     it('commits same-document keys in one Automerge mutation', () => {
         const { doc, mutations, port } = createTestPort();
         configureAutomergeStoragePort(port);

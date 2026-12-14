@@ -2304,6 +2304,91 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
     };
 
+    const isSupersededUnscopedPending = (pending: AdapterPendingWrite): boolean =>
+        !pending.scoped && pending.metadata === null && pending.revision < committedSetRevision;
+
+    const rebaseRemainingPendingWrites = (input: {
+        initialAuthority: TData | null;
+        document: AutomergeStorageReadableDoc | undefined;
+        isCurrentAuthority: () => boolean;
+        projectedFallbackLocal: TData | null;
+    }): void => {
+        const { initialAuthority, document, isCurrentAuthority, projectedFallbackLocal } = input;
+        let projectedValue = initialAuthority;
+        const remainingPendings = [...pendingWritesByOwner.values()]
+            .filter((remaining) => !isSupersededUnscopedPending(remaining))
+            .sort((left, right) => left.revision - right.revision);
+        for (const remaining of remainingPendings) {
+            const remainingRevision = remaining.revision;
+            const isCurrentRemaining = (): boolean =>
+                isCurrentAuthority() &&
+                pendingWritesByOwner.get(remaining.write.commitOwner) === remaining &&
+                remaining.revision === remainingRevision;
+            if (!isCurrentRemaining()) {
+                continue;
+            }
+
+            let rebasedValue = remaining.value;
+            let fieldRebase: FieldRebaseSides | null = null;
+            const trustedBaseValue = remaining.flushBaseUnknown ? null : remaining.baseValue;
+            if (rebasePending && projectedValue !== null) {
+                rebasedValue = rebasePending({
+                    baseValue: remaining.baseValue,
+                    pendingValue: remaining.value,
+                    hydratedValue: projectedValue,
+                    document,
+                    metadata: remaining.metadata === null ? null : freezeMetadata(remaining.metadata),
+                });
+            } else if (
+                remaining.value !== null &&
+                typeof remaining.value === 'object' &&
+                typeof projectedValue === 'object' &&
+                projectedValue !== null
+            ) {
+                fieldRebase = {
+                    toDurable: toCrdt ?? ((value) => value),
+                    pendingValue: remaining.value,
+                    authorityValue: projectedValue,
+                };
+                rebasedValue = rebasePendingOverAuthority({
+                    ...fieldRebase,
+                    trustedBaseValue,
+                });
+            }
+            if (!isCurrentRemaining()) {
+                continue;
+            }
+            let acceptedValue = fieldRebase
+                ? guardFieldRebase(fieldRebase, rebasedValue)
+                : guardInboundValue(rebasedValue, 'visible');
+            if (!isCurrentRemaining()) {
+                continue;
+            }
+            if (projectCommittedLocalState && acceptedValue !== null) {
+                const localSource = preserveLocalRuntimeStateOnRecompute ? remaining.value : projectedFallbackLocal;
+                if (localSource !== null) {
+                    acceptedValue = projectCommittedLocalState({
+                        authorityValue: acceptedValue,
+                        localValue: localSource,
+                    });
+                }
+                if (!isCurrentRemaining()) {
+                    continue;
+                }
+            }
+            if (rebasePending || fieldRebase) {
+                remaining.baseValue = projectedValue;
+                remaining.baseDocumentPresence = captureBaseDocumentPresence();
+                remaining.flushBaseUnknown = false;
+                remaining.value = acceptedValue;
+            } else {
+                remaining.value = acceptedValue;
+            }
+            remaining.revision = ++nextRevision;
+            projectedValue = acceptedValue;
+        }
+    };
+
     const settleStaleCommittedWrite = (pending: AdapterPendingWrite, claimRevision: number): void => {
         if (!releasePendingWrite(pending)) {
             return;
@@ -2311,12 +2396,15 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         const visibleBefore = cachedValue;
         committedCacheRevision = Math.max(committedCacheRevision, claimRevision);
         committedSetRevision = Math.max(committedSetRevision, claimRevision);
-        const baseDocumentPresence = captureBaseDocumentPresence();
-        for (const remaining of pendingWritesByOwner.values()) {
-            remaining.baseValue = committedCacheValue;
-            remaining.baseDocumentPresence = baseDocumentPresence;
-            remaining.flushBaseUnknown = false;
-        }
+        acceptedAuthorityEpoch += 1;
+        const authorityEpoch = acceptedAuthorityEpoch;
+        const generation = projectionGeneration;
+        rebaseRemainingPendingWrites({
+            initialAuthority: committedCacheValue,
+            document: getAutomergeStoragePort()?.getDoc(docId),
+            isCurrentAuthority: () => projectionGeneration === generation && acceptedAuthorityEpoch === authorityEpoch,
+            projectedFallbackLocal: committedCacheValue,
+        });
         recomputeCachedValue();
         if (!Object.is(visibleBefore, cachedValue)) {
             notifyDeferredChange();
@@ -2509,12 +2597,13 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             absencePresentation = 'default';
         }
         acceptedAuthorityEpoch += 1;
-        const baseDocumentPresence = captureBaseDocumentPresence();
-        for (const remaining of pendingWritesByOwner.values()) {
-            remaining.baseValue = projected;
-            remaining.baseDocumentPresence = baseDocumentPresence;
-            remaining.flushBaseUnknown = false;
-        }
+        const authorityEpoch = acceptedAuthorityEpoch;
+        rebaseRemainingPendingWrites({
+            initialAuthority: decoded ?? projected,
+            document,
+            isCurrentAuthority: () => projectionGeneration === generation && acceptedAuthorityEpoch === authorityEpoch,
+            projectedFallbackLocal: projected,
+        });
         recomputeCachedValue();
         if (!Object.is(visibleBefore, cachedValue)) {
             notifyDeferredChange();
@@ -3207,9 +3296,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 // than re-stringifying cachedValue; 2 JSON ops per hydrate
                 // instead of 3–4.
                 const incomingJson = JSON.stringify(incomingValues);
-                const visiblePending = [...pendingWritesByOwner.values()].find(
-                    (pending) => pending.revision === cachedRevision
-                );
+                const activePendings = [...pendingWritesByOwner.values()]
+                    .filter((pending) => !isSupersededUnscopedPending(pending))
+                    .sort((left, right) => left.revision - right.revision);
+                const visiblePending = activePendings.at(-1);
                 if (
                     incomingJson === lastHydratedJson &&
                     !(rebasePendingOnDocumentChange && rebasePending && visiblePending)
@@ -3229,11 +3319,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         localSeed,
                         options
                     );
-                    if (
-                        !isCurrentProjection() ||
-                        pendingWritesByOwner.get(visiblePending.write.commitOwner) !== visiblePending ||
-                        visiblePending.revision !== cachedRevision
-                    ) {
+                    if (!isCurrentProjection()) {
                         return false;
                     }
                     const authorityRevision = ++nextRevision;
@@ -3248,95 +3334,85 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     const visibleProjectionEpoch = acceptedAuthorityEpoch;
                     const isCurrentVisibleProjection = (): boolean =>
                         projectionGeneration === generation && acceptedAuthorityEpoch === visibleProjectionEpoch;
-                    let rebasedValue = visiblePending.value;
-                    const trustedBaseValue = visiblePending.flushBaseUnknown ? null : visiblePending.baseValue;
-                    let fieldRebase: FieldRebaseSides | null = null;
-                    if (rebasePending) {
-                        rebasedValue = rebasePending({
-                            baseValue: visiblePending.baseValue,
-                            pendingValue: visiblePending.value,
-                            hydratedValue: crdtData,
-                            document: doc,
-                            metadata: visiblePending.metadata === null ? null : freezeMetadata(visiblePending.metadata),
-                        });
-                    } else if (
-                        visiblePending.value !== null &&
-                        typeof visiblePending.value === 'object' &&
-                        typeof crdtData === 'object' &&
-                        crdtData !== null
-                    ) {
-                        fieldRebase = {
-                            toDurable: toCrdt ?? ((value) => value),
-                            pendingValue: visiblePending.value,
-                            authorityValue: crdtData,
-                        };
-                        // A flush it cannot replay, or a replay the store guard rejects,
-                        // keeps the field rebase of a toCrdt slot or else the guarded write.
-                        const projectedValue = projectPendingFlush({
-                            ...fieldRebase,
-                            key,
-                            baseValue: trustedBaseValue,
-                            replayable: !mutateCrdt && !mutateCrdtWithMetadata && rawValues.length === 1,
-                            identityByField: crdtEntityIdentity,
-                            documentPresence: visiblePending.baseDocumentPresence,
-                        });
-                        if (guardMergeUnchanged(fieldRebase.toDurable, projectedValue) !== null) {
-                            rebasedValue = projectedValue;
-                        } else if (toCrdt) {
-                            rebasedValue = rebasePendingOverAuthority({ ...fieldRebase, trustedBaseValue });
-                        } else {
-                            fieldRebase = null;
+
+                    let projectedValue: TData | null = crdtData;
+                    for (const pending of activePendings) {
+                        const pendingRevision = pending.revision;
+                        const isCurrentPending = (): boolean =>
+                            isCurrentVisibleProjection() &&
+                            pendingWritesByOwner.get(pending.write.commitOwner) === pending &&
+                            pending.revision === pendingRevision;
+                        if (!isCurrentPending()) {
+                            continue;
                         }
+
+                        let rebasedValue = pending.value;
+                        const trustedBaseValue = pending.flushBaseUnknown ? null : pending.baseValue;
+                        let fieldRebase: FieldRebaseSides | null = null;
+                        if (rebasePending) {
+                            rebasedValue = rebasePending({
+                                baseValue: pending.baseValue,
+                                pendingValue: pending.value,
+                                hydratedValue: projectedValue,
+                                document: doc,
+                                metadata: pending.metadata === null ? null : freezeMetadata(pending.metadata),
+                            });
+                        } else if (
+                            pending.value !== null &&
+                            typeof pending.value === 'object' &&
+                            typeof projectedValue === 'object' &&
+                            projectedValue !== null
+                        ) {
+                            fieldRebase = {
+                                toDurable: toCrdt ?? ((value) => value),
+                                pendingValue: pending.value,
+                                authorityValue: projectedValue,
+                            };
+                            const projectedFlushValue = projectPendingFlush({
+                                ...fieldRebase,
+                                key,
+                                baseValue: trustedBaseValue,
+                                replayable: !mutateCrdt && !mutateCrdtWithMetadata && rawValues.length === 1,
+                                identityByField: crdtEntityIdentity,
+                                documentPresence: pending.baseDocumentPresence,
+                            });
+                            if (guardMergeUnchanged(fieldRebase.toDurable, projectedFlushValue) !== null) {
+                                rebasedValue = projectedFlushValue;
+                            } else if (toCrdt) {
+                                rebasedValue = rebasePendingOverAuthority({ ...fieldRebase, trustedBaseValue });
+                            } else {
+                                fieldRebase = null;
+                            }
+                        }
+                        if (!isCurrentPending()) {
+                            continue;
+                        }
+                        const acceptedVisible = keepLocalRuntimeState(
+                            fieldRebase
+                                ? guardFieldRebase(fieldRebase, rebasedValue)
+                                : guardInboundValue(rebasedValue, 'visible'),
+                            pending.value,
+                            options
+                        );
+                        if (!isCurrentPending()) {
+                            continue;
+                        }
+                        if (rebasePending || fieldRebase) {
+                            pending.baseValue = projectedValue;
+                            pending.baseDocumentPresence = captureBaseDocumentPresence();
+                            pending.flushBaseUnknown = false;
+                        }
+                        pending.value = acceptedVisible;
+                        pending.revision = ++nextRevision;
+                        projectedValue = acceptedVisible;
                     }
                     if (!isCurrentVisibleProjection()) {
                         return false;
                     }
-                    if (
-                        pendingWritesByOwner.get(visiblePending.write.commitOwner) !== visiblePending ||
-                        visiblePending.revision !== cachedRevision
-                    ) {
-                        recomputeCachedValue();
-                        lastHydratedJson = incomingJson;
-                        lastHydratedHeads = headsKey;
-                        return true;
-                    }
-                    const acceptedVisible = keepLocalRuntimeState(
-                        fieldRebase
-                            ? guardFieldRebase(fieldRebase, rebasedValue)
-                            : guardInboundValue(rebasedValue, 'visible'),
-                        visiblePending.value,
-                        options
-                    );
-                    if (!isCurrentVisibleProjection()) {
-                        return false;
-                    }
-                    if (
-                        pendingWritesByOwner.get(visiblePending.write.commitOwner) !== visiblePending ||
-                        visiblePending.revision !== cachedRevision
-                    ) {
-                        recomputeCachedValue();
-                        lastHydratedJson = incomingJson;
-                        lastHydratedHeads = headsKey;
-                        return true;
-                    }
-                    if (rebasePending || fieldRebase) {
-                        // Three-way base-advance (issue #3183): only the same
-                        // visible pending that survived both projector guards
-                        // may absorb the hydrated truth this rebase consumed.
-                        // Re-anchoring at the hydrated value keeps the next
-                        // pending delta purely local without granting a stale
-                        // callback authority over a replacement pending. The
-                        // field rebase needs it too: against the old base the
-                        // flush would restate every field the document changed
-                        // as if this writer had.
-                        visiblePending.baseValue = crdtData;
-                        visiblePending.baseDocumentPresence = captureBaseDocumentPresence();
-                        visiblePending.flushBaseUnknown = false;
-                    }
-                    cachedValue = acceptedVisible;
-                    cachedRevision = ++nextRevision;
-                    visiblePending.value = acceptedVisible;
-                    visiblePending.revision = cachedRevision;
+                    recomputeCachedValue();
+                    lastHydratedJson = incomingJson;
+                    lastHydratedHeads = headsKey;
+                    return true;
                 } else {
                     const acceptedValue = keepLocalRuntimeState(
                         guardInboundValue(mergePartialAuthority(localSeed, crdtData), 'visible'),
