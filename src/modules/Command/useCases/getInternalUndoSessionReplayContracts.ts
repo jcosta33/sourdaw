@@ -89,6 +89,8 @@ function createOwnerEntryReplayContract(
         | 'toggleChordTrack'
         | 'unfreezeTrack'
         | 'zoomTracksVertical'
+        | 'toggleLoop'
+        | 'toggleSoloSafe'
 ): SessionActionContract {
     return {
         actionType,
@@ -202,6 +204,8 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        createOwnerEntryReplayContract('toggleLoop'),
+        createOwnerEntryReplayContract('toggleSoloSafe'),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
@@ -241,5 +245,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('restoreTrackDisabled'),
         // The guarded inverse and redo of unfreezeTrack; each names the freeze state it expects, so a newer edit conflicts.
         createInternalReplayContract('restoreFreezeState'),
+        createInternalReplayContract('restoreLoopRegion'),
+        createInternalReplayContract('restoreSoloSafe'),
     ];
 }

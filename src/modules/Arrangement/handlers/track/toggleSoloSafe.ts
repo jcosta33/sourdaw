@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setSoloSafe } from '../../useCases/toggleTrackState/setSoloSafe';
 
+import { isToggleSoloSafeSessionEntry } from './isSoloSafeSessionEntry';
 import { toSoloStateExecutionResult } from './toSoloStateExecutionResult';
 
 /**
@@ -54,4 +55,5 @@ export const handleToggleSoloSafe = createHandler<'toggleSoloSafe'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isToggleSoloSafeSessionEntry,
 });

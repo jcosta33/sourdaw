@@ -2,6 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 
 import { setLoopRegion } from '../../useCases/transportControls/setLoopRegion';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
+import { isSetLoopRegionSessionEntry } from './isLoopRegionSessionEntry';
 
 function normalizeLoopRegion(startBeat: number, endBeat: number) {
     return {
@@ -53,4 +54,5 @@ export const handleSetLoopRegion = createHandler<'setLoopRegion'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetLoopRegionSessionEntry,
 });

@@ -1,0 +1,262 @@
+import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+
+import { getTransportHandlers } from '#/modules/Transport/useCases';
+import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import { internalReplayOwnerValidationByActionType } from '../../models/InternalReplayOwnerValidation';
+import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
+import { registerHandlerMap, clearHandlerRegistry } from '../../stores/handlerRegistry';
+
+describe('loop and soloSafe session replay contracts and validation', () => {
+    beforeEach(() => {
+        clearHandlerRegistry();
+        registerHandlerMap(getTransportHandlers());
+        registerHandlerMap(getArrangementHandlers());
+        transportStore.set(defaultTransportState);
+    });
+
+    afterEach(() => {
+        clearHandlerRegistry();
+    });
+
+    it('maps restoreLoopRegion and restoreSoloSafe as required internal replay', () => {
+        expect(internalReplayOwnerValidationByActionType['restoreLoopRegion']).toBe('required');
+        expect(internalReplayOwnerValidationByActionType['restoreSoloSafe']).toBe('required');
+    });
+
+    it('includes internal replay and toggle contracts in getInternalUndoSessionReplayContracts and excludes executable commands', () => {
+        const contracts = getInternalUndoSessionReplayContracts();
+        const getContract = (actionType: string) => contracts.find((c) => c.actionType === actionType);
+
+        expect(getContract('restoreLoopRegion')).toMatchObject({ role: 'internal-replay', operationVersion: 1 });
+        expect(getContract('restoreSoloSafe')).toMatchObject({ role: 'internal-replay', operationVersion: 1 });
+        expect(getContract('toggleLoop')).toMatchObject({ role: 'forward', operationVersion: 1 });
+        expect(getContract('toggleSoloSafe')).toMatchObject({ role: 'forward', operationVersion: 1 });
+        expect(getContract('setLoopRegion')).toBeUndefined();
+        expect(getContract('setLoopEnabled')).toBeUndefined();
+        expect(getContract('setSoloSafe')).toBeUndefined();
+    });
+
+    describe('restoreLoopRegion argument validation', () => {
+        const validate = getTransportHandlers().restoreLoopRegion.validateSessionActionArguments;
+
+        it('accepts valid payloads', () => {
+            expect(
+                validate?.({
+                    expected: { loopStart: 0, loopEnd: 4, isLooping: true },
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                })
+            ).toBe(true);
+        });
+
+        it.each([
+            {
+                name: 'negative loopStart',
+                payload: {
+                    expected: { loopStart: -1, loopEnd: 4, isLooping: true },
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                },
+            },
+            {
+                name: 'loopEnd < loopStart',
+                payload: {
+                    expected: { loopStart: 4, loopEnd: 2, isLooping: true },
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                },
+            },
+            {
+                name: 'isLooping true with equal start and end',
+                payload: {
+                    expected: { loopStart: 2, loopEnd: 2, isLooping: true },
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                },
+            },
+            {
+                name: 'NaN loopStart',
+                payload: {
+                    expected: { loopStart: Number.NaN, loopEnd: 4, isLooping: false },
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                },
+            },
+            {
+                name: 'Infinity loopEnd',
+                payload: {
+                    expected: { loopStart: 0, loopEnd: Number.POSITIVE_INFINITY, isLooping: false },
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                },
+            },
+            { name: 'missing expected', payload: { replacement: { loopStart: 0, loopEnd: 0, isLooping: false } } },
+            {
+                name: 'extra property',
+                payload: {
+                    expected: { loopStart: 0, loopEnd: 4, isLooping: false },
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                    extra: true,
+                },
+            },
+        ])('rejects invalid payload: $name', ({ payload }) => {
+            expect(validate?.(payload)).toBe(false);
+        });
+    });
+
+    describe('restoreSoloSafe argument validation', () => {
+        const validate = getArrangementHandlers().restoreSoloSafe.validateSessionActionArguments;
+
+        it('accepts valid payloads', () => {
+            expect(validate?.({ trackId: 'track-1', expected: true, replacement: false })).toBe(true);
+        });
+
+        it.each([
+            { name: 'empty trackId', payload: { trackId: '', expected: true, replacement: false } },
+            { name: 'non-boolean expected', payload: { trackId: 'track-1', expected: 'true', replacement: false } },
+            { name: 'non-boolean replacement', payload: { trackId: 'track-1', expected: true, replacement: 0 } },
+            { name: 'missing trackId', payload: { expected: true, replacement: false } },
+            {
+                name: 'extra property',
+                payload: { trackId: 'track-1', expected: true, replacement: false, extra: true },
+            },
+        ])('rejects invalid payload: $name', ({ payload }) => {
+            expect(validate?.(payload)).toBe(false);
+        });
+    });
+
+    describe('handler session entry validations', () => {
+        it('validates setLoopRegion session entries and real describe outputs', () => {
+            const handlers = getTransportHandlers();
+            transportStore.set({ loopStart: 0, loopEnd: 0, isLooping: false });
+            const described = handlers.setLoopRegion.describe?.({
+                type: 'setLoopRegion',
+                payload: { startBeat: 4, endBeat: 12 },
+            });
+            expect(described).toBeDefined();
+
+            const entry = {
+                action: { type: 'setLoopRegion', payload: { startBeat: 4, endBeat: 12 } },
+                inverseAction: described?.inverseAction,
+                redoAction: described?.redoAction,
+            };
+            expect(handlers.setLoopRegion.validateSessionEntry?.(entry)).toBe(true);
+
+            const invalidEntry = {
+                ...entry,
+                inverseAction: {
+                    type: 'restoreLoopRegion',
+                    payload: {
+                        expected: { loopStart: 4, loopEnd: 12, isLooping: true },
+                        replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                    },
+                },
+            };
+            expect(handlers.setLoopRegion.validateSessionEntry?.(invalidEntry)).toBe(false);
+        });
+
+        it('validates setLoopEnabled session entries and real describe outputs', () => {
+            const handlers = getTransportHandlers();
+            transportStore.set({ loopStart: 0, loopEnd: 0, isLooping: false });
+            const described = handlers.setLoopEnabled.describe?.({
+                type: 'setLoopEnabled',
+                payload: { enabled: true },
+            });
+            expect(described).toBeDefined();
+
+            const entry = {
+                action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                inverseAction: described?.inverseAction,
+                redoAction: described?.redoAction,
+            };
+            expect(handlers.setLoopEnabled.validateSessionEntry?.(entry)).toBe(true);
+
+            // Simple toggle case when loopStart/loopEnd are active and isLooping is false
+            transportStore.set({ loopStart: 2, loopEnd: 6, isLooping: false });
+            const describedToggle = handlers.setLoopEnabled.describe?.({
+                type: 'setLoopEnabled',
+                payload: { enabled: true },
+            });
+            expect(describedToggle).toBeDefined();
+            const entryToggle = {
+                action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                inverseAction: describedToggle?.inverseAction,
+                redoAction: describedToggle?.redoAction,
+            };
+            expect(handlers.setLoopEnabled.validateSessionEntry?.(entryToggle)).toBe(true);
+
+            const invalidEntry = {
+                action: { type: 'setLoopEnabled', payload: { enabled: false } },
+                inverseAction: described?.inverseAction,
+                redoAction: described?.redoAction,
+            };
+            expect(handlers.setLoopEnabled.validateSessionEntry?.(invalidEntry)).toBe(false);
+        });
+
+        it('validates toggleLoop session entries and real describe outputs', () => {
+            const handlers = getTransportHandlers();
+            transportStore.set({ loopStart: 0, loopEnd: 4, isLooping: true });
+            const described = handlers.toggleLoop.describe?.({ type: 'toggleLoop' });
+            expect(described).toBeDefined();
+
+            const entry = {
+                action: { type: 'toggleLoop', payload: undefined },
+                inverseAction: described?.inverseAction,
+                redoAction: described?.redoAction,
+            };
+            expect(handlers.toggleLoop.validateSessionEntry?.(entry)).toBe(true);
+        });
+
+        it('validates setSoloSafe session entries and real describe outputs', () => {
+            const arrangement = getArrangementHandlers();
+            const track = {
+                ...createTrack({ name: 'Vocal', kind: 'audio', withoutDefaultDevice: true }),
+                id: 'track-1',
+                soloSafe: false,
+            };
+            trackStore.set({ tracks: [track], selectedTrackId: track.id });
+
+            const described = arrangement.setSoloSafe.describe?.({
+                type: 'setSoloSafe',
+                payload: { trackId: track.id, soloSafe: true },
+            });
+            expect(described).toBeDefined();
+
+            const entry = {
+                action: { type: 'setSoloSafe', payload: { trackId: track.id, soloSafe: true } },
+                inverseAction: described?.inverseAction,
+                redoAction: described?.redoAction,
+            };
+            expect(arrangement.setSoloSafe.validateSessionEntry?.(entry)).toBe(true);
+
+            const invalidEntry = {
+                ...entry,
+                inverseAction: {
+                    type: 'restoreSoloSafe',
+                    payload: { trackId: track.id, expected: true, replacement: true },
+                },
+            };
+            expect(arrangement.setSoloSafe.validateSessionEntry?.(invalidEntry)).toBe(false);
+        });
+
+        it('validates toggleSoloSafe session entries and real describe outputs', () => {
+            const arrangement = getArrangementHandlers();
+            const track = {
+                ...createTrack({ name: 'Vocal', kind: 'audio', withoutDefaultDevice: true }),
+                id: 'track-1',
+                soloSafe: false,
+            };
+            trackStore.set({ tracks: [track], selectedTrackId: track.id });
+
+            const described = arrangement.toggleSoloSafe.describe?.({
+                type: 'toggleSoloSafe',
+                payload: { trackId: track.id },
+            });
+            expect(described).toBeDefined();
+
+            const entry = {
+                action: { type: 'toggleSoloSafe', payload: { trackId: track.id } },
+                inverseAction: described?.inverseAction,
+                redoAction: described?.redoAction,
+            };
+            expect(arrangement.toggleSoloSafe.validateSessionEntry?.(entry)).toBe(true);
+        });
+    });
+});

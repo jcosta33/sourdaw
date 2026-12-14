@@ -1,0 +1,414 @@
+import * as Automerge from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getAudioContext } from '#/modules/AudioEngine/useCases';
+import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
+import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import {
+    captureDurableDocumentWitness,
+    createCrdtDoc,
+    getCrdtDoc,
+    getDrumPreviewBranchHandlers,
+    projectCrdtToStores,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    replaceCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getProjectHandlers } from '#/modules/Project/useCases';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { getTransportHandlers } from '#/modules/Transport/useCases';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
+import { isRecord } from '#/utils/structuralEquality';
+
+import { clearHandlerRegistry } from '../../stores/handlerRegistry';
+import { undoStore } from '../../stores/undoStore';
+import { clearUndoHistory } from '../clearUndoHistory';
+import { executeAppAction } from '../executeAppAction';
+import { reconcileSessionUndoForProject } from '../reconcileSessionUndoForProject';
+import { redo } from '../redo';
+import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
+import { stampSessionUndoWitness } from '../stampSessionUndoWitness';
+import { undo } from '../undo';
+
+const UNDO_SESSION_KEY = 'sourdaw-undo-session';
+const PROJECT_ID = 'loop-solosafe-session-undo-project';
+const TRACK_ID = 'track-vocal';
+
+function primeProject(): void {
+    const track = {
+        ...createTrack({ name: 'Lead Vocal', kind: 'audio', withoutDefaultDevice: true }),
+        id: TRACK_ID,
+        soloSafe: false,
+    };
+    trackStore.set({ tracks: [track], selectedTrackId: null });
+    transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 0, isLooping: false });
+}
+
+function registerProduction(deferSessionRestore = false): void {
+    clearHandlerRegistry();
+    registerProductionCommandHandlers(
+        [
+            getArrangementHandlers(),
+            getAudioRenderingHandlers(),
+            getAutomationHandlers(),
+            getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
+            getMidiNoteTransformHandlers(),
+            getMidiGrooveHandlers(),
+            getProjectHandlers(),
+            getTransportHandlers(),
+            getYeastHandlers(),
+        ],
+        { deferSessionRestore }
+    );
+}
+
+function reconcile(): void {
+    reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
+}
+
+function savedSessionObject(): unknown {
+    const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+}
+
+function savedPastEntries(): unknown[] {
+    const saved = savedSessionObject();
+    if (!isRecord(saved) || !Array.isArray(saved.past)) {
+        throw new Error('Expected a saved undo history');
+    }
+    return saved.past;
+}
+
+function savedPastTypes(): string[] {
+    return savedPastEntries().map((entry: unknown) => {
+        const action = isRecord(entry) ? entry.action : undefined;
+        return isRecord(action) && typeof action.type === 'string' ? action.type : 'unknown';
+    });
+}
+
+function reloadSavedProject(rewrite?: (saved: any) => any): string[] {
+    flushAutomergeStorageWrites();
+    stampSessionUndoWitness();
+    if (rewrite) {
+        const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            const rewritten = rewrite(parsed);
+            sessionStorage.setItem(UNDO_SESSION_KEY, JSON.stringify(rewritten));
+        }
+    }
+    const savedTypes = savedPastTypes();
+    const current = getCrdtDoc('root');
+    if (!current) {
+        throw new Error('Expected a project to save');
+    }
+    const saved = Automerge.save(current);
+    removeCrdtDoc('root');
+    transportStore.set(defaultTransportState);
+    registerProduction(true);
+    expect(undoStore.value).toMatchObject({ past: [], future: [] });
+    replaceCrdtDoc({ id: 'root', doc: Automerge.load(saved) });
+    projectCrdtToStores({ resetProjections: true });
+    reconcile();
+    return savedTypes;
+}
+
+function pastTypes(): string[] {
+    return (undoStore.value?.past ?? []).map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind));
+}
+
+function vocalColor(): string | undefined {
+    return trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.color;
+}
+
+function getSoloSafe(): boolean | undefined {
+    return trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.soloSafe;
+}
+
+describe('loop and soloSafe undo entries in session reload', () => {
+    let originalCreateStereoPanner: PropertyDescriptor | undefined;
+    let audioContextRef: AudioContext | null = null;
+
+    beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
+        fillAudioEngineToken();
+        audioContextRef = getAudioContext();
+        originalCreateStereoPanner = Object.getOwnPropertyDescriptor(audioContextRef, 'createStereoPanner');
+        Object.defineProperty(audioContextRef, 'createStereoPanner', {
+            value: () => ({
+                pan: {
+                    value: 0,
+                    setValueAtTime: () => undefined,
+                    linearRampToValueAtTime: () => undefined,
+                    exponentialRampToValueAtTime: () => undefined,
+                    setTargetAtTime: () => undefined,
+                    cancelScheduledValues: () => undefined,
+                },
+                connect: (destination: unknown) => destination,
+                disconnect: () => undefined,
+            }),
+            configurable: true,
+        });
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('loop solosafe session undo');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        registerProjectSlotProjections();
+        sessionStorage.removeItem(UNDO_SESSION_KEY);
+        clearUndoHistory();
+        registerProduction();
+    });
+
+    afterEach(() => {
+        clearHandlerRegistry();
+        clearUndoHistory();
+        sessionStorage.removeItem(UNDO_SESSION_KEY);
+        transportStore.set(defaultTransportState);
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+        if (audioContextRef) {
+            if (originalCreateStereoPanner) {
+                Object.defineProperty(audioContextRef, 'createStereoPanner', originalCreateStereoPanner);
+            } else {
+                Reflect.deleteProperty(audioContextRef, 'createStereoPanner');
+            }
+            audioContextRef = null;
+        }
+    });
+
+    it.each([
+        {
+            name: 'setLoopRegion from empty',
+            initialState: { loopStart: 0, loopEnd: 0, isLooping: false },
+            action: { type: 'setLoopRegion', payload: { startBeat: 4, endBeat: 12 } },
+            forward: 'setLoopRegion',
+            checkState: () => ({
+                loopStart: transportStore.value?.loopStart,
+                loopEnd: transportStore.value?.loopEnd,
+                isLooping: transportStore.value?.isLooping,
+            }),
+            expectedInitial: { loopStart: 0, loopEnd: 0, isLooping: false },
+            expectedChanged: { loopStart: 4, loopEnd: 12, isLooping: false },
+        },
+        {
+            name: 'setLoopRegion preserving isLooping',
+            initialState: { loopStart: 2, loopEnd: 6, isLooping: true },
+            action: { type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 16 } },
+            forward: 'setLoopRegion',
+            checkState: () => ({
+                loopStart: transportStore.value?.loopStart,
+                loopEnd: transportStore.value?.loopEnd,
+                isLooping: transportStore.value?.isLooping,
+            }),
+            expectedInitial: { loopStart: 2, loopEnd: 6, isLooping: true },
+            expectedChanged: { loopStart: 8, loopEnd: 16, isLooping: true },
+        },
+        {
+            name: 'setLoopEnabled on empty region',
+            initialState: { loopStart: 0, loopEnd: 0, isLooping: false },
+            action: { type: 'setLoopEnabled', payload: { enabled: true } },
+            forward: 'setLoopEnabled',
+            checkState: () => ({
+                loopStart: transportStore.value?.loopStart,
+                loopEnd: transportStore.value?.loopEnd,
+                isLooping: transportStore.value?.isLooping,
+            }),
+            expectedInitial: { loopStart: 0, loopEnd: 0, isLooping: false },
+            expectedChanged: { loopStart: 0, loopEnd: 4, isLooping: true },
+        },
+        {
+            name: 'toggleLoop from empty',
+            initialState: { loopStart: 0, loopEnd: 0, isLooping: false },
+            action: { type: 'toggleLoop', payload: undefined },
+            forward: 'toggleLoop',
+            checkState: () => ({
+                loopStart: transportStore.value?.loopStart,
+                loopEnd: transportStore.value?.loopEnd,
+                isLooping: transportStore.value?.isLooping,
+            }),
+            expectedInitial: { loopStart: 0, loopEnd: 0, isLooping: false },
+            expectedChanged: { loopStart: 0, loopEnd: 4, isLooping: true },
+        },
+        {
+            name: 'toggleLoop from active looping',
+            initialState: { loopStart: 4, loopEnd: 12, isLooping: true },
+            action: { type: 'toggleLoop', payload: undefined },
+            forward: 'toggleLoop',
+            checkState: () => ({
+                loopStart: transportStore.value?.loopStart,
+                loopEnd: transportStore.value?.loopEnd,
+                isLooping: transportStore.value?.isLooping,
+            }),
+            expectedInitial: { loopStart: 4, loopEnd: 12, isLooping: true },
+            expectedChanged: { loopStart: 4, loopEnd: 12, isLooping: false },
+        },
+        {
+            name: 'setSoloSafe false to true',
+            initialState: { soloSafe: false },
+            action: { type: 'setSoloSafe', payload: { trackId: TRACK_ID, soloSafe: true } },
+            forward: 'setSoloSafe',
+            checkState: () => ({ soloSafe: getSoloSafe() }),
+            expectedInitial: { soloSafe: false },
+            expectedChanged: { soloSafe: true },
+        },
+        {
+            name: 'setSoloSafe true to false',
+            initialState: { soloSafe: true },
+            action: { type: 'setSoloSafe', payload: { trackId: TRACK_ID, soloSafe: false } },
+            forward: 'setSoloSafe',
+            checkState: () => ({ soloSafe: getSoloSafe() }),
+            expectedInitial: { soloSafe: true },
+            expectedChanged: { soloSafe: false },
+        },
+        {
+            name: 'toggleSoloSafe false to true',
+            initialState: { soloSafe: false },
+            action: { type: 'toggleSoloSafe', payload: { trackId: TRACK_ID } },
+            forward: 'toggleSoloSafe',
+            checkState: () => ({ soloSafe: getSoloSafe() }),
+            expectedInitial: { soloSafe: false },
+            expectedChanged: { soloSafe: true },
+        },
+    ])(
+        'restores, undoes and redoes $name behind an older edit',
+        async ({ initialState, action, forward, checkState, expectedInitial, expectedChanged }) => {
+            primeProject();
+            if ('loopStart' in initialState) {
+                transportStore.set({
+                    ...transportStore.value!,
+                    loopStart: initialState.loopStart,
+                    loopEnd: initialState.loopEnd,
+                    isLooping: initialState.isLooping,
+                });
+            }
+            if ('soloSafe' in initialState) {
+                const tracks = trackStore.value?.tracks ?? [];
+                trackStore.set({
+                    tracks: tracks.map((t) => (t.id === TRACK_ID ? { ...t, soloSafe: initialState.soloSafe } : t)),
+                    selectedTrackId: null,
+                });
+            }
+            flushAutomergeStorageWrites();
+            reconcile();
+            const originalColor = vocalColor();
+
+            await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#ff5500' } });
+            await executeAppAction(structuredClone(action));
+            expect(checkState()).toEqual(expectedChanged);
+
+            const savedTypes = reloadSavedProject();
+            expect(savedTypes).toEqual(['setTrackColor', forward]);
+            expect(pastTypes()).toEqual(['setTrackColor', forward]);
+            expect(checkState()).toEqual(expectedChanged);
+
+            await undo();
+            expect(checkState()).toEqual(expectedInitial);
+            expect(vocalColor()).toBe('#ff5500');
+            await redo();
+            expect(checkState()).toEqual(expectedChanged);
+            await undo();
+            expect(checkState()).toEqual(expectedInitial);
+
+            await undo();
+            expect(vocalColor()).toBe(originalColor);
+            expect(pastTypes()).toEqual([]);
+        }
+    );
+
+    it.each([
+        {
+            name: 'setLoopRegion with invalid bounds',
+            initialTransport: undefined,
+            action: { type: 'setLoopRegion', payload: { startBeat: 4, endBeat: 12 } },
+            expectedForward: 'setLoopRegion',
+            tamper: (entry: any) => ({
+                ...entry,
+                inverseAction: {
+                    type: 'restoreLoopRegion',
+                    payload: {
+                        expected: { loopStart: 4, loopEnd: 12, isLooping: false },
+                        replacement: { loopStart: 12, loopEnd: 4, isLooping: false },
+                    },
+                },
+            }),
+        },
+        {
+            name: 'setLoopEnabled with false carrying restoreLoopRegion',
+            initialTransport: { loopStart: 0, loopEnd: 4, isLooping: true },
+            action: { type: 'setLoopEnabled', payload: { enabled: false } },
+            expectedForward: 'setLoopEnabled',
+            tamper: (entry: any) => ({
+                ...entry,
+                inverseAction: {
+                    type: 'restoreLoopRegion',
+                    payload: {
+                        expected: { loopStart: 0, loopEnd: 4, isLooping: true },
+                        replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                    },
+                },
+            }),
+        },
+        {
+            name: 'setSoloSafe with expected === replacement',
+            initialTransport: undefined,
+            action: { type: 'setSoloSafe', payload: { trackId: TRACK_ID, soloSafe: true } },
+            expectedForward: 'setSoloSafe',
+            tamper: (entry: any) => ({
+                ...entry,
+                inverseAction: {
+                    type: 'restoreSoloSafe',
+                    payload: { trackId: TRACK_ID, expected: true, replacement: true },
+                },
+            }),
+        },
+    ])(
+        'drops tampered $name session entry and older entries behind it on reload',
+        async ({ initialTransport, action, expectedForward, tamper }) => {
+            primeProject();
+            if (initialTransport) {
+                transportStore.set({ ...transportStore.value!, ...initialTransport });
+            }
+            flushAutomergeStorageWrites();
+            reconcile();
+
+            await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#ff5500' } });
+            await executeAppAction(structuredClone(action));
+            await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#0000ff' } });
+
+            expect(pastTypes()).toEqual(['setTrackColor', expectedForward, 'setTrackColor']);
+            expect(savedPastTypes()).toEqual(['setTrackColor', expectedForward, 'setTrackColor']);
+
+            reloadSavedProject((saved) => {
+                if (!isRecord(saved) || !Array.isArray(saved.past)) {
+                    return saved;
+                }
+                const tamperedPast = saved.past.map((e, index) => {
+                    if (index === 1 && isRecord(e)) {
+                        return tamper(e);
+                    }
+                    return e;
+                });
+                return {
+                    ...saved,
+                    projectId: saved.projectId,
+                    witness: saved.witness,
+                    past: tamperedPast,
+                };
+            });
+
+            expect(pastTypes()).toEqual(['setTrackColor']);
+        }
+    );
+});

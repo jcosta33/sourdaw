@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setSoloSafe } from '../../useCases/toggleTrackState/setSoloSafe';
 
+import { isRestoreSoloSafePayload } from './isSoloSafeSessionEntry';
 import { toSoloStateExecutionResult } from './toSoloStateExecutionResult';
 
 export const handleRestoreSoloSafe = createHandler<'restoreSoloSafe'>({
@@ -24,4 +25,5 @@ export const handleRestoreSoloSafe = createHandler<'restoreSoloSafe'>({
         getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.soloSafe ===
         action.payload.replacement,
     undoable: false,
+    validateSessionActionArguments: isRestoreSoloSafePayload,
 });

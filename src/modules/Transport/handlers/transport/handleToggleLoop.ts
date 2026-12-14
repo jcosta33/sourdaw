@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { resolveNextLoopRegion } from '../../useCases/transportControls/resolveNextLoopRegion';
 import { toggleLoop } from '../../useCases/transportControls/toggleLoop';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
+import { isToggleLoopSessionEntry } from './isLoopRegionSessionEntry';
 
 function restoreLoopRegionAction(
     expected: { loopStart: number; loopEnd: number; isLooping: boolean },
@@ -32,4 +33,5 @@ export const handleToggleLoop = createHandler<'toggleLoop'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isToggleLoopSessionEntry,
 });
