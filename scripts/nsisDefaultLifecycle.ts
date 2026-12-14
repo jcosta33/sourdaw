@@ -300,6 +300,18 @@ export async function defaultNsisLifecycle(
     });
 }
 
+function defaultLifecycleReceipt(
+    status: 'failed' | 'passed',
+    artifact: { name: string; sha256: string } | undefined,
+    head: string
+) {
+    const receipt = { status, artifact, requestedHead: process.env.SOURDAW_PACKAGE_HEAD, observedHead: head };
+    if (status === 'failed') {
+        return receipt;
+    }
+    return { ...receipt, defaultInstall: true, launchAndQuit: true, registeredQuietUninstall: true, removal: true };
+}
+
 export async function runDefaultNsisSmoke(receipts: string, effects: LifecycleEffects): Promise<void> {
     admitDefaultLifecycle(process.platform, process.arch, process.env);
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -346,14 +358,7 @@ export async function runDefaultNsisSmoke(receipts: string, effects: LifecycleEf
         status = 'passed';
     } finally {
         printDiagnostics(diagnostics);
-        await writeReceipt(receipts, 'nsis-default-lifecycle', {
-            status,
-            artifact,
-            requestedHead: process.env.SOURDAW_PACKAGE_HEAD,
-            observedHead: head,
-            ...(status === 'passed'
-                ? { defaultInstall: true, launchAndQuit: true, registeredQuietUninstall: true, removal: true }
-                : {}),
-        });
+        const receipt = defaultLifecycleReceipt(status, artifact, head);
+        await writeReceipt(receipts, 'nsis-default-lifecycle', receipt);
     }
 }

@@ -446,10 +446,10 @@ export function directAppImageReceipt(
     } as const;
 }
 
-export async function writeReceipt<Receipt extends { status: ReceiptStatus; artifact: PackageArtifact | undefined }>(
+export async function writeReceipt(
     directory: string,
     name: string,
-    receipt: Receipt
+    receipt: { status: ReceiptStatus; artifact: PackageArtifact | undefined }
 ): Promise<void> {
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, `${name}.json`), `${JSON.stringify(receipt, null, 2)}\n`);
