@@ -41,6 +41,7 @@ export function setupAmberCrumbMaster(masterTrack: Track): string {
             satEnabled: 1,
             satDrive: 2.8,
             satMix: 28,
+            scHpfEnabled: 1,
             scHpfFreq: 80,
         },
     });

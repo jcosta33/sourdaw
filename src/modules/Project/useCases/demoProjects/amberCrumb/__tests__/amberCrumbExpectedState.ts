@@ -338,6 +338,7 @@ export const AMBER_CRUMB_EXPECTED_DEVICE_PARAMETERS = {
             satEnabled: 1,
             satDrive: 2.8,
             satMix: 28,
+            scHpfEnabled: 1,
             scHpfFreq: 80,
         },
         'builtin-stereo-widener': { 'width-amount': 0.88, 'width-mono-bass-steep': 1 },
