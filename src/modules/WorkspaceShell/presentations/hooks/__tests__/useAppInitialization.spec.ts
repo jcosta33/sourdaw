@@ -830,6 +830,63 @@ describe('useAppInitialization — first-load shortcut hint', () => {
         expect(notifyUser).toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
         expect(localStorage.getItem('wd:first-load-hint-shown')).toBe('1');
     });
+    it('does not show the hint again after reload', () => {
+        localStorage.setItem('wd:first-load-hint-shown', '1');
+        renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(notifyUser).not.toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
+    });
+
+    it('treats a malformed flag as unseen and cancels on unmount', () => {
+        localStorage.setItem('wd:first-load-hint-shown', 'true');
+        const { unmount } = renderHook(() => useAppInitialization());
+        unmount();
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(notifyUser).not.toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
+        expect(localStorage.getItem('wd:first-load-hint-shown')).toBe('true');
+        renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(notifyUser).toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
+    });
+
+    it('suppresses the hint when storage reads fail', () => {
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(notifyUser).not.toHaveBeenCalledWith('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
+    });
+
+    it('retries on a later mount after a refused write', () => {
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const first = renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        first.unmount();
+        write.mockRestore();
+        renderHook(() => useAppInitialization());
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(
+            vi
+                .mocked(notifyUser)
+                .mock.calls.filter(([message]) => message === 'Press ? for shortcuts · Cmd/Ctrl+K to search commands')
+        ).toHaveLength(2);
+        expect(localStorage.getItem('wd:first-load-hint-shown')).toBe('1');
+    });
 });
 
 describe('useAppInitialization — library restore', () => {

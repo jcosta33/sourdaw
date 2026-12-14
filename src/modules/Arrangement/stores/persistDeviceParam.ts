@@ -8,7 +8,7 @@ import { type Track, trackStore } from './trackStore';
  * the authoritative track store. Owned by Arrangement because the write lands
  * on `Track.devices[*].parameterValues`, but deliberately colocated with the
  * store instance (not `useCases/`) so synth param bridges (Bacteria, Crust,
- * Fermenter, Gluten, Grinder, Levain, Proof) can call it without importing
+ * Gluten, Grinder, Levain, Proof) can call it without importing
  * the full `Arrangement/useCases` graph — that import would re-form the
  * cross-module cycles the bridges previously closed.
  */

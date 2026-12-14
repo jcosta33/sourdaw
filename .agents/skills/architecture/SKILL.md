@@ -67,12 +67,19 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
 - Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`).
+- Replay and projection computations use recorded identities, times and seeds; creation boundaries may
+  mint values once and carry them in the resulting data. The static guard rejects direct property reads
+  of ambient clock and random APIs, `Date()` with any arguments, and `new Date()` with no arguments
+  in production module transformers, including literal bracket and global forms. It allows
+  `new Date(recordedTimestamp)` and does not follow helpers or aliases, so review those separately.
 
 Modules follow the tier order and form no cycle. `scripts/boundaries/dependency-cruiser.module-tiers.cjs` places every module in a tier and says which tiers it may depend on. The `moduleTiers` gate in `scripts/check-dependency-boundaries.mjs` aggregates every production import, re-export, dynamic `import()` and type-only edge to module pairs, fails an upward cross-module edge, and reports every module-level cycle; edges with presentation code on either end, tests, and `testing/` helpers are outside it. The gate has no baseline: the manifest's `allowedCycles` and `acceptedTierEdges`, each with its reason, are its only accepted rows, and `--write-baseline` refuses it. A module's tier follows its role, never its current imports, so an upward or cyclic edge is either removed or argued in review as a reasoned manifest entry — never fixed by moving a module to the tier its imports want. PR CI runs the gate inside `pnpm deps:validate`, so an upward or cyclic module edge fails there.
 
 **Why:** reversing the arrow couples domain logic to React lifecycle and makes RT paths unknowable. File-level `no-circular` cannot see a cycle that runs through several modules, and a tier changed to fit today's imports erases the layering it encodes.
 
 ### 5. Leaf components stay dumb; composition shells use barrels
+
+Place module-private display lifecycle coordination and view-side gesture adapters in `presentations/helpers/`, and drawing and hit testing in `presentations/renderers/`. Gesture adapters dispatch through the established action route; business decisions and writes remain in their use cases.
 
 Views and hooks may import foreign contract barrels. Leaf `presentations/components/` and `src/components/` must not reach business stores or useCases **directly** (`components-no-business-store-access`, `components-no-usecase-access`) or **transitively** (`components-no-usecase-transitively`), must not import presentation stores (`components-no-presentation-store-access`), and must not import views (`components-no-view-access`). Shared UI, app, and routes are contract-barrel-only (`external-module-contracts-only`). Same-module presentation code never imports repositories (`presentation-no-direct-repositories`), handlers (`presentation-no-direct-handlers`), services, validators or transformers (`presentation-no-direct-services-validators-transformers`), or `engine/`, `runtime/`, `worklets/` and `workers/` (`presentation-no-engine-runtime-imports`); cross-module private paths are closed by `cross-module-index-only`. The other direction is closed too: non-presentation code never imports `presentations/stores/` or `presentations/context/`, even inside its own module (`presentation-stores-private-even-intra-module`, `presentation-context-private-even-intra-module`). All are **error**.
 
@@ -86,9 +93,15 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 ### 7. Repositories touch metal; engine does not import repositories
 
+Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
+
 Storage reads that authorize automatic reconciliation distinguish failure from an empty success; callers do not reconcile after a failed read.
 
 I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
+
+Model artifact HTTP and platform hashing belong in repositories. Keep consent, admission,
+integrity decisions, cancellation and operation state at the use case; an artifact repository may
+validate bytes before admitting them to its own cache.
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 

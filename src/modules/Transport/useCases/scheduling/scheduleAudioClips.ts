@@ -8,7 +8,7 @@ import {
     getCompensationDelay,
     getCurrentTime,
 } from '#/modules/AudioEngine/useCases';
-import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
 import {
     applyGainCurveAnchorsToParam,
     envelopeGainDbToLinear,
@@ -261,7 +261,7 @@ type AudioPassPreparation = Pick<
     TrackAudioEmission,
     'changes' | 'transport' | 'fromBeat' | 'floorsToWindowStart' | 'initialSchedulingAnchor' | 'compensation'
 > & {
-    passSegments: ReturnType<typeof projectAudioLoopPassSegments>;
+    passSegments: ReturnType<typeof projectAudioPlaybackPassSegments>;
     iterStartBeat: number;
     iterStartTime: number;
     now: number;
@@ -505,14 +505,19 @@ function emitAudioPart(
             outputNode = envGainNode;
         }
 
-        const passSegments = projectAudioLoopPassSegments({
+        function secondsAtBeat(beat: number) {
+            return secondsBetweenBeats(changes, 0, beat, transport.tempo);
+        }
+        const passSegments = projectAudioPlaybackPassSegments({
             clip,
             loopLengthBeats: loopLen,
             iterationStartBeat: iterStartBeat,
             iterationEndBeat: iterStartBeat + iterDurationBeats,
             stretchRatio,
             tempoAtClipStart: clipTempo,
-            secondsAtBeat: (beat) => secondsBetweenBeats(changes, 0, beat, transport.tempo),
+            secondsAtBeat,
+            isFirstIteration: isFirstIter,
+            fadeInBeats: clip.fadeInBeats,
         });
 
         // The pass head's time is read before `now`, in the same order
