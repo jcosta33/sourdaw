@@ -8,6 +8,7 @@
  *   { type: 'init' }
  *   { type: 'noteOn', pad, velocity, note, sampleFrame? }
  *   { type: 'noteOff', pad, sampleFrame? }
+ *   { type: 'admit-offline-toaster-notes', notes }
  *   { type: 'scheduledHit', pad, velocity, note, sampleFrame, padParams: [{ id, value }] }
  *   { type: 'cancelScheduled' }
  *   { type: 'fillState', active }
@@ -26,9 +27,17 @@ import {
 
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../models/ToasterAutomationParams';
 import { mapToasterKitParamToDspParam } from '../models/ToasterKitParamNames';
+import {
+    TOASTER_OFFLINE_NOTES_ADMITTED,
+    type AdmitToasterOfflineNotes,
+    type ToasterNoteMessage,
+    type ToasterOfflineNote,
+} from '../models/ToasterOfflineNotes';
+import { PAD_PARAM_MAP } from '../models/ToasterPadParamNames';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ToasterInstance } from '../wasm/daw_dsp.js';
 
+import { assertToasterOfflineNoteOrder } from './assertToasterOfflineNoteOrder';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
@@ -128,27 +137,6 @@ function isContiguousAutomationSchedule(value: unknown): value is ParamAutomatio
     return true;
 }
 
-/** Map camelCase pad param names from TypeScript to snake_case for Rust. */
-const PAD_PARAM_MAP: Record<string, string> = {
-    volume: 'volume',
-    pan: 'pan',
-    muted: 'muted',
-    soloed: 'soloed',
-    chokeGroup: 'choke_group',
-    tune: 'tune',
-    decay: 'decay',
-    tone: 'tone',
-    drive: 'drive',
-    filterCutoff: 'filter_cutoff',
-    filterResonance: 'filter_resonance',
-    sendReverb: 'send_reverb',
-    sendDelay: 'send_delay',
-    transientAttack: 'transient_attack',
-    transientSustain: 'transient_sustain',
-    busRoute: 'bus_route',
-    engineType: 'engine_type',
-};
-
 function toEngineKitParamValue(name: string, value: number): number {
     // ToasterKit persists delayTime in milliseconds; StereoDelay::set_param
     // consumes seconds and multiplies by sample rate. Both the live camelCase
@@ -163,8 +151,7 @@ type ToasterMsg =
     | { type: 'init' }
     | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
     | { type: 'dispose' }
-    | { type: 'noteOn'; pad: number; velocity: number; note?: number; sampleFrame?: number }
-    | { type: 'noteOff'; pad: number; sampleFrame?: number }
+    | ToasterNoteMessage
     | {
           type: 'scheduledHit';
           pad: number;
@@ -189,8 +176,7 @@ type ToasterMsg =
     | { type: 'resetPadDryRouting' };
 
 type ToasterQueued =
-    | { type: 'noteOn'; pad: number; velocity: number; note?: number; sampleFrame: number }
-    | { type: 'noteOff'; pad: number; sampleFrame: number }
+    | ToasterOfflineNote
     | {
           type: 'scheduledHit';
           pad: number;
@@ -218,11 +204,12 @@ class ToasterProcessor extends AudioWorkletProcessor {
     _telemetrySeqView: Int32Array | null = null;
     _lastLifecycleState = -1;
     _disposed = false;
+    _offlineNotesAdmitted = false;
 
     constructor(...args: unknown[]) {
         super();
         let wasmModule = resolveProcessorWasmModule(args[0]);
-        this.port.onmessage = (event: MessageEvent<ToasterMsg>) => {
+        this.port.onmessage = (event: MessageEvent<ToasterMsg | AdmitToasterOfflineNotes>) => {
             const msg = event.data;
             try {
                 if (msg.type === 'dispose') {
@@ -242,6 +229,8 @@ class ToasterProcessor extends AudioWorkletProcessor {
                     }
                     this._initWasm(wasmModule);
                     wasmModule = null;
+                } else if (msg.type === 'admit-offline-toaster-notes') {
+                    this._admitOfflineNotes(msg.notes);
                 } else if (this._ready && !this._faulted) {
                     this._handleMessage(msg);
                 }
@@ -259,6 +248,24 @@ class ToasterProcessor extends AudioWorkletProcessor {
                 });
             }
         };
+    }
+
+    _admitOfflineNotes(notes: ToasterOfflineNote[]): void {
+        if (this._disposed || this._faulted || !this._ready) {
+            throw new Error('Toaster offline processor is unavailable');
+        }
+        if (this._clock.started || currentFrame !== 0) {
+            throw new Error('Toaster offline notes arrived after rendering started');
+        }
+        if (this._offlineNotesAdmitted || this._queue.length > 0) {
+            throw new Error('Toaster offline notes were already queued');
+        }
+        assertToasterOfflineNoteOrder(notes);
+        // The port owns this structured clone. Adopt its ordered queue before
+        // acknowledging; processing retains the same render-quantum dispatch.
+        this._queue = notes;
+        this._offlineNotesAdmitted = true;
+        this.port.postMessage({ type: TOASTER_OFFLINE_NOTES_ADMITTED });
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
