@@ -49,10 +49,28 @@ function isRoutedToSoloedTrack(
     if (!outputTrack) {
         return false;
     }
+    if (outputTrack.disabled) {
+        return false;
+    }
     if (outputTrack.soloed && liveStripTrackIds.has(outputTrack.id)) {
         return true;
     }
     return isRoutedToSoloedTrack(outputTrack, allTracks, liveStripTrackIds, visited);
+}
+
+function restoreSavedGain(
+    trackId: string,
+    soloMode: SoloMode,
+    savedGains: Map<string, number>,
+    actions: SoloLogicAction[]
+): void {
+    if (soloMode === 'pfl' && savedGains.has(trackId)) {
+        const savedGain = savedGains.get(trackId);
+        if (savedGain !== undefined) {
+            actions.push({ type: 'setGain', trackId, gain: savedGain });
+        }
+        savedGains.delete(trackId);
+    }
 }
 
 // Authoritative solo/mute planner for the live engine. The offline exporter does
@@ -69,7 +87,7 @@ export function applySoloLogic({
     const actions: SoloLogicAction[] = [];
     const soloGatedTrackIds = new Set<string>();
     const anySoloed = tracks.some(
-        (track) => track.kind !== 'master' && track.soloed && liveStripTrackIds.has(track.id)
+        (track) => track.kind !== 'master' && !track.disabled && track.soloed && liveStripTrackIds.has(track.id)
     );
 
     for (const track of tracks) {
@@ -78,25 +96,22 @@ export function applySoloLogic({
         }
 
         if (!anySoloed) {
-            if (soloMode === 'pfl' && nextSavedGains.has(track.id)) {
-                const savedGain = nextSavedGains.get(track.id);
-                if (savedGain !== undefined) {
-                    actions.push({ type: 'setGain', trackId: track.id, gain: savedGain });
-                }
-                nextSavedGains.delete(track.id);
-            }
-            actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
+            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
+            actions.push({ type: 'setMute', trackId: track.id, muted: track.disabled || track.muted });
             continue;
         }
 
         if (track.soloSafe) {
-            actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
+            actions.push({ type: 'setMute', trackId: track.id, muted: track.disabled || track.muted });
             continue;
         }
 
         const routedToSoloed = isRoutedToSoloedTrack(track, tracks, liveStripTrackIds);
 
-        if (soloMode === 'pfl' && track.soloed) {
+        if (track.disabled) {
+            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
+            actions.push({ type: 'setMute', trackId: track.id, muted: true });
+        } else if (soloMode === 'pfl' && track.soloed) {
             if (!nextSavedGains.has(track.id)) {
                 nextSavedGains.set(track.id, track.gain);
             }
@@ -112,7 +127,7 @@ export function applySoloLogic({
         // Solo-safe and soloed tracks returned above or are explicitly audible;
         // everything else that solo is silencing is gated. Reached only while a
         // solo is engaged, so an unsoloed session gates nothing.
-        if (!track.soloed && !routedToSoloed) {
+        if ((track.disabled || !track.soloed) && !routedToSoloed) {
             soloGatedTrackIds.add(track.id);
         }
     }

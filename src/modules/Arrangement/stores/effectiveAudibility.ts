@@ -54,7 +54,9 @@ export function hasActiveSolo({
     tracks: readonly Track[];
     stripTrackIds: ReadonlySet<string>;
 }): boolean {
-    return tracks.some((track) => track.kind !== 'master' && track.soloed && stripTrackIds.has(track.id));
+    return tracks.some(
+        (track) => track.kind !== 'master' && !track.disabled && track.soloed && stripTrackIds.has(track.id)
+    );
 }
 
 export function deriveEffectiveAudibility({
