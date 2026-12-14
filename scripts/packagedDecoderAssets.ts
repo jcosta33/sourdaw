@@ -9,17 +9,21 @@ import { wasmArtifacts } from './wasm-artifacts.ts';
 /** Check the public decoder pair in a completed renderer output. */
 export function verifyPackagedDecoderAssets(outDir: string): void {
     const decoder = wasmArtifacts.packages.find((item) => item.id === 'daw-wasm-decoder');
-    if (!decoder) throw new Error('Missing daw-wasm-decoder package declaration');
+    if (!decoder) {
+        throw new Error('Missing daw-wasm-decoder package declaration');
+    }
     const manifest = wasmArtifacts.readManifest();
     for (const source of decoder.schemaSources) {
         const expected = manifest.packages[decoder.id]?.artifacts[source];
-        if (!expected) throw new Error(`Missing decoder manifest digest for ${source}`);
+        if (!expected) {
+            throw new Error(`Missing decoder manifest digest for ${source}`);
+        }
         const output = resolve(outDir, relative('public', source));
         let actual: Buffer;
         try {
             actual = readFileSync(output);
-        } catch (cause) {
-            throw new Error(`Cannot read packaged decoder asset: ${output}`, { cause });
+        } catch (error) {
+            throw new Error(`Cannot read packaged decoder asset: ${output}`, { cause: error });
         }
         const digest = `sha256:${createHash('sha256').update(actual).digest('hex')}`;
         if (digest !== expected) {
@@ -40,7 +44,9 @@ export function packagedDecoderAssets(): Plugin {
             copyPublicDir = config.build.copyPublicDir;
         },
         writeBundle() {
-            if (copyPublicDir) verifyPackagedDecoderAssets(outDir);
+            if (copyPublicDir) {
+                verifyPackagedDecoderAssets(outDir);
+            }
         },
     };
 }

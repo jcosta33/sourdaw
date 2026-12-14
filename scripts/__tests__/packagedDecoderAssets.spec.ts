@@ -15,7 +15,9 @@ const source = resolve('public/wasm/daw-wasm-decoder');
 const pair = ['daw_wasm_decoder.js', 'daw_wasm_decoder_bg.wasm'] as const;
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+    for (const root of roots.splice(0)) {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
 
 async function fixture(change?: (directory: string) => void, verify = true, mode = 'production') {
@@ -79,7 +81,8 @@ describe('packaged decoder assets', () => {
                 fixture((directory) => {
                     const path = join(directory, name);
                     const bytes = readFileSync(path);
-                    bytes[bytes.length - 1] ^= 1;
+                    const lastByteOffset = bytes.length - 1;
+                    bytes.writeUInt8(bytes.readUInt8(lastByteOffset) ^ 1, lastByteOffset);
                     writeFileSync(path, bytes);
                 })
             ).rejects.toThrow(`Packaged decoder asset differs from manifest for public/wasm/daw-wasm-decoder/${name}`);

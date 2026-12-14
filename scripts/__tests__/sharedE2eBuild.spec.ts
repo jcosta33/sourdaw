@@ -97,7 +97,8 @@ describe('shared e2e build', () => {
             const output = join(root, 'dist/wasm/daw-wasm-decoder', name);
             mkdirSync(join(root, 'dist/wasm/daw-wasm-decoder'), { recursive: true });
             const bytes = readFileSync(join(root, 'public/wasm/daw-wasm-decoder', name));
-            bytes[bytes.length - 1] ^= 1;
+            const lastByteOffset = bytes.length - 1;
+            bytes.writeUInt8(bytes.readUInt8(lastByteOffset) ^ 1, lastByteOffset);
             writeFileSync(output, bytes);
             await buildSharedE2e(root, sha, async () => {});
             await expect(prepareSharedE2e(root, sha)).rejects.toThrow(
