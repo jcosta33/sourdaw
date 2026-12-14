@@ -105,22 +105,37 @@ describe('applySoloLogic', () => {
             { type: 'setMute', trackId: 'disabled-routed', muted: true },
             { type: 'setMute', trackId: 'disabled-safe', muted: true },
         ]);
+        expect(result.soloGatedTrackIds).toEqual(new Set(['disabled-routed', 'disabled-safe']));
 
-        const savedGains = new Map([['a', 0.4]]);
+        const savedGains = new Map([
+            ['a', 0.4],
+            ['disabled-safe', 0.5],
+            ['disabled-routed', 0.6],
+        ]);
         const pflTracks = [
             TrackDummy.create({ id: 'b', soloed: true }),
+            TrackDummy.create({ id: 'bus', kind: 'bus', soloed: true }),
             TrackDummy.create({ id: 'a', disabled: true, soloed: true, gain: 0.4 }),
+            TrackDummy.create({ id: 'disabled-safe', disabled: true, soloSafe: true, gain: 0.5 }),
+            TrackDummy.create({ id: 'disabled-routed', disabled: true, outputId: 'bus', gain: 0.6 }),
         ];
         const pflResult = applySoloLogic({
             tracks: pflTracks,
             soloMode: 'pfl',
             savedGains,
-            liveStripTrackIds: new Set(['a', 'b']),
+            liveStripTrackIds: new Set(['b', 'bus', 'a', 'disabled-safe', 'disabled-routed']),
         });
 
         expect(pflResult.actions).toContainEqual({ type: 'setMute', trackId: 'a', muted: true });
         expect(pflResult.actions).toContainEqual({ type: 'setGain', trackId: 'a', gain: 0.4 });
+        expect(pflResult.actions).toContainEqual({ type: 'setMute', trackId: 'disabled-safe', muted: true });
+        expect(pflResult.actions).toContainEqual({ type: 'setGain', trackId: 'disabled-safe', gain: 0.5 });
+        expect(pflResult.actions).toContainEqual({ type: 'setMute', trackId: 'disabled-routed', muted: true });
+        expect(pflResult.actions).toContainEqual({ type: 'setGain', trackId: 'disabled-routed', gain: 0.6 });
         expect(pflResult.savedGains.has('a')).toBe(false);
+        expect(pflResult.savedGains.has('disabled-safe')).toBe(false);
+        expect(pflResult.savedGains.has('disabled-routed')).toBe(false);
+        expect(pflResult.soloGatedTrackIds).toEqual(new Set(['a', 'disabled-safe', 'disabled-routed']));
     });
 
     it('ignores solo state on disabled tracks and disabled routing buses', () => {
