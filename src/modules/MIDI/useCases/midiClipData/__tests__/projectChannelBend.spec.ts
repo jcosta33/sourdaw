@@ -294,6 +294,86 @@ describe('projectChannelBend', () => {
         ]);
     });
 
+    it('marks a carry at the anchored loop restart and keeps the recorded coordinates and range', () => {
+        const points = projectChannelBend({
+            clips: [
+                {
+                    // The clip enters at content 3, rewinds to 2, then re-enters at content 3.
+                    clip: {
+                        startBeat: 1,
+                        endBeat: 6,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: 3,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [...declareRange(0.5, 7), ...declareRange(2, 12)],
+                    pitchBends: [
+                        bend('before-loop', 1, 4096),
+                        bend('before-entry', 2.5, 2048),
+                        { ...bend('direct', 2, 1024, 2), channelScoped: true },
+                    ],
+                },
+            ],
+            frameAtBeat,
+            toBeat: 3.1,
+        });
+
+        expect(
+            points.map(({ frame, recordedBeat, value, rangeSemitones, replayedAtLoopRestart }) => [
+                frame,
+                recordedBeat,
+                value,
+                rangeSemitones,
+                replayedAtLoopRestart,
+            ])
+        ).toEqual([
+            [24_000, 0, 1024, 2, undefined],
+            [24_000, 0.5, 2048, 12, undefined],
+            [48_000, 1, 4096, 7, true],
+            [48_000, 2, 1024, 2, undefined],
+            [60_000, 2.5, 2048, 12, undefined],
+            [72_000, 2, 1024, 2, undefined],
+            [72_000, 2.5, 2048, 12, undefined],
+        ]);
+    });
+
+    it.each([
+        { phaseError: -1e-10, openingBeats: [1.9999999999, 2], restartBeats: [3.9999999999, 4] },
+        { phaseError: 1e-10, openingBeats: [2.0000000001], restartBeats: [4, 4.0000000001] },
+    ])(
+        'classifies carries when a trim sits $phaseError beats from the seam',
+        ({ phaseError, openingBeats, restartBeats }) => {
+            const startBeat = 2 + phaseError;
+            const points = projectChannelBend({
+                clips: [
+                    {
+                        clip: {
+                            startBeat,
+                            endBeat: startBeat + 4,
+                            loopOriginBeat: 0,
+                            midiOffsetBeats: startBeat + 2,
+                            loopEnabled: true,
+                            loopLength: 2,
+                        },
+                        controlChanges: [],
+                        pitchBends: [bend('before-loop', 1, 4096)],
+                    },
+                ],
+                frameAtBeat,
+            });
+
+            const opening = points.filter(({ frame }) => frame === 48_000);
+            const restart = points.filter(({ frame }) => frame === 96_000);
+            expect(opening.map(({ beat, replayedAtLoopRestart }) => [beat, replayedAtLoopRestart])).toEqual(
+                openingBeats.map((beat) => [beat, undefined])
+            );
+            expect(restart.map(({ beat, replayedAtLoopRestart }) => [beat, replayedAtLoopRestart])).toEqual(
+                restartBeats.map((beat) => [beat, true])
+            );
+        }
+    );
+
     describe('the depth a move is read against', () => {
         const clip = { startBeat: 0, endBeat: 8 };
 

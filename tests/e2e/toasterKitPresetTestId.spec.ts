@@ -220,6 +220,85 @@ async function sampleToasterAudio(page: Page, trackId: string, deviceId: string)
     );
 }
 
+declare global {
+    var toasterFolderAudioProbe: { node: AudioNode; worklet: AudioNode; analyser: AnalyserNode } | undefined;
+}
+
+async function measureToasterFolderAudio(page: Page, trackId: string, deviceId: string, pad: number, velocity: number) {
+    return page.evaluate(
+        async ({ entryPath, trackId, deviceId, pad, velocity }) => {
+            const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const strip = audio.getTrackStrip(trackId);
+            const device = strip?.deviceNodes.find((candidate) => candidate.deviceId === deviceId);
+            if (!strip || !device?.toasterControls?.ready) {
+                throw new Error('Toaster worklet is not ready');
+            }
+            const worklet = device.nodes.find((node) => node instanceof AudioWorkletNode);
+            if (!worklet) {
+                throw new Error('Mounted Toaster worklet is unavailable');
+            }
+            // A restored pad route takes the dry signal out of the device's
+            // effect mix. The folder strip receives both paths.
+            const source = strip.panNode;
+            if (!window.toasterFolderAudioProbe) {
+                const analyser = source.context.createAnalyser();
+                analyser.fftSize = 2048;
+                analyser.smoothingTimeConstant = 0;
+                source.connect(analyser);
+                window.toasterFolderAudioProbe = { node: source, worklet, analyser };
+            }
+            const probe = window.toasterFolderAudioProbe;
+            if (probe.node !== source || probe.worklet !== worklet) {
+                throw new Error('The mounted Toaster runtime changed');
+            }
+            const context = source.context;
+            if (!(context instanceof AudioContext)) {
+                throw new TypeError('Toaster is not using a live AudioContext');
+            }
+            if (context.state !== 'running') {
+                await context.resume();
+            }
+            const settled = context.currentTime + 0.25;
+            while (context.currentTime < settled) {
+                await new Promise(requestAnimationFrame);
+            }
+            const samples = new Float32Array(probe.analyser.fftSize);
+            const spectrum = new Float32Array(probe.analyser.frequencyBinCount);
+            const readPeak = () => {
+                probe.analyser.getFloatTimeDomainData(samples);
+                return samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+            };
+            const precedingPeak = readPeak();
+            device.toasterControls.noteOn(pad, velocity);
+
+            const binHz = context.sampleRate / probe.analyser.fftSize;
+            const end = context.currentTime + 0.5;
+            let peak = 0;
+            let centroidHz = 0;
+            while (context.currentTime < end) {
+                await new Promise(requestAnimationFrame);
+                const currentPeak = readPeak();
+                if (currentPeak <= peak) {
+                    continue;
+                }
+                peak = currentPeak;
+                probe.analyser.getFloatFrequencyData(spectrum);
+                let power = 0;
+                let weighted = 0;
+                for (let bin = 1; bin < spectrum.length && bin * binHz < 18000; bin++) {
+                    const binPower = 10 ** (spectrum[bin] / 10);
+                    power += binPower;
+                    weighted += binPower * bin * binHz;
+                }
+                centroidHz = power > 0 ? weighted / power : 0;
+            }
+            device.toasterControls.noteOff(pad);
+            return { peak, precedingPeak, centroidHz, sampleRate: context.sampleRate };
+        },
+        { entryPath: ENTRY, trackId, deviceId, pad, velocity }
+    );
+}
+
 type PadHit = { peak: number; earlyShare: number; lateShare: number };
 
 declare global {
@@ -994,7 +1073,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
         });
     }
 
-    test('the second Toaster replays its factory kit pick and reopens the saved kit', async ({ page }) => {
+    test('the second Toaster replays its Latin Loaf pick and cold-reopens its hand percussion', async ({
+        page,
+    }, testInfo) => {
         const first = await requireToasterProject(page);
         const close = page.getByRole('button', { name: 'Close Toaster', exact: true });
         await close.click();
@@ -1017,21 +1098,21 @@ test.describe('Toaster kit shelf and sequencer', () => {
 
         const before = await requireToasterProject(page, selection);
         const { history: beforeHistory, ...beforeProject } = before;
-        const rye = page.getByRole('button', { name: 'Load kit Rye 909', exact: true });
+        const latin = page.getByRole('button', { name: 'Load kit Latin Loaf', exact: true });
         const undo = page.getByRole('button', { name: 'Undo', exact: true });
         const redo = page.getByRole('button', { name: 'Redo', exact: true });
         expect(before.trackName).toBe('Kit history sentinel');
         expect(before.rawHasChunk).toBe(false);
         expect(before.projectedHasChunk).toBe(false);
-        await expect(rye).toHaveAttribute('aria-pressed', 'false');
+        await expect(latin).toHaveAttribute('aria-pressed', 'false');
         expect(beforeHistory.latestType).toBe('renameTrack');
 
+        const rye = page.getByRole('button', { name: 'Load kit Rye 909', exact: true });
         await rye.click();
         await expect(rye).toHaveAttribute('aria-pressed', 'true');
         await expect.poll(async () => (await readTarget())?.history.count).toBe(beforeHistory.count + 1);
-        const selected = await requireToasterProject(page, selection);
-        expect(selected.rawHasChunk).toBe(true);
-        expect(selected.raw.deviceState?.data.kit).toMatchObject({
+        const ryeSelected = await requireToasterProject(page, selection);
+        expect(ryeSelected.raw.deviceState?.data.kit).toMatchObject({
             voiceCalibration: 'balanced',
             percussionShaping: true,
             circuitCrunch: true,
@@ -1043,23 +1124,85 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 expect.objectContaining({ id: 10, engineParams: { resonator_tuning: 1, cymbal_articulation: 1 } }),
             ]),
         });
+        await undo.click();
+        await expect.poll(() => readTarget()).toEqual(before);
+
+        await latin.click();
+        await expect(latin).toHaveAttribute('aria-pressed', 'true');
+        await expect.poll(async () => (await readTarget())?.history.count).toBe(beforeHistory.count + 1);
+        const selected = await requireToasterProject(page, selection);
+        expect(selected.rawHasChunk).toBe(true);
+        expect(selected.raw.deviceState?.data.kit).toMatchObject({
+            voiceCalibration: 'balanced',
+            percussionShaping: true,
+            circuitCrunch: true,
+            modalVoicing: 'named',
+            patterns: [{ id: 'A1' }],
+        });
         expect(selected.projectedHasChunk).toBe(true);
         expect(selected.raw).toEqual(selected.projected);
+        const handPercussion = [
+            { pad: 7, name: 'Guiro', articulation: 1 },
+            { pad: 11, name: 'Cabasa', articulation: 3 },
+            { pad: 13, name: 'Shaker', articulation: 4 },
+        ];
+        const loaded = await readToasterRuntime(page, toaster.deviceId);
+        for (const { pad, name, articulation } of handPercussion) {
+            expect(loaded.state.kit.pads[pad]).toMatchObject({
+                name,
+                engineType: 'shaker',
+                engineParams: { hand_percussion_articulation: articulation },
+            });
+        }
         expect(selected.otherRows).toEqual(before.otherRows);
         expect(selected.automation).toEqual(before.automation);
         expect(selected.history.latestType).toBe('setToasterFactoryKit');
         expect(selected.history.latestGroupId).toBeTruthy();
 
-        await page.getByRole('button', { name: 'Trigger Kick', exact: true }).click();
+        await page.getByRole('button', { name: 'Trigger Guiro', exact: true }).click();
         expect(await readTarget()).toEqual(selected);
 
         await undo.click();
         await expect.poll(() => readTarget()).toEqual(before);
-        await expect(rye).toHaveAttribute('aria-pressed', 'false');
+        await expect(latin).toHaveAttribute('aria-pressed', 'false');
 
         await redo.click();
-        await expect(rye).toHaveAttribute('aria-pressed', 'true');
+        await expect(latin).toHaveAttribute('aria-pressed', 'true');
         await expect.poll(() => readTarget()).toEqual(selected);
+
+        const measureHandPercussion = async () => {
+            await expect
+                .poll(
+                    () =>
+                        page.evaluate(
+                            async ({ entryPath, trackId, deviceId }) => {
+                                const { audio }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+                                return (
+                                    audio
+                                        .getTrackStrip(trackId)
+                                        ?.deviceNodes.find((candidate) => candidate.deviceId === deviceId)
+                                        ?.toasterControls?.ready === true
+                                );
+                            },
+                            { entryPath: ENTRY, trackId: toaster.trackId, deviceId: toaster.deviceId }
+                        ),
+                    { timeout: 15_000 }
+                )
+                .toBe(true);
+            const observations = [];
+            for (const { pad, name } of handPercussion) {
+                const audio = await measureToasterFolderAudio(page, toaster.trackId, toaster.deviceId, pad, 100);
+                expect(audio.peak, `${name} after an isolated trigger`).toBeGreaterThan(
+                    Math.max(0.005, 4 * audio.precedingPeak)
+                );
+                observations.push(audio);
+            }
+            const [guiro, cabasa, shaker] = observations;
+            expect(cabasa.centroidHz).toBeGreaterThan(guiro.centroidHz * 1.25);
+            expect(shaker.centroidHz).toBeGreaterThan(guiro.centroidHz * 1.25);
+            return observations;
+        };
+        const audioBefore = await measureHandPercussion();
 
         await chooseProjectDirectory(page);
         await page.getByRole('button', { name: 'Project menu', exact: true }).click();
@@ -1069,7 +1212,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(binaries).toContainEqual({ header: 'SDAW', device: selected.raw });
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 45_000 });
+        const transport = page.getByRole('group', { name: 'Playback controls' });
+        await expect(transport).toBeVisible({ timeout: 45_000 });
         const { history, ...saved } = selected;
         await expect
             .poll(
@@ -1084,6 +1228,20 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 { timeout: 15_000 }
             )
             .toEqual({ reopened: saved, latestType: history.latestType, latestGroupId: history.latestGroupId });
+
+        await transport.getByRole('button', { name: 'Play', exact: true }).click();
+        await transport.getByRole('button', { name: 'Stop', exact: true }).click();
+        const audioAfter = await measureHandPercussion();
+        await testInfo.attach('hand-percussion-live-pcm', {
+            body: JSON.stringify({ handPercussion, audioBefore, audioAfter }),
+            contentType: 'application/json',
+        });
+        for (const [index, { name }] of handPercussion.entries()) {
+            expect(audioAfter[index].peak / audioBefore[index].peak, `${name} folder level after reopen`).toBeCloseTo(
+                1,
+                1
+            );
+        }
 
         await expect(undo).toBeEnabled();
         await undo.click();
@@ -1154,6 +1312,9 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 const kit = structuredClone(state.kit);
                 delete kit.percussionShaping;
                 delete kit.voiceCalibration;
+                for (const pad of kit.pads) {
+                    delete pad.engineParams.hand_percussion_articulation;
+                }
                 kit.pads[1].engineType = 'shaker';
                 kit.pads[4].engineType = 'rimshot';
                 await command.executeAppAction({

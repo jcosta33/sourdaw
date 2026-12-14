@@ -650,6 +650,8 @@
                 "src/modules/AiRuntime/useCases/voiceDictation/loadCachedWhisperModel.ts",
                 "crates/sourdaw-native/src/commands/store_verified_whisper_model.rs",
                 "src/modules/AiRuntime/repositories/voiceInput/whisperModelArtifact.ts",
+                "src/modules/AiRuntime/repositories/voiceInput/fetchWhisperModelBytes.ts",
+                "src/modules/AiRuntime/repositories/voiceInput/sha256WhisperModelBytes.ts",
                 "src/modules/AiRuntime/useCases/voiceInput/downloadWhisperModel.ts",
                 "src/modules/AiRuntime/repositories/voiceNativeAdapter/storeVerifiedWhisperModel.ts"
             ],
@@ -700,6 +702,7 @@
                 "src/modules/BrowserAi/repositories/modelDownloadManager.ts",
                 "src/modules/BrowserAi/repositories/readVerifiedModel.ts",
                 "src/modules/BrowserAi/repositories/sha256ArrayBuffer.ts",
+                "src/modules/BrowserAi/repositories/fetchKokoroVoiceStyle.ts",
                 "src/modules/BrowserAi/useCases/downloadModel.ts",
                 "src/modules/BrowserAi/useCases/initBrowserAi.ts",
                 "src/modules/BrowserAi/useCases/renderKokoroTts.ts",
@@ -1386,13 +1389,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:9068cc976e10f8a7824919a070eb4e5213f3e7e4466963882869417ae476938a",
+                "daw-dsp sha256:39d6c2920d81b5b5208c3c4e8df42b82f01963db6475dba56fb70429af156d31",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:c4efae4d0e5902e43174dcab30e114532ffb7958ae10fd39eadc68b0c94c5a7a"
+                "scoring sha256:7577a63b6d8df799d7f65dedc66e990a6ac27abf59cbeb154483683bf5afe937"
             ],
             "digests": [
-                "sha256:ec234468fa70f7767aee3b87f5edb9d7130586d3071410b043d07315254be5d8:public/wasm/manifest.json"
+                "sha256:5476b8a23dd4bd5aab35bf1ccb0176ef0593f797ef0338074752751eca901c89:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1724,7 +1727,7 @@
                 "crates/daw-plugin-host/src/clap_host.rs",
                 "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx",
                 "src/modules/WorkspaceShell/presentations/components/MobileGate.tsx",
-                "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+                "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
                 "src/modules/WorkspaceShell/presentations/views/StatusBar.tsx"
             ],
             "sources": [
@@ -1943,7 +1946,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "ec234468fa70f7767aee3b87f5edb9d7130586d3071410b043d07315254be5d8"
+            "sha256": "5476b8a23dd4bd5aab35bf1ccb0176ef0593f797ef0338074752751eca901c89"
         }
     ],
     "externalReferences": [
@@ -1994,22 +1997,22 @@
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions/categories/general"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/issues"
         },
         {

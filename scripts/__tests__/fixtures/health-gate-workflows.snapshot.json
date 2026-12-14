@@ -530,7 +530,7 @@
       },
       "heavy-gate": {
         "name": "HeavyGate",
-        "if": "${{ always() }}",
+        "if": "${{ !cancelled() }}",
         "needs": [
           "e2e",
           "e2e-report",
@@ -541,7 +541,7 @@
         "steps": [
           {
             "name": "Require selected browser jobs to succeed",
-            "if": "${{ always() }}",
+            "if": "${{ !cancelled() }}",
             "env": {
               "RESULTS": "${{ toJSON(needs) }}",
               "MATRIX": "${{ inputs.matrix }}",
@@ -1691,7 +1691,7 @@
       },
       "validation-gate": {
         "name": "Validation result",
-        "if": "${{ always() }}",
+        "if": "${{ !cancelled() }}",
         "needs": [
           "decide",
           "static",
@@ -1716,7 +1716,7 @@
         "steps": [
           {
             "name": "Require selected validation jobs to succeed",
-            "if": "${{ always() }}",
+            "if": "${{ !cancelled() }}",
             "env": {
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
