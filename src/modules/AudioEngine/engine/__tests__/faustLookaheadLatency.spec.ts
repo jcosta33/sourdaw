@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
@@ -17,14 +17,22 @@ vi.mock('../../useCases/deviceResolvers/createFaustDeviceNode', () => ({
 }));
 
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { getFaustModuleLatencyMs, registerBuiltinFaustDSP } from '#/modules/PluginHost/useCases';
+import {
+    getFaustModuleLatencyMs,
+    isFaustModule as matchesFaustModule,
+    registerBuiltinFaustDSP,
+} from '#/modules/PluginHost/useCases';
 
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
+import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { externalLatencyRegistry } from '../../useCases/latencyCompensation/compensation/externalLatencyRegistry';
 import { getCompensationDelay } from '../../useCases/latencyCompensation/compensation/getCompensationDelay';
 import { getTrackLatency } from '../../useCases/latencyCompensation/compensation/getTrackLatency';
-import { findWasmDescriptor } from '../wasmDeviceRegistry';
+import { createDeviceReadinessDiagnostics } from '../deviceReadinessDiagnostics';
+import { TrackNode } from '../TrackNode';
 
 /**
  * The Brick-Wall Limiter's look-ahead is a real delay line in the compiled
@@ -61,21 +69,34 @@ function faustDeviceNodeResult() {
     };
 }
 
-/** Create one Faust device through the registry, exactly as TrackNode does. */
+class FakeAudioWorkletNode {
+    port = { postMessage: vi.fn(), close: vi.fn(), onmessage: null };
+    connect = vi.fn();
+    disconnect = vi.fn();
+}
+
+let track: TrackNode | undefined;
+
+/** Create one Faust device through the live track's registry lookup. */
 async function createFaustDevice(deviceId: string, deviceType: string): Promise<void> {
     faustNodeMocks.createFaustDeviceNode.mockResolvedValue(faustDeviceNodeResult());
-    const descriptor = findWasmDescriptor(deviceType);
-    if (!descriptor) {
-        throw new Error(`no wasm descriptor matches ${deviceType}`);
-    }
-    const { loadPromise } = descriptor.create({
-        context: createMockAudioContext() as unknown as AudioContext,
-        collaborators: engineDeviceCollaborators,
-        deviceId,
-        deviceType,
-        onLoaded: vi.fn(),
+    const context = createMockAudioContext();
+    const slot = createEngineDeviceCollaborators(matchesFaustModule);
+    slot.setUseCaseCollaborators(engineDeviceCollaborators);
+    track = new TrackNode('master', {
+        context: context as unknown as AudioContext,
+        masterGainNode: context.createGain() as unknown as GainNode,
+        getBusGainNode: () => undefined,
+        getTrackGainNode: () => undefined,
+        getSendsForTrack: () => [],
+        pendingDevicePromises: new Set(),
+        readinessDiagnostics: createDeviceReadinessDiagnostics(),
+        collaborators: slot.collaborators,
     });
-    await loadPromise;
+    expect(track.addDevice(deviceId, deviceType)).toBe(true);
+    const loads = track.capturePendingDeviceLoads();
+    expect(loads).toHaveLength(1);
+    await Promise.all(loads.map(({ promise }) => promise));
 }
 
 /** A limiter on `master`, and a `dry` track that bypasses it. */
@@ -105,9 +126,17 @@ function twoTrackProject(): void {
 describe('Brick-Wall Limiter look-ahead reaches plugin-delay compensation', () => {
     beforeEach(() => {
         registerBuiltinFaustDSP();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode);
         mockTrackStore.value = null;
         externalLatencyRegistry.clear();
         faustNodeMocks.createFaustDeviceNode.mockReset();
+    });
+
+    afterEach(() => {
+        track?.dispose();
+        track = undefined;
+        vi.unstubAllGlobals();
     });
 
     it('declares the same delay the DSP implements', () => {

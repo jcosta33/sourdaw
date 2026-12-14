@@ -611,7 +611,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/agentGraphBoundary.spec.ts",
-                    "digest": "d7391dc043a520765fb4363aedb7e2c3d697ee545cb1b53dbfcd8ca1c4e6250e"
+                    "digest": "726019991d8a851006a5222c608b2f3154570bb61bacb285bcb6715e411e2c1e"
                 },
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/singleAudioContextInvariant.spec.ts",

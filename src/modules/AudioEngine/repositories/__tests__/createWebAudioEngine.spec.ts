@@ -11,12 +11,11 @@ import {
 import { notifyUser } from '../../../../utils/Notification/notifyUser';
 import { AdjustmentBusNode } from '../../engine/AdjustmentBusNode';
 import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected } from '../../engine/TrackNode';
-import { inputMonitoringSession } from '../audioRecorder/inputMonitoringSession';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
+import { inputMonitoringSession } from '../audioRecorder/inputMonitoringSession';
 
 import type { AudioEngine, BuiltinDeviceNode } from '../../models/AudioEngineState';
 import type {
