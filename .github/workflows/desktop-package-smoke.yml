@@ -127,7 +127,21 @@ jobs:
         env:
           SOURDAW_NSIS_DEFAULT_LIFECYCLE: hosted-package-smoke
         shell: bash
-        run: node scripts/smokeDesktopPackage.ts nsis "$RUNNER_TEMP/desktop-package-smoke" --nsis-default-lifecycle
+        run: |
+          node --input-type=module - "$RUNNER_TEMP/desktop-package-smoke" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
+          import { runDefaultNsisSmoke } from './scripts/smokeDesktopPackage.ts';
+          const run = (binary, args) => {
+            const result = spawnSync(binary, args, { stdio: 'inherit', timeout: 300000, shell: false });
+            if (result.error) throw result.error;
+            assert.equal(result.status, 0, 'NSIS process failed');
+          };
+          await runDefaultNsisSmoke(process.argv[2], {
+            install: (candidate) => run(candidate, ['/S']),
+            uninstall: (uninstaller) => run(uninstaller, ['/currentuser', '/S']),
+          });
+          NODE
 
       - name: Launch the macOS DMG or installed Windows package and scan the fixture
         if: runner.os != 'Linux'

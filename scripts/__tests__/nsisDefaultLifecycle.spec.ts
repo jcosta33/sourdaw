@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 
-import { admitDefaultLifecycle, OBSERVE, validateRegistration } from '../nsisDefaultLifecycle.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { parseDocument } from 'yaml';
+
+import { admitDefaultLifecycle, OBSERVE, runOwnedLifecycle, validateRegistration } from '../nsisDefaultLifecycle.ts';
 
 const env = {
     GITHUB_ACTIONS: 'true',
@@ -62,5 +65,70 @@ describe('default NSIS lifecycle admission', () => {
         const missing = observation(true);
         missing.entries = missing.entries.filter((entry) => entry.kind !== 'install' || entry.hive !== 'CurrentUser');
         expect(() => validateRegistration(missing, root, true)).toThrow();
+    });
+});
+
+describe('default NSIS lifecycle evidence', () => {
+    it('dispatches the dedicated lifecycle from the hosted workflow', () => {
+        const workflow = parseDocument(readFileSync('.github/workflows/desktop-package-smoke.yml', 'utf8')).toJS();
+        const step = workflow.jobs.packages.steps.find(
+            (entry: { name?: string }) => entry.name === 'Verify default Windows NSIS install and uninstall'
+        );
+        expect(step.run).toContain('await runDefaultNsisSmoke(process.argv[2], {');
+        expect(step.run).toContain("install: (candidate) => run(candidate, ['/S'])");
+        expect(step.run).toContain("uninstall: (uninstaller) => run(uninstaller, ['/currentuser', '/S'])");
+    });
+
+    it('requires launch between owned install and removal and rejects leftovers', async () => {
+        const events: string[] = [];
+        let installed = false;
+        let leaveFiles = false;
+        let now = 0;
+        const probes = {
+            observe: () => ({ ...observation(installed), unsafe: false }),
+            exists: async () => installed || leaveFiles,
+            regular: async () => {
+                events.push('regular');
+            },
+            now: () => now,
+            delay: async () => {
+                now += 31_000;
+            },
+        };
+        const effects = {
+            install: () => {
+                events.push('install');
+                installed = true;
+            },
+            uninstall: () => {
+                events.push('uninstall');
+                installed = false;
+            },
+        };
+        const launch = async () => {
+            events.push('launch');
+            return true as const;
+        };
+        await expect(
+            runOwnedLifecycle('candidate', root, observation(false).programs, launch, effects, probes)
+        ).resolves.toEqual({ launchAndQuit: true, removal: true });
+        expect(events).toEqual(['install', 'regular', 'regular', 'launch', 'regular', 'uninstall']);
+        events.length = 0;
+        await expect(
+            runOwnedLifecycle(
+                'candidate',
+                root,
+                observation(false).programs,
+                vi.fn<() => Promise<true>>(),
+                effects,
+                probes
+            )
+        ).rejects.toThrow('packed launch');
+        expect(events).not.toContain('uninstall');
+        installed = false;
+        leaveFiles = true;
+        await expect(
+            runOwnedLifecycle('candidate', root, observation(false).programs, launch, effects, probes)
+        ).rejects.toThrow('did not remove');
     });
 });

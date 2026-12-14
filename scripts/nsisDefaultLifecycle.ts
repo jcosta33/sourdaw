@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { lstat, stat } from 'node:fs/promises';
 import { win32 } from 'node:path';
 
@@ -160,16 +160,62 @@ async function regular(path: string): Promise<void> {
     assert.equal((await stat(path)).nlink, 1, `hard-linked executable: ${path}`);
 }
 
-function run(binary: string, args: string[]): void {
-    const result = spawnSync(binary, args, { stdio: 'inherit', timeout: TIMEOUT, shell: false });
-    if (result.error !== undefined) throw result.error;
-    assert.equal(result.status, 0, `process failed: ${binary}`);
+export type LifecycleEffects = {
+    install: (candidate: string) => void;
+    uninstall: (uninstaller: string) => void;
+};
+type LifecycleProbes = {
+    observe: () => Observation;
+    exists: (path: string) => Promise<boolean>;
+    regular: (path: string) => Promise<void>;
+    delay: () => Promise<void>;
+    now: () => number;
+};
+
+export async function runOwnedLifecycle(
+    candidate: string,
+    root: string,
+    programs: string,
+    inspect: (binary: string, root: string) => Promise<true>,
+    effects: LifecycleEffects,
+    probes: LifecycleProbes
+): Promise<{ launchAndQuit: true; removal: true }> {
+    effects.install(candidate);
+    const executable = win32.join(root, 'Sourdaw.exe');
+    const uninstaller = win32.join(root, 'Uninstall Sourdaw.exe');
+    await probes.regular(executable);
+    await probes.regular(uninstaller);
+    let current = probes.observe();
+    assert.equal(current.programs, programs, 'known folder changed');
+    assert.equal(current.unsafe, false, 'reparse point in install path');
+    validateRegistration(current, root, true);
+    const launch = await inspect(executable, root);
+    assert.equal(launch, true, 'packed launch and quit did not complete');
+    await probes.regular(uninstaller);
+    current = probes.observe();
+    assert.equal(current.programs, programs, 'known folder changed');
+    assert.equal(current.unsafe, false, 'reparse point in install path');
+    validateRegistration(current, root, true);
+    effects.uninstall(uninstaller);
+    const deadline = probes.now() + 30_000;
+    while (true) {
+        const after = probes.observe();
+        assert.equal(after.programs, programs, 'known folder changed');
+        assert.equal(after.unsafe, false, 'reparse point in install path');
+        if (!(await probes.exists(root)) && after.entries.every((entry) => !entry.exists)) {
+            validateRegistration(after, root, false);
+            return { launchAndQuit: true, removal: true };
+        }
+        assert(probes.now() < deadline, 'uninstall did not remove the program and registrations');
+        await probes.delay();
+    }
 }
 
 export async function defaultNsisLifecycle(
     candidate: string,
-    inspect: (binary: string, root: string) => Promise<void>
-): Promise<void> {
+    inspect: (binary: string, root: string) => Promise<true>,
+    effects: LifecycleEffects
+): Promise<{ launchAndQuit: true; removal: true }> {
     admitDefaultLifecycle(process.platform, process.arch, process.env);
     const before = observe();
     const local = process.env.LOCALAPPDATA;
@@ -180,7 +226,6 @@ export async function defaultNsisLifecycle(
     assert.equal(before.programs, win32.join(local, 'Programs'), 'unexpected known folder');
     assert.equal(before.unsafe, false, 'reparse point in install path');
     const root = win32.join(before.programs, 'Sourdaw');
-    // Programs can be absent on a fresh machine; validate every existing ancestor.
     let ancestor = before.programs;
     while (!(await exists(ancestor))) {
         const parent = win32.dirname(ancestor);
@@ -190,30 +235,11 @@ export async function defaultNsisLifecycle(
     await noReparse(ancestor);
     assert.equal(await exists(root), false, 'default install root already exists');
     validateRegistration(before, root, false);
-    run(candidate, ['/S']);
-    await regular(win32.join(root, 'Sourdaw.exe'));
-    await regular(win32.join(root, 'Uninstall Sourdaw.exe'));
-    let current = observe();
-    assert.equal(current.programs, before.programs, 'known folder changed');
-    assert.equal(current.unsafe, false, 'reparse point in install path');
-    validateRegistration(current, root, true);
-    await inspect(win32.join(root, 'Sourdaw.exe'), root);
-    await regular(win32.join(root, 'Uninstall Sourdaw.exe'));
-    current = observe();
-    assert.equal(current.programs, before.programs, 'known folder changed');
-    assert.equal(current.unsafe, false, 'reparse point in install path');
-    validateRegistration(current, root, true);
-    run(win32.join(root, 'Uninstall Sourdaw.exe'), ['/currentuser', '/S']);
-    const deadline = Date.now() + 30_000;
-    while (true) {
-        const after = observe();
-        assert.equal(after.programs, before.programs, 'known folder changed');
-        assert.equal(after.unsafe, false, 'reparse point in install path');
-        if (!(await exists(root)) && after.entries.every((entry) => !entry.exists)) {
-            validateRegistration(after, root, false);
-            return;
-        }
-        assert(Date.now() < deadline, 'uninstall did not remove the program and registrations');
-        await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    return runOwnedLifecycle(candidate, root, before.programs, inspect, effects, {
+        observe,
+        exists,
+        regular,
+        delay: () => new Promise((resolve) => setTimeout(resolve, 500)),
+        now: Date.now,
+    });
 }
