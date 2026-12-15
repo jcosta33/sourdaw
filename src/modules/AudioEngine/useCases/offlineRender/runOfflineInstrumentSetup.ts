@@ -92,9 +92,9 @@ export async function runOfflineInstrumentSetup({
     // The caller's cancellation aborts the same controller the deadline uses,
     // keeping the deadline independent: whichever fires first wins, and a
     // caller signal that never fires leaves the deadline exactly as it was.
-    const callerAborts = () => {
+    function callerAborts(): void {
         controller.abort();
-    };
+    }
     signal?.addEventListener('abort', callerAborts);
     try {
         await invokeOfflineInstrumentSetup({ device, port, applyPatch, prepare }, controller.signal);
