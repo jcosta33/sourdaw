@@ -477,6 +477,43 @@ async function registerPortsChangedListener(onMidiMessage: WebMidiMessageCallbac
     }
 }
 
+type CommitStartupNativeSelectionInput = {
+    portId: string;
+    expectedSelectionGeneration: number;
+};
+
+function commitStartupNativeSelection({
+    portId,
+    expectedSelectionGeneration,
+}: CommitStartupNativeSelectionInput): void {
+    if (expectedSelectionGeneration === webMidiRuntime.selectionGeneration) {
+        // Never persist from init — same rule as the Web MIDI path.
+        // The one exception is `settleLegacyPersistedId` in `initWebMidi`: a
+        // dead all-digits value was written by an old init that persisted from
+        // init, and only settling it stops it from re-resolving to nothing on
+        // every launch after this one.
+        setState({ selectedInputId: portId }, { persistSelection: false });
+    }
+}
+
+type LogStartupNativeOpenErrorInput = {
+    initGeneration: number;
+    expectedSelectionGeneration: number;
+    error: unknown;
+};
+
+function logStartupNativeOpenError({
+    initGeneration,
+    expectedSelectionGeneration,
+    error,
+}: LogStartupNativeOpenErrorInput): void {
+    if (isCurrentInit(initGeneration) && expectedSelectionGeneration === webMidiRuntime.selectionGeneration) {
+        // The enumeration succeeded and is already published; one port that
+        // refused to open must not take the whole MIDI surface down with it.
+        logger.warn('[MIDI] Failed to open startup MIDI input:', error);
+    }
+}
+
 type InitWebMidiInput = {
     onMidiMessage: WebMidiMessageCallback;
 };
@@ -584,30 +621,13 @@ export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<
                     if (!isCurrentInit(initGeneration)) {
                         return false;
                     }
-                    if (expectedSelectionGeneration !== webMidiRuntime.selectionGeneration) {
-                        return true;
-                    }
-                    // Never persist from init — same rule as the Web MIDI path.
-                    // The one exception is `settleLegacyPersistedId` above: a
-                    // dead all-digits value was written by an old init that
-                    // persisted from init, and only settling it stops it from
-                    // re-resolving to nothing on every launch after this one.
-                    setState({ selectedInputId: targetPort.id }, { persistSelection: false });
+                    commitStartupNativeSelection({ portId: targetPort.id, expectedSelectionGeneration });
                 } catch (error) {
-                    if (!isCurrentInit(initGeneration)) {
-                        return false;
-                    }
-                    if (expectedSelectionGeneration !== webMidiRuntime.selectionGeneration) {
-                        return true;
-                    }
-                    // The enumeration succeeded and is already published; one
-                    // port that refused to open must not take the whole MIDI
-                    // surface down with it.
-                    logger.warn('[MIDI] Failed to open startup MIDI input:', error);
+                    logStartupNativeOpenError({ initGeneration, expectedSelectionGeneration, error });
                 }
             }
 
-            return true;
+            return isCurrentInit(initGeneration);
         } catch (error) {
             if (!isCurrentInit(initGeneration)) {
                 return false;

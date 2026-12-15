@@ -1521,9 +1521,10 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     return Promise.resolve([{ index: 0, id: 'port-b', name: 'Port B' }]);
                 }
                 if (command === 'open_midi_input') {
-                    return pendingBoundary === 'open_midi_input'
-                        ? tick1OpenDeferred.promise
-                        : Promise.resolve('Port B');
+                    if (pendingBoundary === 'open_midi_input') {
+                        return tick1OpenDeferred.promise;
+                    }
+                    return Promise.resolve('Port B');
                 }
                 return Promise.resolve(undefined);
             });
