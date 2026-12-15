@@ -909,6 +909,8 @@ The code that builds and drives live runtime objects: graph nodes, WASM-backed d
 - Worklets and workers never import it (`worklets-no-module-runtime-imports`, `workers-no-module-runtime-imports`).
 - `runtime/` is a reserved name that the presentation, worklet, worker, model, event, and layer-purity rules list beside `engine/`. New runtime code goes in `engine/`.
 
+A one-shot worker client retires on reply, send failure, crash, unreadable message, or a timeout or abort supplied by the caller. First settlement clears its timer and handlers and terminates it once. Callers own authorization to apply a result to project state.
+
 ### `worklets/`
 
 Code that executes on the audio rendering thread inside an `AudioWorkletGlobalScope`.
