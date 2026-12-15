@@ -48,7 +48,12 @@ function toJsonValue(value: unknown, label: string): JsonValue {
     if (isPlainObject(value)) {
         const result: { [key: string]: JsonValue } = {};
         for (const [key, entry] of Object.entries(value)) {
-            result[key] = toJsonValue(entry, label);
+            Object.defineProperty(result, key, {
+                value: toJsonValue(entry, label),
+                enumerable: true,
+                configurable: true,
+                writable: true,
+            });
         }
         return result;
     }

@@ -638,6 +638,18 @@ describe('relandDependabotPr precondition and failure handling', () => {
         );
         expect(pkgScripts.calls).toContain(`resetMerge:${pkgScripts.laneRoot}`);
 
+        const pkgProtoScripts = fakePort({
+            listStagedEntries: () => [stagedEntry('package.json')],
+            readHeadFile: () =>
+                '{"name":"sourdaw","scripts":{"build":"vite build"},"dependencies":{"lodash":"4.17.20"}}\n',
+            readStagedFile: () =>
+                '{"name":"sourdaw","scripts":{"build":"vite build","__proto__":{"evil":"x"}},"dependencies":{"lodash":"4.17.21"}}\n',
+        });
+        expect(() =>
+            relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, pkgProtoScripts.port)
+        ).toThrow(/disallowed change to package\.json field scripts/);
+        expect(pkgProtoScripts.calls).toContain(`resetMerge:${pkgProtoScripts.laneRoot}`);
+
         const cargoBuild = fakePort({
             listStagedEntries: () => [stagedEntry('crates/daw-dsp/Cargo.toml')],
             readHeadFile: () => '[package]\nname = "daw-dsp"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0"\n',
@@ -779,6 +791,14 @@ describe('manifest field validation and raw git parsers', () => {
 
         const duplicateKeyPkg = '{"dependencies":{"a":"1"},"dependencies":{"a":"2"}}';
         expect(() => assertAllowedManifestEdit('package.json', basePkg, duplicateKeyPkg)).toThrow(/duplicate key/);
+
+        const protoScriptsPkg =
+            '{"name":"sourdaw","version":"1.0.0","scripts":{"build":"vite build","__proto__":{"evil":"x"}},"dependencies":{"lodash":"4.17.21"},"pnpm":{"overrides":{"lodash":"4.17.20"},"hooks":{"readPackage":"noop"}}}';
+        expect(() => assertAllowedManifestEdit('package.json', basePkg, protoScriptsPkg)).toThrow(/field scripts/);
+
+        const protoPnpmPkg =
+            '{"name":"sourdaw","version":"1.0.0","scripts":{"build":"vite build"},"dependencies":{"lodash":"4.17.21"},"pnpm":{"overrides":{"lodash":"4.17.20"},"hooks":{"readPackage":"noop"},"__proto__":{"evil":"x"}}}';
+        expect(() => assertAllowedManifestEdit('package.json', basePkg, protoPnpmPkg)).toThrow(/field pnpm\.__proto__/);
     });
 
     it('allows dependency-only edits in Cargo.toml and crates/*/Cargo.toml and rejects non-dependency tables', () => {
@@ -1548,7 +1568,110 @@ describe('real local git repository integration', () => {
         }
     }, 20_000);
 
-    it('isolates baseShellPort.fetchPullRequestHead and listStagedEntries from ambient GIT_* and GIT_CONFIG_GLOBAL overrides', () => {
+    it('clears .git/sequencer and worktree state on multi-commit cherry-pick conflict so subsequent cherry-picks succeed', () => {
+        const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-reland-seq-')));
+        scratchRoots.push(workspace);
+        const remote = join(workspace, 'origin.git');
+        const primary = join(workspace, 'primary');
+        const mainWork = join(workspace, 'main-work');
+        const dependabotWork = join(workspace, 'dependabot-work');
+        const cleanWork = join(workspace, 'clean-work');
+
+        const gitEnv: NodeJS.ProcessEnv = {
+            ...githubAuthorizationGitEnv(),
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_AUTHOR_NAME: 'Fixture',
+            GIT_AUTHOR_EMAIL: 'fixture@example.test',
+            GIT_COMMITTER_NAME: 'Fixture',
+            GIT_COMMITTER_EMAIL: 'fixture@example.test',
+        };
+        const gitAt = (cwd: string, args: string[]) =>
+            execFileSync('git', args, { cwd, encoding: 'utf8', env: gitEnv }).trim();
+
+        execFileSync('git', ['init', '--bare', '-b', 'main', remote], { env: gitEnv });
+        execFileSync('git', ['clone', remote, primary], { env: gitEnv });
+        writeFixtureFile(primary, '.gitignore', '.agents/worktrees/\n');
+        writeFixtureFile(primary, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\nline: base\n');
+        writeFixtureFile(primary, 'README.md', 'base\n');
+        gitAt(primary, ['add', '.']);
+        gitAt(primary, ['commit', '-m', 'chore: base']);
+        gitAt(primary, ['push', 'origin', 'main']);
+
+        // Dependabot PR has 2 commits; commit 1 conflicts with main, leaving .git/sequencer during cherry-pick.
+        execFileSync('git', ['clone', remote, dependabotWork], { env: gitEnv });
+        writeFixtureFile(dependabotWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\nline: dependabot-1\n');
+        gitAt(dependabotWork, ['add', 'pnpm-lock.yaml']);
+        gitAt(dependabotWork, ['commit', '-m', 'Bump lodash step 1']);
+        writeFixtureFile(dependabotWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\nline: dependabot-2\n');
+        gitAt(dependabotWork, ['add', 'pnpm-lock.yaml']);
+        gitAt(dependabotWork, ['commit', '-m', 'Bump lodash step 2']);
+        const conflictPrSha = gitAt(dependabotWork, ['rev-parse', 'HEAD']);
+        gitAt(dependabotWork, ['push', 'origin', 'HEAD:refs/pull/5700/head']);
+
+        // Intervening conflicting commit on main.
+        execFileSync('git', ['clone', remote, mainWork], { env: gitEnv });
+        writeFixtureFile(mainWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\nline: main-conflict\n');
+        gitAt(mainWork, ['add', 'pnpm-lock.yaml']);
+        gitAt(mainWork, ['commit', '-m', 'chore: main lock bump']);
+        gitAt(mainWork, ['push', 'origin', 'main']);
+
+        // Clean follow-up commit reachable in remote for subsequent cherry-pick check.
+        execFileSync('git', ['clone', remote, cleanWork], { env: gitEnv });
+        writeFixtureFile(cleanWork, 'README.md', 'clean follow-up\n');
+        gitAt(cleanWork, ['add', 'README.md']);
+        gitAt(cleanWork, ['commit', '-m', 'docs: clean follow-up']);
+        const cleanSha = gitAt(cleanWork, ['rev-parse', 'HEAD']);
+        gitAt(cleanWork, ['push', 'origin', 'HEAD:refs/pull/5701/head']);
+
+        const mapRemoteArgs = (args: string[]) => args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+        const baseShellPort = shellPort(
+            (_command, args, options) => {
+                const output = execFileSync('git', mapRemoteArgs(args), {
+                    cwd: options?.cwd ?? primary,
+                    encoding: 'utf8',
+                    env: { ...gitEnv, ...options?.env },
+                });
+                return options?.trim === false ? output : output.trim();
+            },
+            (_command, args, options) => {
+                execFileSync('git', mapRemoteArgs(args), {
+                    cwd: options?.cwd ?? primary,
+                    encoding: 'utf8',
+                    env: { ...gitEnv, ...options?.env },
+                });
+            },
+            primary
+        );
+
+        const port: RelandDependabotPort = {
+            ...baseShellPort,
+            inspectPullRequest: () => sampleDependabotPr({ number: 5700, headSha: conflictPrSha }),
+            prepareRootNpm: () => undefined,
+            prepareServerNpm: () => undefined,
+            prepareCargo: () => undefined,
+            restampDependencyBump: () => ({ ok: true, output: '' }),
+            checkReleaseInventory: () => undefined,
+            commitChanges: () => 'f'.repeat(40),
+            log: () => undefined,
+        };
+
+        expect(() =>
+            relandDependabotPr({ prNumber: 5700, model: 'glm-5.3', type: 'build', slug: 'dependabot-5700-seq' }, port)
+        ).toThrow(/cherry-pick failed/);
+
+        const lanePath = join(primary, '.agents', 'worktrees', 'build--dependabot-5700-seq');
+        const laneGitDir = gitAt(lanePath, ['rev-parse', '--absolute-git-dir']);
+        expect(existsSync(join(laneGitDir, 'sequencer'))).toBe(false);
+        expect(existsSync(join(laneGitDir, 'CHERRY_PICK_HEAD'))).toBe(false);
+        expect(gitAt(lanePath, ['status', '--porcelain'])).toBe('');
+
+        baseShellPort.fetchPullRequestHead(lanePath, 5701, cleanSha);
+        expect(() => baseShellPort.cherryPickNoCommit(lanePath, [cleanSha])).not.toThrow();
+        expect(readFileSync(join(lanePath, 'README.md'), 'utf8')).toBe('clean follow-up\n');
+    }, 20_000);
+
+    it('isolates shellPort and all collaborators when ambient GIT_* and GIT_CONFIG_GLOBAL are poisoned before construction', () => {
         const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-reland-env-iso-')));
         scratchRoots.push(workspace);
         const remote = join(workspace, 'origin.git');
@@ -1571,8 +1694,9 @@ describe('real local git repository integration', () => {
 
         execFileSync('git', ['init', '--bare', '-b', 'main', remote], { env: cleanEnv });
         execFileSync('git', ['clone', remote, primary], { env: cleanEnv });
+        writeFixtureFile(primary, '.gitignore', '.agents/worktrees/\n');
         writeFixtureFile(primary, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
-        gitAt(primary, ['add', 'pnpm-lock.yaml']);
+        gitAt(primary, ['add', '.']);
         gitAt(primary, ['commit', '-m', 'chore: base']);
         gitAt(primary, ['push', 'origin', 'main']);
 
@@ -1603,28 +1727,8 @@ describe('real local git repository integration', () => {
         );
 
         const mapRemoteArgs = (args: string[]) => args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
-        // Deliberately do NOT mask ambient env in this wrapper so options.env isolation is genuinely exercised.
-        const baseShellPort = shellPort(
-            (_command, args, options) => {
-                const output = execFileSync('git', mapRemoteArgs(args), {
-                    cwd: options?.cwd ?? primary,
-                    encoding: 'utf8',
-                    env: options?.env,
-                });
-                return options?.trim === false ? output : output.trim();
-            },
-            (_command, args, options) => {
-                execFileSync('git', mapRemoteArgs(args), {
-                    cwd: options?.cwd ?? primary,
-                    encoding: 'utf8',
-                    env: options?.env,
-                });
-            },
-            primary
-        );
-
-        writeFixtureFile(primary, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n# lane-staged\n');
-        gitAt(primary, ['add', 'pnpm-lock.yaml']);
+        const observedGitEnvs: Array<{ op: string; env: NodeJS.ProcessEnv | undefined }> = [];
+        const observedNodeRuns: Array<{ script: string; env: NodeJS.ProcessEnv | undefined }> = [];
 
         const saved = {
             GIT_COMMON_DIR: process.env.GIT_COMMON_DIR,
@@ -1638,10 +1742,79 @@ describe('real local git repository integration', () => {
             process.env.GIT_WORK_TREE = poisonedRepo;
             process.env.GIT_CONFIG_GLOBAL = poisonedConfig;
 
-            expect(() => baseShellPort.fetchPullRequestHead(primary, 5600, headSha)).not.toThrow();
-            expect(baseShellPort.listStagedEntries(primary)).toEqual([
+            // Deliberately do NOT mask ambient env in this wrapper so shellPort isolation is genuinely exercised.
+            const baseShellPort = shellPort(
+                (command, args, options) => {
+                    observedGitEnvs.push({ op: `capture:${command}:${args[0] ?? ''}`, env: options?.env });
+                    const output = execFileSync('git', mapRemoteArgs(args), {
+                        cwd: options?.cwd ?? primary,
+                        encoding: 'utf8',
+                        env: options?.env,
+                    });
+                    return options?.trim === false ? output : output.trim();
+                },
+                (command, args, options) => {
+                    if (command === 'node') {
+                        observedNodeRuns.push({ script: args[0] ?? '', env: options?.env });
+                        return;
+                    }
+                    observedGitEnvs.push({ op: `run:${command}:${args[0] ?? ''}`, env: options?.env });
+                    execFileSync('git', mapRemoteArgs(args), {
+                        cwd: options?.cwd ?? primary,
+                        encoding: 'utf8',
+                        env: options?.env,
+                    });
+                },
+                primary
+            );
+
+            baseShellPort.openLanePort.fetchMain();
+            const lanePath = join(primary, '.agents', 'worktrees', 'build--dependabot-5600-iso');
+            baseShellPort.openLanePort.ensureWorktreeParent(lanePath);
+            baseShellPort.openLanePort.worktreeAdd(lanePath, 'build/dependabot-5600-iso');
+            baseShellPort.openLanePort.stampAuthorIdentity(lanePath);
+
+            baseShellPort.fetchPullRequestHead(lanePath, 5600, headSha);
+            const mergeBase = baseShellPort.resolveMergeBase(lanePath, headSha);
+            const commits = baseShellPort.listNonMergeCommits(lanePath, mergeBase, headSha);
+            baseShellPort.cherryPickNoCommit(lanePath, commits);
+            expect(baseShellPort.listStagedEntries(lanePath)).toEqual([
                 expect.objectContaining({ status: 'M', newMode: '100644', path: 'pnpm-lock.yaml' }),
             ]);
+
+            baseShellPort.prepareRootNpm(lanePath);
+            baseShellPort.prepareServerNpm(lanePath);
+            baseShellPort.prepareCargo(lanePath);
+            expect(baseShellPort.restampDependencyBump(lanePath)).toEqual({ ok: true, output: '' });
+            baseShellPort.checkReleaseInventory(lanePath);
+            const commitSha = baseShellPort.commitChanges(lanePath, ['pnpm-lock.yaml'], 'build(deps): bump lodash');
+            expect(commitSha).toMatch(/^[0-9a-f]{40}$/);
+
+            expect(observedGitEnvs.length).toBeGreaterThan(0);
+            for (const entry of observedGitEnvs) {
+                expect(entry.env?.GIT_DIR).toBeUndefined();
+                expect(entry.env?.GIT_COMMON_DIR).toBeUndefined();
+                expect(entry.env?.GIT_WORK_TREE).toBeUndefined();
+                expect(entry.env?.GIT_CONFIG_GLOBAL).toBe('/dev/null');
+            }
+            const sharedConfigWrite = observedGitEnvs.find((entry) => entry.op === 'run:git:config');
+            expect(sharedConfigWrite?.env?.LC_ALL).toBe('C');
+
+            expect(observedNodeRuns.map((entry) => entry.script)).toEqual([
+                'scripts/resourceGuard.ts',
+                'scripts/resourceGuard.ts',
+                'scripts/resourceGuard.ts',
+                'scripts/restampDependencyBump.ts',
+                'scripts/checkReleaseInventory.ts',
+                'scripts/gitCheckpoint.ts',
+                'scripts/gitCheckpoint.ts',
+            ]);
+            for (const entry of observedNodeRuns) {
+                expect(entry.env?.GIT_DIR).toBeUndefined();
+                expect(entry.env?.GIT_COMMON_DIR).toBeUndefined();
+                expect(entry.env?.GIT_WORK_TREE).toBeUndefined();
+                expect(entry.env?.GIT_CONFIG_GLOBAL).toBe('/dev/null');
+            }
         } finally {
             for (const [key, value] of Object.entries(saved)) {
                 if (value === undefined) {

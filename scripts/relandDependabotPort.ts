@@ -32,8 +32,10 @@ export type StagedDiffEntry = {
     oldPath?: string;
 };
 
-function isolatedGitEnv(): NodeJS.ProcessEnv {
-    return tokenFreeGitEnv(githubAuthorizationGitEnv(process.env));
+function isolatedGitEnv(extraEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    return tokenFreeGitEnv(
+        githubAuthorizationGitEnv(extraEnv === undefined ? process.env : { ...process.env, ...extraEnv })
+    );
 }
 
 export type DependabotPullRequest = {
@@ -322,9 +324,11 @@ function runHasDiff(lanePath: string, mergeBase: string, headSha: string, run: t
 }
 
 function runRestampChild(lanePath: string, run: typeof spawnRun): RestampResult {
+    const env = isolatedGitEnv();
     if (run === spawnRun) {
         const result = spawnSync(trustedChildExecutable('node', process.env), ['scripts/restampDependencyBump.ts'], {
             cwd: lanePath,
+            env,
             encoding: 'utf8',
             shell: false,
             maxBuffer: 64 * 1024 * 1024,
@@ -336,7 +340,7 @@ function runRestampChild(lanePath: string, run: typeof spawnRun): RestampResult 
         return { ok: result.status === 0, output };
     }
     try {
-        run('node', ['scripts/restampDependencyBump.ts'], { cwd: lanePath });
+        run('node', ['scripts/restampDependencyBump.ts'], { cwd: lanePath, env });
         return { ok: true, output: '' };
     } catch (error) {
         return { ok: false, output: error instanceof Error ? error.message : String(error) };
@@ -386,7 +390,7 @@ function prepareRootNpmInLane(lanePath: string, run: typeof spawnRun): void {
             '--frozen-lockfile',
             '--ignore-scripts',
         ],
-        { cwd: lanePath }
+        { cwd: lanePath, env: isolatedGitEnv() }
     );
 }
 
@@ -406,7 +410,7 @@ function prepareServerNpmInLane(lanePath: string, run: typeof spawnRun): void {
             'ci',
             '--ignore-scripts',
         ],
-        { cwd: lanePath }
+        { cwd: lanePath, env: isolatedGitEnv() }
     );
 }
 
@@ -424,7 +428,7 @@ function prepareCargoInLane(lanePath: string, run: typeof spawnRun): void {
             'fetch',
             '--locked',
         ],
-        { cwd: lanePath }
+        { cwd: lanePath, env: isolatedGitEnv() }
     );
 }
 
@@ -452,11 +456,12 @@ function commitChangesInLane(
     capture: typeof spawnCapture,
     run: typeof spawnRun
 ): string {
-    run('node', ['scripts/gitCheckpoint.ts', 'add', '--', ...paths], { cwd: lanePath });
-    run('node', ['scripts/gitCheckpoint.ts', 'commit', '-m', subject], { cwd: lanePath });
+    const env = isolatedGitEnv();
+    run('node', ['scripts/gitCheckpoint.ts', 'add', '--', ...paths], { cwd: lanePath, env });
+    run('node', ['scripts/gitCheckpoint.ts', 'commit', '-m', subject], { cwd: lanePath, env });
     return capture('git', ['rev-parse', '--verify', 'HEAD^{commit}'], {
         cwd: lanePath,
-        env: isolatedGitEnv(),
+        env,
     });
 }
 
@@ -469,7 +474,20 @@ export function shellPort(
         (command, args, directory) => capture(command, args, { cwd: directory, env: isolatedGitEnv() }),
         cwd
     );
-    const openLanePort = openLaneShellPort(capture, run, cwd);
+    const isolatedCapture: typeof spawnCapture = (command, args, options) => {
+        if (command === 'git') {
+            return capture(command, args, { ...options, env: isolatedGitEnv(options?.env) });
+        }
+        return capture(command, args, options);
+    };
+    const isolatedRun: typeof spawnRun = (command, args, options) => {
+        if (command === 'git') {
+            run(command, args, { ...options, env: isolatedGitEnv(options?.env) });
+            return;
+        }
+        run(command, args, options);
+    };
+    const openLanePort = openLaneShellPort(isolatedCapture, isolatedRun, cwd);
 
     return {
         inspectPullRequest: (prNumber) => {
@@ -491,7 +509,9 @@ export function shellPort(
             });
         },
         resetMerge: (lanePath) => {
-            run('git', [...GIT_SAFE_CONFIG_FLAGS, 'reset', '--merge'], { cwd: lanePath, env: isolatedGitEnv() });
+            const env = isolatedGitEnv();
+            run('git', [...GIT_SAFE_CONFIG_FLAGS, 'cherry-pick', '--quit'], { cwd: lanePath, env });
+            run('git', [...GIT_SAFE_CONFIG_FLAGS, 'reset', '--merge'], { cwd: lanePath, env });
         },
         listStagedEntries: (lanePath) => listStagedEntriesInLane(lanePath, capture),
         readHeadFile: (lanePath, path) => readGitObjectInLane(lanePath, `HEAD:${path}`, capture),
@@ -502,7 +522,7 @@ export function shellPort(
         prepareCargo: (lanePath) => prepareCargoInLane(lanePath, run),
         restampDependencyBump: (lanePath) => runRestampChild(lanePath, run),
         checkReleaseInventory: (lanePath) => {
-            run('node', ['scripts/checkReleaseInventory.ts'], { cwd: lanePath });
+            run('node', ['scripts/checkReleaseInventory.ts'], { cwd: lanePath, env: isolatedGitEnv() });
         },
         listChangedFiles: (lanePath) => {
             const raw = capture(
