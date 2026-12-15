@@ -24,6 +24,61 @@ function hasCapturedPrefix(
     );
 }
 
+function hasBufferSuffix(buffer: RecordedControllerBuffer | undefined): boolean {
+    if (!buffer) {
+        return false;
+    }
+    return buffer.notes.length > 0 || buffer.cc.length > 0 || buffer.pitchBend.length > 0;
+}
+
+function clearMatchingSeeds(clipId: string, seeds: readonly (readonly unknown[] | undefined)[]): void {
+    const state = recordedControllerTakeState;
+    for (const [index, map] of [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].entries()) {
+        if (map.get(clipId) === seeds[index]) {
+            map.delete(clipId);
+        }
+    }
+}
+
+function isCommitOwnerValid(input: {
+    clipId: string;
+    root: ReturnType<typeof captureProjectRootIdentity>;
+    buffer: RecordedControllerBuffer | undefined;
+    currentBuffer: RecordedControllerBuffer | undefined;
+    carried: ReturnType<typeof recordedControllerTakeState.carriedOverClips.get>;
+}): boolean {
+    const state = recordedControllerTakeState;
+    if (captureProjectRootIdentity() !== input.root) {
+        return false;
+    }
+    if (input.buffer !== undefined && input.currentBuffer !== input.buffer) {
+        return false;
+    }
+    if (state.committedClipIds.has(input.clipId)) {
+        return false;
+    }
+    return state.carriedOverClips.get(input.clipId) === input.carried;
+}
+
+function finalizeBufferState(
+    clipId: string,
+    carried: ReturnType<typeof recordedControllerTakeState.carriedOverClips.get>,
+    hasSuffix: boolean
+): void {
+    const state = recordedControllerTakeState;
+    if (!hasSuffix) {
+        state.buffers.delete(clipId);
+    }
+    if (carried) {
+        state.carriedOverClips.delete(clipId);
+    }
+    if (carried || hasSuffix) {
+        state.openedClipIds.delete(clipId);
+    } else {
+        state.committedClipIds.add(clipId);
+    }
+}
+
 /** Plan once; publication alone consumes this captured owner's runtime prefix. */
 export function prepareRecordedControllersCommit(input: Parameters<typeof planRecordedControllers>[0]) {
     const clipId = input.clip.id;
@@ -35,6 +90,7 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
     const bendIds = buffer?.pitchBend.map((row) => row.id) ?? [];
     const seeds = [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].map((map) => map.get(clipId));
     const rows = structuredClone(planRecordedControllers(input));
+    state.preparedCommitClipIds.add(clipId);
     let finished = false;
 
     async function finish(): Promise<void> {
@@ -42,35 +98,19 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
             return;
         }
         finished = true;
+        const currentBuffer = state.buffers.get(clipId);
         if (
-            captureProjectRootIdentity() !== root ||
-            state.buffers.get(clipId) !== buffer ||
-            state.carriedOverClips.get(clipId) !== carried
+            !isCommitOwnerValid({ clipId, root, buffer, currentBuffer, carried }) ||
+            !hasCapturedPrefix(currentBuffer, ccIds, bendIds)
         ) {
             return;
         }
-        if (!hasCapturedPrefix(buffer, ccIds, bendIds)) {
-            return;
-        }
-        buffer?.cc.splice(0, ccIds.length);
-        buffer?.pitchBend.splice(0, bendIds.length);
-        const hasSuffix = !!buffer && (buffer.cc.length > 0 || buffer.pitchBend.length > 0);
-        if (!hasSuffix) {
-            state.buffers.delete(clipId);
-        }
-        if (carried) {
-            state.carriedOverClips.delete(clipId);
-        }
-        if (carried || hasSuffix) {
-            state.openedClipIds.delete(clipId);
-        } else {
-            state.committedClipIds.add(clipId);
-        }
-        for (const [index, map] of [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].entries()) {
-            if (map.get(clipId) === seeds[index]) {
-                map.delete(clipId);
-            }
-        }
+        state.preparedCommitClipIds.delete(clipId);
+        currentBuffer?.cc.splice(0, ccIds.length);
+        currentBuffer?.pitchBend.splice(0, bendIds.length);
+        const hasSuffix = hasBufferSuffix(currentBuffer);
+        finalizeBufferState(clipId, carried, hasSuffix);
+        clearMatchingSeeds(clipId, seeds);
         if (hasSuffix && transportStore.value?.isRecording !== true) {
             await endRecordedControllerTake();
         }

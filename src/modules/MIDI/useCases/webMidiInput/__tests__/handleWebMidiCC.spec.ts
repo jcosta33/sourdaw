@@ -1114,6 +1114,7 @@ describe('handleWebMidiCC', () => {
                 ...dependencies,
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: () => {},
+                bufferRecordedMidiNote: () => {},
                 getSynthParamsForTrack: () => ({ release: 0.3 }),
                 processRealtimeMidiInput: async () => [],
                 stepRecordNoteOff: () => {},

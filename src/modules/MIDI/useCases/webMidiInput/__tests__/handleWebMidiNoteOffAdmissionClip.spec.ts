@@ -60,7 +60,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 
+const { activeRecordingRef } = await import('#/modules/Arrangement/stores');
 const { handleWebMidiNoteOff } = await import('../handleWebMidiNoteOff');
+const { recordedControllerTakeState } = await import('../../../repositories/webMidi/recordedControllerTakeState');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 
 type HandleWebMidiNoteOffDependencies = Parameters<typeof handleWebMidiNoteOff._factory>[0];
@@ -99,6 +101,7 @@ function make_dependencies(
             velocity: 100,
         }),
         appendRecordedMidiNote: () => {},
+        bufferRecordedMidiNote: () => {},
         getSynthParamsForTrack: () => ({ release: 0.3 }),
         processRealtimeMidiInput: async () => [],
         stepRecordNoteOff: () => {},
@@ -128,6 +131,15 @@ function admitNote(startBeat: number): void {
 // processed.
 describe('handleWebMidiNoteOff recorded-note destination clip', () => {
     beforeEach(() => {
+        activeRecordingRef.current = [];
+        recordedControllerTakeState.buffers.clear();
+        recordedControllerTakeState.openedClipIds.clear();
+        recordedControllerTakeState.committedClipIds.clear();
+        recordedControllerTakeState.carriedOverClips.clear();
+        recordedControllerTakeState.preparedCommitClipIds.clear();
+        recordedControllerTakeState.heldPedalSeeds.clear();
+        recordedControllerTakeState.bendRangeSeeds.clear();
+        recordedControllerTakeState.heldWheelSeeds.clear();
         activeNotes.clear();
         channelToNote.clear();
         get_track_strip.mockReset();
@@ -190,11 +202,13 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
 
     it('commits a note to the clip holding its admitted onset, not the clip containing the playhead at release', async () => {
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 2, duration: 2, velocity: 100 }));
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 // The delayed note-off is processed after the playhead has
                 // crossed the seam into clip-late.
                 playheadPositionRef: { current: 6 },
@@ -204,7 +218,8 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
 
         await fn(0, 60, 0);
 
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-early' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-early' }));
         // Clip-relative beat 2 against clip-early's media origin (0); the
         // clip-late origin (4) would clamp the note to 0 in the wrong clip.
         expect(create_midi_note).toHaveBeenCalledWith(60, 2, expect.any(Number), 100);
@@ -212,11 +227,13 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
 
     it('keeps a note admitted before a loop wrap in the clip it was admitted in', async () => {
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 3.5, duration: 2, velocity: 100 }));
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 getTransportStoreValue: () => ({
                     isRecording: true,
                     overdubEnabled: true,
@@ -234,7 +251,8 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
 
         await fn(0, 60, 0);
 
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-late' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-late' }));
         // Clip-relative beat 3.5 against clip-late's media origin (4).
         expect(create_midi_note).toHaveBeenCalledWith(60, 3.5, expect.any(Number), 100);
     });
@@ -246,6 +264,7 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
     // seam instead of landing in [0, 4).
     it('selects the destination clip on the latency-compensated onset storage records', async () => {
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 3.92, duration: 2, velocity: 100 }));
         // 0.05 s at 120 BPM rewinds the heard onset 4.02 to beat 3.92.
         audio_clock.baseLatency = 0.05;
@@ -253,6 +272,7 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
             make_dependencies({
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 // The raw playhead beat at note-on sits past the seam; the
                 // musician's compensated onset does not.
                 playheadPositionRef: { current: 4.02 },
@@ -262,7 +282,8 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
 
         await fn(0, 60, 0);
 
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-early' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-early' }));
         // Clip-relative beat 3.92 against clip-early's media origin (0); the
         // clip-late origin (4) would clamp the note to 0 in the wrong clip.
         expect(create_midi_note).toHaveBeenCalledWith(60, expect.closeTo(3.92, 6), expect.any(Number), 100);
@@ -275,12 +296,14 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
     // beats late in clip-late.
     it('files an onset that lands before every clip into the first clip, the nearest in time', async () => {
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 0, duration: 2, velocity: 100 }));
         audio_clock.baseLatency = 0.05;
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 playheadPositionRef: { current: 0.02 },
             })
         );
@@ -288,7 +311,8 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
 
         await fn(0, 60, 0);
 
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-early' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-early' }));
         // The clip-relative store cannot hold a negative beat, so the note
         // clamps at 0 inside the clip it was filed into.
         expect(create_midi_note).toHaveBeenCalledWith(60, 0, expect.any(Number), 100);
@@ -296,9 +320,11 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
 
     it('files an onset that lands inside a gap between clips into the nearer neighbor', async () => {
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 getTrackStoreState: () => ({
                     tracks: [
                         {
@@ -321,7 +347,8 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
 
         // Beat 3.5 sits in the gap: 1.5 beats from clip-head's end, 2.5 from
         // clip-tail's start. The last-clip fallback answered clip-tail.
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-head' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-head' }));
     });
 
     // #4869 — the loop rescue keys on the region either coordinate puts the
@@ -330,6 +357,7 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
     // cost the note its loop clip.
     it('keeps the loop rescue for a compensated onset rewound before loopStart while the raw onset was inside the region', async () => {
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 4.02, duration: 2, velocity: 100 }));
         // 0.05 s at 120 BPM rewinds the heard onset 4.02 to beat 3.92, ahead
         // of the loop region [4, 8).
@@ -338,6 +366,7 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
             make_dependencies({
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 getTransportStoreValue: () => ({
                     isRecording: true,
                     overdubEnabled: true,
@@ -369,7 +398,8 @@ describe('handleWebMidiNoteOff recorded-note destination clip', () => {
         // The loop's clips contain no beat 3.92; the nearest one in time is
         // the region's first clip. The old fallback answered clip-loop-b, the
         // track's last.
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-loop-a' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-loop-a' }));
         // Clip-relative: 3.92 against clip-loop-a's media origin (4) is
         // negative, so the store clamps at 0.
         expect(create_midi_note).toHaveBeenCalledWith(60, 0, expect.any(Number), 100);

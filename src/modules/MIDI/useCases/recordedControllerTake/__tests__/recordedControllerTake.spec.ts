@@ -60,6 +60,7 @@ const { midiStore } = await import('../../../stores/midiStore');
 const { heldPedalState } = await import('../../../repositories/webMidi/heldPedalState');
 const { recordedControllerTakeState } = await import('../../../repositories/webMidi/recordedControllerTakeState');
 const { bufferRecordedMidiCC } = await import('../bufferRecordedMidiCC');
+const { bufferRecordedMidiNote } = await import('../bufferRecordedMidiNote');
 const { bufferRecordedMidiPitchBend } = await import('../bufferRecordedMidiPitchBend');
 const { beginRecordedControllerTake } = await import('../beginRecordedControllerTake');
 const { endRecordedControllerTake } = await import('../endRecordedControllerTake');
@@ -815,6 +816,45 @@ describe('recorded controller take', () => {
             expect(recordedControllerTakeState.buffers.size).toBe(0);
             expect(midiStore.set).not.toHaveBeenCalled();
             expect(mocks.executeAppAction).not.toHaveBeenCalled();
+        });
+
+        it('lands buffered overdub notes together with controllers in one appendOverdubControllers action', async () => {
+            beginTake();
+            setLiveClips(CLIP, 'existing-clip');
+            const note = { id: 'overdub-note-1', pitch: 64, startBeat: 1, duration: 0.5, velocity: 100, channel: 0 };
+            bufferRecordedMidiNote({ clipId: 'existing-clip', note });
+            bufferRecordedMidiCC({ clipId: 'existing-clip', row: { controller: 1, value: 80, beat: 1, channel: 0 } });
+
+            await endRecordedControllerTake();
+
+            expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
+            const [action] = mocks.executeAppAction.mock.calls[0] ?? [];
+            if (action?.type !== 'appendOverdubControllers') {
+                throw new Error('expected appendOverdubControllers action');
+            }
+            expect(action.payload.clips[0]?.notes).toEqual([note]);
+            expect(action.payload.clips[0]?.cc).toHaveLength(1);
+            expect(mocks.midi.value?.notesByClipId['existing-clip']).toEqual([note]);
+            expect(bare(mocks.midi.value?.ccByClipId['existing-clip'])).toEqual([
+                { controller: 1, value: 80, beat: 1, channel: 0 },
+            ]);
+        });
+
+        it('lands a notes-only overdub pass when no controllers or bends were recorded', async () => {
+            beginTake();
+            setLiveClips(CLIP, 'existing-clip');
+            const note = { id: 'overdub-note-only', pitch: 67, startBeat: 2, duration: 1, velocity: 90, channel: 0 };
+            bufferRecordedMidiNote({ clipId: 'existing-clip', note });
+
+            await endRecordedControllerTake();
+
+            expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
+            const [action] = mocks.executeAppAction.mock.calls[0] ?? [];
+            if (action?.type !== 'appendOverdubControllers') {
+                throw new Error('expected appendOverdubControllers action');
+            }
+            expect(action.payload.clips).toEqual([{ clipId: 'existing-clip', notes: [note], cc: [], pitchBend: [] }]);
+            expect(mocks.midi.value?.notesByClipId['existing-clip']).toEqual([note]);
         });
     });
 });

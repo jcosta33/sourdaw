@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     defaultTransportState,
     playheadPositionRef,
@@ -155,6 +156,7 @@ function make_dependencies(
             velocity: 100,
         }),
         appendRecordedMidiNote: () => {},
+        bufferRecordedMidiNote: () => {},
         bufferRecordedMidiCC: () => {},
         bufferRecordedMidiPitchBend: () => {},
         getSynthParamsForTrack: () => ({ release: 0.3 }),
@@ -178,6 +180,7 @@ const LIVE_DISPATCH_FRAME = 96_128;
 const LIVE_DISPATCH_TIME = LIVE_DISPATCH_FRAME / 48_000;
 describe('handleWebMidiNoteOff', () => {
     beforeEach(() => {
+        activeRecordingRef.current = ['clip-1', 'clip-punch'];
         activeNotes.clear();
         channelToNote.clear();
         get_track_strip.mockReset();
@@ -185,6 +188,10 @@ describe('handleWebMidiNoteOff', () => {
         audio_clock.currentTime = 2;
         audio_clock.baseLatency = 0;
         audio_clock.outputLatency = 0;
+    });
+
+    afterEach(() => {
+        activeRecordingRef.current = [];
     });
 
     it('should append recorded notes through the MIDI-owned append use case', async () => {
@@ -995,12 +1002,15 @@ describe('handleWebMidiNoteOff', () => {
         // Two abutting clips share beat 8. An inclusive end bound makes both
         // ranges match, so `find` returns whichever is first in array order —
         // here the clip that has already ended.
+        activeRecordingRef.current = [];
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 0, duration: 2, velocity: 100 }));
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 getTransportStoreValue: () => ({
                     isRecording: true,
                     overdubEnabled: true,
@@ -1036,7 +1046,8 @@ describe('handleWebMidiNoteOff', () => {
 
         await fn(0, 60, 0);
 
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-late' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-late' }));
         // Clip-relative origin follows the resolved clip: beat 8 minus the
         // late clip's start (0), not minus the early clip's start (8).
         expect(create_midi_note).toHaveBeenCalledWith(60, 0, expect.any(Number), 100);
@@ -1612,6 +1623,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
     }
 
     beforeEach(() => {
+        activeRecordingRef.current = ['clip-1', 'clip-punch'];
         activeNotes.clear();
         channelToNote.clear();
         resetChannelControllerState();
@@ -1621,6 +1633,10 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         audio_clock.outputLatency = 0;
         recorded = [];
         setUp();
+    });
+
+    afterEach(() => {
+        activeRecordingRef.current = [];
     });
 
     it('keeps direct member gestures at their admitted onset and offsets while predecessor release waits', async () => {

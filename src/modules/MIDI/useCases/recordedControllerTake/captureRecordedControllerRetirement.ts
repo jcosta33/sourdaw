@@ -36,6 +36,7 @@ export function captureRecordedControllerRetirement(clipId: string, createOwner 
         state.openedClipIds.delete(clipId);
         state.committedClipIds.delete(clipId);
         state.carriedOverClips.delete(clipId);
+        state.preparedCommitClipIds.delete(clipId);
         for (const [index, map] of [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].entries()) {
             if (map.get(clipId) === seeds[index]) {
                 map.delete(clipId);

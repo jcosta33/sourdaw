@@ -1,14 +1,17 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import { isMidiTransformDevice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { readBeatAtSamples } from '#/modules/Transport/stores';
 import { DEFAULT_NOTE_VELOCITY } from '#/utils/midiData';
 
+import { type MidiNote } from '../../models/MidiNote';
 import { createWebMidiNoteKey, type ActiveNoteData } from '../../models/WebMidiTypes';
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { memberExpressionGeneration } from '../../repositories/webMidi/memberExpressionGeneration';
 import { pendingYeastRelease } from '../../repositories/webMidi/pendingYeastRelease';
 import { type RealtimeMidiEvent } from '../../repositories/webMidi/realtimeMidiProcessorState';
+import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
 import { releaseActiveToasterNote } from '../../repositories/webMidi/releaseActiveToasterNote';
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
@@ -28,6 +31,14 @@ import { voiceYeastNoteOn } from './voiceYeastNoteOn';
 import { withRecordedNoteExpression } from './withRecordedNoteExpression';
 
 const { getRecordingMidiAdmission, retireRecordingMidiAdmission } = recordingMidiAdmissionPort;
+
+function isOpenedRecordingClip(clipId: string): boolean {
+    const { openedClipIds, committedClipIds, carriedOverClips, preparedCommitClipIds } = recordedControllerTakeState;
+    if (committedClipIds.has(clipId) || carriedOverClips.has(clipId) || preparedCommitClipIds.has(clipId)) {
+        return false;
+    }
+    return activeRecordingRef.current.includes(clipId) || openedClipIds.has(clipId);
+}
 
 /** Whether a key still held went through this Yeast on this instrument track. */
 function isYeastRouteHeld(instrumentTrackId: string, yeastDeviceId: string): boolean {
@@ -456,11 +467,14 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         // The note keeps the channel it sounded on, so stored playback bends it
         // only by that channel's recorded wheel, as the live input did.
         const channelNote = { ...midiNote, channel: noteData.channel };
-        if (!getMpeEnabled()) {
-            deps.appendRecordedMidiNote({ clipId, note: channelNote });
-            return;
+        let recordedNote: MidiNote = channelNote;
+        if (getMpeEnabled()) {
+            recordedNote = withRecordedNoteExpression(channelNote, noteData, secondsToBeats);
         }
-        const recordedNote = withRecordedNoteExpression(channelNote, noteData, secondsToBeats);
-        deps.appendRecordedMidiNote({ clipId, note: recordedNote });
+        if (isOpenedRecordingClip(clipId)) {
+            deps.appendRecordedMidiNote({ clipId, note: recordedNote });
+        } else {
+            deps.bufferRecordedMidiNote({ clipId, note: recordedNote });
+        }
     };
 });
