@@ -263,6 +263,8 @@ it.each(['c-major', 'silent', 'noise'])(
 
 it('settles a pending analysis on abort and terminates once despite a late worker error', async () => {
     const controller = new AbortController();
+    const added = vi.spyOn(controller.signal, 'addEventListener');
+    const removed = vi.spyOn(controller.signal, 'removeEventListener');
     const terminate = vi.fn();
     const postMessage = vi.fn();
     class PendingWorker {
@@ -281,9 +283,11 @@ it('settles a pending analysis on abort and terminates once despite a late worke
         const result = detectKeyAsync('c-major', controller.signal);
         expect(postMessage).toHaveBeenCalledOnce();
         expect(terminate).not.toHaveBeenCalled();
+        expect(added).toHaveBeenCalledWith('abort', expect.any(Function));
         controller.abort();
         worker.onerror();
         await expect(result).resolves.toBeNull();
+        expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0]?.[1]);
         expect(terminate).toHaveBeenCalledOnce();
     } finally {
         vi.unstubAllGlobals();
