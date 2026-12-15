@@ -67,9 +67,11 @@ vi.mock('#/infra/store/useStoreSelector', async (importOriginal) => {
             selector: (state: unknown) => unknown,
             equality?: (a: unknown, b: unknown) => boolean
         ) =>
-            store === fermenterTelemetry
-                ? actual.useStoreSelector(fermenterTelemetry, selector, equality)
-                : selector(storeState.value),
+            actual.useStoreSelector(
+                fermenterTelemetry,
+                (state) => selector(store === fermenterTelemetry ? state : storeState.value),
+                equality
+            ),
     };
 });
 
