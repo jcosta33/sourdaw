@@ -15,6 +15,7 @@ import {
     wait_for_workspace_ready,
 } from './e2eUtils';
 import { attach_first_paint_console, first_paint_boot_progress } from './firstPaintDiagnostics';
+
 import type { FirstPaintBootProgress } from './firstPaintDiagnostics';
 
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
