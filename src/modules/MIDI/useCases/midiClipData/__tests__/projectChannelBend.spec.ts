@@ -405,6 +405,53 @@ describe('projectChannelBend', () => {
         expect(points.filter(({ value }) => value === -1024).map(({ beat }) => beat)).toEqual([2.05, 4.05]);
     });
 
+    it('places interior sub-SAME_BEAT_TOLERANCE pitch bends on both +1e-10 and -1e-10 trims without dropping them', () => {
+        const positiveTrimStart = 2 + 1e-10;
+        const positivePoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: positiveTrimStart,
+                        endBeat: positiveTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: positiveTrimStart + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('interior', 2 + 5e-11, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(positivePoints.filter((point) => point.beat === point.recordedBeat).map((point) => point.beat)).toEqual([
+            4.00000000005, 6.00000000005,
+        ]);
+
+        const negativeTrimStart = 2 - 1e-10;
+        const negativePoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: negativeTrimStart,
+                        endBeat: negativeTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: 0,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('interior', 5e-11, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(negativePoints.map((point) => [point.beat, point.recordedBeat])).toEqual([
+            [1.99999999995, 1.99999999995],
+            [3.99999999995, 3.99999999995],
+        ]);
+    });
+
     describe('the depth a move is read against', () => {
         const clip = { startBeat: 0, endBeat: 8 };
 

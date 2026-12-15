@@ -1,3 +1,4 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { isPedalControllerLift } from '#/utils/pianoPedalController';
 
 import { type MidiTakeSourceSnapshot } from '../../events/midiClipDataSnapshots';
@@ -346,7 +347,7 @@ function resolvePreFlattenClosingLine(
     );
     const lastVisibleEnd = Math.min(lastRepeat.endBeat - beatOffset, readEnd);
     const granted =
-        lastRepeat.endBeat === fragmentEndBeat &&
+        Math.abs(lastRepeat.endBeat - fragmentEndBeat) <= LOOP_MODULO_NOISE_TOLERANCE &&
         lastVisibleStart < lastVisibleEnd &&
         Math.abs(lastVisibleEnd + beatOffset - fragmentEndBeat) <= SAME_BEAT_TOLERANCE;
     return { granted, lastVisibleEnd };

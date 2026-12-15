@@ -3318,8 +3318,8 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
 
-        // 2. Non-dyadic trailing float-overshoot repeat emitting controls: [0.2, 1.1) loopLength 0.3 has Repeat 3
-        // starting at 0.2 + 0.9 = 1.0999999999999999 < 1.1, which emits carried CC 64 pre-flatten -> refuse.
+        // 2. Sub-SAME_BEAT_TOLERANCE trailing repeat (> LOOP_MODULO_NOISE_TOLERANCE) emitting controls:
+        // [0.2, 1.1 + 5e-10) loopLength 0.3 has Repeat 3 starting at 1.1 < 1.1 + 5e-10, emitting carried CC 64 pre-flatten -> refuse.
         const overshootEmittingSource = {
             sourceClipId: 'orig-overshoot-emit',
             rows: {
@@ -3347,29 +3347,22 @@ describe('prepareMidiClipFanOutState', () => {
                         targetClipId: 'frag-overshoot-emit',
                         frozenSource: overshootEmittingSource,
                         fragmentStartBeat: 0.2,
-                        fragmentEndBeat: 1.1,
+                        fragmentEndBeat: 1.1 + 5e-10,
                         loopEnabled: true,
                         loopLength: 0.3,
                     },
                 ],
             })
         ).toBeNull();
-        // Positive control: the exact same geometry with empty controls passes isFrozenMidiTakeSource and flattens.
+        // Exact decimal multiple [0.2, 1.1) drops the 1.11e-16 float-overshoot repeat and flattens losslessly.
         expect(
             prepareMidiClipFanOutState({
                 sourceClipIds: ['host-clip'],
                 copies: [
                     {
                         sourceClipId: 'host-clip',
-                        targetClipId: 'frag-overshoot-empty',
-                        frozenSource: {
-                            ...overshootEmittingSource,
-                            rows: {
-                                notes: { present: false, value: [] },
-                                controlChanges: { present: false, value: [] },
-                                pitchBends: { present: false, value: [] },
-                            },
-                        },
+                        targetClipId: 'frag-overshoot-exact',
+                        frozenSource: overshootEmittingSource,
                         fragmentStartBeat: 0.2,
                         fragmentEndBeat: 1.1,
                         loopEnabled: true,
@@ -7657,40 +7650,41 @@ describe('prepareMidiClipFanOutState', () => {
     });
 
     it('checks dropped trailing repeats for note and bend-owner parity and guards closing-line endBeat and non-empty span', () => {
-        // 1. Finding 1 Input 1 (phantom note fabricated on sub-tolerance dropped trailing repeat):
-        // Fragment [0.3, 0.9), loopLength 0.3 has Repeat 2 [0.8999999999999999, 0.9) (span 1.11e-16 <= tol).
-        // Pre-flatten emits 2 notes (0.3, 0.6), post-flatten fabricates a 3rd note-on at 0.8999999999999999 -> null.
+        // 1. Sub-noise trailing overshoot on [0.3, 0.9), loopLength 0.3 drops the 1.11e-16 Repeat 2:
+        // both pre-flatten and post-flatten emit only 2 notes (0.3, 0.6) with no phantom 3rd note -> lossless.
         midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
-        expect(
-            prepareMidiClipFanOutState({
-                sourceClipIds: ['clip-src'],
-                copies: [
-                    {
+        const trailingExactPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-src'],
+            copies: [
+                {
+                    sourceClipId: 'clip-src',
+                    targetClipId: 'frag-trailing-phantom',
+                    frozenSource: {
                         sourceClipId: 'clip-src',
-                        targetClipId: 'frag-trailing-phantom',
-                        frozenSource: {
-                            sourceClipId: 'clip-src',
-                            sourceEntryBeat: 0.2,
-                            sourceEndBeat: 0.5,
-                            phaseHeadBeat: 0.5,
-                            passLengthBeats: 0.3,
-                            rows: {
-                                notes: {
-                                    present: true,
-                                    value: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.1, velocity: 100 }],
-                                },
-                                controlChanges: { present: false, value: [] },
-                                pitchBends: { present: false, value: [] },
+                        sourceEntryBeat: 0.2,
+                        sourceEndBeat: 0.5,
+                        phaseHeadBeat: 0.5,
+                        passLengthBeats: 0.3,
+                        rows: {
+                            notes: {
+                                present: true,
+                                value: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.1, velocity: 100 }],
                             },
+                            controlChanges: { present: false, value: [] },
+                            pitchBends: { present: false, value: [] },
                         },
-                        fragmentStartBeat: 0.3,
-                        fragmentEndBeat: 0.9,
-                        loopEnabled: true,
-                        loopLength: 0.3,
                     },
-                ],
-            })
-        ).toBeNull();
+                    fragmentStartBeat: 0.3,
+                    fragmentEndBeat: 0.9,
+                    loopEnabled: true,
+                    loopLength: 0.3,
+                },
+            ],
+        });
+        expect(trailingExactPlan).not.toBeNull();
+        const trailingExactData = trailingExactPlan!.next.clips.find((c) => c.clipId === 'frag-trailing-phantom')!.data;
+        expect(trailingExactData.notes.value.map((n) => [n.pitch, n.startBeat, n.duration])).toEqual([[60, 0, 0.1]]);
+        expect(trailingExactData.controlChanges.value).toEqual([]);
 
         // 2. Finding 1 Input 2 (bend-owner inversion on sub-tolerance dropped trailing repeat):
         // Clip A [0, 4 + 5e-10), loopLength 4 has Repeat 1 [4, 4 + 5e-10) in droppedTrailingRepeats.
@@ -7752,9 +7746,9 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
 
-        // 3. Finding 2 (`resolvePreFlattenClosingLine`: `lastRepeat.endBeat === fragmentEndBeat &&`):
-        // Repeat 2 [1.2, 1.2000000000000028) is dropped; Repeat 1 ends at 1.2 !== fragmentEndBeat while
-        // `lastVisibleEnd + beatOffset === 101.2 + (-100) === 1.2000000000000028`. Must strip lift and succeed.
+        // 3. Finding 2 (`resolvePreFlattenClosingLine`: `Math.abs(lastRepeat.endBeat - fragmentEndBeat) <= LOOP_MODULO_NOISE_TOLERANCE`):
+        // Repeat 2 [1.2, 1.2 + 5e-10) (> 1e-12, <= 1e-9) is dropped; Repeat 1 ends at 1.2 (> 1e-12 from fragmentEndBeat)
+        // while `lastVisibleEnd + beatOffset === 101.2 + (-100)` is within SAME_BEAT_TOLERANCE of fragmentEndBeat. Must strip lift and succeed.
         midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
         const endBeatPlan = prepareMidiClipFanOutState({
             sourceClipIds: ['clip-src'],
@@ -7779,7 +7773,7 @@ describe('prepareMidiClipFanOutState', () => {
                         },
                     },
                     fragmentStartBeat: 0,
-                    fragmentEndBeat: 1.2000000000000028,
+                    fragmentEndBeat: 1.2 + 5e-10,
                     loopEnabled: true,
                     loopLength: 0.6,
                 },
@@ -7793,13 +7787,13 @@ describe('prepareMidiClipFanOutState', () => {
                 controlChanges: endBeatCcs,
                 clip: {
                     startBeat: 0,
-                    endBeat: 1.2000000000000028,
+                    endBeat: 1.2 + 5e-10,
                     midiOffsetBeats: 100.6,
                     loopEnabled: true,
                     loopLength: 0.6,
                 },
                 fromBeat: 0,
-                toBeat: 1.2000000000000028,
+                toBeat: 1.2 + 5e-10,
             })
         ).toEqual([]);
 
@@ -8108,6 +8102,9 @@ describe('prepareMidiClipFanOutState', () => {
             loopLength: 0.6,
         });
         expect(repeat60Materialized).not.toBeNull();
+        expect(repeat60Materialized!.notes.map((row) => [row.id, row.startBeat, row.duration])).toEqual([
+            ['main', 0.05, 0.2],
+        ]);
         expect(
             verifyFrozenControllerAndBendParity({
                 source: repeat60Source,
@@ -8150,6 +8147,10 @@ describe('prepareMidiClipFanOutState', () => {
             loopLength: 0.3,
         });
         expect(repeat30Materialized).not.toBeNull();
+        expect(repeat30Materialized!.notes.map((row) => [row.id, row.startBeat, row.duration])).toEqual([
+            ['inside', 0.1, 0.15],
+            ['at-loop-end', 0.35, 0.2],
+        ]);
         expect(
             verifyFrozenControllerAndBendParity({
                 source: repeat30Source,
@@ -8163,6 +8164,106 @@ describe('prepareMidiClipFanOutState', () => {
                 materializedNotes: repeat30Materialized!.notes,
                 materializedControlChanges: repeat30Materialized!.controlChanges,
                 materializedPitchBends: repeat30Materialized!.pitchBends,
+            })
+        ).not.toBeNull();
+    });
+
+    it('preserves closing sustain lifts and avoids sub-noise trailing repeats when materializing [0.05, 0.65) and [0.3, 0.9) decimal loops', () => {
+        const closingLiftSource = {
+            sourceClipId: 'orig-closing-03',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'closing-lift', controller: 64, value: 0, channel: 0, beat: 0.35 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0.05,
+            sourceEndBeat: 0.35,
+            phaseHeadBeat: 0.05,
+            passLengthBeats: 0.3,
+        };
+        const closingLiftMaterialized = materializeFrozenMidiTakeRows({
+            source: closingLiftSource,
+            fragmentStartBeat: 0.05,
+            fragmentEndBeat: 0.65,
+            loopEnabled: true,
+            loopLength: 0.3,
+        });
+        expect(closingLiftMaterialized).not.toBeNull();
+        expect(closingLiftMaterialized!.controlChanges.map((row) => [row.id, row.beat])).toEqual([
+            ['closing-lift', 0.35],
+        ]);
+        expect(
+            verifyFrozenControllerAndBendParity({
+                source: closingLiftSource,
+                fragmentStartBeat: 0.05,
+                fragmentEndBeat: 0.65,
+                loopEnabled: true,
+                loopLength: 0.3,
+                clipOrder: 0,
+                fragmentStartInSource: closingLiftMaterialized!.fragmentStartInSource,
+                repeats: closingLiftMaterialized!.repeats,
+                materializedNotes: closingLiftMaterialized!.notes,
+                materializedControlChanges: closingLiftMaterialized!.controlChanges,
+                materializedPitchBends: closingLiftMaterialized!.pitchBends,
+            })
+        ).not.toBeNull();
+
+        const seamLoopSource = {
+            sourceClipId: 'orig-seam-03-09',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'head-note', pitch: 60, startBeat: 0.3, duration: 0.1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'head-cc', controller: 1, value: 64, channel: 0, beat: 0.3 },
+                        { id: 'closing-lift', controller: 64, value: 0, channel: 0, beat: 0.6 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0.3,
+            sourceEndBeat: 0.6,
+            phaseHeadBeat: 0.3,
+            passLengthBeats: 0.3,
+        };
+        const seamLoopMaterialized = materializeFrozenMidiTakeRows({
+            source: seamLoopSource,
+            fragmentStartBeat: 0.3,
+            fragmentEndBeat: 0.9,
+            loopEnabled: true,
+            loopLength: 0.3,
+        });
+        expect(seamLoopMaterialized).not.toBeNull();
+        expect(seamLoopMaterialized!.repeats.map((r) => [r.absoluteOccurrenceIndex, r.startBeat, r.endBeat])).toEqual([
+            [0, 0.3, 0.6],
+            [1, 0.6, 0.9],
+        ]);
+        expect(seamLoopMaterialized!.notes.map((row) => [row.id, row.startBeat, row.duration])).toEqual([
+            ['head-note', 0.3, 0.1],
+        ]);
+        expect(seamLoopMaterialized!.controlChanges.map((row) => [row.id, row.beat])).toEqual([
+            ['head-cc', 0.3],
+            ['closing-lift', 0.6],
+        ]);
+        expect(
+            verifyFrozenControllerAndBendParity({
+                source: seamLoopSource,
+                fragmentStartBeat: 0.3,
+                fragmentEndBeat: 0.9,
+                loopEnabled: true,
+                loopLength: 0.3,
+                clipOrder: 0,
+                fragmentStartInSource: seamLoopMaterialized!.fragmentStartInSource,
+                repeats: seamLoopMaterialized!.repeats,
+                materializedNotes: seamLoopMaterialized!.notes,
+                materializedControlChanges: seamLoopMaterialized!.controlChanges,
+                materializedPitchBends: seamLoopMaterialized!.pitchBends,
             })
         ).not.toBeNull();
     });

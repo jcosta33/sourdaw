@@ -128,10 +128,14 @@ function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBe
  * it is never a visible row: it is dropped, or played where `closingLineBeat` says.
  */
 function closingLineTolerance(window: MidiClipWindow): number {
-    return Math.min(
-        SAME_BEAT_TOLERANCE,
-        Math.max(0, window.visibleEndBeat - window.visibleStartBeat - LOOP_MODULO_NOISE_TOLERANCE)
-    );
+    const span = window.visibleEndBeat - window.visibleStartBeat;
+    if (span > SAME_BEAT_TOLERANCE) {
+        return SAME_BEAT_TOLERANCE;
+    }
+    if (span > LOOP_MODULO_NOISE_TOLERANCE) {
+        return LOOP_MODULO_NOISE_TOLERANCE;
+    }
+    return 0;
 }
 
 function isAtOrPastVisibleEnd(beat: number, window: MidiClipWindow): boolean {

@@ -779,4 +779,71 @@ describe('a clip head and the clip before it, through the live projection (#7685
             ['on60', secondsOf(fixture, 6)],
         ]);
     });
+
+    it('emits interior sub-SAME_BEAT_TOLERANCE controllers alongside notes on both +1e-10 and -1e-10 trims', () => {
+        const positiveStart = 2 + 1e-10;
+        const positiveFixture: Fixture = {
+            name: 'sub-tolerance positive interior',
+            tempo: 120,
+            changes: [],
+            offset: positiveStart + 2,
+            start: positiveStart,
+        };
+        const positiveTrimmed = clip({
+            id: 'clip-pos-interior',
+            startBeat: positiveStart,
+            endBeat: positiveStart + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: positiveStart + 2,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+        const positiveEvents = hostedEvents(positiveFixture, [positiveTrimmed], {
+            notes: {
+                'clip-pos-interior': [
+                    { id: 'n-interior', pitch: 60, startBeat: 2 + 5e-11, duration: 1e-11, velocity: 100 },
+                ],
+            },
+            controllers: {
+                'clip-pos-interior': [
+                    { id: 'cc-head', controller: 1, value: 10, beat: positiveStart, channel: 0 },
+                    { id: 'cc-interior', controller: 1, value: 64, beat: 2 + 5e-11, channel: 0 },
+                ],
+            },
+        });
+        expect(
+            positiveEvents.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map(label)
+        ).toEqual(['cc1:64', 'on60', 'cc1:64', 'on60']);
+
+        const negativeStart = 2 - 1e-10;
+        const negativeFixture: Fixture = {
+            name: 'sub-tolerance negative interior',
+            tempo: 120,
+            changes: [],
+            offset: 0,
+            start: negativeStart,
+        };
+        const negativeTrimmed = clip({
+            id: 'clip-neg-interior',
+            startBeat: negativeStart,
+            endBeat: negativeStart + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+        const negativeEvents = hostedEvents(negativeFixture, [negativeTrimmed], {
+            notes: {
+                'clip-neg-interior': [
+                    { id: 'n-interior', pitch: 60, startBeat: 5e-11, duration: 1e-11, velocity: 100 },
+                ],
+            },
+            controllers: {
+                'clip-neg-interior': [{ id: 'cc-interior', controller: 1, value: 64, beat: 5e-11, channel: 0 }],
+            },
+        });
+        expect(
+            negativeEvents.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map(label)
+        ).toEqual(['cc1:64', 'on60', 'cc1:64', 'on60']);
+    });
 });

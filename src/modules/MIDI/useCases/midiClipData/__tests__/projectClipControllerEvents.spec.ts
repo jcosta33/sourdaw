@@ -1233,6 +1233,8 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
             ['source', 0.6999999999999998],
         ]);
         expect(noteBeatsOf(leftwardSeamClip, 0.7)).toEqual([0.39999999999999986, 0.6999999999999998]);
+        expect(beatsOf(leftwardSeamClip, [controller('at-entry', 0.6, 64, 1)])).toEqual([0.3, 0.6]);
+        expect(noteBeatsOf(leftwardSeamClip, 0.6)).toEqual([0.3, 0.6]);
 
         // Case 2: loopLengthBeats - remainderBeats <= 1e-12 — no spurious pass-1 carry and exact note/CC parity.
         const upperSeamClip: Clip = {
@@ -1368,6 +1370,40 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         expect(wrappedZeroCcBeats).toEqual([4, 6]);
         expect(wrappedZeroNoteBeats).toEqual([4, 6]);
         expect(wrappedZeroCcBeats).toEqual(wrappedZeroNoteBeats);
+
+        const positiveInteriorBeat = 2 + 5e-11;
+        const positiveInteriorNoteBeats = noteBeatsOf(positiveTrimClip, positiveInteriorBeat, 1e-11);
+        const positiveInteriorCcEvents = projectClipControllerEvents({
+            controlChanges: [controller('interior', positiveInteriorBeat, 64, 1)],
+            clip: positiveTrimClip,
+            fromBeat: positiveTrimClip.startBeat,
+            toBeat: positiveTrimClip.endBeat,
+        });
+        const positiveInteriorWrappedCcBeats = positiveInteriorCcEvents
+            .filter(
+                (event) => event.beat !== positiveTrimClip.startBeat && event.beat !== positiveTrimClip.startBeat + 2
+            )
+            .map((event) => event.beat);
+        expect(positiveInteriorNoteBeats).toEqual([4.00000000005, 6.00000000005]);
+        expect(positiveInteriorWrappedCcBeats).toEqual([4.00000000005, 6.00000000005]);
+        expect(positiveInteriorWrappedCcBeats).toEqual(positiveInteriorNoteBeats);
+
+        const negativeZeroOffsetClip: Clip = {
+            startBeat: 2 - 1e-10,
+            endBeat: 6 - 1e-10,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        const negativeInteriorBeat = 5e-11;
+        const negativeInteriorNoteBeats = noteBeatsOf(negativeZeroOffsetClip, negativeInteriorBeat, 1e-11);
+        const negativeInteriorCcBeats = beatsOf(negativeZeroOffsetClip, [
+            controller('interior', negativeInteriorBeat, 64, 1),
+        ]);
+        expect(negativeInteriorNoteBeats).toEqual([1.99999999995, 3.99999999995]);
+        expect(negativeInteriorCcBeats).toEqual([1.99999999995, 3.99999999995]);
+        expect(negativeInteriorCcBeats).toEqual(negativeInteriorNoteBeats);
     });
 
     it('drops sub-noise trailing wrapped segments at anchored loop clip ends without missing the closing lift', () => {

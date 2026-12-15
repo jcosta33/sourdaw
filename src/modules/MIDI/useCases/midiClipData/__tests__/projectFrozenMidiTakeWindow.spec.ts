@@ -7,6 +7,7 @@ import { type FrozenMidiTakeFragment } from '../../../stores/frozenMidiTakeRepea
 import { isFrozenMidiTakeSource } from '../../../stores/isFrozenMidiTakeSource';
 import { projectClipMidiEvents } from '../../grooveTemplates/projectClipMidiEvents';
 import { createStoredBendRangeReader } from '../createStoredBendRangeReader';
+import { projectClipControllerEvents } from '../projectClipControllerEvents';
 import { type FrozenMidiTakeSource, projectFrozenMidiTakeWindow } from '../projectFrozenMidiTakeWindow';
 
 function registeredStateAt(rows: readonly MidiCC[], beat: number, channel: number) {
@@ -903,5 +904,96 @@ describe('frozen MIDI take window non-dyadic boundaries', () => {
                 ['inside', expectedStart, 0.15],
             ]);
         }
+    });
+
+    it('emits closing sustain lift on Repeat 1 of [0.05, 0.65) matching unfrozen projectClipControllerEvents', () => {
+        const base = source();
+        const closingLift = { id: 'closing-lift', controller: 64, value: 0, channel: 0, beat: 0.35 };
+        const frozen: FrozenMidiTakeSource = {
+            ...base,
+            sourceEntryBeat: 0.05,
+            sourceEndBeat: 0.35,
+            phaseHeadBeat: 0.05,
+            passLengthBeats: 0.3,
+            rows: {
+                notes: { present: true, value: [] },
+                controlChanges: { present: true, value: [closingLift] },
+                pitchBends: { present: true, value: [] },
+            },
+        };
+        const fragment: FrozenMidiTakeFragment = { startBeat: 0.05, endBeat: 0.65, loopEnabled: true, loopLength: 0.3 };
+
+        const repeat0 = projectFrozenMidiTakeWindow({
+            source: frozen,
+            fragment,
+            absoluteOccurrenceIndex: 0,
+            fromBeat: fragment.startBeat,
+            toBeat: fragment.endBeat,
+        });
+        const repeat1 = projectFrozenMidiTakeWindow({
+            source: frozen,
+            fragment,
+            absoluteOccurrenceIndex: 1,
+            fromBeat: fragment.startBeat,
+            toBeat: fragment.endBeat,
+        });
+        const unfrozen = projectClipControllerEvents({
+            controlChanges: [closingLift],
+            clip: { ...fragment, midiOffsetBeats: 0.05 },
+            fromBeat: fragment.startBeat,
+            toBeat: fragment.endBeat,
+        });
+
+        expect(repeat0?.closingControlChanges).toEqual([]);
+        expect(repeat1?.closingControlChanges).toEqual([{ ...closingLift, beat: 0.65 }]);
+        expect(unfrozen.map((move) => [move.beat, move.value, move.closesClip])).toEqual([[0.65, 0, true]]);
+    });
+
+    it('returns empty for sub-noise trailing Repeat 2 on [0.3, 0.9) and preserves closing lift on Repeat 1', () => {
+        const base = source();
+        const frozen: FrozenMidiTakeSource = {
+            ...base,
+            sourceEntryBeat: 0.3,
+            sourceEndBeat: 0.6,
+            phaseHeadBeat: 0.3,
+            passLengthBeats: 0.3,
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'head-note', pitch: 60, startBeat: 0.3, duration: 0.1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'head-cc', controller: 1, value: 64, channel: 0, beat: 0.3 },
+                        { id: 'closing-lift', controller: 64, value: 0, channel: 0, beat: 0.6 },
+                    ],
+                },
+                pitchBends: { present: true, value: [] },
+            },
+        };
+        const fragment: FrozenMidiTakeFragment = { startBeat: 0.3, endBeat: 0.9, loopEnabled: true, loopLength: 0.3 };
+
+        const repeat1 = projectFrozenMidiTakeWindow({
+            source: frozen,
+            fragment,
+            absoluteOccurrenceIndex: 1,
+            fromBeat: fragment.startBeat,
+            toBeat: fragment.endBeat,
+        });
+        const repeat2 = projectFrozenMidiTakeWindow({
+            source: frozen,
+            fragment,
+            absoluteOccurrenceIndex: 2,
+            fromBeat: fragment.startBeat,
+            toBeat: fragment.endBeat,
+        });
+
+        expect(repeat1?.closingControlChanges).toMatchObject([{ id: 'closing-lift', beat: 0.9, value: 0 }]);
+        expect(repeat2).toMatchObject({
+            notes: [],
+            controlChanges: [],
+            closingControlChanges: [],
+        });
     });
 });

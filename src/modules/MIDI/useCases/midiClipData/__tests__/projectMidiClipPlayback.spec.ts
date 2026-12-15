@@ -240,5 +240,21 @@ describe('projectMidiClipPlayback', () => {
             ['cc', 0.1 + 2 / 3],
             ['lift', 1],
         ]);
+
+        const leftwardSeamPlayed = projectMidiClipPlayback({
+            notes: [kick(0.6, 0.1)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0.6, channel: 0 }],
+            clip: {
+                id: 'leftward-seam-clip',
+                startBeat: 0.3,
+                endBeat: 0.9,
+                loopOriginBeat: 0.9,
+                loopLength: 0.3,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            },
+        });
+        expect(leftwardSeamPlayed.notes.map((note) => note.startBeat)).toEqual([0.3, 0.6]);
+        expect(leftwardSeamPlayed.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
     });
 });

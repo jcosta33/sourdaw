@@ -307,6 +307,13 @@ export function projectFrozenMidiTakeWindow({
         pitchBends: [],
     };
     const repeat = frozenMidiTakeRepeat(source, fragment, absoluteOccurrenceIndex);
+    if (
+        repeat.loops &&
+        absoluteOccurrenceIndex > 0 &&
+        repeat.endBeat - repeat.startBeat <= LOOP_MODULO_NOISE_TOLERANCE
+    ) {
+        return empty;
+    }
     const visibleStartBeat = Math.max(fromBeat, repeat.startBeat);
     const visibleEndBeat = Math.min(toBeat, repeat.endBeat);
     if (visibleStartBeat >= visibleEndBeat) {
@@ -320,7 +327,7 @@ export function projectFrozenMidiTakeWindow({
         return { ...empty, notes: folded };
     }
     if (
-        visibleEndBeat === fragment.endBeat &&
+        Math.abs(visibleEndBeat - fragment.endBeat) <= LOOP_MODULO_NOISE_TOLERANCE &&
         Math.abs(window.visibleEndBeat + window.beatOffset - fragment.endBeat) <= SAME_BEAT_TOLERANCE
     ) {
         window.closingLineBeat = fragment.endBeat;

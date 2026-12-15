@@ -256,6 +256,15 @@ function resolveClipEventTimelineStartBeat({
             });
         }
     }
+    if (anchorGeometry.remainderBeats === 0) {
+        return resolveAnchorPassEntryBeat({
+            clipStartBeat,
+            clipEndBeat,
+            iterationStartBeat,
+            firstPassStartBeat: anchorGeometry.firstPassStartBeat,
+            loopLengthBeats,
+        });
+    }
     let wrappedStartBeat = iterationStartBeat;
     if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
         wrappedStartBeat = iterationStartBeat + (loopLengthBeats - anchorGeometry.remainderBeats);
