@@ -109,12 +109,10 @@ import { answerNativeRenderFailure } from './answerNativeRenderFailure';
 import { automationWriteCommand } from './automationWriteCommand';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
-import {
-    collectDisabledOutputSinks,
-    createDisabledSinkStripCommand,
-    expandRoutingStripIds,
-} from './collectDisabledOutputSinks';
+import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
+import { createDisabledSinkStripCommand } from './createDisabledSinkStripCommand';
 import { deviceParameterOverlapReason } from './deviceParameterOverlapReason';
+import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
 import { nativeOfflineDeviceEntries } from './nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
@@ -246,6 +244,81 @@ function scheduleClipCommand(
     };
 }
 
+function buildNativeStripCommands({
+    renderableTracks,
+    disabledSinks,
+    contributingTrackIds,
+    soloGatedByTrackId,
+    vcaMultiplierByTrackId,
+    captured,
+}: {
+    renderableTracks: readonly Track[];
+    disabledSinks: readonly Track[];
+    contributingTrackIds: ReadonlySet<string>;
+    soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    vcaMultiplierByTrackId: ReadonlyMap<string, number>;
+    captured?: ReturnType<typeof captureOfflineRenderInput>;
+}): AudioGraphCommand[] {
+    const renderableCommands = renderableTracks.map((track): AudioGraphCommand => {
+        const state = {
+            gain: track.gain,
+            pan: track.pan,
+            muted: track.muted,
+            soloGated: soloGatedByTrackId.get(track.id) ?? false,
+            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+        };
+        const devices = track.devices.map((device) =>
+            captured ? (captured.nativeDevices.get(device.id) ?? device) : projectDeviceForNativeBody(device)
+        );
+        const shared = {
+            name: track.name,
+            state,
+            devices,
+            honorMuted: true,
+            contributesAudio: contributingTrackIds.has(track.id),
+        };
+        if (track.kind === 'bus') {
+            return { kind: 'create-bus-strip', busId: track.id, ...shared };
+        }
+        return { kind: 'create-track-strip', trackId: track.id, ...shared };
+    });
+    return [...renderableCommands, ...disabledSinks.map(createDisabledSinkStripCommand)];
+}
+
+function buildNativeRoutingCommands({
+    renderableTracks,
+    disabledSinks,
+    busIds,
+    routingBusIds,
+    routingTrackIds,
+}: {
+    renderableTracks: readonly Track[];
+    disabledSinks: readonly Track[];
+    busIds: ReadonlySet<string>;
+    routingBusIds: ReadonlySet<string>;
+    routingTrackIds: ReadonlySet<string>;
+}): AudioGraphCommand[] {
+    return [
+        ...renderableTracks.flatMap((track): AudioGraphCommand[] => [
+            {
+                kind: 'set-track-output',
+                trackId: track.id,
+                target: resolveOutputTarget({
+                    outputId: track.outputId,
+                    busStripIds: routingBusIds,
+                    trackStripIds: routingTrackIds,
+                }),
+            },
+            ...sendCommands({ track, busStripIds: busIds }),
+        ]),
+        ...disabledSinks.map((sink): AudioGraphCommand => ({
+            kind: 'set-track-output',
+            trackId: sink.id,
+            target: { kind: 'master' },
+        })),
+    ];
+}
+
 export async function renderOfflineWithNativeEngine(
     input: NativeOfflineRenderInput
 ): Promise<NativeOfflineRenderResult> {
@@ -312,63 +385,23 @@ export async function renderOfflineWithNativeEngine(
         input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime(input.captured?.loadedExternalInstanceIds);
 
     // ── Strips, exactly as the web path seeds them ─────────────────────────
-    const stripCommands = [
-        ...renderableTracks.map((track): AudioGraphCommand => {
-            const state = {
-                gain: track.gain,
-                pan: track.pan,
-                muted: track.muted,
-                soloGated: soloGatedByTrackId.get(track.id) ?? false,
-                vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
-            };
-            const devices = track.devices.map((device) =>
-                input.captured
-                    ? (input.captured.nativeDevices.get(device.id) ?? device)
-                    : projectDeviceForNativeBody(device)
-            );
-            return track.kind === 'bus'
-                ? {
-                      kind: 'create-bus-strip',
-                      busId: track.id,
-                      name: track.name,
-                      state,
-                      devices,
-                      honorMuted: true,
-                      contributesAudio: contributingTrackIds.has(track.id),
-                  }
-                : {
-                      kind: 'create-track-strip',
-                      trackId: track.id,
-                      name: track.name,
-                      state,
-                      devices,
-                      honorMuted: true,
-                      contributesAudio: contributingTrackIds.has(track.id),
-                  };
-        }),
-        ...disabledSinks.map(createDisabledSinkStripCommand),
-    ];
+    const stripCommands = buildNativeStripCommands({
+        renderableTracks,
+        disabledSinks,
+        contributingTrackIds,
+        soloGatedByTrackId,
+        vcaMultiplierByTrackId,
+        captured: input.captured,
+    });
 
     // ── Routing, on the same precedence the web path decides it ───────────
-    const routingCommands: AudioGraphCommand[] = [
-        ...renderableTracks.flatMap((track): AudioGraphCommand[] => [
-            {
-                kind: 'set-track-output',
-                trackId: track.id,
-                target: resolveOutputTarget({
-                    outputId: track.outputId,
-                    busStripIds: routingBusIds,
-                    trackStripIds: routingTrackIds,
-                }),
-            },
-            ...sendCommands({ track, busStripIds: busIds }),
-        ]),
-        ...disabledSinks.map((sink): AudioGraphCommand => ({
-            kind: 'set-track-output',
-            trackId: sink.id,
-            target: { kind: 'master' },
-        })),
-    ];
+    const routingCommands = buildNativeRoutingCommands({
+        renderableTracks,
+        disabledSinks,
+        busIds,
+        routingBusIds,
+        routingTrackIds,
+    });
 
     // ── Programme: automation writes and clip playbacks per scheduled track ─
     // The decoded audio an audio clip plays, or `null` (warned) when it has none worth scheduling.

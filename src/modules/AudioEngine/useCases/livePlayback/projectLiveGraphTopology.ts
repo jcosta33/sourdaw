@@ -83,11 +83,9 @@ import {
     type AudioGraphDeviceChain,
     type AudioGraphStripState,
 } from '../../models/AudioGraphBackend';
-import {
-    collectDisabledOutputSinks,
-    createDisabledSinkStripCommand,
-    expandRoutingStripIds,
-} from '../offlineRender/collectDisabledOutputSinks';
+import { collectDisabledOutputSinks } from '../offlineRender/collectDisabledOutputSinks';
+import { createDisabledSinkStripCommand } from '../offlineRender/createDisabledSinkStripCommand';
+import { expandRoutingStripIds } from '../offlineRender/expandRoutingStripIds';
 import { resolveOutputTarget } from '../offlineRender/resolveOutputTarget';
 
 import { projectDeviceForNativeBody } from './projectDeviceForNativeBody';
@@ -268,6 +266,64 @@ function routingCommands(input: {
  * The batch applies whole, at one block boundary, so the engine never renders a
  * block holding this session's material without also holding its monitor mode.
  */
+function buildTopologyStrips({
+    stripTracks,
+    disabledSinks,
+    soloGatedTrackIds,
+    vcaMultiplierByTrackId,
+    programme,
+    carriers,
+}: {
+    stripTracks: readonly Track[];
+    disabledSinks: readonly Track[];
+    soloGatedTrackIds: ReadonlySet<string>;
+    vcaMultiplierByTrackId: ReadonlyMap<string, number>;
+    programme: LiveGraphProgramme;
+    carriers: ReadonlyMap<string, StripCarrier>;
+}): readonly AudioGraphCommand[] {
+    return [
+        ...stripTracks.map((track) =>
+            createStripCommand({
+                track,
+                state: stripState({ track, soloGatedTrackIds, vcaMultiplierByTrackId }),
+                programme,
+                carriers,
+            })
+        ),
+        ...disabledSinks.map(createDisabledSinkStripCommand),
+    ];
+}
+
+function buildTopologyRoutes({
+    stripTracks,
+    disabledSinks,
+    sendBusStripIds,
+    routingBusIds,
+    routingTrackIds,
+}: {
+    stripTracks: readonly Track[];
+    disabledSinks: readonly Track[];
+    sendBusStripIds: ReadonlySet<string>;
+    routingBusIds: ReadonlySet<string>;
+    routingTrackIds: ReadonlySet<string>;
+}): readonly AudioGraphCommand[] {
+    return [
+        ...stripTracks.flatMap((track) =>
+            routingCommands({
+                track,
+                sendBusStripIds,
+                routingBusStripIds: routingBusIds,
+                routingTrackStripIds: routingTrackIds,
+            })
+        ),
+        ...disabledSinks.map((sink): AudioGraphCommand => ({
+            kind: 'set-track-output',
+            trackId: sink.id,
+            target: { kind: 'master' },
+        })),
+    ];
+}
+
 export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonly AudioGraphCommand[] {
     const {
         stripTracks,
@@ -301,32 +357,21 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
     const schedulesStrip = (trackId: string): boolean =>
         monitor === 'shadowed' || carriers.get(trackId)?.carrier === 'native';
 
-    const strips = [
-        ...stripTracks.map((track) =>
-            createStripCommand({
-                track,
-                state: stripState({ track, soloGatedTrackIds, vcaMultiplierByTrackId }),
-                programme,
-                carriers,
-            })
-        ),
-        ...disabledSinks.map(createDisabledSinkStripCommand),
-    ];
-    const routes: AudioGraphCommand[] = [
-        ...stripTracks.flatMap((track) =>
-            routingCommands({
-                track,
-                sendBusStripIds: busStripIds,
-                routingBusStripIds: routingBusIds,
-                routingTrackStripIds: routingTrackIds,
-            })
-        ),
-        ...disabledSinks.map((sink): AudioGraphCommand => ({
-            kind: 'set-track-output',
-            trackId: sink.id,
-            target: { kind: 'master' },
-        })),
-    ];
+    const strips = buildTopologyStrips({
+        stripTracks,
+        disabledSinks,
+        soloGatedTrackIds,
+        vcaMultiplierByTrackId,
+        programme,
+        carriers,
+    });
+    const routes = buildTopologyRoutes({
+        stripTracks,
+        disabledSinks,
+        sendBusStripIds: busStripIds,
+        routingBusIds,
+        routingTrackIds,
+    });
     const inputMonitors: AudioGraphCommand[] = [];
     if (monitor === 'audible') {
         for (const trackId of nativeMonitoredTrackIds ?? []) {

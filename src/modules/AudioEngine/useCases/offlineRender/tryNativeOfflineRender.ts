@@ -62,6 +62,7 @@ export async function tryNativeOfflineRender(
         renderContext,
     } = plan;
     const { defaultTempo, changes, projectPpqEndpoints, resolveTempoAtBeat, tracks } = renderContext;
+    const projectTracks = tracks?.tracks;
     const { frameCount, durationSeconds, compensationHeadFrameCount } = resolveNativeSpan(input, plan);
     // The D3.c.2 cutover (#2225): a desktop export the native engine can
     // hold renders through it; every other outcome carries its reason, and
@@ -91,8 +92,8 @@ export async function tryNativeOfflineRender(
         // list, exactly as live's `resolveAffectedTrackIds` and the Web Audio
         // composition do — not against the renderable subset, whose index
         // space a folder or disabled track ahead of the stack shifts.
-        projectTrackIds: (tracks?.tracks ?? allRenderableTracks).map((track) => track.id),
-        projectTracks: tracks?.tracks,
+        projectTrackIds: (projectTracks ?? allRenderableTracks).map((track) => track.id),
+        projectTracks,
         hostedPluginRuntime,
     });
     if (selection.engine === 'native/offline') {
@@ -108,7 +109,7 @@ export async function tryNativeOfflineRender(
             projectPpqEndpoints,
             resolveTempoAtBeat,
             renderableTracks: allRenderableTracks,
-            projectTracks: tracks?.tracks,
+            projectTracks,
             scheduledTracks,
             contributingTrackIds,
             soloGatedByTrackId,

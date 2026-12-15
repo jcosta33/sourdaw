@@ -3,11 +3,28 @@ import { isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 
-import type { trackStore } from '#/modules/Arrangement/stores';
+import type { Track, trackStore } from '#/modules/Arrangement/stores';
 import type { midiStore } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
 import type { SchedulerCancellation } from './schedulerCancellation';
+
+function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
+    return new Set(tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id));
+}
+
+function shouldPrepareYeastTrack(track: Track, busIds: ReadonlySet<string>): boolean {
+    if (track.kind !== 'midi' || track.disabled) {
+        return false;
+    }
+    if (track.muted && !track.sends.some((send) => send.preFader && busIds.has(send.busId))) {
+        return false;
+    }
+    if (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) {
+        return false;
+    }
+    return track.devices.some((device) => isMidiTransformDevice(device.type));
+}
 
 /** Prepare only the external MIDI work. No controller, note or source is emitted here. */
 export async function prepareInitialMidiWindow(
@@ -25,19 +42,13 @@ export async function prepareInitialMidiWindow(
     const { trackState, midiState, tempoState, isCurrent } = programme;
     const yeastByTrack = new Map<string, PreparedYeastTrackNotes>();
     const tracks = trackState?.tracks ?? [];
-    const busIds = new Set(tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id));
+    const busIds = collectEnabledBusIds(tracks);
     if (midiState) {
         for (const track of tracks) {
             if (!isCurrent()) {
                 return null;
             }
-            if (
-                track.kind !== 'midi' ||
-                track.disabled ||
-                (track.muted && !track.sends.some((send) => send.preFader && busIds.has(send.busId))) ||
-                (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) ||
-                !track.devices.some((device) => isMidiTransformDevice(device.type))
-            ) {
+            if (!shouldPrepareYeastTrack(track, busIds)) {
                 continue;
             }
             const clips = resolveMidiWindowClips(track, fromBeat, toBeat);

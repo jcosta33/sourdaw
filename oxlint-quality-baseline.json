@@ -9493,9 +9493,6 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
@@ -9597,7 +9594,7 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 1
         },
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -9676,7 +9673,7 @@
     },
     "src/modules/AudioEngine/useCases/offlineRender/selectOfflineRenderEngine.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/offlineRender/wireAdjustmentBusChain.ts": {
