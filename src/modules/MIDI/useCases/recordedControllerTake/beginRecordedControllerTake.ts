@@ -52,17 +52,14 @@ function findOpenedClipOnTrack(trackId: string): string | undefined {
  * the ones whose commit flushes their rows; `startRecording` opens them before
  * the transport reports recording.
  */
-export function beginRecordedControllerTake(): void {
-    const {
-        buffers,
-        openedClipIds,
-        committedClipIds,
-        carriedOverClips,
-        heldPedalSeeds,
-        bendRangeSeeds,
-        heldWheelSeeds,
-    } = recordedControllerTakeState;
-    const awaitingCommit = readClipsAwaitingCommit();
+function pruneUnawaitedEntries(awaitingCommit: ReadonlySet<string>): void {
+    const { buffers, preparedCommitClipIds, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } =
+        recordedControllerTakeState;
+    for (const clipId of [...preparedCommitClipIds]) {
+        if (!awaitingCommit.has(clipId)) {
+            preparedCommitClipIds.delete(clipId);
+        }
+    }
     for (const clipId of [...buffers.keys()]) {
         if (!awaitingCommit.has(clipId)) {
             buffers.delete(clipId);
@@ -75,9 +72,10 @@ export function beginRecordedControllerTake(): void {
             }
         }
     }
-    committedClipIds.clear();
-    openedClipIds.clear();
-    carriedOverClips.clear();
+}
+
+function carryOverAwaitingClips(awaitingCommit: ReadonlySet<string>): void {
+    const { buffers, openedClipIds, carriedOverClips } = recordedControllerTakeState;
     for (const clipId of awaitingCommit) {
         const buffer = buffers.get(clipId);
         openedClipIds.add(clipId);
@@ -86,10 +84,10 @@ export function beginRecordedControllerTake(): void {
             buffer.registeredStateAtFirstRow = undefined;
         }
     }
-    for (const clipId of activeRecordingRef.current) {
-        openedClipIds.add(clipId);
-    }
+}
 
+function seedStartingControllerRows(): void {
+    const { carriedOverClips, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } = recordedControllerTakeState;
     const trackId = getTargetTrackId();
     const seededClipId = trackId === null ? undefined : findOpenedClipOnTrack(trackId);
     const pedalRows = readHeldPedalRows();
@@ -109,4 +107,18 @@ export function beginRecordedControllerTake(): void {
     if (wheelRows.length > 0) {
         heldWheelSeeds.set(seededClipId, wheelRows);
     }
+}
+
+export function beginRecordedControllerTake(): void {
+    const { openedClipIds, committedClipIds, carriedOverClips } = recordedControllerTakeState;
+    const awaitingCommit = readClipsAwaitingCommit();
+    pruneUnawaitedEntries(awaitingCommit);
+    committedClipIds.clear();
+    openedClipIds.clear();
+    carriedOverClips.clear();
+    carryOverAwaitingClips(awaitingCommit);
+    for (const clipId of activeRecordingRef.current) {
+        openedClipIds.add(clipId);
+    }
+    seedStartingControllerRows();
 }

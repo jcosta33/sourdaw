@@ -5,6 +5,7 @@ import { isMidiTransformDevice, readAudioEngine } from '#/modules/AudioEngine/us
 import { readBeatAtSamples } from '#/modules/Transport/stores';
 import { DEFAULT_NOTE_VELOCITY } from '#/utils/midiData';
 
+import { type MidiNote } from '../../models/MidiNote';
 import { createWebMidiNoteKey, type ActiveNoteData } from '../../models/WebMidiTypes';
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { memberExpressionGeneration } from '../../repositories/webMidi/memberExpressionGeneration';
@@ -32,7 +33,11 @@ import { withRecordedNoteExpression } from './withRecordedNoteExpression';
 const { getRecordingMidiAdmission, retireRecordingMidiAdmission } = recordingMidiAdmissionPort;
 
 function isOpenedRecordingClip(clipId: string): boolean {
-    return activeRecordingRef.current.includes(clipId) || recordedControllerTakeState.openedClipIds.has(clipId);
+    const { openedClipIds, committedClipIds, carriedOverClips, preparedCommitClipIds } = recordedControllerTakeState;
+    if (committedClipIds.has(clipId) || carriedOverClips.has(clipId) || preparedCommitClipIds.has(clipId)) {
+        return false;
+    }
+    return activeRecordingRef.current.includes(clipId) || openedClipIds.has(clipId);
 }
 
 /** Whether a key still held went through this Yeast on this instrument track. */
@@ -462,9 +467,10 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         // The note keeps the channel it sounded on, so stored playback bends it
         // only by that channel's recorded wheel, as the live input did.
         const channelNote = { ...midiNote, channel: noteData.channel };
-        const recordedNote = getMpeEnabled()
-            ? withRecordedNoteExpression(channelNote, noteData, secondsToBeats)
-            : channelNote;
+        let recordedNote: MidiNote = channelNote;
+        if (getMpeEnabled()) {
+            recordedNote = withRecordedNoteExpression(channelNote, noteData, secondsToBeats);
+        }
         if (isOpenedRecordingClip(clipId)) {
             deps.appendRecordedMidiNote({ clipId, note: recordedNote });
         } else {

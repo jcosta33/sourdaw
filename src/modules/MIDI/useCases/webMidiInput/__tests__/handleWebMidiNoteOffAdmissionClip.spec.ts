@@ -60,7 +60,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 
+const { activeRecordingRef } = await import('#/modules/Arrangement/stores');
 const { handleWebMidiNoteOff } = await import('../handleWebMidiNoteOff');
+const { recordedControllerTakeState } = await import('../../../repositories/webMidi/recordedControllerTakeState');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 
 type HandleWebMidiNoteOffDependencies = Parameters<typeof handleWebMidiNoteOff._factory>[0];
@@ -129,6 +131,15 @@ function admitNote(startBeat: number): void {
 // processed.
 describe('handleWebMidiNoteOff recorded-note destination clip', () => {
     beforeEach(() => {
+        activeRecordingRef.current = [];
+        recordedControllerTakeState.buffers.clear();
+        recordedControllerTakeState.openedClipIds.clear();
+        recordedControllerTakeState.committedClipIds.clear();
+        recordedControllerTakeState.carriedOverClips.clear();
+        recordedControllerTakeState.preparedCommitClipIds.clear();
+        recordedControllerTakeState.heldPedalSeeds.clear();
+        recordedControllerTakeState.bendRangeSeeds.clear();
+        recordedControllerTakeState.heldWheelSeeds.clear();
         activeNotes.clear();
         channelToNote.clear();
         get_track_strip.mockReset();

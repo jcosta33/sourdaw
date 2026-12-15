@@ -53,6 +53,7 @@ import {
     destroyWebMidi,
     getWebMidiInputHandlers,
     initWebMidi,
+    isOverdubLanding,
     resetMidiState,
     setMidiInputTrack,
     setRecordingMidiAdmissionPort,
@@ -444,7 +445,9 @@ describe('overdub notes and controller undo integration', () => {
             return undefined;
         });
 
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        await vi.waitFor(() => {
+            expect(isOverdubLanding()).toBe(true);
+        });
         const settledEarly = stopped;
         const idleEarly = isTransportIdle();
 
@@ -467,5 +470,132 @@ describe('overdub notes and controller undo integration', () => {
         const notes = midiStore.value?.notesByClipId[clipId] ?? [];
         expect(notes.some((n) => n.pitch === 60)).toBe(true);
         expect(notes.some((n) => n.pitch === 64)).toBe(false);
+    });
+
+    it('lands a suffix-window note released after commitRecording describe and before finish via appendOverdubControllers across Undo/Redo', async () => {
+        const arrangementHandlers = getArrangementHandlers();
+        const originalCommit = arrangementHandlers.commitRecording;
+        clearHandlerRegistry();
+        registerHandlerMap(getWebMidiInputHandlers());
+        registerHandlerMap({
+            ...arrangementHandlers,
+            commitRecording: {
+                ...originalCommit,
+                execute: (action, context) => {
+                    const result = originalCommit.execute(action, context);
+                    if (!result || result instanceof Promise || result.status !== 'written' || !result.afterCommit) {
+                        return result;
+                    }
+                    const originalAfterCommit = result.afterCommit;
+                    return {
+                        ...result,
+                        afterCommit: async () => {
+                            await sendMidi(5.25, 0.625, 0x90, 64, 100);
+                            await sendMidi(5.75, 0.875, 0x80, 64, 0);
+                            transportStore.set({ ...transportStore.value!, isRecording: false });
+                            await originalAfterCommit();
+                        },
+                    };
+                },
+            },
+        });
+
+        const clipId = await startLiveTake();
+        await sendMidi(4.25, 0.125, 0x90, 60, 100);
+        await sendMidi(4.75, 0.375, 0x80, 60, 0);
+
+        await stopRecording(12);
+        await waitForOverdubLanding();
+        flushAutomergeStorageWrites();
+
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+        const allNotes = structuredClone(midiStore.value?.notesByClipId[clipId] ?? []);
+        expect(allNotes.map((n) => n.pitch)).toEqual([60, 64]);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]).toBeUndefined();
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]).toEqual(allNotes);
+    });
+
+    it('keeps a carried-over take note in commitRecording and lands the next take overdub note via appendOverdubControllers', async () => {
+        const clipId = await startLiveTake();
+        await sendMidi(4.25, 0.125, 0x90, 60, 100);
+        await sendMidi(4.75, 0.375, 0x80, 60, 0);
+
+        const held = await holdSnapshotTransaction();
+        transportStore.set({ ...transportStore.value!, isRecording: false });
+        const stoppingFirst = stopRecording(8);
+
+        transportStore.set({ ...transportStore.value!, overdubEnabled: true });
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        await sendMidi(6.25, 1.125, 0x90, 64, 100);
+        await sendMidi(6.75, 1.375, 0x80, 64, 0);
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
+
+        held.release();
+        await held.settled;
+        await stoppingFirst;
+
+        await stopRecording(8);
+        transportStore.set({ ...transportStore.value!, isRecording: false });
+        await waitForOverdubLanding();
+        flushAutomergeStorageWrites();
+
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+        const allNotes = structuredClone(midiStore.value?.notesByClipId[clipId] ?? []);
+        expect(allNotes.map((n) => n.pitch)).toEqual([60, 64]);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]).toBeUndefined();
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]).toEqual(allNotes);
+    });
+
+    it('does not leak a post-commit note-off into midiStore while openedClipIds still holds the committed clipId', async () => {
+        const clipId = await startLiveTake();
+        await sendMidi(4.25, 0.125, 0x90, 60, 100);
+        await sendMidi(4.75, 0.375, 0x80, 60, 0);
+        await sendMidi(5.25, 0.625, 0x90, 64, 100);
+
+        await stopRecording(8);
+        flushAutomergeStorageWrites();
+
+        expect(transportStore.value?.isRecording).toBe(true);
+        await sendMidi(8.5, 1.5, 0x80, 64, 0);
+        flushAutomergeStorageWrites();
+
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(midiStore.value?.notesByClipId[clipId]).toBeUndefined();
     });
 });

@@ -52,6 +52,11 @@ type RecordedControllerTakeState = {
      */
     committedClipIds: Set<string>;
     /**
+     * Clips whose `commitRecording` `describe` has already captured its redo snapshot
+     * (`prepareRecordedControllersCommit`), until `finish()`, retirement, or discard clears it.
+     */
+    preparedCommitClipIds: Set<string>;
+    /**
      * Clips an earlier take opened and a later take is recording into while that
      * earlier commit still waits, with the number of rows their buffer held when
      * the later take began: the rows before those counts are the earlier take's.
@@ -90,6 +95,7 @@ export const recordedControllerTakeState: RecordedControllerTakeState = {
     buffers: new Map(),
     openedClipIds: new Set(),
     committedClipIds: new Set(),
+    preparedCommitClipIds: new Set(),
     carriedOverClips: new Map(),
     heldPedalSeeds: new Map(),
     bendRangeSeeds: new Map(),

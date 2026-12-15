@@ -22,7 +22,7 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
  */
 function cloneSnapshotNotes(notes: MidiNotesSnapshot): MidiNote[] {
     const notesWithAllFields = notes as readonly MidiNote[];
-    return notesWithAllFields.map((note) => ({ ...note }));
+    return notesWithAllFields.map((note) => structuredClone(note));
 }
 
 function noNotesProjection(): void {
@@ -92,7 +92,7 @@ function projectAppendOverdubControllers(
         const existingIds = new Set(existing.map((note) => note.id));
         const toAppend = clip.notes
             .filter((note) => !existingIds.has(note.id))
-            .map((note) => cloneMidiNoteForAdmission({ ...note }));
+            .map((note) => cloneMidiNoteForAdmission(note));
         if (toAppend.length > 0) {
             notesByClipId[clip.clipId] = [...existing, ...toAppend];
         }
@@ -542,7 +542,7 @@ function lookup<Type extends AppActionType>(action: ActionOf<Type>, notesByClipI
 export function projectMidiNotesByClipIdThroughRestores(actions: readonly AppAction[]): Record<string, MidiNote[]> {
     const notesByClipId: Record<string, MidiNote[]> = {};
     for (const [clipId, notes] of Object.entries(midiStore.value?.notesByClipId ?? {})) {
-        notesByClipId[clipId] = notes.map((note) => ({ ...note }));
+        notesByClipId[clipId] = notes.map((note) => structuredClone(note));
     }
 
     for (const action of actions) {

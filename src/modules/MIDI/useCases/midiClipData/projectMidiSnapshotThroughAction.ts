@@ -85,9 +85,9 @@ function readRowId(row: unknown): string | undefined {
     return typeof descriptor?.value === 'string' ? descriptor.value : undefined;
 }
 
-function appendBucketRows<TRow extends { id: string }>(
+function appendBucketRows(
     bucket: { present: boolean; value: readonly unknown[] },
-    appended: readonly TRow[]
+    appended: readonly { readonly id: string }[]
 ): { present: boolean; value: readonly unknown[] } {
     if (appended.length === 0) {
         return bucket;

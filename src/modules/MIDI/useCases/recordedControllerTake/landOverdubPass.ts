@@ -29,12 +29,20 @@ function planPass(pass: readonly DetachedOverdubClip[]): OverdubControllerRowsSn
         });
         const rows = planOverdubControllers({ clip, buffer });
         if (buffer.notes.length > 0 || rows.cc.length > 0 || rows.pitchBend.length > 0) {
-            clips.push({
+            const clipRows: {
+                clipId: string;
+                notes?: typeof buffer.notes;
+                cc: typeof rows.cc;
+                pitchBend: typeof rows.pitchBend;
+            } = {
                 clipId: clip.id,
-                ...(buffer.notes.length > 0 ? { notes: [...buffer.notes] } : {}),
                 cc: rows.cc,
                 pitchBend: rows.pitchBend,
-            });
+            };
+            if (buffer.notes.length > 0) {
+                clipRows.notes = [...buffer.notes];
+            }
+            clips.push(clipRows);
         }
     }
     return clips;

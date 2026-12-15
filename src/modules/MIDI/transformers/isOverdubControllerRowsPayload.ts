@@ -49,13 +49,20 @@ function isClipRows(value: unknown): boolean {
 }
 
 function hasDistinctRowIds(clips: readonly JsonRecord[]): boolean {
-    const ids = clips.flatMap((clip) =>
-        [
-            ...((clip.notes as JsonRecord[] | undefined) ?? []),
-            ...(clip.cc as JsonRecord[]),
-            ...(clip.pitchBend as JsonRecord[]),
-        ].map((row) => row.id)
-    );
+    const ids: unknown[] = [];
+    for (const clip of clips) {
+        if (Array.isArray(clip.notes)) {
+            for (const note of clip.notes as JsonRecord[]) {
+                ids.push(note.id);
+            }
+        }
+        for (const row of clip.cc as JsonRecord[]) {
+            ids.push(row.id);
+        }
+        for (const row of clip.pitchBend as JsonRecord[]) {
+            ids.push(row.id);
+        }
+    }
     return new Set(ids).size === ids.length;
 }
 

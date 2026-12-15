@@ -32,7 +32,20 @@ export function readOverdubRowsToAppend(
         const cc = clip.cc.filter((row) => !storedCcIds.has(row.id));
         const pitchBend = clip.pitchBend.filter((row) => !storedPitchBendIds.has(row.id));
         if (notes.length > 0 || cc.length > 0 || pitchBend.length > 0) {
-            toAppend.push({ clipId: clip.clipId, ...(notes.length > 0 ? { notes } : {}), cc, pitchBend });
+            const clipRows: {
+                clipId: string;
+                notes?: typeof notes;
+                cc: typeof cc;
+                pitchBend: typeof pitchBend;
+            } = {
+                clipId: clip.clipId,
+                cc,
+                pitchBend,
+            };
+            if (notes.length > 0) {
+                clipRows.notes = notes;
+            }
+            toAppend.push(clipRows);
         }
     }
     return toAppend;

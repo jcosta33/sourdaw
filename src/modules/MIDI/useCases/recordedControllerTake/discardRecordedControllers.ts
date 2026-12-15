@@ -6,8 +6,10 @@ import { recordedControllerTakeState } from '../../repositories/webMidi/recorded
  * that no longer exists.
  */
 export function discardRecordedControllers(clipId: string): void {
-    const { buffers, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } = recordedControllerTakeState;
+    const { buffers, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds, preparedCommitClipIds } =
+        recordedControllerTakeState;
     buffers.delete(clipId);
+    preparedCommitClipIds.delete(clipId);
     heldPedalSeeds.delete(clipId);
     bendRangeSeeds.delete(clipId);
     heldWheelSeeds.delete(clipId);

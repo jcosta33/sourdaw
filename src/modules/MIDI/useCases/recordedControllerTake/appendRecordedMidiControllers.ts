@@ -41,7 +41,7 @@ export function appendRecordedMidiControllers({
     cc,
     pitchBend,
 }: AppendRecordedMidiControllersInput): void {
-    const clonedNotes = notes ? notes.map((note) => cloneMidiNoteForAdmission({ ...note })) : [];
+    const clonedNotes = notes ? notes.map((note) => cloneMidiNoteForAdmission(note)) : [];
     if (clonedNotes.length === 0 && cc.length === 0 && pitchBend.length === 0) {
         return;
     }

@@ -5,6 +5,7 @@ import { transportStore } from '#/modules/Transport/stores';
 
 import { recordedControllerTakeState as state } from '../../../repositories/webMidi/recordedControllerTakeState';
 import { bufferRecordedMidiCC } from '../bufferRecordedMidiCC';
+import { bufferRecordedMidiNote } from '../bufferRecordedMidiNote';
 import { captureRecordedControllerRetirement } from '../captureRecordedControllerRetirement';
 import { openRecordedControllerBuffer } from '../openRecordedControllerBuffer';
 import { prepareRecordedControllersCommit } from '../prepareRecordedControllersCommit';
@@ -22,6 +23,7 @@ describe('prepared recorded controller ownership', () => {
         state.openedClipIds.clear();
         state.committedClipIds.clear();
         state.carriedOverClips.clear();
+        state.preparedCommitClipIds.clear();
         state.heldPedalSeeds.clear();
         state.bendRangeSeeds.clear();
         state.heldWheelSeeds.clear();
@@ -131,5 +133,41 @@ describe('prepared recorded controller ownership', () => {
         resetCrdtProjectAuthority('retirement replacement root');
         retireBeforeRootChange();
         expect(state.buffers.get(clip.id)).toBe(replacement);
+    });
+
+    it('treats suffix notes arriving after prepare as hasSuffix when a CC buffer already existed at prepare', async () => {
+        append(10);
+        const prepared = prepareRecordedControllersCommit({ clip });
+        expect(state.preparedCommitClipIds.has(clip.id)).toBe(true);
+
+        bufferRecordedMidiNote({
+            clipId: clip.id,
+            note: { id: 'suffix-note-with-cc', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 },
+        });
+        await prepared.finish();
+
+        expect(state.preparedCommitClipIds.has(clip.id)).toBe(false);
+        expect(state.openedClipIds.has(clip.id)).toBe(false);
+        expect(state.committedClipIds.has(clip.id)).toBe(false);
+        expect(state.buffers.get(clip.id)?.cc).toEqual([]);
+        expect(state.buffers.get(clip.id)?.notes.map((n) => n.id)).toEqual(['suffix-note-with-cc']);
+    });
+
+    it('treats suffix notes arriving after prepare as hasSuffix even when buffer was undefined at prepare', async () => {
+        state.buffers.delete(clip.id);
+        const prepared = prepareRecordedControllersCommit({ clip });
+        expect(state.preparedCommitClipIds.has(clip.id)).toBe(true);
+        expect(state.buffers.has(clip.id)).toBe(false);
+
+        bufferRecordedMidiNote({
+            clipId: clip.id,
+            note: { id: 'suffix-note-only', pitch: 64, startBeat: 1.5, duration: 0.5, velocity: 100 },
+        });
+        await prepared.finish();
+
+        expect(state.preparedCommitClipIds.has(clip.id)).toBe(false);
+        expect(state.openedClipIds.has(clip.id)).toBe(false);
+        expect(state.committedClipIds.has(clip.id)).toBe(false);
+        expect(state.buffers.get(clip.id)?.notes.map((n) => n.id)).toEqual(['suffix-note-only']);
     });
 });

@@ -14,5 +14,5 @@ export function bufferRecordedMidiNote({ clipId, note }: BufferRecordedMidiNoteI
     if (!buffer) {
         return;
     }
-    buffer.notes.push(cloneMidiNoteForAdmission({ ...note }));
+    buffer.notes.push(cloneMidiNoteForAdmission(note));
 }
