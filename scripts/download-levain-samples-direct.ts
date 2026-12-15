@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import {
     completeWave,
     hasCompleteSample,
+    isSampleName,
     publishDownload,
     readExistingArticulations,
     recordedFiles,
@@ -163,11 +164,12 @@ async function allSamplesCached(directory: string, files: Set<string>): Promise<
     return true;
 }
 
-async function download(remotePath: string, localPath: string) {
+async function download(vscoPath: string, directory: string, filename: string) {
+    const localPath = join(directory, filename);
     if (await hasCompleteSample(localPath)) {
         return 'cached';
     }
-    const encoded = remotePath.split('/').map(encodeURIComponent).join('/');
+    const encoded = `${vscoPath}/${filename}`.split('/').map(encodeURIComponent).join('/');
     const url = `${RAW_BASE}/${encoded}`;
     const res = await fetch(url);
     if (!res.ok) {
@@ -177,7 +179,7 @@ async function download(remotePath: string, localPath: string) {
     if (!completeWave(sample, sample.length)) {
         throw new Error('Incomplete or invalid WAV response');
     }
-    await publishDownload(localPath, sample);
+    await publishDownload(directory, filename, sample);
     return 'downloaded';
 }
 
@@ -277,10 +279,9 @@ async function processArt({
 
             const rrLen = rrSamples.length;
             for (const sample of rrSamples) {
-                const localPath = join(outDir, sample.filename);
                 let result;
                 try {
-                    result = await download(`${vscoPath}/${sample.filename}`, localPath);
+                    result = await download(vscoPath, outDir, sample.filename);
                 } catch (error) {
                     console.warn(
                         `      ✗ ${sample.filename}: ${error instanceof Error ? error.message : String(error)}`
@@ -352,7 +353,7 @@ async function fetchFileList(vscoPath: string) {
         }
         const fullPath = decodeURIComponent(captured);
         const filename = fullPath.slice(vscoPath.length + 1);
-        if (!fullPath.startsWith(`${vscoPath}/`) || !/^[a-z0-9_#().+ -]+\.wav$/i.test(filename)) {
+        if (!fullPath.startsWith(`${vscoPath}/`) || !isSampleName(filename)) {
             throw new Error('Unexpected sample path in pinned directory listing');
         }
         uniqueFiles.add(filename);
@@ -581,7 +582,7 @@ async function main() {
                 micPositions: ['close'],
                 articulations: resultArts,
             };
-            await publishDownload(manifestPath, JSON.stringify(manifest, null, 2));
+            await publishDownload(outDir, 'manifest.json', JSON.stringify(manifest, null, 2));
             console.log(`  📋 manifest.json written (${resultArts.length} articulations)`);
         }
     }

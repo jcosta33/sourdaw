@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { hasCompleteSample, publishDownload } from '../levainDownloadFiles.ts';
 import { LEVAIN_SOURCE } from '../levainSource.ts';
 
 const wav = Buffer.from(
@@ -65,6 +66,14 @@ afterEach(() => {
     for (const directory of directories.splice(0)) {
         rmSync(directory, { recursive: true, force: true });
     }
+});
+
+it('distinguishes a missing sample from a directory and rejects unrelated output files', async () => {
+    const { cwd } = fixture();
+    expect(await hasCompleteSample(join(cwd, 'missing.wav'))).toBe(false);
+    await expect(hasCompleteSample(cwd)).rejects.toThrow();
+    await expect(publishDownload(cwd, 'notes.txt', wav)).rejects.toThrow('Expected a sample or manifest filename');
+    expect(readdirSync(cwd)).toEqual(['preload.mjs']);
 });
 
 it('rejects pizzicato samples in the spiccato listing before publishing any files', () => {

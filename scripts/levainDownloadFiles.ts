@@ -1,15 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 
 type ExistingArticulation = { type?: unknown; zones?: unknown };
 
-export async function publishDownload(path: string, data: string | Uint8Array): Promise<void> {
+export function isSampleName(name: string): boolean {
+    return /^[a-z0-9_#().+ -]+\.wav$/i.test(name);
+}
+
+export async function publishDownload(directory: string, filename: string, data: string | Uint8Array): Promise<void> {
+    const leaf = basename(filename);
+    if (leaf !== filename || (leaf !== 'manifest.json' && !isSampleName(leaf))) {
+        throw new Error('Expected a sample or manifest filename');
+    }
     // A partial write must never become a cache hit after interruption.
-    const temporary = `${path}.${randomUUID()}.part`;
+    const temporary = join(directory, `${randomUUID()}.part`);
     try {
         await writeFile(temporary, data, { flag: 'wx' });
-        await rename(temporary, path);
+        await rename(temporary, join(directory, leaf));
     } finally {
         await rm(temporary, { force: true });
     }
@@ -63,10 +72,15 @@ export function completeWave(header: Buffer, size: number): boolean {
 }
 
 export async function hasCompleteSample(path: string): Promise<boolean> {
-    if (!existsSync(path)) {
-        return false;
+    let file;
+    try {
+        file = await open(path, 'r');
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            return false;
+        }
+        throw error;
     }
-    const file = await open(path, 'r');
     try {
         const metadata = await file.stat();
         if (!metadata.isFile()) {
