@@ -117,11 +117,14 @@ export function resolveClipLoopAnchorGeometry({
     const firstPassStartBeat = clipStartBeat - (headOnSeam ? 0 : rawRemainder);
     const regionStartBeat = midiOffsetBeats - loopAdvanceBeats;
     const wholeLoops = Math.round((loopAdvanceBeats - remainderBeats) / loopLengthBeats);
-    const entryOffsetBeat = remainderIsFloatNoise
-        ? regionStartBeat
-        : wholeLoops === 0
-          ? midiOffsetBeats
-          : midiOffsetBeats - wholeLoops * loopLengthBeats;
+    let entryOffsetBeat: number;
+    if (remainderIsFloatNoise) {
+        entryOffsetBeat = regionStartBeat;
+    } else if (wholeLoops === 0) {
+        entryOffsetBeat = midiOffsetBeats;
+    } else {
+        entryOffsetBeat = midiOffsetBeats - wholeLoops * loopLengthBeats;
+    }
     return { remainderBeats, headOnSeam, firstPassStartBeat, regionStartBeat, entryOffsetBeat };
 }
 

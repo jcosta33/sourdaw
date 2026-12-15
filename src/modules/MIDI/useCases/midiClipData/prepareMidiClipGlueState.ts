@@ -67,6 +67,49 @@ function hasIdentityDependentProbability(note: MidiNote): boolean {
     return probability > 0 && probability < 100;
 }
 
+function isValidTimelineBound(bound: number | undefined): boolean {
+    return bound === undefined || Number.isFinite(bound);
+}
+
+function glueStartBeatOf(source: MidiGlueSource): number {
+    return source.timelineStartBeat ?? source.visibleStartBeat + source.beatOffset;
+}
+
+function isValidGlueSource(source: MidiGlueSource): boolean {
+    if (
+        !Number.isFinite(source.beatOffset) ||
+        !Number.isFinite(source.visibleStartBeat) ||
+        !Number.isFinite(source.visibleEndBeat) ||
+        source.visibleEndBeat <= source.visibleStartBeat
+    ) {
+        return false;
+    }
+    if (!isValidTimelineBound(source.timelineStartBeat) || !isValidTimelineBound(source.timelineEndBeat)) {
+        return false;
+    }
+    if (source.timelineStartBeat === undefined && source.timelineEndBeat === undefined) {
+        return true;
+    }
+    const timelineStart = glueStartBeatOf(source);
+    const timelineEnd = source.timelineEndBeat ?? source.visibleEndBeat + source.beatOffset;
+    return timelineEnd > timelineStart;
+}
+
+function hasInvalidMergedRows(
+    mergedNotes: readonly MidiNote[],
+    mergedControlChanges: readonly MidiCC[],
+    mergedPitchBends: readonly MidiPitchBend[]
+): boolean {
+    return (
+        mergedNotes.some((row) => !Number.isFinite(row.startBeat) || !Number.isFinite(row.duration)) ||
+        mergedControlChanges.some((row) => !Number.isFinite(row.beat)) ||
+        mergedPitchBends.some((row) => !Number.isFinite(row.beat)) ||
+        hasDuplicateIds(mergedNotes) ||
+        hasDuplicateIds(mergedControlChanges) ||
+        hasDuplicateIds(mergedPitchBends)
+    );
+}
+
 export function prepareMidiClipGlueState({
     sources,
     targetClipId,
@@ -78,18 +121,7 @@ export function prepareMidiClipGlueState({
         targetClipId.length === 0 ||
         sources.length < 2 ||
         new Set([...sourceIds, targetClipId]).size !== sources.length + 1 ||
-        sources.some(
-            (source) =>
-                !Number.isFinite(source.beatOffset) ||
-                (source.timelineStartBeat !== undefined && !Number.isFinite(source.timelineStartBeat)) ||
-                (source.timelineEndBeat !== undefined && !Number.isFinite(source.timelineEndBeat)) ||
-                !Number.isFinite(source.visibleStartBeat) ||
-                !Number.isFinite(source.visibleEndBeat) ||
-                source.visibleEndBeat <= source.visibleStartBeat ||
-                ((source.timelineStartBeat !== undefined || source.timelineEndBeat !== undefined) &&
-                    (source.timelineEndBeat ?? source.visibleEndBeat + source.beatOffset) <=
-                        (source.timelineStartBeat ?? source.visibleStartBeat + source.beatOffset))
-        )
+        !sources.every(isValidGlueSource)
     ) {
         return null;
     }
@@ -134,7 +166,7 @@ export function prepareMidiClipGlueState({
             return null;
         }
         const closingLineBeat = closingLineBeatOf(sources, sourceIndex);
-        const glueBeat = source.timelineStartBeat ?? source.visibleStartBeat + source.beatOffset;
+        const glueBeat = glueStartBeatOf(source);
         const projected = projectMidiClipWindow({
             notes: sourceNotes,
             controlChanges,
@@ -163,14 +195,7 @@ export function prepareMidiClipGlueState({
         );
         mergedPitchBends.push(...projected.pitchBends.map(({ recordedBeat: _recordedBeat, ...bend }) => bend));
     }
-    if (
-        mergedNotes.some((row) => !Number.isFinite(row.startBeat) || !Number.isFinite(row.duration)) ||
-        mergedControlChanges.some((row) => !Number.isFinite(row.beat)) ||
-        mergedPitchBends.some((row) => !Number.isFinite(row.beat)) ||
-        hasDuplicateIds(mergedNotes) ||
-        hasDuplicateIds(mergedControlChanges) ||
-        hasDuplicateIds(mergedPitchBends)
-    ) {
+    if (hasInvalidMergedRows(mergedNotes, mergedControlChanges, mergedPitchBends)) {
         return null;
     }
     mergedNotes.sort((left, right) => left.startBeat - right.startBeat || compareCodeUnits(left.id, right.id));
