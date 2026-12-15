@@ -9,6 +9,8 @@ import { internalReplayOwnerValidationByActionType } from '../../models/Internal
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 
+import type { HandlerSessionActionEntry } from '#/utils/handlerContract';
+
 describe('loop and soloSafe session replay contracts and validation', () => {
     beforeEach(() => {
         clearHandlerRegistry();
@@ -148,11 +150,11 @@ describe('loop and soloSafe session replay contracts and validation', () => {
     });
 
     describe('handler session entry validations', () => {
-        function validateMalformedEntry<TEntry>(
-            validate: ((entry: TEntry) => boolean) | undefined,
+        function validateMalformedEntry(
+            validate: ((entry: HandlerSessionActionEntry) => boolean) | undefined,
             entry: unknown
         ): boolean | undefined {
-            return validate?.(entry as TEntry);
+            return validate?.(entry as HandlerSessionActionEntry);
         }
 
         it('validates setLoopRegion session entries and real describe outputs', () => {
