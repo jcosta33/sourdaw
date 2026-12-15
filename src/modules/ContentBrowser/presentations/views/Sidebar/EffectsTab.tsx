@@ -64,7 +64,7 @@ export const EffectsTab = ({
     preview,
     panelActions,
 }: EffectsTabProps): ReactElement => {
-    const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument';
+    const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument' && param.id !== 'yeast';
 
     const effects = plugins.filter(isEffectPlugin);
     const query = searchQuery.toLowerCase().trim();
@@ -250,12 +250,37 @@ export const EffectsTab = ({
         }
     };
 
+    const midiFactories = MIDI_EFFECT_FACTORIES.filter((factory) => factory.name.toLowerCase().includes(query));
+    const showYeast = 'yeast'.includes(query);
+    const midiCount = midiFactories.length + Number(showYeast);
+    const midiCards = (
+        <>
+            {showYeast ? renderPremiumCard('yeast') : null}
+            {midiFactories.map((factory) => (
+                <InstrumentCard
+                    key={factory.id}
+                    icon={Music2}
+                    label={factory.name}
+                    badge="MIDI FX"
+                    description="Add to selected track"
+                    theme={YEAST_THEME}
+                    onClick={() => {
+                        addSelectedTrackDevice(factory.name, (deviceId) => {
+                            if (deviceId !== null) {
+                                panelActions?.revealDevice(deviceId);
+                            }
+                        });
+                    }}
+                />
+            ))}
+        </>
+    );
+
     if (query) {
         const filteredEffects = effects.filter(
             (param) => param.name.toLowerCase().includes(query) || param.category.toLowerCase().includes(query)
         );
-        const filteredMidi = MIDI_EFFECT_FACTORIES.filter((message) => message.name.toLowerCase().includes(query));
-        const total = filteredEffects.length + filteredFxPresets.length + filteredMidi.length;
+        const total = filteredEffects.length + filteredFxPresets.length + midiCount;
 
         return (
             <BrowserRouteBody>
@@ -279,6 +304,7 @@ export const EffectsTab = ({
                         })}
                     </BrowserRouteSection>
                 ) : null}
+                {midiCount > 0 ? <BrowserRouteSection label="MIDI FX">{midiCards}</BrowserRouteSection> : null}
                 {filteredFxPresets.length > 0 ? (
                     <BrowserRouteSection
                         label="FX Chain Presets"
@@ -328,12 +354,7 @@ export const EffectsTab = ({
     }
 
     if (currentRoute.id === 'effects-midifx') {
-        return (
-            <BrowserRouteBody>
-                {renderPremiumCard('yeast')}
-                <EmptyState message="No native MIDI effects available yet." />
-            </BrowserRouteBody>
-        );
+        return <BrowserRouteBody>{midiCards}</BrowserRouteBody>;
     }
 
     if (currentRoute.id.startsWith('effects-audiofx-')) {
@@ -445,9 +466,8 @@ export const EffectsTab = ({
                     icon={Music2}
                     label="MIDI FX"
                     description="Chord gen, scale filter, quantizer"
-                    count={MIDI_EFFECT_FACTORIES.length}
+                    count={midiCount}
                     color="bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]"
-                    dimmed
                     onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI FX' })}
                 />
             </BrowserRouteSection>

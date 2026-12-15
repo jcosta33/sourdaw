@@ -276,6 +276,36 @@ describe('EffectsTab', () => {
         }
     );
 
+    it('renders and adds the MIDI effect counted by a unique search', async () => {
+        const panelActions = createPanelActions();
+        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="CC Map" panelActions={panelActions} />);
+        expect(screen.getByText('1 result for "cc map"')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /CC Map/i }));
+        expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledWith('track-1', 'CC Map');
+        await waitFor(() => expect(panelActions.revealDevice).toHaveBeenCalledWith('device-77'));
+    });
+
+    it('includes both audio and MIDI matches in the search count', () => {
+        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="delay" />);
+        expect(screen.getByText('2 results for "delay"')).toBeInTheDocument();
+        expect(screen.getByText('Delay')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /MIDI Delay/i })).toBeInTheDocument();
+    });
+
+    it('renders one Yeast and all factory actions in MIDI FX without an empty message', () => {
+        renderWithTooltip(<EffectsTab {...defaultProps} currentRoute={{ id: 'effects-midifx', title: 'MIDI FX' }} />);
+        const body = within(screen.getByTestId('browser-route-body'));
+        expect(body.getAllByRole('button')).toHaveLength(8);
+        expect(body.getByRole('button', { name: /yeast/i })).toBeInTheDocument();
+        expect(body.queryByText(/No native MIDI effects/)).not.toBeInTheDocument();
+    });
+
+    it('shows an empty state only when search has no matches', () => {
+        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="no-such-effect" />);
+        expect(screen.getByText('0 results for "no-such-effect"')).toBeInTheDocument();
+        expect(screen.getByText('No effects found.')).toBeInTheDocument();
+    });
+
     it('opens Yeast only after addDevice commits the catalog id', async () => {
         const panelActions = createPanelActions();
 
@@ -482,7 +512,7 @@ describe('EffectsTab', () => {
             { routeId: 'effects-audiofx', searchQuery: '', text: 'EQ & Filter' },
             { routeId: 'effects-audiofx-eq-filter', searchQuery: '', text: 'Parametric EQ' },
             { routeId: 'effects-fxpresets', searchQuery: '', text: 'Vocal Chain' },
-            { routeId: 'effects-midifx', searchQuery: '', text: 'No native MIDI effects available yet.' },
+            { routeId: 'effects-midifx', searchQuery: '', text: 'CC Map' },
             { routeId: 'effects', searchQuery: 'eq', text: 'Parametric EQ' },
         ])(
             'renders $routeId (search "$searchQuery") inside the shared route body with no route animation',
