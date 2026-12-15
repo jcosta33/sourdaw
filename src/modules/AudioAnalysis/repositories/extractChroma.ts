@@ -4,7 +4,9 @@ export async function extractChroma(buffer: AudioBuffer, signal: AbortSignal): P
     }
     const worker = new Worker(new URL('../workers/chromaWorker.ts', import.meta.url), { type: 'module' });
     const result = Promise.withResolvers<number[] | null>();
-    const cancel = () => result.resolve(null);
+    function cancel(): void {
+        result.resolve(null);
+    }
     signal.addEventListener('abort', cancel);
     try {
         worker.onmessage = (event: MessageEvent<number[] | null>) => result.resolve(event.data);

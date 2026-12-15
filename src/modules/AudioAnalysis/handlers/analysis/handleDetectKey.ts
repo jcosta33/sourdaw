@@ -24,8 +24,9 @@ export const handleDetectKey = createHandler<'detectKey'>({
         const request = new AbortController();
         active = request;
         const project = captureProjectIdentity();
-        const current = () =>
-            !request.signal.aborted && project === captureProjectIdentity() && clipBufferId(clipId) === bufferId;
+        function current(): boolean {
+            return !request.signal.aborted && project === captureProjectIdentity() && clipBufferId(clipId) === bufferId;
+        }
         try {
             const key = await detectKeyAsync(bufferId, request.signal);
             if (current()) {
