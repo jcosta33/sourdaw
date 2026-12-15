@@ -754,7 +754,7 @@ describe('manifest field validation and raw git parsers', () => {
             ['main', { main: 'evil.js' }, /field main/],
             ['files', { files: ['evil'] }, /field files/],
             ['exports', { exports: './evil.js' }, /field exports/],
-            ['imports', { '#evil': './evil.js', imports: { '#a': './b.js' } }, /field/],
+            ['imports', { imports: { '#evil': './evil.js' } }, /field imports/],
             ['workspaces', { workspaces: ['evil/*'] }, /field workspaces/],
             [
                 'pnpm.hooks',
