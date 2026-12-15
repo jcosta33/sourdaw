@@ -527,11 +527,10 @@ struct StoredRegistry {
     hydrated: bool,
     /// Highest document generation observed from disk or written by this process.
     last_known_generation: u64,
-    /// Document generation of this process's last successful persist.
-    last_written_generation: u64,
-    /// In-memory epoch bumped on hydration, completed-scan removals, and persist
-    /// state transitions so unlocked reads in `adopt_entry_written_elsewhere`
-    /// cannot commit across a concurrent persist or removal.
+    /// In-memory epoch bumped on hydration, completed-scan removals, persist,
+    /// and adoption state transitions so unlocked reads in
+    /// `adopt_entry_written_elsewhere` cannot commit across a concurrent
+    /// persist, removal, or adoption.
     snapshot_epoch: u64,
     /// What this process last read from, or wrote to, the file: the rows the
     /// file carried, the rows adopted from it since, and the rows this process
@@ -884,10 +883,17 @@ impl PluginRegistryStore {
             if stored.snapshot_epoch != start_epoch {
                 continue;
             }
-            if document.generation < stored.last_written_generation {
+            if document.generation < stored.last_known_generation {
                 return;
             }
             if stored.entries_touched.contains(plugin_id) {
+                return;
+            }
+            if stored
+                .entries
+                .get(plugin_id)
+                .is_some_and(|existing| existing.written_generation > entry.written_generation)
+            {
                 return;
             }
             let quarantined = stored.quarantine.contains_key(&entry.plugin.path)
@@ -903,6 +909,8 @@ impl PluginRegistryStore {
                 return;
             }
             stored.entries.insert(plugin_id.to_string(), entry.clone());
+            stored.last_known_generation = stored.last_known_generation.max(document.generation);
+            stored.snapshot_epoch = stored.snapshot_epoch.saturating_add(1);
             if quarantined || !entry_is_still_the_scanned_file(entry, scan_policy) {
                 return;
             }
@@ -1470,7 +1478,6 @@ impl PluginRegistryStore {
                 stored.scan_consumption_touched.clear();
                 stored.pending_removals.clear();
                 stored.last_known_generation = next_generation;
-                stored.last_written_generation = next_generation;
                 stored.snapshot_epoch = stored.snapshot_epoch.saturating_add(1);
             }
             Err(error) => eprintln!("[Plugin] Could not save the plugin scan registry: {error}"),
@@ -4621,6 +4628,11 @@ mod tests {
             "refusal should carry a distinct verification failure reason, got: {}",
             refusal.reason
         );
+        assert!(
+            refusal.reason.contains("cannot read"),
+            "expected unreadable reason, got: {}",
+            refusal.reason
+        );
     }
 
     #[test]
@@ -4643,6 +4655,11 @@ mod tests {
             "unexpected malformed reason: {}",
             malformed.reason
         );
+        assert!(
+            malformed.reason.contains("is malformed"),
+            "expected malformed reason, got: {}",
+            malformed.reason
+        );
 
         fs::write(
             &location,
@@ -4659,6 +4676,13 @@ mod tests {
             "unexpected missing-column reason: {}",
             missing_col.reason
         );
+        assert!(
+            missing_col
+                .reason
+                .contains("is missing the quarantine column"),
+            "expected missing-column reason, got: {}",
+            missing_col.reason
+        );
 
         fs::write(
             &location,
@@ -4673,6 +4697,13 @@ mod tests {
                 .reason
                 .contains("Cannot verify plugin quarantine"),
             "unexpected wrong-schema reason: {}",
+            wrong_schema.reason
+        );
+        assert!(
+            wrong_schema
+                .reason
+                .contains("uses unsupported schema version 999"),
+            "expected wrong-schema reason, got: {}",
             wrong_schema.reason
         );
     }
@@ -4746,11 +4777,19 @@ mod tests {
         fs::remove_file(&gone_path).expect("gone plugin should be removed");
         session.apply_completed_scan_removals(removing_every_row_under(&test_root));
 
+        let location = test_root.root.join(REGISTRY_FILE_NAME);
+        let before_failed_persist =
+            fs::read(&location).expect("registry should exist before failed persist");
         fs::set_permissions(&test_root.root, fs::Permissions::from_mode(0o555))
             .expect("the registry directory should become read-only");
         session.persist(&[]);
         fs::set_permissions(&test_root.root, fs::Permissions::from_mode(0o755))
             .expect("the registry directory should become writable again");
+        assert_eq!(
+            fs::read(&location).expect("registry should still exist"),
+            before_failed_persist,
+            "the fixture's persist must have failed so pending removals remain unwritten"
+        );
 
         let late_path = test_root.write_plugin_file("Late.clap", b"clap-bytes-late");
         other_process.persist(&one_row(&late_path, "bbbb2222"));
@@ -4783,11 +4822,19 @@ mod tests {
         session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
         session.apply_completed_scan_removals(removing_every_row_under(&test_root));
 
+        let location = test_root.root.join(REGISTRY_FILE_NAME);
+        let before_failed_persist =
+            fs::read(&location).expect("registry should exist before failed persist");
         fs::set_permissions(&test_root.root, fs::Permissions::from_mode(0o555))
             .expect("the registry directory should become read-only");
         session.persist(&[]);
         fs::set_permissions(&test_root.root, fs::Permissions::from_mode(0o755))
             .expect("the registry directory should become writable again");
+        assert_eq!(
+            fs::read(&location).expect("registry should still exist"),
+            before_failed_persist,
+            "the fixture's persist must have failed so pending removals remain unwritten"
+        );
 
         test_root.write_plugin_file("Reverb.clap", b"v2-reinstalled");
         other_process.persist(&one_row(&plugin_path, "aaaa1111"));
@@ -4936,6 +4983,96 @@ mod tests {
                 .expect("registry lock")
                 .contains_key("aaaa1111"),
             "fresh row adopted after snapshot_epoch retry must join plugin_registry"
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_does_not_let_stale_adoption_overwrite_newer_quarantined_adoption(
+    ) {
+        let test_root = TestRegistryRoot::create("registry-adopt-stale-over-quarantined");
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+
+        let plugin_path = test_root.write_plugin_file("Reverb.clap", b"clap-bytes");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&plugin_path, "aaaa1111"));
+
+        session.adopt_entry_written_elsewhere_after_disk_read(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+            || {
+                other_process.quarantine_failure(
+                    &plugin_path,
+                    "Plugin scan helper timed out".to_string(),
+                    1,
+                );
+                other_process.persist(&one_row(&plugin_path, "aaaa1111"));
+                session.adopt_entry_written_elsewhere(
+                    &session_registry,
+                    &test_root.scan_policy(),
+                    "aaaa1111",
+                );
+            },
+        );
+
+        assert!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .is_none(),
+            "stale unquarantined adoption must not insert a quarantined plugin into plugin_registry"
+        );
+        assert_eq!(
+            session
+                .last_known_entry("aaaa1111")
+                .expect("last-known entry should remain")
+                .written_generation,
+            2,
+            "stale gen-1 adoption must not overwrite newer gen-2 adoption in stored.entries"
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_does_not_reinstate_unquarantined_row_after_quarantine_only_adoption(
+    ) {
+        let test_root = TestRegistryRoot::create("registry-adopt-stale-after-quarantine-only");
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+
+        let plugin_path = test_root.write_plugin_file("Reverb.clap", b"clap-bytes");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&plugin_path, "aaaa1111"));
+
+        session.adopt_entry_written_elsewhere_after_disk_read(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+            || {
+                other_process.quarantine_failure(
+                    &plugin_path,
+                    "Plugin scan helper timed out".to_string(),
+                    1,
+                );
+                other_process.persist(&[]);
+                session.adopt_entry_written_elsewhere(
+                    &session_registry,
+                    &test_root.scan_policy(),
+                    "aaaa1111",
+                );
+            },
+        );
+
+        assert!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .is_none(),
+            "stale unquarantined adoption must not insert a quarantined plugin into plugin_registry after quarantine-only adoption"
         );
     }
 }
