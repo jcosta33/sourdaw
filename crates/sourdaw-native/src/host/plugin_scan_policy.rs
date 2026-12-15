@@ -1479,17 +1479,18 @@ mod tests {
         let root = tree.dir("root");
         let absent = tree.path("absent");
         let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone(), absent.clone()]);
+        let expected_identity = PinnedDirectory::open(&root)
+            .expect("present root opens")
+            .identity()
+            .expect("present root identity reads");
 
         let authorized_present = policy
             .authorize_scan_root_with_identity(&root)
             .expect("present root authorizes");
         assert_eq!(authorized_present.canonical, root);
-        assert!(
-            matches!(
-                authorized_present.directory,
-                AuthorizedDirectory::Present(_)
-            ),
-            "{authorized_present:?}"
+        assert_eq!(
+            authorized_present.directory,
+            AuthorizedDirectory::Present(expected_identity)
         );
 
         let authorized_absent = policy
