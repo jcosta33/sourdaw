@@ -7003,9 +7003,6 @@
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/trimClipStart.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
