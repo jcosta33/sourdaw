@@ -67,7 +67,7 @@ export type RebaseAdapterPendingWritesInput<TData, TWriteMetadata> = {
     readonly projectLocalState: (authorityValue: TData | null, localValue: TData | null) => TData | null;
     readonly captureDocumentPresence: () => CrdtSlotPresence | undefined;
     readonly allocateRevision: () => number;
-    readonly reanchorUnreplayed: boolean;
+    readonly trustProvenanceBaseOnReplay: boolean;
     readonly shouldAdvanceRevision: (pending: RebaseablePendingWrite<TData, TWriteMetadata>) => boolean;
     readonly isCurrentPending: (
         pending: RebaseablePendingWrite<TData, TWriteMetadata>,
@@ -170,10 +170,14 @@ function computeFieldRebase<TData, TWriteMetadata>(input: {
         authorityValue: authorityObject,
     };
     const trustedBaseValue = pending.flushBaseUnknown ? null : pending.baseValue;
+    const replayBaseValue = context.trustProvenanceBaseOnReplay ? pending.baseValue : trustedBaseValue;
+    const allowNullBase =
+        context.trustProvenanceBaseOnReplay && pending.baseValue === null && !pending.flushBaseUnknown;
     const projectedFlushValue = projectPendingFlush({
         ...sides,
         key: context.key,
-        baseValue: trustedBaseValue,
+        baseValue: replayBaseValue,
+        allowNullBase,
         replayable: context.hasReplayableFlush && rawValueCount === 1,
         identityByField: context.crdtEntityIdentity,
         documentPresence: pending.baseDocumentPresence,
@@ -278,7 +282,7 @@ function rebaseSinglePresentPending<TData, TWriteMetadata>(input: {
     if (!isCurrent()) {
         return;
     }
-    if (attempt.reanchoredAuthority || context.reanchorUnreplayed) {
+    if (attempt.reanchoredAuthority) {
         pending.baseValue = authorityValue;
         const baseDocumentPresence = context.captureDocumentPresence();
         pending.baseDocumentPresence = baseDocumentPresence;

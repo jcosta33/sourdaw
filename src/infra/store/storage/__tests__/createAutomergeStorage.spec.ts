@@ -1119,7 +1119,7 @@ describe('createAutomergeStorage', () => {
             projectLocalState: (authorityValue) => authorityValue,
             captureDocumentPresence: () => undefined,
             allocateRevision: () => ++nextRev,
-            reanchorUnreplayed: false,
+            trustProvenanceBaseOnReplay: false,
             shouldAdvanceRevision: () => false,
             isCurrentPending: () => true,
         });
@@ -1144,7 +1144,7 @@ describe('createAutomergeStorage', () => {
             projectLocalState: (authorityValue) => authorityValue,
             captureDocumentPresence: () => ({ slot: undefined }),
             allocateRevision: () => ++nextRev,
-            reanchorUnreplayed: false,
+            trustProvenanceBaseOnReplay: false,
             shouldAdvanceRevision: () => true,
             isCurrentPending: () => true,
         });
@@ -1153,6 +1153,187 @@ describe('createAutomergeStorage', () => {
         expect(knownPresencePending.baseDocumentPresence).toEqual({ slot: undefined });
         expect(knownPresencePending.flushBaseUnknown).toBe(false);
         expect(knownPresencePending.revision).toBe(11);
+    });
+
+    it('replays a deferred-baseline flushBaseUnknown pending over a later commit without toCrdt', () => {
+        type TestType = { a: number; b: number; peerAdded?: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        storage.set({ a: 1, b: 1 });
+        frameCallback?.(100);
+
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1 });
+        });
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 99, peerAdded: 42 });
+        });
+        tx2.commit();
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, peerAdded: 42 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42 });
+    });
+
+    it('replays a known-null-base pending created over an absent slot across subsequent commits', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {},
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; peerAdded?: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1 });
+        });
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 1, peerAdded: 42 });
+        });
+        tx2.commit();
+        expect(doc.state).toEqual({ a: 1, b: 1, peerAdded: 42 });
+
+        const tx3 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 99, peerAdded: 42 });
+        });
+        tx3.commit();
+        expect(doc.state).toEqual({ a: 1, b: 99, peerAdded: 42 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, peerAdded: 42 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42 });
+    });
+
+    it('preserves baseValue and flushBaseUnknown when replay cannot run without toCrdt', () => {
+        type TestValue = { count: number };
+        const nullBasePending: RebaseablePendingWrite<TestValue, never> = {
+            baseDocumentPresence: undefined,
+            baseValue: null,
+            flushBaseUnknown: true,
+            metadata: null,
+            revision: 2,
+            scoped: true,
+            value: { count: 2 },
+            write: { commitOwner: {} },
+        };
+
+        let nextRev = 10;
+        rebaseAdapterPendingWrites<TestValue, never>({
+            key: 'state',
+            activePendings: [nullBasePending],
+            authority: {
+                kind: 'present',
+                authorityValue: { count: 99 },
+                rawValueCount: 1,
+                document: { state: { count: 99 } },
+            },
+            crdtEntityIdentity: undefined,
+            hasReplayableFlush: true,
+            toCrdt: undefined,
+            sameDurableValue: (left, right) => Object.is(left, right),
+            rebasePending: undefined,
+            freezeMetadata: (metadata) => metadata,
+            guardInboundValue: (value) => value,
+            projectLocalState: (authorityValue) => authorityValue,
+            captureDocumentPresence: () => ({ slot: { count: 99 } }),
+            allocateRevision: () => ++nextRev,
+            trustProvenanceBaseOnReplay: true,
+            shouldAdvanceRevision: () => true,
+            isCurrentPending: () => true,
+        });
+
+        expect(nullBasePending.baseValue).toBeNull();
+        expect(nullBasePending.baseDocumentPresence).toBeUndefined();
+        expect(nullBasePending.flushBaseUnknown).toBe(true);
+        expect(nullBasePending.value).toEqual({ count: 2 });
+
+        const guardRejectedPending: RebaseablePendingWrite<TestValue, never> = {
+            baseDocumentPresence: undefined,
+            baseValue: { count: 1 },
+            flushBaseUnknown: true,
+            metadata: null,
+            revision: 3,
+            scoped: true,
+            value: { count: 2 },
+            write: { commitOwner: {} },
+        };
+
+        rebaseAdapterPendingWrites<TestValue, never>({
+            key: 'state',
+            activePendings: [guardRejectedPending],
+            authority: {
+                kind: 'present',
+                authorityValue: { count: 99 },
+                rawValueCount: 1,
+                document: { state: { count: 99 } },
+            },
+            crdtEntityIdentity: undefined,
+            hasReplayableFlush: true,
+            toCrdt: undefined,
+            sameDurableValue: (left, right) => Object.is(left, right),
+            rebasePending: undefined,
+            freezeMetadata: (metadata) => metadata,
+            guardInboundValue: () => ({ count: 0 }),
+            projectLocalState: (authorityValue) => authorityValue,
+            captureDocumentPresence: () => ({ slot: { count: 99 } }),
+            allocateRevision: () => ++nextRev,
+            trustProvenanceBaseOnReplay: true,
+            shouldAdvanceRevision: () => true,
+            isCurrentPending: () => true,
+        });
+
+        expect(guardRejectedPending.baseValue).toEqual({ count: 1 });
+        expect(guardRejectedPending.baseDocumentPresence).toBeUndefined();
+        expect(guardRejectedPending.flushBaseUnknown).toBe(true);
+        expect(guardRejectedPending.value).toEqual({ count: 0 });
+    });
+
+    it('does not advance an older middle pending above a newer commit during settleStaleCommittedWrite', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 1 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 1 });
+        });
+        const txMid = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ ...storage.get()!, c: 9 });
+        });
+
+        let injectedNewer = false;
+        storage.registerInboundProjector?.(({ value }) => {
+            if (value?.a === 2 && value?.b === 1 && !injectedNewer) {
+                injectedNewer = true;
+                const txNewer = runWithAutomergeStorageTransaction(undefined, () => {
+                    storage.set({ a: 2, b: 99, c: 1 });
+                });
+                txNewer.commit();
+            }
+            return value;
+        });
+
+        tx1.commit();
+
+        expect(injectedNewer).toBe(true);
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 1 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 1 });
+
+        txMid.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 9 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 9 });
     });
 
     it('commits same-document keys in one Automerge mutation', () => {

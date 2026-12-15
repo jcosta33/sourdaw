@@ -2270,7 +2270,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         document: AutomergeStorageReadableDoc | undefined;
         isCurrentAuthority: () => boolean;
         projectLocalState: (authorityValue: TData | null, localValue: TData | null) => TData | null;
-        reanchorUnreplayed: boolean;
+        trustProvenanceBaseOnReplay: boolean;
         shouldAdvanceRevision: (pending: AdapterPendingWrite) => boolean;
     }): void => {
         const {
@@ -2279,7 +2279,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             document,
             isCurrentAuthority,
             projectLocalState,
-            reanchorUnreplayed,
+            trustProvenanceBaseOnReplay,
             shouldAdvanceRevision,
         } = input;
         rebaseAdapterPendingWrites({
@@ -2296,7 +2296,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             projectLocalState,
             captureDocumentPresence: () => captureDocumentPresence(document),
             allocateRevision: () => ++nextRevision,
-            reanchorUnreplayed,
+            trustProvenanceBaseOnReplay,
             shouldAdvanceRevision: (pending) => {
                 const ownerPending = pendingWritesByOwner.get(pending.write.commitOwner);
                 return ownerPending === pending && shouldAdvanceRevision(ownerPending);
@@ -2314,7 +2314,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         document: AutomergeStorageReadableDoc | undefined;
         excludePending?: AdapterPendingWrite;
         isCurrentAuthority: () => boolean;
-        reanchorUnreplayed: boolean;
+        trustProvenanceBaseOnReplay: boolean;
         shouldAdvanceRevision: (pending: AdapterPendingWrite) => boolean;
     }): void => {
         const {
@@ -2323,7 +2323,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             document,
             excludePending,
             isCurrentAuthority,
-            reanchorUnreplayed,
+            trustProvenanceBaseOnReplay,
             shouldAdvanceRevision,
         } = input;
         let activePendings = selectActivePendingWrites(pendingWritesByOwner.values(), committedSetRevision);
@@ -2346,7 +2346,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             document,
             isCurrentAuthority,
             projectLocalState: projectCommitLocalState,
-            reanchorUnreplayed,
+            trustProvenanceBaseOnReplay,
             shouldAdvanceRevision,
         });
     };
@@ -2375,8 +2375,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             fallbackBaseValue: committedCacheValue,
             document,
             isCurrentAuthority,
-            reanchorUnreplayed: true,
-            shouldAdvanceRevision: (candidate) => candidate.revision > claimRevision,
+            trustProvenanceBaseOnReplay: true,
+            shouldAdvanceRevision: (candidate) => candidate.revision > committedCacheRevision,
         });
         if (!isCurrentAuthority()) {
             return;
@@ -2442,7 +2442,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 execution.isCurrent() &&
                 projectionGeneration === generation &&
                 acceptedAuthorityEpoch === conflictAuthorityEpoch,
-            reanchorUnreplayed: true,
+            trustProvenanceBaseOnReplay: true,
             shouldAdvanceRevision: () => true,
         });
     };
@@ -2520,8 +2520,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             fallbackBaseValue: projected,
             document,
             isCurrentAuthority,
-            reanchorUnreplayed: true,
-            shouldAdvanceRevision: (candidate) => candidate.revision > claimRevision,
+            trustProvenanceBaseOnReplay: true,
+            shouldAdvanceRevision: (candidate) => candidate.revision > committedCacheRevision,
         });
         if (!isCurrentAuthority()) {
             return;
@@ -3275,7 +3275,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         isCurrentAuthority: isCurrentVisibleProjection,
                         projectLocalState: (authorityValue, localValue) =>
                             keepLocalRuntimeState(authorityValue, localValue, options),
-                        reanchorUnreplayed: false,
+                        trustProvenanceBaseOnReplay: false,
                         shouldAdvanceRevision: () => true,
                     });
                     if (!isCurrentVisibleProjection()) {
@@ -3324,7 +3324,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         isCurrentAuthority: isCurrentVisibleProjection,
                         projectLocalState: (authorityValue, localValue) =>
                             keepLocalRuntimeState(authorityValue, localValue, options),
-                        reanchorUnreplayed: false,
+                        trustProvenanceBaseOnReplay: false,
                         shouldAdvanceRevision: () => true,
                     });
                     if (!isCurrentVisibleProjection()) {
@@ -3394,7 +3394,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         isCurrentAuthority: isCurrentAbsentProjection,
                         projectLocalState: (authorityValue, localValue) =>
                             keepLocalRuntimeState(authorityValue, localValue, options),
-                        reanchorUnreplayed: false,
+                        trustProvenanceBaseOnReplay: false,
                         shouldAdvanceRevision: () => true,
                     });
                     if (!isCurrentAbsentProjection()) {
