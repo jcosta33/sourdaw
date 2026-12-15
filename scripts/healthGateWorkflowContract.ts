@@ -234,7 +234,13 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
     },
     'health-gates.yml': {
-        scope: [...SETUP_PNPM_NODE, 'Fetch coverage map', 'Plan affected checks', 'Upload scope manifest'],
+        scope: [
+            ...SETUP_PNPM_NODE,
+            'Check changed files early',
+            'Fetch coverage map',
+            'Plan affected checks',
+            'Upload scope manifest',
+        ],
         'e2e-build': [...SETUP_NODE, 'Build shared E2E app', 'Upload shared E2E build'],
         validation: null,
         affected: null,
