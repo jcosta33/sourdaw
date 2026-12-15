@@ -4905,7 +4905,9 @@ pub(crate) mod tests {
         let _block1 = f.driver.render_pcm(128).unwrap();
         let block2 = f.driver.render_pcm(128).unwrap();
         let peak = block2
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .fold(0.0f32, |acc, frame| acc.max(frame[0].abs()));
         crate::block_on_test(crumbs_pad_audition_off(id.into(), audition_id, &f.state)).unwrap();
         for _ in 0..8 {
