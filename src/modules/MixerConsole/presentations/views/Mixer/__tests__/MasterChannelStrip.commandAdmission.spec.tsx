@@ -414,6 +414,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         );
         return vi.fn(async (items: { data: Record<string, Promise<Blob>> }[]) => {
             const blob = await textPayload(items);
+            expect(blob.type).toBe('text/plain');
             const text = await readBlob(blob);
             await writeText(text);
         });
