@@ -109,6 +109,7 @@ const Knob = ({
     defaultValue,
     onChange,
     readout,
+    gestureOwner,
     unavailable = false,
 }: {
     value: number;
@@ -119,6 +120,7 @@ const Knob = ({
     defaultValue: number;
     onChange: (value: number) => void;
     readout: string;
+    gestureOwner?: string;
     unavailable?: boolean;
 }): ReactElement => (
     <Stack align="center" gap={1}>
@@ -130,6 +132,7 @@ const Knob = ({
             step={step}
             defaultValue={defaultValue}
             size="sm"
+            gestureOwner={gestureOwner}
             aria-label={label}
             disabled={unavailable}
             title={unavailable ? `${label} is unavailable for this pad sound` : undefined}
@@ -144,6 +147,9 @@ const Knob = ({
 );
 
 type PadCapabilities = ReturnType<typeof getToasterPadCapabilities> | null;
+
+// The closed FM hat caps the DSP decay at 60 ms (hihat.rs).
+const CLOSED_FM_HIT_MAX = (0.06 - 0.01) / 0.79;
 
 function getEffectiveTarget(target: SixteenLevelsTarget, capabilities: PadCapabilities): SixteenLevelsTarget {
     if ((target === 'tune' && !capabilities?.tune) || (target === 'decay' && !capabilities?.hit)) {
@@ -249,21 +255,27 @@ function SelectedPadControls({
     selectedPad: PadState;
     capabilities: PadCapabilities;
 }): ReactElement {
+    const hitMax = capabilities?.closedFmHit ? CLOSED_FM_HIT_MAX : 1;
+    let hitValue = selectedPad.decay;
+    if (capabilities?.closedFmHit) {
+        hitValue = Math.max(0, Math.min(1, selectedPad.decay / hitMax));
+    }
     return (
         <SectionCard title="Selected pad">
             <SelectedPadIdentity selectedPad={selectedPad} selectedPadIndex={selectedPadIndex} />
 
             <Grid cols={3} gapX={2} gapY={3}>
                 <Knob
-                    value={selectedPad.decay}
-                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'decay', value)}
+                    value={hitValue}
+                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'decay', value * hitMax)}
                     label="Hit"
+                    gestureOwner={`${deviceId}:${selectedPadIndex}:${hitMax}`}
                     unavailable={!capabilities?.hit}
                     min={0}
                     max={1}
                     step={0.01}
-                    defaultValue={0.5}
-                    readout={`${Math.round(selectedPad.decay * 100)}%`}
+                    defaultValue={capabilities?.closedFmHit ? 1 : 0.5}
+                    readout={`${Math.round(hitValue * 100)}%`}
                 />
                 <Knob
                     value={selectedPad.tone}

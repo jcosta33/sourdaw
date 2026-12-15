@@ -9,7 +9,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -47,6 +47,7 @@ import {
     updateCrustMeters,
 } from '../../../stores/crustStore';
 import { paramBatcher } from '../../../useCases/crustParamBridge/helpers';
+import { crustParameterPersistencePort } from '../../../useCases/crustParameterPersistencePort';
 import { setCrustPanelUiLevel } from '../../../useCases/setCrustPanelUiLevel';
 import { CrustPanel } from '../CrustPanel';
 
@@ -120,6 +121,7 @@ async function expectCrustParameter(deviceId: string, parameter: string, value: 
 
 describe('Crust rendered project controls', () => {
     beforeEach(async () => {
+        crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setNotificationEventBus(
             createEventBus<{

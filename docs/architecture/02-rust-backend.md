@@ -639,6 +639,20 @@ A relay is not the source of truth.
 
 ---
 
+## 10.3 Offline pitch analysis
+
+Pitch analysis currently has separate native-command and DSP export loops. A future
+shared pure contour routine must preserve first-channel selection at the carrier,
+2048-sample frames, 256-sample hops, and the existing terminal policy. Lengths at
+or below 2048 emit no points. For greater lengths it emits `(length - 2048) / 256`
+points, omitting the final complete window. Including that window is a separate
+behavior change. The native parity test `crates/sourdaw-native/tests/pitch_analysis_parity.rs` pins boundary
+counts, timestamps, voicing, and channel selection by calling the native command and
+the Rust function behind the WASM export. Browser channel selection is covered at
+the WASM call seam in `analyzePitchForClip.spec.ts`.
+
+---
+
 ## 11. Plugin host integration
 
 ## 11.1 Project plugin state vs runtime plugin state
@@ -705,6 +719,8 @@ Do not bury them inside:
 - command bodies
 - engine code
 - UI bridge glue
+
+Pitch analysis and commit decode the complete interleaved WAV stream before processing. Sample read errors in any channel refuse the operation. A read failure leaves an existing commit destination intact.
 
 ## 12.2 Caches are not truth
 

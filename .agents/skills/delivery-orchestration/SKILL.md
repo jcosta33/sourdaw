@@ -73,6 +73,8 @@ Use the [author brief](#author-brief) and satisfy the native PR requirements in 
 
 ### d. Publish
 
+For an advisory queue snapshot before publishing, see [publication pacing](references/delivery-checks.md#publication-pacing).
+
 From the primary, run `pnpm lane:publish <issue | --lane <absolute-path>>`. A new PR requires
 `--summary "<what changed and why>"` and `--test "<how to verify and what to expect>"`.
 Use `--lane` to disambiguate lanes for an issue. Use `--relates` for a slice that leaves its issue

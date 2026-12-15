@@ -81,6 +81,8 @@ Put allocation guards in a `#[cfg(debug_assertions)]` module: `disable_release` 
 
 **Enforced by:** `the_same_batch_renders_bit_identical_output_twice` (`offline.rs`) for determinism; `a_clip_through_a_gain_renders_the_expected_samples` and `a_render_spanning_many_blocks_places_the_clip_on_its_absolute_frames` (`offline.rs`) for absolute frame placement across multiple blocks; `a_fermenter_note_renders_the_same_samples_live_and_offline` (`scheduler.rs`) is the only full-array comparison across block edges (128- against 512-frame blocks), for that instrument. Exact samples at a block edge for anything else is review only.
 
+The shared `fader_parity.json` cases are exercised by `commands/graph/tests/fader_parity.rs` through the mapped live master gesture and scheduler PCM. The export parity spec exercises saved master levels through both render paths. A live gesture uses a 10 ms exponential time constant (covering about 63% of the remaining change in one time constant); export starts at the settled saved level and carries recorded automation separately.
+
 ### 9. Teardown order is field order
 
 The stream stops and drains before DSP bodies and plugin runtimes drop. Field order is drop order in `AppState`, `NativeSingletons` and `OfflineRenderer`; reordering fields reorders teardown. A shell's quit path calls `shutdown::shutdown` and never reassembles its steps.
@@ -95,9 +97,17 @@ The stream stops and drains before DSP bodies and plugin runtimes drop. Field or
 
 **Why:** a shell type in a body ties the engine to one transport, and no binding generator catches a drifted mirror.
 
+Pitch analysis consolidation must preserve carrier channel selection and contour
+semantics. Follow the [Rust backend contract](../../../docs/architecture/02-rust-backend.md#103-offline-pitch-analysis)
+and run `crates/sourdaw-native/tests/pitch_analysis_parity.rs` against both carriers.
+
 **Enforced by:** `electron/__tests__/commands.spec.ts` for exposed commands and positional argument order; review only for shell independence and DTO field parity.
 
-### 11. Verify focused, in debug
+### 11. Decode the complete pitch input before processing
+
+Pitch analysis and commit must decode the complete interleaved WAV stream before processing. Validate every channel, including discarded channels, and refuse a sample read failure without emitting analysis completion or replacing the destination. `commands/pitch_edit.rs` tests exercise truncated integer and float inputs and valid first-channel selection.
+
+### 12. Verify focused, in debug
 
 ```bash
 pnpm guard --profile focused --show-output -- pnpm cargo:test --package <crate> <filter>
