@@ -1722,15 +1722,21 @@ mod tests {
                 b.wait();
                 for g in 0..GESTURES_PER_THREAD {
                     let id = (t as u32) * 100 + (g as u32);
-                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and
-                    // `beginEdit`/`performEdit`/`endEdit` take plain values.
-                    unsafe {
-                        assert_eq!(h.beginEdit(id), kResultOk);
-                        assert_eq!(h.performEdit(id, 0.1), kResultOk);
-                        assert_eq!(h.performEdit(id, 0.5), kResultOk);
-                        assert_eq!(h.performEdit(id, 0.9), kResultOk);
-                        assert_eq!(h.endEdit(id), kResultOk);
-                    }
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `beginEdit` takes a plain value.
+                    let begin_res = unsafe { h.beginEdit(id) };
+                    assert_eq!(begin_res, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p1 = unsafe { h.performEdit(id, 0.1) };
+                    assert_eq!(p1, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p2 = unsafe { h.performEdit(id, 0.5) };
+                    assert_eq!(p2, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p3 = unsafe { h.performEdit(id, 0.9) };
+                    assert_eq!(p3, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `endEdit` takes a plain value.
+                    let end_res = unsafe { h.endEdit(id) };
+                    assert_eq!(end_res, kResultOk);
                 }
             }));
         }
