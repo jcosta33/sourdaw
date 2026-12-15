@@ -45,14 +45,13 @@ function hasExpectedRoutingState(current: RoutingState, expected: RoutingState):
     if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
         return false;
     }
-    return current.sends.every((send, index) => {
-        const expectedSend = expected.sends[index];
-        return (
-            expectedSend !== undefined &&
-            send.busId === expectedSend.busId &&
-            send.level === expectedSend.level &&
-            send.preFader === expectedSend.preFader
-        );
+    const currentByBus = new Map(current.sends.map((send) => [send.busId, send]));
+    if (currentByBus.size !== current.sends.length) {
+        return false;
+    }
+    return expected.sends.every((expectedSend) => {
+        const send = currentByBus.get(expectedSend.busId);
+        return send !== undefined && send.level === expectedSend.level && send.preFader === expectedSend.preFader;
     });
 }
 

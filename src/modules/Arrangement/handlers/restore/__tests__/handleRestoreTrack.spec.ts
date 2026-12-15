@@ -574,6 +574,95 @@ describe('handleRestoreTrack', () => {
         );
     });
 
+    it('matches routingPatches expected sends by busId regardless of send array order and refuses value mismatches', () => {
+        const survivor = TrackDummy.create({
+            id: 'survivor',
+            outputId: 'hw_out',
+            sends: [
+                { busId: 'bus-2', level: 0.6, preFader: true },
+                { busId: 'bus-1', level: 0.4, preFader: false },
+            ],
+        });
+        const replacementSends = [
+            { busId: 'bus-1', level: 0.4, preFader: false },
+            { busId: 'track-1', level: 0.5, preFader: false },
+            { busId: 'bus-2', level: 0.6, preFader: true },
+        ];
+        const reorderedMatchAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.4, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [survivor],
+            selectedTrackId: survivor.id,
+            ghostClips: [],
+        });
+
+        expect(handleRestoreTrack.validate?.(reorderedMatchAction)).toBe(true);
+
+        const wrongLevelAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.9, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(handleRestoreTrack.validate?.(wrongLevelAction)).toBe(false);
+
+        const wrongPreFaderAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.4, preFader: true },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(handleRestoreTrack.validate?.(wrongPreFaderAction)).toBe(false);
+
+        const wrongBusAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-3', level: 0.4, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(handleRestoreTrack.validate?.(wrongBusAction)).toBe(false);
+    });
+
     it('refuses in preflight when an earlier restoreTrack in the same batch holds a colliding clip id', () => {
         const trackA = TrackDummy.create({ id: 'track-a', clips: [clipOf('track-a', 'shared-clip')] });
         const trackB = TrackDummy.create({ id: 'track-b', clips: [clipOf('track-b', 'shared-clip')] });
