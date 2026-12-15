@@ -22,7 +22,6 @@ import {
     type FermenterDeviceStateChunk,
 } from '../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState, type FermenterState } from '../../stores/fermenterStore';
-import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
 import { applyFermenterMacroMapping } from '../../useCases/applyFermenterMacroMapping';
 import { commitFermenterPatch } from '../../useCases/commitFermenterPatch';
 import { loadFermenterPatchWithAudio } from '../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
@@ -62,6 +61,7 @@ import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { UnisonSection } from '../components/UnisonSection';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
+import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
 
 import { TransformPad } from './TransformPad';
 
