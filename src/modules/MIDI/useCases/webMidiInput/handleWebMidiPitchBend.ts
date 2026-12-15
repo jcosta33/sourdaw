@@ -20,6 +20,21 @@ import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 
 const CENTS_PER_SEMITONE = 100;
 
+function resolveTargetSynthDetune(
+    deps: {
+        getTrackStoreState: () => Parameters<typeof resolveInstrumentTrack>[0];
+        getSynthParamsForTrack: (trackId: string) => { detune: number };
+    },
+    targetTrackId: string | null
+): number {
+    if (!targetTrackId) {
+        return 0;
+    }
+    const resolved = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId);
+    const instrumentTrackId = resolved ? resolved.instrumentTrack.id : targetTrackId;
+    return deps.getSynthParamsForTrack(instrumentTrackId).detune;
+}
+
 export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
     (deps) =>
         function handleWebMidiPitchBend(
@@ -48,11 +63,7 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
             const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
             const bendCents = (bendValue / PITCH_BEND_CENTER) * bendRangeSemitones * CENTS_PER_SEMITONE;
             const targetTrackId = getTargetTrackId();
-            const instrumentTrackId = targetTrackId
-                ? (resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack.id ??
-                  targetTrackId)
-                : null;
-            const baseDetune = instrumentTrackId ? deps.getSynthParamsForTrack(instrumentTrackId).detune : 0;
+            const baseDetune = resolveTargetSynthDetune(deps, targetTrackId);
 
             if (mpeEnabled && channel >= MPE_FIRST_MEMBER_CHANNEL) {
                 setMemberExpression(channel, { pitchBend: bendValue });

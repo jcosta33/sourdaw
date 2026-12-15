@@ -1584,15 +1584,15 @@ describe('renderOfflineWithNativeEngine — MIDI output routing', () => {
         expect(result.outcome).toBe('rendered');
         const scheduled = commands.filter((c) => c.kind === 'schedule-midi');
         expect(scheduled).toHaveLength(1);
-        expect(
-            scheduled[0]?.kind === 'schedule-midi'
-                ? { trackId: scheduled[0].trackId, deviceId: scheduled[0].deviceId }
-                : null
-        ).toEqual({
+        const command = scheduled[0];
+        if (!command || command.kind !== 'schedule-midi') {
+            throw new Error('Expected schedule-midi command');
+        }
+        expect({ trackId: command.trackId, deviceId: command.deviceId }).toEqual({
             trackId: 'midi-dest',
             deviceId: 'synth-1',
         });
-        expect(scheduled[0]?.kind === 'schedule-midi' ? scheduled[0].notes : null).toEqual([
+        expect(command.notes).toEqual([
             { time: 0, note: 60, velocity: 100, channel: 0, isNoteOn: true },
             { time: 0.5, note: 60, velocity: 0, channel: 0, isNoteOn: false },
         ]);

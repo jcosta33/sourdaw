@@ -2911,11 +2911,12 @@ describe('handleWebMidiNoteOn', () => {
         it('routes builtin synth params and strip voicing to the destination track while keeping recording clip lookup on the armed source track', async () => {
             target_track_id.value = 'source-track';
             const destGainNode = { id: 'dest-gain' };
-            ensure_track_strip.mockImplementation((trackId: string) =>
-                trackId === 'dest-track'
-                    ? { gainNode: destGainNode, deviceNodes: [] }
-                    : { gainNode: {}, deviceNodes: [] }
-            );
+            ensure_track_strip.mockImplementation((trackId: string) => {
+                if (trackId === 'dest-track') {
+                    return { gainNode: destGainNode, deviceNodes: [] };
+                }
+                return { gainNode: {}, deviceNodes: [] };
+            });
             const getSynthParamsForTrack = vi.fn(() => ({ detune: 15, release: 0.4 }));
             const scheduleNote = vi.fn(() => null);
             const fn = handleWebMidiNoteOn._factory(

@@ -1463,19 +1463,20 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
             target_track_id.value = 'source-track';
             const emit = vi.fn(async () => undefined);
             const levainHandleCc = vi.fn();
-            get_track_strip.mockImplementation((trackId: string) =>
-                trackId === 'dest-track'
-                    ? {
-                          deviceNodes: [
-                              {
-                                  type: 'levain',
-                                  deviceId: 'lev-dest',
-                                  levainControls: { ready: true, handleCc: levainHandleCc },
-                              },
-                          ],
-                      }
-                    : null
-            );
+            get_track_strip.mockImplementation((trackId: string) => {
+                if (trackId !== 'dest-track') {
+                    return null;
+                }
+                return {
+                    deviceNodes: [
+                        {
+                            type: 'levain',
+                            deviceId: 'lev-dest',
+                            levainControls: { ready: true, handleCc: levainHandleCc },
+                        },
+                    ],
+                };
+            });
             const fn = handleWebMidiCC._factory(
                 make_dependencies({
                     eventBus: { emit, on: () => () => {} },

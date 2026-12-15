@@ -265,12 +265,13 @@ describe('scheduleMidiNotes', () => {
             }))
         );
         vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
-            input.events.map((event) => ({
-                ...event,
-                startBeat: input.eventsAreAbsolute
-                    ? event.startBeat
-                    : input.iterationStartBeat + event.startBeat - input.midiOffsetBeats,
-            }))
+            input.events.map((event) => {
+                let startBeat = input.iterationStartBeat + event.startBeat - input.midiOffsetBeats;
+                if (input.eventsAreAbsolute) {
+                    startBeat = event.startBeat;
+                }
+                return { ...event, startBeat };
+            })
         );
         // The projection has its own spec (loops, offsets, carry); here it only
         // places a plain clip's rows the way a note at that content beat is placed,
@@ -6768,12 +6769,13 @@ describe('scheduleMidiNotes MIDI output routing', () => {
             }))
         );
         vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
-            input.events.map((event) => ({
-                ...event,
-                startBeat: input.eventsAreAbsolute
-                    ? event.startBeat
-                    : input.iterationStartBeat + event.startBeat - input.midiOffsetBeats,
-            }))
+            input.events.map((event) => {
+                let startBeat = input.iterationStartBeat + event.startBeat - input.midiOffsetBeats;
+                if (input.eventsAreAbsolute) {
+                    startBeat = event.startBeat;
+                }
+                return { ...event, startBeat };
+            })
         );
         vi.mocked(projectClipControllerEvents).mockImplementation(({ controlChanges, clip, fromBeat, toBeat }) =>
             controlChanges
@@ -6805,21 +6807,23 @@ describe('scheduleMidiNotes MIDI output routing', () => {
         const levainNoteOn = vi.fn();
         const levainNoteOff = vi.fn();
         const levainHandleCc = vi.fn();
-        engineStub.nodesFor = (trackId: string) =>
-            trackId === 'dest-track'
-                ? [
-                      {
-                          deviceId: 'lev-1',
-                          type: 'levain',
-                          levainControls: {
-                              ready: true,
-                              noteOn: levainNoteOn,
-                              noteOff: levainNoteOff,
-                              handleCc: levainHandleCc,
-                          },
-                      },
-                  ]
-                : [];
+        engineStub.nodesFor = (trackId: string) => {
+            if (trackId !== 'dest-track') {
+                return [];
+            }
+            return [
+                {
+                    deviceId: 'lev-1',
+                    type: 'levain',
+                    levainControls: {
+                        ready: true,
+                        noteOn: levainNoteOn,
+                        noteOff: levainNoteOff,
+                        handleCc: levainHandleCc,
+                    },
+                },
+            ];
+        };
         const source = midiTrack({
             id: 'src-track',
             midiOutputTrackId: 'dest-track',
@@ -6858,14 +6862,19 @@ describe('scheduleMidiNotes MIDI output routing', () => {
 
     it('routes builtin synth params and followChordTrack from source to destination track', async () => {
         const destGainNode = { id: 'dest-gain' };
-        vi.mocked(ensureTrackStrip).mockImplementation(
-            (trackId: string) =>
-                ({ gainNode: trackId === 'dest-track' ? destGainNode : { id: 'src-gain' }, deviceNodes: [] }) as never
-        );
+        vi.mocked(ensureTrackStrip).mockImplementation((trackId: string) => {
+            if (trackId === 'dest-track') {
+                return { gainNode: destGainNode, deviceNodes: [] } as never;
+            }
+            return { gainNode: { id: 'src-gain' }, deviceNodes: [] } as never;
+        });
         vi.mocked(getSynthParamsForTrack).mockReturnValue({ detune: 25 } as never);
-        vi.mocked(getChordAtBeat).mockImplementation(
-            (beat: number) => (beat === 0 ? { root: 0 } : { root: 7 }) as never
-        );
+        vi.mocked(getChordAtBeat).mockImplementation((beat: number) => {
+            if (beat === 0) {
+                return { root: 0 } as never;
+            }
+            return { root: 7 } as never;
+        });
         vi.mocked(transposeForChordTrack).mockImplementation((pitch: number) => pitch + 7);
         const source = midiTrack({
             id: 'src-track',

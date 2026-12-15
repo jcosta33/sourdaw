@@ -641,10 +641,10 @@ export async function scheduleMidiNotes(
         instrumentTrack: SchedulerTrack,
         resumesAfterMute: boolean
     ): void => {
-        const target =
-            opensAtRelocation || resumesAfterMute
-                ? resolveStoredControllerDevice(track, instrumentTrack, tracks)
-                : null;
+        let target: ReturnType<typeof resolveStoredControllerDevice> = null;
+        if (opensAtRelocation || resumesAfterMute) {
+            target = resolveStoredControllerDevice(track, instrumentTrack, tracks);
+        }
         if (!target && !resumesAfterMute) {
             return;
         }
@@ -876,9 +876,10 @@ export async function scheduleMidiNotes(
         // A kit voices the track only when a drum device is its receiving
         // instrument; the first drum device on the chain is then that receiver.
         const receivesOnDrumKit = findReceiverOfKind(instrumentTrack.devices, 'drum') !== undefined;
-        const drumKitDef = receivesOnDrumKit
-            ? resolveDrumKitBy(instrumentTrack.devices, voice.getDrumKitDefByIndex)
-            : null;
+        let drumKitDef: ReturnType<typeof resolveDrumKitBy> = null;
+        if (receivesOnDrumKit) {
+            drumKitDef = resolveDrumKitBy(instrumentTrack.devices, voice.getDrumKitDefByIndex);
+        }
         const drumKit = receivesOnDrumKit && !drumKitDef ? resolveDrumKit(instrumentTrack.devices) : null;
         const drumKitGain = resolveDrumKitOutputGain(instrumentTrack.devices);
         const withheldNoteVoicingDevice = findWithheldNoteVoicingDevice(instrumentTrack, tracks);

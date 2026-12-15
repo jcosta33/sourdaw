@@ -34,10 +34,13 @@ export function projectNativeOfflineMidiCommands(input: {
     compensationDelaySeconds: number;
 }): readonly AudioGraphScheduleMidiCommand[] {
     const { track, stripTracks, hostedRuntime, source, durationSeconds, compensationDelaySeconds } = input;
-    const resolvedStripTracks =
-        stripTracks && stripTracks.some((candidate) => candidate.id === track.id)
-            ? stripTracks
-            : [track, ...(stripTracks ?? [])];
+    const resolvedStripTracks: Track[] = [];
+    if (stripTracks) {
+        resolvedStripTracks.push(...stripTracks);
+    }
+    if (!resolvedStripTracks.some((candidate) => candidate.id === track.id)) {
+        resolvedStripTracks.unshift(track);
+    }
     const programme = projectLiveMidiProgramme({
         ...source,
         stripTracks: resolvedStripTracks,

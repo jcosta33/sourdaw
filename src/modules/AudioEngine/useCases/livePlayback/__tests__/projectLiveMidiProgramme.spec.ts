@@ -1705,11 +1705,8 @@ describe('projectLiveMidiProgramme MIDI output routing', () => {
             },
         });
 
-        const pitches = programme.targets
-            .flatMap((t) => t.events)
-            .filter(isMidiNoteEvent)
-            .filter((e) => e.isNoteOn)
-            .map((e) => e.note);
+        const noteEvents = programme.targets.flatMap((t) => t.events).filter(isMidiNoteEvent);
+        const pitches = noteEvents.filter((e) => e.isNoteOn).map((e) => e.note);
         expect(pitches).toEqual([64]);
     });
 });

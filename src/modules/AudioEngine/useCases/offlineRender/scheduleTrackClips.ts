@@ -234,6 +234,93 @@ export type ScheduleTrackClipsInput = {
     scheduleFrame?: ScheduleCall;
 };
 
+type OfflineRoutedClipEntry = { clip: ResolvedClip; padIndex: number; sourceTrack: Track };
+
+function collectRoutedMidiClipsIntoTarget(input: {
+    targetTrackId: string;
+    padIndex: number;
+    allTracks: readonly Track[];
+    excludedSourceIds?: ReadonlySet<string>;
+    honorMuted: boolean;
+    takeLanes: TakeLaneStoreState | null | undefined;
+    tempoTimeline: ReturnType<typeof renderTempoTimeline>;
+    clipsToProcess: OfflineRoutedClipEntry[];
+}): void {
+    const {
+        targetTrackId,
+        padIndex,
+        allTracks,
+        excludedSourceIds,
+        honorMuted,
+        takeLanes,
+        tempoTimeline,
+        clipsToProcess,
+    } = input;
+    for (const candidate of allTracks) {
+        if (
+            candidate.id === targetTrackId ||
+            candidate.kind !== 'midi' ||
+            candidate.disabled ||
+            (honorMuted && candidate.muted) ||
+            !candidate.midiOutputTrackId ||
+            excludedSourceIds?.has(candidate.id)
+        ) {
+            continue;
+        }
+        if (resolveMidiOutputDestinationTrack(allTracks, candidate)?.id !== targetTrackId) {
+            continue;
+        }
+        const routedClips = resolveTrackClipsWithComping(
+            candidate.id,
+            candidate.clips,
+            takeLanes,
+            tempoTimeline
+        ).filter((clip) => clip.type === 'midi');
+        for (const clip of routedClips) {
+            clipsToProcess.push({ clip, padIndex, sourceTrack: candidate });
+        }
+    }
+}
+
+function collectToasterOfflineClips(input: {
+    parentTrack: Track;
+    allTracks: readonly Track[];
+    honorMuted: boolean;
+    takeLanes: TakeLaneStoreState | null | undefined;
+    tempoTimeline: ReturnType<typeof renderTempoTimeline>;
+    clipsToProcess: OfflineRoutedClipEntry[];
+}): ReadonlySet<string> {
+    const { parentTrack, allTracks, honorMuted, takeLanes, tempoTimeline, clipsToProcess } = input;
+    const toasterChildIds = new Set<string>();
+    const children = allTracks.filter((time) => time.parentId === parentTrack.id);
+    for (let index = 0; index < children.length; index++) {
+        const childTrack = children[index];
+        if (!childTrack) {
+            continue;
+        }
+        toasterChildIds.add(childTrack.id);
+        if (!(honorMuted && childTrack.muted) && !childTrack.disabled) {
+            const childClips = resolveTrackClipsWithComping(childTrack.id, childTrack.clips, takeLanes, tempoTimeline);
+            for (const clip of childClips) {
+                if (clip.type === 'midi' && childTrack.midiOutputTrackId) {
+                    continue;
+                }
+                clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
+            }
+        }
+        collectRoutedMidiClipsIntoTarget({
+            targetTrackId: childTrack.id,
+            padIndex: index,
+            allTracks,
+            honorMuted,
+            takeLanes,
+            tempoTimeline,
+            clipsToProcess,
+        });
+    }
+    return toasterChildIds;
+}
+
 /** The render's resolved compensation input; none means the live session's figures. */
 function readCompensationInput(
     captured: ScheduleTrackClipsInput['captured'],
@@ -470,7 +557,7 @@ export async function scheduleTrackClips({
         return;
     }
 
-    const clipsToProcess: { clip: ResolvedClip; padIndex: number; sourceTrack: Track }[] = [];
+    const clipsToProcess: OfflineRoutedClipEntry[] = [];
     for (const clip of resolveTrackClipsWithComping(track.id, track.clips, captured?.takeLanes, tempoTimeline)) {
         if (clip.type === 'midi' && track.midiOutputTrackId) {
             continue;
@@ -501,76 +588,29 @@ export async function scheduleTrackClips({
     const toasterDeviceId = isToaster ? instrumentEntry.deviceId : null;
 
     // If this is a Toaster track, gather all clips from its child tracks and any MIDI sources routed to them.
-    const toasterChildIds = new Set<string>();
+    let toasterChildIds: ReadonlySet<string> = new Set<string>();
     if (isToaster && allTracks) {
-        const children = allTracks.filter((time) => time.parentId === track.id);
-        for (let index = 0; index < children.length; index++) {
-            const childTrack = children[index];
-            if (!childTrack) {
-                continue;
-            }
-            toasterChildIds.add(childTrack.id);
-            if (!(honorMuted && childTrack.muted) && !childTrack.disabled) {
-                const childClips = resolveTrackClipsWithComping(
-                    childTrack.id,
-                    childTrack.clips,
-                    captured?.takeLanes,
-                    tempoTimeline
-                );
-                for (const clip of childClips) {
-                    if (clip.type === 'midi' && childTrack.midiOutputTrackId) {
-                        continue;
-                    }
-                    clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
-                }
-            }
-            for (const candidate of allTracks) {
-                if (
-                    candidate.id === childTrack.id ||
-                    candidate.kind !== 'midi' ||
-                    candidate.disabled ||
-                    (honorMuted && candidate.muted) ||
-                    !candidate.midiOutputTrackId
-                ) {
-                    continue;
-                }
-                if (resolveMidiOutputDestinationTrack(allTracks, candidate)?.id === childTrack.id) {
-                    const routedClips = resolveTrackClipsWithComping(
-                        candidate.id,
-                        candidate.clips,
-                        captured?.takeLanes,
-                        tempoTimeline
-                    ).filter((clip) => clip.type === 'midi');
-                    clipsToProcess.push(
-                        ...routedClips.map((clip) => ({ clip, padIndex: index, sourceTrack: candidate }))
-                    );
-                }
-            }
-        }
+        toasterChildIds = collectToasterOfflineClips({
+            parentTrack: track,
+            allTracks,
+            honorMuted,
+            takeLanes: captured?.takeLanes,
+            tempoTimeline,
+            clipsToProcess,
+        });
     }
 
     if (allTracks && !track.midiOutputTrackId) {
-        for (const candidate of allTracks) {
-            if (
-                candidate.id === track.id ||
-                candidate.kind !== 'midi' ||
-                candidate.disabled ||
-                (honorMuted && candidate.muted) ||
-                !candidate.midiOutputTrackId ||
-                toasterChildIds.has(candidate.id)
-            ) {
-                continue;
-            }
-            if (resolveMidiOutputDestinationTrack(allTracks, candidate)?.id === track.id) {
-                const routedClips = resolveTrackClipsWithComping(
-                    candidate.id,
-                    candidate.clips,
-                    captured?.takeLanes,
-                    tempoTimeline
-                ).filter((clip) => clip.type === 'midi');
-                clipsToProcess.push(...routedClips.map((clip) => ({ clip, padIndex: -1, sourceTrack: candidate })));
-            }
-        }
+        collectRoutedMidiClipsIntoTarget({
+            targetTrackId: track.id,
+            padIndex: -1,
+            allTracks,
+            excludedSourceIds: toasterChildIds,
+            honorMuted,
+            takeLanes: captured?.takeLanes,
+            tempoTimeline,
+            clipsToProcess,
+        });
     }
 
     type ScheduledMidiNote = {
