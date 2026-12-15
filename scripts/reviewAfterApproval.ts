@@ -1,0 +1,160 @@
+import { join } from 'node:path';
+
+import { REVIEWER_BOT_NODE_ID } from './githubAppIdentity.ts';
+import { fail } from './prContract.ts';
+import { reviewBundlePath } from './prepareReview.ts';
+import { parseReviewDocument, type ReviewDocument } from './reviewDocumentParser.ts';
+import { parseReviewDossier } from './reviewDossier.ts';
+import { deliveryAuthorization, publishedReviewId } from './reviewDossierViews.ts';
+import { recordedPublicationReplay } from './reviewPublicationBinding.ts';
+import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
+import { recordedReviewStands, type RecoveryInspection } from './reviewPublicationRemoteInspection.ts';
+
+import type { PublishReviewPort } from './publishReview.ts';
+
+export function afterApprovalRoundPath(bundle: string, approvalId: number): string {
+    if (!Number.isSafeInteger(approvalId) || approvalId <= 0) {
+        fail('after-approval requires a positive exact review id');
+    }
+    return join(bundle, 'after-approval', String(approvalId));
+}
+
+/** Authenticate the original approval and its authorization before admitting a new finding. */
+export function assertPriorApproval(
+    number: number,
+    head: string,
+    approvalId: number,
+    port: PublishReviewPort,
+    requireLatest = true,
+    recoveryLiveHead?: string
+): void {
+    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
+    const dossier = parseReviewDossier(port.readReviewJson(join(bundle, 'dossier.json')));
+    const authorization = deliveryAuthorization(dossier);
+    if (
+        dossier.pr !== number ||
+        dossier.headSha !== head ||
+        publishedReviewId(dossier) !== approvalId ||
+        authorization?.reviewId !== approvalId ||
+        authorization.approvalReviewId !== approvalId
+    ) {
+        fail('after-approval requires the exact dossier-bound approval and authorization for this head');
+    }
+    const prior = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
+    if (
+        prior.event !== 'APPROVE' ||
+        recordedPublicationReplay(number, head, prior, REVIEWER_BOT_NODE_ID, port, recoveryLiveHead) !== approvalId
+    ) {
+        fail('after-approval requires the exact recorded reviewer approval to stand live');
+    }
+    if (!requireLatest) {
+        return;
+    }
+    if (port.reviewState === undefined) {
+        fail('after-approval requires a complete review-state reader');
+    }
+    const state = port.reviewState(number, head);
+    if (
+        state.latestReviewerStateOnHead !== 'APPROVED' ||
+        state.latestReviewerReviewDatabaseId !== approvalId ||
+        state.latestReviewerCommitOid !== head
+    ) {
+        fail('after-approval requires the specified approval to be the latest reviewer review on this head');
+    }
+}
+
+export function assertAfterApprovalDocument(document: ReviewDocument): void {
+    if (document.event !== 'REQUEST_CHANGES' || document.comments.length === 0) {
+        fail('after-approval requires REQUEST_CHANGES with inline comments');
+    }
+}
+
+/** Remove only the independently authenticated approval from recovery candidates. */
+export function excludePriorApproval(
+    number: number,
+    head: string,
+    approvalId: number,
+    inspection: RecoveryInspection,
+    port: PublishReviewPort
+): RecoveryInspection {
+    assertPriorApproval(number, head, approvalId, port, false, inspection.head);
+    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
+    const document = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
+    const matches = inspection.reviews.filter((review) => review.id === approvalId);
+    if (
+        matches.length !== 1 ||
+        !recordedReviewStands(
+            matches[0]!,
+            { ...document, body: renderReviewDocumentBody(document) },
+            head,
+            REVIEWER_BOT_NODE_ID,
+            inspection.head
+        )
+    ) {
+        fail('after-approval recovery cannot prove the original approval candidate');
+    }
+    return { ...inspection, reviews: inspection.reviews.filter((review) => review.id !== approvalId) };
+}
+
+export function afterApprovalDocument(document: ReviewDocument, approvalId: number): ReviewDocument {
+    assertAfterApprovalDocument(document);
+    return { ...document, body: `${document.body} Prior reviewer approval: ${approvalId}.` };
+}
+
+export function parsePublishReviewArgs(
+    args: string[],
+    command: 'review:publish' | 'review:accept' = 'review:publish'
+): { number?: number; help: boolean; afterApprovalId?: number } {
+    if (args[0] === '--help') {
+        if (args.length !== 1) {
+            fail('--help takes no other arguments');
+        }
+        return { help: true };
+    }
+    const value = Number(args[0]);
+    const afterApprovalId = args.length === 3 && args[1] === '--after-approval' ? Number(args[2]) : undefined;
+    if (
+        !Number.isSafeInteger(value) ||
+        value <= 0 ||
+        (args.length !== 1 &&
+            (command !== 'review:publish' ||
+                afterApprovalId === undefined ||
+                !/^[1-9][0-9]*$/u.test(args[2] ?? '') ||
+                !Number.isSafeInteger(afterApprovalId)))
+    ) {
+        fail(`usage: pnpm ${command} <pr-number>`);
+    }
+    if (afterApprovalId === undefined) {
+        return { number: value, help: false };
+    }
+    return { number: value, help: false, afterApprovalId };
+}
+
+/** Where both rounds carry receipts, a follow-up cannot reuse an earlier session. */
+export function assertFreshAfterApprovalSessions(
+    number: number,
+    head: string,
+    document: ReviewDocument,
+    port: PublishReviewPort
+): void {
+    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
+    const prior = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
+    const priorIds = new Set(
+        (prior.draws ?? []).flatMap((draw) => (draw.session === undefined ? [] : [draw.session.id]))
+    );
+    if ((document.draws ?? []).some((draw) => draw.session !== undefined && priorIds.has(draw.session.id))) {
+        fail('after-approval review cannot reuse a prior round session receipt');
+    }
+}
+
+export function afterApprovalRoundFor(
+    primaryRoot: string,
+    number: number,
+    head: string,
+    approvalId: number | undefined
+): string | undefined {
+    if (approvalId === undefined) {
+        return undefined;
+    }
+    return afterApprovalRoundPath(reviewBundlePath(primaryRoot, number, head), approvalId);
+}

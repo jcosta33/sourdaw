@@ -36,11 +36,6 @@ import {
 } from './reviewDossierViews.ts';
 import { recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
 import { parseReviewRiskPlan, planReviewRisk, type ReviewRiskPlan } from './reviewRiskPolicy.ts';
-import {
-    countReviewerRequestChangesRoundsInHistory,
-    reviewRoundFreezeFlag,
-    warnReviewRoundsAtThreshold,
-} from './reviewRoundEscalation.ts';
 import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewStructuralAdmission.ts';
 
 import type { PublishReviewPort } from './publishReview.ts';
@@ -159,8 +154,12 @@ function persistCanonicalReviewDossier(
  * nothing: reviewer diversity already admitted the recorded review, and `recordedPublicationReplay`
  * proves it still stands exact. The escalation warning is not logged again for a replay.
  */
-export function bundleReplaysRecordedPublication(bundle: string, port: PublishReviewPort): boolean {
-    return hasRiskPlan(bundle, port) && bundleRecordsPublication(bundle, port);
+export function bundleReplaysRecordedPublication(
+    bundle: string,
+    port: PublishReviewPort,
+    roundBundle = bundle
+): boolean {
+    return hasRiskPlan(bundle, port) && bundleRecordsPublication(roundBundle, port);
 }
 
 /**
@@ -170,39 +169,6 @@ export function bundleReplaysRecordedPublication(bundle: string, port: PublishRe
  * At or above the threshold the flag and the escalation warning are logged. This never refuses
  * publication.
  */
-export function warnReviewRoundPublicationEscalation(input: {
-    number: number;
-    head: string;
-    bundle: string;
-    port: PublishReviewPort;
-}): void {
-    if (bundleReplaysRecordedPublication(input.bundle, input.port)) {
-        return;
-    }
-    const reviews = input.port.publicReviews;
-    const comments = input.port.publicReviewComments;
-    if (reviews === undefined || comments === undefined) {
-        input.port.log(reviewRoundFreezeFlag(input.number, 'unreadable'));
-        return;
-    }
-    let publicReviews: ReturnType<typeof reviews>;
-    let publicComments: ReturnType<typeof comments>;
-    try {
-        publicReviews = reviews(input.number);
-        publicComments = comments(input.number);
-    } catch {
-        input.port.log(reviewRoundFreezeFlag(input.number, 'unreadable'));
-        return;
-    }
-    const observedCount = countReviewerRequestChangesRoundsInHistory(
-        input.number,
-        { state: 'OPEN', head: input.head },
-        publicReviews,
-        publicComments
-    );
-    warnReviewRoundsAtThreshold(input.number, observedCount, input.port.log);
-}
-
 /**
  * One log line naming the retired caller documents a bundle still carries, so an operator following
  * the old procedure learns they changed nothing. A `dossier.json` that is not the canonical record
@@ -266,6 +232,7 @@ type DossierPublicationContext = {
     document: ReviewDocument;
     port: PublishReviewPort;
     freshAdmission?: (base: string | undefined) => void;
+    roundBundle?: string;
 };
 
 /** Milliseconds since the epoch for a GitHub UTC timestamp, or `undefined` when it is absent or not one. */
@@ -310,8 +277,8 @@ function readReviewDossierBuildInput(
     const plan = parseReviewRiskPlan(planRead.value);
     assertReviewRiskPlanBindsBundle(input.number, input.head, plan, input.bundle);
     assertReviewEvidenceClaimsSafe(input.document);
-    const dossierRead = readBundleFile(input.port, join(input.bundle, REVIEW_DOSSIER_NAME));
-    logIgnoredCallerDocuments(input.bundle, dossierRead, input.port);
+    const dossierRead = readBundleFile(input.port, join(input.roundBundle ?? input.bundle, REVIEW_DOSSIER_NAME));
+    logIgnoredCallerDocuments(input.roundBundle ?? input.bundle, dossierRead, input.port);
     return {
         plan,
         persisted: dossierRead.present ? dossierRead.value : undefined,
@@ -335,7 +302,7 @@ export function prepareReviewDossierPublication(input: DossierPublicationContext
         input.freshAdmission?.(buildInput.plan.baseSha);
         assertReviewDrawFloor(buildInput.plan, completedStances(publication.dossier));
     }
-    persistCanonicalReviewDossier(publication, input.bundle, input.port);
+    persistCanonicalReviewDossier(publication, input.roundBundle ?? input.bundle, input.port);
 }
 
 /**
@@ -354,7 +321,8 @@ export function recordedPublicationReplay(
     document: ReviewDocument,
     actorNodeId: string,
     port: PublishReviewPort,
-    recoveryLiveHead?: string
+    recoveryLiveHead?: string,
+    roundBundle?: string
 ): number | undefined {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
     if (readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true) {
@@ -367,7 +335,7 @@ export function recordedPublicationReplay(
         }
         return undefined;
     }
-    const dossierPath = join(bundle, REVIEW_DOSSIER_NAME);
+    const dossierPath = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
     const dossierRead = readBundleFile(port, dossierPath);
     if (!dossierRead.present) {
         return undefined;
@@ -431,7 +399,8 @@ export function recordPublicationBindings(
     document: ReviewDocument,
     reviewId: number,
     port: PublishReviewPort,
-    authorizeDelivery = true
+    authorizeDelivery = true,
+    roundBundle?: string
 ): void {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
     if (readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true) {
@@ -442,7 +411,7 @@ export function recordPublicationBindings(
         }
         return;
     }
-    const dossierPath = join(bundle, REVIEW_DOSSIER_NAME);
+    const dossierPath = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
     const dossierRead = readBundleFile(port, dossierPath);
     if (!dossierRead.present) {
         fail(`missing review dossier at ${dossierPath} after review ${reviewId} posted`);
@@ -530,19 +499,27 @@ export function recordRecoveredPublicationBindings(
         state: string;
         reviewId: number;
         actorNodeId: string;
+        roundBundle?: string;
     },
     document: ReviewDocument,
     port: PublishReviewPort
 ): void {
     const { number, head, reviewId } = publication;
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    const recorded = bundleRecordedPublicationId(bundle, port);
+    const recorded = bundleRecordedPublicationId(publication.roundBundle ?? bundle, port);
     if (recorded !== undefined && recorded !== reviewId) {
         fail(`review dossier binds publication ${recorded}, not the recovered landed review ${reviewId}`);
     }
     if (
-        recordedPublicationReplay(number, head, document, publication.actorNodeId, port, publication.liveHead) !==
-        undefined
+        recordedPublicationReplay(
+            number,
+            head,
+            document,
+            publication.actorNodeId,
+            port,
+            publication.liveHead,
+            publication.roundBundle
+        ) !== undefined
     ) {
         return;
     }
@@ -553,19 +530,27 @@ export function recordRecoveredPublicationBindings(
     }
     // Both recovery callers arrive only after journal binding and two stable exact reviewer reads.
     // Keep historical unknown attribution here; fresh publication never selects this path.
-    const buildInput = readReviewDossierBuildInput({ number, head, bundle, document, port });
+    const buildInput = readReviewDossierBuildInput({
+        number,
+        head,
+        bundle,
+        document,
+        port,
+        roundBundle: publication.roundBundle,
+    });
     if (buildInput === undefined) {
         fail(`review risk plan disappeared while binding recovered review ${reviewId}`);
     }
     const recovered = recoverReviewDossier(buildInput);
-    persistCanonicalReviewDossier(recovered, bundle, port);
+    persistCanonicalReviewDossier(recovered, publication.roundBundle ?? bundle, port);
     recordPublicationBindings(
         number,
         head,
         document,
         reviewId,
         port,
-        publication.state === 'OPEN' && publication.liveHead === head
+        publication.state === 'OPEN' && publication.liveHead === head,
+        publication.roundBundle
     );
 }
 
