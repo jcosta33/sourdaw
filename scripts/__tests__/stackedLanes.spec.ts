@@ -78,6 +78,63 @@ afterEach(() => {
     }
 });
 
+describe('fixture pressure correlation', () => {
+    it.each([
+        [
+            'complete',
+            1500,
+            4,
+            [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=2 own_cgroup_throttled_us=30',
+            ],
+        ],
+        [
+            'missing',
+            1500,
+            3,
+            [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=3.000 system_cpu_psi_us=unavailable system_io_psi_us=unavailable own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        ],
+        [
+            'changed',
+            1500,
+            4,
+            [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        ],
+        ['complete', 500, 0, []],
+    ])('captures %s evidence for a %i ms window', (mode, duration, expectedReads, expected) => {
+        let clock = 0;
+        let closing = false;
+        let closingReads = 0;
+        const lines: string[] = [];
+        const read: PressureReader = (path) => {
+            clock++;
+            if (closing) closingReads++;
+            if (closing && mode === 'missing') return undefined;
+            if (path === '/proc/self/cgroup') return closing && mode === 'changed' ? '0::/other' : '0::/test';
+            if (path.endsWith('cpu.stat'))
+                return `nr_throttled ${closing ? 5 : 3}\nthrottled_usec ${closing ? 50 : 20}\n`;
+            const value = path.endsWith('/cpu') ? (closing ? 20 : 10) : closing ? 40 : 20;
+            return `some avg10=0.00 avg60=0.00 avg300=0.00 total=${value}\n`;
+        };
+        const collector = pressureCollector(
+            read,
+            () => clock,
+            (line) => lines.push(line)
+        );
+        collector.open();
+        collector.start();
+        clock += duration;
+        closing = true;
+        collector.close();
+        expect(lines).toEqual(expected);
+        expect(closingReads).toBe(expectedReads);
+    });
+});
+
 describe('stack lineage admission', () => {
     it('validates strict versioned metadata and rejects executable or cyclic fields', () => {
         expect(parseLaneStack(descriptor)).toEqual(descriptor);
@@ -609,7 +666,98 @@ function gitWithRecorder(
     return output.trim();
 }
 
-function fixture(pinned = true, recorder?: Recorder, trace?: ReturnType<typeof gitTrace>) {
+type PressureSample = { cpu?: number; io?: number; throttled?: number; throttledUsec?: number; membership?: string };
+type PressureReader = (path: string) => string | undefined;
+
+function boundedPressureRead(path: string): string | undefined {
+    let fd: number | undefined;
+    let result: string | undefined;
+    try {
+        if (path.startsWith('/sys/fs/cgroup/') && !realpathSync(path).startsWith('/sys/fs/cgroup/')) return undefined;
+        fd = openSync(path, 'r');
+        const buffer = Buffer.alloc(4097);
+        const size = readSync(fd, buffer, 0, buffer.length, null);
+        result = size <= 4096 ? buffer.subarray(0, size).toString('utf8') : undefined;
+    } catch {
+        result = undefined;
+    } finally {
+        if (fd !== undefined) {
+            try {
+                closeSync(fd);
+            } catch {
+                result = undefined;
+            }
+        }
+    }
+    return result;
+}
+
+function pressureSample(read: PressureReader): PressureSample {
+    const counter = (value: string | undefined, pattern: RegExp): number | undefined => {
+        const matches = value ? [...value.matchAll(pattern)] : [];
+        if (matches.length !== 1) return undefined;
+        const number = Number(matches[0]?.[1]);
+        return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
+    };
+    const cpu = counter(read('/proc/pressure/cpu'), /^some [^\n]*\btotal=(\d+)(?:\s|$)/gm);
+    const io = counter(read('/proc/pressure/io'), /^some [^\n]*\btotal=(\d+)(?:\s|$)/gm);
+    const memberships =
+        read('/proc/self/cgroup')
+            ?.split('\n')
+            .filter((line) => line.startsWith('0::')) ?? [];
+    const membership = memberships.length === 1 ? memberships[0]?.slice(3) : undefined;
+    const segments = membership?.slice(1).split('/') ?? [];
+    if (
+        !membership?.startsWith('/') ||
+        (membership !== '/' &&
+            segments.some((part) => !/^[A-Za-z0-9_.-]+$/.test(part) || part === '.' || part === '..'))
+    ) {
+        return { cpu, io };
+    }
+    const stat = read(`/sys/fs/cgroup${membership === '/' ? '' : membership}/cpu.stat`);
+    return {
+        cpu,
+        io,
+        membership,
+        throttled: counter(stat, /^nr_throttled (\d+)$/gm),
+        throttledUsec: counter(stat, /^throttled_usec (\d+)$/gm),
+    };
+}
+
+function pressureCollector(read: PressureReader, now: () => number, emit: (line: string) => void) {
+    let opening: PressureSample | undefined;
+    let openingAt = 0;
+    let start = 0;
+    return {
+        open: () => {
+            openingAt = now();
+            opening = pressureSample(read);
+        },
+        start: () => {
+            start = now();
+        },
+        close: () => {
+            const end = now();
+            const duration = end - start;
+            if (!opening || !Number.isFinite(duration) || duration < 1000) return;
+            const closing = pressureSample(read);
+            const closingAt = now();
+            const delta = (a: number | undefined, b: number | undefined) =>
+                a !== undefined && b !== undefined && b >= a ? String(b - a) : 'unavailable';
+            const sameGroup = opening.membership !== undefined && opening.membership === closing.membership;
+            emit(
+                `pressure window_ms=${duration.toFixed(3)} opening_offset_ms=${(openingAt - start).toFixed(3)} closing_offset_ms=${(closingAt - end).toFixed(3)} system_cpu_psi_us=${delta(opening.cpu, closing.cpu)} system_io_psi_us=${delta(opening.io, closing.io)} own_cgroup_throttled_count=${sameGroup ? delta(opening.throttled, closing.throttled) : 'unavailable'} own_cgroup_throttled_us=${sameGroup ? delta(opening.throttledUsec, closing.throttledUsec) : 'unavailable'}`
+            );
+        },
+    };
+}
+
+function fixture(
+    pinned = true,
+    recorder?: Recorder,
+    trace?: ReturnType<typeof gitTrace>,
+    pressure?: ReturnType<typeof pressureCollector>
+) {
     const run = <T>(name: string, operation: () => T) => (recorder ? recorder.run(name, operation) : operation());
     recorder?.phase('fixture-start');
     const root = run('fixture-mkdtemp', () => mkdtempSync(join(tmpdir(), 'sourdaw-stack-git-')));
@@ -621,12 +769,15 @@ function fixture(pinned = true, recorder?: Recorder, trace?: ReturnType<typeof g
     git(root, 'commit', '-m', 'chore: base');
     trace?.prepare(root);
     const tracedGit = (id: number, ...args: string[]) => gitWithRecorder(recorder, root, args, trace, id);
+    pressure?.open();
     tracedGit(6, 'checkout', '-b', 'agent/parent');
+    pressure?.start();
     run('write-parent', () => writeFileSync(join(root, 'parent'), 'parent\n'));
     tracedGit(8, 'add', '.');
     tracedGit(9, 'commit', '-m', 'feat: parent');
     const forkHead = tracedGit(10, 'rev-parse', 'HEAD');
     tracedGit(11, 'checkout', '-b', 'agent/child');
+    pressure?.close();
     run('write-child', () => writeFileSync(join(root, 'child'), 'child\n'));
     git(root, 'add', '.');
     git(root, 'commit', '-m', 'feat: child');
@@ -786,7 +937,11 @@ describe('ordinary merge stack synchronization', () => {
         const recorder = timingRecorder();
         const trace = gitTrace(recorder);
         try {
-            const f = fixture(true, recorder, trace);
+            const pressure =
+                process.platform === 'linux'
+                    ? pressureCollector(boundedPressureRead, () => performance.now(), recorder.trace)
+                    : undefined;
+            const f = fixture(true, recorder, trace, pressure);
             recorder.phase('final-parent-start');
             f.git('checkout', 'agent/parent');
             f.git('rm', 'parent');
