@@ -1457,4 +1457,57 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
 
         expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
+
+    describe('MIDI output track routing', () => {
+        it('routes Grand Boule pedal and Levain CC to the routed destination track while keeping CC7/CC10 and recording on the armed source track', () => {
+            target_track_id.value = 'source-track';
+            const emit = vi.fn(async () => undefined);
+            const levainHandleCc = vi.fn();
+            get_track_strip.mockImplementation((trackId: string) =>
+                trackId === 'dest-track'
+                    ? {
+                          deviceNodes: [
+                              {
+                                  type: 'levain',
+                                  deviceId: 'lev-dest',
+                                  levainControls: { ready: true, handleCc: levainHandleCc },
+                              },
+                          ],
+                      }
+                    : null
+            );
+            const fn = handleWebMidiCC._factory(
+                make_dependencies({
+                    eventBus: { emit, on: () => () => {} },
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            { id: 'source-track', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [] },
+                            {
+                                id: 'dest-track',
+                                kind: 'midi',
+                                midiOutputTrackId: null,
+                                devices: [
+                                    { id: 'gb-dest', type: 'grand-boule' },
+                                    { id: 'lev-dest', type: 'levain' },
+                                ],
+                            },
+                        ],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            fn(0, 7, 100);
+            fn(0, 64, 127);
+
+            expect(set_track_gain).toHaveBeenCalledWith('source-track', 100 / 127);
+            expect(send_native_live_midi_control).toHaveBeenCalledWith(
+                expect.objectContaining({ trackId: 'dest-track', deviceId: 'gb-dest', controller: 64, value: 127 })
+            );
+            expect(send_native_live_midi_control).toHaveBeenCalledWith(
+                expect.objectContaining({ trackId: 'dest-track', deviceId: 'lev-dest', controller: 64, value: 127 })
+            );
+            expect(levainHandleCc).toHaveBeenCalledWith(64, 127, LIVE_DISPATCH_FRAME);
+        });
+    });
 });

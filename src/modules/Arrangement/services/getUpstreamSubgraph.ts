@@ -20,7 +20,11 @@ function getUpstreamPredecessors(
 ): string[] {
     const predecessors: string[] = [];
     for (const time of allTracks) {
-        if (time.outputId === nodeId || time.sends.some((state) => state.busId === nodeId)) {
+        if (
+            time.outputId === nodeId ||
+            time.midiOutputTrackId === nodeId ||
+            time.sends.some((state) => state.busId === nodeId)
+        ) {
             predecessors.push(time.id);
         }
     }
@@ -108,6 +112,14 @@ export function getUpstreamSubgraph(
             if (route.targetTrackId === currentId) {
                 upstream.add(route.sourceTrackId);
                 toProcess.push(route.sourceTrackId);
+            }
+        }
+
+        // 4. Check MIDI output routing: which tracks route MIDI to currentId?
+        for (const time of allTracks) {
+            if (time.midiOutputTrackId === currentId) {
+                upstream.add(time.id);
+                toProcess.push(time.id);
             }
         }
     }

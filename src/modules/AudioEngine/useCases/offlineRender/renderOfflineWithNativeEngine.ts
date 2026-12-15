@@ -390,6 +390,7 @@ export async function renderOfflineWithNativeEngine(
             outcome: 'converted',
             commands: projectNativeOfflineMidiCommands({
                 track,
+                stripTracks: renderableTracks,
                 hostedRuntime,
                 source,
                 durationSeconds: frameCount / sampleRate,
@@ -485,8 +486,8 @@ export async function renderOfflineWithNativeEngine(
             if (clip.muted || clip.endBeat <= regionStartBeat) {
                 continue;
             }
-            if (clip.type === 'midi' && voicedByInstrument) {
-                // Voiced through `schedule-midi` above.
+            if (clip.type === 'midi' && (voicedByInstrument || Boolean(track.midiOutputTrackId))) {
+                // Voiced through `schedule-midi` above (or on the routed destination track).
                 continue;
             }
             if (clip.type !== 'audio') {

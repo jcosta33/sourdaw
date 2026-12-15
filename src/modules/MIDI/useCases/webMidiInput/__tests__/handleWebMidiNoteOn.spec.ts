@@ -2906,4 +2906,78 @@ describe('handleWebMidiNoteOn', () => {
             expect(nodes.receiverVoice.noteOff).not.toHaveBeenCalled();
         });
     });
+
+    describe('MIDI output track routing', () => {
+        it('routes builtin synth params and strip voicing to the destination track while keeping recording clip lookup on the armed source track', async () => {
+            target_track_id.value = 'source-track';
+            const destGainNode = { id: 'dest-gain' };
+            ensure_track_strip.mockImplementation((trackId: string) =>
+                trackId === 'dest-track'
+                    ? { gainNode: destGainNode, deviceNodes: [] }
+                    : { gainNode: {}, deviceNodes: [] }
+            );
+            const getSynthParamsForTrack = vi.fn(() => ({ detune: 15, release: 0.4 }));
+            const scheduleNote = vi.fn(() => null);
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getSynthParamsForTrack,
+                    scheduleNote,
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            {
+                                id: 'source-track',
+                                kind: 'midi',
+                                midiOutputTrackId: 'dest-track',
+                                devices: [],
+                                clips: [],
+                            },
+                            { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [], clips: [] },
+                        ],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            await fn(0, 60, 100);
+
+            expect(ensure_track_strip).toHaveBeenCalledWith('dest-track');
+            expect(getSynthParamsForTrack).toHaveBeenCalledWith('dest-track');
+            expect(scheduleNote).toHaveBeenCalledWith(
+                expect.anything(),
+                destGainNode,
+                60,
+                expect.any(Number),
+                expect.any(Number),
+                100,
+                { detune: 15, release: 0.4 }
+            );
+        });
+
+        it('plays nothing when midiOutputTrackId is broken or forms a cycle', async () => {
+            target_track_id.value = 'source-track';
+            const scheduleNote = vi.fn(() => null);
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    scheduleNote,
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            {
+                                id: 'source-track',
+                                kind: 'midi',
+                                midiOutputTrackId: 'missing-track',
+                                devices: [],
+                                clips: [],
+                            },
+                        ],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            await fn(0, 60, 100);
+
+            expect(ensure_track_strip).not.toHaveBeenCalled();
+            expect(scheduleNote).not.toHaveBeenCalled();
+        });
+    });
 });

@@ -704,4 +704,25 @@ describe('handleWebMidiPitchBend passing the wheel through to a hosted instrumen
 
         expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
+
+    it('reads getSynthParamsForTrack for the routed destination track instead of the source track', () => {
+        target_track_id.value = 'source-track';
+        const getSynthParamsForTrack = vi.fn(() => ({ detune: 12 }));
+        const fn = handleWebMidiPitchBend._factory(
+            make_dependencies({
+                getSynthParamsForTrack,
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'source-track', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [] },
+                        { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [] },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+            })
+        );
+
+        fn(0, 0, 96);
+
+        expect(getSynthParamsForTrack).toHaveBeenCalledWith('dest-track');
+    });
 });

@@ -6749,3 +6749,196 @@ describe('scheduleMidiNotes plays a looping clip cut off its loop grid on the so
         );
     });
 });
+
+describe('scheduleMidiNotes MIDI output routing', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        forgetStoredControllerEngagements();
+        forgetHeldNoteExpression();
+        (trackStore as { value: unknown }).value = { tracks: [] };
+        (midiStore as { value: unknown }).value = null;
+        (tempoMapStore as { value: unknown }).value = { changes: [] };
+        (timeSignatureMapStore as { value: unknown }).value = { changes: [] };
+        vi.mocked(resolveClipsWithComping).mockImplementation((_trackId, clips) =>
+            clips.map((clip) => ({
+                ...clip,
+                regionStartBeat: clip.startBeat,
+                regionEndBeat: clip.endBeat,
+                sourceStartBeat: clip.startBeat,
+            }))
+        );
+        vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
+            input.events.map((event) => ({
+                ...event,
+                startBeat: input.eventsAreAbsolute
+                    ? event.startBeat
+                    : input.iterationStartBeat + event.startBeat - input.midiOffsetBeats,
+            }))
+        );
+        vi.mocked(projectClipControllerEvents).mockImplementation(({ controlChanges, clip, fromBeat, toBeat }) =>
+            controlChanges
+                .map((row) => ({
+                    ...row,
+                    beat: clip.startBeat + row.beat - (clip.midiOffsetBeats ?? 0),
+                    closesClip: false,
+                }))
+                .filter((row) => row.beat >= fromBeat && row.beat < toBeat)
+        );
+        vi.mocked(projectClipControllerRestore).mockImplementation(() => ({ moves: [], held: new Set() }));
+        vi.mocked(projectCommittedGroove).mockImplementation(({ events }) => events);
+        engineStub.sampleRate = 48_000;
+        engineStub.nodesFor = () => [];
+        vi.mocked(ensureTrackStrip).mockImplementation(
+            (trackId) =>
+                ({
+                    gainNode: { trackId },
+                    preFaderTap: { connect: vi.fn() },
+                    deviceNodes: engineStub.nodesFor(trackId),
+                }) as never
+        );
+        shouldPlayProbability.mockImplementation(() => true);
+        vi.mocked(getCurrentTime).mockReturnValue(0);
+        vi.mocked(getCompensationDelay).mockReturnValue(0);
+    });
+
+    it('voices a routed MIDI track clip, stored controllers, and expression on the destination track', async () => {
+        const levainNoteOn = vi.fn();
+        const levainNoteOff = vi.fn();
+        const levainHandleCc = vi.fn();
+        engineStub.nodesFor = (trackId: string) =>
+            trackId === 'dest-track'
+                ? [
+                      {
+                          deviceId: 'lev-1',
+                          type: 'levain',
+                          levainControls: {
+                              ready: true,
+                              noteOn: levainNoteOn,
+                              noteOff: levainNoteOff,
+                              handleCc: levainHandleCc,
+                          },
+                      },
+                  ]
+                : [];
+        const source = midiTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+        });
+        const dest = midiTrack({
+            id: 'dest-track',
+            midiOutputTrackId: null,
+            devices: [{ id: 'lev-1', type: 'levain', bypassed: false, parameterValues: {} }],
+        });
+        (trackStore as { value: unknown }).value = { tracks: [source, dest] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {
+                c1: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 2, velocity: 100, pressure: 70 }],
+            },
+            ccByClipId: {
+                c1: [{ id: 'cc1', controller: 1, value: 64, beat: 0 }],
+            },
+            pitchBendByClipId: {},
+        };
+        vi.mocked(getCompensationDelay).mockImplementation((trackId) => (trackId === 'dest-track' ? 0.1 : 0));
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(ensureTrackStrip).toHaveBeenCalledWith('dest-track');
+        expect(levainHandleCc).toHaveBeenCalledWith(1, 64, 4800, true);
+        expect(levainNoteOn).toHaveBeenCalledWith(60, 100, 4800, 0, undefined);
+        expect(vi.mocked(applyNoteExpression)).toHaveBeenCalledWith(
+            expect.objectContaining({
+                trackId: 'dest-track',
+                note: 60,
+                sampleFrame: 4800,
+            })
+        );
+    });
+
+    it('routes builtin synth params and followChordTrack from source to destination track', async () => {
+        const destGainNode = { id: 'dest-gain' };
+        vi.mocked(ensureTrackStrip).mockImplementation(
+            (trackId: string) =>
+                ({ gainNode: trackId === 'dest-track' ? destGainNode : { id: 'src-gain' }, deviceNodes: [] }) as never
+        );
+        vi.mocked(getSynthParamsForTrack).mockReturnValue({ detune: 25 } as never);
+        vi.mocked(getChordAtBeat).mockImplementation(
+            (beat: number) => (beat === 0 ? { root: 0 } : { root: 7 }) as never
+        );
+        vi.mocked(transposeForChordTrack).mockImplementation((pitch: number) => pitch + 7);
+        const source = midiTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            followChordTrack: true,
+            clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+        });
+        const dest = midiTrack({
+            id: 'dest-track',
+            midiOutputTrackId: null,
+            followChordTrack: false,
+        });
+        (trackStore as { value: unknown }).value = { tracks: [source, dest] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 90 }] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(getSynthParamsForTrack).toHaveBeenCalledWith('dest-track');
+        expect(scheduleNote).toHaveBeenCalledWith(
+            expect.anything(),
+            destGainNode,
+            67,
+            0.5,
+            0.5,
+            90,
+            { detune: 25 },
+            undefined,
+            1
+        );
+    });
+
+    it('plays nothing when midiOutputTrackId points to a missing, disabled, frozen, or cyclic destination', async () => {
+        const brokenSource = midiTrack({
+            id: 'src-broken',
+            midiOutputTrackId: 'missing',
+            clips: [midiClip({ id: 'c1', trackId: 'src-broken', startBeat: 0, endBeat: 4 })],
+        });
+        const disabledSource = midiTrack({
+            id: 'src-disabled',
+            midiOutputTrackId: 'dest-disabled',
+            clips: [midiClip({ id: 'c2', trackId: 'src-disabled', startBeat: 0, endBeat: 4 })],
+        });
+        const destDisabled = midiTrack({ id: 'dest-disabled', disabled: true });
+        const frozenSource = midiTrack({
+            id: 'src-frozen',
+            midiOutputTrackId: 'dest-frozen',
+            clips: [midiClip({ id: 'c3', trackId: 'src-frozen', startBeat: 0, endBeat: 4 })],
+        });
+        const destFrozen = midiTrack({
+            id: 'dest-frozen',
+            freezeState: { status: 'frozen', frozenBufferId: 'buf-dest' },
+        });
+        (trackStore as { value: unknown }).value = {
+            tracks: [brokenSource, disabledSource, destDisabled, frozenSource, destFrozen],
+        };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {
+                c1: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+                c2: [{ id: 'n2', pitch: 62, startBeat: 0, duration: 1, velocity: 100 }],
+                c3: [{ id: 'n3', pitch: 64, startBeat: 0, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(scheduleNote).not.toHaveBeenCalled();
+        expect(scheduleFrozenTrack).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(scheduleFrozenTrack).mock.calls[0]?.[0]?.id).toBe('dest-frozen');
+    });
+});

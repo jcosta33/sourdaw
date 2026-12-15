@@ -4,7 +4,9 @@ import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Row } from '#/components/layout';
-import { toggleChordTrackFollow, updateTrack } from '#/modules/Arrangement/useCases';
+import { toggleChordTrackFollow } from '#/modules/Arrangement/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
+import { canTrackReceiveMidi, wouldCreateMidiOutputCycle } from '#/utils/midiOutputRouting';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
@@ -25,19 +27,35 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
                         value={track.midiOutputTrackId ?? ''}
                         onChange={(event) => {
                             const val = event.target.value;
-                            updateTrack(track.id, (current) => ({
-                                ...current,
-                                midiOutputTrackId: val || null,
-                            }));
+                            if (val) {
+                                void executeUserAppAction({
+                                    type: 'setMidiOutput',
+                                    payload: { trackId: track.id, destinationTrackId: val },
+                                });
+                            } else {
+                                void executeUserAppAction({
+                                    type: 'clearMidiOutput',
+                                    payload: { trackId: track.id },
+                                });
+                            }
                         }}
                         aria-label="MIDI output destination"
                     >
                         <option value="">No MIDI routing</option>
                         {allTracks
-                            .filter((time) => time.kind === 'midi' && time.id !== track.id)
-                            .map((time) => (
-                                <option key={time.id} value={time.id}>
-                                    {time.name}
+                            .filter(
+                                (candidate) =>
+                                    canTrackReceiveMidi(candidate) &&
+                                    candidate.id !== track.id &&
+                                    !wouldCreateMidiOutputCycle({
+                                        sourceTrackId: track.id,
+                                        destinationTrackId: candidate.id,
+                                        tracks: allTracks,
+                                    })
+                            )
+                            .map((candidate) => (
+                                <option key={candidate.id} value={candidate.id}>
+                                    {candidate.name}
                                 </option>
                             ))}
                     </DawCompactSelect>

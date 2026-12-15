@@ -16,6 +16,7 @@ import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
+import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 
 const CENTS_PER_SEMITONE = 100;
 
@@ -47,7 +48,11 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
             const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
             const bendCents = (bendValue / PITCH_BEND_CENTER) * bendRangeSemitones * CENTS_PER_SEMITONE;
             const targetTrackId = getTargetTrackId();
-            const baseDetune = targetTrackId ? deps.getSynthParamsForTrack(targetTrackId).detune : 0;
+            const instrumentTrackId = targetTrackId
+                ? (resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack.id ??
+                  targetTrackId)
+                : null;
+            const baseDetune = instrumentTrackId ? deps.getSynthParamsForTrack(instrumentTrackId).detune : 0;
 
             if (mpeEnabled && channel >= MPE_FIRST_MEMBER_CHANNEL) {
                 setMemberExpression(channel, { pitchBend: bendValue });

@@ -4467,3 +4467,250 @@ describe('scheduleTrackClips — track MIDI FX on a frozen take', () => {
         expect(fxRolls).toEqual([firstPass, { ...firstPass, absoluteOccurrenceIndex: 1 }]);
     });
 });
+
+describe('scheduleTrackClips — MIDI output routing', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.takeLaneValue.value = null;
+        mocks.automationValue.value = null;
+        mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.projection.startOffset = 0;
+        mocks.projection.velocity = null;
+        mocks.projection.yeastTranspose = 0;
+        mocks.evaluateAutomationValue.mockReturnValue(null);
+        mocks.shouldPlayMidiEvent.mockImplementation(({ probabilityPercent }) => probabilityPercent > 0);
+        mocks.projectChordPitch.mockImplementation(({ pitch }: { pitch: number }) => pitch);
+        mocks.getDrumKitDefByIndex.mockReturnValue(null);
+        mocks.getSynthParamsFromDevices.mockReturnValue({ waveform: 'sawtooth' });
+        mocks.resolveDrumKit.mockReturnValue(null);
+    });
+
+    it('skips source track own MIDI clips when midiOutputTrackId is set and renders them on the destination track (including chained A -> B -> C and source followChordTrack)', async () => {
+        const srcClip = {
+            id: 'clip-src',
+            trackId: 'src',
+            name: 'src',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'midi' as const,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#00ff00',
+            locked: false,
+            muted: false,
+        };
+        const hopClip = { ...srcClip, id: 'clip-hop', trackId: 'hop' };
+        const sourceTrack = TrackDummy.create({
+            id: 'src',
+            kind: 'midi',
+            midiOutputTrackId: 'hop',
+            followChordTrack: true,
+            clips: [srcClip],
+        });
+        const hopTrack = TrackDummy.create({
+            id: 'hop',
+            kind: 'midi',
+            midiOutputTrackId: 'dest',
+            followChordTrack: false,
+            clips: [hopClip],
+        });
+        const destTrack = TrackDummy.create({
+            id: 'dest',
+            kind: 'midi',
+            midiOutputTrackId: null,
+            followChordTrack: false,
+            devices: [{ id: 'lev-1', name: 'Levain', type: 'levain', bypassed: false, parameterValues: {} }],
+            clips: [],
+        });
+        const allTracks = [sourceTrack, hopTrack, destTrack];
+        const midi: MidiStoreState = {
+            probabilitySeed: 1,
+            notesByClipId: {
+                'clip-src': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
+                'clip-hop': [{ id: 'n2', pitch: 64, startBeat: 2, duration: 1, velocity: 90 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+        mocks.projectChordPitch.mockImplementation(({ pitch }: { pitch: number }) => pitch + 5);
+        const destInputNode = {} as GainNode;
+        const offlineCtx = {
+            sampleRate: 48_000,
+            createGain: vi.fn(() => ({ gain: { value: 1 }, connect: vi.fn() })),
+        } as unknown as OfflineAudioContext;
+        const destEvents: PendingWorkletEvent[] = [];
+        const srcEvents: PendingWorkletEvent[] = [];
+        const destEntry: DeviceNodeEntry = {
+            deviceId: 'lev-1',
+            deviceType: 'levain',
+            instrumentControls: { noteOn: vi.fn(), noteOff: vi.fn() },
+            strategy: {
+                kind: 'levain',
+                build: vi.fn(),
+                noteExpression: vi.fn(),
+            } as unknown as DeviceNodeEntry['strategy'],
+        };
+
+        await scheduleTrackClips({
+            offlineCtx,
+            track: sourceTrack,
+            midi,
+            trackInputNode: {} as GainNode,
+            trackGainNode: {} as GainNode,
+            trackPanNode: {} as StereoPannerNode,
+            destination: {} as AudioNode,
+            durationSeconds: 4,
+            defaultTempo: 120,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                processYeastMidi,
+                resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
+                selectMidiEventProbability: mocks.shouldPlayMidiEvent,
+                projectChordPitch: mocks.projectChordPitch,
+                evaluateAutomationValue: mocks.evaluateAutomationValue,
+            },
+            pendingWorkletEvents: srcEvents,
+            allTracks,
+            deviceEntriesByTrack: new Map([
+                ['src', []],
+                ['dest', [destEntry]],
+            ]),
+        });
+        expect(srcEvents).toEqual([]);
+        expect(mocks.scheduleNoteOffline).not.toHaveBeenCalled();
+
+        await scheduleTrackClips({
+            offlineCtx,
+            track: destTrack,
+            midi,
+            trackInputNode: destInputNode,
+            trackGainNode: {} as GainNode,
+            trackPanNode: {} as StereoPannerNode,
+            destination: {} as AudioNode,
+            durationSeconds: 4,
+            defaultTempo: 120,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                processYeastMidi,
+                resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
+                selectMidiEventProbability: mocks.shouldPlayMidiEvent,
+                projectChordPitch: mocks.projectChordPitch,
+                evaluateAutomationValue: mocks.evaluateAutomationValue,
+            },
+            pendingWorkletEvents: destEvents,
+            allTracks,
+            deviceEntriesByTrack: new Map([
+                ['src', []],
+                ['dest', [destEntry]],
+            ]),
+        });
+
+        const ons = destEvents.filter(isPendingNoteWorkletEvent).filter((event) => event.type === 'on');
+        expect(ons.map((event) => [event.pitch, event.time * 2])).toEqual([
+            [65, 1],
+            [64, 2],
+        ]);
+    });
+
+    it('keeps channel bend from non-yeast routed source when another routed source carries yeast', async () => {
+        const clipA = {
+            id: 'clip-a',
+            trackId: 'src-a',
+            name: 'a',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'midi' as const,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#00ff00',
+            locked: false,
+            muted: false,
+        };
+        const clipB = { ...clipA, id: 'clip-b', trackId: 'src-b' };
+        const srcYeast = TrackDummy.create({
+            id: 'src-a',
+            kind: 'midi',
+            midiOutputTrackId: 'dest',
+            devices: [{ id: 'y-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            clips: [clipA],
+        });
+        const srcPlain = TrackDummy.create({
+            id: 'src-b',
+            kind: 'midi',
+            midiOutputTrackId: 'dest',
+            devices: [],
+            clips: [clipB],
+        });
+        const dest = TrackDummy.create({
+            id: 'dest',
+            kind: 'midi',
+            devices: [{ id: 'lev-1', name: 'Levain', type: 'levain', bypassed: false, parameterValues: {} }],
+            clips: [],
+        });
+        const midi: MidiStoreState = {
+            probabilitySeed: 1,
+            notesByClipId: {
+                'clip-a': [{ id: 'na', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
+                'clip-b': [{ id: 'nb', pitch: 64, startBeat: 1, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-a': [{ id: 'ba', value: 4096, beat: 0, channel: 0 }],
+                'clip-b': [{ id: 'bb', value: 2048, beat: 0, channel: 0 }],
+            },
+        };
+        const projectChannelBendSpy = vi.fn(() => []);
+        const destEntry: DeviceNodeEntry = {
+            deviceId: 'lev-1',
+            deviceType: 'levain',
+            instrumentControls: { noteOn: vi.fn(), noteOff: vi.fn() },
+            strategy: {
+                kind: 'levain',
+                build: vi.fn(),
+                noteExpression: vi.fn(),
+            } as unknown as DeviceNodeEntry['strategy'],
+        };
+        const offlineCtx = {
+            sampleRate: 48_000,
+            createGain: vi.fn(() => ({ gain: { value: 1 }, connect: vi.fn() })),
+        } as unknown as OfflineAudioContext;
+
+        await scheduleTrackClips({
+            offlineCtx,
+            track: dest,
+            midi,
+            trackInputNode: {} as GainNode,
+            trackGainNode: {} as GainNode,
+            trackPanNode: {} as StereoPannerNode,
+            destination: {} as AudioNode,
+            durationSeconds: 4,
+            defaultTempo: 120,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                processYeastMidi,
+                resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
+                selectMidiEventProbability: mocks.shouldPlayMidiEvent,
+                projectChordPitch: mocks.projectChordPitch,
+                evaluateAutomationValue: mocks.evaluateAutomationValue,
+                projectChannelBend: projectChannelBendSpy,
+            },
+            pendingWorkletEvents: [],
+            allTracks: [srcYeast, srcPlain, dest],
+            deviceEntriesByTrack: new Map([['dest', [destEntry]]]),
+        });
+
+        expect(projectChannelBendSpy).toHaveBeenCalledTimes(1);
+        const passedClipIds = (
+            projectChannelBendSpy.mock.calls[0]?.[0] as { clips: { clip: { id: string } }[] } | undefined
+        )?.clips.map((entry) => entry.clip.id);
+        expect(passedClipIds).toEqual(['clip-b']);
+    });
+});

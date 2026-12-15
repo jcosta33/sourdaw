@@ -32,6 +32,7 @@ import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveDeviceNode } from './resolveDeviceNode';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
+import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { routePedalToBodies } from './routePedalToBodies';
 
 const CC_CHANNEL_VOLUME = 7;
@@ -251,14 +252,14 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
             const dispatchFrame = resolveInputDispatchFrame({ eventTime: resolveInputEventTime({ timeStamp }) });
 
             const trackState = deps.getTrackStoreState();
-            const track = trackState?.tracks.find((candidate) => candidate.id === targetTrackId);
-            const grandBouleDevice = track?.devices.find(
+            const instrumentTrack = resolveInstrumentTrack(trackState, targetTrackId)?.instrumentTrack;
+            const grandBouleDevice = instrumentTrack?.devices.find(
                 (device) => resolveStoredControllerHosting(device.type)?.moves === 'pedal-positions'
             );
-            if (grandBouleDevice) {
+            if (instrumentTrack && grandBouleDevice) {
                 routePedalToBodies(
                     {
-                        trackId: targetTrackId,
+                        trackId: instrumentTrack.id,
                         deviceId: grandBouleDevice.id,
                         cc: controlChange.cc,
                         value: controlChange.value,
@@ -273,11 +274,11 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 );
             }
 
-            const levainDevice = track?.devices.find(
+            const levainDevice = instrumentTrack?.devices.find(
                 (device) => resolveStoredControllerHosting(device.type)?.moves === 'raw-controllers'
             );
-            if (levainDevice) {
-                const strip = readAudioEngine().getTrackStrip(targetTrackId);
+            if (instrumentTrack && levainDevice) {
+                const strip = readAudioEngine().getTrackStrip(instrumentTrack.id);
                 const deviceNode = resolveDeviceNode(strip, { deviceId: levainDevice.id, type: levainDevice.type });
                 if (deviceNode?.levainControls?.ready) {
                     // The raw wire bytes, deliberately: `handleCc` is the
@@ -292,7 +293,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 // 7-bit byte, because the engine's own body reads a controller
                 // on that scale.
                 void deps.sendNativeLiveMidiControl({
-                    trackId: targetTrackId,
+                    trackId: instrumentTrack.id,
                     deviceId: levainDevice.id,
                     controller: cc,
                     value,

@@ -1621,3 +1621,95 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
         ]);
     });
 });
+
+describe('projectLiveMidiProgramme MIDI output routing', () => {
+    it('routes clips from source tracks (including chained A -> B -> C) to the destination instrument while preserving source midiFx', () => {
+        const clipA = midiClip({ id: 'clip-a', trackId: 'midi-a', startBeat: 0, endBeat: 4 });
+        const clipB = midiClip({ id: 'clip-b', trackId: 'midi-b', startBeat: 0, endBeat: 4 });
+        const trackA = createTrack({
+            id: 'midi-a',
+            midiOutputTrackId: 'midi-b',
+            clips: [clipA],
+            midiFx: [
+                {
+                    id: 'fx-vel',
+                    name: 'velocity',
+                    type: 'velocity',
+                    bypassed: false,
+                    parameterValues: { scale: 0.5 },
+                },
+            ],
+        });
+        const trackB = createTrack({
+            id: 'midi-b',
+            midiOutputTrackId: 'midi-c',
+            devices: [instrument('d-b', 'i-b')],
+            clips: [clipB],
+        });
+        const trackC = createTrack({
+            id: 'midi-c',
+            midiOutputTrackId: null,
+            devices: [instrument('d-c', 'i-c')],
+            clips: [],
+        });
+
+        const programme = projectProgramme({
+            stripTracks: [trackA, trackB, trackC],
+            attachedInstanceIds: new Set(['i-b', 'i-c']),
+            notesByClipId: {
+                'clip-a': [note({ id: 'na', pitch: 60, startBeat: 0, duration: 1, velocity: 100 })],
+                'clip-b': [note({ id: 'nb', pitch: 64, startBeat: 1, duration: 1, velocity: 80 })],
+            },
+        });
+
+        expect(programme.targets).toHaveLength(1);
+        expect(programme.targets[0]?.target).toEqual({ trackId: 'midi-c', deviceId: 'd-c' });
+        const noteOns = programme.targets[0]?.events.filter(isMidiNoteEvent).filter((e) => e.isNoteOn);
+        expect(noteOns?.map((e) => [e.note, e.velocity])).toEqual([
+            [60, 50],
+            [64, 80],
+        ]);
+    });
+
+    it('skips muted or yeast-carrying routed source tracks on the native target', () => {
+        const mutedSrc = createTrack({
+            id: 'src-muted',
+            muted: true,
+            midiOutputTrackId: 'dest',
+            clips: [midiClip({ id: 'clip-m', trackId: 'src-muted', endBeat: 4 })],
+        });
+        const yeastSrc = createTrack({
+            id: 'src-yeast',
+            midiOutputTrackId: 'dest',
+            devices: [{ id: 'y-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            clips: [midiClip({ id: 'clip-y', trackId: 'src-yeast', endBeat: 4 })],
+        });
+        const activeSrc = createTrack({
+            id: 'src-active',
+            midiOutputTrackId: 'dest',
+            clips: [midiClip({ id: 'clip-a', trackId: 'src-active', endBeat: 4 })],
+        });
+        const dest = createTrack({
+            id: 'dest',
+            devices: [instrument('d-dest', 'i-dest')],
+            clips: [],
+        });
+
+        const programme = projectProgramme({
+            stripTracks: [mutedSrc, yeastSrc, activeSrc, dest],
+            attachedInstanceIds: new Set(['i-dest']),
+            notesByClipId: {
+                'clip-m': [note({ id: 'nm', pitch: 60 })],
+                'clip-y': [note({ id: 'ny', pitch: 62 })],
+                'clip-a': [note({ id: 'na', pitch: 64 })],
+            },
+        });
+
+        const pitches = programme.targets
+            .flatMap((t) => t.events)
+            .filter(isMidiNoteEvent)
+            .filter((e) => e.isNoteOn)
+            .map((e) => e.note);
+        expect(pitches).toEqual([64]);
+    });
+});

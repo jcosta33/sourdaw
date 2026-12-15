@@ -1466,3 +1466,135 @@ describe('renderOfflineWithNativeEngine — Cancel during the native render (#45
         expect(new Set(renderIds).size).toBe(2);
     });
 });
+
+describe('renderOfflineWithNativeEngine — MIDI output routing', () => {
+    const hostedSynth: Device = {
+        id: 'synth-1',
+        name: 'Synth',
+        type: 'external-plugin',
+        bypassed: false,
+        parameterValues: {},
+        externalPluginId: 'synth',
+        externalInstanceId: 'instance-synth',
+    };
+    const hostedRuntime: NativeOfflineHostedRuntime = {
+        loadedInstanceIds: new Set(['instance-synth']),
+        onDesktopRuntime: true,
+        pluginKind: () => 'instrument',
+    };
+
+    beforeEach(() => {
+        vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: {
+                'clip-src': [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        offlineMidiEventProjectorState.createProjector = () => createGrooveMidiEventProjector();
+        offlineMidiEventProjectorState.selectProbability = shouldPlayMidiEvent;
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        midiStore.set(null);
+        offlineMidiEventProjectorState.createProjector = null;
+        offlineMidiEventProjectorState.selectProbability = null;
+    });
+
+    it('routes MIDI clips from source track through chained muted hop onto destination hosted instrument without declining source track', async () => {
+        const frames = 48_000 * 4;
+        const { transport, commands } = capturingTransport(frames);
+        const clipSrc: Clip = {
+            id: 'clip-src',
+            trackId: 'midi-src',
+            name: 'clip-src',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'midi',
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#00ff00',
+            locked: false,
+            muted: false,
+        };
+        const source = createTrack({
+            id: 'midi-src',
+            name: 'Source',
+            kind: 'midi',
+            midiOutputTrackId: 'midi-hop',
+            clips: [clipSrc],
+        });
+        const mutedHop = createTrack({
+            id: 'midi-hop',
+            name: 'Hop',
+            kind: 'midi',
+            muted: true,
+            midiOutputTrackId: 'midi-dest',
+            clips: [],
+        });
+        const dest = createTrack({
+            id: 'midi-dest',
+            name: 'Dest',
+            kind: 'midi',
+            devices: [hostedSynth],
+            clips: [],
+        });
+
+        const result = await renderOfflineWithNativeEngine({
+            transport,
+            sampleRate: 48_000,
+            frameCount: frames,
+            durationSeconds: 4,
+            masterGainValue: 1,
+            defaultTempo: 120,
+            changes: [],
+            projectPpqEndpoints: ({ startPpq, endPpq, sampleRate }) => {
+                const startSamples = Math.round(startPpq * 0.5 * sampleRate);
+                const endSamples = Math.round(endPpq * 0.5 * sampleRate);
+                return {
+                    startSamples,
+                    endSamples,
+                    durationSamples: endSamples - startSamples,
+                    startSeconds: startSamples / sampleRate,
+                    endSeconds: endSamples / sampleRate,
+                    durationSeconds: (endSamples - startSamples) / sampleRate,
+                };
+            },
+            resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
+            renderableTracks: [source, mutedHop, dest],
+            scheduledTracks: [source, dest],
+            contributingTrackIds: new Set(['midi-src', 'midi-dest']),
+            soloGatedByTrackId: new Map([
+                ['midi-src', false],
+                ['midi-hop', false],
+                ['midi-dest', false],
+            ]),
+            vcaMultiplierByTrackId: new Map([
+                ['midi-src', 1],
+                ['midi-hop', 1],
+                ['midi-dest', 1],
+            ]),
+            hostedPluginRuntime: hostedRuntime,
+        });
+
+        expect(result.outcome).toBe('rendered');
+        const scheduled = commands.filter((c) => c.kind === 'schedule-midi');
+        expect(scheduled).toHaveLength(1);
+        expect(
+            scheduled[0]?.kind === 'schedule-midi'
+                ? { trackId: scheduled[0].trackId, deviceId: scheduled[0].deviceId }
+                : null
+        ).toEqual({
+            trackId: 'midi-dest',
+            deviceId: 'synth-1',
+        });
+        expect(scheduled[0]?.kind === 'schedule-midi' ? scheduled[0].notes : null).toEqual([
+            { time: 0, note: 60, velocity: 100, channel: 0, isNoteOn: true },
+            { time: 0.5, note: 60, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
+});

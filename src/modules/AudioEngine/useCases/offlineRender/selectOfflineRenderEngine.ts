@@ -67,9 +67,11 @@
  */
 
 import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
+import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from './constants';
@@ -257,14 +259,23 @@ function frameCountGateReason(frameCount: number): string | null {
 function clipGateReason(input: {
     track: Track;
     clip: Track['clips'][number];
+    renderableTracks: readonly Track[];
     hostedRuntime: NativeOfflineHostedRuntime;
     gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
 }): string | null {
-    const { track, clip, hostedRuntime, gainEnvelopes } = input;
+    const { track, clip, renderableTracks, hostedRuntime, gainEnvelopes } = input;
     if (clip.type === 'midi') {
-        return nativeOfflineInstrumentSink(track, hostedRuntime) === null
-            ? `track "${track.name}" plays MIDI programme`
-            : null;
+        const destinationTrack = resolveMidiOutputDestinationTrack(renderableTracks, track);
+        if (!destinationTrack) {
+            return null;
+        }
+        if (
+            track.devices.some((device) => isMidiTransformDevice(device.type)) ||
+            nativeOfflineInstrumentSink(destinationTrack, hostedRuntime) === null
+        ) {
+            return `track "${track.name}" plays MIDI programme`;
+        }
+        return null;
     }
     if (clip.type === 'audio' && clipHasActiveGainEnvelope(clip.id, gainEnvelopes)) {
         return `track "${track.name}" plays a clip gain envelope the native render does not apply`;
@@ -291,7 +302,13 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
             if (clip.muted) {
                 continue;
             }
-            const reason = clipGateReason({ track, clip, hostedRuntime, gainEnvelopes: input.gainEnvelopes });
+            const reason = clipGateReason({
+                track,
+                clip,
+                renderableTracks,
+                hostedRuntime,
+                gainEnvelopes: input.gainEnvelopes,
+            });
             if (reason !== null) {
                 return reason;
             }

@@ -156,7 +156,11 @@ export const handleWebMidiNoteOn = inject({
             }
 
             const trackState = deps.getTrackStoreState();
+            const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
             const resolvedInstrument = resolveInstrumentTrack(trackState, targetTrackId);
+            if (targetTrack && resolvedInstrument === null) {
+                return;
+            }
             const instrumentTrack = resolvedInstrument?.instrumentTrack;
             const instrumentTrackId = instrumentTrack?.id ?? targetTrackId;
             const toasterChildPad = resolvedInstrument?.toasterChildPad ?? null;
@@ -567,7 +571,7 @@ export const handleWebMidiNoteOn = inject({
             // The built-in synth, set from the track's synth device when it is the
             // receiver and from its defaults when the chain holds no instrument
             // live input can voice.
-            const synthParams = deps.getSynthParamsForTrack(targetTrackId);
+            const synthParams = deps.getSynthParamsForTrack(instrumentTrackId);
             oscillator = deps.scheduleNote(
                 engine.context,
                 strip.gainNode,

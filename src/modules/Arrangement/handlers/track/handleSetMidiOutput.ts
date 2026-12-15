@@ -1,10 +1,26 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
+import { validateMidiOutputRoute } from '#/utils/midiOutputRouting';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { updateTrack } from '../../useCases/updateTrack';
 
+function findRefusal(action: Extract<AppAction, { type: 'setMidiOutput' }>): string | null {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const validation = validateMidiOutputRoute({
+        sourceTrackId: action.payload.trackId,
+        destinationTrackId: action.payload.destinationTrackId,
+        tracks,
+    });
+    return validation.ok ? null : validation.reason;
+}
+
 export const handleSetMidiOutput = createHandler<'setMidiOutput'>({
     execute: (alpha) => {
+        const refusal = findRefusal(alpha);
+        if (refusal !== null) {
+            return { status: 'conflict', reason: refusal };
+        }
         updateTrack(alpha.payload.trackId, (track) => ({
             ...track,
             midiOutputTrackId: alpha.payload.destinationTrackId,
@@ -36,8 +52,11 @@ export const handleSetMidiOutput = createHandler<'setMidiOutput'>({
                 : alpha,
         };
     },
+    validate: (action) => findRefusal(action) === null,
+    validationRefusalReason: (action) => findRefusal(action),
     isNoop: (action) =>
+        findRefusal(action) === null &&
         getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.midiOutputTrackId ===
-        action.payload.destinationTrackId,
+            action.payload.destinationTrackId,
     undoable: true,
 });

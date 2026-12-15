@@ -804,4 +804,91 @@ describe('projectLiveGraphProgramme — fades the engine can take', () => {
         expect(playback?.durationSeconds).toBe(1);
         expect(playback?.fade.fadeOut).toEqual({ beginsAt: 1 });
     });
+
+    describe('MIDI output routing', () => {
+        it('marks the destination strip as web-voiced when a routed MIDI track targets a Web Audio instrument', () => {
+            const source = createTrack({
+                id: 'midi-src',
+                kind: 'midi',
+                midiOutputTrackId: 'midi-dest',
+                clips: [audioClip({ id: 'c1', trackId: 'midi-src', type: 'midi' })],
+            });
+            const dest = createTrack({
+                id: 'midi-dest',
+                kind: 'midi',
+                devices: [],
+                clips: [],
+            });
+
+            const programme = projectProgramme({ stripTracks: [source, dest] });
+
+            expect(programme.webVoicedStripIds.has('midi-dest')).toBe(true);
+            expect(programme.webVoicedStripIds.has('midi-src')).toBe(false);
+        });
+
+        it('marks the destination strip as web-voiced when a routed source carries a yeast transform device', () => {
+            const source = createTrack({
+                id: 'midi-src',
+                kind: 'midi',
+                midiOutputTrackId: 'midi-dest',
+                devices: [{ id: 'y-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+                clips: [audioClip({ id: 'c1', trackId: 'midi-src', type: 'midi' })],
+            });
+            const dest = createTrack({
+                id: 'midi-dest',
+                kind: 'midi',
+                devices: [
+                    {
+                        id: 'synth-1',
+                        name: 'Synth',
+                        type: 'external-plugin',
+                        bypassed: false,
+                        parameterValues: {},
+                        externalInstanceId: 'inst-1',
+                    },
+                ],
+                clips: [],
+            });
+
+            const programme = projectProgramme({
+                stripTracks: [source, dest],
+                attachedInstanceIds: new Set(['inst-1']),
+            });
+
+            expect(programme.webVoicedStripIds.has('midi-dest')).toBe(true);
+            expect(programme.webVoicedStripIds.has('midi-src')).toBe(false);
+        });
+
+        it('does not mark webVoicedStripIds when a routed MIDI track targets a natively voiced destination without yeast', () => {
+            const source = createTrack({
+                id: 'midi-src',
+                kind: 'midi',
+                midiOutputTrackId: 'midi-dest',
+                clips: [audioClip({ id: 'c1', trackId: 'midi-src', type: 'midi' })],
+            });
+            const dest = createTrack({
+                id: 'midi-dest',
+                kind: 'midi',
+                devices: [
+                    {
+                        id: 'synth-1',
+                        name: 'Synth',
+                        type: 'external-plugin',
+                        bypassed: false,
+                        parameterValues: {},
+                        externalInstanceId: 'inst-1',
+                    },
+                ],
+                clips: [],
+            });
+
+            const programme = projectProgramme({
+                stripTracks: [source, dest],
+                attachedInstanceIds: new Set(['inst-1']),
+            });
+
+            expect(programme.webVoicedStripIds.has('midi-dest')).toBe(false);
+            expect(programme.webVoicedStripIds.has('midi-src')).toBe(false);
+        });
+    });
 });

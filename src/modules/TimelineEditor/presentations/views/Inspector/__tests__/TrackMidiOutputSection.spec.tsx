@@ -5,15 +5,21 @@ import { TrackMidiOutputSection } from '../TrackMidiOutputSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
-// Mock external dependencies
-const mockUpdateTrack = vi.fn();
-
+const mockExecuteUserAppAction = vi.fn(async () => undefined);
 const mockToggleChordTrackFollow = vi.fn();
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeUserAppAction: (...args: unknown[]) => mockExecuteUserAppAction(...args),
+    };
+});
+
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/useCases')>();
     return {
         ...actual,
-        updateTrack: (...args: unknown[]) => mockUpdateTrack(...args),
         toggleChordTrackFollow: (...args: unknown[]) => mockToggleChordTrackFollow(...args),
     };
 });
@@ -117,31 +123,57 @@ describe('TrackMidiOutputSection', () => {
         expect(optionTexts).not.toContain('Test Track');
     });
 
-    it('should call updateTrack with the new destination when selected', () => {
+    it('excludes non-MIDI tracks and cycle-forming MIDI tracks from select options', () => {
+        const audioTrack: Track = { ...mockTrack, id: 'audio-1', name: 'Audio Track', kind: 'audio' };
+        const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus Track', kind: 'bus' };
+        const directCycleTrack: Track = {
+            ...mockTrack,
+            id: 'cycle-direct',
+            name: 'Direct Cycle Track',
+            midiOutputTrackId: 'track-1',
+        };
+        const indirectCycleHop: Track = {
+            ...mockTrack,
+            id: 'cycle-hop',
+            name: 'Indirect Cycle Track',
+            midiOutputTrackId: 'cycle-direct',
+        };
+        render(
+            <TrackMidiOutputSection
+                track={mockTrack}
+                allTracks={[
+                    mockTrack,
+                    ...mockAllTracks.slice(1),
+                    audioTrack,
+                    busTrack,
+                    directCycleTrack,
+                    indirectCycleHop,
+                ]}
+            />
+        );
+        const options = screen.getAllByRole('option').map((opt) => opt.textContent);
+        expect(options).toEqual(['No MIDI routing', 'Destination Track']);
+    });
+
+    it('should dispatch setMidiOutput via executeUserAppAction when a destination is selected', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
         const select = screen.getByTestId('select');
         fireEvent.change(select, { target: { value: 'track-2' } });
-        expect(mockUpdateTrack).toHaveBeenCalledWith('track-1', expect.any(Function));
-        const firstUpdateCall = mockUpdateTrack.mock.calls[0];
-        if (!firstUpdateCall) {
-            throw new Error('expected updateTrack to have been called');
-        }
-        const updater = firstUpdateCall[1] as (t: Track) => Track;
-        expect(updater(mockTrack).midiOutputTrackId).toBe('track-2');
+        expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+            type: 'setMidiOutput',
+            payload: { trackId: 'track-1', destinationTrackId: 'track-2' },
+        });
     });
 
-    it('should call updateTrack with null when "No MIDI routing" is selected', () => {
+    it('should dispatch clearMidiOutput via executeUserAppAction when "No MIDI routing" is selected', () => {
         const trackWithOutput = { ...mockTrack, midiOutputTrackId: 'track-2' };
         render(<TrackMidiOutputSection track={trackWithOutput} allTracks={mockAllTracks} />);
         const select = screen.getByTestId('select');
         fireEvent.change(select, { target: { value: '' } });
-        expect(mockUpdateTrack).toHaveBeenCalledWith('track-1', expect.any(Function));
-        const firstUpdateCall = mockUpdateTrack.mock.calls[0];
-        if (!firstUpdateCall) {
-            throw new Error('expected updateTrack to have been called');
-        }
-        const updater = firstUpdateCall[1] as (t: Track) => Track;
-        expect(updater(trackWithOutput).midiOutputTrackId).toBe(null);
+        expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+            type: 'clearMidiOutput',
+            payload: { trackId: 'track-1' },
+        });
     });
 
     it('should render follow chord track checkbox', () => {

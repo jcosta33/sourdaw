@@ -27,15 +27,20 @@ export type NativeOfflineMidiSource = Omit<
  */
 export function projectNativeOfflineMidiCommands(input: {
     track: Track;
+    stripTracks?: readonly Track[];
     hostedRuntime: NativeOfflineHostedRuntime;
     source: NativeOfflineMidiSource;
     durationSeconds: number;
     compensationDelaySeconds: number;
 }): readonly AudioGraphScheduleMidiCommand[] {
-    const { track, hostedRuntime, source, durationSeconds, compensationDelaySeconds } = input;
+    const { track, stripTracks, hostedRuntime, source, durationSeconds, compensationDelaySeconds } = input;
+    const resolvedStripTracks =
+        stripTracks && stripTracks.some((candidate) => candidate.id === track.id)
+            ? stripTracks
+            : [track, ...(stripTracks ?? [])];
     const programme = projectLiveMidiProgramme({
         ...source,
-        stripTracks: [track],
+        stripTracks: resolvedStripTracks,
         attachedInstanceIds: hostedRuntime.loadedInstanceIds,
         bakedStripIds: new Set(),
         carriedStripIds: new Set([track.id]),
