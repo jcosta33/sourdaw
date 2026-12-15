@@ -158,6 +158,37 @@ describe('isBeatInClipLoopWindow', () => {
         } as const;
         expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 0 })).toBe(true);
         expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 1e-10 })).toBe(false);
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 1e-10 - 5e-13 })).toBe(false);
+    });
+
+    it('excludes candidates within CLIP_LOOP_WINDOW_BEAT_TOLERANCE below the entry ceiling across anchored, unanchored, and positive-trim clips', () => {
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 0,
+                loopOriginBeat: 0,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: 1.9999999995,
+            })
+        ).toBe(false);
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 0,
+                loopOriginBeat: undefined,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: 1.9999999995,
+            })
+        ).toBe(false);
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 2 + 1e-10,
+                loopOriginBeat: 0,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: -6e-10,
+            })
+        ).toBe(false);
     });
 
     it('admits everything below the loop length for a clip without an anchor', () => {

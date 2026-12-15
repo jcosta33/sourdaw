@@ -450,6 +450,82 @@ describe('projectChannelBend', () => {
             [1.99999999995, 1.99999999995],
             [3.99999999995, 3.99999999995],
         ]);
+
+        const anchoredBoundaryPoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: 0,
+                        endBeat: 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: 0,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('ceiling-tol', 1.9999999995, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(anchoredBoundaryPoints).toEqual([]);
+
+        const positiveBoundaryPoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: positiveTrimStart,
+                        endBeat: positiveTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: positiveTrimStart + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('ceiling-tol', 4 - 5e-10, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(positiveBoundaryPoints).toEqual([]);
+
+        const negativeClosingPoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: negativeTrimStart,
+                        endBeat: negativeTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: negativeTrimStart + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('closing-tol', 3.9999999995, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(negativeClosingPoints.map((point) => point.beat)).toEqual([1.9999999999, 3.9999999999]);
+
+        const positiveClosingPoints = projectChannelBend({
+            clips: [
+                {
+                    clip: {
+                        startBeat: positiveTrimStart,
+                        endBeat: positiveTrimStart + 4,
+                        loopOriginBeat: 0,
+                        midiOffsetBeats: positiveTrimStart + 2,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    controlChanges: [],
+                    pitchBends: [bend('closing-tol', 2 + 1e-10 - 5e-13, 2048)],
+                },
+            ],
+            frameAtBeat,
+        });
+        expect(positiveClosingPoints.map((point) => point.beat)).toEqual([2.0000000001, 4.0000000001]);
     });
 
     describe('the depth a move is read against', () => {

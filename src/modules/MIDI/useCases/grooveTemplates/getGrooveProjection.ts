@@ -208,6 +208,37 @@ function resolveAnchorPassEntryBeat({
     return entryBeat;
 }
 
+function anchorClosingTolerance(remainderBeats: number): number {
+    if (remainderBeats > SAME_BEAT_TOLERANCE) {
+        return SAME_BEAT_TOLERANCE;
+    }
+    if (remainderBeats > LOOP_MODULO_NOISE_TOLERANCE) {
+        return LOOP_MODULO_NOISE_TOLERANCE;
+    }
+    return 0;
+}
+
+function isTrailingSubNoiseLoopPass({
+    eventsAreAbsolute,
+    loopEnabled,
+    loopLengthBeats,
+    iterationStartBeat,
+    clipEndBeat,
+}: {
+    eventsAreAbsolute: boolean;
+    loopEnabled: boolean;
+    loopLengthBeats: number;
+    iterationStartBeat: number;
+    clipEndBeat: number;
+}): boolean {
+    return (
+        !eventsAreAbsolute &&
+        loopEnabled &&
+        loopLengthBeats > 0 &&
+        iterationStartBeat >= clipEndBeat - LOOP_MODULO_NOISE_TOLERANCE
+    );
+}
+
 function resolveClipEventTimelineStartBeat({
     eventStartBeat,
     eventsAreAbsolute,
@@ -243,10 +274,9 @@ function resolveClipEventTimelineStartBeat({
         });
         return placeClipContentBeat(eventStartBeat, entryStartBeat, anchorGeometry.entryOffsetBeat);
     }
-    if (!anchorGeometry.headOnSeam) {
+    if (anchorGeometry.remainderBeats > 0) {
         const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
-        const closingTolerance = Math.min(SAME_BEAT_TOLERANCE, anchorGeometry.remainderBeats / 2);
-        if (eventStartBeat >= wrappedEndBeat - closingTolerance) {
+        if (eventStartBeat >= wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats)) {
             return resolveAnchorPassEntryBeat({
                 clipStartBeat,
                 clipEndBeat,
@@ -433,6 +463,17 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
         // rack chains invert the order (they admit the stored row before
         // their own groove phase) and are internally consistent on the
         // stored figure.
+        if (
+            isTrailingSubNoiseLoopPass({
+                eventsAreAbsolute,
+                loopEnabled,
+                loopLengthBeats,
+                iterationStartBeat,
+                clipEndBeat,
+            })
+        ) {
+            return [];
+        }
         return clipProjected.flatMap((event) =>
             projectSingleClipMidiEvent({
                 event,

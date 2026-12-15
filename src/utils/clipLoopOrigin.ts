@@ -92,6 +92,30 @@ export type ClipLoopAnchorGeometry = Readonly<{
     entryOffsetBeat: number;
 }>;
 
+function snapLoopRemainder(
+    loopAdvanceBeats: number,
+    loopLengthBeats: number
+): { rawRemainder: number; remainderIsFloatNoise: boolean; remainderBeats: number } {
+    const rawRemainder = positiveLoopModulo(loopAdvanceBeats, loopLengthBeats);
+    const remainderIsFloatNoise =
+        rawRemainder <= LOOP_MODULO_NOISE_TOLERANCE || loopLengthBeats - rawRemainder <= LOOP_MODULO_NOISE_TOLERANCE;
+    return {
+        rawRemainder,
+        remainderIsFloatNoise,
+        remainderBeats: remainderIsFloatNoise ? 0 : rawRemainder,
+    };
+}
+
+function entryWindowCeilingTolerance(spanBeats: number): number {
+    if (spanBeats > CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
+        return CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+    }
+    if (spanBeats > LOOP_MODULO_NOISE_TOLERANCE) {
+        return LOOP_MODULO_NOISE_TOLERANCE;
+    }
+    return 0;
+}
+
 /**
  * Shared anchor-pass geometry for note and controller loop projections:
  * entry window offset, anchor-grid first pass start, and wrapped region start.
@@ -107,13 +131,13 @@ export function resolveClipLoopAnchorGeometry({
     loopLengthBeats: number;
     loopAdvanceBeats: number;
 }): ClipLoopAnchorGeometry {
-    const rawRemainder = positiveLoopModulo(loopAdvanceBeats, loopLengthBeats);
+    const { rawRemainder, remainderIsFloatNoise, remainderBeats } = snapLoopRemainder(
+        loopAdvanceBeats,
+        loopLengthBeats
+    );
     const headOnSeam =
         rawRemainder <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
         loopLengthBeats - rawRemainder <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
-    const remainderIsFloatNoise =
-        rawRemainder <= LOOP_MODULO_NOISE_TOLERANCE || loopLengthBeats - rawRemainder <= LOOP_MODULO_NOISE_TOLERANCE;
-    const remainderBeats = remainderIsFloatNoise ? 0 : rawRemainder;
     const firstPassStartBeat = clipStartBeat - (headOnSeam ? 0 : rawRemainder);
     const regionStartBeat = midiOffsetBeats - loopAdvanceBeats;
     const wholeLoops = Math.round((loopAdvanceBeats - remainderBeats) / loopLengthBeats);
@@ -369,27 +393,19 @@ export function isBeatInClipLoopWindow({
     loopLengthBeats,
     loopEnabled,
 }: ClipLoopWindowMembershipInput): boolean {
-    if (!isPresentLoopOriginBeat(loopOriginBeat) || loopEnabled !== true) {
+    if (loopEnabled !== true) {
         return relativeBeat < loopLengthBeats;
     }
-    const windowFloorBeat = -resolveClipLoopOriginAdvance({ startBeat, loopOriginBeat, loopEnabled });
-    // The stored note figure (`note.startBeat - midiOffsetBeats`) and the
-    // window bounds (`startBeat - loopOriginBeat`) descend from different
-    // rounding chains — the offset wraps through `loopedMidiOffsetBeats`'
-    // positive modulo while `shiftNotesWithOffsetWrap` shifts stored notes by
-    // `wrapped - raw` — so a boundary note can land an ulp on the wrong side
-    // of a strict comparison (#5198: a triplet-grid trim chain admitted the
-    // loop-end note a second time, a deep trim silenced the loop head). The
-    // exact predicate is
-    // `relativeBeat >= windowFloorBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE &&
-    // relativeBeat < windowFloorBeat + loopLengthBeats - LOOP_MODULO_NOISE_TOLERANCE`:
-    // the inclusive floor also admits within tolerance below it, and the
-    // exclusive ceiling uses `LOOP_MODULO_NOISE_TOLERANCE` so sub-tolerance
-    // `(1e-12, 1e-9]` trims do not exclude `midiOffsetBeats` at `relativeBeat = 0`,
-    // while still excluding `~1e-16` triplet-grid drift (#5198).
+    if (!isPresentLoopOriginBeat(loopOriginBeat)) {
+        return relativeBeat < loopLengthBeats - entryWindowCeilingTolerance(loopLengthBeats);
+    }
+    const advanceBeats = resolveClipLoopOriginAdvance({ startBeat, loopOriginBeat, loopEnabled });
+    const windowFloorBeat = -advanceBeats;
+    const remainderBeats = loopLengthBeats > 0 ? snapLoopRemainder(advanceBeats, loopLengthBeats).remainderBeats : 0;
+    const entrySpanBeats = remainderBeats === 0 ? loopLengthBeats : loopLengthBeats - remainderBeats;
     return (
         relativeBeat >= windowFloorBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE &&
-        relativeBeat < windowFloorBeat + loopLengthBeats - LOOP_MODULO_NOISE_TOLERANCE
+        relativeBeat < windowFloorBeat + loopLengthBeats - entryWindowCeilingTolerance(entrySpanBeats)
     );
 }
 

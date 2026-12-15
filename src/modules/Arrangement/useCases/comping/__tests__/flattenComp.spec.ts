@@ -2064,7 +2064,7 @@ describe('flattenComp', () => {
     });
 
     it('preserves closing-line parity across collapsed partial repeats, dropped overshoot repeats, non-dyadic unbounded takes, and pre-readEnd last repeats', () => {
-        // 1. Blocker 1: collapsed partial last repeat with carried pedal lift -> refuses flatten without mutating state.
+        // 1. Collapsed partial last repeat with carried pedal lift -> refuses flatten without mutating state.
         const collapsedClip = ClipDummy.create({
             id: 'clip-collapsed-lift',
             trackId: TRACK_ID,
@@ -2113,7 +2113,7 @@ describe('flattenComp', () => {
         expect(flattenComp(TRACK_ID)).toBe(false);
         expect(laneIds()).toEqual([collapsedLane.id]);
 
-        // 2. Blocker 2: dropped trailing float-overshoot repeat [0, 8 + 5e-10) -> filters cc-lift at 4.
+        // 2. Dropped trailing float-overshoot repeat [0, 8 + 5e-10) -> filters cc-lift at 4.
         const overshootClip = ClipDummy.create({
             id: 'clip-overshoot-lift',
             trackId: TRACK_ID,
@@ -2177,7 +2177,7 @@ describe('flattenComp', () => {
             { controller: 64, value: 127, beat: 5 },
         ]);
 
-        // 3. Blocker 3: non-dyadic unbounded take [1, 11/3) -> filters cc-lift at 3 to match pre-flatten.
+        // 3. Non-dyadic unbounded take [1, 11/3) — filters cc-lift at 3 to match pre-flatten.
         const nonDyadicClip = ClipDummy.create({
             id: 'clip-nondyadic-unbounded',
             trackId: TRACK_ID,

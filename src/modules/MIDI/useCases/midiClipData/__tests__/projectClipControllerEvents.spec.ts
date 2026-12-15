@@ -1404,6 +1404,33 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         expect(negativeInteriorNoteBeats).toEqual([1.99999999995, 3.99999999995]);
         expect(negativeInteriorCcBeats).toEqual([1.99999999995, 3.99999999995]);
         expect(negativeInteriorCcBeats).toEqual(negativeInteriorNoteBeats);
+
+        expect(sourceCcBeatsOf(negativeTrimClip, 3.9999999995)).toEqual([1.9999999999, 3.9999999999]);
+        expect(noteBeatsOf(negativeTrimClip, 3.9999999995)).toEqual([1.9999999999, 3.9999999999]);
+        expect(sourceCcBeatsOf(positiveTrimClip, 2 + 1e-10 - 5e-13)).toEqual([2.0000000001, 4.0000000001]);
+        expect(noteBeatsOf(positiveTrimClip, 2 + 1e-10 - 5e-13)).toEqual([2.0000000001, 4.0000000001]);
+
+        const anchoredSeamClip: Clip = {
+            startBeat: 0,
+            endBeat: 4,
+            loopOriginBeat: 0,
+            loopLength: 2,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+        };
+        const unanchoredSeamClip: Clip = {
+            startBeat: 0,
+            endBeat: 4,
+            loopLength: 2,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+        };
+        expect(noteBeatsOf(anchoredSeamClip, 1.9999999995)).toEqual([]);
+        expect(beatsOf(anchoredSeamClip, [controller('c', 1.9999999995, 64, 1)])).toEqual([]);
+        expect(noteBeatsOf(unanchoredSeamClip, 1.9999999995)).toEqual([]);
+        expect(beatsOf(unanchoredSeamClip, [controller('c', 1.9999999995, 64, 1)])).toEqual([]);
+        expect(noteBeatsOf(positiveTrimClip, 4 - 5e-10)).toEqual([]);
+        expect(sourceCcBeatsOf(positiveTrimClip, 4 - 5e-10)).toEqual([]);
     });
 
     it('drops sub-noise trailing wrapped segments at anchored loop clip ends without missing the closing lift', () => {

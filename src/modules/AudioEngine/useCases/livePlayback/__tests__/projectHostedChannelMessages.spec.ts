@@ -812,8 +812,15 @@ describe('a clip head and the clip before it, through the live projection (#7685
             },
         });
         expect(
-            positiveEvents.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map(label)
-        ).toEqual(['cc1:64', 'on60', 'cc1:64', 'on60']);
+            positiveEvents
+                .filter((event) => label(event) === 'cc1:64' || label(event) === 'on60')
+                .map((event) => [label(event), event.time])
+        ).toEqual([
+            ['cc1:64', secondsOf(positiveFixture, 4.00000000005)],
+            ['on60', secondsOf(positiveFixture, 4.00000000005)],
+            ['cc1:64', secondsOf(positiveFixture, 6.00000000005)],
+            ['on60', secondsOf(positiveFixture, 6.00000000005)],
+        ]);
 
         const negativeStart = 2 - 1e-10;
         const negativeFixture: Fixture = {
@@ -843,7 +850,14 @@ describe('a clip head and the clip before it, through the live projection (#7685
             },
         });
         expect(
-            negativeEvents.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map(label)
-        ).toEqual(['cc1:64', 'on60', 'cc1:64', 'on60']);
+            negativeEvents
+                .filter((event) => label(event) === 'cc1:64' || label(event) === 'on60')
+                .map((event) => [label(event), event.time])
+        ).toEqual([
+            ['cc1:64', secondsOf(negativeFixture, 1.99999999995)],
+            ['on60', secondsOf(negativeFixture, 1.99999999995)],
+            ['cc1:64', secondsOf(negativeFixture, 3.99999999995)],
+            ['on60', secondsOf(negativeFixture, 3.99999999995)],
+        ]);
     });
 });

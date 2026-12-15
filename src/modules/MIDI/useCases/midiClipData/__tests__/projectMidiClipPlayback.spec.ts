@@ -257,4 +257,37 @@ describe('projectMidiClipPlayback', () => {
         expect(leftwardSeamPlayed.notes.map((note) => note.startBeat)).toEqual([0.3, 0.6]);
         expect(leftwardSeamPlayed.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
     });
+
+    it('drops sub-noise trailing loop passes on unanchored and head-anchored decimal clips without a phantom 3rd note', () => {
+        const unanchoredDecimal = projectMidiClipPlayback({
+            notes: [kick(0.3, 0.1)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0.3, channel: 0 }],
+            clip: {
+                id: 'unanchored-decimal',
+                startBeat: 0.3,
+                endBeat: 0.9,
+                midiOffsetBeats: 0.3,
+                loopEnabled: true,
+                loopLength: 0.3,
+            },
+        });
+        expect(unanchoredDecimal.notes.map((note) => note.startBeat)).toEqual([0.3, 0.6]);
+        expect(unanchoredDecimal.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
+
+        const headAnchoredDecimal = projectMidiClipPlayback({
+            notes: [kick(0.3, 0.1)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0.3, channel: 0 }],
+            clip: {
+                id: 'head-anchored-decimal',
+                startBeat: 0.3,
+                endBeat: 0.9,
+                loopOriginBeat: 0.3,
+                midiOffsetBeats: 0.3,
+                loopEnabled: true,
+                loopLength: 0.3,
+            },
+        });
+        expect(headAnchoredDecimal.notes.map((note) => note.startBeat)).toEqual([0.3, 0.6]);
+        expect(headAnchoredDecimal.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
+    });
 });

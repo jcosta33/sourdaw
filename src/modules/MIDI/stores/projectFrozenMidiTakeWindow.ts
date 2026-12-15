@@ -174,6 +174,8 @@ function foldedNotes(
     const loopEndSourceBeat = loop.loopStartSourceBeat + loop.loopLengthBeats;
     const wrapped = sourceWindowAt(source, loop.passHeadBeat - loop.loopLengthBeats, startBeat, endBeat);
     if (wrapped) {
+        // Keep exact `<` without subtracting LOOP_MODULO_NOISE_TOLERANCE: 1-ULP notes strictly below
+        // `loopEndSourceBeat` (e.g. `1.5999999999999999 < 1.6`) must wrap under #7840 and parity checks.
         const crossingCutoff = Math.min(loopEndSourceBeat, wrapped.visibleStartBeat);
         const crossing = notes.filter((note) => note.startBeat < crossingCutoff);
         folded.push(...projectWindowNotes(crossing, wrapped));
