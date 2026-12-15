@@ -11,10 +11,30 @@ const FRAME: usize = 1024;
 const HOP: usize = FRAME / 2;
 const SEARCH_RADIUS: u64 = 256;
 const LOOKAHEAD: usize = FRAME + 2 * SEARCH_RADIUS as usize;
-const HISTORY_FRAMES: usize = LOOKAHEAD + 2 * SEARCH_RADIUS as usize;
+const CLAIM_FRAMES: usize = 4 * HOP;
+const QUIET_FRAMES: usize = 64;
+const QUIET_AMPLITUDE: f32 = 0.0001;
+// A 30 dB rise above the input quiet floor detects an abrupt edge without using
+// the independent output acceptance detector's level or timing thresholds.
+const HARD_ONSET_AMPLITUDE: f32 = QUIET_AMPLITUDE * 32.0;
+// Rises are at least QUIET_FRAMES + 1 apart. Live claims span the
+// lookahead plus at most two claim lengths behind the source clock.
+const CLAIM_SLOTS: usize = (LOOKAHEAD + 2 * CLAIM_FRAMES) / (QUIET_FRAMES + 1) + 2;
+// The admission head leads the nominal source clock by at most LOOKAHEAD;
+// correlation can reach 2 * SEARCH_RADIUS behind it. At 2x an active
+// natural-rate replay cursor can trail the clock by at most CLAIM_FRAMES.
+const HISTORY_FRAMES: usize = LOOKAHEAD + 2 * SEARCH_RADIUS as usize + CLAIM_FRAMES;
 const MAX_BLOCK_FRAMES: usize = 2048;
 
 type Frame = [f32; 2];
+
+fn claim_weight(remaining: usize) -> f32 {
+    if remaining > HOP {
+        1.0
+    } else {
+        remaining as f32 / HOP as f32
+    }
+}
 
 /// Prepares a dormant WSOLA stream with caller-owned planar buffers.
 pub struct WsolaPreparer;
@@ -58,6 +78,10 @@ impl TimeStretchPreparer for WsolaPreparer {
             source: SourceHistory {
                 frames: Box::new([[0.0; 2]; HISTORY_FRAMES]),
                 end: 0,
+                weights: Box::new([0.0; HISTORY_FRAMES]),
+                quiet: QUIET_FRAMES,
+                claim_end: 0,
+                claims: Vec::with_capacity(CLAIM_SLOTS),
             },
             overlap: [[0.0; 2]; HOP],
             pending: [[0.0; 2]; HOP],
@@ -70,9 +94,20 @@ impl TimeStretchPreparer for WsolaPreparer {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Claim {
+    onset: u64,
+    replay: Option<usize>,
+    end: u64,
+}
+
 struct SourceHistory {
     frames: Box<[Frame; HISTORY_FRAMES]>,
+    weights: Box<[f32; HISTORY_FRAMES]>,
     end: u64,
+    quiet: usize,
+    claim_end: u64,
+    claims: Vec<Claim>,
 }
 
 impl SourceHistory {
@@ -82,8 +117,46 @@ impl SourceHistory {
             for (slot, channel) in self.frames[index].iter_mut().zip(input) {
                 *slot = channel[offset];
             }
+            let amplitude = self.frames[index]
+                .iter()
+                .map(|sample| sample.abs())
+                .fold(0.0_f32, f32::max);
+            if self.quiet >= QUIET_FRAMES
+                && amplitude >= HARD_ONSET_AMPLITUDE
+                && self.claims.len() < CLAIM_SLOTS
+            {
+                // The preceding source interval ends in quiet; stop its replay before
+                // admitting the next onset so it retains its own source-clock deadline.
+                for claim in self.claims.iter_mut() {
+                    if claim.end > self.end {
+                        claim.end = self.end;
+                    }
+                }
+                self.claim_end = self.end + CLAIM_FRAMES as u64;
+                self.claims.push(Claim {
+                    onset: self.end,
+                    replay: None,
+                    end: self.claim_end,
+                });
+            }
+            self.quiet = if amplitude <= QUIET_AMPLITUDE {
+                self.quiet.saturating_add(1)
+            } else {
+                0
+            };
+            let remaining = self.claim_end.saturating_sub(self.end) as usize;
+            self.weights[index] = claim_weight(remaining);
             self.end += 1;
         }
+    }
+
+    fn grain_frame(&self, position: u64) -> Frame {
+        let frame = self.frame(position);
+        if position >= self.end {
+            return frame;
+        }
+        let weight = self.weights[(position % HISTORY_FRAMES as u64) as usize];
+        frame.map(|sample| sample * (1.0 - weight))
     }
 
     fn frame(&self, position: u64) -> Frame {
@@ -181,8 +254,8 @@ impl WsolaProcessor {
             let (head, tail) = source_start.map_or(([0.0; 2], [0.0; 2]), |start| {
                 let position = start + offset as u64;
                 (
-                    self.source.frame(position),
-                    self.source.frame(position + HOP as u64),
+                    self.source.grain_frame(position),
+                    self.source.grain_frame(position + HOP as u64),
                 )
             });
             for (channel, (output, held)) in pending.iter_mut().zip(overlap).enumerate() {
@@ -231,7 +304,7 @@ impl WsolaProcessor {
         let mut dot = 0.0;
         let mut energy_in = 0.0;
         for (offset, held) in self.overlap.iter().enumerate() {
-            let input = self.source.frame(candidate + offset as u64);
+            let input = self.source.grain_frame(candidate + offset as u64);
             for (source, &previous) in input.into_iter().zip(held) {
                 let source = f64::from(source);
                 dot += source * f64::from(previous);
@@ -246,8 +319,36 @@ impl WsolaProcessor {
     }
 
     fn emit_frame(&mut self, output: &mut [&mut [f32]], offset: usize, rate: PlaybackRateRatio) {
-        for (channel, sample) in output.iter_mut().zip(self.pending[self.pending_offset]) {
-            channel[offset] = sample;
+        let mut mixed = self.pending[self.pending_offset].map(f64::from);
+        let clock = self.clock.position_at(0);
+        let mut index = 0;
+        while index < self.source.claims.len() {
+            let mut claim = self.source.claims[index];
+            if claim.replay.is_none() && clock >= claim.onset as f64 {
+                claim.replay = Some(0);
+            }
+            if let Some(cursor) = claim.replay {
+                if claim.onset + cursor as u64 >= claim.end {
+                    self.source.claims.remove(index);
+                    continue;
+                }
+                let frame = self.source.frame(claim.onset + cursor as u64);
+                let remaining = CLAIM_FRAMES - cursor;
+                let weight = claim_weight(remaining);
+                for (sum, sample) in mixed.iter_mut().zip(frame) {
+                    *sum += f64::from(sample * weight);
+                }
+                claim.replay = Some(cursor + 1);
+                if cursor + 1 == CLAIM_FRAMES {
+                    self.source.claims.remove(index);
+                    continue;
+                }
+            }
+            self.source.claims[index] = claim;
+            index += 1;
+        }
+        for (channel, sample) in output.iter_mut().zip(mixed) {
+            channel[offset] = sample.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32;
         }
         self.pending_offset += 1;
         self.clock.advance(rate);
@@ -285,6 +386,11 @@ impl StreamingTimeStretchProcessor for WsolaProcessor {
             if starts_hop {
                 needed = needed.max(self.required_source_end());
             }
+            for claim in self.source.claims.iter() {
+                if let Some(cursor) = claim.replay {
+                    needed = needed.max(claim.onset + cursor as u64 + 1);
+                }
+            }
             // Keep at most one next grain's lookahead, even when the caller offers a larger block.
             let missing = needed.saturating_sub(self.source.end) as usize;
             let count = missing.min(input_frames - report.consumed_frames);
@@ -320,6 +426,9 @@ impl StreamingTimeStretchProcessor for WsolaProcessor {
             .validate_playback_rate_ratio(discontinuity.playback_rate_ratio)?;
 
         self.source.end = 0;
+        self.source.quiet = QUIET_FRAMES;
+        self.source.claim_end = 0;
+        self.source.claims.clear();
         self.overlap.fill([0.0; 2]);
         self.pending_offset = HOP;
         self.clock = SourceClock::new(discontinuity.playback_rate_ratio);

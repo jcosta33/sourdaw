@@ -35,6 +35,10 @@ fn rate(value: f64) -> PlaybackRateRatio {
 }
 
 fn prepare<const CHANNELS: usize>(playback_rate: f64) -> WsolaProcessor {
+    prepare_at::<CHANNELS>(playback_rate, SAMPLE_RATE_HZ)
+}
+
+fn prepare_at<const CHANNELS: usize>(playback_rate: f64, sample_rate_hz: u32) -> WsolaProcessor {
     let channel_layout = if CHANNELS == 1 {
         ChannelLayout::Mono
     } else {
@@ -43,7 +47,7 @@ fn prepare<const CHANNELS: usize>(playback_rate: f64) -> WsolaProcessor {
     };
     WsolaPreparer
         .prepare(PreparationRequest {
-            sample_rate_hz: SAMPLE_RATE_HZ,
+            sample_rate_hz,
             max_input_frames: MAX_BLOCK,
             max_output_frames: MAX_BLOCK,
             channel_layout,
@@ -199,6 +203,96 @@ fn time_stretch_wsola_irregular_partitions_match_active_128_frame_calls_and_wrap
     assert_eq!(regular.len(), 15_360);
     assert_eq!(irregular, regular);
     assert!(regular[8192..].iter().any(|sample| sample.abs() > 0.1));
+}
+
+#[test]
+fn time_stretch_wsola_claims_follow_rate_events_across_irregular_stereo_blocks() {
+    let mut left = vec![0.0; 6000];
+    left[511] = 0.5;
+    left[3073] = 0.5;
+    let right: Vec<_> = left.iter().map(|sample| -sample).collect();
+    let change = RatioChange {
+        output_frame_offset: 256,
+        playback_rate_ratio: rate(2.0),
+    };
+    let regular = render(&mut prepare::<2>(1.0), [&left, &right], REGULAR, &[change]);
+    let irregular = render(
+        &mut prepare::<2>(1.0),
+        [&left, &right],
+        IRREGULAR,
+        &[change],
+    );
+    assert_eq!(irregular, regular);
+    assert_eq!(attacks(&regular[0]), [384, 1665]);
+    assert_eq!(attacks(&regular[1]), [384, 1665]);
+    assert!(regular[0]
+        .iter()
+        .zip(&regular[1])
+        .all(|(left, right)| *left == -*right));
+}
+
+#[test]
+fn time_stretch_wsola_close_attacks_keep_timing_at_multiple_gains() {
+    for amplitude in [0.5, 0.05] {
+        let mut input = vec![0.0; 4096];
+        input[511] = amplitude;
+        input[1023] = amplitude;
+        let [output] = render(&mut prepare::<1>(0.5), [&input], REGULAR, &[]);
+        let observed = attacks(&output);
+        println!("close attacks amplitude {amplitude}: {observed:?}");
+        assert_eq!(observed, [1022, 2046]);
+    }
+}
+
+#[test]
+fn time_stretch_wsola_claims_drain_at_sample_rate_bounds() {
+    for sample_rate_hz in [8_000, 192_000] {
+        let mut input = vec![0.0; 4099];
+        input[65] = 0.5;
+        input[4095] = 0.5;
+        let change = RatioChange {
+            output_frame_offset: 128,
+            playback_rate_ratio: rate(2.0),
+        };
+        let [regular] = render(
+            &mut prepare_at::<1>(1.0, sample_rate_hz),
+            [&input],
+            REGULAR,
+            &[change],
+        );
+        let [irregular] = render(
+            &mut prepare_at::<1>(1.0, sample_rate_hz),
+            [&input],
+            IRREGULAR,
+            &[change],
+        );
+        assert_eq!(regular, irregular);
+        assert_eq!(attacks(&regular), [65, 2112]);
+        assert_eq!(regular.len(), 2112 + 1);
+    }
+}
+
+#[test]
+fn time_stretch_wsola_dense_claims_remain_isolated() {
+    let mut input = vec![0.0; 8192];
+    for onset in (64..8000).step_by(65) {
+        input[onset] = 0.5;
+    }
+    for speed in [0.5, 2.0] {
+        let [regular] = render(&mut prepare::<1>(speed), [&input], REGULAR, &[]);
+        let [irregular] = render(&mut prepare::<1>(speed), [&input], IRREGULAR, &[]);
+        assert_eq!(regular, irregular);
+        let actual: Vec<_> = regular
+            .iter()
+            .enumerate()
+            .filter_map(|(i, sample)| (sample.abs() > 0.1).then_some(i))
+            .collect();
+        let expected: Vec<_> = (64..8000)
+            .step_by(65)
+            .map(|onset| (onset as f64 / speed).ceil() as usize)
+            .collect();
+        assert_eq!(actual, expected);
+    }
 }
 
 #[test]
@@ -521,6 +615,42 @@ fn time_stretch_wsola_active_processing_and_drain_allocate_nothing() {
     assert_eq!(consumed, 4096);
     assert_eq!(produced, 5120);
     assert!(active_blocks >= 8);
+
+    let mut abrupt = [0.0; 4096];
+    abrupt[511] = 0.5;
+    let mut processor = prepare::<1>(0.8);
+    let mut consumed = 0;
+    let mut produced = 0;
+    let mut heard = false;
+    assert_no_alloc::assert_no_alloc(|| {
+        while consumed < abrupt.len() {
+            let end = (consumed + 128).min(abrupt.len());
+            let report = process(
+                &mut processor,
+                &[&abrupt[consumed..end]],
+                &mut [&mut output],
+                produced as u64,
+                &[],
+            );
+            assert!(report.consumed_frames > 0 || report.produced_frames > 0);
+            heard |= output[..report.produced_frames]
+                .iter()
+                .any(|sample| sample.abs() > 0.1);
+            consumed += report.consumed_frames;
+            produced += report.produced_frames;
+        }
+        loop {
+            let report = drain(&mut processor, &mut [&mut output]);
+            heard |= output[..report.produced_frames()]
+                .iter()
+                .any(|sample| sample.abs() > 0.1);
+            if report.is_complete() {
+                break;
+            }
+            assert!(report.produced_frames() > 0);
+        }
+    });
+    assert!(heard);
 }
 
 fn attacks(pcm: &[f32]) -> Vec<usize> {
@@ -541,7 +671,6 @@ fn attacks(pcm: &[f32]) -> Vec<usize> {
 }
 
 #[test]
-#[ignore = "prints the candidate onset results for the open AC-006 requirement"]
 fn time_stretch_wsola_measure_canonical_attacks() {
     let [input] = fixture::<1>(PERCUSSIVE_ATTACKS);
     let dry = attacks(&input);
@@ -551,16 +680,14 @@ fn time_stretch_wsola_measure_canonical_attacks() {
         assert_eq!(actual.len(), (input.len() as f64 / speed) as usize);
         let onsets = attacks(&actual);
         println!("WSOLA {speed}x detected {} at {onsets:?}", onsets.len());
-        if onsets.len() == dry.len() {
-            let errors: Vec<_> = onsets
-                .iter()
-                .zip(&dry)
-                .map(|(&output, &source)| {
-                    output as isize - (source as f64 / speed).round() as isize
-                })
-                .collect();
-            let max_error = errors.iter().map(|error| error.abs()).max().unwrap();
-            println!("WSOLA {speed}x position errors {errors:?}, max abs error {max_error} frames");
-        }
+        assert_eq!(onsets.len(), dry.len());
+        let errors: Vec<_> = onsets
+            .iter()
+            .zip(&dry)
+            .map(|(&output, &source)| output as isize - (source as f64 / speed).round() as isize)
+            .collect();
+        let max_error = errors.iter().map(|error| error.abs()).max().unwrap();
+        println!("WSOLA {speed}x position errors {errors:?}, max abs error {max_error} frames");
+        assert!(max_error <= 240);
     }
 }
