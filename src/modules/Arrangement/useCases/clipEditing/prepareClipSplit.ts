@@ -14,6 +14,7 @@ import { getTrackState } from '../../repositories/track/getTrackState';
 import { type ZeroCrossingPosition } from '../../services/snapSplitBeatToZeroCrossing';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { type Clip, type Track } from '../../stores/trackStore';
+import { readClipScopedAutomationLanes } from '../clip/readClipScopedAutomationLanes';
 import { captureClipSplitTakeReKeyTransitions } from '../comping/captureClipSplitTakeReKey';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { resolveZeroCrossingPosition } from '../timelineInteractions/snapToZeroCrossing';
@@ -80,6 +81,16 @@ type PrepareClipSplitInput = {
         readonly timeline: TempoTimeline;
     };
 };
+
+function snapshotSourceAutomationLanes(
+    clipId: string,
+    owners?: PrepareClipSplitInput['owners']
+): readonly ClipAutomationLaneSnapshot[] {
+    if (owners) {
+        return structuredClone(owners.automationLanes.filter((lane) => lane.clipId === clipId));
+    }
+    return structuredClone(readClipScopedAutomationLanes([clipId]));
+}
 
 export function prepareClipSplit({
     clipId,
@@ -292,6 +303,7 @@ export function prepareClipSplit({
         next,
         rightClipId: effectiveRightClipId,
         targetNoteIds: midiPlan.targetNoteIds,
+        sourceAutomationLanes: snapshotSourceAutomationLanes(clipId, owners),
     };
     if (capturesAudioSource) {
         return {

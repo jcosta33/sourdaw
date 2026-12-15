@@ -6,12 +6,18 @@ import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumen
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
+import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
-import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import {
+    getAutomationHandlers,
+    getAutomationLanes,
+    restoreAutomationLanes,
+    restoreAutomationSnapshot,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -33,7 +39,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { addMidiNote, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -48,8 +54,10 @@ import {
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { loopPhaseControllers, loopPhaseNotes, scoreMidiClips } from '../../../__tests__/midiClipScore';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { __resetGainEnvelopesForTest, getEnvelope } from '../../../stores/gainEnvelopeStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { addGainEnvelopePoint } from '../../clipGainEnvelope/addGainEnvelopePoint';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { splitClipWithUndo } from '../splitClipWithUndo';
 
@@ -305,11 +313,14 @@ describe('concurrent back-to-back MIDI splitClipWithUndo calls', () => {
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         unsubscribeFromNotifications();
         unsubscribeFromNotifications = () => undefined;
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
+        __resetGainEnvelopesForTest();
+        restoreAutomationSnapshot({ lanes: [] });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         takeLaneStore.set({ lanes: [] });
         midiStore.set(EMPTY_MIDI);
@@ -367,4 +378,110 @@ describe('concurrent back-to-back MIDI splitClipWithUndo calls', () => {
         expect(undoStore.value?.past).toEqual([]);
         expect(undoStore.value?.future).toHaveLength(1);
     });
+
+    it('conflicts a pending splitClip when a concurrent MIDI note addition lands across waitForAutomergeSnapshotTransaction', async () => {
+        const clip = ClipDummy.create({
+            id: 'midi-concurrent',
+            trackId: 'keys',
+            name: 'Lead',
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 8,
+            midiOffsetBeats: 0,
+        });
+        const originalNotes = [
+            { id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },
+            { id: 'n2', pitch: 64, startBeat: 5, duration: 1, velocity: 90 },
+        ];
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: 'keys', kind: 'midi', clips: [clip] })],
+            selectedTrackId: 'keys',
+            ghostClips: [],
+        });
+        midiStore.set({
+            ...EMPTY_MIDI,
+            notesByClipId: { 'midi-concurrent': originalNotes },
+        });
+        flushAutomergeStorageWrites();
+
+        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementationOnce((transaction) => {
+                addMidiNote('midi-concurrent', 67, 5, 1, 95);
+                return originalWait(transaction);
+            });
+
+        splitClipWithUndo('midi-concurrent', 4);
+
+        await vi.waitFor(() => {
+            expect(notifications).toHaveLength(1);
+        });
+        expect(waitSpy).toHaveBeenCalledTimes(1);
+        expect(notifications[0]?.level).toBe('warning');
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+        expect(midiStore.value?.notesByClipId['midi-concurrent']?.map((note) => note.pitch)).toEqual([60, 64, 67]);
+        expect(undoStore.value?.past).toEqual([]);
+        expect(savedUndo().past).toEqual([]);
+    });
+
+    it.each(['clipSatellites', 'clipAutomationLanes'] as const)(
+        'conflicts a pending splitClip when a concurrent %s write lands across waitForAutomergeSnapshotTransaction',
+        async (owner) => {
+            const clip = ClipDummy.create({
+                id: 'midi-concurrent',
+                trackId: 'keys',
+                name: 'Lead',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 8,
+                midiOffsetBeats: 0,
+            });
+            trackStore.set({
+                tracks: [TrackDummy.create({ id: 'keys', kind: 'midi', clips: [clip] })],
+                selectedTrackId: 'keys',
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+
+            const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+            vi.spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction').mockImplementationOnce((transaction) => {
+                if (owner === 'clipSatellites') {
+                    addGainEnvelopePoint('midi-concurrent', 2, -3);
+                } else {
+                    restoreAutomationLanes([
+                        {
+                            id: 'lane-concurrent',
+                            trackId: 'keys',
+                            clipId: 'midi-concurrent',
+                            parameterId: 'gain',
+                            parameterName: 'Gain',
+                            points: [{ beat: 2, value: 0.5, curve: 'linear', tension: 0 }],
+                            objects: [],
+                            visible: true,
+                            enabled: true,
+                            collapsed: false,
+                            minValue: 0,
+                            maxValue: 1,
+                        },
+                    ]);
+                }
+                return originalWait(transaction);
+            });
+
+            splitClipWithUndo('midi-concurrent', 4);
+
+            await vi.waitFor(() => {
+                expect(notifications).toHaveLength(1);
+            });
+            expect(notifications[0]?.level).toBe('warning');
+            expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+            expect(getEnvelope('midi-concurrent')?.points ?? []).toHaveLength(owner === 'clipSatellites' ? 2 : 0);
+            expect(getAutomationLanes().filter((lane) => lane.clipId === 'midi-concurrent')).toHaveLength(
+                owner === 'clipAutomationLanes' ? 1 : 0
+            );
+            expect(undoStore.value?.past).toEqual([]);
+            expect(savedUndo().past).toEqual([]);
+        }
+    );
 });
