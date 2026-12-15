@@ -118,7 +118,7 @@ const retire = async (
         quiescedRequestId = requestId;
         return 'success';
     } catch {
-        return repair();
+        return await repair();
     } finally {
         finish(requestId);
     }

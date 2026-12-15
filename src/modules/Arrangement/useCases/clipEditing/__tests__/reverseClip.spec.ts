@@ -204,6 +204,9 @@ describe('reverseClip', () => {
         globalThis.OfflineAudioContext = function () {
             return mockCtx;
         } as any;
+        vi.stubGlobal('AudioBuffer', function ({ numberOfChannels, length, sampleRate }: AudioBufferOptions) {
+            return mockCtx.createBuffer(numberOfChannels, length, sampleRate);
+        });
     });
 
     afterEach(() => {
@@ -220,6 +223,39 @@ describe('reverseClip', () => {
             activeArrangementId: defaultArrangementId,
         });
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    it('does not publish when buffer allocation fails and retries without a render context', () => {
+        const clip = { id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' };
+        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 'track-1', clips: [clip] }] });
+        mocks.getCachedAudioBuffer.mockReturnValue({
+            numberOfChannels: 1,
+            length: 2,
+            sampleRate: 44100,
+            getChannelData: () => new Float32Array([1, 2]),
+        });
+        mocks.updateClip.mockImplementation((_id: string, update: (candidate: typeof clip) => typeof clip) => {
+            update(clip);
+            return true;
+        });
+        const allocate = vi
+            .fn()
+            .mockImplementationOnce(() => {
+                throw new Error('buffer allocation failed');
+            })
+            .mockReturnValue({ getChannelData: () => new Float32Array(2) });
+        vi.stubGlobal('AudioBuffer', function (options: AudioBufferOptions) {
+            return allocate(options);
+        });
+        const offline = vi.fn();
+        vi.stubGlobal('OfflineAudioContext', offline);
+        expect(() => reverseClip('c1')).toThrow('buffer allocation failed');
+        expect(mocks.updateClip).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(reverseClip('c1')).toBe(true);
+        expect(mocks.cacheAudioBuffer).toHaveBeenCalledOnce();
+        expect(offline).not.toHaveBeenCalled();
     });
 
     it('reverses an audio clip buffer and updates its ID', () => {

@@ -177,14 +177,9 @@ describe('reverseClip command routes', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        vi.stubGlobal(
-            'OfflineAudioContext',
-            class {
-                createBuffer(): AudioBuffer {
-                    return createFakeBuffer();
-                }
-            }
-        );
+        vi.stubGlobal('AudioBuffer', function () {
+            return createFakeBuffer();
+        });
         configureAutomergeStoragePort(null);
         arrangementStore.set({
             arrangements: [

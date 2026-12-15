@@ -35,6 +35,7 @@ export type PullRequestMutationLockOwner =
           expectedHead: string;
           payloadDigest: string;
           reviewerActorNodeId: string;
+          afterApprovalId?: number;
           ownerFence: PullRequestMutationLockOwnerFence;
           mutation: {
               phase: 'prepared' | 'remote-mutation-attempted';
@@ -63,6 +64,7 @@ export type PullRequestMutationLockOptions = {
         expectedHead: string;
         payloadDigest: string;
         reviewerActorNodeId: string;
+        afterApprovalId?: number;
         ownerFence: PullRequestMutationLockOwnerFence | (() => PullRequestMutationLockOwnerFence);
     };
     delivery?: {
@@ -89,6 +91,7 @@ export type PullRequestReviewPublicationMutationBoundary = PullRequestRemoteMuta
         expectedHead: string;
         payloadDigest: string;
         reviewerActorNodeId: string;
+        afterApprovalId?: number;
     }) => void;
     markDefinitiveNoMutationHttpStatus: (status: 422) => void;
 };
@@ -218,6 +221,7 @@ const reviewPublicationOwnerKeys = [
     'mutation',
 ] as const;
 const recoveredReviewPublicationOwnerKeys = [...reviewPublicationOwnerKeys, 'recovery'] as const;
+const afterApprovalOwnerKeys = [...reviewPublicationOwnerKeys, 'afterApprovalId'] as const;
 
 const deliveryOwnerKeys = ['version', 'pid', 'token', 'operation', 'number', 'ownerFence', 'mutation'] as const;
 
@@ -315,10 +319,11 @@ function parseMutationLockOwner(contents: string, number: number): PullRequestMu
     }
     const isNormalReviewPublicationOwner = hasExactTopLevelKeys(owner, reviewPublicationOwnerKeys);
     const isRecoveredReviewPublicationOwner = hasExactTopLevelKeys(owner, recoveredReviewPublicationOwnerKeys);
+    const isAfterApprovalOwner = hasExactTopLevelKeys(owner, afterApprovalOwnerKeys);
     const publicationMutation = parseReviewPublicationMutationJournal(owner.mutation);
     if (
         owner.version === 3 &&
-        (isNormalReviewPublicationOwner || isRecoveredReviewPublicationOwner) &&
+        (isNormalReviewPublicationOwner || isRecoveredReviewPublicationOwner || isAfterApprovalOwner) &&
         hasOwnerIdentity(owner) &&
         owner.operation === 'review-publication' &&
         owner.number === number &&
@@ -332,7 +337,12 @@ function parseMutationLockOwner(contents: string, number: number): PullRequestMu
         isExecutionFenceBoundToOwnerPid(owner.ownerFence, owner.pid) &&
         ownerFenceCarriesLivenessTimestamp(owner.ownerFence) &&
         publicationMutation !== undefined &&
+        (!isAfterApprovalOwner ||
+            (typeof owner.afterApprovalId === 'number' &&
+                Number.isSafeInteger(owner.afterApprovalId) &&
+                owner.afterApprovalId > 0)) &&
         (isNormalReviewPublicationOwner ||
+            isAfterApprovalOwner ||
             (typeof owner.recovery === 'object' &&
                 owner.recovery !== null &&
                 Object.keys(owner.recovery).length === 2 &&
@@ -343,7 +353,7 @@ function parseMutationLockOwner(contents: string, number: number): PullRequestMu
                 (owner.recovery as { definitiveNoMutationHttpStatus?: unknown }).definitiveNoMutationHttpStatus ===
                     422))
     ) {
-        return {
+        const parsedOwner: Extract<PullRequestMutationLockOwner, { version: 3 }> = {
             version: 3,
             pid: owner.pid,
             token: owner.token,
@@ -363,6 +373,10 @@ function parseMutationLockOwner(contents: string, number: number): PullRequestMu
                       },
                   }),
         };
+        if (isAfterApprovalOwner && typeof owner.afterApprovalId === 'number') {
+            parsedOwner.afterApprovalId = owner.afterApprovalId;
+        }
+        return parsedOwner;
     }
     return fail(`PR #${number} delivery lock ownership is malformed`);
 }
@@ -931,12 +945,14 @@ function reviewPublicationLockOwner(
     if (
         !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(publication.expectedHead) ||
         !/^[0-9a-f]{64}$/iu.test(publication.payloadDigest) ||
-        publication.reviewerActorNodeId.trim() === ''
+        publication.reviewerActorNodeId.trim() === '' ||
+        (publication.afterApprovalId !== undefined &&
+            (!Number.isSafeInteger(publication.afterApprovalId) || publication.afterApprovalId <= 0))
     ) {
         fail(`PR #${number} review-publication lock intent is malformed`);
     }
     const ownerFence = resolveAcquiringOwnerFence(number, publication.ownerFence, 'review-publication');
-    return {
+    const owner: Extract<PullRequestMutationLockOwner, { version: 3 }> = {
         version: 3,
         pid: process.pid,
         token: randomUUID(),
@@ -948,6 +964,10 @@ function reviewPublicationLockOwner(
         ownerFence,
         mutation: { phase: 'prepared', epoch: 0 },
     };
+    if (publication.afterApprovalId !== undefined) {
+        owner.afterApprovalId = publication.afterApprovalId;
+    }
+    return owner;
 }
 
 function releaseMutationLock(primaryRoot: string, ref: string, oid: string, number: number): void {
@@ -1061,7 +1081,7 @@ async function withPullRequestMutationLockImplementation<Value>(
                     });
                 }
             },
-            journalReviewPublication: ({ expectedHead, payloadDigest, reviewerActorNodeId }) => {
+            journalReviewPublication: ({ expectedHead, payloadDigest, reviewerActorNodeId, afterApprovalId }) => {
                 if (readPullRequestMutationLockOid(primaryRoot, lock.ref, number) !== ownerOid) {
                     fail(`PR #${number} review-publication lock ownership changed before payload validation`);
                 }
@@ -1071,7 +1091,8 @@ async function withPullRequestMutationLockImplementation<Value>(
                     currentOwner.mutation.phase !== 'prepared' ||
                     currentOwner.expectedHead !== expectedHead.toLowerCase() ||
                     currentOwner.payloadDigest !== payloadDigest.toLowerCase() ||
-                    currentOwner.reviewerActorNodeId !== reviewerActorNodeId
+                    currentOwner.reviewerActorNodeId !== reviewerActorNodeId ||
+                    currentOwner.afterApprovalId !== afterApprovalId
                 ) {
                     fail(`PR #${number} review-publication lock does not match the prepared payload`);
                 }

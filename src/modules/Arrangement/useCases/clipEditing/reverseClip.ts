@@ -14,8 +14,11 @@ import { reversedClipAudioOffsetBeats } from './reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from './reversedClipAudioSource';
 
 function createReversedAudioBuffer(buffer: AudioBuffer): AudioBuffer {
-    const context = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-    const reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+    const reversed = new AudioBuffer({
+        numberOfChannels: buffer.numberOfChannels,
+        length: buffer.length,
+        sampleRate: buffer.sampleRate,
+    });
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
         const source = buffer.getChannelData(channel);
         const destination = reversed.getChannelData(channel);
