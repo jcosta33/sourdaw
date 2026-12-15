@@ -99,9 +99,11 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
 
+A completion marker for multiple writes must follow successful commit of every required transaction; request success alone is not a commit.
+
 Storage reads that authorize automatic reconciliation distinguish failure from an empty success; callers do not reconcile after a failed read.
 
-I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
+I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`). AudioEngine's engine receives PluginHost commands and registry facts through collaborators (**error** `audio-engine-no-plugin-host-usecases`).
 
 Model artifact HTTP and platform hashing belong in repositories. Keep consent, admission,
 integrity decisions, cancellation and operation state at the use case; an artifact repository may
@@ -116,6 +118,8 @@ The Metering WebGPU spectrum factory returns null on admission failure. Analysis
 Panel uses the normal Canvas spectrum separately.
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
+
+One-shot worker clients retire on reply, send failure, crash, unreadable message, or a timeout or abort supplied by the caller. First settlement clears the timer and handlers and terminates once; callers own authorization to apply results to project state.
 
 Infra worker entries and their local helper closure must resolve and remain independent of `src/app`,
 `src/modules`, `src/helpers` and desktop IPC. The worker-spawn gate follows helper imports, re-exports

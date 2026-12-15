@@ -60,6 +60,8 @@ Update the changed parameter, the changed routing edge, the affected nodes. Neve
 
 Rebuild the graph from project truth. Never piggyback on live playback state or UI timing.
 
+Own and release offline graph and resampling resources at their operation boundaries. Use `AudioBuffer` for PCM allocation. Follow the [offline ownership contract](../../../docs/architecture/01-system.md#74-runtime-state-is-runtime-owned) for cancellation, settlement and adapter-specific rules.
+
 **Why:** the live engine carries transient runtime state; reusing it makes exports non-deterministic.
 
 **Enforced by:** review only.
@@ -106,6 +108,17 @@ Recording artifacts need identity independent of wall-clock time: generate one c
 For wasm-bindgen DSP, slice arguments allocate and copy in generated glue even when the TypeScript call site creates no arrays. Expose fixed input pointers and a numeric frame-count process ABI, validate every channel span before touching linear memory, cache typed views by memory-buffer identity, and refresh them both before input copy and after processing can grow memory. Rust write-pointer exports must take exclusive access and derive `*mut T` from `as_mut_ptr`; native parity code must never cast an `as_ptr`-derived `*const T` to mutable. Prove shipped steady state by wrapping the allocator export of the actual committed WASM module; a mock cannot observe generated marshalling.
 
 **Why:** generated glue allocates on the audio thread (rule 7) where the call site looks allocation-free, and a stale typed view reads detached memory after growth.
+
+**Enforced by:** review only.
+
+### 11. Derived PCM needs an owner-scoped identity
+
+When publishing derived PCM to shared storage, bind its identity to the project owner, full source
+references, and effective edit inputs. Equivalent replay must derive the same identity. A different
+owner or edit must not overwrite an earlier render needed by Undo or a saved project. See the
+[bounce identity probe](../review-stances/asset-cache-publication.md) for executable evidence.
+
+**Why:** cache and durable storage outlive individual project and history transitions.
 
 **Enforced by:** review only.
 

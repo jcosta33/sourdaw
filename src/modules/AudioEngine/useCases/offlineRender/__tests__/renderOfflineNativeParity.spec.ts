@@ -92,6 +92,7 @@ import { type AutomationLane } from '#/modules/Automation/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 import { type TransportState } from '#/modules/Transport/stores';
 
+import faderParity from '../../../../../../crates/sourdaw-native/tests/fixtures/fader_parity.json';
 import { createSourdawBridge } from '../../../../../../electron/bridge';
 import { commandChannel } from '../../../../../../electron/commands';
 import { loadNativeAddon, NATIVE_ADDON_FILE, type NativeHost } from '../../../../../../electron/native';
@@ -924,6 +925,47 @@ describe('renderOffline — native/web export parity (#2225)', () => {
         },
         30_000
     );
+
+    for (const { leg, testName } of [
+        { leg: 'web', testName: 'prints shared saved master levels through the Web Audio model' },
+        { leg: 'native', testName: 'prints shared saved master levels through the native addon' },
+    ] as const) {
+        it.runIf(leg === 'web' || nativeAddonPresent)(
+            testName,
+            async () => {
+                if (leg === 'native') {
+                    mocks.probe.transport = inProcessNativeTransport(requireNativeHost());
+                }
+                const setMaster = (gain: number) => {
+                    mocks.renderContext = {
+                        ...fixtureRenderContext(),
+                        transport: { masterGain: gain * 100 } as TransportState,
+                    };
+                };
+                setMaster(1);
+                const reference = (await runLeg(leg)).buffer;
+                expect(reference instanceof StubAudioBuffer, `${leg} unity backend`).toBe(leg === 'native');
+                for (const [name, { input, target }] of Object.entries(faderParity.cases)) {
+                    setMaster(input);
+                    const rendered = (await runLeg(leg)).buffer;
+                    expect(rendered instanceof StubAudioBuffer, `${leg} ${name} backend`).toBe(leg === 'native');
+                    for (let channel = 0; channel < 2; channel++) {
+                        const samples = reference.getChannelData(channel);
+                        const actual = rendered.getChannelData(channel);
+                        let peak = 0;
+                        let error = 0;
+                        for (let frame = 0; frame < samples.length; frame++) {
+                            peak = Math.max(peak, Math.abs(samples[frame]!));
+                            error = Math.max(error, Math.abs(actual[frame]! - samples[frame]! * target));
+                        }
+                        expect(peak, `${leg} ${name} channel ${channel} reference`).toBeGreaterThan(0.01);
+                        expect(error, `${leg} ${name} channel ${channel} PCM error`).toBeLessThan(0.0001);
+                    }
+                }
+            },
+            60_000
+        );
+    }
 
     it.runIf(nativeAddonPresent)(
         'renders the same file through the native engine and through Web Audio',

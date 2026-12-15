@@ -15,6 +15,12 @@ export type ExternalPluginActivationResult =
     | { status: 'active'; attachment?: 'pending' }
     | { status: 'failed'; stage: 'load' | 'attach' | 'restore'; reason: string };
 
+export type HostedAdoptionWitness = {
+    projectId: string;
+    deviceId: string;
+    stateChunk?: string;
+};
+
 export const externalPluginActivationTasks = new Map<string, Promise<ExternalPluginActivationResult>>();
 /**
  * What an activation a rebuild overtook left on its instance: a load it never published (the instance it
@@ -22,7 +28,7 @@ export const externalPluginActivationTasks = new Map<string, Promise<ExternalPlu
  * plugin accepted, which is the plugin's state now.
  */
 export type OvertakenExternalPluginActivation =
-    | Readonly<{ left: 'unpublished-load'; instance: PluginInstance | null }>
+    | Readonly<{ left: 'unpublished-load'; instance: PluginInstance | null; adoptedFor?: HostedAdoptionWitness }>
     | Readonly<{ left: 'published' }>
     | Readonly<{
           left: 'accepted-carry';

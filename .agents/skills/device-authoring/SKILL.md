@@ -56,11 +56,13 @@ Never ship a label, knob or automatable parameter without its DSP. If the DSP is
 
 ### 3. Parameter writes go through the law and the action path
 
-A write is clamped and quantised by the descriptor's declared law (`clampDeviceParameterValue`, `quantiseDeviceParameterValue`, `isDeviceParameterAutomatable` in `DeviceParameterLaw.ts`), reaches the project through `clampDeviceParamWrite` and `persistDeviceParam`, and mutating actions go through `executeAppAction`. Never write the store or the document directly.
+A write is clamped and quantised by the descriptor's declared law (`clampDeviceParameterValue`, `quantiseDeviceParameterValue`, `isDeviceParameterAutomatable` in `DeviceParameterLaw.ts`), reaches the project through `clampDeviceParamWrite` and `persistDeviceParam`, and mutating actions go through `executeAppAction`. Device bridges that need the synchronous scalar persistence seam receive the Arrangement `persistBridgedDeviceParameter` operation through a caller-owned port filled by the composition root. This operation does not create history or send an engine update. Never write the store or the document directly.
 
 **Why:** the law is the only place a declared range or automatable flag has effect; a side door bypasses both and undo.
 
 **Enforced by:** `src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` catches a new write sink (a per-file census; a new sink moves a count, restate the row with its provenance). Clamping and quantising on an existing path is review only.
+
+Proof A/B comparison is a runtime-only listening switch. Never persist `ab_bypass`. Saving it could reopen the project with a dry chain. Committed Proof patch edits use Arrangement `persistDevicePatch`. Limiter ceiling gestures use the `setDeviceParameter` action.
 
 ### 4. Processors stay real-time safe and isolated
 

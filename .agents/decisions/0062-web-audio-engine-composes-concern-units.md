@@ -8,7 +8,7 @@ owner: The Sourdaw team
 sources:
     - .agents/decisions/0011-ddd-module-boundary-redraw.md
     - src/modules/AudioEngine/repositories/createWebAudioEngine.ts
-    - src/modules/AudioEngine/repositories/__tests__/createAudioEngineTopologyTestHarness.ts
+    - src/modules/AudioEngine/useCases/__tests__/createAudioEngineTopologyTestHarness.ts
     - docs/architecture/03-typescript-module.md
     - docs/01-dependency-injection.md
 ---

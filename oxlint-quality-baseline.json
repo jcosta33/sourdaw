@@ -829,11 +829,6 @@
             "count": 5
         }
     },
-    "scripts/prContract.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        }
-    },
     "scripts/prValidationScope.ts": {
         "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
@@ -903,7 +898,7 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
+            "count": 5
         }
     },
     "scripts/releaseProof.ts": {
@@ -956,7 +951,7 @@
             "count": 2
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 19
+            "count": 16
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 4
@@ -5254,10 +5249,10 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
+            "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/clip/handleReverseClip.ts": {
@@ -5376,11 +5371,6 @@
     },
     "src/modules/Arrangement/handlers/device/handleBypassDevice.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/device/handleLoadExternalPlugin.ts": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -5712,14 +5702,6 @@
     },
     "src/modules/Arrangement/handlers/trackAlternative/handleRenameTrackAlternative.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleRestoreTrackAlternativeState.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-params": {
             "count": 1
         }
     },
@@ -7013,9 +6995,6 @@
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/trimClipStart.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
@@ -7158,11 +7137,6 @@
     "src/modules/Arrangement/useCases/comping/compRegionIntervalValidation.ts": {
         "eslint/complexity": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/comping/flattenComp.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/comping/insertTakeLane.ts": {
@@ -7722,11 +7696,6 @@
     "src/modules/Arrangement/useCases/rippleDelete/__tests__/undoRippleDelete.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/rippleMove/planRippleMove.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/runtimeGraphTopology.ts": {
@@ -9109,11 +9078,8 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-depth": {
-            "count": 2
-        },
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-params": {
             "count": 1
@@ -9123,9 +9089,6 @@
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/compileAudioGraphTopology.ts": {
@@ -12972,11 +12935,6 @@
             "count": 1
         }
     },
-    "src/modules/DawInterchange/useCases/importDawProject.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/DawInterchange/useCases/mapToProjectData.ts": {
         "eslint/complexity": {
             "count": 1
@@ -13012,11 +12970,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 3
-        }
-    },
-    "src/modules/DawInterchange/useCases/pickAndImportDawProject.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/DawInterchange/useCases/serializeProjectXml.ts": {
@@ -14918,14 +14871,6 @@
             "count": 1
         }
     },
-    "src/modules/MixerConsole/presentations/views/Mixer/MasterChannelStrip.tsx": {
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 3
-        }
-    },
     "src/modules/MixerConsole/presentations/views/Mixer/MixHealthDialog.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -15156,14 +15101,6 @@
     },
     "src/modules/PluginHost/useCases/pluginLifecycle/__tests__/projectSessionPluginRetirement.integration.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
-    "src/modules/PluginHost/useCases/pluginLifecycle/activateExternalPlugin.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -16087,11 +16024,6 @@
             "count": 1
         }
     },
-    "src/modules/Proof/useCases/proofParamBridge/setProofParam.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts": {
         "eslint/complexity": {
             "count": 3
@@ -16333,11 +16265,6 @@
         },
         "vitest/expect-expect": {
             "count": 9
-        }
-    },
-    "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/SampleLibrary/repositories/libraryPersistence/requestPermission.ts": {

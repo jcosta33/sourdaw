@@ -54,7 +54,7 @@ jobs:
   decide:
     name: Decide scope
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
@@ -68,6 +68,7 @@ jobs:
       # paths-filter lists files through the API; no repository checkout is needed.
       - name: Filter changed paths
         id: filter
+        timeout-minutes: 2
         # A transient GitHub API failure while listing the changed files must
         # not fail the job; the retry step below re-runs this filter, and
         # `Resolve scope` fails the job when neither attempt produced verdicts.
@@ -146,6 +147,7 @@ jobs:
       # A retry fired at once lands inside the same upstream outage as the
       # first attempt and fails with it (#8045), so it waits first.
       - name: Wait before retrying the changed-paths filter
+        timeout-minutes: 2
         if: steps.filter.outcome == 'failure'
         run: sleep 60
 
@@ -157,6 +159,7 @@ jobs:
       # read as an all-false scope that silently skips every lane.
       - name: Retry changed-paths filter after a transient API failure
         id: filter-retry
+        timeout-minutes: 2
         # An explicit `if` fully replaces the implicit `success()`, so this
         # runs despite the first attempt's failure.
         if: steps.filter.outcome == 'failure'
@@ -233,6 +236,7 @@ jobs:
 
       - name: Resolve scope
         id: scope
+        timeout-minutes: 1
         env:
           EVENT: ${{ github.event_name }}
           BROWSER: ${{ inputs.browser }}

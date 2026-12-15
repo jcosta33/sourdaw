@@ -28,31 +28,8 @@ pub async fn analyze_pitch(
     let audio_path =
         filesystem::resolve_existing_file_path(&audio_path).map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
-        let mut reader = WavReader::open(&audio_path).map_err(PitchEditError::OpenFailed)?;
-
-        let spec = reader.spec();
+        let (spec, samples) = read_pitch_samples(&audio_path)?;
         let sample_rate = spec.sample_rate as f32;
-        let channels = spec.channels as usize;
-
-        let samples: Vec<f32> = match spec.sample_format {
-            hound::SampleFormat::Float => {
-                let all: Vec<f32> = reader.samples::<f32>().filter_map(Result::ok).collect();
-                all.into_iter().step_by(channels).collect()
-            }
-            hound::SampleFormat::Int => {
-                let max = match spec.bits_per_sample {
-                    16 => i16::MAX as f32,
-                    24 => 8388607.0, // 2^23 - 1
-                    32 => i32::MAX as f32,
-                    _ => 1.0,
-                };
-                let all: Vec<i32> = reader.samples::<i32>().filter_map(Result::ok).collect();
-                all.into_iter()
-                    .step_by(channels)
-                    .map(|s| s as f32 / max)
-                    .collect()
-            }
-        };
 
         let hop_size = 256;
         let frame_size = 2048;
@@ -157,33 +134,8 @@ pub async fn commit_pitch_edit(request: PitchCommitRequest) -> Result<(), String
     let output_audio_path = filesystem::resolve_writable_file_path(&request.output_audio_path)
         .map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
-        let mut reader = WavReader::open(&input_audio_path).map_err(PitchEditError::OpenFailed)?;
-
-        let spec = reader.spec();
+        let (spec, samples) = read_pitch_samples(&input_audio_path)?;
         let sample_rate = spec.sample_rate as f32;
-        let channels = spec.channels as usize;
-
-        // We only support mono or the left channel of stereo for the PSOLA processing
-        // for now to keep things focused on the core feature.
-        let samples: Vec<f32> = match spec.sample_format {
-            hound::SampleFormat::Float => {
-                let all: Vec<f32> = reader.samples::<f32>().filter_map(Result::ok).collect();
-                all.into_iter().step_by(channels).collect()
-            }
-            hound::SampleFormat::Int => {
-                let max = match spec.bits_per_sample {
-                    16 => i16::MAX as f32,
-                    24 => 8388607.0,
-                    32 => i32::MAX as f32,
-                    _ => 1.0,
-                };
-                let all: Vec<i32> = reader.samples::<i32>().filter_map(Result::ok).collect();
-                all.into_iter()
-                    .step_by(channels)
-                    .map(|s| s as f32 / max)
-                    .collect()
-            }
-        };
 
         // The same shared render the WASM bounce runs, so both supported
         // renderers bake the complete live configuration: the coarse segment
@@ -203,11 +155,50 @@ pub async fn commit_pitch_edit(request: PitchCommitRequest) -> Result<(), String
         write_committed_wav(&output_audio_path, spec.sample_rate, |writer| {
             write_mono_samples(writer, &out_samples)
         })
-        .map_err(PitchEditError::WriteFailed)
+        .map_err(PitchEditError::Write)
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
     .map_err(|e| e.to_string())
+}
+
+/// Decode every interleaved sample before exposing the first channel to pitch processing.
+fn read_pitch_samples(path: &Path) -> Result<(WavSpec, Vec<f32>), PitchEditError> {
+    let mut reader = WavReader::open(path).map_err(PitchEditError::Open)?;
+    let spec = reader.spec();
+    let channels = spec.channels as usize;
+    let samples = match spec.sample_format {
+        hound::SampleFormat::Float => {
+            first_channel(reader.samples::<f32>(), channels, |sample| sample)?
+        }
+        hound::SampleFormat::Int => {
+            let max = match spec.bits_per_sample {
+                16 => i16::MAX as f32,
+                24 => 8388607.0,
+                32 => i32::MAX as f32,
+                _ => 1.0,
+            };
+            first_channel(reader.samples::<i32>(), channels, |sample| {
+                sample as f32 / max
+            })?
+        }
+    };
+    Ok((spec, samples))
+}
+
+fn first_channel<T>(
+    samples: impl Iterator<Item = Result<T, hound::Error>>,
+    channels: usize,
+    convert: impl Fn(T) -> f32,
+) -> Result<Vec<f32>, PitchEditError> {
+    let mut first = Vec::new();
+    for (index, sample) in samples.enumerate() {
+        let sample = sample.map_err(PitchEditError::Read)?;
+        if index % channels == 0 {
+            first.push(convert(sample));
+        }
+    }
+    Ok(first)
 }
 
 /// The write step of `commit_pitch_edit`: the destination — which
@@ -230,6 +221,7 @@ fn write_committed_wav<SampleError>(
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
+    filesystem::ensure_parent_directory(path)?;
     filesystem::write_wav_atomically(path, spec, write_samples)
 }
 
@@ -265,15 +257,17 @@ impl std::error::Error for SampleWriteError {
 /// Why a pitch analysis or commit failed after its paths resolved.
 #[derive(Debug)]
 enum PitchEditError {
-    OpenFailed(hound::Error),
-    WriteFailed(AtomicWriteError<WavWriteError<SampleWriteError>>),
+    Open(hound::Error),
+    Read(hound::Error),
+    Write(AtomicWriteError<WavWriteError<SampleWriteError>>),
 }
 
 impl fmt::Display for PitchEditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OpenFailed(error) => write!(f, "Failed to open WAV: {}", error),
-            Self::WriteFailed(error) => error.fmt(f),
+            Self::Open(error) => write!(f, "Failed to open WAV: {}", error),
+            Self::Read(error) => write!(f, "Failed to read WAV: {}", error),
+            Self::Write(error) => error.fmt(f),
         }
     }
 }
@@ -281,8 +275,8 @@ impl fmt::Display for PitchEditError {
 impl std::error::Error for PitchEditError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::OpenFailed(error) => Some(error),
-            Self::WriteFailed(error) => Some(error),
+            Self::Open(error) | Self::Read(error) => Some(error),
+            Self::Write(error) => Some(error),
         }
     }
 }
@@ -292,7 +286,7 @@ mod tests {
     use super::*;
     use hound::SampleFormat;
 
-    /// A short-lived on-disk WAV under the system temp dir (an allowed native
+    /// A short-lived on-disk WAV under the IPC temp dir (an allowed native
     /// file root), removed when dropped so parallel test runs never collide.
     struct TempWav {
         path: std::path::PathBuf,
@@ -300,18 +294,169 @@ mod tests {
 
     impl TempWav {
         fn new(label: &str) -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "sourdaw-pitch-edit-{label}-{}.wav",
+            let root = filesystem::ipc_temp_dir().unwrap();
+            std::fs::create_dir_all(&root).unwrap();
+            let dir = root.join(format!(
+                "sourdaw-pitch-edit-{label}-{}",
                 uuid::Uuid::new_v4()
             ));
-            Self { path }
+            std::fs::create_dir(&dir).unwrap();
+            Self {
+                path: dir.join("audio.wav"),
+            }
         }
     }
 
     impl Drop for TempWav {
         fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.path);
+            let _ = std::fs::remove_dir_all(self.path.parent().unwrap());
         }
+    }
+
+    #[derive(Default)]
+    struct RecordingEvents(std::sync::Mutex<Vec<String>>);
+
+    impl EventSink for RecordingEvents {
+        fn emit_json(&self, event: &str, _: serde_json::Value) {
+            self.0.lock().unwrap().push(event.to_string());
+        }
+    }
+
+    fn stereo_fixture(path: &Path, format: SampleFormat, truncated: bool) -> Vec<f32> {
+        let spec = WavSpec {
+            channels: 2,
+            sample_rate: 44_100,
+            bits_per_sample: if format == SampleFormat::Int { 16 } else { 32 },
+            sample_format: format,
+        };
+        let mut writer = WavWriter::create(path, spec).unwrap();
+        let mut left = Vec::new();
+        for i in 0..3072 {
+            if format == SampleFormat::Int {
+                let value = ((i % 101) as i16 - 50) * 300;
+                writer.write_sample(value).unwrap();
+                writer.write_sample(-1234i16).unwrap();
+                left.push(value as f32 / i16::MAX as f32);
+            } else {
+                let value = (i % 101) as f32 / 100.0 - 0.5;
+                writer.write_sample(value).unwrap();
+                writer.write_sample(0.875f32).unwrap();
+                left.push(value);
+            }
+        }
+        writer.finalize().unwrap();
+        if truncated {
+            let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            let len = file.metadata().unwrap().len();
+            file.set_len(len - if format == SampleFormat::Int { 3 } else { 1 })
+                .unwrap();
+        }
+        left
+    }
+
+    fn request(input: &Path, output: &Path) -> PitchCommitRequest {
+        PitchCommitRequest {
+            input_audio_path: input.to_str().unwrap().to_owned(),
+            output_audio_path: output.to_str().unwrap().to_owned(),
+            segments: vec![],
+            contour: PitchContour {
+                points: vec![],
+                sample_rate: 44_100,
+                hop_size: 256,
+                algorithm: PITCH_DETECTION_ALGORITHM.to_owned(),
+            },
+            retune_speed_ms: 0.0,
+            formant_preserve: true,
+        }
+    }
+
+    async fn reject_truncated_analysis(format: SampleFormat) {
+        let input = TempWav::new("truncated-analysis");
+        stereo_fixture(&input.path, format, true);
+        let events = Arc::new(RecordingEvents::default());
+        let result = analyze_pitch(
+            events.clone(),
+            "analysis".to_owned(),
+            input.path.to_str().unwrap().to_owned(),
+        )
+        .await;
+        assert!(result.unwrap_err().starts_with("Failed to read WAV:"));
+        assert!(events.0.lock().unwrap().is_empty());
+    }
+
+    async fn reject_truncated_commit(format: SampleFormat) {
+        let input = TempWav::new("truncated-input");
+        let output = TempWav::new("truncated-output");
+        stereo_fixture(&input.path, format, true);
+        seed_previous_render(&output.path);
+        let source = std::fs::read(&input.path).unwrap();
+        let previous = std::fs::read(&output.path).unwrap();
+        let error = commit_pitch_edit(request(&input.path, &output.path))
+            .await
+            .unwrap_err();
+        assert!(error.starts_with("Failed to read WAV:"), "{error}");
+        assert_eq!(std::fs::read(&input.path).unwrap(), source);
+        assert_eq!(std::fs::read(&output.path).unwrap(), previous);
+        assert!(leftover_temp_files(&output.path).is_empty());
+        let missing = TempWav::new("truncated-missing");
+        assert!(commit_pitch_edit(request(&input.path, &missing.path))
+            .await
+            .is_err());
+        assert!(!missing.path.exists());
+    }
+
+    #[tokio::test]
+    async fn truncated_stereo_integer_analysis_is_refused() {
+        reject_truncated_analysis(SampleFormat::Int).await;
+    }
+    #[tokio::test]
+    async fn truncated_stereo_float_analysis_is_refused() {
+        reject_truncated_analysis(SampleFormat::Float).await;
+    }
+    #[tokio::test]
+    async fn truncated_stereo_integer_commit_is_refused() {
+        reject_truncated_commit(SampleFormat::Int).await;
+    }
+    #[tokio::test]
+    async fn truncated_stereo_float_commit_is_refused() {
+        reject_truncated_commit(SampleFormat::Float).await;
+    }
+
+    async fn valid_stereo(format: SampleFormat) {
+        let input = TempWav::new("valid-input");
+        let output = TempWav::new("valid-output");
+        let expected = stereo_fixture(&input.path, format, false);
+        let events = Arc::new(RecordingEvents::default());
+        let contour = analyze_pitch(
+            events.clone(),
+            "analysis".to_owned(),
+            input.path.to_str().unwrap().to_owned(),
+        )
+        .await
+        .unwrap();
+        assert!(contour
+            .points
+            .iter()
+            .any(|point| point.voiced && (point.frequency_hz - 436.6).abs() < 2.0));
+        assert_eq!(contour.sample_rate, 44_100);
+        assert!(!events.0.lock().unwrap().is_empty());
+        commit_pitch_edit(request(&input.path, &output.path))
+            .await
+            .unwrap();
+        let mut reader = WavReader::open(&output.path).unwrap();
+        assert_eq!(reader.spec().channels, 1);
+        let actual: Vec<f32> = reader.samples::<f32>().collect::<Result<_, _>>().unwrap();
+        assert_eq!(actual, expected);
+    }
+
+    #[tokio::test]
+    async fn valid_stereo_integer_keeps_first_channel() {
+        valid_stereo(SampleFormat::Int).await;
+    }
+
+    #[tokio::test]
+    async fn valid_stereo_float_keeps_first_channel() {
+        valid_stereo(SampleFormat::Float).await;
     }
 
     /// List sibling temp files left behind for `output` — the atomic write
@@ -342,6 +487,76 @@ mod tests {
             writer.write_sample(0.1f32 * (i % 3) as f32).unwrap();
         }
         writer.finalize().unwrap();
+    }
+
+    #[test]
+    fn commit_creates_admitted_nested_output_and_preserves_path_refusals() {
+        crate::host::runtime_scope::RuntimeScope::test_in_process(
+            concat!(
+                module_path!(),
+                "::commit_creates_admitted_nested_output_and_preserves_path_refusals"
+            ),
+            |root| {
+                let ipc = root.join("native/ipc");
+                std::fs::create_dir_all(&ipc).unwrap();
+                seed_previous_render(&ipc.join("source.wav"));
+                let parent = ipc.join("pitch-edits/v2");
+                assert!(!parent.exists());
+                let contour = PitchContour {
+                    points: vec![],
+                    sample_rate: 44_100,
+                    hop_size: 256,
+                    algorithm: PITCH_DETECTION_ALGORITHM.to_string(),
+                };
+                let request = PitchCommitRequest {
+                    input_audio_path: "source.wav".into(),
+                    output_audio_path: "pitch-edits/v2/render.wav".into(),
+                    segments: vec![],
+                    contour,
+                    retune_speed_ms: 0.0,
+                    formant_preserve: false,
+                };
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .unwrap();
+                let denied = root.join("native/data/private/forbidden/output.wav");
+                let mut forbidden = request.clone();
+                forbidden.output_audio_path = denied.to_string_lossy().into_owned();
+                assert!(runtime.block_on(commit_pitch_edit(forbidden)).is_err());
+                assert!(!denied.parent().unwrap().exists());
+                runtime
+                    .block_on(commit_pitch_edit(request.clone()))
+                    .unwrap();
+                let output = parent.join("render.wav");
+                let mut reader = WavReader::open(&output).unwrap();
+                assert_eq!(reader.spec().channels, 1);
+                assert_eq!(reader.spec().sample_rate, 44_100);
+                assert_eq!(reader.spec().bits_per_sample, 32);
+                assert_eq!(reader.spec().sample_format, SampleFormat::Float);
+                let samples: Vec<f32> = reader.samples::<f32>().collect::<Result<_, _>>().unwrap();
+                let source: Vec<f32> = (0..50).map(|i| 0.1f32 * (i % 3) as f32).collect();
+                let expected = render_pitch_commit(
+                    &source,
+                    44_100.0,
+                    &request.segments,
+                    &request.contour,
+                    PitchCommitSettings {
+                        retune_speed_ms: 0.0,
+                        formant_preserve: false,
+                    },
+                );
+                assert_eq!(samples, expected);
+                runtime.block_on(commit_pitch_edit(request)).unwrap();
+                let mut reread = WavReader::open(output).unwrap();
+                assert_eq!(
+                    reread
+                        .samples::<f32>()
+                        .collect::<Result<Vec<_>, _>>()
+                        .unwrap(),
+                    expected
+                );
+            },
+        );
     }
 
     /// Regression (issue #2823, pitch-edit arm): `commit_pitch_edit` used to
@@ -384,7 +599,7 @@ mod tests {
             format!("Failed to write sample: {}", hound::Error::TooWide)
         );
         assert_eq!(
-            PitchEditError::OpenFailed(hound::Error::Unsupported).to_string(),
+            PitchEditError::Open(hound::Error::Unsupported).to_string(),
             format!("Failed to open WAV: {}", hound::Error::Unsupported)
         );
     }
@@ -399,7 +614,7 @@ mod tests {
             write_mono_samples(writer, &[0.5f32])?;
             Err(SampleWriteError(hound::Error::TooWide))
         })
-        .map_err(PitchEditError::WriteFailed)
+        .map_err(PitchEditError::Write)
         .unwrap_err();
 
         assert_eq!(

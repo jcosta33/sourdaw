@@ -84,12 +84,15 @@ export function admitRecordingCaptureClock(
     ) {
         return originalId;
     }
-    const endBeat = timing?.ending ? Math.max(beat, timing.ending.endBeat) : beat;
+    // Timing retains the signed source entry. Published take geometry has
+    // to stay on the project timeline to remain visible to the terminal.
+    const startBeat = Math.max(0, beat);
+    const endBeat = Math.max(startBeat, timing.ending?.endBeat ?? startBeat);
     setTrackState({
         ...state,
         tracks: state.tracks.map((track) => ({
             ...track,
-            clips: track.clips.map((clip) => (clip.id === clipId ? { ...clip, startBeat: beat, endBeat } : clip)),
+            clips: track.clips.map((clip) => (clip.id === clipId ? { ...clip, startBeat, endBeat } : clip)),
         })),
     });
     const lanes = takeLaneStore.value;
@@ -97,9 +100,7 @@ export function admitRecordingCaptureClock(
         takeLaneStore.set({
             lanes: lanes.lanes.map((lane) => ({
                 ...lane,
-                takes: lane.takes.map((take) =>
-                    take.id === originalId ? { ...take, startBeat: beat, endBeat } : take
-                ),
+                takes: lane.takes.map((take) => (take.id === originalId ? { ...take, startBeat, endBeat } : take)),
             })),
         });
     }
