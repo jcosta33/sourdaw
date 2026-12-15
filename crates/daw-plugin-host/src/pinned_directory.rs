@@ -693,32 +693,7 @@ mod platform {
                 _ => PinRefusal::Io(error),
             })?;
 
-            let mut tag_info = FileAttributeTagInfo::default();
-            // SAFETY: `file` is an open handle owned here and `tag_info` is a
-            // live, writable `FileAttributeTagInfo`.
-            let tag_ok = unsafe {
-                GetFileInformationByHandleEx(
-                    file.as_raw_handle(),
-                    FILE_ATTRIBUTE_TAG_INFO,
-                    (&mut tag_info as *mut FileAttributeTagInfo).cast(),
-                    std::mem::size_of::<FileAttributeTagInfo>() as u32,
-                )
-            };
-            if tag_ok == 0 {
-                return Err(PinRefusal::Io(io::Error::last_os_error()));
-            }
-
-            let metadata = file.metadata().map_err(PinRefusal::Io)?;
-            let kind = if metadata.file_type().is_symlink()
-                || (tag_info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-                    && tag_info.reparse_tag & NAME_SURROGATE_BIT != 0)
-            {
-                EntryKind::Link
-            } else if tag_info.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
-                EntryKind::Directory
-            } else {
-                EntryKind::Other
-            };
+            let kind = file_entry_kind(&file)?;
 
             let mut info = ByHandleFileInformation::default();
             // SAFETY: `file` is an open handle owned here and `info` is a live,
@@ -869,15 +844,43 @@ mod platform {
         Ok(File::from(unsafe { OwnedHandle::from_raw_handle(handle) }))
     }
 
-    fn check_is_plain_directory(file: &File) -> Result<(), PinRefusal> {
+    fn file_entry_kind(file: &File) -> Result<EntryKind, PinRefusal> {
+        let mut tag_info = FileAttributeTagInfo::default();
+        // SAFETY: `file` is an open handle owned here and `tag_info` is a live,
+        // writable `FileAttributeTagInfo`.
+        let tag_ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FILE_ATTRIBUTE_TAG_INFO,
+                (&mut tag_info as *mut FileAttributeTagInfo).cast(),
+                std::mem::size_of::<FileAttributeTagInfo>() as u32,
+            )
+        };
+        if tag_ok == 0 {
+            return Err(PinRefusal::Io(io::Error::last_os_error()));
+        }
+
         let metadata = file.metadata().map_err(PinRefusal::Io)?;
-        if metadata.file_type().is_symlink() {
-            return Err(PinRefusal::Link);
+        Ok(
+            if metadata.file_type().is_symlink()
+                || (tag_info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+                    && tag_info.reparse_tag & NAME_SURROGATE_BIT != 0)
+            {
+                EntryKind::Link
+            } else if tag_info.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                EntryKind::Directory
+            } else {
+                EntryKind::Other
+            },
+        )
+    }
+
+    fn check_is_plain_directory(file: &File) -> Result<(), PinRefusal> {
+        match file_entry_kind(file)? {
+            EntryKind::Directory => Ok(()),
+            EntryKind::Link => Err(PinRefusal::Link),
+            EntryKind::Other => Err(PinRefusal::NotADirectory),
         }
-        if !metadata.is_dir() {
-            return Err(PinRefusal::NotADirectory);
-        }
-        Ok(())
     }
 
     /// The handle's path in the form `fs::canonicalize` produces.

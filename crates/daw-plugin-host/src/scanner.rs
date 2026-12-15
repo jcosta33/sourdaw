@@ -2208,7 +2208,7 @@ mod tests {
         fs::write(&kept, b"kept").expect("kept written");
         fs::write(&replaced, b"replaced").expect("replaced written");
         fs::write(outside.join("New.clap"), b"new").expect("new written");
-        fs::write(outside.join("Kept.clap"), b"planted-kept").expect("planted kept written");
+        fs::hard_link(&kept, outside.join("Kept.clap")).expect("hard link created");
 
         let mut candidates = Vec::new();
         let mut errors = Vec::new();

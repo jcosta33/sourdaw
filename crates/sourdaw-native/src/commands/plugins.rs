@@ -1376,6 +1376,10 @@ async fn scan_plugins_with_backend(
                     if let Some((rows, fingerprint)) =
                         registry_store.reusable_rows(&candidate.path, &scan_policy)
                     {
+                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                            continue;
+                        }
                         fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
                         plugins.extend(rows);
                         continue;
@@ -13933,7 +13937,7 @@ mod tests {
         let victim = vendor.join("B-Victim.clap");
         std::fs::write(&trigger, b"trigger").expect("trigger written");
         std::fs::write(&victim, b"victim").expect("victim written");
-        std::fs::write(outside.join("B-Victim.clap"), b"planted").expect("planted written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
 
         let state = AppState::default();
         let descriptor_calls = scan_call_log();
@@ -14034,10 +14038,10 @@ mod tests {
             result.plugins
         );
         assert!(
-            result.errors.iter().any(|error| {
-                error.contains("Skipping symlinked plugin path: ")
-                    || error.contains("it no longer resolves to the authorized folder")
-            }),
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains("Skipping symlinked plugin path: ")),
             "{:?}",
             result.errors
         );
@@ -14229,6 +14233,64 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_during_instance_scan_is_refused_before_publish() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-link-during-instance");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let victim = vendor.join("Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, _timeout| Ok(vec![descriptor_for(path)]),
+            move |_format, path, _plugin_id, _timeout| {
+                if path == victim_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(ScannedInstance::default())
+            },
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(result.quarantined.is_empty(), "{:?}", result.quarantined);
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
     #[test]
     fn a_cached_candidate_whose_parent_was_replaced_after_the_walk_is_not_reused() {
         let _scan_serial = SCAN_TEST_LOCK
@@ -14245,7 +14307,7 @@ mod tests {
         let victim = vendor.join("B-Victim.clap");
         std::fs::write(&trigger, b"trigger-v1").expect("trigger written");
         std::fs::write(&victim, b"victim").expect("victim written");
-        std::fs::write(outside.join("B-Victim.clap"), b"planted").expect("planted written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
 
         let state = state_with_registry_file(&temp_root);
         let first_scan =
@@ -14254,6 +14316,8 @@ mod tests {
 
         std::fs::write(&trigger, b"trigger-version-2").expect("trigger updated");
 
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
         let trigger_path = trigger.clone();
         let vendor_path = vendor.clone();
         let outside_path = outside.clone();
@@ -14264,7 +14328,8 @@ mod tests {
             PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
             UNCONSTRAINED_SCAN_BUDGET,
             &state,
-            move |_format, path, _timeout| {
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
                 if path == trigger_path {
                     std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
                     std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
@@ -14276,6 +14341,7 @@ mod tests {
         .expect("second scan should succeed");
         let _ = std::fs::remove_dir_all(&temp_root);
 
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
         assert!(
             !second_scan
                 .plugins
@@ -14378,7 +14444,7 @@ mod tests {
         let victim = vendor.join("B-Victim.clap");
         std::fs::write(&trigger, b"trigger").expect("trigger written");
         std::fs::write(&victim, b"victim").expect("victim written");
-        std::fs::write(outside.join("B-Victim.clap"), b"planted").expect("planted written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
 
         let state = AppState::default();
         state.plugin_registry_store.quarantine_failure(
