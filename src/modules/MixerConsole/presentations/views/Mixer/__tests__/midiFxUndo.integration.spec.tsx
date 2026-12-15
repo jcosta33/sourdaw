@@ -653,17 +653,21 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         });
 
         // Inverse removeMidiFx must validate and execute without AppActionConflictError
-        const inverseAction = desc.inverseAction!;
-        expect(
-            removeMidiFxHandler.validate?.(inverseAction as never, { actions: [inverseAction], actionIndex: 0 })
-        ).toBe(true);
+        const inverseAction = desc.inverseAction;
+        if (inverseAction?.type !== 'removeMidiFx') {
+            throw new Error('Expected removeMidiFx inverse');
+        }
+        expect(removeMidiFxHandler.validate?.(inverseAction, { actions: [inverseAction], actionIndex: 0 })).toBe(true);
         await executeAppAction(inverseAction);
         expect(trackFromStore('dup-track-1')?.midiFx).toEqual([duplicatedFx]);
         expect(trackFromCrdt('dup-track-1')?.midiFx).toEqual([duplicatedFx]);
 
         // Redo addMidiFx must validate and execute without AppActionConflictError
-        const redoAction = desc.redoAction!;
-        expect(addMidiFxHandler.validate?.(redoAction as never, { actions: [redoAction], actionIndex: 0 })).toBe(true);
+        const redoAction = desc.redoAction;
+        if (redoAction?.type !== 'addMidiFx') {
+            throw new Error('Expected addMidiFx redo');
+        }
+        expect(addMidiFxHandler.validate?.(redoAction, { actions: [redoAction], actionIndex: 0 })).toBe(true);
         await executeAppAction(redoAction);
         expect(trackFromStore('dup-track-1')?.midiFx).toEqual([duplicatedFx, fxNew]);
         expect(trackFromCrdt('dup-track-1')?.midiFx).toEqual([duplicatedFx, fxNew]);
