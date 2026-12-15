@@ -13,6 +13,19 @@ import { findReversedBufferIdRefusal } from './findReversedBufferIdRefusal';
 import { reversedClipAudioOffsetBeats } from './reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from './reversedClipAudioSource';
 
+function createReversedAudioBuffer(buffer: AudioBuffer): AudioBuffer {
+    const context = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+    const reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        const source = buffer.getChannelData(channel);
+        const destination = reversed.getChannelData(channel);
+        for (let index = 0; index < source.length; index++) {
+            destination[index] = source[source.length - 1 - index]!;
+        }
+    }
+    return reversed;
+}
+
 /**
  * `reversedBufferId` is resolved by the command layer before dispatch rather than minted
  * here, so the handler's `describe()` can name the buffer this run will produce and guard
@@ -55,15 +68,7 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
         return false;
     }
 
-    const context = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-    const reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        const source = buffer.getChannelData(channel);
-        const destination = reversed.getChannelData(channel);
-        for (let index = 0; index < source.length; index++) {
-            destination[index] = source[source.length - 1 - index]!;
-        }
-    }
+    const reversed = createReversedAudioBuffer(buffer);
 
     const newId = reversedBufferId ?? `reversed-${clip.audioBufferId}-${Date.now()}`;
     const clipTempo = readTempoAtBeat({ beat: clip.startBeat });
