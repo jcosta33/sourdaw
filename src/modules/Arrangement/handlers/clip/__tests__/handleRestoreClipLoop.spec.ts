@@ -134,6 +134,35 @@ describe('handleRestoreClipLoop — isNoop', () => {
             })
         ).toBe(false);
     });
+
+    it('returns false when expected diverges from live clip even if replacement matches live loop state', () => {
+        setClip({ id: 'c1', loopEnabled: false });
+        const action = {
+            type: 'restoreClipLoop' as const,
+            payload: {
+                clipId: 'c1',
+                expected: { present: true, enabled: true },
+                replacement: { present: true, enabled: false },
+            },
+        };
+
+        expect(handleRestoreClipLoop.isNoop?.(action)).toBe(false);
+        expect(handleRestoreClipLoop.execute(action)).toEqual({ status: 'conflict' });
+    });
+
+    it('returns false when replacement loopOriginBeat differs from live clip loopOriginBeat', () => {
+        setClip({ id: 'c1', loopEnabled: true, loopOriginBeat: 8 });
+        expect(
+            handleRestoreClipLoop.isNoop?.({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: 'c1',
+                    expected: { present: true, enabled: true },
+                    replacement: { present: true, enabled: true, loopOriginBeat: 4 },
+                },
+            })
+        ).toBe(false);
+    });
 });
 
 describe('handleRestoreClipLoop — describe', () => {

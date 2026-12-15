@@ -74,4 +74,45 @@ describe('handleDiscardDrawnClip', () => {
         expect(mocks.removeClip).not.toHaveBeenCalled();
         expect(mocks.undoRippleInsertClip).not.toHaveBeenCalled();
     });
+
+    it('conflicts without mutating when the drawn clip or a shifted neighbor is locked', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'clip-drawn', startBeat: 2, endBeat: 5, locked: true },
+                        { id: 'c9', startBeat: 8, endBeat: 12 },
+                    ],
+                },
+            ],
+        });
+
+        const payload = {
+            clipId: 'clip-drawn',
+            trackId: 't1',
+            ripplePlan: { shiftedClips: [{ clipId: 'c9', origStartBeat: 5, origEndBeat: 9 }] },
+            expectedPlacements: [
+                { clipId: 'clip-drawn', trackId: 't1', startBeat: 2, endBeat: 5 },
+                { clipId: 'c9', trackId: 't1', startBeat: 8, endBeat: 12 },
+            ],
+        };
+
+        expect(handleDiscardDrawnClip.execute({ type: 'discardDrawnClip', payload })).toEqual({ status: 'conflict' });
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'clip-drawn', startBeat: 2, endBeat: 5 },
+                        { id: 'c9', startBeat: 8, endBeat: 12, locked: true },
+                    ],
+                },
+            ],
+        });
+        expect(handleDiscardDrawnClip.execute({ type: 'discardDrawnClip', payload })).toEqual({ status: 'conflict' });
+        expect(mocks.removeClip).not.toHaveBeenCalled();
+        expect(mocks.undoRippleInsertClip).not.toHaveBeenCalled();
+    });
 });

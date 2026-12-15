@@ -38,7 +38,16 @@ export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
         const clip = getTrackStoreState()
             ?.tracks.flatMap((track) => track.clips)
             .find((candidate) => candidate.id === action.payload.clipId);
-        return clip ? statesMatch(readClipLoopState(clip), action.payload.replacement) : false;
+        if (!clip || !statesMatch(readClipLoopState(clip), action.payload.expected)) {
+            return false;
+        }
+        if (
+            action.payload.replacement.loopOriginBeat !== undefined &&
+            (clip.loopOriginBeat ?? null) !== action.payload.replacement.loopOriginBeat
+        ) {
+            return false;
+        }
+        return statesMatch(readClipLoopState(clip), action.payload.replacement);
     },
     undoable: false,
 });

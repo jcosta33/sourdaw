@@ -21,7 +21,11 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         ) {
             return { status: 'conflict' };
         }
-        return toHandlerExecutionResult(trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat));
+        const didWrite = trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat);
+        if (!didWrite && alpha.payload.expectedEndBeat !== undefined) {
+            return { status: 'conflict' };
+        }
+        return toHandlerExecutionResult(didWrite);
     },
     describe: (alpha, context) => {
         const label = 'Trim clip end';

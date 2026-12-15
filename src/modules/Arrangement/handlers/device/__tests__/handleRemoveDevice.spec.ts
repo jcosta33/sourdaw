@@ -227,4 +227,98 @@ describe('handleRemoveDevice', () => {
             expect(handleRemoveDevice.validate?.(planned, { actionIndex: 0, actions: [planned] })).toBe(true);
         });
     });
+
+    describe('guarded redoAction and session entry validation', () => {
+        it('emits a guarded redoAction carrying expectedTrackId, expectedDeviceIds, and expectedFrozen', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', frozen: false, devices: [{ id: 'd0' }, { id: 'd1', type: 'builtin-eq' }] }],
+            });
+
+            const desc = handleRemoveDevice.describe({
+                type: 'removeDevice',
+                payload: { deviceId: 'd1' },
+            });
+
+            expect(desc.redoAction).toEqual({
+                type: 'removeDevice',
+                payload: {
+                    deviceId: 'd1',
+                    expectedTrackId: 't1',
+                    expectedDeviceIds: ['d0', 'd1'],
+                    expectedFrozen: false,
+                },
+            });
+            if (!desc.redoAction) {
+                throw new Error('Expected guarded redoAction');
+            }
+
+            // Redo conflicts when collaborator froze track, changed chain, or removed target
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', frozen: true, devices: [{ id: 'd0' }, { id: 'd1' }] }],
+            });
+            expect(handleRemoveDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', frozen: false, devices: [{ id: 'd0' }, { id: 'd1' }, { id: 'd2' }] }],
+            });
+            expect(handleRemoveDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', frozen: false, devices: [{ id: 'd0' }] }],
+            });
+            expect(handleRemoveDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+            expect(mocks.prepareRemoveDevice).not.toHaveBeenCalled();
+        });
+
+        it('validates session entries both without redoAction and with matching guarded redoAction', () => {
+            const action = { type: 'removeDevice', payload: { deviceId: 'd1' } } as const;
+            const inverseAction = {
+                type: 'restoreDevice',
+                payload: {
+                    trackId: 't1',
+                    deviceSnapshot: {
+                        id: 'd1',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                    deviceIndex: 0,
+                    expectedDeviceIds: [],
+                    removedOwner: { trackObjectId: 'trk-obj', deviceObjectId: 'dev-obj' },
+                },
+            } as const;
+
+            expect(handleRemoveDevice.validateSessionEntry?.({ action, inverseAction })).toBe(true);
+            expect(
+                handleRemoveDevice.validateSessionEntry?.({
+                    action,
+                    inverseAction,
+                    redoAction: {
+                        type: 'removeDevice',
+                        payload: {
+                            deviceId: 'd1',
+                            expectedTrackId: 't1',
+                            expectedDeviceIds: ['d1'],
+                            expectedFrozen: false,
+                        },
+                    },
+                })
+            ).toBe(true);
+            expect(
+                handleRemoveDevice.validateSessionEntry?.({
+                    action,
+                    inverseAction,
+                    redoAction: {
+                        type: 'removeDevice',
+                        payload: {
+                            deviceId: 'd1',
+                            expectedTrackId: 't-other',
+                            expectedDeviceIds: ['d1'],
+                        },
+                    },
+                })
+            ).toBe(false);
+        });
+    });
 });

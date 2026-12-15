@@ -150,6 +150,41 @@ function matchesDeviceCreationState(action: AddDeviceAction, context?: HandlerVa
     return jsonValuesEqual(initialDeviceState, deviceCreationState.create(addedDeviceType));
 }
 
+function describeAddDeviceRedoAction(
+    action: AddDeviceAction,
+    deviceId: string,
+    context: HandlerValidationContext | undefined
+): AddDeviceAction | undefined {
+    let track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    if (context) {
+        track = getPlannedTrackState(context, action.payload.trackId) ?? undefined;
+    }
+    const hasExpectedIds = action.payload.expectedDeviceIds !== undefined;
+    const hasExpectedFrozen = action.payload.expectedFrozen !== undefined;
+    if (!track && !hasExpectedIds && !hasExpectedFrozen) {
+        return undefined;
+    }
+    const redoPayload: {
+        trackId: string;
+        deviceType: string;
+        afterDeviceId?: string;
+        deviceId: string;
+        initialDeviceState?: AddDeviceAction['payload']['initialDeviceState'];
+        expectedDeviceIds?: readonly string[];
+        expectedFrozen?: boolean;
+    } = { ...action.payload, deviceId };
+    if (action.payload.expectedDeviceIds) {
+        redoPayload.expectedDeviceIds = [...action.payload.expectedDeviceIds];
+    } else if (track) {
+        redoPayload.expectedDeviceIds = track.devices.map((device) => device.id);
+    }
+    const expectedFrozen = action.payload.expectedFrozen ?? track?.frozen;
+    if (typeof expectedFrozen === 'boolean') {
+        redoPayload.expectedFrozen = expectedFrozen;
+    }
+    return { type: 'addDevice', payload: redoPayload };
+}
+
 export const handleAddDevice = createHandler<'addDevice'>({
     canReportConflict: true,
     materializeCommandArguments: (action, context) => {
@@ -309,7 +344,7 @@ export const handleAddDevice = createHandler<'addDevice'>({
             postCommitEffect: { kind: 'runtime-graph' as const, remediation: 'repair' as const },
         };
     },
-    describe: (action) => {
+    describe: (action, context) => {
         const deviceId = ensureDeviceId(action);
         const inversePayload: {
             deviceId: string;
@@ -345,6 +380,7 @@ export const handleAddDevice = createHandler<'addDevice'>({
         return {
             label: `Add ${action.payload.deviceType}`,
             inverseAction: { type: 'removeDevice', payload: inversePayload },
+            redoAction: describeAddDeviceRedoAction(action, deviceId, context),
         };
     },
     previewExecution: 'isolated-project',

@@ -16,7 +16,7 @@ export const handleDiscardDrawnClip = createHandler<'discardDrawnClip'>({
     execute: (action) => {
         if (
             action.payload.expectedPlacements !== undefined &&
-            !expectedClipPlacementsMatch(action.payload.expectedPlacements)
+            !expectedClipPlacementsMatch(action.payload.expectedPlacements, { requireUnlocked: true })
         ) {
             return { status: 'conflict' };
         }

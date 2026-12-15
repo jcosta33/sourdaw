@@ -234,4 +234,103 @@ describe('handleRestoreClipMoves', () => {
         expect(mocks.setTrackState).not.toHaveBeenCalled();
         expect(mocks.shiftClipAutomation).not.toHaveBeenCalled();
     });
+
+    it('conflicts without mutating when a moved clip is locked', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    clips: [
+                        { id: 'c1', startBeat: 2, endBeat: 6, locked: true },
+                        { id: 'c9', startBeat: 7, endBeat: 11 },
+                    ],
+                },
+            ],
+        });
+
+        const result = handleRestoreClipMoves.execute({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                neighborShifts: [{ clipId: 'c9', origStartBeat: 4, origEndBeat: 8 }],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 2, endBeat: 6 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 7, endBeat: 11 },
+                ],
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.moveClip).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+    });
+
+    it('conflicts without mutating when a ripple neighbor clip is locked', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    clips: [
+                        { id: 'c1', startBeat: 2, endBeat: 6 },
+                        { id: 'c9', startBeat: 7, endBeat: 11, locked: true },
+                    ],
+                },
+            ],
+        });
+
+        const result = handleRestoreClipMoves.execute({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                neighborShifts: [{ clipId: 'c9', origStartBeat: 4, origEndBeat: 8 }],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 2, endBeat: 6 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 7, endBeat: 11 },
+                ],
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.moveClip).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+    });
+
+    it('conflicts without mutating when a pre-gesture target track was deleted or became ineligible', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't2',
+                    kind: 'audio',
+                    clips: [{ id: 'c1', startBeat: 2, endBeat: 6 }],
+                },
+                {
+                    id: 't-vca',
+                    kind: 'vca',
+                    clips: [],
+                },
+            ],
+        });
+
+        expect(
+            handleRestoreClipMoves.execute(restoreAction([{ clipId: 'c1', trackId: 't-deleted', startBeat: 0 }], []))
+        ).toEqual({ status: 'conflict' });
+        expect(
+            handleRestoreClipMoves.execute(restoreAction([{ clipId: 'c1', trackId: 't-vca', startBeat: 0 }], []))
+        ).toEqual({ status: 'conflict' });
+        expect(mocks.moveClip).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+    });
+
+    it('returns conflict when moveClip refuses and returns false', () => {
+        mocks.moveClip.mockReturnValue(false);
+
+        const result = handleRestoreClipMoves.execute(
+            restoreAction([{ clipId: 'c1', trackId: 't1', startBeat: 0 }], [])
+        );
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+    });
 });

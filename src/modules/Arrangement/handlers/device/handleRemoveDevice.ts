@@ -120,6 +120,41 @@ function describeRestoreDevice(
     return { type: 'restoreDevice', payload };
 }
 
+function describeRemoveDeviceRedoAction(
+    deviceId: string,
+    target: RemovalTarget,
+    context?: HandlerValidationContext
+): RemoveDeviceAction {
+    let redoOwner = target.track;
+    if (context) {
+        const plannedOwner = findPlannedDeviceOwner(deviceId, context);
+        if (plannedOwner) {
+            redoOwner = plannedOwner;
+        }
+    }
+    const payload: RemoveDeviceAction['payload'] = {
+        deviceId,
+        expectedTrackId: redoOwner.id,
+        expectedDeviceIds: redoOwner.devices.map((device) => device.id),
+    };
+    if (typeof redoOwner.frozen === 'boolean') {
+        payload.expectedFrozen = redoOwner.frozen;
+    }
+    return { type: 'removeDevice', payload };
+}
+
+function isValidRemoveRedoAction(redoAction: AppAction | undefined, deviceId: string, trackId: string): boolean {
+    if (redoAction === undefined) {
+        return true;
+    }
+    return (
+        redoAction.type === 'removeDevice' &&
+        redoAction.payload.deviceId === deviceId &&
+        redoAction.payload.expectedTrackId === trackId &&
+        Array.isArray(redoAction.payload.expectedDeviceIds)
+    );
+}
+
 export const handleRemoveDevice = createHandler<'removeDevice'>({
     canReportConflict: true,
     validateSessionEntry: ({ action, inverseAction, redoAction }) =>
@@ -133,7 +168,7 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
         inverseAction.payload.removedOwner.deviceObjectId.length > 0 &&
         (action.payload.expectedTrackId === undefined ||
             action.payload.expectedTrackId === inverseAction.payload.trackId) &&
-        redoAction === undefined,
+        isValidRemoveRedoAction(redoAction, action.payload.deviceId, inverseAction.payload.trackId),
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined && action.payload.expectedDeviceIds !== undefined,
     validate: (action, context) => {
@@ -225,6 +260,7 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
         return {
             label: `Remove ${target.device.name}`,
             inverseAction: describeRestoreDevice(target, action.payload.deviceId, removedOwner),
+            redoAction: describeRemoveDeviceRedoAction(action.payload.deviceId, target, context),
         };
     },
     previewExecution: 'isolated-project',

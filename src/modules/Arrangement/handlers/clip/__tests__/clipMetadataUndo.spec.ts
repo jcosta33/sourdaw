@@ -10,6 +10,7 @@ import {
 } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -420,6 +421,7 @@ describe('legacy loop entries replay anchorless through the undo seam (#5198)', 
     function registerReplayHandlers(): void {
         clearHandlerRegistry();
         registerHandlerMap({
+            setClipLoop: handleSetClipLoop,
             restoreClipLoop: handleRestoreClipLoop,
             restoreTrackClipStates: handleRestoreTrackClipStates,
         });
@@ -528,6 +530,21 @@ describe('legacy loop entries replay anchorless through the undo seam (#5198)', 
                 payload: { expected: [olderEntry], replacement: [structuredClone(olderEntry)] },
             })
         ).toEqual({ status: 'written' });
+    });
+
+    it('reports undo conflict instead of silently consuming when a collaborator disabled loop', async () => {
+        await executeAppAction({ type: 'setClipLoop', payload: { clipId: clip.id, enabled: true } });
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+        // Collaborator disables loop while leaving loopOriginBeat updated
+        expect(
+            handleSetClipLoop.execute({ type: 'setClipLoop', payload: { clipId: clip.id, enabled: false } })
+        ).toEqual({ status: 'written' });
+
+        const result = await undo();
+
+        expect(result.headConsumed).toBe(false);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
 });
 
