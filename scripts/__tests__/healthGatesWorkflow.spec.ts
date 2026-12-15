@@ -5508,35 +5508,63 @@ describe('health gates workflow contract', () => {
 
         const missingStep = structuredClone(health);
         delete stepNamed(jobAt(missingStep, 'scope'), 'Plan affected checks')['timeout-minutes'];
-        expect(() => assertScopeTimeBudgets(missingStep)).toThrow();
+        expect(() => assertScopeTimeBudgets(missingStep)).toThrow(
+            'health-gates.yml job scope step Plan affected checks must declare a positive integer timeout-minutes'
+        );
 
         const badCheckout = structuredClone(health);
         stepNamed(jobAt(badCheckout, 'scope'), 'Checkout')['timeout-minutes'] = 4;
-        expect(() => assertScopeTimeBudgets(badCheckout)).toThrow();
+        expect(() => assertScopeTimeBudgets(badCheckout)).toThrow('scope checkout must declare timeout-minutes >= 5');
 
-        const badEnv = structuredClone(health);
-        delete stepNamed(jobAt(badEnv, 'scope'), 'Checkout').env;
-        expect(() => assertScopeTimeBudgets(badEnv)).toThrow();
+        const missingLowSpeedLimit = structuredClone(health);
+        delete recordAt(stepNamed(jobAt(missingLowSpeedLimit, 'scope'), 'Checkout'), 'env').GIT_HTTP_LOW_SPEED_LIMIT;
+        expect(() => assertScopeTimeBudgets(missingLowSpeedLimit)).toThrow(
+            'scope checkout must configure low-speed transport limits'
+        );
+
+        const missingLowSpeedTime = structuredClone(health);
+        delete recordAt(stepNamed(jobAt(missingLowSpeedTime, 'scope'), 'Checkout'), 'env').GIT_HTTP_LOW_SPEED_TIME;
+        expect(() => assertScopeTimeBudgets(missingLowSpeedTime)).toThrow(
+            'scope checkout must configure low-speed transport limits'
+        );
 
         const slowPreflight = structuredClone(health);
         stepNamed(jobAt(slowPreflight, 'scope'), 'Check changed files early')['timeout-minutes'] = 3;
-        expect(() => assertScopeTimeBudgets(slowPreflight)).toThrow();
+        jobAt(slowPreflight, 'scope')['timeout-minutes'] = 33;
+        expect(() => assertScopeTimeBudgets(slowPreflight)).toThrow(
+            'Check changed files early timeout-minutes must be <= 2'
+        );
 
         const slowFetch = structuredClone(health);
         stepNamed(jobAt(slowFetch, 'scope'), 'Fetch coverage map')['timeout-minutes'] = 3;
-        expect(() => assertScopeTimeBudgets(slowFetch)).toThrow();
+        jobAt(slowFetch, 'scope')['timeout-minutes'] = 33;
+        expect(() => assertScopeTimeBudgets(slowFetch)).toThrow('Fetch coverage map timeout-minutes must be <= 2');
 
         const tightScopeJob = structuredClone(health);
         jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 31;
-        expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow();
+        expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow(
+            'scope job must include >= 4 minutes of runner/cleanup headroom above step budgets'
+        );
 
         const slowFilter = structuredClone(validation);
         stepNamed(jobAt(slowFilter, 'decide'), 'Filter changed paths')['timeout-minutes'] = 3;
-        expect(() => assertDecideTimeBudgets(slowFilter)).toThrow();
+        jobAt(slowFilter, 'decide')['timeout-minutes'] = 11;
+        expect(() => assertDecideTimeBudgets(slowFilter)).toThrow('Filter changed paths timeout-minutes must be <= 2');
+
+        const slowRetryFilter = structuredClone(validation);
+        stepNamed(jobAt(slowRetryFilter, 'decide'), 'Retry changed-paths filter after a transient API failure')[
+            'timeout-minutes'
+        ] = 3;
+        jobAt(slowRetryFilter, 'decide')['timeout-minutes'] = 11;
+        expect(() => assertDecideTimeBudgets(slowRetryFilter)).toThrow(
+            'Retry changed-paths filter timeout-minutes must be <= 2'
+        );
 
         const tightDecideJob = structuredClone(validation);
         jobAt(tightDecideJob, 'decide')['timeout-minutes'] = 9;
-        expect(() => assertDecideTimeBudgets(tightDecideJob)).toThrow();
+        expect(() => assertDecideTimeBudgets(tightDecideJob)).toThrow(
+            'decide job must include >= 3 minutes of runner headroom above step budgets'
+        );
     });
 
     it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
