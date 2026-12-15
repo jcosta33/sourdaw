@@ -22,6 +22,7 @@ import {
 const mocks = vi.hoisted(() => ({
     pickFiles: vi.fn(),
     saveProjectBeforeReplacement: vi.fn(),
+    beforeZipExtract: null as ((phase: string) => Promise<void>) | null,
 }));
 
 vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
@@ -33,7 +34,14 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
 // jsdom lacks Worker transport; extraction still runs the production ZIP core.
 vi.mock('../extractDawProjectZipEntries', async () => {
     const { extractDawProjectZipEntriesInProcess } = await import('../../testing/extractDawProjectZipEntriesInProcess');
-    return { extractDawProjectZipEntries: extractDawProjectZipEntriesInProcess };
+    return {
+        extractDawProjectZipEntries: vi.fn(
+            async (input: Parameters<typeof extractDawProjectZipEntriesInProcess>[0]) => {
+                await mocks.beforeZipExtract?.(input.phase);
+                return extractDawProjectZipEntriesInProcess(input);
+            }
+        ),
+    };
 });
 
 function dawProjectBytes(title: string, trackName: string, withWarning = false): ArrayBuffer {
@@ -157,6 +165,10 @@ async function importRuntime() {
     };
 }
 
+type RootCrdtDoc = {
+    tracks?: { tracks: ReadonlyArray<{ name: string }> };
+};
+
 let runtime: Awaited<ReturnType<typeof importRuntime>>;
 let database: ReturnType<typeof installTransactionalIndexedDb> | undefined;
 let setupComplete = false;
@@ -222,6 +234,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         vi.clearAllMocks();
         mocks.pickFiles.mockReset();
         mocks.saveProjectBeforeReplacement.mockReset();
+        mocks.beforeZipExtract = null;
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
@@ -231,6 +244,12 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         runtime.project.resetProjectStoresForProject();
         runtime.crdt.resetCrdtProjectAuthority('DAWproject picker authority integration');
         runtime.crdt.registerCrdtStorageRuntime();
+        runtime.projectStores.projectStore.set({
+            ...runtime.projectStores.defaultProjectStoreState,
+            loading: false,
+            initialized: true,
+        });
+        runtime.projectStores.projectLoadFailureStore.set(null);
         runtime.commandStores.clearHandlerRegistry();
         runtime.commandStores.registerHandlerMap(runtime.arrangement.getArrangementHandlers());
         runtime.commandStores.registerHandlerMap(runtime.project.getProjectHandlers());
@@ -544,7 +563,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
             'Master',
             'Second Track',
         ]);
-        expect(runtime.crdt.getCrdtDoc('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
+        expect(runtime.crdt.getCrdtDoc<RootCrdtDoc>('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
             'Master',
             'Second Track',
         ]);
@@ -594,7 +613,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
             'Master',
             'Second Track',
         ]);
-        expect(runtime.crdt.getCrdtDoc('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
+        expect(runtime.crdt.getCrdtDoc<RootCrdtDoc>('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
             'Master',
             'Second Track',
         ]);
@@ -661,7 +680,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         expect({ ...after, notices: before.notices }).toEqual(before);
     });
 
-    it('suppresses parse failure notifications and preserves successor when invalid delayed read finishes late', async () => {
+    it('refuses an invalid delayed File.arrayBuffer() read before parsing and suppresses error notices when superseded', async () => {
         const { file, readBuffer, deferred } = createDawProjectFile(
             'corrupt.dawproject',
             new Uint8Array([1, 2, 3, 4]).buffer,
@@ -684,6 +703,168 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         expect(captureAuthority()).toEqual(before);
     });
 
+    it('suppresses parse failure notifications and preserves successor when parseDawProject fails after File.arrayBuffer() resolves', async () => {
+        const { file } = createDawProjectFile('corrupt.dawproject', new Uint8Array([1, 2, 3, 4]).buffer);
+        mocks.pickFiles.mockResolvedValueOnce([file]);
+        const parseEntered = Promise.withResolvers<void>();
+        const parseGate = Promise.withResolvers<void>();
+        mocks.beforeZipExtract = async (phase) => {
+            if (phase === 'header') {
+                mocks.beforeZipExtract = null;
+                parseEntered.resolve();
+                await parseGate.promise;
+            }
+        };
+
+        const pendingImport = runtime.picker.pickAndImportDawProject();
+        await parseEntered.promise;
+
+        await expect(runtime.project.newProject('Successor Session', { outgoingProject: 'discard' })).resolves.toBe(
+            true
+        );
+        await recordSuccessorEdit('Successor Master');
+        const before = captureAuthority();
+
+        parseGate.resolve();
+        await expect(pendingImport).resolves.toBe(false);
+
+        expect(captureAuthority()).toEqual(before);
+        expect(notifications).toEqual(before.notices);
+    });
+
+    it('aborts cleanly when newProject wins while pickAndImportDawProject is paused inside parseDawProject', async () => {
+        const { file } = createDawProjectFile('first.dawproject', dawProjectBytes('First Stale', 'First Track', true));
+        mocks.pickFiles.mockResolvedValueOnce([file]);
+        const parseEntered = Promise.withResolvers<void>();
+        const parseGate = Promise.withResolvers<void>();
+        mocks.beforeZipExtract = async (phase) => {
+            if (phase === 'header') {
+                mocks.beforeZipExtract = null;
+                parseEntered.resolve();
+                await parseGate.promise;
+            }
+        };
+
+        const firstImport = runtime.picker.pickAndImportDawProject();
+        await parseEntered.promise;
+
+        await expect(runtime.project.newProject('Successor Session', { outgoingProject: 'discard' })).resolves.toBe(
+            true
+        );
+        await recordSuccessorEdit('Successor Master');
+        const before = captureAuthority();
+
+        parseGate.resolve();
+        await expect(firstImport).resolves.toBe(false);
+
+        expect(captureAuthority()).toEqual(before);
+        expect(notifications).toEqual(before.notices);
+    });
+
+    it('lets a second pickAndImportDawProject held in pre-save abort the first while paused inside parseDawProject', async () => {
+        await seedBaselineProject('Open Baseline', 'Baseline Master');
+        const before = captureAuthority();
+        const { file: firstFile } = createDawProjectFile(
+            'first.dawproject',
+            dawProjectBytes('First Stale', 'First Track', true)
+        );
+        const { file: secondFile } = createDawProjectFile(
+            'second.dawproject',
+            dawProjectBytes('Second Winner', 'Second Track', false)
+        );
+        mocks.pickFiles.mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
+        const secondSave = Promise.withResolvers<'save-closed-takes'>();
+        mocks.saveProjectBeforeReplacement
+            .mockResolvedValueOnce('save-closed-takes')
+            .mockReturnValueOnce(secondSave.promise);
+        const parseEntered = Promise.withResolvers<void>();
+        const parseGate = Promise.withResolvers<void>();
+        mocks.beforeZipExtract = async (phase) => {
+            if (phase === 'header') {
+                mocks.beforeZipExtract = null;
+                parseEntered.resolve();
+                await parseGate.promise;
+            }
+        };
+
+        const firstImport = runtime.picker.pickAndImportDawProject();
+        await parseEntered.promise;
+
+        const secondImport = runtime.picker.pickAndImportDawProject();
+        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+
+        parseGate.resolve();
+        await expect(firstImport).resolves.toBe(false);
+        expect(notifications).toEqual([]);
+        expect(captureAuthority()).toEqual(before);
+
+        secondSave.resolve('save-closed-takes');
+        await expect(secondImport).resolves.toBe(true);
+
+        flushAutomergeStorageWrites();
+        expect(runtime.projectStores.projectStore.value?.name).toBe('Second Winner');
+        expect(runtime.arrangementStores.trackStore.value?.tracks.map((track) => track.name)).toEqual([
+            'Master',
+            'Second Track',
+        ]);
+        expect(runtime.crdt.getCrdtDoc<RootCrdtDoc>('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
+            'Master',
+            'Second Track',
+        ]);
+        expect(notifications.map((notice) => [notice.level, notice.message])).toEqual([
+            ['success', 'Imported Second Winner (2 tracks)'],
+        ]);
+    });
+
+    it('refuses a second pickAndImportDawProject without aborting an active replacement committing in replaceProjectData', async () => {
+        const { file: firstFile } = createDawProjectFile(
+            'first.dawproject',
+            dawProjectBytes('First Winner', 'First Track', false)
+        );
+        const { file: secondFile } = createDawProjectFile(
+            'second.dawproject',
+            dawProjectBytes('Second Ignored', 'Second Track', false)
+        );
+        mocks.pickFiles.mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
+        const leaveEntered = Promise.withResolvers<void>();
+        const leaveGate = Promise.withResolvers<void>();
+        runtime.project.setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: async () => {
+                leaveEntered.resolve();
+                await leaveGate.promise;
+            },
+        });
+
+        const firstImport = runtime.picker.pickAndImportDawProject();
+        await leaveEntered.promise;
+        expect(runtime.projectStores.projectStore.value?.loading).toBe(true);
+
+        mocks.saveProjectBeforeReplacement.mockResolvedValueOnce('stay');
+        await expect(runtime.picker.pickAndImportDawProject()).resolves.toBe(false);
+        expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledTimes(1);
+
+        leaveGate.resolve();
+        await expect(firstImport).resolves.toBe(true);
+
+        flushAutomergeStorageWrites();
+        expect(runtime.projectStores.projectStore.value).toMatchObject({
+            name: 'First Winner',
+            initialized: true,
+            loading: false,
+        });
+        expect(runtime.arrangementStores.trackStore.value?.tracks.map((track) => track.name)).toEqual([
+            'Master',
+            'First Track',
+        ]);
+        expect(runtime.crdt.getCrdtDoc<RootCrdtDoc>('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
+            'Master',
+            'First Track',
+        ]);
+        expect(notifications.map((notice) => [notice.level, notice.message])).toEqual([
+            ['success', 'Imported First Winner (2 tracks)'],
+        ]);
+    });
+
     it('commits a current valid DAWproject import to CRDT and stores with warning and success notices', async () => {
         const { file } = createDawProjectFile(
             'current.dawproject',
@@ -703,7 +884,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
             'Master',
             'Imported Lead',
         ]);
-        expect(runtime.crdt.getCrdtDoc('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
+        expect(runtime.crdt.getCrdtDoc<RootCrdtDoc>('root')?.tracks?.tracks.map((track) => track.name)).toEqual([
             'Master',
             'Imported Lead',
         ]);

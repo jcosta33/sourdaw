@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import {
     pendingProjectReplacements,
     pickFiles,
@@ -39,6 +40,9 @@ export async function pickAndImportDawProject(): Promise<boolean> {
     });
     const file = files?.[0];
     if (!file) {
+        return false;
+    }
+    if (!projectStore.value || projectStore.value.loading || projectLoadFailureStore.value !== null) {
         return false;
     }
     const pickIntent = ++latestPickIntent;

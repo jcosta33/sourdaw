@@ -15,6 +15,8 @@ import { pickAndImportDawProject } from '../pickAndImportDawProject';
 const mocks = vi.hoisted(() => ({
     withdrawals: { count: 0 },
     transactions: { latestId: 0, latestPreparedId: 0, activeId: 0 },
+    projectStore: { value: { loading: false } },
+    projectLoadFailureStore: { value: null },
     notifyUser: vi.fn(),
     logger: { warn: vi.fn() },
 }));
@@ -35,6 +37,11 @@ vi.mock('#/modules/Project/useCases', () => ({
     pickFiles: vi.fn(),
     runProjectLoadTransaction: vi.fn(),
     saveProjectBeforeReplacement: vi.fn(),
+}));
+
+vi.mock('#/modules/Project/stores', () => ({
+    projectStore: mocks.projectStore,
+    projectLoadFailureStore: mocks.projectLoadFailureStore,
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -95,6 +102,8 @@ describe('pickAndImportDawProject', () => {
         mocks.transactions.latestId = 0;
         mocks.transactions.latestPreparedId = 0;
         mocks.transactions.activeId = 0;
+        mocks.projectStore.value = { loading: false };
+        mocks.projectLoadFailureStore.value = null;
         vi.mocked(runProjectLoadTransaction).mockImplementation(createMockTransaction);
         vi.mocked(saveProjectBeforeReplacement).mockResolvedValue('save-closed-takes');
         vi.mocked(importDawProject).mockResolvedValue({ ok: true, warnings: [] });
@@ -152,6 +161,51 @@ describe('pickAndImportDawProject', () => {
         expect(shouldProceed?.()).toBe(true);
         pendingProjectReplacements.withdraw();
         expect(shouldProceed?.()).toBe(false);
+    });
+
+    it('hands the import a check that a second pick turns false even while held in pre-save', async () => {
+        const firstFile = new File([new Uint8Array([1])], 'first.dawproject');
+        const secondFile = new File([new Uint8Array([2])], 'second.dawproject');
+        vi.mocked(pickFiles).mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
+        const secondSave = Promise.withResolvers<'save-closed-takes'>();
+        vi.mocked(saveProjectBeforeReplacement)
+            .mockResolvedValueOnce('save-closed-takes')
+            .mockReturnValueOnce(secondSave.promise);
+
+        await expect(pickAndImportDawProject()).resolves.toBe(true);
+        const shouldProceed = vi.mocked(importDawProject).mock.calls[0]?.[0].shouldProceed;
+        expect(shouldProceed?.()).toBe(true);
+
+        const secondImport = pickAndImportDawProject();
+        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+
+        expect(shouldProceed?.()).toBe(false);
+
+        secondSave.resolve('save-closed-takes');
+        await expect(secondImport).resolves.toBe(true);
+    });
+
+    it('refuses a second pick without cancelling an active loading replacement', async () => {
+        const firstFile = new File([new Uint8Array([1])], 'first.dawproject');
+        const secondFile = new File([new Uint8Array([2])], 'second.dawproject');
+        vi.mocked(pickFiles).mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
+        const deferredImport = Promise.withResolvers<{ ok: boolean; warnings: [] }>();
+        vi.mocked(importDawProject).mockReturnValueOnce(deferredImport.promise);
+
+        const firstImport = pickAndImportDawProject();
+        await vi.waitFor(() => expect(importDawProject).toHaveBeenCalledTimes(1));
+        const shouldProceed = vi.mocked(importDawProject).mock.calls[0]?.[0].shouldProceed;
+        expect(shouldProceed?.()).toBe(true);
+
+        mocks.projectStore.value = { loading: true };
+        await expect(pickAndImportDawProject()).resolves.toBe(false);
+
+        expect(runProjectLoadTransaction).toHaveBeenCalledTimes(1);
+        expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(1);
+        expect(shouldProceed?.()).toBe(true);
+
+        deferredImport.resolve({ ok: true, warnings: [] });
+        await expect(firstImport).resolves.toBe(true);
     });
 
     it('returns false when the import does not commit', async () => {

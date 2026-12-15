@@ -141,4 +141,31 @@ describe('runProjectLoadTransaction — launch race', () => {
         expect(boot.activate()).toBe(true);
         expect(boot.isCurrent()).toBe(true);
     });
+
+    it('makes a yielding boot restore stand down while an explicit transaction is allocated before prepare', async () => {
+        const { runProjectLoadTransaction } = await loadFreshMachinery();
+
+        const user = runProjectLoadTransaction();
+        const boot = runProjectLoadTransaction({ yieldToInFlight: true });
+
+        await expect(boot.prepare()).resolves.toBe(false);
+        expect(boot.activate()).toBe(false);
+        expect(user.canActivate()).toBe(true);
+
+        await expect(user.prepare()).resolves.toBe(true);
+        expect(user.activate()).toBe(true);
+        expect(user.isCurrent()).toBe(true);
+    });
+
+    it('releases the in-flight count when an explicit transaction is abandoned before prepare', async () => {
+        const { runProjectLoadTransaction } = await loadFreshMachinery();
+
+        const abandoned = runProjectLoadTransaction();
+        abandoned.abandon();
+
+        const boot = runProjectLoadTransaction({ yieldToInFlight: true });
+        await expect(boot.prepare()).resolves.toBe(true);
+        expect(boot.activate()).toBe(true);
+        expect(boot.isCurrent()).toBe(true);
+    });
 });

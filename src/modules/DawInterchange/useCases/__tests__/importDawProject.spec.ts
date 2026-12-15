@@ -1069,4 +1069,45 @@ describe('importDawProject', () => {
         expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
+
+    it.each(['transaction', 'caller'] as const)(
+        'abandons quietly without notifying when parseDawProject rejects after %s revocation',
+        async (revokedBy) => {
+            vi.clearAllMocks();
+            setupHappyPath();
+            let transactionCurrent = true;
+            let callerCurrent = true;
+            const suppliedTransaction = {
+                prepare: vi.fn(async () => true),
+                activate: vi.fn(() => true),
+                abandon: vi.fn(),
+                canActivate: vi.fn(() => transactionCurrent),
+                isCurrent: vi.fn(() => transactionCurrent),
+                signal: new AbortController().signal,
+            };
+            const deferredParse = Promise.withResolvers<never>();
+            mocks.parseDawProject.mockReturnValueOnce(deferredParse.promise);
+
+            const importing = importDawProject({
+                buffer: new ArrayBuffer(8),
+                fileName: 'corrupt.dawproject',
+                shouldProceed: () => callerCurrent,
+                transaction: suppliedTransaction,
+            });
+            await vi.waitFor(() => expect(mocks.parseDawProject).toHaveBeenCalledOnce());
+
+            if (revokedBy === 'transaction') {
+                transactionCurrent = false;
+            } else {
+                callerCurrent = false;
+            }
+            deferredParse.reject(new Error('corrupt archive'));
+
+            await expect(importing).resolves.toEqual({ ok: false, warnings: [] });
+            expect(suppliedTransaction.abandon).toHaveBeenCalledOnce();
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+            expect(mocks.logger.warn).toHaveBeenCalledTimes(1);
+        }
+    );
 });
