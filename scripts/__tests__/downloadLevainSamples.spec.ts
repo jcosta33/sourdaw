@@ -7,6 +7,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { LEVAIN_SOURCE } from '../levainSource.ts';
 
+const wav = Buffer.from(
+    '524946462600000057415645666d7420100000000100010080bb0000007701000200100064617461020000000100',
+    'hex'
+);
 const directories: string[] = [];
 const scripts = ['download-levain-samples.ts', 'download-levain-samples-direct.ts'];
 const names = ['Test_C4_v1_rr1.wav', 'Test_C4_v1_rr2.wav', 'Test_Eb4_v2_rr1.wav'];
@@ -19,6 +23,7 @@ function fixture(listing = names) {
         preload,
         `
 import { appendFileSync, existsSync } from 'node:fs';
+const wav = ${JSON.stringify([...wav])};
 const revision = ${JSON.stringify(LEVAIN_SOURCE.revision)};
 const names = ${JSON.stringify(listing)};
 const api = 'https://api.github.com/repos/sgossner/VSCO-2-CE/contents/';
@@ -38,7 +43,7 @@ globalThis.fetch = async (url) => {
     if (url === 'https://raw.githubusercontent.com/sgossner/VSCO-2-CE/' + revision + '/Strings/Solo%20Violin/spic/' + names[2]) {
         if (existsSync('truncated')) return new Response('RIFF');
         if (!existsSync('available')) return new Response(null, {status: 503});
-        return new Response(Buffer.from('524946462600000057415645666d7420100000000100010080bb0000007701000200100064617461020000000100','hex'));
+        return new Response(Buffer.from(wav));
     }
     throw new Error('Unexpected fetch: ' + url);
 };
@@ -83,7 +88,7 @@ describe.each(scripts)('%s', (script) => {
         const output = join(cwd, 'public/samples/levain/violin-1');
         mkdirSync(output, { recursive: true });
         for (const name of names) {
-            writeFileSync(join(output, name), 'inert');
+            writeFileSync(join(output, name), wav);
         }
         if (script.includes('-direct')) {
             writeFileSync(
@@ -140,12 +145,35 @@ it('keeps an interrupted HTTP success out of the sample cache', () => {
     const { cwd, preload } = fixture();
     const output = join(cwd, 'public/samples/levain/violin-1');
     mkdirSync(output, { recursive: true });
-    for (const name of names.slice(0, 2)) writeFileSync(join(output, name), 'cached');
+    for (const name of names.slice(0, 2)) writeFileSync(join(output, name), wav);
     writeFileSync(join(cwd, 'truncated'), 'yes');
     const failed = run('download-levain-samples-direct.ts', cwd, preload, '1');
     expect(failed.stderr).toContain(names[2]);
     expect(existsSync(join(output, names[2]!))).toBe(false);
     expect(existsSync(join(output, 'manifest.json'))).toBe(false);
+});
+
+it.each([true, false])('repairs a truncated cache entry with complete manifest %s', (complete) => {
+    const { cwd, preload } = fixture();
+    const output = join(cwd, 'public/samples/levain/violin-1');
+    mkdirSync(output, { recursive: true });
+    for (const name of names.slice(0, 2)) writeFileSync(join(output, name), wav);
+    const damaged = join(output, names[2]!);
+    writeFileSync(damaged, wav.subarray(0, 44));
+    const path = join(output, 'manifest.json');
+    const recorded = complete ? names : names.slice(0, 2);
+    const prior = JSON.stringify({
+        articulations: [{ type: 'spiccato', id: 7, zones: recorded.map((file) => ({ file })) }],
+    });
+    writeFileSync(path, prior);
+    const script = 'download-levain-samples-direct.ts';
+    expect(run(script, cwd, preload, '1').stderr).toContain(names[2]);
+    expect(readFileSync(path, 'utf8')).toBe(prior);
+    writeFileSync(join(cwd, 'available'), 'yes');
+    const result = run(script, cwd, preload, '1');
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(damaged)).toEqual(wav);
+    expect(JSON.parse(readFileSync(path, 'utf8')).articulations[0].zones).toHaveLength(3);
 });
 
 it.each(['fresh', 'legacy', 'interrupted'])(
@@ -158,7 +186,7 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const path = join(output, 'manifest.json');
         const cached = names.slice(0, 2);
         for (const name of cached) {
-            writeFileSync(join(output, name), 'cached');
+            writeFileSync(join(output, name), wav);
         }
         if (scenario === 'legacy') {
             writeFileSync(
@@ -204,7 +232,7 @@ it.each([
         const output = join(cwd, 'public/samples/levain/violin-1');
         mkdirSync(output, { recursive: true });
         for (const name of listing) {
-            writeFileSync(join(output, name), 'cached');
+            writeFileSync(join(output, name), wav);
         }
         const result = run('download-levain-samples-direct.ts', cwd, preload, '1');
         expect(result.status, result.stderr).toBe(0);

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 
 type ExistingArticulation = { type?: unknown; zones?: unknown };
 
@@ -49,5 +49,33 @@ export async function readExistingArticulations(manifestPath: string, id: string
     } catch {
         console.warn(`  ⚠️  Could not read manifest for ${id}; rebuilding`);
         return [];
+    }
+}
+
+export function completeWave(header: Buffer, size: number): boolean {
+    return (
+        size >= 44 &&
+        header.length >= 12 &&
+        header.toString('latin1', 0, 4) === 'RIFF' &&
+        header.toString('latin1', 8, 12) === 'WAVE' &&
+        header.readUInt32LE(4) + 8 === size
+    );
+}
+
+export async function hasCompleteSample(path: string): Promise<boolean> {
+    if (!existsSync(path)) {
+        return false;
+    }
+    const file = await open(path, 'r');
+    try {
+        const metadata = await file.stat();
+        if (!metadata.isFile()) {
+            throw new Error('Expected a regular sample file');
+        }
+        const header = Buffer.alloc(12);
+        const { bytesRead } = await file.read(header, 0, header.length, 0);
+        return bytesRead === header.length && completeWave(header, metadata.size);
+    } finally {
+        await file.close();
     }
 }

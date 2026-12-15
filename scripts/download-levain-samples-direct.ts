@@ -13,11 +13,16 @@
  *   SOURDAW_ALLOW_PUBLIC_SAMPLE_DOWNLOAD=1 node scripts/download-levain-samples-direct.ts
  */
 
-import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { publishDownload, readExistingArticulations, recordedFiles } from './levainDownloadFiles.ts';
+import {
+    completeWave,
+    hasCompleteSample,
+    publishDownload,
+    readExistingArticulations,
+    recordedFiles,
+} from './levainDownloadFiles.ts';
 import { LEVAIN_SOURCE } from './levainSource.ts';
 
 const VSCO_REVISION = LEVAIN_SOURCE.revision;
@@ -149,8 +154,15 @@ function parseFilename(filename: string) {
 
 // ─── Download one file ───────────────────────────────────────────────────
 
+async function allSamplesCached(directory: string, files: Set<string>): Promise<boolean> {
+    for (const file of files) {
+        if (!(await hasCompleteSample(join(directory, file)))) return false;
+    }
+    return true;
+}
+
 async function download(remotePath: string, localPath: string) {
-    if (existsSync(localPath)) {
+    if (await hasCompleteSample(localPath)) {
         return 'cached';
     }
     const encoded = remotePath.split('/').map(encodeURIComponent).join('/');
@@ -160,12 +172,7 @@ async function download(remotePath: string, localPath: string) {
         throw new Error(`${res.status} ${url}`);
     }
     const sample = Buffer.from(await res.arrayBuffer());
-    if (
-        sample.length < 44 ||
-        sample.toString('ascii', 0, 4) !== 'RIFF' ||
-        sample.toString('ascii', 8, 12) !== 'WAVE' ||
-        sample.readUInt32LE(4) + 8 !== sample.length
-    ) {
+    if (!completeWave(sample, sample.length)) {
         throw new Error('Incomplete or invalid WAV response');
     }
     await publishDownload(localPath, sample);
@@ -538,7 +545,7 @@ async function main() {
                     incomplete = true;
                     continue;
                 }
-                if (current.size === expected.size && [...current].every((file) => existsSync(join(outDir, file)))) {
+                if (current.size === expected.size && (await allSamplesCached(outDir, current))) {
                     continue;
                 }
             }
