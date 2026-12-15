@@ -55,6 +55,22 @@ const noActionHistoryMetadataPort = {
     clear: () => undefined,
 };
 
+type MockAudioParam = {
+    value: number;
+    setValueAtTime?: (...args: unknown[]) => unknown;
+    setTargetAtTime?: (...args: unknown[]) => unknown;
+    linearRampToValueAtTime?: (...args: unknown[]) => unknown;
+};
+
+function isMockAudioParam(value: unknown): value is MockAudioParam {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        typeof Reflect.get(value, 'value') === 'number' &&
+        typeof Reflect.get(value, 'setValueAtTime') === 'function'
+    );
+}
+
 describe('send bus master routing integration', () => {
     const originalContextProperties = Object.getOwnPropertyDescriptors(audioEngine.context);
     let edges: Map<object, Set<unknown>>;
@@ -93,7 +109,7 @@ describe('send bus master routing integration', () => {
             const createNode = freshContext[method] as (...args: unknown[]) => Record<string, unknown>;
             platform[method] = (...args: unknown[]) => {
                 const node = createNode(...args);
-                if (node && typeof node.connect === 'function' && typeof node.disconnect === 'function') {
+                if (typeof node.connect === 'function' && typeof node.disconnect === 'function') {
                     const prevConnect = node.connect as (
                         destination: AudioNode | AudioParam,
                         output?: number,
@@ -124,20 +140,19 @@ describe('send bus master routing integration', () => {
 
                     for (const propName of Object.getOwnPropertyNames(node)) {
                         const param = node[propName];
-                        if (param && typeof param === 'object' && 'setValueAtTime' in param) {
-                            const audioParam = param as Record<string, unknown> & { value: number };
+                        if (isMockAudioParam(param)) {
                             for (const paramMethod of [
                                 'setValueAtTime',
                                 'setTargetAtTime',
                                 'linearRampToValueAtTime',
                             ] as const) {
-                                const prevParamMethod = audioParam[paramMethod];
+                                const prevParamMethod = param[paramMethod];
                                 if (typeof prevParamMethod === 'function') {
-                                    audioParam[paramMethod] = (...paramArgs: unknown[]) => {
+                                    param[paramMethod] = (...paramArgs: unknown[]) => {
                                         if (typeof paramArgs[0] === 'number') {
-                                            audioParam.value = paramArgs[0];
+                                            param.value = paramArgs[0];
                                         }
-                                        return (prevParamMethod as (...a: unknown[]) => unknown)(...paramArgs);
+                                        return prevParamMethod(...paramArgs);
                                     };
                                 }
                             }
