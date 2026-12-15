@@ -2443,7 +2443,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 execution.isCurrent() &&
                 projectionGeneration === generation &&
                 acceptedAuthorityEpoch === conflictAuthorityEpoch,
-            trustProvenanceBaseOnReplay: true,
+            trustProvenanceBaseOnReplay: false,
             shouldAdvanceRevision: (candidate) => candidate.revision > priorCommittedCacheRevision,
         });
     };
@@ -3301,13 +3301,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             // projection bridge, and bled the previous project's cache into a
             // fresh document.
             if (cachedValue !== null && hydrateMissing) {
-                const priorCommittedSetRevision = committedSetRevision;
+                const authorityRevision = ++nextRevision;
                 const initialActivePendings = selectActivePendingWrites(
                     pendingWritesByOwner.values(),
-                    priorCommittedSetRevision
+                    authorityRevision
                 );
                 const priorCommittedCacheRevision = committedCacheRevision;
-                const authorityRevision = ++nextRevision;
                 let missingInboundPurpose: 'baseline' | 'visible' = 'visible';
                 if (initialActivePendings.length > 0) {
                     missingInboundPurpose = 'baseline';
@@ -3320,10 +3319,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 if (!isCurrentProjection()) {
                     return false;
                 }
-                const activePendings = selectActivePendingWrites(
-                    pendingWritesByOwner.values(),
-                    priorCommittedSetRevision
-                );
+                const activePendings = selectActivePendingWrites(pendingWritesByOwner.values(), authorityRevision);
                 if (activePendings.length === 0 && JSON.stringify(cachedValue) === JSON.stringify(missingValue)) {
                     lastHydratedHeads = null;
                     return false;
