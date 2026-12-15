@@ -56,4 +56,22 @@ describe('restoreLoopRegion', () => {
 
         expect(updateTransportState).not.toHaveBeenCalled();
     });
+
+    it('returns conflict without writing when live transport state already matches replacement (diverged from expected)', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 0,
+            loopEnd: 0,
+            isLooping: false,
+        });
+
+        expect(
+            restoreLoopRegion({
+                expected: { loopStart: 4, loopEnd: 12, isLooping: false },
+                replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(updateTransportState).not.toHaveBeenCalled();
+    });
 });

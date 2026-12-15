@@ -5685,19 +5685,9 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/handlers/track/setSoloSafe.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/handlers/track/soloTrack.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 5
-        }
-    },
-    "src/modules/Arrangement/handlers/track/toggleSoloSafe.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/trackAlternative/handleCreateTrackAlternative.ts": {
@@ -11870,11 +11860,6 @@
             "count": 1
         }
     },
-    "src/modules/Command/useCases/getInternalUndoSessionReplayContracts.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Command/useCases/getProjectCommandBatchIdempotencyCheckpoint.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
@@ -17947,11 +17932,6 @@
     "src/modules/Transport/useCases/transportControls/__tests__/setCountInBars.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
-        }
-    },
-    "src/modules/Transport/useCases/transportControls/__tests__/setLoopRegion.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
         }
     },
     "src/modules/Transport/useCases/transportControls/__tests__/setPreRollBars.spec.ts": {

@@ -262,14 +262,14 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
         const bindings = new Map<string, TSESTree.Node>();
         const reexports = new Map<string, { resolvedPath: string; exportedName: string }>();
 
-        function recordStatementBindings(stmt: TSESTree.Statement): void {
+        function recordStatementBindings(stmt: TSESTree.Statement | TSESTree.NamedExportDeclarations): void {
             if (stmt.type === AST_NODE_TYPES.VariableDeclaration) {
                 for (const decl of stmt.declarations) {
                     if (decl.id.type === AST_NODE_TYPES.Identifier && decl.init) {
                         bindings.set(decl.id.name, decl.init);
                     }
                 }
-            } else if (stmt.type === AST_NODE_TYPES.FunctionDeclaration) {
+            } else if (stmt.type === AST_NODE_TYPES.FunctionDeclaration && stmt.id) {
                 bindings.set(stmt.id.name, stmt);
             }
         }
@@ -295,7 +295,11 @@ function createAstCensusAnalyzer(virtualFiles?: ReadonlyMap<string, string>) {
                 if (stmt.exportKind === 'type') {
                     continue;
                 }
-                if (stmt.declaration) {
+                if (
+                    stmt.declaration &&
+                    (stmt.declaration.type === AST_NODE_TYPES.VariableDeclaration ||
+                        stmt.declaration.type === AST_NODE_TYPES.FunctionDeclaration)
+                ) {
                     recordStatementBindings(stmt.declaration);
                 } else if (stmt.source) {
                     const resolvedPath = resolveRelativeTsPath(filePath, stmt.source.value);
@@ -939,7 +943,7 @@ describe('command describe replay census and mutation self-test', () => {
         );
         const setLoopEntry: HandlerSessionActionEntry = {
             action: setLoopAction,
-            inverseAction: setLoopDesc.inverseAction,
+            inverseAction: setLoopDesc.inverseAction ?? null,
             redoAction: setLoopDesc.redoAction,
         };
         expect(getExecutableCommandRegistration('setLoopRegion').sessionEntryValidator?.(setLoopEntry)).toBe(true);
@@ -949,7 +953,7 @@ describe('command describe replay census and mutation self-test', () => {
         expect(setLoopEnabledDesc.inverseAction?.type).toBe('restoreLoopRegion');
         const setLoopEnabledEntry: HandlerSessionActionEntry = {
             action: setLoopEnabledAction,
-            inverseAction: setLoopEnabledDesc.inverseAction,
+            inverseAction: setLoopEnabledDesc.inverseAction ?? null,
             redoAction: setLoopEnabledDesc.redoAction,
         };
         expect(getExecutableCommandRegistration('setLoopEnabled').sessionEntryValidator?.(setLoopEnabledEntry)).toBe(
@@ -961,7 +965,7 @@ describe('command describe replay census and mutation self-test', () => {
         expect(toggleLoopDesc.inverseAction?.type).toBe('restoreLoopRegion');
         const toggleLoopEntry: HandlerSessionActionEntry = {
             action: toggleLoopAction,
-            inverseAction: toggleLoopDesc.inverseAction,
+            inverseAction: toggleLoopDesc.inverseAction ?? null,
             redoAction: toggleLoopDesc.redoAction,
         };
         expect(contractsByType.get('toggleLoop')?.validateEntry?.(toggleLoopEntry)).toBe(true);
@@ -974,7 +978,7 @@ describe('command describe replay census and mutation self-test', () => {
         );
         const setSoloSafeEntry: HandlerSessionActionEntry = {
             action: setSoloSafeAction,
-            inverseAction: setSoloSafeDesc.inverseAction,
+            inverseAction: setSoloSafeDesc.inverseAction ?? null,
             redoAction: setSoloSafeDesc.redoAction,
         };
         expect(getExecutableCommandRegistration('setSoloSafe').sessionEntryValidator?.(setSoloSafeEntry)).toBe(true);
@@ -984,7 +988,7 @@ describe('command describe replay census and mutation self-test', () => {
         expect(toggleSoloSafeDesc.inverseAction?.type).toBe('restoreSoloSafe');
         const toggleSoloSafeEntry: HandlerSessionActionEntry = {
             action: toggleSoloSafeAction,
-            inverseAction: toggleSoloSafeDesc.inverseAction,
+            inverseAction: toggleSoloSafeDesc.inverseAction ?? null,
             redoAction: toggleSoloSafeDesc.redoAction,
         };
         expect(contractsByType.get('toggleSoloSafe')?.validateEntry?.(toggleSoloSafeEntry)).toBe(true);

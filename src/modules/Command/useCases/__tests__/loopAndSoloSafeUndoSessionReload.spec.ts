@@ -30,6 +30,7 @@ import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -57,6 +58,11 @@ type NotificationEvents = {
     'ui.confirm': ConfirmPayload;
     'ui.prompt': PromptPayload;
 };
+
+function patchTransportState(patch: Partial<typeof defaultTransportState>): void {
+    const baseTransport = transportStore.value ?? defaultTransportState;
+    transportStore.set({ ...baseTransport, ...patch });
+}
 
 function primeProject(): void {
     const track = {
@@ -110,13 +116,13 @@ function savedPastTypes(): string[] {
     });
 }
 
-function reloadSavedProject(rewrite?: (saved: any) => any): string[] {
+function reloadSavedProject(rewrite?: (saved: unknown) => unknown): string[] {
     flushAutomergeStorageWrites();
     stampSessionUndoWitness();
     if (rewrite) {
         const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
         if (raw) {
-            const parsed = JSON.parse(raw);
+            const parsed: unknown = JSON.parse(raw);
             const rewritten = rewrite(parsed);
             sessionStorage.setItem(UNDO_SESSION_KEY, JSON.stringify(rewritten));
         }
@@ -202,10 +208,30 @@ describe('loop and soloSafe undo entries in session reload', () => {
         }
     });
 
-    it.each([
+    type ReloadUndoRow = {
+        name: string;
+        initialState:
+            | { kind: 'transport'; loopStart: number; loopEnd: number; isLooping: boolean }
+            | { kind: 'track'; soloSafe: boolean };
+        action: AppAction;
+        forward: string;
+        checkState: () => Record<string, unknown>;
+        expectedInitial: Record<string, unknown>;
+        expectedChanged: Record<string, unknown>;
+    };
+
+    type TamperRow = {
+        name: string;
+        initialTransport: { loopStart: number; loopEnd: number; isLooping: boolean } | undefined;
+        action: AppAction;
+        expectedForward: string;
+        tamper: (entry: Record<string, unknown>) => Record<string, unknown>;
+    };
+
+    it.each<ReloadUndoRow>([
         {
             name: 'setLoopRegion from empty',
-            initialState: { loopStart: 0, loopEnd: 0, isLooping: false },
+            initialState: { kind: 'transport', loopStart: 0, loopEnd: 0, isLooping: false },
             action: { type: 'setLoopRegion', payload: { startBeat: 4, endBeat: 12 } },
             forward: 'setLoopRegion',
             checkState: () => ({
@@ -218,7 +244,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'setLoopRegion preserving isLooping',
-            initialState: { loopStart: 2, loopEnd: 6, isLooping: true },
+            initialState: { kind: 'transport', loopStart: 2, loopEnd: 6, isLooping: true },
             action: { type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 16 } },
             forward: 'setLoopRegion',
             checkState: () => ({
@@ -231,7 +257,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'setLoopRegion equal beats clearing active isLooping',
-            initialState: { loopStart: 4, loopEnd: 12, isLooping: true },
+            initialState: { kind: 'transport', loopStart: 4, loopEnd: 12, isLooping: true },
             action: { type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 8 } },
             forward: 'setLoopRegion',
             checkState: () => ({
@@ -244,7 +270,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'setLoopRegion both-negative beats clearing active isLooping',
-            initialState: { loopStart: 4, loopEnd: 12, isLooping: true },
+            initialState: { kind: 'transport', loopStart: 4, loopEnd: 12, isLooping: true },
             action: { type: 'setLoopRegion', payload: { startBeat: -8, endBeat: -4 } },
             forward: 'setLoopRegion',
             checkState: () => ({
@@ -257,7 +283,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'setLoopEnabled on empty region',
-            initialState: { loopStart: 0, loopEnd: 0, isLooping: false },
+            initialState: { kind: 'transport', loopStart: 0, loopEnd: 0, isLooping: false },
             action: { type: 'setLoopEnabled', payload: { enabled: true } },
             forward: 'setLoopEnabled',
             checkState: () => ({
@@ -270,7 +296,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'toggleLoop from empty',
-            initialState: { loopStart: 0, loopEnd: 0, isLooping: false },
+            initialState: { kind: 'transport', loopStart: 0, loopEnd: 0, isLooping: false },
             action: { type: 'toggleLoop', payload: undefined },
             forward: 'toggleLoop',
             checkState: () => ({
@@ -283,7 +309,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'toggleLoop from active looping',
-            initialState: { loopStart: 4, loopEnd: 12, isLooping: true },
+            initialState: { kind: 'transport', loopStart: 4, loopEnd: 12, isLooping: true },
             action: { type: 'toggleLoop', payload: undefined },
             forward: 'toggleLoop',
             checkState: () => ({
@@ -296,7 +322,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'setSoloSafe false to true',
-            initialState: { soloSafe: false },
+            initialState: { kind: 'track', soloSafe: false },
             action: { type: 'setSoloSafe', payload: { trackId: TRACK_ID, soloSafe: true } },
             forward: 'setSoloSafe',
             checkState: () => ({ soloSafe: getSoloSafe() }),
@@ -305,7 +331,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'setSoloSafe true to false',
-            initialState: { soloSafe: true },
+            initialState: { kind: 'track', soloSafe: true },
             action: { type: 'setSoloSafe', payload: { trackId: TRACK_ID, soloSafe: false } },
             forward: 'setSoloSafe',
             checkState: () => ({ soloSafe: getSoloSafe() }),
@@ -314,7 +340,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
         },
         {
             name: 'toggleSoloSafe false to true',
-            initialState: { soloSafe: false },
+            initialState: { kind: 'track', soloSafe: false },
             action: { type: 'toggleSoloSafe', payload: { trackId: TRACK_ID } },
             forward: 'toggleSoloSafe',
             checkState: () => ({ soloSafe: getSoloSafe() }),
@@ -325,15 +351,13 @@ describe('loop and soloSafe undo entries in session reload', () => {
         'restores, undoes and redoes $name behind an older edit',
         async ({ initialState, action, forward, checkState, expectedInitial, expectedChanged }) => {
             primeProject();
-            if ('loopStart' in initialState) {
-                transportStore.set({
-                    ...transportStore.value!,
+            if (initialState.kind === 'transport') {
+                patchTransportState({
                     loopStart: initialState.loopStart,
                     loopEnd: initialState.loopEnd,
                     isLooping: initialState.isLooping,
                 });
-            }
-            if ('soloSafe' in initialState) {
+            } else {
                 const tracks = trackStore.value?.tracks ?? [];
                 trackStore.set({
                     tracks: tracks.map((t) => (t.id === TRACK_ID ? { ...t, soloSafe: initialState.soloSafe } : t)),
@@ -345,7 +369,8 @@ describe('loop and soloSafe undo entries in session reload', () => {
             const originalColor = vocalColor();
 
             await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#ff5500' } });
-            await executeAppAction(structuredClone(action));
+            const clonedAction: AppAction = structuredClone(action);
+            await executeAppAction(clonedAction);
             expect(checkState()).toEqual(expectedChanged);
 
             const savedTypes = reloadSavedProject();
@@ -367,13 +392,13 @@ describe('loop and soloSafe undo entries in session reload', () => {
         }
     );
 
-    it.each([
+    it.each<TamperRow>([
         {
             name: 'setLoopRegion with invalid bounds',
             initialTransport: undefined,
             action: { type: 'setLoopRegion', payload: { startBeat: 4, endBeat: 12 } },
             expectedForward: 'setLoopRegion',
-            tamper: (entry: any) => ({
+            tamper: (entry) => ({
                 ...entry,
                 inverseAction: {
                     type: 'restoreLoopRegion',
@@ -389,7 +414,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
             initialTransport: { loopStart: 0, loopEnd: 4, isLooping: true },
             action: { type: 'setLoopEnabled', payload: { enabled: false } },
             expectedForward: 'setLoopEnabled',
-            tamper: (entry: any) => ({
+            tamper: (entry) => ({
                 ...entry,
                 inverseAction: {
                     type: 'restoreLoopRegion',
@@ -405,7 +430,7 @@ describe('loop and soloSafe undo entries in session reload', () => {
             initialTransport: undefined,
             action: { type: 'setSoloSafe', payload: { trackId: TRACK_ID, soloSafe: true } },
             expectedForward: 'setSoloSafe',
-            tamper: (entry: any) => ({
+            tamper: (entry) => ({
                 ...entry,
                 inverseAction: {
                     type: 'restoreSoloSafe',
@@ -418,13 +443,14 @@ describe('loop and soloSafe undo entries in session reload', () => {
         async ({ initialTransport, action, expectedForward, tamper }) => {
             primeProject();
             if (initialTransport) {
-                transportStore.set({ ...transportStore.value!, ...initialTransport });
+                patchTransportState(initialTransport);
             }
             flushAutomergeStorageWrites();
             reconcile();
 
             await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#ff5500' } });
-            await executeAppAction(structuredClone(action));
+            const clonedAction: AppAction = structuredClone(action);
+            await executeAppAction(clonedAction);
             await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#0000ff' } });
 
             expect(pastTypes()).toEqual(['setTrackColor', expectedForward, 'setTrackColor']);
@@ -477,5 +503,28 @@ describe('loop and soloSafe undo entries in session reload', () => {
         expect(result.headConsumed).toBe(false);
         expect(getSoloSafe()).toBe(false);
         expect(pastTypes()).toEqual(['setTrackColor', 'setSoloSafe']);
+    });
+
+    it('conflicts on post-reload undo when a peer reverted loop region to the replacement value', async () => {
+        primeProject();
+        flushAutomergeStorageWrites();
+        reconcile();
+
+        await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#ff5500' } });
+        await executeAppAction({ type: 'setLoopRegion', payload: { startBeat: 4, endBeat: 12 } });
+
+        const savedTypes = reloadSavedProject();
+        expect(savedTypes).toEqual(['setTrackColor', 'setLoopRegion']);
+        expect(pastTypes()).toEqual(['setTrackColor', 'setLoopRegion']);
+        expect(transportStore.value).toMatchObject({ loopStart: 4, loopEnd: 12, isLooping: false });
+
+        // Simulate a collaborator reverting transport back to { loopStart: 0, loopEnd: 0, isLooping: false }.
+        patchTransportState({ loopStart: 0, loopEnd: 0, isLooping: false });
+        flushAutomergeStorageWrites();
+
+        const result = await undo();
+        expect(result.headConsumed).toBe(false);
+        expect(transportStore.value).toMatchObject({ loopStart: 0, loopEnd: 0, isLooping: false });
+        expect(pastTypes()).toEqual(['setTrackColor', 'setLoopRegion']);
     });
 });
