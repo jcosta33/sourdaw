@@ -1110,5 +1110,181 @@ describe('Native MIDI teardown lifecycle integration', () => {
             expect(harness.notificationEmitMock).not.toHaveBeenCalled();
             expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
         });
+
+        it('unlistens and clears an installed nativeEventUnlisten when destroyWebMidi runs with getNativeMode() false', async () => {
+            const msgUnlisten = vi.fn();
+            const portsUnlisten = vi.fn();
+            let capturedMsgHandler: DesktopEventHandler | undefined;
+
+            desktopInvokeMock.mockImplementation((command) => {
+                if (command === 'list_midi_inputs') {
+                    return Promise.resolve([{ index: 0, id: 'port-1', name: 'Port 1' }]);
+                }
+                if (command === 'open_midi_input') {
+                    return Promise.resolve('Port 1');
+                }
+                return Promise.resolve(undefined);
+            });
+            desktopListenMock.mockImplementation((event, handler) => {
+                if (event === 'midi-ports-changed') {
+                    return Promise.resolve(portsUnlisten);
+                }
+                if (event === 'midi-message') {
+                    capturedMsgHandler = handler;
+                    return Promise.resolve(msgUnlisten);
+                }
+                return Promise.resolve(() => {});
+            });
+
+            const onMidiMessage = vi.fn();
+            expect(await harness.initWebMidi({ onMidiMessage })).toBe(true);
+            await vi.waitFor(() => expect(harness.webMidiRuntime.nativeEventUnlisten).toBe(msgUnlisten));
+
+            harness.setNativeMode(false);
+            teardownMidi(harness);
+
+            expect(msgUnlisten).toHaveBeenCalledOnce();
+            expect(portsUnlisten).toHaveBeenCalledOnce();
+            expect(harness.webMidiRuntime.nativeEventUnlisten).toBeNull();
+
+            capturedMsgHandler?.({ event: 'midi-message', payload: { data: [144, 60, 127] } });
+            expect(onMidiMessage).not.toHaveBeenCalled();
+        });
+
+        it('unlistens and clears an installed nativeEventUnlisten on re-entrant initWebMidi returning 0 ports', async () => {
+            const firstMsgUnlisten = vi.fn();
+            let capturedFirstMsgHandler: DesktopEventHandler | undefined;
+
+            desktopInvokeMock.mockImplementation((command) => {
+                if (command === 'list_midi_inputs') {
+                    return Promise.resolve([{ index: 0, id: 'port-1', name: 'Port 1' }]);
+                }
+                if (command === 'open_midi_input') {
+                    return Promise.resolve('Port 1');
+                }
+                return Promise.resolve(undefined);
+            });
+            desktopListenMock.mockImplementation((event, handler) => {
+                if (event === 'midi-message') {
+                    capturedFirstMsgHandler = handler;
+                    return Promise.resolve(firstMsgUnlisten);
+                }
+                return Promise.resolve(() => {});
+            });
+
+            const firstOnMidiMessage = vi.fn();
+            expect(await harness.initWebMidi({ onMidiMessage: firstOnMidiMessage })).toBe(true);
+            await vi.waitFor(() => expect(harness.webMidiRuntime.nativeEventUnlisten).toBe(firstMsgUnlisten));
+
+            desktopInvokeMock.mockImplementation((command) => {
+                if (command === 'list_midi_inputs') {
+                    return Promise.resolve([]);
+                }
+                return Promise.resolve(undefined);
+            });
+
+            expect(await harness.initWebMidi({ onMidiMessage: vi.fn() })).toBe(true);
+
+            expect(firstMsgUnlisten).toHaveBeenCalledOnce();
+            expect(harness.webMidiRuntime.nativeEventUnlisten).toBeNull();
+
+            capturedFirstMsgHandler?.({ event: 'midi-message', payload: { data: [144, 60, 127] } });
+            expect(firstOnMidiMessage).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('6. Overlapping explicit selectMidiInput vs watcher tick and initWebMidi', () => {
+        it('does not let a superseded onPortsChangedTick overwrite an explicit selectMidiInput that completed first', async () => {
+            localStorage.setItem(NATIVE_STORAGE_KEY, 'pref-id');
+            let capturedPortsHandler: DesktopEventHandler | undefined;
+
+            desktopInvokeMock.mockImplementation((command) => {
+                if (command === 'list_midi_inputs') {
+                    return Promise.resolve([{ index: 0, id: 'standin', name: 'StandIn' }]);
+                }
+                if (command === 'open_midi_input') {
+                    return Promise.resolve('StandIn');
+                }
+                return Promise.resolve(undefined);
+            });
+            desktopListenMock.mockImplementation((event, handler) => {
+                if (event === 'midi-ports-changed') {
+                    capturedPortsHandler = handler;
+                }
+                return Promise.resolve(() => {});
+            });
+
+            expect(await harness.initWebMidi({ onMidiMessage: vi.fn() })).toBe(true);
+            await vi.waitFor(() =>
+                expect(desktopListenMock).toHaveBeenCalledWith('midi-ports-changed', expect.any(Function))
+            );
+
+            const tickOpenDeferred = deferred<string>();
+            desktopInvokeMock.mockImplementation((command, args) => {
+                if (command === 'list_midi_inputs') {
+                    return Promise.resolve([
+                        { index: 0, id: 'standin', name: 'StandIn' },
+                        { index: 1, id: 'pref-id', name: 'Preferred' },
+                        { index: 2, id: 'other-id', name: 'Other' },
+                    ]);
+                }
+                if (command === 'open_midi_input') {
+                    if (args?.portIndex === 1) {
+                        return tickOpenDeferred.promise;
+                    }
+                    return Promise.resolve('Other');
+                }
+                return Promise.resolve(undefined);
+            });
+
+            capturedPortsHandler?.({ event: 'midi-ports-changed', payload: null });
+            await vi.waitFor(() => expect(desktopInvokeMock).toHaveBeenCalledWith('open_midi_input', { portIndex: 1 }));
+
+            const otherOnMidiMessage = vi.fn();
+            harness.selectMidiInput({ deviceId: 'other-id', onMidiMessage: otherOnMidiMessage });
+            await vi.waitFor(() => expect(harness.webMidiStore.value?.selectedInputId).toBe('other-id'));
+            expect(localStorage.getItem(NATIVE_STORAGE_KEY)).toBe('other-id');
+
+            tickOpenDeferred.resolve('Preferred');
+            await settleMacrotaskTurn();
+
+            expect(harness.webMidiStore.value?.selectedInputId).toBe('other-id');
+            expect(harness.getState().selectedInputId).toBe('other-id');
+            expect(localStorage.getItem(NATIVE_STORAGE_KEY)).toBe('other-id');
+        });
+
+        it('does not let a superseded initWebMidi overwrite an explicit selectMidiInput that completed first', async () => {
+            const initOpenDeferred = deferred<string>();
+
+            desktopInvokeMock.mockImplementation((command, args) => {
+                if (command === 'list_midi_inputs') {
+                    return Promise.resolve([
+                        { index: 0, id: 'port-a', name: 'Port A' },
+                        { index: 1, id: 'port-b', name: 'Port B' },
+                    ]);
+                }
+                if (command === 'open_midi_input') {
+                    if (args?.portIndex === 0) {
+                        return initOpenDeferred.promise;
+                    }
+                    return Promise.resolve('Port B');
+                }
+                return Promise.resolve(undefined);
+            });
+
+            const initPromise = harness.initWebMidi({ onMidiMessage: vi.fn() });
+            await vi.waitFor(() => expect(desktopInvokeMock).toHaveBeenCalledWith('open_midi_input', { portIndex: 0 }));
+
+            harness.selectMidiInput({ deviceId: 'port-b', onMidiMessage: vi.fn() });
+            await vi.waitFor(() => expect(harness.webMidiStore.value?.selectedInputId).toBe('port-b'));
+            expect(localStorage.getItem(NATIVE_STORAGE_KEY)).toBe('port-b');
+
+            initOpenDeferred.resolve('Port A');
+            expect(await initPromise).toBe(true);
+
+            expect(harness.webMidiStore.value?.selectedInputId).toBe('port-b');
+            expect(harness.getState().selectedInputId).toBe('port-b');
+            expect(localStorage.getItem(NATIVE_STORAGE_KEY)).toBe('port-b');
+        });
     });
 });

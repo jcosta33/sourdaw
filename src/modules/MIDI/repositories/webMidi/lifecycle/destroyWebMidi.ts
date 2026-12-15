@@ -36,12 +36,13 @@ export function destroyWebMidi(input: {
     retireNativeMidiWork();
     detachActiveInput();
 
+    const unlisten = getNativeEventUnlisten();
+    if (unlisten) {
+        unlisten();
+        setNativeEventUnlisten(null);
+    }
+
     if (getNativeMode()) {
-        const unlisten = getNativeEventUnlisten();
-        if (unlisten) {
-            unlisten();
-            setNativeEventUnlisten(null);
-        }
         desktopInvoke('close_midi_input').catch(() => {});
         setNativeMode(false);
     }

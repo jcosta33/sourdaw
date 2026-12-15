@@ -5,12 +5,14 @@ import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 import { type MidiInputInfo, type WebMidiInputMessage } from '../../../models/WebMidiTypes';
 import { connectStoreProjection } from '../connectStoreProjection';
 import { getMidiAccess } from '../getMidiAccess';
+import { getNativeEventUnlisten } from '../getNativeEventUnlisten';
 import { getState } from '../getState';
 import { persistInputId } from '../persistInputId';
 import { readPersistedInputId } from '../readPersistedInputId';
 import { resetInputDeviceControllerState } from '../resetInputDeviceControllerState';
 import { NATIVE_IDENTITY_SCHEME, WEB_MIDI_IDENTITY_SCHEME } from '../selectedInputIdStorageKeys';
 import { setMidiAccess } from '../setMidiAccess';
+import { setNativeEventUnlisten } from '../setNativeEventUnlisten';
 import { setNativeMode } from '../setNativeMode';
 import { setState } from '../setState';
 import { webMidiRuntime } from '../state';
@@ -56,6 +58,11 @@ function isPermissionDenial(error: unknown): boolean {
 function claimInitGeneration(): number {
     webMidiRuntime.initGeneration += 1;
     retireNativeMidiWork();
+    const unlisten = getNativeEventUnlisten();
+    if (unlisten) {
+        unlisten();
+        setNativeEventUnlisten(null);
+    }
     return webMidiRuntime.initGeneration;
 }
 
@@ -196,23 +203,32 @@ type PortsChangedTickInput = {
     onMidiMessage: WebMidiMessageCallback;
 };
 
+let latestPortsTickSequence = 0;
+
+function isCurrentPortsTick(generation: number, tickSequence: number): boolean {
+    return generation === webMidiRuntime.portsListenerGeneration && tickSequence === latestPortsTickSequence;
+}
+
 /**
  * One `midi-ports-changed` tick. The event carries no payload — it is a tick,
  * so this re-enumerates rather than trusting anything pushed with it.
  */
 async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTickInput): Promise<void> {
+    latestPortsTickSequence += 1;
+    const tickSequence = latestPortsTickSequence;
+
     let ports: NativeMidiPort[];
     try {
         ports = await listNativeMidiInputs();
     } catch (error) {
-        if (generation !== webMidiRuntime.portsListenerGeneration) {
+        if (!isCurrentPortsTick(generation, tickSequence)) {
             return;
         }
         logger.warn('[MIDI] Failed to enumerate MIDI inputs on port change:', error);
         return;
     }
-    if (generation !== webMidiRuntime.portsListenerGeneration) {
-        // A newer init or teardown retired the port surface.
+    if (!isCurrentPortsTick(generation, tickSequence)) {
+        // A newer init, teardown, or newer tick retired this port surface.
         return;
     }
 
@@ -226,13 +242,18 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
         const preferredPort = resolveNativeMidiPort(ports, preferredId);
         if (preferredPort) {
             setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
+            const selectPromise = selectMidiInputNative({
+                portIndex: preferredPort.portIndex,
+                portName: preferredPort.name,
+                onMidiMessage,
+            });
+            const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
             try {
-                await selectMidiInputNative({
-                    portIndex: preferredPort.portIndex,
-                    portName: preferredPort.name,
-                    onMidiMessage,
-                });
-                if (generation !== webMidiRuntime.portsListenerGeneration) {
+                await selectPromise;
+                if (
+                    !isCurrentPortsTick(generation, tickSequence) ||
+                    expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+                ) {
                     return;
                 }
                 setState(
@@ -240,7 +261,10 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
                     { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME }
                 );
             } catch (error) {
-                if (generation !== webMidiRuntime.portsListenerGeneration) {
+                if (
+                    !isCurrentPortsTick(generation, tickSequence) ||
+                    expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+                ) {
                     return;
                 }
                 logger.warn('[MIDI] Failed to restore replugged MIDI input:', error);
@@ -269,13 +293,18 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
         return;
     }
 
+    const selectPromise = selectMidiInputNative({
+        portIndex: standIn.portIndex,
+        portName: standIn.name,
+        onMidiMessage,
+    });
+    const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
     try {
-        await selectMidiInputNative({
-            portIndex: standIn.portIndex,
-            portName: standIn.name,
-            onMidiMessage,
-        });
-        if (generation !== webMidiRuntime.portsListenerGeneration) {
+        await selectPromise;
+        if (
+            !isCurrentPortsTick(generation, tickSequence) ||
+            expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+        ) {
             return;
         }
         // Session-only stand-in: the user still prefers the device that was
@@ -290,7 +319,10 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
             { persistSelection: false }
         );
     } catch (error) {
-        if (generation !== webMidiRuntime.portsListenerGeneration) {
+        if (
+            !isCurrentPortsTick(generation, tickSequence) ||
+            expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+        ) {
             return;
         }
         // The fresh enumeration is still news the picker must show even when
@@ -407,6 +439,9 @@ export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<
                 enumerationError: null,
                 enumerationCompleted: true,
             });
+            if (!isCurrentInit(initGeneration)) {
+                return false;
+            }
             void registerPortsChangedListener(onMidiMessage);
 
             if (ports.length > 0) {
@@ -425,14 +460,19 @@ export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<
                 const targetId = savedId ?? state.selectedInputId ?? fallbackPort.id;
                 const targetPort = resolveNativeMidiPort(ports, targetId) ?? fallbackPort;
                 settleLegacyPersistedId(savedId, ports, fallbackPort);
+                const selectPromise = selectMidiInputNative({
+                    portIndex: targetPort.portIndex,
+                    portName: targetPort.name,
+                    onMidiMessage,
+                });
+                const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
                 try {
-                    await selectMidiInputNative({
-                        portIndex: targetPort.portIndex,
-                        portName: targetPort.name,
-                        onMidiMessage,
-                    });
+                    await selectPromise;
                     if (!isCurrentInit(initGeneration)) {
                         return false;
+                    }
+                    if (expectedSelectionGeneration !== webMidiRuntime.selectionGeneration) {
+                        return true;
                     }
                     // Never persist from init — same rule as the Web MIDI path.
                     // The one exception is `settleLegacyPersistedId` above: a
@@ -443,6 +483,9 @@ export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<
                 } catch (error) {
                     if (!isCurrentInit(initGeneration)) {
                         return false;
+                    }
+                    if (expectedSelectionGeneration !== webMidiRuntime.selectionGeneration) {
+                        return true;
                     }
                     // The enumeration succeeded and is already published; one
                     // port that refused to open must not take the whole MIDI
