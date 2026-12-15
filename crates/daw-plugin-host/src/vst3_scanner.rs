@@ -647,39 +647,68 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn read_metadata_from_module_info_refuses_symlinked_moduleinfo_json() {
+    fn canonical_temp_dir(test_name: &str) -> std::path::PathBuf {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("system clock after unix epoch")
             .as_nanos();
-        let temp = std::env::temp_dir().join(format!(
-            "sourdaw-vst3-moduleinfo-symlink-{}-{nanos}",
+        let path = std::env::temp_dir().join(format!(
+            "sourdaw-vst3-{test_name}-{}-{nanos}",
             std::process::id()
         ));
+        std::fs::create_dir_all(&path).expect("temp dir created");
+        std::fs::canonicalize(&path).expect("temp dir canonicalized")
+    }
+
+    fn module_info_json(vendor: &str) -> String {
+        format!(
+            r#"{{
+                "Factory Info": {{ "Vendor": "{vendor}" }},
+                "Classes": [
+                    {{
+                        "CID": "1234567890abcdef1234567890abcdef",
+                        "Category": "Audio Module Class",
+                        "Name": "Fixture Reverb",
+                        "Version": "1.0.0",
+                        "Sub Categories": [ "Fx" ]
+                    }}
+                ]
+            }}"#
+        )
+    }
+
+    #[test]
+    fn read_metadata_from_module_info_reads_non_symlinked_moduleinfo_json() {
+        let temp = canonical_temp_dir("moduleinfo-plain");
+        let bundle = temp.join("Bundle.vst3");
+        let resources = bundle.join("Contents").join("Resources");
+        std::fs::create_dir_all(&resources).expect("resources created");
+        std::fs::write(
+            resources.join("moduleinfo.json"),
+            module_info_json("Real Vendor"),
+        )
+        .expect("moduleinfo written");
+
+        let metadata = read_metadata_from_module_info(&bundle);
+        let _ = std::fs::remove_dir_all(&temp);
+
+        let metadata = metadata.expect("non-symlinked moduleinfo.json must load");
+        assert_eq!(metadata.vendor, "Real Vendor");
+        assert_eq!(metadata.class_id, "1234567890ABCDEF1234567890ABCDEF");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_metadata_from_module_info_refuses_symlinked_moduleinfo_json() {
+        let temp = canonical_temp_dir("moduleinfo-leaf-symlink");
         let bundle = temp.join("Bundle.vst3");
         let resources = bundle.join("Contents").join("Resources");
         let outside = temp.join("outside");
         std::fs::create_dir_all(&resources).expect("resources created");
         std::fs::create_dir_all(&outside).expect("outside created");
         let outside_info = outside.join("moduleinfo.json");
-        std::fs::write(
-            &outside_info,
-            r#"{
-                "Factory Info": { "Vendor": "Outside Vendor" },
-                "Classes": [
-                    {
-                        "CID": "1234567890abcdef1234567890abcdef",
-                        "Category": "Audio Module Class",
-                        "Name": "Outside Reverb",
-                        "Version": "1.0.0",
-                        "Sub Categories": [ "Fx" ]
-                    }
-                ]
-            }"#,
-        )
-        .expect("outside moduleinfo written");
+        std::fs::write(&outside_info, module_info_json("Outside Vendor"))
+            .expect("outside moduleinfo written");
         std::os::unix::fs::symlink(&outside_info, resources.join("moduleinfo.json"))
             .expect("moduleinfo symlinked");
 
@@ -687,5 +716,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
 
         assert!(metadata.is_none(), "{metadata:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_metadata_from_module_info_refuses_symlinked_intermediate_bundle_directories() {
+        let temp = canonical_temp_dir("moduleinfo-intermediate-symlink");
+        let outside_resources = temp.join("outside_resources").join("Resources");
+        std::fs::create_dir_all(&outside_resources).expect("outside resources created");
+        std::fs::write(
+            outside_resources.join("moduleinfo.json"),
+            module_info_json("Outside Vendor"),
+        )
+        .expect("outside resources moduleinfo written");
+
+        let resources_link_bundle = temp.join("ResourcesLink.vst3");
+        std::fs::create_dir_all(resources_link_bundle.join("Contents"))
+            .expect("resources link bundle contents created");
+        std::os::unix::fs::symlink(
+            &outside_resources,
+            resources_link_bundle.join("Contents").join("Resources"),
+        )
+        .expect("Contents/Resources symlinked");
+
+        let outside_contents = temp.join("outside_contents").join("Contents");
+        std::fs::create_dir_all(outside_contents.join("Resources"))
+            .expect("outside contents resources created");
+        std::fs::write(
+            outside_contents.join("Resources").join("moduleinfo.json"),
+            module_info_json("Outside Vendor"),
+        )
+        .expect("outside contents moduleinfo written");
+
+        let contents_link_bundle = temp.join("ContentsLink.vst3");
+        std::fs::create_dir_all(&contents_link_bundle).expect("contents link bundle created");
+        std::os::unix::fs::symlink(&outside_contents, contents_link_bundle.join("Contents"))
+            .expect("Contents symlinked");
+
+        let resources_link_metadata = read_metadata_from_module_info(&resources_link_bundle);
+        let contents_link_metadata = read_metadata_from_module_info(&contents_link_bundle);
+        let _ = std::fs::remove_dir_all(&temp);
+
+        assert!(
+            resources_link_metadata.is_none(),
+            "{resources_link_metadata:?}"
+        );
+        assert!(
+            contents_link_metadata.is_none(),
+            "{contents_link_metadata:?}"
+        );
     }
 }
