@@ -9,7 +9,9 @@ import { captureReferencePair } from '../desktopGrandBouleReferenceTap.ts';
 
 const directories: string[] = [];
 afterEach(() => {
-    for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+    for (const directory of directories.splice(0)) {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });
 
 function fixture(script: string) {

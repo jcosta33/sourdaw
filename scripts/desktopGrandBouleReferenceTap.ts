@@ -198,7 +198,9 @@ function readIndependentReturn(stream: Readable | null, deadline: number) {
     let invalid = false;
     stream?.setEncoding('utf8');
     stream?.on('data', (part: string) => {
-        if (invalid || observed) return;
+        if (invalid || observed) {
+            return;
+        }
         if (performance.now() > deadline) {
             invalid = true;
             return;
