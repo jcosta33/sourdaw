@@ -6,8 +6,11 @@ import {
 } from '#/modules/AudioEngine/useCases';
 
 import { type MidiFxTypeSnapshot } from '../../events/arrangementDeviceAppActions';
+import { type Track } from '../../models/Track';
+import { trackUsesEntityId } from '../../models/TrackUsesEntityId';
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { getTrackEligibility } from '../../stores/trackEligibility';
+import { getTrackStoreState } from '../getTrackStoreState';
 import { updateTrack } from '../updateTrack';
 
 type AddMidiFxOptions = {
@@ -55,6 +58,41 @@ function syncAddedMidiFxToEngine({
     }
 }
 
+function isMidiFxIdUnavailable(track: Partial<Track>, fxId: string): boolean {
+    if (fxId.length === 0 || trackUsesEntityId(track, fxId)) {
+        return true;
+    }
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    return tracks.some((candidate) => trackUsesEntityId(candidate, fxId));
+}
+
+function insertMidiFxOnTrack({
+    currentTrack,
+    fxId,
+    fxType,
+    name,
+    options,
+}: {
+    currentTrack: Track;
+    fxId: string;
+    fxType: MidiFxTypeSnapshot;
+    name: string | undefined;
+    options: AddMidiFxOptions | undefined;
+}): Track {
+    const nextMidiFx = [...(currentTrack.midiFx || [])];
+    const newFx = {
+        id: fxId,
+        name: name ?? fxType.toUpperCase(),
+        type: fxType,
+        bypassed: options?.bypassed ?? false,
+        parameterValues: options?.parameterValues ? structuredClone(options.parameterValues) : {},
+    };
+    const atIndex =
+        options?.atIndex === undefined ? nextMidiFx.length : Math.max(0, Math.min(nextMidiFx.length, options.atIndex));
+    nextMidiFx.splice(atIndex, 0, newFx);
+    return { ...currentTrack, midiFx: nextMidiFx };
+}
+
 export function addMidiFx(
     trackId: string,
     fxType: MidiFxTypeSnapshot,
@@ -66,29 +104,22 @@ export function addMidiFx(
         return false;
     }
     const fxId = options?.fxId ?? `midi-fx-${crypto.randomUUID().slice(0, 8)}`;
-    if (track.midiFx?.some((fx) => fx.id === fxId)) {
+    if (isMidiFxIdUnavailable(track, fxId)) {
         return false;
     }
 
-    updateTrack(trackId, (track) => {
-        if (track.kind !== 'midi' || track.midiFx?.some((fx) => fx.id === fxId)) {
-            return track;
+    let written = false;
+    updateTrack(trackId, (currentTrack) => {
+        if (currentTrack.kind !== 'midi' || isMidiFxIdUnavailable(currentTrack, fxId)) {
+            return currentTrack;
         }
-        const nextMidiFx = [...(track.midiFx || [])];
-        const newFx = {
-            id: fxId,
-            name: name ?? fxType.toUpperCase(),
-            type: fxType,
-            bypassed: options?.bypassed ?? false,
-            parameterValues: options?.parameterValues ? structuredClone(options.parameterValues) : {},
-        };
-        let atIndex = nextMidiFx.length;
-        if (options?.atIndex !== undefined) {
-            atIndex = Math.max(0, Math.min(nextMidiFx.length, options.atIndex));
-        }
-        nextMidiFx.splice(atIndex, 0, newFx);
-        return { ...track, midiFx: nextMidiFx };
+        written = true;
+        return insertMidiFxOnTrack({ currentTrack, fxId, fxType, name, options });
     });
+
+    if (!written) {
+        return false;
+    }
 
     syncAddedMidiFxToEngine({ logger, trackId, fxId, fxType, options });
 

@@ -9,6 +9,7 @@ import {
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type Track, trackStore } from '../../../stores/trackStore';
+import { addMidiFx } from '../../../useCases/device/addMidiFx';
 import { handleAddMidiFx } from '../handleAddMidiFx';
 import { handleBypassMidiFx } from '../handleBypassMidiFx';
 import { handleRemoveMidiFx } from '../handleRemoveMidiFx';
@@ -1018,6 +1019,160 @@ describe('midiFxHandlers', () => {
                     type: 'updateMidiFxParam',
                     payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.5, deleteParameter: true },
                 },
+            })
+        ).toBe(false);
+    });
+
+    it('rejects adding MIDI FX when fxId collides with another track midiFx ID', () => {
+        trackStore.set({
+            tracks: [
+                { ...baseTrack, id: 'track-1', midiFx: [] },
+                {
+                    ...baseTrack,
+                    id: 'track-2',
+                    name: 'Track 2',
+                    midiFx: [
+                        {
+                            id: 'fx-other',
+                            name: 'Arpeggiator',
+                            type: 'arp',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const snapshot = structuredClone(trackStore.value);
+        const action = {
+            type: 'addMidiFx' as const,
+            payload: { trackId: 'track-1', fxType: 'velocity' as const, fxId: 'fx-other' },
+        };
+
+        expect(addMidiFx('track-1', 'velocity', 'Velocity', { fxId: 'fx-other' })).toBe(false);
+        expect(trackStore.value).toEqual(snapshot);
+        expect(addMidiFxToStrip).not.toHaveBeenCalled();
+
+        expect(handleAddMidiFx.validate?.(action)).toBe(false);
+        expect(handleAddMidiFx.execute(action)).toEqual({ status: 'conflict' });
+        expect(trackStore.value).toEqual(snapshot);
+        expect(addMidiFxToStrip).not.toHaveBeenCalled();
+    });
+
+    it('rejects adding MIDI FX when fxId collides with another track device, clip, or track ID', () => {
+        trackStore.set({
+            tracks: [
+                { ...baseTrack, id: 'track-1', midiFx: [] },
+                {
+                    ...baseTrack,
+                    id: 'track-2',
+                    name: 'Track 2',
+                    devices: [
+                        {
+                            id: 'dev-other',
+                            name: 'Synth',
+                            type: 'builtin-synth',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                    ],
+                    clips: [
+                        {
+                            id: 'clip-other',
+                            trackId: 'track-2',
+                            name: 'Clip',
+                            startBeat: 0,
+                            endBeat: 4,
+                            type: 'midi',
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                            gain: 1,
+                            color: '#00ff00',
+                            locked: false,
+                            muted: false,
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const snapshot = structuredClone(trackStore.value);
+
+        for (const collidingId of ['dev-other', 'clip-other', 'track-2'] as const) {
+            const action = {
+                type: 'addMidiFx' as const,
+                payload: { trackId: 'track-1', fxType: 'velocity' as const, fxId: collidingId },
+            };
+
+            expect(addMidiFx('track-1', 'velocity', 'Velocity', { fxId: collidingId })).toBe(false);
+            expect(trackStore.value).toEqual(snapshot);
+            expect(handleAddMidiFx.validate?.(action)).toBe(false);
+            expect(handleAddMidiFx.execute(action)).toEqual({ status: 'conflict' });
+            expect(trackStore.value).toEqual(snapshot);
+        }
+
+        expect(addMidiFxToStrip).not.toHaveBeenCalled();
+    });
+
+    it('validates cross-track fxId uniqueness across multi-step batch actions using context', () => {
+        trackStore.set({
+            tracks: [
+                { ...baseTrack, id: 'track-1', midiFx: [] },
+                {
+                    ...baseTrack,
+                    id: 'track-2',
+                    name: 'Track 2',
+                    midiFx: [
+                        {
+                            id: 'fx-other',
+                            name: 'Arpeggiator',
+                            type: 'arp',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const duplicateInBatch: AppAction[] = [
+            { type: 'addMidiFx', payload: { trackId: 'track-2', fxType: 'arp', fxId: 'fx-batch' } },
+            { type: 'addMidiFx', payload: { trackId: 'track-1', fxType: 'velocity', fxId: 'fx-batch' } },
+        ];
+        expect(
+            handleAddMidiFx.validate?.(duplicateInBatch[1] as Extract<AppAction, { type: 'addMidiFx' }>, {
+                actions: duplicateInBatch,
+                actionIndex: 1,
+            })
+        ).toBe(false);
+
+        const reuseAfterRemove: AppAction[] = [
+            { type: 'removeMidiFx', payload: { trackId: 'track-2', fxId: 'fx-other' } },
+            { type: 'addMidiFx', payload: { trackId: 'track-1', fxType: 'velocity', fxId: 'fx-other' } },
+        ];
+        expect(
+            handleAddMidiFx.validate?.(reuseAfterRemove[1] as Extract<AppAction, { type: 'addMidiFx' }>, {
+                actions: reuseAfterRemove,
+                actionIndex: 1,
+            })
+        ).toBe(true);
+
+        const collideWithNewTrackMidiFx: AppAction[] = [
+            { type: 'addTrack', payload: { id: 'track-3', kind: 'midi' } },
+            { type: 'addMidiFx', payload: { trackId: 'track-3', fxType: 'arp', fxId: 'fx-new-track' } },
+            { type: 'addMidiFx', payload: { trackId: 'track-1', fxType: 'velocity', fxId: 'fx-new-track' } },
+        ];
+        expect(
+            handleAddMidiFx.validate?.(collideWithNewTrackMidiFx[2] as Extract<AppAction, { type: 'addMidiFx' }>, {
+                actions: collideWithNewTrackMidiFx,
+                actionIndex: 2,
             })
         ).toBe(false);
     });

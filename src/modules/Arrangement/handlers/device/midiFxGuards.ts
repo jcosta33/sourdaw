@@ -1,8 +1,9 @@
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type MidiFxSnapshot } from '../../events/arrangementDeviceAppActions';
 import { type MidiFxDevice, type Track } from '../../models/Track';
+import { trackUsesEntityId } from '../../models/TrackUsesEntityId';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
@@ -11,6 +12,49 @@ export function readMidiFxTargetTrack(trackId: string, context?: HandlerValidati
         return getPlannedTrackState(context, trackId);
     }
     return getTrackStoreState()?.tracks.find((track) => track.id === trackId) ?? null;
+}
+
+function extractCreatedTrackId(action: AppAction): string | undefined {
+    if (action.type === 'addTrack') {
+        return action.payload.id;
+    }
+    if (action.type === 'createBus') {
+        return action.payload.busId;
+    }
+    if (action.type === 'createFolder') {
+        return action.payload.folderTrackId;
+    }
+    if (action.type === 'duplicateTrack') {
+        return action.payload.targetTrackId;
+    }
+    if (action.type === 'restoreTrack') {
+        return action.payload.trackId;
+    }
+    return undefined;
+}
+
+function collectCandidateTrackIds(context: HandlerValidationContext): readonly string[] {
+    const ids = new Set<string>();
+    for (const track of getTrackStoreState()?.tracks ?? []) {
+        ids.add(track.id);
+    }
+    for (const action of context.actions.slice(0, context.actionIndex)) {
+        const createdId = extractCreatedTrackId(action);
+        if (createdId) {
+            ids.add(createdId);
+        }
+    }
+    return [...ids];
+}
+
+export function hasMidiFxIdCollision(fxId: string, context?: HandlerValidationContext): boolean {
+    if (!context) {
+        return (getTrackStoreState()?.tracks ?? []).some((track) => trackUsesEntityId(track, fxId));
+    }
+    return collectCandidateTrackIds(context).some((trackId) => {
+        const planned = getPlannedTrackState(context, trackId);
+        return planned !== null && trackUsesEntityId(planned, fxId);
+    });
 }
 
 export function findTargetMidiFx(track: Track | null, fxId: string): MidiFxDevice | undefined {

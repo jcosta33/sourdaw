@@ -3,10 +3,17 @@ import { type AppAction, type HandlerDescribeResult } from '#/utils/handlerContr
 
 import { type MidiFxSnapshot } from '../../events/arrangementDeviceAppActions';
 import { type Track } from '../../models/Track';
+import { trackUsesEntityId } from '../../models/TrackUsesEntityId';
 import { addMidiFx } from '../../useCases/device/addMidiFx';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { isStringArray, isValidMidiFxSnapshot, matchesExpectedMidiFxIds, readMidiFxTargetTrack } from './midiFxGuards';
+import {
+    hasMidiFxIdCollision,
+    isStringArray,
+    isValidMidiFxSnapshot,
+    matchesExpectedMidiFxIds,
+    readMidiFxTargetTrack,
+} from './midiFxGuards';
 
 type AddMidiFxAction = Extract<AppAction, { type: 'addMidiFx' }>;
 
@@ -125,7 +132,7 @@ function hasAddGuardConflict(action: AddMidiFxAction, track: Track | null, fxId:
             return true;
         }
     }
-    return Boolean(fxId && track && track.midiFx.some((fx) => fx.id === fxId));
+    return Boolean(fxId && ((track && trackUsesEntityId(track, fxId)) || hasMidiFxIdCollision(fxId)));
 }
 
 export const handleAddMidiFx = createHandler<'addMidiFx'>({
@@ -148,7 +155,7 @@ export const handleAddMidiFx = createHandler<'addMidiFx'>({
         if (!matchesExpectedMidiFxIds(track, action.payload.expectedMidiFxIds)) {
             return false;
         }
-        return !track.midiFx.some((fx) => fx.id === fxId);
+        return !hasMidiFxIdCollision(fxId, context);
     },
     validateSessionEntry: ({ action, inverseAction, redoAction }) => {
         if (
