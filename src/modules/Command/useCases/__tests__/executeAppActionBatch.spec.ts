@@ -27,6 +27,7 @@ import {
     fillUndoReplayPreparationPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { type UndoEntry } from '../../models/UndoEntry';
+import { clearActionReplayCapabilities, hasActionReplayCapability } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
@@ -176,6 +177,7 @@ describe('executeAppActionBatch', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         clearHandlerRegistry();
+        clearActionReplayCapabilities();
         configureAutomergeStoragePort(null);
         mocks.agentProjectRepairStateStore.value = null;
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
@@ -2060,4 +2062,65 @@ describe('executeAppActionBatch', () => {
             expect(onAmbiguousCommit).not.toHaveBeenCalled();
         }
     );
+
+    it('publishes replay authority, undo entry, macro recording, and afterCommit when onCommitted throws', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const afterCommit = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                describe: () => ({
+                    label: 'Set editing tool',
+                    inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+                }),
+                execute: () => ({ status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }),
+            }),
+        });
+
+        const result = await executeAppActionBatch([action], {
+            onCommitted: () => {
+                throw new Error('committed observer failed');
+            },
+        });
+
+        expect(result).toMatchObject({
+            status: 'committed-with-warning',
+            warningDetails: [expect.objectContaining({ kind: 'observer' })],
+        });
+        const entryId = mocks.recordActionHistoryMetadata.mock.calls[0]?.[0]?.id;
+        expect(entryId).toEqual(expect.any(String));
+        expect(hasActionReplayCapability(entryId!)).toBe(true);
+        expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledWith(action);
+        expect(afterCommit).toHaveBeenCalledOnce();
+    });
+
+    it('publishes replay authority, undo entry, and afterCommit with observer warning when recordAction throws', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const afterCommit = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                describe: () => ({
+                    label: 'Set editing tool',
+                    inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+                }),
+                execute: () => ({ status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }),
+            }),
+        });
+        mocks.recordAction.mockImplementationOnce(() => {
+            throw new Error('macro recording failed');
+        });
+
+        const result = await executeAppActionBatch([action]);
+
+        expect(result).toMatchObject({
+            status: 'committed-with-warning',
+            warningDetails: [expect.objectContaining({ kind: 'observer' })],
+        });
+        const entryId = mocks.recordActionHistoryMetadata.mock.calls[0]?.[0]?.id;
+        expect(entryId).toEqual(expect.any(String));
+        expect(hasActionReplayCapability(entryId!)).toBe(true);
+        expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
+        expect(afterCommit).toHaveBeenCalledOnce();
+    });
 });

@@ -24,8 +24,10 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
+import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { hasActionReplayCapability, registerActionReplayCapability } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { macroStore } from '../../stores/macroStore';
 import { undoStore } from '../../stores/undoStore';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
@@ -518,6 +520,70 @@ describe('command-owned durable history publication', () => {
             expect(undoStore.value?.past).toEqual([]);
             for (const id of entryIds) {
                 expect(getActionReplayStatus(id)).toEqual({ status: 'unavailable' });
+            }
+        }
+    );
+
+    async function assertCommittedWithUndoAndReplay(
+        kind: 'single' | 'atomic',
+        onCommitted?: () => void
+    ): Promise<void> {
+        if (kind === 'single') {
+            await expect(
+                executeAppAction({ type: 'setTempo', payload: { bpm: 128 } }, { onCommitted })
+            ).rejects.toBeInstanceOf(AppActionCommittedError);
+            expect(tempo.get()).toEqual({ bpm: 128 });
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(actionHistoryStore.value?.entries).toHaveLength(1);
+        } else {
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'setTempo', payload: { bpm: 128 } },
+                    { type: 'setTempo', payload: { bpm: 132 } },
+                ],
+                { groupId: 'tempo-group', groupLabel: 'Tempo group', onCommitted }
+            );
+            expect(result).toMatchObject({
+                status: 'committed-with-warning',
+                warningDetails: [expect.objectContaining({ kind: 'observer' })],
+            });
+            expect(tempo.get()).toEqual({ bpm: 132 });
+            expect(undoStore.value?.past).toHaveLength(2);
+            expect(actionHistoryStore.value?.entries).toHaveLength(2);
+        }
+
+        const entries = actionHistoryStore.value?.entries ?? [];
+        expect(entries.length).toBeGreaterThan(0);
+        for (const entry of entries) {
+            expect(getActionReplayStatus(entry.id)).toEqual({ status: 'ready' });
+        }
+
+        await undo();
+        expect(tempo.get()).toEqual({ bpm: 120 });
+    }
+
+    it.each(['single', 'atomic'] as const)(
+        'publishes durable mutation, undo entry, replay capability, and real undo when onCommitted throws on %s commit',
+        async (kind) => {
+            await assertCommittedWithUndoAndReplay(kind, () => {
+                throw new Error('committed observer failed');
+            });
+        }
+    );
+
+    it.each(['single', 'atomic'] as const)(
+        'publishes durable mutation, undo entry, replay capability, and real undo when macro recording throws on %s commit',
+        async (kind) => {
+            macroStore.set({ macros: [], recording: true, currentRecording: [] });
+            const setMacroSpy = vi.spyOn(macroStore, 'set').mockImplementation(() => {
+                throw new Error('macro recording failed');
+            });
+
+            try {
+                await assertCommittedWithUndoAndReplay(kind);
+            } finally {
+                setMacroSpy.mockRestore();
+                macroStore.set({ macros: [], recording: false, currentRecording: [] });
             }
         }
     );

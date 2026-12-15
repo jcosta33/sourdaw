@@ -88,6 +88,82 @@ function collapseCommittedFailures(failures: readonly unknown[], message: string
     return new AggregateError(failures, message);
 }
 
+type PublishCommittedUndoInput = {
+    readonly action: AppAction;
+    readonly commandId: string;
+    readonly evictedEntryIds: readonly string[];
+    readonly historyMetadata: ActionHistoryMetadata | null;
+    readonly undoResult: {
+        readonly label: string;
+        readonly inverseAction?: AppAction | null;
+        readonly redoAction?: AppAction;
+    } | null;
+    readonly historyGroupId: string | undefined;
+    readonly historyGroupLabel: string | undefined;
+    readonly options: ExecuteAppActionOptions | undefined;
+};
+
+/** Publishes session replay authority and the undo entry after durable commit settlement succeeds. */
+function publishCommittedUndo({
+    action,
+    commandId,
+    evictedEntryIds,
+    historyMetadata,
+    undoResult,
+    historyGroupId,
+    historyGroupLabel,
+    options,
+}: PublishCommittedUndoInput): void {
+    if (options?.skipUndo) {
+        return;
+    }
+
+    if (historyMetadata) {
+        const inverse_action = undoResult?.inverseAction ?? null;
+        for (const evicted_entry_id of evictedEntryIds) {
+            revokeActionReplayCapability(evicted_entry_id);
+        }
+        if (inverse_action) {
+            registerActionReplayCapability({
+                entryId: commandId,
+                inverseAction: inverse_action,
+                metadata: historyMetadata,
+            });
+        }
+    }
+
+    if (!undoResult) {
+        return;
+    }
+
+    const entry = createUndoEntry(
+        undoResult.label,
+        action,
+        undoResult.inverseAction ?? null,
+        options?.source ?? 'manual',
+        undoResult.redoAction,
+        undoEntryStoresCommandIdByActionType[action.type] ? commandId : undefined
+    );
+    const previousEntry = undoStore.value?.past.at(-1);
+    if (
+        options?.coalesceWithPrevious &&
+        previousEntry &&
+        isActionEntry(previousEntry) &&
+        coalesceTargetsMatch(previousEntry.action, action)
+    ) {
+        const groupId = previousEntry.groupId ?? `group-${crypto.randomUUID().slice(0, 8)}`;
+        previousEntry.groupId = groupId;
+        entry.groupId = groupId;
+        if (previousEntry.groupLabel) {
+            entry.groupLabel = previousEntry.groupLabel;
+        }
+    } else if (historyGroupId) {
+        entry.groupId = historyGroupId;
+        entry.groupLabel = historyGroupLabel;
+    }
+    commitUndoEntry(entry);
+}
+
 type AttemptedAction = {
     readonly actionType: string;
     readonly rollback: (() => void | Promise<void>) | null;
@@ -574,65 +650,45 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             }
 
             commitRedoInverseCapture({ phase: 'published', actions: [action] });
-            let committed_failure: unknown;
+            const committed_failures: unknown[] = [];
+            let publication_settled = false;
             try {
                 execution_result?.commitValidation?.afterPublication?.();
-                options?.onCommitted?.();
+                publication_settled = true;
+            } catch (error) {
+                committed_failures.push(error);
+            }
+
+            if (publication_settled) {
+                try {
+                    publishCommittedUndo({
+                        action,
+                        commandId: command.envelope.commandId,
+                        evictedEntryIds,
+                        historyMetadata,
+                        undoResult,
+                        historyGroupId,
+                        historyGroupLabel,
+                        options,
+                    });
+                } catch (error) {
+                    committed_failures.push(error);
+                }
+
+                try {
+                    options?.onCommitted?.();
+                } catch (error) {
+                    committed_failures.push(error);
+                }
 
                 if (!options?.skipMacroRecording) {
-                    // Record to macro playback
-                    recordAction(action);
-                }
-
-                if (!options?.skipUndo) {
-                    // Record undoable actions to global history (skip UI-only actions like panel toggles)
-                    if (historyMetadata) {
-                        const entry_id = command.envelope.commandId;
-                        const inverse_action = undoResult?.inverseAction ?? null;
-                        const metadata = historyMetadata;
-                        for (const evicted_entry_id of evictedEntryIds) {
-                            revokeActionReplayCapability(evicted_entry_id);
-                        }
-                        if (inverse_action) {
-                            registerActionReplayCapability({
-                                entryId: entry_id,
-                                inverseAction: inverse_action,
-                                metadata,
-                            });
-                        }
-                    }
-
-                    if (undoResult) {
-                        const entry = createUndoEntry(
-                            undoResult.label,
-                            action,
-                            undoResult.inverseAction ?? null,
-                            options?.source ?? 'manual',
-                            undoResult.redoAction,
-                            undoEntryStoresCommandIdByActionType[action.type] ? command.envelope.commandId : undefined
-                        );
-                        const previousEntry = undoStore.value?.past.at(-1);
-                        if (
-                            options?.coalesceWithPrevious &&
-                            previousEntry &&
-                            isActionEntry(previousEntry) &&
-                            coalesceTargetsMatch(previousEntry.action, action)
-                        ) {
-                            const groupId = previousEntry.groupId ?? `group-${crypto.randomUUID().slice(0, 8)}`;
-                            previousEntry.groupId = groupId;
-                            entry.groupId = groupId;
-                            if (previousEntry.groupLabel) {
-                                entry.groupLabel = previousEntry.groupLabel;
-                            }
-                        } else if (historyGroupId) {
-                            entry.groupId = historyGroupId;
-                            entry.groupLabel = historyGroupLabel;
-                        }
-                        commitUndoEntry(entry);
+                    try {
+                        // Record to macro playback
+                        recordAction(action);
+                    } catch (error) {
+                        committed_failures.push(error);
                     }
                 }
-            } catch (error) {
-                committed_failure ??= error;
             }
 
             try {
@@ -640,30 +696,28 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             } catch (effect_error) {
                 const reconcile_runtime = execution_result?.afterAmbiguousCommit;
                 if (!reconcile_runtime) {
-                    committed_failure ??= effect_error;
+                    committed_failures.push(effect_error);
                 } else {
                     try {
                         await reconcile_runtime();
                     } catch (reconciliation_error) {
-                        const runtime_failure = new AggregateError(
-                            [effect_error, reconciliation_error],
-                            'Post-commit effect and runtime reconciliation both failed'
+                        committed_failures.push(
+                            new AggregateError(
+                                [effect_error, reconciliation_error],
+                                'Post-commit effect and runtime reconciliation both failed'
+                            )
                         );
-                        if (committed_failure) {
-                            committed_failure = new AggregateError(
-                                [committed_failure, runtime_failure],
-                                'Post-commit processing and runtime recovery failed'
-                            );
-                        } else {
-                            committed_failure = runtime_failure;
-                        }
                     }
                 }
             }
 
             commitRedoInverseCapture({ phase: 'settle', actions: [action] });
-            if (committed_failure) {
-                const committed_error = new AppActionCommittedError(action.type, committed_failure);
+            if (committed_failures.length > 0) {
+                const committed_cause = collapseCommittedFailures(
+                    committed_failures,
+                    'Post-commit processing and runtime recovery failed'
+                );
+                const committed_error = new AppActionCommittedError(action.type, committed_cause);
                 logger.error(committed_error);
                 throw committed_error;
             }

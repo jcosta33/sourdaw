@@ -1540,4 +1540,65 @@ describe('executeAppAction', () => {
         // …and describe never runs after execute started.
         expect(order.indexOf('describe')).toBeLessThan(order.indexOf('execute:start'));
     });
+
+    it('publishes replay authority, undo entry, macro recording, and afterCommit when onCommitted throws', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const observerError = new Error('committed observer failed');
+        const afterCommit = vi.fn();
+        const handler = create_mock_handler<SetEditingToolAction>({
+            describe: () => ({
+                label: 'Set editing tool',
+                inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+            }),
+            execute: () => ({ status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }),
+        });
+        registerHandlerMap({ [action.type]: handler });
+
+        await expect(
+            executeAppAction(action, {
+                onCommitted: () => {
+                    throw observerError;
+                },
+            })
+        ).rejects.toBeInstanceOf(AppActionCommittedError);
+
+        const entryId = mocks.recordActionHistoryMetadata.mock.calls[0]?.[0]?.id;
+        expect(entryId).toEqual(expect.any(String));
+        expect(hasActionReplayCapability(entryId!)).toBe(true);
+        expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledWith(action);
+        expect(afterCommit).toHaveBeenCalledOnce();
+        const reportedError = mocks.logger.error.mock.calls.at(-1)?.[0];
+        expect(reportedError).toBeInstanceOf(AppActionCommittedError);
+        expect(reportedError?.cause).toBe(observerError);
+    });
+
+    it('publishes replay authority, undo entry, and afterCommit when recordAction throws', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const macroError = new Error('macro recording failed');
+        const afterCommit = vi.fn();
+        const handler = create_mock_handler<SetEditingToolAction>({
+            describe: () => ({
+                label: 'Set editing tool',
+                inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+            }),
+            execute: () => ({ status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }),
+        });
+        registerHandlerMap({ [action.type]: handler });
+        mocks.recordAction.mockImplementationOnce(() => {
+            throw macroError;
+        });
+
+        await expect(executeAppAction(action)).rejects.toBeInstanceOf(AppActionCommittedError);
+
+        const entryId = mocks.recordActionHistoryMetadata.mock.calls[0]?.[0]?.id;
+        expect(entryId).toEqual(expect.any(String));
+        expect(hasActionReplayCapability(entryId!)).toBe(true);
+        expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
+        expect(afterCommit).toHaveBeenCalledOnce();
+        const reportedError = mocks.logger.error.mock.calls.at(-1)?.[0];
+        expect(reportedError).toBeInstanceOf(AppActionCommittedError);
+        expect(reportedError?.cause).toBe(macroError);
+    });
 });
