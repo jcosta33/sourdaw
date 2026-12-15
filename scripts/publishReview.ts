@@ -52,6 +52,7 @@ import {
     type ReviewDocument,
     type ReviewEvent,
 } from './reviewDocumentParser.ts';
+import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import {
     REVIEW_RISK_PLAN_NAME,
     assertAcceptanceAuthorization,
@@ -65,7 +66,6 @@ import { warnReviewRoundPublicationEscalation } from './reviewPublicationEscalat
 import { type PublishedReviewComment, type RemotePublishedReview } from './reviewPublicationRemoteInspection.ts';
 import { shellPort } from './reviewPublicationShellPort.ts';
 import { assertPublicReviewTextSafe } from './reviewStructuralAdmission.ts';
-import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 
 export { shellPort } from './reviewPublicationShellPort.ts';
 export { parsePublishReviewArgs } from './reviewAfterApproval.ts';
