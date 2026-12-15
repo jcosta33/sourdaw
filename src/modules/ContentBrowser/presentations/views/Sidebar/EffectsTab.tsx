@@ -70,13 +70,6 @@ export const EffectsTab = ({
     const query = searchQuery.toLowerCase().trim();
 
     const fxPresets = getFactoryPresets().filter((param) => FX_PRESET_CATEGORIES.has(param.category));
-    const filteredFxPresets = query
-        ? fxPresets.filter(
-              (param) =>
-                  param.name.toLowerCase().includes(query) ||
-                  param.tags.some((time) => time.toLowerCase().includes(query))
-          )
-        : fxPresets;
 
     const handleFxPresetClick = (preset: SoundPreset) => {
         const plan = compileLoadPresetActions({
@@ -257,6 +250,11 @@ export const EffectsTab = ({
     const midiCards = matches.map(({ id }) => <Fragment key={id}>{renderPremiumCard(id)}</Fragment>);
 
     if (query) {
+        const filteredFxPresets = fxPresets.filter(
+            (preset) =>
+                preset.name.toLowerCase().includes(query) ||
+                preset.tags.some((tag) => tag.toLowerCase().includes(query))
+        );
         const filteredEffects = effects.filter(
             (param) => param.name.toLowerCase().includes(query) || param.category.toLowerCase().includes(query)
         );
