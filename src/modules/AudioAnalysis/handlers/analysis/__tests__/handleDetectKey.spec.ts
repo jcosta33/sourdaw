@@ -131,10 +131,15 @@ describe('asynchronous Detect Key', () => {
         const pending = Promise.withResolvers<null>();
         mocks.detectKey.mockReturnValueOnce(pending.promise);
         const run = handleDetectKey.execute(action);
-        if (change === 'delete') mocks.trackStore.value = { tracks: [] };
-        if (change === 'replace audio')
+        if (change === 'delete') {
+            mocks.trackStore.value = { tracks: [] };
+        }
+        if (change === 'replace audio') {
             mocks.trackStore.value = { tracks: [{ clips: [{ id: 'c1', audioBufferId: 'buf2' }] }] };
-        if (change === 'replace project') mocks.project.mockReturnValue('next');
+        }
+        if (change === 'replace project') {
+            mocks.project.mockReturnValue('next');
+        }
         pending.resolve(null);
         await run;
         expect(mocks.detectKey).toHaveBeenCalledOnce();
