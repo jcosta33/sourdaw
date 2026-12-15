@@ -9,8 +9,25 @@ import { updateClip } from '../../repositories/track/updateClip';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
+import { findReversedBufferIdRefusal } from './findReversedBufferIdRefusal';
 import { reversedClipAudioOffsetBeats } from './reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from './reversedClipAudioSource';
+
+function createReversedAudioBuffer(buffer: AudioBuffer): AudioBuffer {
+    const reversed = new AudioBuffer({
+        numberOfChannels: buffer.numberOfChannels,
+        length: buffer.length,
+        sampleRate: buffer.sampleRate,
+    });
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        const source = buffer.getChannelData(channel);
+        const destination = reversed.getChannelData(channel);
+        for (let index = 0; index < source.length; index++) {
+            destination[index] = source[source.length - 1 - index]!;
+        }
+    }
+    return reversed;
+}
 
 /**
  * `reversedBufferId` is resolved by the command layer before dispatch rather than minted
@@ -33,6 +50,9 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
     if (!clip || clip.type !== 'audio' || !clip.audioBufferId) {
         return false;
     }
+    if (findReversedBufferIdRefusal(reversedBufferId, state) !== null) {
+        return false;
+    }
 
     const buffer = getCachedAudioBuffer({ bufferId: clip.audioBufferId });
     if (!buffer) {
@@ -51,18 +71,7 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
         return false;
     }
 
-    const reversed = new AudioBuffer({
-        numberOfChannels: buffer.numberOfChannels,
-        length: buffer.length,
-        sampleRate: buffer.sampleRate,
-    });
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        const source = buffer.getChannelData(channel);
-        const destination = reversed.getChannelData(channel);
-        for (let index = 0; index < source.length; index++) {
-            destination[index] = source[source.length - 1 - index]!;
-        }
-    }
+    const reversed = createReversedAudioBuffer(buffer);
 
     const newId = reversedBufferId ?? `reversed-${clip.audioBufferId}-${Date.now()}`;
     const clipTempo = readTempoAtBeat({ beat: clip.startBeat });
