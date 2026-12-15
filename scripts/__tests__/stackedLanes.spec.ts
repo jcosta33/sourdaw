@@ -976,7 +976,7 @@ describe('ordinary merge stack synchronization', () => {
                 if (args.includes('for-each-ref')) {
                     return '';
                 }
-                return args.includes('FETCH_HEAD^{commit}') ? fork : main;
+                return args.includes('refs/sourdaw/fetch-parent^{commit}') ? fork : main;
             },
             run: (command, args, options) => {
                 writes.push({ command, args, cwd: options?.cwd, env: options?.env });
@@ -988,7 +988,12 @@ describe('ordinary merge stack synchronization', () => {
         port.save(descriptor);
         expect(readLaneStack(root, descriptor.childBranch)).toEqual(descriptor);
         expect(writes.every((call) => call.command === '/trusted/git')).toBe(true);
-        expect(writes[0]?.args.slice(-3)).toEqual(['fetch', 'https://github.com/jcosta33/sourdaw.git', fork]);
+        expect(writes[0]?.args.slice(-4)).toEqual([
+            'fetch',
+            '--no-tags',
+            'https://github.com/jcosta33/sourdaw.git',
+            `+${fork}:refs/sourdaw/fetch-parent`,
+        ]);
         expect(writes[1]?.args.at(-1)).toBe('+refs/heads/main:refs/remotes/origin/main');
         expect(writes.slice(0, 2).every((call) => call.cwd === root && call.env === session.env)).toBe(true);
         expect(writes[2]).toMatchObject({ cwd: join(root, 'child'), env: localEnv });
@@ -1001,9 +1006,137 @@ describe('ordinary merge stack synchronization', () => {
             reads.some(
                 (args) =>
                     args[0]?.startsWith('--git-dir=') &&
-                    args.slice(-3).join(' ') === 'rev-parse --verify FETCH_HEAD^{commit}'
+                    args.slice(-3).join(' ') === 'rev-parse --verify refs/sourdaw/fetch-parent^{commit}'
             )
         ).toBe(true);
+        expect(
+            reads.some(
+                (args) =>
+                    args[0]?.startsWith('--git-dir=') &&
+                    args.slice(-3).join(' ') === 'rev-parse --verify refs/remotes/origin/main^{commit}'
+            )
+        ).toBe(true);
+        expect(reads.flat().some((arg) => arg.includes('FETCH_HEAD'))).toBe(false);
+        expect(writes.flatMap((call) => call.args).some((arg) => arg.includes('FETCH_HEAD'))).toBe(false);
+    });
+
+    it('isolates main from concurrent primary origin/main ref overwrites', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'branch', 'main', 'origin/main');
+        git(remote, 'checkout', '-b', 'agent/unrelated', 'origin/main');
+        writeFileSync(join(remote, 'unrelated-only'), 'unrelated\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: unrelated main overwrite');
+        const otherMain = git(remote, 'rev-parse', 'HEAD');
+        git(f.root, 'checkout', 'main');
+        const mainHead = git(f.root, 'rev-parse', 'HEAD');
+        git(f.root, 'update-ref', 'refs/remotes/origin/main', mainHead);
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+                if (args.includes('fetch') && args.includes('+refs/heads/main:refs/remotes/origin/main')) {
+                    git(f.root, 'fetch', remote, otherMain);
+                    git(f.root, 'update-ref', 'refs/remotes/origin/main', otherMain);
+                }
+            },
+        });
+        expect(port.main()).toBe(mainHead);
+        expect(git(f.root, 'rev-parse', 'refs/remotes/origin/main')).toBe(otherMain);
+    });
+
+    it('isolates fetchParent from concurrent primary FETCH_HEAD overwrites', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'checkout', '-b', 'agent/parent', 'origin/agent/parent');
+        writeFileSync(join(remote, 'remote-only'), 'remote\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: remote parent');
+        const remoteHead = git(remote, 'rev-parse', 'HEAD');
+        git(remote, 'checkout', '-b', 'agent/unrelated', 'origin/main');
+        writeFileSync(join(remote, 'unrelated-only'), 'unrelated\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: unrelated branch');
+        const unrelatedHead = git(remote, 'rev-parse', 'HEAD');
+        expect(spawnSync('git', ['cat-file', '-e', remoteHead], { cwd: f.root }).status).not.toBe(0);
+        expect(spawnSync('git', ['cat-file', '-e', unrelatedHead], { cwd: f.root }).status).not.toBe(0);
+        git(f.root, 'checkout', 'main');
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+                if (args.includes('fetch') && args.some((arg) => arg.includes(remoteHead))) {
+                    git(f.root, 'fetch', remote, unrelatedHead);
+                }
+            },
+        });
+        expect(() => port.fetchParent('agent/parent', remoteHead)).not.toThrow();
+        expect(git(f.root, 'rev-parse', 'FETCH_HEAD')).toBe(unrelatedHead);
+        expect(git(childLane, 'cat-file', '-t', remoteHead)).toBe('commit');
+    });
+
+    it('refuses fetchParent when the fetched object resolves to a commit different from expectedHead', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'checkout', '-b', 'agent/parent', 'origin/agent/parent');
+        writeFileSync(join(remote, 'remote-only'), 'remote\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: remote parent');
+        const remoteHead = git(remote, 'rev-parse', 'HEAD');
+        git(remote, 'tag', '-a', 'v-parent', '-m', 'tag', remoteHead);
+        const tagSha = git(remote, 'rev-parse', 'refs/tags/v-parent');
+        expect(tagSha).not.toBe(remoteHead);
+        git(f.root, 'checkout', 'main');
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+            },
+        });
+        expect(() => port.fetchParent('agent/parent', tagSha)).toThrow(/stack parent moved during fetch/);
     });
 
     it('removes inherited squash changes from the final diff and preserves the old child tip', () => {

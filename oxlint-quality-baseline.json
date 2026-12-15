@@ -5249,10 +5249,10 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
+            "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/clip/handleReverseClip.ts": {
@@ -5702,14 +5702,6 @@
     },
     "src/modules/Arrangement/handlers/trackAlternative/handleRenameTrackAlternative.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleRestoreTrackAlternativeState.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-params": {
             "count": 1
         }
     },
@@ -12943,11 +12935,6 @@
             "count": 1
         }
     },
-    "src/modules/DawInterchange/useCases/importDawProject.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/DawInterchange/useCases/mapToProjectData.ts": {
         "eslint/complexity": {
             "count": 1
@@ -12983,11 +12970,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 3
-        }
-    },
-    "src/modules/DawInterchange/useCases/pickAndImportDawProject.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/DawInterchange/useCases/serializeProjectXml.ts": {
@@ -16030,11 +16012,6 @@
     },
     "src/modules/Proof/useCases/proofParamBridge/__tests__/setProofParamWithPatch.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Proof/useCases/proofParamBridge/setProofParam.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
