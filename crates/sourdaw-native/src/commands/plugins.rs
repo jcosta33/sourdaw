@@ -1048,8 +1048,19 @@ impl CandidateErrors {
     }
 }
 
+fn verify_optional_bundle_member(
+    pinned_bundle: &PinnedDirectory,
+    bundle_root: &Path,
+    member: &Path,
+) -> Result<(), PinRefusal> {
+    let rel = member
+        .strip_prefix(bundle_root)
+        .map_err(|_| PinRefusal::Moved)?;
+    pinned_bundle.verify_optional_relative_non_link_path(rel)
+}
+
 /// Re-bind a walked candidate to its authorized parent directory, entry
-/// identity, and (for bundle directories) non-link module path before
+/// identity, and (for bundle directories) non-link metadata/module paths before
 /// reading, reusing, or publishing it.
 fn bind_scan_candidate(
     candidate: &scanner::ScanCandidate,
@@ -1057,13 +1068,67 @@ fn bind_scan_candidate(
 ) -> Result<PinnedDirectory, PinRefusal> {
     let pinned_parent = candidate.bind()?;
     if candidate.entry_kind == EntryKind::Directory {
+        let name = candidate.path.file_name().ok_or(PinRefusal::NotCanonical)?;
+        let pinned_bundle = pinned_parent.open_child_named(name)?;
+
+        match candidate.format {
+            PluginFormat::Vst3 => {
+                for info_path in daw_plugin_host::vst3_module::module_info_paths(&candidate.path) {
+                    verify_optional_bundle_member(&pinned_bundle, &candidate.path, &info_path)?;
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    pinned_bundle
+                        .verify_optional_relative_non_link_path(Path::new("Contents/Info.plist"))?;
+                    if let Ok(exe) =
+                        daw_plugin_host::vst3_module::macos_executable_path(&candidate.path)
+                    {
+                        verify_optional_bundle_member(&pinned_bundle, &candidate.path, &exe)?;
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    if let Ok(paths) = daw_plugin_host::vst3_module::windows_module_paths(
+                        &candidate.path,
+                        std::env::consts::ARCH,
+                    ) {
+                        for module_path in paths {
+                            verify_optional_bundle_member(
+                                &pinned_bundle,
+                                &candidate.path,
+                                &module_path,
+                            )?;
+                        }
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    if let Ok(Some(module_path)) = daw_plugin_host::vst3_module::linux_module_path(
+                        &candidate.path,
+                        std::env::consts::ARCH,
+                    ) {
+                        verify_optional_bundle_member(
+                            &pinned_bundle,
+                            &candidate.path,
+                            &module_path,
+                        )?;
+                    }
+                }
+            }
+            PluginFormat::Clap => {
+                #[cfg(target_os = "macos")]
+                if let Ok(exe) = scanner::clap_bundle_executable_path(&candidate.path) {
+                    verify_optional_bundle_member(&pinned_bundle, &candidate.path, &exe)?;
+                }
+            }
+            PluginFormat::Vst2 | PluginFormat::AudioUnit => {}
+        }
+
         if let Some(module) = plugin_file_path(&candidate.path, wire_name) {
             if module != candidate.path {
                 let rel = module
                     .strip_prefix(&candidate.path)
                     .map_err(|_| PinRefusal::Moved)?;
-                let name = candidate.path.file_name().ok_or(PinRefusal::NotCanonical)?;
-                let pinned_bundle = pinned_parent.open_child_named(name)?;
                 pinned_bundle.verify_relative_non_link_path(rel)?;
             }
         }
@@ -13978,7 +14043,8 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
             "{:?}",
             result.errors
         );
@@ -14041,7 +14107,8 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|error| error.contains("Skipping symlinked plugin path: ")),
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
             "{:?}",
             result.errors
         );
@@ -14105,7 +14172,8 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|error| error.contains("Skipping symlinked plugin path: ")),
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
             "{:?}",
             result.errors
         );
@@ -14167,7 +14235,8 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
             "{:?}",
             result.errors
         );
@@ -14227,7 +14296,8 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|error| error.contains("Skipping symlinked plugin path: ")),
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
             "{:?}",
             result.errors
         );
@@ -14285,7 +14355,8 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|error| error.contains("Skipping symlinked plugin path: ")),
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
             "{:?}",
             result.errors
         );
@@ -14354,7 +14425,8 @@ mod tests {
             second_scan
                 .errors
                 .iter()
-                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
             "{:?}",
             second_scan.errors
         );
@@ -14421,7 +14493,227 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|error| error.contains("Skipping symlinked plugin path: ")),
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bundle_candidate_whose_module_becomes_a_dangling_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("bundle-module-dangling-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.clap");
+        let victim_macos = victim_bundle.join("Contents").join("MacOS");
+        let victim_module = victim_macos.join("B-Victim");
+        let missing_target = outside.join("DoesNotExist");
+        std::fs::create_dir_all(&victim_macos).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_module, b"victim-module").expect("victim module written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_module_path = victim_module.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_module_path).expect("module removed");
+                    std::os::unix::fs::symlink(&missing_target, &victim_module_path)
+                        .expect("dangling module symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vst3_bundle_candidate_whose_moduleinfo_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("vst3-moduleinfo-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let resources_victim = vendor.join("B-ResourcesVictim.vst3");
+        let contents_victim = vendor.join("C-ContentsVictim.vst3");
+        let resources_info = resources_victim
+            .join("Contents")
+            .join("Resources")
+            .join("moduleinfo.json");
+        let contents_info = contents_victim.join("Contents").join("moduleinfo.json");
+        let outside_info = outside.join("moduleinfo.json");
+        std::fs::create_dir_all(resources_info.parent().expect("resources parent"))
+            .expect("resources bundle created");
+        std::fs::create_dir_all(contents_info.parent().expect("contents parent"))
+            .expect("contents bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&resources_info, b"{}").expect("resources moduleinfo written");
+        std::fs::write(&contents_info, b"{}").expect("contents moduleinfo written");
+        std::fs::write(&outside_info, b"{}").expect("outside moduleinfo written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let resources_info_path = resources_info.clone();
+        let contents_info_path = contents_info.clone();
+        let outside_info_path = outside_info.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&resources_info_path).expect("resources info removed");
+                    std::os::unix::fs::symlink(&outside_info_path, &resources_info_path)
+                        .expect("resources info symlinked");
+                    std::fs::remove_file(&contents_info_path).expect("contents info removed");
+                    std::os::unix::fs::symlink(&outside_info_path, &contents_info_path)
+                        .expect("contents info symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &resources_victim), 0);
+        assert_eq!(scan_calls_for(&descriptor_calls, &contents_victim), 0);
+        assert!(
+            !result.plugins.iter().any(|plugin| plugin.path
+                == resources_victim.display().to_string()
+                || plugin.path == contents_victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result.errors.iter().any(|error| error
+                .contains(&resources_victim.display().to_string())
+                && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+        assert!(
+            result.errors.iter().any(|error| error
+                .contains(&contents_victim.display().to_string())
+                && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_vst3_bundle_candidate_whose_info_plist_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("vst3-info-plist-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.vst3");
+        let victim_contents = victim_bundle.join("Contents");
+        let victim_plist = victim_contents.join("Info.plist");
+        let outside_plist = outside.join("Info.plist");
+        std::fs::create_dir_all(&victim_contents).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_plist, b"<plist/>").expect("victim plist written");
+        std::fs::write(&outside_plist, b"<plist/>").expect("outside plist written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_plist_path = victim_plist.clone();
+        let outside_plist_path = outside_plist.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_plist_path).expect("plist removed");
+                    std::os::unix::fs::symlink(&outside_plist_path, &victim_plist_path)
+                        .expect("plist symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
             "{:?}",
             result.errors
         );
@@ -14507,7 +14799,8 @@ mod tests {
             result
                 .errors
                 .iter()
-                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
             "{:?}",
             result.errors
         );

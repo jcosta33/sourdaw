@@ -163,12 +163,42 @@ impl PinnedDirectory {
         }
         Ok(())
     }
+
+    /// Verify `relative` with [`Self::verify_relative_non_link_path`], treating
+    /// an absent intermediate directory or absent final entry (`NotFound`) as
+    /// `Ok(())` while refusing links, non-canonical paths, non-directory
+    /// intermediates, and I/O errors.
+    pub fn verify_optional_relative_non_link_path(
+        &self,
+        relative: &Path,
+    ) -> Result<(), PinRefusal> {
+        match self.verify_relative_non_link_path(relative) {
+            Ok(()) | Err(PinRefusal::NotFound) => Ok(()),
+            Err(refusal) => Err(refusal),
+        }
+    }
+}
+
+fn single_normal_component(name: &OsStr) -> Result<(), PinRefusal> {
+    if name.is_empty() {
+        return Err(PinRefusal::NotCanonical);
+    }
+    let bytes = name.as_encoded_bytes();
+    if bytes.contains(&b'/') || bytes.contains(&b'\\') {
+        return Err(PinRefusal::NotCanonical);
+    }
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(component)), None) if component == name => Ok(()),
+        _ => Err(PinRefusal::NotCanonical),
+    }
 }
 
 #[cfg(unix)]
 mod platform {
     use super::{
-        DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal, PinnedDirectory, PinnedEntry,
+        single_normal_component, DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal,
+        PinnedDirectory, PinnedEntry,
     };
     use std::ffi::{CStr, CString, OsStr};
     use std::io;
@@ -232,6 +262,7 @@ mod platform {
 
         /// Open a named child directory relative to this directory, refusing a link.
         pub fn open_child_named(&self, name: &OsStr) -> Result<Self, PinRefusal> {
+            single_normal_component(name)?;
             Ok(Self {
                 path: self.path.join(name),
                 handle: open_directory_at(&self.handle, name)?,
@@ -243,6 +274,7 @@ mod platform {
             &self,
             name: &OsStr,
         ) -> Result<(EntryKind, EntryIdentity), PinRefusal> {
+            single_normal_component(name)?;
             let name = c_name(name).map_err(PinRefusal::Io)?;
             // SAFETY: an all-zero `stat` is a valid value for `fstatat` to fill.
             let mut status: libc::stat = unsafe { std::mem::zeroed() };
@@ -440,7 +472,8 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use super::{
-        DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal, PinnedDirectory, PinnedEntry,
+        single_normal_component, DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal,
+        PinnedDirectory, PinnedEntry,
     };
     use std::collections::VecDeque;
     use std::ffi::{c_void, OsStr, OsString};
@@ -655,6 +688,7 @@ mod platform {
         /// Open a named child directory relative to this directory's handle, so
         /// no path above it is resolved again; a link is refused, not followed.
         pub fn open_child_named(&self, name: &OsStr) -> Result<Self, PinRefusal> {
+            single_normal_component(name)?;
             let file = match open_relative(&self.handle, name) {
                 Ok(file) => file,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -680,6 +714,7 @@ mod platform {
             &self,
             name: &OsStr,
         ) -> Result<(EntryKind, EntryIdentity), PinRefusal> {
+            single_normal_component(name)?;
             let file = open_relative_with_options(
                 &self.handle,
                 name,
@@ -1144,6 +1179,95 @@ mod tests {
                 .expect("Contents symlinked");
             assert!(matches!(
                 dir.verify_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
+                Err(PinRefusal::Link)
+            ));
+        }
+
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn open_child_named_and_inspect_entry_refuse_non_single_component_names() {
+        let temp = unique_temp_root("single-component");
+        let root = temp.join("root");
+        std::fs::create_dir_all(root.join("sub").join("child")).expect("tree created");
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+
+        for bad in ["", ".", "..", "sub/child", r"sub\child"] {
+            let name = std::ffi::OsStr::new(bad);
+            assert!(
+                matches!(dir.open_child_named(name), Err(PinRefusal::NotCanonical)),
+                "open_child_named should refuse {bad:?}"
+            );
+            assert!(
+                matches!(dir.inspect_entry(name), Err(PinRefusal::NotCanonical)),
+                "inspect_entry should refuse {bad:?}"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn verify_optional_relative_non_link_path_allows_missing_and_non_links_and_refuses_links_and_dangling_links(
+    ) {
+        let temp = unique_temp_root("verify-optional-rel-path");
+        let root = temp.join("root");
+        let nested = root.join("Contents").join("MacOS");
+        let outside = temp.join("outside");
+        std::fs::create_dir_all(&nested).expect("nested created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        std::fs::write(nested.join("Plugin"), b"module").expect("module written");
+        std::fs::write(outside.join("Planted"), b"planted").expect("planted written");
+
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+        assert!(dir
+            .verify_optional_relative_non_link_path(Path::new("Absent/MacOS/Plugin"))
+            .is_ok());
+        assert!(dir
+            .verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Missing"))
+            .is_ok());
+        assert!(dir
+            .verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin"))
+            .is_ok());
+        assert!(matches!(
+            dir.verify_optional_relative_non_link_path(Path::new("")),
+            Err(PinRefusal::NotCanonical)
+        ));
+        assert!(matches!(
+            dir.verify_optional_relative_non_link_path(Path::new(
+                "Contents/../Contents/MacOS/Plugin"
+            )),
+            Err(PinRefusal::NotCanonical)
+        ));
+        assert!(matches!(
+            dir.verify_optional_relative_non_link_path(Path::new("/abs/Plugin")),
+            Err(PinRefusal::NotCanonical)
+        ));
+
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(nested.join("Plugin")).expect("module removed");
+            std::os::unix::fs::symlink(outside.join("Planted"), nested.join("Plugin"))
+                .expect("module symlinked");
+            assert!(matches!(
+                dir.verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
+                Err(PinRefusal::Link)
+            ));
+
+            std::fs::remove_file(nested.join("Plugin")).expect("symlink removed");
+            std::os::unix::fs::symlink(outside.join("DoesNotExist"), nested.join("Plugin"))
+                .expect("dangling symlink created");
+            assert!(matches!(
+                dir.verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
+                Err(PinRefusal::Link)
+            ));
+
+            std::fs::remove_dir_all(root.join("Contents")).expect("Contents removed");
+            std::os::unix::fs::symlink(&outside, root.join("Contents"))
+                .expect("Contents symlinked");
+            assert!(matches!(
+                dir.verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
                 Err(PinRefusal::Link)
             ));
         }
