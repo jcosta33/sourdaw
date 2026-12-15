@@ -43,6 +43,9 @@ Split out (a stance matching one carries that file, not this one): replay agains
    encoding; stale prints stay excluded and the empty-clip all-buffer fallback stays. Owner mocks satisfy the live
    callable result contract (a void strip mock threw inside recovery, was caught, and the spec stayed green); read
    logged recovery failures before trusting a pass (`test-observation-scope.md` probe 6).
+   For derived renders, cold-reopen each project's own committed reference after another owner or an Undo branch
+   has rendered competing PCM. Compare the restored sound as well as the stored ID. The separating transitions and
+   mutation are in `asset-cache-publication.md` probe 7.
 3. **Admission accepts only what hydration keeps (#4987, #5064, #3354, #1425, #515).** Failure: a project file or
    saved history entry passes admission, then the owning hydrator or restore owner discards or mis-writes it,
    taking selected takes, comp regions or nested satellites with it. Probe the serialized candidate before any
@@ -184,6 +187,16 @@ Split out (a stance matching one carries that file, not this one): replay agains
     reopening on the native carrier. Bypassing the mode write must fail
     `syncCrumbsNativeInstances.spec.ts`. The recorded #4306 acceptance covered graph attachment and
     playback presence. It left the saved mode's effect on the native output untested.
+
+    A saved custom 909 hat with empty `engineParams` inherited the previous kit's named open articulation (#8204).
+    Circuit-engine admission traces to `b2d0f61177e82dc5964753149386ff8207c8b103`, and #917 retained the missing
+    write in the shared projection. Historical review draws are unknown. On each of pad indices 2 and 3 at 48 kHz,
+    compare note 60 at velocity 100 on a fresh processor and on a processor that received the other kit on that
+    pad. Check both switch directions and control for explicit `open=0`, `open=1` and release. Keep the saved
+    omission through binary reopen. Check for one live and offline articulation write after the engine type,
+    the matching value in the native patch, and an unchanged base pad after a one-hit sound lock.
+    Removing the default write must fail the reused-pad PCM comparison in
+    `toasterProcessorShipped909Hat.spec.ts`.
 
 12. **A cold reopen reopens the project's own original before any library or peer (#5778).** Failure: resolving a
     missing asset reads an authorized mapped library or asks a peer although the project already durably owns the

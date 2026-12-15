@@ -1,7 +1,8 @@
 import { runAllEffects } from '#/utils/runEffects';
 
-import { audioEngine } from './createWebAudioEngine';
 import { ownLoopStationPlaybackPreviews } from './ownLoopStationPlaybackPreviews';
+
+import type { AudioEngine } from '../models/AudioEngineState';
 
 type ScheduleLoopStationBufferInput = {
     trackId: string;
@@ -15,9 +16,14 @@ type ScheduledSource = { source: AudioBufferSourceNode; frame: number };
 // Leave time for the graph connection and start command to reach the rendering thread.
 const LAUNCH_LEAD_SECONDS = 0.01;
 
-export function scheduleLoopStationBuffer({ trackId, buffer, volume }: ScheduleLoopStationBufferInput) {
+type LoopStationEngine = Pick<AudioEngine, 'context' | 'getTrackStrip' | 'isAudioAvailable'>;
+
+export function scheduleLoopStationBuffer(
+    { trackId, buffer, volume }: ScheduleLoopStationBufferInput,
+    audioEngine: LoopStationEngine
+) {
     const context = audioEngine.context;
-    const strip = requireLoopRoute(trackId, context);
+    const strip = requireLoopRoute(trackId, audioEngine);
     requirePlayableLoop(buffer, volume);
 
     const { sampleRate } = context;
@@ -179,9 +185,9 @@ function stageReplacement({
     return replacement;
 }
 
-function requireLoopRoute(trackId: string, context: AudioContext) {
-    const strip = audioEngine.getTrackStrip(trackId);
-    if (!strip || strip.nativeCarried || !audioEngine.isAudioAvailable() || context.state === 'closed') {
+function requireLoopRoute(trackId: string, engine: LoopStationEngine) {
+    const strip = engine.getTrackStrip(trackId);
+    if (!strip || strip.nativeCarried || !engine.isAudioAvailable() || engine.context.state === 'closed') {
         throw new Error('The track has no available Web Audio playback route.');
     }
     return strip;

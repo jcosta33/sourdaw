@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:59a5254474f05cbf8647680e05f98069e433c7be47aa215b96e8ffc8af8ab025
+// @wasm-bindgen-dts crate-source: sha256:4b55bf08caf550440c79153fc2eb01c464dda277a81573fefe7b76c06aa257e9
 /* tslint:disable */
 /* eslint-disable */
 
@@ -776,6 +776,10 @@ export class LevainInstance {
      */
     attach_sample_bank(bank_key: string): boolean;
     /**
+     * Start a bounded render quantum before writing its first nonempty span.
+     */
+    begin_render_quantum(frames: number): boolean;
+    /**
      * Start uploading a sample into the staged bank, reserving storage for
      * all of its PCM. Returns the id the sample will have once sealed, or
      * `None` when the engine refuses (no staged bank, a sample already open,
@@ -898,6 +902,11 @@ export class LevainInstance {
      * Caller reads left + right from WASM memory.
      */
     process(block_size: number): number;
+    /**
+     * Render the next span to the stereo buffer prefixes. A null return
+     * means there is no active quantum or the span exceeds its remainder.
+     */
+    process_render_span(frames: number): number;
     /**
      * Publish the complete immutable PCM bank for sibling Levain instances.
      */
@@ -1343,6 +1352,7 @@ export interface InitOutput {
     readonly levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
     readonly levaininstance_all_notes_off: (a: number) => void;
     readonly levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;
+    readonly levaininstance_begin_render_quantum: (a: number, b: number) => number;
     readonly levaininstance_begin_sample: (a: number, b: number, c: number, d: number) => number;
     readonly levaininstance_begin_sample_bank: (a: number, b: number, c: number) => void;
     readonly levaininstance_build_zone_map: (a: number, b: number, c: number) => number;
@@ -1363,6 +1373,7 @@ export interface InitOutput {
     readonly levaininstance_note_on_with_channel: (a: number, b: number, c: number, d: number) => void;
     readonly levaininstance_note_on_with_channel_and_articulation: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly levaininstance_process: (a: number, b: number) => number;
+    readonly levaininstance_process_render_span: (a: number, b: number) => number;
     readonly levaininstance_publish_sample_bank: (a: number, b: number, c: number) => number;
     readonly levaininstance_release_retired_bank: (a: number, b: number) => number;
     readonly levaininstance_reserve_zone_tables: (a: number, b: number, c: number, d: number, e: number) => number;

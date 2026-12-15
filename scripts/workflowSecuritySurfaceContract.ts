@@ -38,6 +38,7 @@ export const JOB_PERMISSION_PINS: JobPins<Readonly<Record<string, string>>> = {
 // condition, or `secrets: inherit` into a reusable workflow — hands a credential
 // to code that never needed one, and on a pull-request trigger to the head's code.
 export const SECRET_REFERENCE_PINS: JobPins<readonly string[]> = {
+    'project-fields.yml': { reconcile: ['SOURDAW_PROJECTS_TOKEN'] },
     'nightly-evidence-report.yml': { validate: ['GITHUB_TOKEN'], publish: ['GITHUB_TOKEN'] },
     'health-gates.yml': { scope: ['GITHUB_TOKEN'] },
     'nightly.yml': {
@@ -63,6 +64,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     },
     'health-gates.yml': { scope: ['Checkout'], 'e2e-build': ['Checkout'] },
     'heavy-gates.yml': { e2e: ['Checkout'] },
+    'guest-kernel-cache.yml': { seed: ['Checkout'] },
     'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
     'nightly.yml': {
         unit: ['Checkout'],
@@ -70,6 +72,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         'deploy-web': ['Checkout the validated revision'],
         'nightly-report': ['Checkout'],
     },
+    'project-fields.yml': { reconcile: ['Checkout trusted main'] },
     'quantum-measurements.yml': { measure: ['Checkout source head'] },
     'validation.yml': {
         unit: ['Checkout'],
@@ -99,7 +102,7 @@ export const JOB_NAME_EXPRESSION_PINS: JobPins<string> = {
         e2e: 'End-to-end ${{ matrix.shard }}/12',
         'e2e-coverage': 'End-to-end coverage ${{ matrix.shard }}/12',
     },
-    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/6' },
+    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/8' },
 };
 
 type WorkflowRecord = Readonly<Record<string, unknown>>;

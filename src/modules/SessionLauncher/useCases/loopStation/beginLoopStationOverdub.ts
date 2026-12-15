@@ -6,6 +6,7 @@ import {
     getAudioContext,
     getCachedAudioBuffer,
     getCompensationDelay,
+    holdAudioBufferForSession,
     openCachedAudioBufferHold,
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
@@ -133,7 +134,7 @@ function observeOverdub(entry: Omit<Pass, 'token' | 'finishing' | 'firstFrame'>)
         )
         .catch((error: unknown) => fail(pass, error));
     void capture.terminal.then((result) => publish(pass, result)).catch((error: unknown) => fail(pass, error));
-    updateLoopSlot(slotId, (current) => ({ ...current, state: 'overdubbing' }));
+    updateLoopSlot(slotId, (current) => ({ ...current, state: 'overdubbing', overdubHistory: 'pending' }));
 }
 
 function currentSlot(pass: Pass): LoopSlot | undefined {
@@ -232,26 +233,40 @@ function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): void {
         mixedOverdub: true,
     };
     const hold = openCachedAudioBufferHold();
+    const snapshotHold = openCachedAudioBufferHold();
+    const snapshotId = `${layerId}-before`;
     try {
+        snapshotHold.retain(snapshotId);
+        holdAudioBufferForSession({ buffer: snapshot, bufferId: snapshotId });
         hold.retain(layerId);
         cacheAudioBuffer({ buffer: mixed, bufferId: layerId });
         playback.replaceBuffer(mixed);
     } catch (error) {
         hold.release();
+        snapshotHold.release();
         throw error;
     }
     const previousHold = pass.owner.cacheHold;
     pass.owner.cacheHold = hold;
     pass.owner.bufferId = layerId;
-    pass.owner.preOverdub = snapshot;
+    const oldHistory = pass.owner.history;
+    pass.owner.history = {
+        bufferId: snapshotId,
+        cacheHold: snapshotHold,
+        layers: slot.layers,
+        direction: 'undo',
+        root: pass.root,
+    };
     delete pass.owner.overdub;
     updateLoopSlot(slot.id, (current) => ({
         ...current,
         state: 'playing',
+        overdubHistory: 'undo',
         audioBufferId: layerId,
         layers: [...current.layers, layer],
     }));
     previousHold.release();
+    oldHistory?.cacheHold.release();
 }
 
 function fail(pass: Pass, error: unknown): void {
@@ -264,7 +279,11 @@ function fail(pass: Pass, error: unknown): void {
     } catch (cleanupError) {
         logger.error(new Error('Loop Station overdub cleanup failed', { cause: cleanupError }));
     }
-    updateLoopSlot(pass.slotId, (slot) => ({ ...slot, state: 'playing' }));
+    updateLoopSlot(pass.slotId, (slot) => ({
+        ...slot,
+        state: 'playing',
+        overdubHistory: pass.owner.history?.direction,
+    }));
     reportFailure(error);
 }
 

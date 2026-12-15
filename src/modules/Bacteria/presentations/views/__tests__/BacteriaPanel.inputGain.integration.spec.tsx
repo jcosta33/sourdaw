@@ -9,8 +9,8 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import { getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -41,6 +41,7 @@ import {
 import { DEFAULT_PATCH } from '../../../models/BacteriaPatch';
 import { bacteriaStore, setBacteriaSnapshotValues } from '../../../stores/bacteriaStore';
 import { applyBacteriaMorphWithAudio } from '../../../useCases/bacteriaParamBridge/applyBacteriaMorph';
+import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
 import { BacteriaPanel } from '../BacteriaPanel';
 
 beforeEach(() => {
@@ -56,7 +57,7 @@ const notices = vi.fn<(notice: NotifyPayload) => void>();
 const engineWrites = vi.fn<(trackId: string, deviceId: string, paramId: string, value: number) => void>();
 
 function observeDeviceController(): void {
-    const wire = vi.spyOn(audioEngine, 'setUseCaseDeviceCollaborators');
+    const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
     initEngineDeviceCollaborators();
     const collaborators = wire.mock.calls[0]?.[0];
     if (!collaborators) {
@@ -64,7 +65,7 @@ function observeDeviceController(): void {
     }
     // Replace the hardware-facing controller while retaining the real
     // producer receipt that TrackNode publishes for an applied value.
-    vi.spyOn(audioEngine, 'updateDeviceParam').mockImplementation((trackId, deviceId, paramId, value) => {
+    vi.spyOn(readAudioEngine(), 'updateDeviceParam').mockImplementation((trackId, deviceId, paramId, value) => {
         const complete = collaborators.captureParameterWriteReceipt(trackId, deviceId, paramId).begin();
         engineWrites(trackId, deviceId, paramId, value);
         complete();
@@ -217,6 +218,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
 
 describe('Bacteria panel parameter writes', () => {
     beforeEach(async () => {
+        bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
         fillAudioEngineToken();
         engineWrites.mockClear();
         notices.mockClear();
@@ -249,7 +251,7 @@ describe('Bacteria panel parameter writes', () => {
     afterEach(() => {
         cleanup();
         agentProjectRepairStateStore.set(null);
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         vi.restoreAllMocks();
         clearHandlerRegistry();
         clearUndoHistory();

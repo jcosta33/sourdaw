@@ -15,6 +15,8 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Invariants & Traps
 
+- **A/B comparison is runtime-only.** `setProofAbCompare` sends the listening switch to the engine without writing project truth. Saving it could reopen the project with a dry chain. Committed patch edits use Arrangement `persistDevicePatch`. Limiter ceiling gestures use the `setDeviceParameter` action.
+
 - Modular chain reordering must be verified by `isValidProofChainOrder` before pushing to the audio DSP node to prevent invalid processing graphs.
 - Dynamic EQ crossover frequencies must maintain strictly ascending frequency values (`isValidDynCrossoverFreqs`).
 - High-rate loudness and spectral metering write to dedicated history stores to avoid triggering full UI panel re-renders.

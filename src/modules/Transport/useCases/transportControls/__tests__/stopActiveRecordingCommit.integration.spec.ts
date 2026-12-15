@@ -32,7 +32,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine, builtinSynthVoice } from '#/modules/AudioEngine/useCases';
+import { builtinSynthVoice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -270,6 +270,9 @@ function laneIds(): string[] {
 function findClip(clipId: string): Clip | undefined {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 }
+
+fillAudioEngineToken();
+const audioEngine = readAudioEngine();
 
 function attachPendingWorker(): void {
     Object.defineProperty(audioEngine.context, 'createStereoPanner', {

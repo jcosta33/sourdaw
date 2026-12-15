@@ -435,7 +435,12 @@ pub trait AudioPlugin: Send + Sync {
     /// Set a parameter value (typically 0.0 to 1.0 normalized)
     fn set_parameter(&mut self, param_id: u32, value: f64);
 
-    /// Get all parameters exposed by the plugin
+    /// Get all parameters exposed by the plugin.
+    ///
+    /// Values only: `display_text` is always `None`, because the plugin's text
+    /// is one callback per parameter and the caller holds the instance's
+    /// control gate for the whole enumeration. Ask [`Self::parameter_value_text`]
+    /// for text, one parameter at a time.
     fn get_parameters(&self) -> Vec<PluginParameter>;
 
     /// The plugin's own text for `value` of one parameter, in the unit

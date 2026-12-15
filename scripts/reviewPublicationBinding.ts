@@ -1,8 +1,8 @@
 /**
- * Bundle-side dossier work for review publication (#3375, spec #3367 AC-004; ADR 0054): the round
- * freeze, deriving the canonical dossier from review.json before the POST, replaying an
- * already-recorded publication instead of re-posting, and binding the landed review's public ids
- * into the record after the POST.
+ * Bundle-side dossier work for review publication (#3375, spec #3367 AC-004; ADR 0054, ADR 0070):
+ * the advisory review-round escalation, deriving the canonical dossier from review.json before the
+ * POST, replaying an already-recorded publication instead of re-posting, and binding the landed
+ * review's public ids into the record after the POST.
  *
  * Split out of publishReview.ts to keep that module under the script-file line ceiling; the
  * publication flow itself stays there.
@@ -36,7 +36,6 @@ import {
 } from './reviewDossierViews.ts';
 import { recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
 import { parseReviewRiskPlan, planReviewRisk, type ReviewRiskPlan } from './reviewRiskPolicy.ts';
-import { assertReviewRoundsBelowFreeze, countReviewerRequestChangesRoundsInHistory } from './reviewRoundEscalation.ts';
 import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewStructuralAdmission.ts';
 
 import type { PublishReviewPort } from './publishReview.ts';
@@ -151,48 +150,16 @@ function persistCanonicalReviewDossier(
 }
 
 /**
- * The reviewer REQUEST_CHANGES rounds the pull request's public history records, read from the
- * public channels alone. Fails closed when the port cannot read them, because a run that cannot
- * count the rounds cannot decide the freeze.
- */
-function observedReviewRoundCount(number: number, head: string, port: PublishReviewPort): number {
-    if (port.publicReviews === undefined || port.publicReviewComments === undefined) {
-        fail('the review round freeze requires the port to read the pull request public reviews and comments');
-    }
-    const reviews = port.publicReviews;
-    const comments = port.publicReviewComments;
-    return countReviewerRequestChangesRoundsInHistory(
-        number,
-        { state: 'OPEN', head },
-        reviews(number),
-        comments(number)
-    );
-}
-
-/**
  * Whether this run replays a review its plan-carrying bundle already records. A replay posts
- * nothing: the gates that bound a fresh post — the round freeze and reviewer diversity — already
- * admitted the recorded review, and `recordedPublicationReplay` proves it still stands exact.
+ * nothing: reviewer diversity already admitted the recorded review, and `recordedPublicationReplay`
+ * proves it still stands exact. The escalation warning is not logged again for a replay.
  */
-export function bundleReplaysRecordedPublication(bundle: string, port: PublishReviewPort): boolean {
-    return hasRiskPlan(bundle, port) && bundleRecordsPublication(bundle, port);
-}
-
-/**
- * The round freeze (ADR 0054), decided before approval context and comment preflight so a frozen
- * pull request is told so before anything else is read (#4754). A replay is exempt: the replayed
- * review is one of the counted rounds.
- */
-export function assertReviewRoundPublicationAdmitted(input: {
-    number: number;
-    head: string;
-    bundle: string;
-    port: PublishReviewPort;
-}): void {
-    if (bundleReplaysRecordedPublication(input.bundle, input.port)) {
-        return;
-    }
-    assertReviewRoundsBelowFreeze(input.number, observedReviewRoundCount(input.number, input.head, input.port));
+export function bundleReplaysRecordedPublication(
+    bundle: string,
+    port: PublishReviewPort,
+    roundBundle = bundle
+): boolean {
+    return hasRiskPlan(bundle, port) && bundleRecordsPublication(roundBundle, port);
 }
 
 /**
@@ -217,7 +184,7 @@ function logIgnoredCallerDocuments(
 /**
  * Whether the bundle carries a risk plan, and so a risk plan's gate. The plan's presence is what
  * distinguishes a bundle prepared under the current contract from a legacy one, whose dossier the
- * round-cap decision must not read on its behalf (#4754).
+ * escalation warning must not read on its behalf (#4754).
  */
 function hasRiskPlan(bundle: string, port: PublishReviewPort): boolean {
     return readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present;
@@ -258,6 +225,7 @@ type DossierPublicationContext = {
     document: ReviewDocument;
     port: PublishReviewPort;
     freshAdmission?: (base: string | undefined) => void;
+    roundBundle?: string;
 };
 
 /** Milliseconds since the epoch for a GitHub UTC timestamp, or `undefined` when it is absent or not one. */
@@ -302,8 +270,8 @@ function readReviewDossierBuildInput(
     const plan = parseReviewRiskPlan(planRead.value);
     assertReviewRiskPlanBindsBundle(input.number, input.head, plan, input.bundle);
     assertReviewEvidenceClaimsSafe(input.document);
-    const dossierRead = readBundleFile(input.port, join(input.bundle, REVIEW_DOSSIER_NAME));
-    logIgnoredCallerDocuments(input.bundle, dossierRead, input.port);
+    const dossierRead = readBundleFile(input.port, join(input.roundBundle ?? input.bundle, REVIEW_DOSSIER_NAME));
+    logIgnoredCallerDocuments(input.roundBundle ?? input.bundle, dossierRead, input.port);
     return {
         plan,
         persisted: dossierRead.present ? dossierRead.value : undefined,
@@ -327,7 +295,7 @@ export function prepareReviewDossierPublication(input: DossierPublicationContext
         input.freshAdmission?.(buildInput.plan.baseSha);
         assertReviewDrawFloor(buildInput.plan, completedStances(publication.dossier));
     }
-    persistCanonicalReviewDossier(publication, input.bundle, input.port);
+    persistCanonicalReviewDossier(publication, input.roundBundle ?? input.bundle, input.port);
 }
 
 /**
@@ -346,7 +314,8 @@ export function recordedPublicationReplay(
     document: ReviewDocument,
     actorNodeId: string,
     port: PublishReviewPort,
-    recoveryLiveHead?: string
+    recoveryLiveHead?: string,
+    roundBundle?: string
 ): number | undefined {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
     if (readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true) {
@@ -359,7 +328,7 @@ export function recordedPublicationReplay(
         }
         return undefined;
     }
-    const dossierPath = join(bundle, REVIEW_DOSSIER_NAME);
+    const dossierPath = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
     const dossierRead = readBundleFile(port, dossierPath);
     if (!dossierRead.present) {
         return undefined;
@@ -423,7 +392,8 @@ export function recordPublicationBindings(
     document: ReviewDocument,
     reviewId: number,
     port: PublishReviewPort,
-    authorizeDelivery = true
+    authorizeDelivery = true,
+    roundBundle?: string
 ): void {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
     if (readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true) {
@@ -434,7 +404,7 @@ export function recordPublicationBindings(
         }
         return;
     }
-    const dossierPath = join(bundle, REVIEW_DOSSIER_NAME);
+    const dossierPath = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
     const dossierRead = readBundleFile(port, dossierPath);
     if (!dossierRead.present) {
         fail(`missing review dossier at ${dossierPath} after review ${reviewId} posted`);
@@ -506,8 +476,8 @@ export function recordPublicationBindings(
 /**
  * Binds a publication that review:publish:recover found landed exactly after the posting run died
  * before binding it (#5008), so a later review:publish on the head replays it instead of posting a
- * duplicate. The events are the ones review:publish writes; the round freeze and the draw floor
- * bound only fresh posts, so neither re-runs for a review that already landed. A dossier already
+ * duplicate. The events are the ones review:publish writes; the escalation warning and the draw floor
+ * apply only to fresh posts, so neither re-runs for a review that already landed. A dossier already
  * binding this review is left unchanged.
  * An approval recovered after the pull request's head moved or merged binds no delivery
  * authorization. An open current approval binds authority only while it remains the latest
@@ -522,19 +492,27 @@ export function recordRecoveredPublicationBindings(
         state: string;
         reviewId: number;
         actorNodeId: string;
+        roundBundle?: string;
     },
     document: ReviewDocument,
     port: PublishReviewPort
 ): void {
     const { number, head, reviewId } = publication;
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    const recorded = bundleRecordedPublicationId(bundle, port);
+    const recorded = bundleRecordedPublicationId(publication.roundBundle ?? bundle, port);
     if (recorded !== undefined && recorded !== reviewId) {
         fail(`review dossier binds publication ${recorded}, not the recovered landed review ${reviewId}`);
     }
     if (
-        recordedPublicationReplay(number, head, document, publication.actorNodeId, port, publication.liveHead) !==
-        undefined
+        recordedPublicationReplay(
+            number,
+            head,
+            document,
+            publication.actorNodeId,
+            port,
+            publication.liveHead,
+            publication.roundBundle
+        ) !== undefined
     ) {
         return;
     }
@@ -545,19 +523,27 @@ export function recordRecoveredPublicationBindings(
     }
     // Both recovery callers arrive only after journal binding and two stable exact reviewer reads.
     // Keep historical unknown attribution here; fresh publication never selects this path.
-    const buildInput = readReviewDossierBuildInput({ number, head, bundle, document, port });
+    const buildInput = readReviewDossierBuildInput({
+        number,
+        head,
+        bundle,
+        document,
+        port,
+        roundBundle: publication.roundBundle,
+    });
     if (buildInput === undefined) {
         fail(`review risk plan disappeared while binding recovered review ${reviewId}`);
     }
     const recovered = recoverReviewDossier(buildInput);
-    persistCanonicalReviewDossier(recovered, bundle, port);
+    persistCanonicalReviewDossier(recovered, publication.roundBundle ?? bundle, port);
     recordPublicationBindings(
         number,
         head,
         document,
         reviewId,
         port,
-        publication.state === 'OPEN' && publication.liveHead === head
+        publication.state === 'OPEN' && publication.liveHead === head,
+        publication.roundBundle
     );
 }
 

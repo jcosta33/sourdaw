@@ -13,9 +13,9 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import {
-    audioEngine,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -81,7 +81,7 @@ describe('compound bus AppAction batch', () => {
     beforeEach(() => {
         fillAudioEngineToken();
         vi.clearAllMocks();
-        audioEngine.resetGraph();
+        readAudioEngine().resetGraph();
         configureRuntimeGraphProjectRevisionValidator(
             (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
         );
@@ -103,7 +103,7 @@ describe('compound bus AppAction batch', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
-        audioEngine.resetGraph();
+        readAudioEngine().resetGraph();
         configureRuntimeGraphProjectRevisionValidator(null);
         configureRuntimeGraphTopologyValidator(null);
         clearUndoHistory();
@@ -116,7 +116,7 @@ describe('compound bus AppAction batch', () => {
     });
 
     it('creates and targets one stable bus identity inside a compensable atomic batch', async () => {
-        const initialize = vi.spyOn(audioEngine, 'initializeTrackStripFromSnapshot');
+        const initialize = vi.spyOn(readAudioEngine(), 'initializeTrackStripFromSnapshot');
         const actions = [
             { type: 'createBus', payload: { name: 'Vocal Plate', busId: BUS_ID } },
             { type: 'addDevice', payload: { trackId: BUS_ID, deviceType: 'builtin-reverb' } },
@@ -157,9 +157,11 @@ describe('compound bus AppAction batch', () => {
                 ],
             })
         );
-        expect(audioEngine.getTrackStrip(BUS_ID)?.deviceNodes.map((device) => device.deviceId)).toEqual([
-            bus?.devices[0]?.id,
-        ]);
+        expect(
+            readAudioEngine()
+                .getTrackStrip(BUS_ID)
+                ?.deviceNodes.map((device) => device.deviceId)
+        ).toEqual([bus?.devices[0]?.id]);
         expect(runtimeMocks.engineSetSend).toHaveBeenCalledWith('track-vocals', BUS_ID, 0.25, false);
     });
 });

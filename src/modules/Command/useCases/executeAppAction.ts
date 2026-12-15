@@ -7,8 +7,8 @@ import {
     runWithAutomergeStorageTransaction,
     waitForAutomergeSnapshotTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { setSemanticContext, clearSemanticContext } from '#/modules/CrdtDocument/stores';
 import {
+    type ActionHandler,
     type AppAction,
     type ExecuteOptions,
     type HandlerExecutionResult,
@@ -21,6 +21,7 @@ import {
     AppActionCommittedError,
     AppActionConflictError,
     AppActionNotDispatchedError,
+    AppActionProtectionRefusedError,
 } from '../errors/AppActionExecutionError';
 import { isActionEntry } from '../models/UndoEntry';
 import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
@@ -71,6 +72,11 @@ export type ExecuteAppActionOptions = ExecuteOptions & {
      * handlers have no project transaction and do not consult this predicate.
      */
     shouldCommit?: () => boolean;
+    /**
+     * Set by undo, redo, revert and macro replay, which re-run an action already recorded. They keep the
+     * replay behaviour they always had and skip the forward-dispatch protection admission, which judges a new request.
+     */
+    replaysRecordedAction?: boolean;
 };
 
 type ExecuteAppAction = (action: AppAction, options?: ExecuteAppActionOptions) => Promise<void>;
@@ -169,6 +175,25 @@ function coalesceTargetsMatch(previous: AppAction, next: AppAction): boolean {
     return true;
 }
 
+/**
+ * Refuses a new request that would write a locked clip, a clip on a frozen track or another protected
+ * target its handler declares, before it is described or written. A request the handler reports as a
+ * no-op writes nothing and returns as silently as it always did; a replay of recorded history is exempt.
+ */
+function assertHandlerAdmitsForwardDispatch(
+    action: AppAction,
+    handler: ActionHandler,
+    options: ExecuteAppActionOptions | undefined
+): void {
+    if (options?.replaysRecordedAction === true || !handler.admitForwardDispatch || handler.isNoop?.(action)) {
+        return;
+    }
+    const refusal = handler.admitForwardDispatch(action);
+    if (refusal !== null) {
+        throw new AppActionProtectionRefusedError(action.type, refusal);
+    }
+}
+
 export const executeAppAction: ExecuteAppAction = inject({ logger })(
     ({ logger }) =>
         async function executeAppAction(action: AppAction, options?: ExecuteAppActionOptions): Promise<void> {
@@ -233,6 +258,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     return;
                 }
 
+                assertHandlerAdmitsForwardDispatch(action, handler, options);
                 options?.observeMaterializedAction?.(structuredClone(action));
                 if (handler.isNoop?.(action)) {
                     return;
@@ -324,6 +350,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             // The commit re-asks the footprint captured at this preflight.
             const production_brief_admission = { allowsCurrent: admission.briefAllowsCurrent };
 
+            assertHandlerAdmitsForwardDispatch(action, handler, options);
             options?.observeMaterializedAction?.(structuredClone(action));
             if (handler.isNoop?.(action)) {
                 return;
@@ -396,32 +423,17 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 },
             };
 
-            // Set semantic context so AutomergeStorage attaches a message to the CRDT change.
-            // This makes `Automerge.getHistory()` return readable change descriptions.
             const label = undoResult?.label ?? action.type;
-            setSemanticContext({
-                message: label,
-                actionKind: action.type,
-                entityRefs: [],
-            });
-
             let execution_result: HandlerExecutionResult | void;
-            const storage_transaction = runWithAutomergeStorageTransaction(options?.snapshotTransaction, () =>
-                handler.execute(action, executionContext)
+            const storage_transaction = runWithAutomergeStorageTransaction(
+                options?.snapshotTransaction,
+                () => handler.execute(action, executionContext),
+                { message: label }
             );
             if (storage_transaction.status === 'threw') {
                 const error = storage_transaction.error;
                 const abortFailures = await compensateRollbackAndAbort(storage_transaction, attempted);
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                try {
-                    clearSemanticContext();
-                } catch (clear_error) {
-                    logger.error(
-                        new Error(`Semantic context cleanup failed for action: ${action.type}`, {
-                            cause: clear_error,
-                        })
-                    );
-                }
                 logger.error(new Error(`Action handler rejected for action: ${action.type}`, { cause: error }));
                 if (error instanceof AutomergeStorageWriteConflictError && !hasAbortFailure(abortFailures)) {
                     throw new AppActionConflictError(action.type);
@@ -455,15 +467,6 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             } catch (error) {
                 const abortFailures = await compensateRollbackAndAbort(storage_transaction, attempted);
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                try {
-                    clearSemanticContext();
-                } catch (clear_error) {
-                    logger.error(
-                        new Error(`Semantic context cleanup failed for action: ${action.type}`, {
-                            cause: clear_error,
-                        })
-                    );
-                }
                 logger.error(new Error(`Action handler rejected for action: ${action.type}`, { cause: error }));
                 if (error instanceof AutomergeStorageWriteConflictError && !hasAbortFailure(abortFailures)) {
                     throw new AppActionConflictError(action.type);
@@ -477,14 +480,12 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             if (execution_result?.status === 'no-write') {
                 storage_transaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                clearSemanticContext();
                 return;
             }
             if (execution_result?.status === 'conflict') {
                 const refusal = execution_result.reason;
                 storage_transaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                clearSemanticContext();
                 if (execution_result.blocked === true) {
                     throw new AppActionBlockedError(action.type, refusal);
                 }
@@ -534,17 +535,6 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 } else {
                     commitRedoInverseCapture({ phase: 'discard', actions: [action] });
                 }
-                let semantic_cleanup_failure: { error: unknown } | null = null;
-                try {
-                    clearSemanticContext();
-                } catch (clear_error) {
-                    semantic_cleanup_failure = { error: clear_error };
-                    logger.error(
-                        new Error(`Semantic context cleanup failed for action: ${action.type}`, {
-                            cause: clear_error,
-                        })
-                    );
-                }
                 if (reachedStorage) {
                     const committedFailures: unknown[] = [error.cause];
                     try {
@@ -567,9 +557,6 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     caller_commit_denied &&
                     error instanceof AutomergeStorageTransactionValidationError
                 ) {
-                    if (semantic_cleanup_failure !== null) {
-                        throw semantic_cleanup_failure.error;
-                    }
                     return;
                 }
                 if (
@@ -588,12 +575,6 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
 
             commitRedoInverseCapture({ phase: 'published', actions: [action] });
             let committed_failure: unknown;
-            try {
-                clearSemanticContext();
-            } catch (error) {
-                committed_failure = error;
-            }
-
             try {
                 execution_result?.commitValidation?.afterPublication?.();
                 options?.onCommitted?.();

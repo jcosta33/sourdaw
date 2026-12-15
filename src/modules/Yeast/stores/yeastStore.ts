@@ -17,7 +17,7 @@ import { createStore } from '#/infra/store/createStore';
 import { type Store } from '#/infra/store/types';
 import { trackStore } from '#/modules/Arrangement/stores';
 
-import { type YeastState } from '../models/YeastState';
+import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
 import { createYeastAutomergeStorage, defaultYeastState } from './yeastAutomergeStorage';
 
@@ -159,6 +159,20 @@ export function setActiveYeastDevice(deviceId: string | null): void {
  */
 export function readYeastRack(deviceId: string): YeastState {
     return yeastStorageView.readRack(deviceId);
+}
+
+/**
+ * Put `processors` under another device's rack key as part of the open action's write, leaving the
+ * active device and the visible rack where they are. The copy of a device under a new id uses it.
+ */
+export function writeYeastRackForDevice(deviceId: string, processors: readonly YeastProcessorInfo[]): void {
+    const state = yeastStore.value;
+    if (!state) {
+        throw new Error('writeYeastRackForDevice: the Yeast store holds no state to write a rack through');
+    }
+    yeastStorageView.withRackWrittenForDevice(deviceId, processors, () => {
+        yeastStore.set(state);
+    });
 }
 
 /**

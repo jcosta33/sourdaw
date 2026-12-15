@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -32,7 +32,7 @@ import type { TransportState } from '../../models/TransportState';
  * browser build prepares its first window before admitting the roll; a desktop
  * build decides when the native session settles or the hold cap expires.
  */
-export const startPlayback = inject({ audioEngine })(
+export const startPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         async function startPlayback(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
             audioEngine.beginAudioPreviewIntent().release();
@@ -60,6 +60,13 @@ function awaitsClosingTake(state: TransportState, startBeat: number): boolean {
     return recordingLifecycle.isClosingRecording() && opensPunchIn(state, startBeat);
 }
 
+function hostedEffectsForPlayback(strips: ReturnType<typeof ensureTrackStrips>) {
+    if (strips.status === 'ready') {
+        return strips.hostedEffectActivations;
+    }
+    return undefined;
+}
+
 async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
     const state = getTransportState();
     if (!state) {
@@ -84,7 +91,7 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
         logger.warn(new Error('Audio engine resume failed on playback start', { cause: error }));
         notifyUser('Audio is still suspended — click anywhere to enable sound.', 'warning');
     });
-    ensureTrackStrips();
+    const strips = ensureTrackStrips({ collectHostedEffectActivations: true });
 
     const startPosition = resolveRollStartBeat(state, timeSignatureMapStore.value?.changes ?? []);
     const browserGeneration = nativeLiveGraphSessionOffered() ? null : claimSchedulerSession();
@@ -156,10 +163,15 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
     // rather than opening behind a transport that is already sounding.
     const release: HoldRelease = { contextSeconds: null };
     try {
-        const session = startNativeSessionAtBeat(startPosition, state.tempo, {
-            kind: 'held',
-            webAudioRollingSince: () => release.contextSeconds,
-        });
+        const session = startNativeSessionAtBeat(
+            startPosition,
+            state.tempo,
+            {
+                kind: 'held',
+                webAudioRollingSince: () => release.contextSeconds,
+            },
+            hostedEffectsForPlayback(strips)
+        );
         await startSchedulerWhenNativeSessionSettles(session, generation, release, onRoll);
     } catch (error) {
         logger.error(new Error('Playback scheduler failed to start', { cause: error }));

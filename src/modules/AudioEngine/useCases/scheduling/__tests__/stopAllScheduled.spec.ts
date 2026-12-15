@@ -2,18 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { stopAllScheduled } from '../stopAllScheduled';
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        stopAllScheduled: vi.fn(),
-    },
+const audioEngine = vi.hoisted(() => ({
+    stopAllScheduled: vi.fn(),
 }));
 
 describe('stopAllScheduled', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.mocked(audioEngine.stopAllScheduled).mockClear();
     });
 

@@ -41,8 +41,6 @@ type AddTrackAction = Extract<AppAction, { type: 'addTrack' }>;
 type IsolatedPreviewGainHandler = Extract<ActionHandler<SetTrackGainAction>, { previewExecution: 'isolated-project' }>;
 
 const mocks = vi.hoisted(() => ({
-    setSemanticContext: vi.fn(),
-    clearSemanticContext: vi.fn(),
     branchStore: { value: null, subscribe: vi.fn(() => vi.fn()) },
     actionHistoryStore: { value: null, subscribe: vi.fn(() => vi.fn()) },
 }));
@@ -51,8 +49,7 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
     captureProjectIdentity: vi.fn(() => 'command-outcome-project'),
     captureProjectRootIdentity: vi.fn(() => 'command-outcome-root'),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
+
     branchStore: mocks.branchStore,
     actionHistoryStore: mocks.actionHistoryStore,
     MAIN_BRANCH_ID: 'main',

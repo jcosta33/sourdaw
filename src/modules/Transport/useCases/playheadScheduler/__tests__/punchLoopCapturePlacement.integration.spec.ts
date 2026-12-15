@@ -4,6 +4,7 @@ import {
     load as loadAutomergeDoc,
     save as saveAutomergeDoc,
 } from '@automerge/automerge';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -17,6 +18,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { activeRecordingRef, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     admitRecordingMidiExpression,
@@ -37,10 +39,10 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
-    audioEngine,
     builtinSynthVoice,
     configureOfflineMidiEventProjection,
     configureOfflinePpqEndpointProjection,
+    readAudioEngine,
     renderTrackSubgraphOffline,
     type startAudioRecording,
 } from '#/modules/AudioEngine/useCases';
@@ -150,6 +152,7 @@ const hardware = vi.hoisted(() => ({
     forwardAuthorized: true,
     nativeStampUnavailable: false,
     outputContextOffset: 0,
+    outputTimestampUnavailable: false,
     outputLatency: 0,
     trackLatency: 0,
     nativeWraps: 0,
@@ -173,10 +176,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
             baseLatency: hardware.latencySeconds,
             outputLatency: hardware.outputLatency,
             state: 'running',
-            getOutputTimestamp: () => ({
-                contextTime: hardware.now + hardware.outputContextOffset,
-                performanceTime: hardware.now * 1000,
-            }),
+            getOutputTimestamp: () => {
+                if (hardware.outputTimestampUnavailable) {
+                    return {};
+                }
+                return {
+                    contextTime: hardware.now + hardware.outputContextOffset,
+                    performanceTime: hardware.now * 1000,
+                };
+            },
             get currentTime() {
                 return hardware.now;
             },
@@ -303,28 +311,20 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
                 },
             };
         },
-        audioEngine: {
-            ...real.audioEngine,
-            ensureTrackStrip: real.audioEngine.ensureTrackStrip.bind(real.audioEngine),
-            getTrackStrip: real.audioEngine.getTrackStrip.bind(real.audioEngine),
-            beginAudioPreviewIntent: () => ({
-                signal: new AbortController().signal,
-                isCurrent: () => true,
-                release: vi.fn(),
-            }),
-            setTransportInfo: vi.fn(),
+        readAudioEngine: () => {
+            const engine = real.readAudioEngine();
+            return {
+                ...engine,
+                ensureTrackStrip: engine.ensureTrackStrip.bind(engine),
+                getTrackStrip: engine.getTrackStrip.bind(engine),
+                beginAudioPreviewIntent: () => ({
+                    signal: new AbortController().signal,
+                    isCurrent: () => true,
+                    release: vi.fn(),
+                }),
+                setTransportInfo: vi.fn(),
+            };
         },
-        readAudioEngine: () => ({
-            ...real.audioEngine,
-            ensureTrackStrip: real.audioEngine.ensureTrackStrip.bind(real.audioEngine),
-            getTrackStrip: real.audioEngine.getTrackStrip.bind(real.audioEngine),
-            beginAudioPreviewIntent: () => ({
-                signal: new AbortController().signal,
-                isCurrent: () => true,
-                release: vi.fn(),
-            }),
-            setTransportInfo: vi.fn(),
-        }),
         stopAllScheduled: vi.fn(),
         refreshSidechainAlignment: vi.fn(),
         scheduleAdjustmentLayers: vi.fn(),
@@ -467,7 +467,9 @@ vi.mock('../../scheduling/scheduleMetronome', () => ({ scheduleMetronome: vi.fn(
 vi.mock('../../scheduling/applyAutomation/applyAutomation', () => ({ applyAutomation: () => new Set() }));
 vi.mock('../../scheduling/applyAutomation/applyVcaGains', () => ({ applyVcaGains: vi.fn() }));
 vi.mock('../../transportControls/panicYeastRuntime', () => ({ panicYeastRuntime: () => Promise.resolve() }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('../../evaluateFollowActions', () => ({
     evaluateFollowActions: () => ({ jumpToPosition: hardware.followJump, shouldStop: false }),
 }));
@@ -593,6 +595,8 @@ function reloadSavedRecordingGeometryWithLiveHistory(): void {
 describe('punch audio capture loop placement', () => {
     beforeEach(async () => {
         fillAudioEngineToken();
+        fillAudioEngineToken(readAudioEngine());
+        vi.mocked(notifyUser).mockClear();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('punch audio capture loop placement');
         removeCrdtDoc('root');
@@ -660,6 +664,7 @@ describe('punch audio capture loop placement', () => {
         hardware.forwardAuthorized = true;
         hardware.nativeStampUnavailable = false;
         hardware.outputContextOffset = 0;
+        hardware.outputTimestampUnavailable = false;
         hardware.outputLatency = 0;
         hardware.trackLatency = 0;
         hardware.nativeWraps = 0;
@@ -1998,6 +2003,145 @@ describe('punch audio capture loop placement', () => {
             await redo();
             expect(recordedClips()[0]).toEqual(clip);
             expectProjectProjection();
+        }
+    );
+
+    it.each([
+        { case: 'beyond the last date with local output timing', lastDate: 51.625, localTiming: true, muted: true },
+        { case: 'beyond the last date without local output timing', lastDate: 51.625, localTiming: false, muted: true },
+        { case: 'within the last date without local output timing', lastDate: 52, localTiming: false, muted: false },
+    ])('closes Stop $case after native presentation stamps disappear', async ({ lastDate, localTiming, muted }) => {
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        const ensureDurable = vi.spyOn(audioBufferCache, 'ensureDurable');
+        hardware.now = 51;
+        hardware.latencySeconds = 0;
+        hardware.nativeCursorBeat = (now) => 10 + (now - 51) * 2;
+        transportStore.set({ ...transportStore.value!, isLooping: false, isPlaying: true, playheadPosition: 10 });
+        playheadClockRef.beat = 10;
+        playheadClockRef.audioTimeSeconds = 51;
+        playheadPositionRef.current = 10;
+        toggleRecording();
+        await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1));
+        const clipId = activeRecordingRef.current[0]!;
+        startPlayheadScheduler();
+        hardware.now = 51.625;
+        hardware.nativePresentationLead = lastDate - hardware.now;
+        expect(recordingLifecycle.readNativeCaptureClock()).toMatchObject({
+            carrier: 'native',
+            status: 'available',
+            snapshot: { contextSeconds: lastDate },
+        });
+
+        hardware.nativeStampUnavailable = true;
+        hardware.outputTimestampUnavailable = !localTiming;
+        hardware.now = 51.875;
+        await stopPlayback();
+
+        const clip = recordedClips()[0]!;
+        expect(clip).toMatchObject({ id: clipId, muted, startBeat: muted ? 0 : 10, endBeat: muted ? 1.75 : 11.75 });
+        const pcm = audioBufferCache.get(clip.audioBufferId!);
+        expect(pcm?.length).toBe(42000);
+        expect(pcm?.getChannelData(0)[41999]).toBe(41999);
+        expect(vi.mocked(notifyUser)).toHaveBeenCalledWith(
+            expect.stringContaining('timing could not be verified'),
+            'warning'
+        );
+        const recoveryNotices = vi
+            .mocked(notifyUser)
+            .mock.calls.filter(([message]) => message.includes('kept as a muted recording'));
+        expect(recoveryNotices).toHaveLength(muted ? 1 : 0);
+        const expectedDurabilityCalls = muted ? [[[clip.audioBufferId], undefined]] : [];
+        expect(ensureDurable.mock.calls).toEqual(expectedDurabilityCalls);
+        const durableReceipt = expect.objectContaining({ status: 'durable' });
+        const expectedDurabilityResults = muted ? [{ type: 'fulfilled', value: durableReceipt }] : [];
+        expect(ensureDurable.mock.settledResults).toEqual(expectedDurabilityResults);
+        expectProjectProjection();
+    });
+
+    const recoveredPlacement = { muted: true, endBeat: 1.75, audioOffsetBeats: 0 };
+    it.each([
+        { admission: 'dated', dating: 'lost', placement: recoveredPlacement },
+        {
+            admission: 'dated',
+            dating: 'advancing',
+            placement: { muted: false, endBeat: expect.closeTo(1.65, 10), audioOffsetBeats: expect.closeTo(0.1, 10) },
+        },
+        { admission: 'pending', dating: 'lost', placement: recoveredPlacement },
+    ] as const)(
+        'keeps a punch opened before beat zero ($admission at admission, $dating at Stop)',
+        async ({ admission, dating, placement }) => {
+            vi.stubGlobal('indexedDB', new IDBFactory());
+            vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+            const ensureDurable = vi.spyOn(audioBufferCache, 'ensureDurable');
+            hardware.now = 51;
+            hardware.latencySeconds = 0.025;
+            // Native has rendered beat zero, but it is still 25 ms from presentation.
+            hardware.nativeTimingUnavailable = admission === 'pending';
+            hardware.nativePresentationLead = 0.025;
+            hardware.nativeCursorBeat = (now) => Math.max(0, (now - 51.025) * 2);
+            await executeAppAction({ type: 'setPunchIn', payload: { beat: 0 } }, { skipUndo: true });
+            await executeAppAction({ type: 'setPunchOut', payload: { beat: 4 } }, { skipUndo: true });
+            await executeAppAction({ type: 'togglePunch' }, { skipUndo: true });
+            transportStore.set({ ...transportStore.value!, isLooping: false, isPlaying: true, playheadPosition: 0 });
+            playheadClockRef.beat = 0;
+            playheadClockRef.audioTimeSeconds = 51;
+            playheadPositionRef.current = 0;
+            startPlayheadScheduler();
+            await tick(0);
+            expect(hardware.starts).toBe(1);
+            expect(hardware.zeroFrame).toBe(51 * hardware.sampleRate);
+            const clipId = activeRecordingRef.current[0]!;
+            const rawTake = getCrdtDoc<Project>('root')
+                ?.takeLanes.lanes.find((row) => row.trackId === TRACK_ID)
+                ?.takes.find((take) => take.clipId === clipId);
+            expect(rawTake).toBeDefined();
+
+            hardware.now = 51.375;
+            hardware.nativeTimingUnavailable = false;
+            if (admission === 'pending') {
+                await tick(0);
+            }
+            flushAutomergeStorageWrites();
+            expect(lane().takes).toMatchObject([{ id: rawTake!.id, clipId, startBeat: 0, endBeat: 0 }]);
+            expect(recordingLifecycle.readNativeCaptureClock()).toMatchObject({
+                carrier: 'native',
+                status: 'available',
+                snapshot: { contextSeconds: 51.4 },
+            });
+            hardware.nativeStampUnavailable = dating === 'lost';
+            hardware.now = 51.875;
+            await stopPlayback();
+
+            const clip = recordedClips()[0]!;
+            expect(clip).toMatchObject({ id: clipId, startBeat: 0, ...placement });
+            expect(clip.audioBufferId).toEqual(expect.any(String));
+            const pcm = audioBufferCache.get(clip.audioBufferId!);
+            expect(pcm).toBe(hardware.buffer);
+            expect(pcm?.length).toBe(42000);
+            expect(pcm?.getChannelData(0)[0]).toBe(0);
+            expect(pcm?.getChannelData(0)[41999]).toBe(41999);
+            expect(lane().takes).toEqual([
+                { id: rawTake!.id, clipId, name: 'Take 1', startBeat: 0, endBeat: clip.endBeat, selected: false },
+            ]);
+            const recoveryNotices = vi
+                .mocked(notifyUser)
+                .mock.calls.filter(([message]) => message.includes('kept as a muted recording'));
+            const recoveryNotice = [
+                'Audio kept as a muted recording. Align it before playback, then save your project.',
+                'warning',
+            ];
+            const expectedNotices = placement.muted ? [recoveryNotice] : [];
+            expect(recoveryNotices).toEqual(expectedNotices);
+            const expectedDurabilityCalls = placement.muted ? [[[clip.audioBufferId], undefined]] : [];
+            expect(ensureDurable.mock.calls).toEqual(expectedDurabilityCalls);
+            const durableReceipt = expect.objectContaining({ status: 'durable' });
+            const expectedDurabilityResults = placement.muted ? [{ type: 'fulfilled', value: durableReceipt }] : [];
+            expect(ensureDurable.mock.settledResults).toEqual(expectedDurabilityResults);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+            expectProjectProjection();
+            reloadSavedRecordingGeometryWithLiveHistory();
+            expect(recordedClips()).toEqual([clip]);
         }
     );
 
@@ -4065,6 +4209,7 @@ describe('punch audio capture loop placement', () => {
                 recordingMidiSourceBeatAt,
                 isRecordingMidiInputExcluded,
             });
+            const audioEngine = readAudioEngine();
             const contextDescriptors = Object.getOwnPropertyDescriptors(audioEngine.context);
             const platform = createMockAudioContext();
             Object.defineProperties(audioEngine.context, Object.getOwnPropertyDescriptors(platform));

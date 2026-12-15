@@ -3,15 +3,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { isDeviceCarriedByNativeSession } from '../../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceBypass } from '../../livePlayback/sendNativeDeviceBypass';
 import { updateDeviceBypass } from '../updateDeviceBypass';
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        updateDeviceBypass: vi.fn(),
-    },
+const audioEngine = vi.hoisted(() => ({
+    updateDeviceBypass: vi.fn(),
 }));
 
 vi.mock('../../livePlayback/isDeviceCarriedByNativeSession', () => ({
@@ -37,7 +34,7 @@ function projectHolding(device: Device): void {
 
 describe('updateDeviceBypass', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.mocked(audioEngine.updateDeviceBypass).mockClear();
         vi.mocked(sendNativeDeviceBypass).mockClear();
         vi.mocked(isDeviceCarriedByNativeSession).mockReset();

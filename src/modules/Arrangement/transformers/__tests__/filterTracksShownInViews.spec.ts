@@ -10,6 +10,8 @@ function track(id: string, overrides: Partial<TestTrack> = {}): TestTrack {
 
 const ids = (tracks: readonly TestTrack[]): string[] => tracks.map((item) => item.id);
 
+const MAX_PARENT_ID_READS = 10;
+
 describe('filterTracksShownInViews', () => {
     const tracks = [
         track('shown'),
@@ -43,8 +45,24 @@ describe('filterTracksShownInViews', () => {
     });
 
     it('terminates on a parent cycle and ignores an unknown parent', () => {
-        const cyclic = [track('a', { parentId: 'b' }), track('b', { parentId: 'a' }), track('c', { parentId: 'gone' })];
+        // An unguarded walk repeats this getter, turning a hang into a bounded failure.
+        let parentIdReads = 0;
+        const cyclic = [
+            track('a', { parentId: 'b' }),
+            {
+                ...track('b'),
+                get parentId() {
+                    parentIdReads += 1;
+                    if (parentIdReads > MAX_PARENT_ID_READS) {
+                        throw new Error(`parent cycle exceeded the bound at ${parentIdReads} parentId reads`);
+                    }
+                    return 'a';
+                },
+            },
+            track('c', { parentId: 'gone' }),
+        ];
 
         expect(ids(filterTracksShownInViews(cyclic, false))).toEqual(['a', 'b', 'c']);
+        expect(parentIdReads).toBe(2);
     });
 });
