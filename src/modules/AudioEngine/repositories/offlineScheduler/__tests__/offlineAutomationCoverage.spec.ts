@@ -350,12 +350,9 @@ describe('offline device-param automation capability coverage', () => {
             throw new Error('Expected Grinder in the native DSP descriptor registry');
         }
 
-        expect(
-            grinder.parameters
-                .filter((parameter) => !parameter.automatable)
-                .map((parameter) => parameter.id)
-                .sort()
-        ).toEqual(['channel', 'engineMode']);
+        const unavailableParameters = grinder.parameters.filter((parameter) => !parameter.automatable);
+        const unavailableParameterIds = unavailableParameters.map((parameter) => parameter.id).sort();
+        expect(unavailableParameterIds).toEqual(['channel', 'engineMode']);
         expect(grinder.parameters.find((parameter) => parameter.id === 'gain')?.automatable).toBe(true);
         expect(DEVICE_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.grinder).toContain('no scheduleParam');
     });

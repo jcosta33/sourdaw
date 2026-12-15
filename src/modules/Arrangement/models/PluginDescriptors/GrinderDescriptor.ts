@@ -5,7 +5,7 @@
  * module. Models must not cross module boundaries; duplication is intentional.
  */
 
-import { type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
+import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
 
 import { applySingleDescriptorGuidance, descriptorGuidance } from './DescriptorGuidance';
 import { GRINDER_PARAMETER_GUIDANCE } from './GrinderDescriptorGuidance';
@@ -98,6 +98,8 @@ const GRINDER_PARAMS: readonly PluginParamDef[] = [
 ];
 
 const GRINDER_LATENCY_CHANGING_PARAMETERS = new Set(['channel', 'engineMode']);
+const GRINDER_AUTOMATION_UNAVAILABLE_REASON =
+    'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
 
 const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     id: 'grinder',
@@ -108,7 +110,7 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     hasCustomUI: true,
     parameters: GRINDER_PARAMS.map((param) => {
         const latencyChangesWithParameter = GRINDER_LATENCY_CHANGING_PARAMETERS.has(param.id);
-        return {
+        const parameter: DeviceParameter = {
             id: param.id,
             deviceId: 'grinder',
             name: param.label,
@@ -120,14 +122,12 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
             unit: param.unit,
             scaling: param.scaling,
             automatable: !latencyChangesWithParameter,
-            ...(latencyChangesWithParameter
-                ? {
-                      automationUnavailableReason:
-                          'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.',
-                  }
-                : {}),
             hasAutomation: false,
         };
+        if (latencyChangesWithParameter) {
+            parameter.automationUnavailableReason = GRINDER_AUTOMATION_UNAVAILABLE_REASON;
+        }
+        return parameter;
     }),
 };
 
