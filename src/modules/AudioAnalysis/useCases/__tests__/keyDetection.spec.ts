@@ -104,7 +104,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 
-import { detectKey } from '../keyDetection';
+import { chromaFromSamples, type ChromaFromSamplesInput } from '../../services/chromaFromSamples';
+import { detectKey, detectKeyAsync } from '../keyDetection';
 
 function label(result: ReturnType<typeof detectKey>): string {
     if (!result) {
@@ -230,3 +231,31 @@ describe('detectKey', () => {
         expect(detectKey('silent')).toBeNull();
     });
 });
+
+it.each(['c-major', 'silent', 'noise'])(
+    'compares worker analysis with the synchronous classifier for %s',
+    async (id) => {
+        const terminate = vi.fn();
+        const samples = BUFFERS[id]?.getChannelData();
+        const original = samples?.slice();
+        class ChromaWorker {
+            onmessage?: (message: MessageEvent<number[] | null>) => void;
+            terminate = terminate;
+            postMessage(input: ChromaFromSamplesInput, transfer: Transferable[]) {
+                expect(input.samples.buffer).not.toBe(samples?.buffer);
+                expect(transfer).toEqual([input.samples.buffer]);
+                const data = chromaFromSamples(structuredClone(input, { transfer }));
+                this.onmessage?.(new MessageEvent('message', { data }));
+            }
+        }
+        vi.stubGlobal('Worker', ChromaWorker);
+        try {
+            const expected = detectKey(id);
+            await expect(detectKeyAsync(id, new AbortController().signal)).resolves.toEqual(expected);
+            expect(terminate).toHaveBeenCalledOnce();
+            expect(samples).toEqual(original);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    }
+);

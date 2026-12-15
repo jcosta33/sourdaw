@@ -1,6 +1,7 @@
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { type NoteName, NOTE_NAMES } from '#/utils/noteNames';
 
+import { extractChroma } from '../repositories/extractChroma';
 import { chromaFlatness } from '../services/chromaFlatness';
 import { chromaFromSamples } from '../services/chromaFromSamples';
 import { correlateKeyProfiles } from '../services/keyProfileCorrelation';
@@ -76,6 +77,18 @@ export function detectKey(audioBufferId: string): DetectKeyResult | null {
         samples: buffer.getChannelData(0),
         sampleRate: buffer.sampleRate,
     });
+    return classifyChroma(chroma);
+}
+
+export async function detectKeyAsync(audioBufferId: string, signal: AbortSignal): Promise<DetectKeyResult | null> {
+    const buffer = getCachedAudioBuffer({ bufferId: audioBufferId });
+    if (!buffer) {
+        return null;
+    }
+    return classifyChroma(await extractChroma(buffer, signal));
+}
+
+function classifyChroma(chroma: number[] | null): DetectKeyResult | null {
     if (!chroma) {
         return null;
     }
