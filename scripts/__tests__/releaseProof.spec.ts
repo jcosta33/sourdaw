@@ -159,7 +159,7 @@ type DesktopOptions = {
     packagedFfmpegArch?: 'arm64' | 'x64';
     packagedFfmpeg?: 'valid' | 'missing' | 'different';
     runtimeFfmpeg?: 'matching' | 'missing' | 'different';
-    renderer?: 'matching' | 'mutated' | 'missing';
+    renderer?: 'matching' | 'mutated' | 'missing' | 'extra';
     asarHeader?: 'valid' | 'oversized';
     symlink?: 'contained' | 'escaping' | 'none';
 };
@@ -332,6 +332,8 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
         write(join(asarSource, 'dist/assets/app.js'), 'console.log("foreign renderer");');
     } else if (options.renderer === 'missing') {
         rmSync(join(asarSource, 'dist/assets/app.js'));
+    } else if (options.renderer === 'extra') {
+        write(join(asarSource, 'dist/assets/extra.js'), 'extra runtime bytes');
     }
     execFileSync(resolve(workspaceRoot, 'node_modules/.bin/asar'), ['pack', asarSource, join(resources, 'app.asar')]);
     if (options.asarHeader === 'oversized') {
@@ -1491,6 +1493,49 @@ describe('release proof', { timeout: 30_000 }, () => {
         await expect(assemble(fixture, runner)).rejects.toThrow(/zip archive is unreadable|desktop archive/u);
     });
 
+    it.each([
+        ['declaration', 'wasm/example.d.ts', 'export declare const value: number;'],
+        ['sourcemap', 'assets/app.js.map', 'source map'],
+    ])('rejects a %s omitted from the packaged renderer', async (_label, path, contents) => {
+        const fixture = createFixture();
+        const runner: ReleaseBuildRunner = (phase) => {
+            if (phase === 'web') {
+                writeWebBuild(fixture);
+                return;
+            }
+            writeWebBuild(fixture, 'desktop');
+            createDesktopZip(fixture, join(fixture.root, 'release/desktop'));
+            write(join(fixture.root, 'dist', path), contents);
+        };
+        await expect(assemble(fixture, runner)).rejects.toThrow(
+            'packaged app.asar renderer does not match the exact desktop build dist'
+        );
+    });
+
+    it('accepts matching declarations and binds them to the downstream receipt', async () => {
+        const fixture = createFixture();
+        const runner: ReleaseBuildRunner = (phase) => {
+            if (phase === 'web') {
+                writeWebBuild(fixture);
+                return;
+            }
+            writeWebBuild(fixture, 'desktop');
+            write(join(fixture.root, 'dist/wasm/example.d.ts'), 'export declare const value: number;');
+            createDesktopZip(fixture, join(fixture.root, 'release/desktop'));
+        };
+        await assemble(fixture, runner);
+        expect(await validate(fixture)).toBe('');
+        const manifestPath = join(fixture.candidate, 'desktop/desktop-contents-manifest.json');
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+        const receipt = manifest.buildReceipt as Record<string, unknown>;
+        delete (receipt.rendererFiles as Record<string, string>)['wasm/example.d.ts'];
+        writeJson(manifestPath, manifest);
+        refreshProofHash(fixture, 'contentsManifestSha256', 'desktop/desktop-contents-manifest.json');
+        expect(await validate(fixture)).toContain(
+            'desktop build receipt does not match the packaged renderer and Electron runtime'
+        );
+    });
+
     it('rejects a desktop census not derived from the packaged archive', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const manifestPath = join(fixture.candidate, 'desktop/desktop-contents-manifest.json');
@@ -1959,6 +2004,7 @@ describe('release proof', { timeout: 30_000 }, () => {
     it.each([
         ['mutated renderer bytes', { renderer: 'mutated' as const }],
         ['missing renderer bytes', { renderer: 'missing' as const }],
+        ['extra renderer bytes', { renderer: 'extra' as const }],
     ])('rejects app.asar with %s relative to the desktop build dist', async (_label, options) => {
         const fixture = createFixture(options);
         await expect(assemble(fixture)).rejects.toThrow(/app\.asar renderer (?:does not match|is missing)/u);
