@@ -514,6 +514,182 @@ function logStartupNativeOpenError({
     }
 }
 
+type AttachStartupWebMidiInput = {
+    access: MIDIAccess;
+    inputs: readonly MidiInputInfo[];
+    selectedInputId: string | null;
+    onMidiMessage: WebMidiMessageCallback;
+};
+
+function attachStartupWebMidiInput({
+    access,
+    inputs,
+    selectedInputId,
+    onMidiMessage,
+}: AttachStartupWebMidiInput): void {
+    const firstInput = inputs[0];
+    if (!firstInput) {
+        return;
+    }
+    // Always (re-)attach: covers first load AND re-init after page
+    // navigation where selectedInputId may already be set but
+    // the onmidimessage handler was never wired to this access object.
+    //
+    // The saved preference outranks live session state here: the
+    // live id can be a stand-in from an earlier init that fell back
+    // while the preferred device was unplugged, and resolving from
+    // it would adopt the stand-in as the target on every init after
+    // the first.
+    const targetId = readPersistedInputId(WEB_MIDI_IDENTITY_SCHEME) ?? selectedInputId ?? firstInput.id;
+    const input = access.inputs.get(targetId) ?? access.inputs.get(firstInput.id);
+    if (!input) {
+        return;
+    }
+    attachInput({ input, onMidiMessage });
+    // Never persist from init. Only an explicit selection is a
+    // user choice; whatever init resolves — the saved device or
+    // a session stand-in for it — is already remembered or must
+    // not be.
+    setState({ selectedInputId: input.id }, { persistSelection: false });
+}
+
+type BrowserWebMidiInitInput = {
+    initGeneration: number;
+    selectedInputId: string | null;
+    onMidiMessage: WebMidiMessageCallback;
+};
+
+type BrowserWebMidiInitResult =
+    { status: 'ready' } | { status: 'superseded' } | { status: 'failed'; failure: string; denied: boolean };
+
+async function initBrowserWebMidi({
+    initGeneration,
+    selectedInputId,
+    onMidiMessage,
+}: BrowserWebMidiInitInput): Promise<BrowserWebMidiInitResult> {
+    try {
+        const access = await navigator.requestMIDIAccess({ sysex: false });
+        if (!isCurrentInit(initGeneration)) {
+            return { status: 'superseded' };
+        }
+        setMidiAccess(access);
+        access.onstatechange = () => onStateChange({ onMidiMessage });
+
+        const inputs = enumerateInputs();
+        setState({ inputs, enumerationError: null, enumerationCompleted: true });
+        attachStartupWebMidiInput({ access, inputs, selectedInputId, onMidiMessage });
+
+        return { status: 'ready' };
+    } catch (error) {
+        if (!isCurrentInit(initGeneration)) {
+            return { status: 'superseded' };
+        }
+        logger.warn('[MIDI] Web MIDI failed, trying native fallback:', error);
+        return {
+            status: 'failed',
+            failure: enumerationFailureMessage(error),
+            denied: isPermissionDenial(error),
+        };
+    }
+}
+
+type OpenStartupNativePortInput = {
+    initGeneration: number;
+    ports: readonly NativeMidiPort[];
+    selectedInputId: string | null;
+    onMidiMessage: WebMidiMessageCallback;
+};
+
+async function openStartupNativePort({
+    initGeneration,
+    ports,
+    selectedInputId,
+    onMidiMessage,
+}: OpenStartupNativePortInput): Promise<void> {
+    const fallbackPort = ports[0];
+    if (!fallbackPort) {
+        return;
+    }
+    // Always (re-)open: covers first load AND re-init after app
+    // restart where selectedInputId is persisted in localStorage but
+    // the native IPC port has NOT been opened yet for this session.
+    //
+    // Saved preference first, for the same reason as the Web MIDI
+    // branch: live state can hold an earlier init's stand-in.
+    const savedId = readPersistedInputId(NATIVE_IDENTITY_SCHEME);
+    // A saved id matching no present port is absent, whether the
+    // device is unplugged or the id predates stable identity and is
+    // still a bare enumeration index. Either way it resolves to
+    // nothing rather than to whoever holds that slot now.
+    const targetId = savedId ?? selectedInputId ?? fallbackPort.id;
+    const targetPort = resolveNativeMidiPort(ports, targetId) ?? fallbackPort;
+    settleLegacyPersistedId(savedId, ports, fallbackPort);
+    const selectPromise = selectMidiInputNative({
+        portIndex: targetPort.portIndex,
+        portName: targetPort.name,
+        onMidiMessage,
+    });
+    const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
+    try {
+        await selectPromise;
+        if (!isCurrentInit(initGeneration)) {
+            return;
+        }
+        commitStartupNativeSelection({ portId: targetPort.id, expectedSelectionGeneration });
+    } catch (error) {
+        logStartupNativeOpenError({ initGeneration, expectedSelectionGeneration, error });
+    }
+}
+
+type NativeMidiInitInput = {
+    initGeneration: number;
+    selectedInputId: string | null;
+    onMidiMessage: WebMidiMessageCallback;
+};
+
+async function initNativeMidi({
+    initGeneration,
+    selectedInputId,
+    onMidiMessage,
+}: NativeMidiInitInput): Promise<boolean> {
+    try {
+        setNativeMode(true);
+        const ports = await listNativeMidiInputs();
+        if (!isCurrentInit(initGeneration)) {
+            return false;
+        }
+        setState({
+            inputs: toInputInfos(ports),
+            isSupported: true,
+            enumerationError: null,
+            enumerationCompleted: true,
+        });
+        if (!isCurrentInit(initGeneration)) {
+            return false;
+        }
+        void registerPortsChangedListener(onMidiMessage);
+
+        await openStartupNativePort({
+            initGeneration,
+            ports,
+            selectedInputId,
+            onMidiMessage,
+        });
+
+        return isCurrentInit(initGeneration);
+    } catch (error) {
+        if (!isCurrentInit(initGeneration)) {
+            return false;
+        }
+        logger.warn('[MIDI] Native MIDI init failed:', error);
+        setState({
+            isSupported: true,
+            enumerationError: enumerationFailureMessage(error),
+        });
+        return false;
+    }
+}
+
 type InitWebMidiInput = {
     onMidiMessage: WebMidiMessageCallback;
 };
@@ -531,114 +707,27 @@ export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<
     let webMidiDenied = false;
 
     if (capabilities.webMidiApiPresent) {
-        try {
-            const access = await navigator.requestMIDIAccess({ sysex: false });
-            if (!isCurrentInit(initGeneration)) {
-                return false;
-            }
-            setMidiAccess(access);
-            access.onstatechange = () => onStateChange({ onMidiMessage });
-
-            const inputs = enumerateInputs();
-            setState({ inputs, enumerationError: null, enumerationCompleted: true });
-
-            if (inputs.length > 0) {
-                // Always (re-)attach: covers first load AND re-init after page
-                // navigation where selectedInputId may already be set but
-                // the onmidimessage handler was never wired to this access object.
-                //
-                // The saved preference outranks live session state here: the
-                // live id can be a stand-in from an earlier init that fell back
-                // while the preferred device was unplugged, and resolving from
-                // it would adopt the stand-in as the target on every init after
-                // the first.
-                const targetId =
-                    readPersistedInputId(WEB_MIDI_IDENTITY_SCHEME) ?? state.selectedInputId ?? inputs[0]!.id;
-                const input = access.inputs.get(targetId) ?? access.inputs.get(inputs[0]!.id);
-                if (input) {
-                    attachInput({ input, onMidiMessage });
-                    // Never persist from init. Only an explicit selection is a
-                    // user choice; whatever init resolves — the saved device or
-                    // a session stand-in for it — is already remembered or must
-                    // not be.
-                    setState({ selectedInputId: input.id }, { persistSelection: false });
-                }
-            }
-
+        const browserResult = await initBrowserWebMidi({
+            initGeneration,
+            selectedInputId: state.selectedInputId,
+            onMidiMessage,
+        });
+        if (browserResult.status === 'ready') {
             return true;
-        } catch (error) {
-            if (!isCurrentInit(initGeneration)) {
-                return false;
-            }
-            webMidiFailure = enumerationFailureMessage(error);
-            webMidiDenied = isPermissionDenial(error);
-            logger.warn('[MIDI] Web MIDI failed, trying native fallback:', error);
         }
+        if (browserResult.status === 'superseded') {
+            return false;
+        }
+        webMidiFailure = browserResult.failure;
+        webMidiDenied = browserResult.denied;
     }
 
     if (capabilities.isDesktopApp) {
-        try {
-            setNativeMode(true);
-            const ports = await listNativeMidiInputs();
-            if (!isCurrentInit(initGeneration)) {
-                return false;
-            }
-            setState({
-                inputs: toInputInfos(ports),
-                isSupported: true,
-                enumerationError: null,
-                enumerationCompleted: true,
-            });
-            if (!isCurrentInit(initGeneration)) {
-                return false;
-            }
-            void registerPortsChangedListener(onMidiMessage);
-
-            if (ports.length > 0) {
-                // Always (re-)open: covers first load AND re-init after app
-                // restart where selectedInputId is persisted in localStorage but
-                // the native IPC port has NOT been opened yet for this session.
-                //
-                // Saved preference first, for the same reason as the Web MIDI
-                // branch: live state can hold an earlier init's stand-in.
-                const fallbackPort = ports[0]!;
-                const savedId = readPersistedInputId(NATIVE_IDENTITY_SCHEME);
-                // A saved id matching no present port is absent, whether the
-                // device is unplugged or the id predates stable identity and is
-                // still a bare enumeration index. Either way it resolves to
-                // nothing rather than to whoever holds that slot now.
-                const targetId = savedId ?? state.selectedInputId ?? fallbackPort.id;
-                const targetPort = resolveNativeMidiPort(ports, targetId) ?? fallbackPort;
-                settleLegacyPersistedId(savedId, ports, fallbackPort);
-                const selectPromise = selectMidiInputNative({
-                    portIndex: targetPort.portIndex,
-                    portName: targetPort.name,
-                    onMidiMessage,
-                });
-                const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
-                try {
-                    await selectPromise;
-                    if (!isCurrentInit(initGeneration)) {
-                        return false;
-                    }
-                    commitStartupNativeSelection({ portId: targetPort.id, expectedSelectionGeneration });
-                } catch (error) {
-                    logStartupNativeOpenError({ initGeneration, expectedSelectionGeneration, error });
-                }
-            }
-
-            return isCurrentInit(initGeneration);
-        } catch (error) {
-            if (!isCurrentInit(initGeneration)) {
-                return false;
-            }
-            logger.warn('[MIDI] Native MIDI init failed:', error);
-            setState({
-                isSupported: true,
-                enumerationError: enumerationFailureMessage(error),
-            });
-            return false;
-        }
+        return initNativeMidi({
+            initGeneration,
+            selectedInputId: state.selectedInputId,
+            onMidiMessage,
+        });
     }
 
     setState({
