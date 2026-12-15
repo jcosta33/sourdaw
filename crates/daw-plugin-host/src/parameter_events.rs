@@ -10,8 +10,10 @@
 //!   values come back through that call's output list, which is the control
 //!   thread.
 //!
-//! Both write into [`PluginParameterEventQueue`], a fixed-capacity wait-free
-//! ring the control path drains. The queue is the record; nothing else is. It is
+//! Both write into [`PluginParameterEventQueue`], a fixed-capacity lock-free
+//! ring the control path drains (its MPSC edit lane is lock-free, while its
+//! SPSC `processor_reports` lane is wait-free). The queue is the record; nothing
+//! else is. It is
 //! deliberately *not* a coalescing slot table like the host→plugin gesture queue
 //! in `vst3_host`: order is the payload here, because a gesture boundary only
 //! means anything relative to the values between it and its partner.
@@ -344,7 +346,7 @@ impl MpscEventRing {
 
         let len = self.slots.len();
         let mut pos = self.read.load(Ordering::Relaxed);
-        loop {
+        for _ in 0..len {
             let slot = &self.slots[pos & self.mask];
             let seq = slot.sequence.load(Ordering::Acquire);
             let expected = pos.wrapping_mul(2).wrapping_add(1);
@@ -999,7 +1001,11 @@ mod tests {
                 let seq: Vec<u32> = observed
                     .iter()
                     .filter(|ev| ev.param_id / 1000 == t as u32)
-                    .map(|ev| ev.param_id % 1000)
+                    .map(|ev| {
+                        let idx = ev.param_id % 1000;
+                        assert_eq!(ev.value.to_bits(), f64::from(idx).to_bits());
+                        idx
+                    })
                     .collect();
                 assert_eq!(seq, expected_seq);
             }
@@ -1178,6 +1184,74 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_processor_drains_preserve_all_events_without_duplication() {
+        use std::sync::{Arc, Barrier};
+
+        const CAPACITY: usize = 64;
+        const TOTAL: u32 = 400;
+
+        let (queue, mut processor_producer) =
+            PluginParameterEventQueue::with_processor_producer(CAPACITY);
+        let queue = Arc::new(queue);
+        let barrier = Arc::new(Barrier::new(3));
+        let done = Arc::new(AtomicBool::new(false));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+
+        let producer = {
+            let b = Arc::clone(&barrier);
+            let d = Arc::clone(&done);
+            std::thread::spawn(move || {
+                b.wait();
+                for id in 0..TOTAL {
+                    let ev = PluginParameterEvent::value(id, f64::from(id));
+                    while !processor_producer.push(ev) {
+                        std::hint::spin_loop();
+                    }
+                }
+                d.store(true, Ordering::Release);
+            })
+        };
+
+        let spawn_consumer = || {
+            let q = Arc::clone(&queue);
+            let b = Arc::clone(&barrier);
+            let d = Arc::clone(&done);
+            std::thread::spawn(move || {
+                b.wait();
+                let mut local = Vec::new();
+                let mut batch = Vec::new();
+                while !d.load(Ordering::Acquire) || q.has_pending() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out draining concurrent processor consumers"
+                    );
+                    q.drain(&mut batch);
+                    local.append(&mut batch);
+                    std::hint::spin_loop();
+                }
+                local
+            })
+        };
+
+        let c1 = spawn_consumer();
+        let c2 = spawn_consumer();
+
+        producer.join().unwrap();
+        let mut combined = c1.join().unwrap();
+        combined.extend(c2.join().unwrap());
+        queue.drain(&mut combined);
+
+        assert_eq!(combined.len(), TOTAL as usize);
+        let mut seen = HashSet::with_capacity(TOTAL as usize);
+        for ev in &combined {
+            assert_eq!(ev.value.to_bits(), f64::from(ev.param_id).to_bits());
+            assert!(seen.insert(ev.param_id));
+        }
+        assert_eq!(seen.len(), TOTAL as usize);
+        assert!((0..TOTAL).all(|id| seen.contains(&id)));
+    }
+
+    #[test]
     fn processor_report_producer_pushes_drain_after_edits_in_order() {
         let (queue, mut processor_producer) =
             PluginParameterEventQueue::default_with_processor_producer();
@@ -1198,5 +1272,73 @@ mod tests {
                 PluginParameterEvent::value(1, 0.8),
             ]
         );
+    }
+
+    #[test]
+    fn drain_caps_batch_at_capacity_under_continuous_producer() {
+        use std::sync::{Arc, Barrier};
+
+        const CAPACITY: usize = 8;
+        const MAX_EXTRA: usize = 512;
+
+        for _round in 0..10 {
+            let queue = Arc::new(PluginParameterEventQueue::with_capacity(CAPACITY));
+            for i in 0..CAPACITY as u32 {
+                assert!(queue.push(PluginParameterEvent::value(i, f64::from(i))));
+            }
+
+            let barrier = Arc::new(Barrier::new(2));
+            let attempts = Arc::new(AtomicUsize::new(0));
+            let stop = Arc::new(AtomicBool::new(false));
+
+            let producer = {
+                let q = Arc::clone(&queue);
+                let b = Arc::clone(&barrier);
+                let att = Arc::clone(&attempts);
+                let st = Arc::clone(&stop);
+                std::thread::spawn(move || {
+                    b.wait();
+                    let mut sent_extra = 0usize;
+                    while sent_extra < MAX_EXTRA && !st.load(Ordering::Acquire) {
+                        let id = (CAPACITY + sent_extra) as u32;
+                        if q.push(PluginParameterEvent::value(id, f64::from(id))) {
+                            sent_extra += 1;
+                        } else {
+                            att.fetch_add(1, Ordering::Relaxed);
+                            std::hint::spin_loop();
+                        }
+                    }
+                    sent_extra
+                })
+            };
+
+            barrier.wait();
+            while attempts.load(Ordering::Relaxed) == 0 {
+                std::hint::spin_loop();
+            }
+
+            let mut out = Vec::new();
+            queue.drain(&mut out);
+
+            assert!(
+                out.len() <= CAPACITY,
+                "single drain exceeded ring capacity: {} > {}",
+                out.len(),
+                CAPACITY
+            );
+            assert!(!out.is_empty());
+
+            stop.store(true, Ordering::Release);
+            let sent_extra = producer.join().unwrap();
+
+            for _ in 0..1024 {
+                if !queue.has_pending() {
+                    break;
+                }
+                queue.drain(&mut out);
+            }
+            assert!(!queue.has_pending(), "pending events did not drain");
+            assert_eq!(out.len(), CAPACITY + sent_extra);
+        }
     }
 }
