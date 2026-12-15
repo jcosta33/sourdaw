@@ -324,10 +324,30 @@ describe('reconcileToasterKitsFromProject', () => {
         expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(defaultToasterState.selectedPadIndex);
     });
 
-    it('disposes a loading Toaster with pending pad/kit writes when it leaves trackStore before registration', () => {
+    it('disposes a loading Toaster with a pending kit write when it leaves trackStore before registration', () => {
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
         updateKit(DEVICE_ID, { swing: 0.85 });
+        projectWith();
+
+        reconcileToasterKitsFromProject();
+
+        expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
+
+        registerToasterDevice(DEVICE_ID);
+        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
+
+        // Disposing again also refuses stale post-disposal kit writes before a subsequent registration.
+        reconcileToasterKitsFromProject();
+        expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
+        updateKit(DEVICE_ID, { swing: 0.9 });
+        registerToasterDevice(DEVICE_ID);
+        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
+    });
+
+    it('disposes a loading Toaster with a pending pad selection when it leaves trackStore before registration', () => {
+        toasterStore.set({});
+        resetToasterDeviceLifecycleState();
         selectPad(DEVICE_ID, 5);
         expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBe(5);
         projectWith();
@@ -337,15 +357,14 @@ describe('reconcileToasterKitsFromProject', () => {
         expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
         expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBeUndefined();
 
-        // Stale writes stay refused and never bleed into a subsequent registration.
-        updateKit(DEVICE_ID, { swing: 0.9 });
+        // Stale pad selections stay refused and never reach a subsequent registration.
         selectPad(DEVICE_ID, 4);
+        expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBeUndefined();
         registerToasterDevice(DEVICE_ID);
-        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
         expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(defaultToasterState.selectedPadIndex);
     });
 
-    it('disposes both registered and pending-write Toasters on an ineligible track while preserving an eligible sibling', () => {
+    it('disposes registered and pending-write Toasters on an ineligible track while preserving an eligible sibling', () => {
         const siblingId = 'toaster-peer-2';
         const siblingKit = createDefaultKit();
         siblingKit.masterGain = 0.77;
@@ -378,11 +397,24 @@ describe('reconcileToasterKitsFromProject', () => {
         expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
         expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(defaultToasterState.selectedPadIndex);
 
-        // Also cover a loading device holding pending writes when its track becomes ineligible.
+        // Cover a loading device holding only a pending kit write when its track becomes ineligible.
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
         registerToasterDevice(siblingId, siblingKit);
         updateKit(DEVICE_ID, { swing: 0.85 });
+
+        reconcileToasterKitsFromProject();
+
+        expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
+        expect(toasterStore.value?.[siblingId]?.kit.masterGain).toBe(0.77);
+        updateKit(DEVICE_ID, { swing: 0.9 });
+        registerToasterDevice(DEVICE_ID);
+        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
+
+        // Cover a loading device holding only a pending pad selection when its track becomes ineligible.
+        toasterStore.set({});
+        resetToasterDeviceLifecycleState();
+        registerToasterDevice(siblingId, siblingKit);
         selectPad(DEVICE_ID, 5);
         expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBe(5);
 
@@ -391,15 +423,13 @@ describe('reconcileToasterKitsFromProject', () => {
         expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
         expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBeUndefined();
         expect(toasterStore.value?.[siblingId]?.kit.masterGain).toBe(0.77);
-
-        updateKit(DEVICE_ID, { swing: 0.9 });
         selectPad(DEVICE_ID, 4);
+        expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBeUndefined();
         registerToasterDevice(DEVICE_ID);
-        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
         expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(defaultToasterState.selectedPadIndex);
     });
 
-    it('disposes both registered and pending-write Toasters with a duplicate device id while preserving an eligible sibling', () => {
+    it('disposes registered and pending-write Toasters with a duplicate device id while preserving an eligible sibling', () => {
         const siblingId = 'toaster-peer-2';
         const siblingKit = createDefaultKit();
         siblingKit.masterGain = 0.77;
@@ -432,11 +462,24 @@ describe('reconcileToasterKitsFromProject', () => {
         expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
         expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(defaultToasterState.selectedPadIndex);
 
-        // Also cover a loading device holding pending writes when its device id is duplicated.
+        // Cover a loading device holding only a pending kit write when its device id is duplicated.
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
         registerToasterDevice(siblingId, siblingKit);
         updateKit(DEVICE_ID, { swing: 0.85 });
+
+        reconcileToasterKitsFromProject();
+
+        expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
+        expect(toasterStore.value?.[siblingId]?.kit.masterGain).toBe(0.77);
+        updateKit(DEVICE_ID, { swing: 0.9 });
+        registerToasterDevice(DEVICE_ID);
+        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
+
+        // Cover a loading device holding only a pending pad selection when its device id is duplicated.
+        toasterStore.set({});
+        resetToasterDeviceLifecycleState();
+        registerToasterDevice(siblingId, siblingKit);
         selectPad(DEVICE_ID, 5);
         expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBe(5);
 
@@ -445,11 +488,9 @@ describe('reconcileToasterKitsFromProject', () => {
         expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
         expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBeUndefined();
         expect(toasterStore.value?.[siblingId]?.kit.masterGain).toBe(0.77);
-
-        updateKit(DEVICE_ID, { swing: 0.9 });
         selectPad(DEVICE_ID, 4);
+        expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBeUndefined();
         registerToasterDevice(DEVICE_ID);
-        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
         expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(defaultToasterState.selectedPadIndex);
     });
 });
