@@ -77,8 +77,12 @@ export const handleWebMidiNoteOn = inject({
             const mpeEnabled = getMpeEnabled();
             const isMember = mpeEnabled && channel >= MPE_FIRST_MEMBER_CHANNEL;
             const memberExpression = isMember ? memberExpressionState.get(channel) : undefined;
+            const initialPitchBend =
+                memberExpression?.pitchBend !== undefined && memberExpression.pitchBend !== 0
+                    ? memberExpression.pitchBend
+                    : undefined;
             let initialBendRangeSemitones: number | undefined;
-            if (memberExpression?.pitchBend !== undefined) {
+            if (initialPitchBend !== undefined) {
                 initialBendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
             }
             const memberAdmission = isMember ? pendingMemberAdmission.begin(channel) : undefined;
@@ -143,7 +147,7 @@ export const handleWebMidiNoteOn = inject({
                 noteInstanceId,
                 pressure: memberExpression?.pressure,
                 slide: memberExpression?.slide,
-                pitchBend: memberExpression?.pitchBend,
+                pitchBend: initialPitchBend,
                 pitchBendRangeSemitones,
             };
             for (const change of admittedChanges) {
@@ -152,6 +156,10 @@ export const handleWebMidiNoteOn = inject({
                 if (change.dimension === 'pitchBend') {
                     noteData.pitchBendRangeSemitones = change.bendRangeSemitones;
                 }
+            }
+            if (isMember && noteData.pitchBend === 0 && noteData.expressionTrails?.pitchBend === undefined) {
+                noteData.pitchBend = undefined;
+                noteData.pitchBendRangeSemitones = undefined;
             }
             activeNotes.set(noteKey, noteData);
 
@@ -171,14 +179,9 @@ export const handleWebMidiNoteOn = inject({
             // The engines reset a voice's expression at its note-on, so opening
             // expression is posted behind the note-on on the same frame, and
             // skipped only when all expression dimensions are absent.
-            const startBend = resolveChannelBendAtNoteStart({
-                channel,
-                mpeEnabled,
-                ownPitchBend: noteData.pitchBend,
-                admittedWheels,
-            });
+            const hasOwnBend = isMember && noteData.pitchBend !== undefined;
             let openingDetuneCents: number | undefined;
-            if (isMember && noteData.pitchBend !== undefined) {
+            if (hasOwnBend && noteData.pitchBend !== undefined) {
                 const bendRangeSemitones =
                     noteData.pitchBendRangeSemitones ?? resolveBendRangeSemitones({ channel, mpeEnabled });
                 noteData.pitchBendRangeSemitones = bendRangeSemitones;
@@ -186,12 +189,20 @@ export const handleWebMidiNoteOn = inject({
                     openingDetuneCents =
                         (noteData.pitchBend / PITCH_BEND_CENTER) * bendRangeSemitones * CENTS_PER_SEMITONE;
                 }
-            } else if (startBend) {
-                noteData.channelPitchBend = {
-                    pitchBend: startBend.pitchBend,
-                    bendRangeSemitones: startBend.bendRangeSemitones,
-                };
-                openingDetuneCents = startBend.detuneCents;
+            } else {
+                const startBend = resolveChannelBendAtNoteStart({
+                    channel,
+                    mpeEnabled,
+                    ownPitchBend: noteData.pitchBend,
+                    admittedWheels,
+                });
+                if (startBend) {
+                    noteData.channelPitchBend = {
+                        pitchBend: startBend.pitchBend,
+                        bendRangeSemitones: startBend.bendRangeSemitones,
+                    };
+                    openingDetuneCents = startBend.detuneCents;
+                }
             }
             const postStartExpression = (): void => {
                 applyHeldNoteExpression(noteData, dispatchFrame);

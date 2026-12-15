@@ -1,3 +1,4 @@
+import { MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { memberExpressionState } from '../../repositories/webMidi/memberExpressionState';
 
@@ -12,16 +13,26 @@ export function captureRecordingMemberExpression(channel: number):
           pitchBendRangeSemitones?: number;
       }
     | undefined {
-    if (!getMpeEnabled() || channel < 1) {
+    if (!getMpeEnabled() || channel < MPE_FIRST_MEMBER_CHANNEL) {
         return undefined;
     }
     const member = memberExpressionState.get(channel);
     if (!member) {
         return undefined;
     }
-    const captured: NonNullable<ReturnType<typeof captureRecordingMemberExpression>> = Object.assign({}, member);
-    if (member.pitchBend !== undefined) {
+    const captured: NonNullable<ReturnType<typeof captureRecordingMemberExpression>> = {};
+    if (member.pressure !== undefined) {
+        captured.pressure = member.pressure;
+    }
+    if (member.slide !== undefined) {
+        captured.slide = member.slide;
+    }
+    if (member.pitchBend !== undefined && member.pitchBend !== 0) {
+        captured.pitchBend = member.pitchBend;
         captured.pitchBendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled: true });
+    }
+    if (captured.pressure === undefined && captured.slide === undefined && captured.pitchBend === undefined) {
+        return undefined;
     }
     return captured;
 }

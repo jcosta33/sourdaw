@@ -38,6 +38,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 const { handleWebMidiChannelPressure } = await import('../handleWebMidiChannelPressure');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
+const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
 
 /**
  * Frame live expression lands on with the harness clock at 2 s / 48 kHz and no
@@ -50,6 +51,7 @@ describe('handleWebMidiChannelPressure', () => {
     beforeEach(() => {
         activeNotes.clear();
         channelToNote.clear();
+        resetChannelControllerState();
         apply_note_expression.mockClear();
         mpe_enabled.value = true;
     });

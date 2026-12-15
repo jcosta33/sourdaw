@@ -1347,6 +1347,74 @@ describe('handleWebMidiNoteOn', () => {
                 memberExpressionState.clear();
             }
         });
+
+        it('falls back to the zone master wheel when a member channel previously centered its own bend', async () => {
+            mpe_enabled.value = true;
+            const fn = stripWithNoteOn('levain', vi.fn());
+            const cc = makeCcHandler();
+            bendWheel(3, 0, 96);
+            bendWheel(3, 0, 64);
+            holdWheelUp(0);
+            apply_note_expression.mockClear();
+
+            try {
+                await fn(3, 64, 90);
+
+                expect(apply_note_expression).toHaveBeenCalledExactlyOnceWith({
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: 4096, pressure: undefined, slide: undefined },
+                    bendRangeSemitones: 2,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+                const noteData = activeNotes.get(createWebMidiNoteKey(3, 64));
+                expect(noteData?.pitchBend).toBeUndefined();
+                expect(noteData?.pitchBendRangeSemitones).toBeUndefined();
+
+                apply_note_expression.mockClear();
+                handleWebMidiChannelPressure(3, 96);
+                cc(3, 74, 52);
+
+                expect(apply_note_expression).toHaveBeenNthCalledWith(1, {
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: 4096, pressure: 96, slide: undefined },
+                    bendRangeSemitones: 2,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+                expect(apply_note_expression).toHaveBeenNthCalledWith(2, {
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: 4096, pressure: 96, slide: 52 },
+                    bendRangeSemitones: 2,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+            } finally {
+                memberExpressionState.clear();
+            }
+        });
+
+        it('treats a centered pre-note-on member bend as unbent when the master wheel is also centered', async () => {
+            mpe_enabled.value = true;
+            const fn = stripWithNoteOn('levain', vi.fn());
+            bendWheel(3, 0, 96);
+            bendWheel(3, 0, 64);
+            apply_note_expression.mockClear();
+
+            try {
+                await fn(3, 64, 90);
+
+                expect(apply_note_expression).not.toHaveBeenCalled();
+                const noteData = activeNotes.get(createWebMidiNoteKey(3, 64));
+                expect(noteData?.pitchBend).toBeUndefined();
+                expect(noteData?.pitchBendRangeSemitones).toBeUndefined();
+            } finally {
+                memberExpressionState.clear();
+            }
+        });
     });
 
     it('schedules a builtin synth note and stores the oscillator for later release', async () => {
