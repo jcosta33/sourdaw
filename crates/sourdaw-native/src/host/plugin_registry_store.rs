@@ -839,6 +839,27 @@ impl PluginRegistryStore {
         plugin_id: &str,
         after_disk_read: impl FnOnce(),
     ) {
+        let mut hook = Some(after_disk_read);
+        self.adopt_entry_written_elsewhere_inner(
+            plugin_registry,
+            scan_policy,
+            plugin_id,
+            move || {
+                if let Some(hook) = hook.take() {
+                    hook();
+                }
+            },
+        );
+    }
+
+    #[cfg(test)]
+    fn adopt_entry_written_elsewhere_on_every_disk_read(
+        &self,
+        plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
+        scan_policy: &PluginScanPolicy,
+        plugin_id: &str,
+        after_disk_read: impl FnMut(),
+    ) {
         self.adopt_entry_written_elsewhere_inner(
             plugin_registry,
             scan_policy,
@@ -852,14 +873,13 @@ impl PluginRegistryStore {
         plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
         scan_policy: &PluginScanPolicy,
         plugin_id: &str,
-        after_disk_read: impl FnOnce(),
+        mut after_disk_read: impl FnMut(),
     ) {
         const MAX_ADOPTION_ATTEMPTS: usize = 4;
 
         let Some(location) = self.location.as_deref() else {
             return;
         };
-        let mut after_disk_read = Some(after_disk_read);
 
         for _ in 0..MAX_ADOPTION_ATTEMPTS {
             let start_epoch = {
@@ -875,9 +895,7 @@ impl PluginRegistryStore {
             let Some(entry) = document.entries.get(plugin_id) else {
                 return;
             };
-            if let Some(hook) = after_disk_read.take() {
-                hook();
-            }
+            after_disk_read();
 
             let mut stored = self.lock_stored();
             if stored.snapshot_epoch != start_epoch {
@@ -909,8 +927,10 @@ impl PluginRegistryStore {
                 return;
             }
             stored.entries.insert(plugin_id.to_string(), entry.clone());
-            stored.last_known_generation = stored.last_known_generation.max(document.generation);
-            stored.snapshot_epoch = stored.snapshot_epoch.saturating_add(1);
+            if document.generation > stored.last_known_generation {
+                stored.last_known_generation = document.generation;
+                stored.snapshot_epoch = stored.snapshot_epoch.saturating_add(1);
+            }
             if quarantined || !entry_is_still_the_scanned_file(entry, scan_policy) {
                 return;
             }
@@ -5073,6 +5093,156 @@ mod tests {
                 .get("aaaa1111")
                 .is_none(),
             "stale unquarantined adoption must not insert a quarantined plugin into plugin_registry after quarantine-only adoption"
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_allows_six_concurrent_disjoint_adoptions_at_same_generation() {
+        use std::sync::Arc;
+
+        struct WaveGateState {
+            remaining: usize,
+            wave: usize,
+            arrived: usize,
+        }
+
+        struct WaveGate {
+            state: Mutex<WaveGateState>,
+            cvar: Condvar,
+        }
+
+        impl WaveGate {
+            fn new(participants: usize) -> Self {
+                Self {
+                    state: Mutex::new(WaveGateState {
+                        remaining: participants,
+                        wave: 0,
+                        arrived: 0,
+                    }),
+                    cvar: Condvar::new(),
+                }
+            }
+
+            fn wait_for_wave(&self) {
+                let mut state = self.state.lock().expect("wave gate lock");
+                let my_wave = state.wave;
+                state.arrived += 1;
+                if state.arrived >= state.remaining {
+                    state.wave += 1;
+                    state.arrived = 0;
+                    self.cvar.notify_all();
+                } else {
+                    while state.wave == my_wave {
+                        state = self.cvar.wait(state).expect("wave gate lock");
+                    }
+                }
+            }
+
+            fn leave(&self) {
+                let mut state = self.state.lock().expect("wave gate lock");
+                state.remaining = state.remaining.saturating_sub(1);
+                if state.remaining > 0 && state.arrived >= state.remaining {
+                    state.wave += 1;
+                    state.arrived = 0;
+                    self.cvar.notify_all();
+                }
+            }
+        }
+
+        struct LeaveWaveOnDrop<'a>(&'a WaveGate);
+
+        impl Drop for LeaveWaveOnDrop<'_> {
+            fn drop(&mut self) {
+                self.0.leave();
+            }
+        }
+
+        let test_root = TestRegistryRoot::create("registry-adopt-six-concurrent-disjoint");
+        let session = Arc::new(test_root.store());
+        let session_registry = Arc::new(Mutex::new(HashMap::new()));
+        let scan_policy = Arc::new(test_root.scan_policy());
+        session.hydrate_into(&session_registry, &scan_policy);
+
+        let keys = [
+            "aaaa0001", "aaaa0002", "aaaa0003", "aaaa0004", "aaaa0005", "aaaa0006",
+        ];
+        let mut plugins = Vec::with_capacity(keys.len());
+        for (index, key) in keys.iter().enumerate() {
+            let path = test_root.write_plugin_file(
+                &format!("p{}.clap", index + 1),
+                format!("clap-bytes-{index}").as_bytes(),
+            );
+            plugins.push((*key, scanned_plugin(&path, key)));
+        }
+        test_root.store().persist(&rows_for(plugins));
+
+        let gate = Arc::new(WaveGate::new(keys.len()));
+        let handles: Vec<_> = keys
+            .iter()
+            .map(|&key| {
+                let session = Arc::clone(&session);
+                let session_registry = Arc::clone(&session_registry);
+                let scan_policy = Arc::clone(&scan_policy);
+                let gate = Arc::clone(&gate);
+                std::thread::spawn(move || {
+                    let _leave = LeaveWaveOnDrop(&gate);
+                    session.adopt_entry_written_elsewhere_on_every_disk_read(
+                        &session_registry,
+                        &scan_policy,
+                        key,
+                        || gate.wait_for_wave(),
+                    );
+                })
+            })
+            .collect();
+
+        for handle in handles {
+            handle.join().expect("adoption thread should not panic");
+        }
+
+        let registry = session_registry.lock().expect("registry lock");
+        for key in keys {
+            assert!(
+                session.last_known_entry(key).is_some(),
+                "concurrent disjoint adoption must succeed for {key}"
+            );
+            assert!(
+                registry.contains_key(key),
+                "concurrent disjoint adoption must populate plugin_registry for {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn apply_completed_scan_removals_falls_back_to_last_known_generation_when_file_corrupt_or_missing(
+    ) {
+        let test_root = TestRegistryRoot::create("registry-removals-fallback-generation");
+        let gone1_path = test_root.write_plugin_file("Gone1.clap", b"clap-bytes-1");
+        let gone2_path = test_root.write_plugin_file("Gone2.clap", b"clap-bytes-2");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&gone1_path, "aaaa1111"));
+        other_process.persist(&one_row(&gone2_path, "bbbb2222"));
+
+        let session = test_root.store();
+        session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        let location = test_root.root.join(REGISTRY_FILE_NAME);
+        let saved_bytes = fs::read(&location).expect("registry file should exist");
+
+        fs::write(&location, b"{corrupt").expect("corrupt registry should write");
+        session.apply_completed_scan_removals(removing_every_row_under(&test_root));
+
+        fs::write(&location, &saved_bytes).expect("saved registry bytes should restore");
+        session.persist(&[]);
+
+        let next_launch = test_root.store();
+        next_launch.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        assert!(
+            next_launch.last_known_entry("aaaa1111").is_none(),
+            "gen-1 row must be removed when cutoff_generation falls back to last_known_generation"
+        );
+        assert!(
+            next_launch.last_known_entry("bbbb2222").is_none(),
+            "gen-2 row must be removed when cutoff_generation falls back to last_known_generation"
         );
     }
 }
