@@ -452,4 +452,73 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
             sessionStorage.removeItem('sourdaw-undo-session');
         }
     });
+
+    it.each([
+        {
+            name: 'locked overlapping clip on the selected track',
+            track: () =>
+                createTrackFixture([
+                    {
+                        ...createClipFixture('locked-clip', 1, 7),
+                        locked: true,
+                    },
+                ]),
+            marquee: { startBeat: 2, endBeat: 6, trackIds: [TRACK_ID] },
+        },
+        {
+            name: 'frozen selected track',
+            track: () => ({
+                ...createTrackFixture([createClipFixture('frozen-clip', 1, 7)]),
+                frozen: true,
+                freezeState: { status: 'frozen' as const },
+            }),
+            marquee: { startBeat: 2, endBeat: 6, trackIds: [TRACK_ID] },
+        },
+    ])(
+        'preserves marqueeSelection, warns the user, and writes no history/CRDT/store state when Delete hits a $name',
+        async ({ track, marquee }) => {
+            sessionStorage.removeItem('sourdaw-undo-session');
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
+            trackStore.set({
+                tracks: [track()],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            clipSelectionStore.set({
+                ...defaultClipSelectionState,
+                marqueeSelection: marquee,
+            });
+            flushAutomergeStorageWrites();
+
+            const beforeTracks = structuredClone(trackStore.value);
+            const beforeDoc = structuredClone(getCrdtDoc('root'));
+
+            const prevent = handleKeydown(deleteKeyDescriptor());
+            expect(prevent).toBe(true);
+
+            await vi.waitFor(() => {
+                expect(notifications).toHaveLength(1);
+            });
+            flushAutomergeStorageWrites();
+
+            expect(notifications[0]?.level).toBe('warning');
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual(marquee);
+            expect(trackStore.value).toEqual(beforeTracks);
+            expect(getCrdtDoc('root')).toEqual(beforeDoc);
+            expect(undoStore.value?.past).toEqual([]);
+            expect(sessionStorage.getItem('sourdaw-undo-session')).toBeNull();
+        }
+    );
 });

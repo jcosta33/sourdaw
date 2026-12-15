@@ -13,13 +13,13 @@ import { clipSatelliteStateCodec } from '../../useCases/timeOperations/clipSatel
 import { isReKeyLaneTransition } from '../../useCases/timeOperations/isReKeyLaneTransition';
 import { timeOperationRestorePlan } from '../../useCases/timeOperations/prepareTimeOperationStateRestore';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
-import { timeOperationStateCodec } from '../../useCases/timeOperations/timeOperationStateCodec';
 import { isRetiredTakeLanes } from '../isRetiredTakeLanes';
 
 import { hasFiniteNumbers } from './hasFiniteNumbers';
 import { isClipSplitOrderSnapshot } from './isClipSplitOrderSnapshot';
 import { isRemoveClipSessionPayload } from './isRemoveClipSessionPayload';
 import { splitLeftSourceMatches } from './splitLeftSourceMatches';
+import { selectedRangeTouchesOnlyTrackIds } from './validateSelectedRangeDeletePlan';
 
 import type { Clip } from '../../stores/trackStore';
 import type { undoRippleDelete } from '../../useCases/rippleDelete/undoRippleDelete';
@@ -528,56 +528,6 @@ function isValidSelectedTrackIds(trackIds: unknown): trackIds is readonly string
         trackIds.length > 0 &&
         trackIds.every((id) => typeof id === 'string' && id.trim().length > 0 && id.trim() === id) &&
         new Set(trackIds).size === trackIds.length
-    );
-}
-
-function hasUnchangedNonSelectedTracks(
-    expectedTracks: ReadonlyArray<{ id: string }>,
-    replacementTracks: ReadonlyArray<{ id: string }>,
-    selectedTrackIds: ReadonlySet<string>
-): boolean {
-    if (expectedTracks.length !== replacementTracks.length) {
-        return false;
-    }
-    return expectedTracks.every((expectedTrack, index) => {
-        const replacementTrack = replacementTracks[index];
-        return (
-            replacementTrack !== undefined &&
-            expectedTrack.id === replacementTrack.id &&
-            (selectedTrackIds.has(expectedTrack.id) || valuesEqual(expectedTrack, replacementTrack))
-        );
-    });
-}
-
-function reKeyedLanesTouchOnlyTrackIds(takeLanes: unknown, selectedTrackIds: ReadonlySet<string>): boolean {
-    if (!isRecord(takeLanes) || !Array.isArray(takeLanes.reKeyedLanes)) {
-        return true;
-    }
-    return takeLanes.reKeyedLanes.every(
-        (transition) =>
-            isRecord(transition) && typeof transition.trackId === 'string' && selectedTrackIds.has(transition.trackId)
-    );
-}
-
-function selectedRangeTouchesOnlyTrackIds(inversePlan: Record<string, unknown>, trackIds: readonly string[]): boolean {
-    if (
-        !isRecord(inversePlan.local) ||
-        !isRecord(inversePlan.local.expected) ||
-        !isRecord(inversePlan.local.replacement)
-    ) {
-        return false;
-    }
-    const expectedState = timeOperationStateCodec.decodeTrackState(inversePlan.local.expected.trackState);
-    const replacementState = timeOperationStateCodec.decodeTrackState(inversePlan.local.replacement.trackState);
-    if (!expectedState || !replacementState) {
-        return false;
-    }
-    const selectedTrackIds = new Set(trackIds);
-    return (
-        expectedState.selectedTrackId === replacementState.selectedTrackId &&
-        valuesEqual(expectedState.ghostClips, replacementState.ghostClips) &&
-        hasUnchangedNonSelectedTracks(expectedState.tracks, replacementState.tracks, selectedTrackIds) &&
-        reKeyedLanesTouchOnlyTrackIds(inversePlan.takeLanes, selectedTrackIds)
     );
 }
 

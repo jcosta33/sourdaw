@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Clip } from '../../../models/Track';
 import { handleSplitClip } from '../handleSplitClip';
@@ -241,5 +242,53 @@ describe('handleSplitClip', () => {
     it('is undoable', () => {
         expect(handleSplitClip.undoable).toBe(true);
         expect(handleSplitClip.requiresAbortCompensation).toBe(false);
+    });
+
+    it('admitForwardDispatch refuses locked clips or frozen tracks and admits unlocked clips on unfrozen tracks', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                TrackDummy.create({
+                    id: 't-open',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'open-clip',
+                            trackId: 't-open',
+                            startBeat: 0,
+                            endBeat: 4,
+                        }),
+                        ClipDummy.create({
+                            id: 'locked-clip',
+                            trackId: 't-open',
+                            startBeat: 4,
+                            endBeat: 8,
+                            locked: true,
+                        }),
+                    ],
+                }),
+                TrackDummy.create({
+                    id: 't-frozen',
+                    frozen: true,
+                    clips: [
+                        ClipDummy.create({
+                            id: 'frozen-clip',
+                            trackId: 't-frozen',
+                            startBeat: 0,
+                            endBeat: 4,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+
+        expect(
+            handleSplitClip.admitForwardDispatch?.({ type: 'splitClip', payload: { clipId: 'locked-clip', beat: 6 } })
+        ).toContain('locked');
+        expect(
+            handleSplitClip.admitForwardDispatch?.({ type: 'splitClip', payload: { clipId: 'frozen-clip', beat: 2 } })
+        ).toContain('frozen');
+        expect(
+            handleSplitClip.admitForwardDispatch?.({ type: 'splitClip', payload: { clipId: 'open-clip', beat: 2 } })
+        ).toBeNull();
     });
 });

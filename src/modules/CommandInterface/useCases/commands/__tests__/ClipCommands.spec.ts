@@ -10,7 +10,6 @@ vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
     removeTrack: vi.fn(),
     renameClip: vi.fn(),
-    splitClip: vi.fn(),
 }));
 
 const { mockTrackStore } = vi.hoisted(() => ({

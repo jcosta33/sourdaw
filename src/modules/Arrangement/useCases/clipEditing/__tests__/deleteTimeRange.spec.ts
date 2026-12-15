@@ -161,7 +161,7 @@ describe('deleteTimeRange', () => {
         midiStore.set(originalMidi);
         const originalMidiState = midiStore.value;
 
-        await deleteTimeRange(3, 7, ['target']);
+        await expect(deleteTimeRange(3, 7, ['target'])).resolves.toBe(true);
 
         const firstAppliedArrangement = trackStore.value;
         const firstAppliedMidi = midiStore.value;
@@ -292,12 +292,47 @@ describe('deleteTimeRange', () => {
         trackStore.set(state);
         const midiState = midiStore.value;
 
-        await deleteTimeRange(0, 4, []);
-        await deleteTimeRange(Number.NaN, 4, ['target']);
-        await deleteTimeRange(0, 4, ['missing']);
-        await deleteTimeRange(0, 4, ['target']);
+        await expect(deleteTimeRange(0, 4, [])).resolves.toBe(false);
+        await expect(deleteTimeRange(Number.NaN, 4, ['target'])).resolves.toBe(false);
+        await expect(deleteTimeRange(0, 4, ['missing'])).resolves.toBe(false);
+        await expect(deleteTimeRange(0, 4, ['target'])).resolves.toBe(false);
 
         expect(trackStore.value).toBe(state);
+        expect(midiStore.value).toBe(midiState);
+
+        const lockedTrack = TrackDummy.create({
+            id: 'locked-track',
+            clips: [
+                ClipDummy.create({
+                    id: 'locked-clip',
+                    trackId: 'locked-track',
+                    startBeat: 1,
+                    endBeat: 3,
+                    locked: true,
+                }),
+            ],
+        });
+        const frozenTrack = TrackDummy.create({
+            id: 'frozen-track',
+            frozen: true,
+            clips: [
+                ClipDummy.create({
+                    id: 'frozen-clip',
+                    trackId: 'frozen-track',
+                    startBeat: 1,
+                    endBeat: 3,
+                }),
+            ],
+        });
+        const protectedState = {
+            tracks: [createTrack('target', [untouched]), lockedTrack, frozenTrack],
+            selectedTrackId: 'target',
+            ghostClips: [],
+        };
+        trackStore.set(protectedState);
+        await expect(deleteTimeRange(0, 4, ['locked-track'])).resolves.toBe(false);
+        await expect(deleteTimeRange(0, 4, ['frozen-track'])).resolves.toBe(false);
+        expect(trackStore.value).toBe(protectedState);
         expect(midiStore.value).toBe(midiState);
         expect(historyState().past).toHaveLength(0);
         expect(historyState().future).toHaveLength(0);
@@ -356,7 +391,7 @@ describe('deleteTimeRange', () => {
             pitchBendByClipId: {},
         });
 
-        await deleteTimeRange(3, 7, ['target']);
+        await expect(deleteTimeRange(3, 7, ['target'])).resolves.toBe(true);
         await undo();
 
         const collision = createClip({

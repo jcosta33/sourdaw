@@ -1,7 +1,12 @@
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-export function deleteTimeRange(startBeat: number, endBeat: number, trackIds: readonly string[]): Promise<void> {
-    return executeUserAppAction(
+export async function deleteTimeRange(
+    startBeat: number,
+    endBeat: number,
+    trackIds: readonly string[]
+): Promise<boolean> {
+    let committed = false;
+    await executeUserAppAction(
         {
             type: 'deleteTime',
             payload: {
@@ -10,6 +15,12 @@ export function deleteTimeRange(startBeat: number, endBeat: number, trackIds: re
                 trackIds: [...trackIds],
             },
         },
-        { source: 'manual' }
+        {
+            source: 'manual',
+            onCommitted: () => {
+                committed = true;
+            },
+        }
     );
+    return committed;
 }

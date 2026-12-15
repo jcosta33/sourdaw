@@ -439,7 +439,11 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
                     if (!sel) {
                         return false;
                     }
-                    void deleteTimeRange(sel.startBeat, sel.endBeat, sel.trackIds);
+                    void Promise.resolve(deleteTimeRange(sel.startBeat, sel.endBeat, sel.trackIds)).catch(
+                        (error: unknown) => {
+                            logger.error(new Error('Keyboard shortcut time-range delete failed', { cause: error }));
+                        }
+                    );
                     return true;
                 }
                 case 'insertSilence': {
@@ -530,8 +534,16 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
 
         if (ws.marqueeSelection) {
             const { startBeat, endBeat, trackIds } = ws.marqueeSelection;
-            void deleteTimeRange(startBeat, endBeat, trackIds);
-            setMarqueeSelection(null);
+            void Promise.resolve(deleteTimeRange(startBeat, endBeat, trackIds))
+                .then((committed) => {
+                    if (committed) {
+                        setMarqueeSelection(null);
+                    }
+                    return undefined;
+                })
+                .catch((error: unknown) => {
+                    logger.error(new Error('Keyboard shortcut time-range delete failed', { cause: error }));
+                });
             return true;
         }
 
