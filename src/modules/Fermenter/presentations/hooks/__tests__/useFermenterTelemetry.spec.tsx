@@ -1,8 +1,9 @@
+import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { setFermenterParam } from '../../../stores/fermenterStore';
-import { fermenterTelemetry, setFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
+import { fermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
 import { useFermenterBuffer, useFermenterPeaks } from '../useFermenterTelemetry';
 
 async function frame() {

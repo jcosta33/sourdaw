@@ -37,6 +37,7 @@ const SLOT_FLOATS = 160;
 const PEAK_L_IDX = 0;
 const PEAK_R_IDX = 1;
 const LIFECYCLE_IDX = 2;
+const ACTIVE_VOICES_IDX = 3;
 const SEQ_IDX = 31;
 const SCOPE_BASE = 32;
 const SCOPE_SAMPLES = 128;
@@ -44,6 +45,7 @@ const TELEMETRY_PERIOD_FRAMES = 2048;
 
 const memory = createGrowableMemory(HEAP_BYTES);
 let lifecycleState = 0;
+let activeVoices = 0;
 const advanceSilence = vi.fn();
 
 /** Seed the left/right output windows so telemetry has recognizable content. */
@@ -59,7 +61,9 @@ function seedOutputs(leftAt: (index: number) => number, rightAt: (index: number)
 class FermenterInstanceMock {
     note_on(): void {}
     note_off(): void {}
-    set_param(): void {}
+    set_param(name: string, value: number): void {
+        if (name === 'num_layers') activeVoices = value;
+    }
     set_param_by_id(): void {}
     process(): number {
         return OUT_LEFT_PTR;
@@ -69,6 +73,9 @@ class FermenterInstanceMock {
     }
     lifecycle_state(): number {
         return lifecycleState;
+    }
+    active_voices(): number {
+        return activeVoices;
     }
     advance_silence(): void {
         advanceSilence();
@@ -126,6 +133,7 @@ describe('FermenterProcessor telemetry publish (audit RT-3)', () => {
     beforeEach(() => {
         resetGrowableMemory(memory, HEAP_BYTES);
         lifecycleState = 0;
+        activeVoices = 0;
         advanceSilence.mockClear();
         vi.stubGlobal('currentFrame', 0);
     });
@@ -186,6 +194,19 @@ describe('FermenterProcessor telemetry publish (audit RT-3)', () => {
         );
     });
 
+    it('publishes the DSP voice count on active and sleeping snapshots', async () => {
+        const { proc, view } = await bootWithSlot();
+        activeVoices = 2;
+        renderBlocks(proc, 1);
+        expect(view[ACTIVE_VOICES_IDX]).toBe(3);
+
+        // Sleep may still retain muted voices; publish the DSP count, not a lifecycle guess.
+        lifecycleState = 3;
+        activeVoices = 1;
+        renderBlocks(proc, 1, FRAMES);
+        expect(view[ACTIVE_VOICES_IDX]).toBe(2);
+    });
+
     it('publishes sleep with zeroed peaks and scope without invoking the DSP process path', async () => {
         const { proc, view } = await bootWithSlot();
         lifecycleState = 3;
@@ -199,6 +220,23 @@ describe('FermenterProcessor telemetry publish (audit RT-3)', () => {
         expect(Array.from(view.subarray(SCOPE_BASE, SCOPE_BASE + SCOPE_SAMPLES))).toEqual(
             Array.from({ length: SCOPE_SAMPLES }, () => 0)
         );
+    });
+
+    it('refreshes a changed sleeping voice count on cadence without repeated unchanged publishes', async () => {
+        const { proc, view, seqView } = await bootWithSlot();
+        lifecycleState = 3;
+        activeVoices = 2;
+        renderBlocks(proc, 1);
+        expect(view[ACTIVE_VOICES_IDX]).toBe(3);
+        expect(Atomics.load(seqView, SEQ_IDX)).toBe(2);
+        send(proc, { type: 'param', name: 'numLayers', value: 1 });
+        renderBlocks(proc, 15, FRAMES);
+        expect(Atomics.load(seqView, SEQ_IDX)).toBe(2);
+        renderBlocks(proc, 1, TELEMETRY_PERIOD_FRAMES);
+        expect(view[ACTIVE_VOICES_IDX]).toBe(2);
+        expect(Atomics.load(seqView, SEQ_IDX)).toBe(4);
+        renderBlocks(proc, 16, TELEMETRY_PERIOD_FRAMES + FRAMES);
+        expect(Atomics.load(seqView, SEQ_IDX)).toBe(4);
     });
 
     it('publishes one sleep transition instead of rewriting zero telemetry every period', async () => {

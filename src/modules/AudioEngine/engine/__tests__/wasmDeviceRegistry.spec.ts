@@ -361,6 +361,34 @@ describe('findWasmDescriptor', () => {
         expect(fermenterNodeMocks.processorLifecycle).toHaveBeenCalledTimes(1);
     });
 
+    it('starts telemetry only for an accepted Fermenter and releases its owner on disposal', async () => {
+        const publish = vi.fn();
+        const release = vi.fn();
+        const acquireFermenterTelemetry = vi.fn(() => ({ publish, release }));
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), acquireFermenterTelemetry });
+        const result = createFermenterNodeResult();
+        fermenterNodeMocks.onTelemetry.mockClear();
+        fermenterNodeMocks.createFermenterNode.mockResolvedValue(result);
+        const desc = findWasmDescriptor('fermenter', matchesFaustModule);
+        if (!desc) throw new Error('Expected fermenter descriptor');
+        const input = {
+            context: createRegistryAudioContext(),
+            collaborators: engineDeviceCollaborators,
+            deviceId: 'ferm-owner',
+            deviceType: 'fermenter',
+        };
+        await desc.create({ ...input, onLoaded: () => false }).loadPromise;
+        expect(acquireFermenterTelemetry).not.toHaveBeenCalled();
+        expect(result.onTelemetry).not.toHaveBeenCalled();
+        const onLoaded = vi.fn<(node: BuiltinDeviceNode) => void>();
+        await desc.create({ ...input, onLoaded }).loadPromise;
+        expect(acquireFermenterTelemetry).toHaveBeenCalledExactlyOnceWith('ferm-owner');
+        expect(result.onTelemetry).toHaveBeenCalledExactlyOnceWith(publish);
+        const loaded = onLoaded.mock.calls[0]![0];
+        loaded.dispose?.();
+        expect(release).toHaveBeenCalledOnce();
+    });
+
     it('wires Grinder reset into the loaded controller', async () => {
         const onLoaded = vi.fn();
         grinderNodeMocks.createGrinderNode.mockResolvedValue(createGrinderNodeResult());

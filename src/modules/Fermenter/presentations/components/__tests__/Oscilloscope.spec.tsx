@@ -1,7 +1,7 @@
+import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { setFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
 import { Oscilloscope } from '../Oscilloscope';
 
 const DEVICE = 'device-scope';
