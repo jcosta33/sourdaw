@@ -5249,10 +5249,10 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
+            "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/clip/handleReverseClip.ts": {
@@ -5702,14 +5702,6 @@
     },
     "src/modules/Arrangement/handlers/trackAlternative/handleRenameTrackAlternative.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleRestoreTrackAlternativeState.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-params": {
             "count": 1
         }
     },
