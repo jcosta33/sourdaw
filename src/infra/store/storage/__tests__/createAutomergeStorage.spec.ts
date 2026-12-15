@@ -3549,6 +3549,75 @@ describe('createAutomergeStorage', () => {
         expect(observed).toEqual([{ metadata: { intent: 'keep-unscoped' }, value: { count: 5 } }]);
     });
 
+    it.each([
+        { label: 'non-default value', nextValue: { count: 5 } },
+        { label: 'hydrateMissing default value', nextValue: { count: 0 } },
+    ])(
+        'preserves an unscoped non-null set ($label) authored over an already-absent slot across absent-slot hydrate',
+        ({ nextValue }) => {
+            const { doc, port } = createTestPort({
+                initialDoc: { other: 1 },
+            });
+            configureAutomergeStoragePort(port);
+            const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+                hydrateMissing: () => ({ count: 0 }),
+            });
+
+            resetAutomergeStorageProjections('root');
+            expect(storage.hydrate?.()).toBe(false);
+            expect(storage.get()).toEqual({ count: 0 });
+            expect(Object.hasOwn(doc, 'state')).toBe(false);
+
+            storage.set(nextValue);
+            expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+            doc.other = 2;
+            storage.hydrate?.();
+
+            expect(countPendingAutomergeStorageWrites()).toBe(1);
+            expect(storage.get()).toEqual(nextValue);
+
+            flushAutomergeStorageWrites();
+
+            expect(countPendingAutomergeStorageWrites()).toBe(0);
+            expect(doc.state).toEqual(nextValue);
+            expect(storage.get()).toEqual(nextValue);
+        }
+    );
+
+    it('preserves an unscoped set over a now-absent slot after deleting a present slot matching hydrateMissing and observing it via hydrate', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { other: 1, state: { count: 0 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ count: 0 });
+
+        delete doc.state;
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(storage.hydrate?.()).toBe(false);
+        expect(storage.get()).toEqual({ count: 0 });
+
+        storage.set({ count: 5 });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        doc.other = 2;
+        storage.hydrate?.();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+        expect(storage.get()).toEqual({ count: 5 });
+
+        flushAutomergeStorageWrites();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(doc.state).toEqual({ count: 5 });
+        expect(storage.get()).toEqual({ count: 5 });
+    });
+
     it('rebases an unscoped writeMetadata pending write over a higher-revision commit and flushes with metadata intact', () => {
         type Metadata = { intent: string };
         type State = { a: number; b: number };

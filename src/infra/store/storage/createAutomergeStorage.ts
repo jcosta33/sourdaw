@@ -14,7 +14,6 @@ import {
     AutomergeStorageWriteConflictError,
 } from './automergeStorageErrors';
 import {
-    isSupersededUnscopedPending,
     rebaseAdapterPendingWrites,
     selectActivePendingWrites,
     type RebaseablePendingWrite,
@@ -1669,6 +1668,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     let committedCacheIsDeferred = false;
     let committedCacheRevision = 0;
     let absencePresentation: 'null' | 'default' = 'null';
+    let committedSlotPresent = false;
     let projectionGeneration = 0;
     let acceptedAuthorityEpoch = 0;
     let inboundProjector:
@@ -2154,19 +2154,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return true;
     };
 
-    const releaseSupersededUnscopedPendings = (revision: number): boolean => {
-        let sawSuperseded = false;
-        for (const pending of Array.from(pendingWritesByOwner.values())) {
-            if (isSupersededUnscopedPending(pending, revision)) {
-                sawSuperseded = true;
-                if (pending.claimedExecution === null) {
-                    releasePendingWrite(pending);
-                }
-            }
-        }
-        return sawSuperseded;
-    };
-
     const abortPendingWrite = (pending: AdapterPendingWrite): void => {
         if (!releasePendingWrite(pending)) {
             return;
@@ -2417,6 +2404,23 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
     };
 
+    const acceptAuthorityBaseline = (input: {
+        document: AutomergeStorageReadableDoc;
+        projected: TData | null;
+        slotPresent: boolean;
+    }): void => {
+        hasObservedDocumentAuthority = true;
+        committedCacheValue = input.projected;
+        committedAuthorityDocument = input.document;
+        committedCacheIsDeferred = false;
+        committedSlotPresent = input.slotPresent;
+        if (input.slotPresent) {
+            absencePresentation = 'default';
+        }
+        forgetLastHydratedDocument();
+        acceptedAuthorityEpoch += 1;
+    };
+
     const recordWriteConflictAuthority = (pending: AdapterPendingWrite, claimRevision: number): void => {
         const execution = pending.claimedExecution;
         if (!execution?.isCurrent()) {
@@ -2449,20 +2453,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (preserveLocalRuntimeStateOnRecompute && projected !== null && committedCacheValue !== null) {
             projected = keepLocalRuntimeState(projected, committedCacheValue, { keepLocalRuntimeState: true });
         }
-        hasObservedDocumentAuthority = true;
-        committedCacheValue = projected;
-        committedAuthorityDocument = document;
-        committedCacheIsDeferred = false;
-        forgetLastHydratedDocument();
         const priorCommittedCacheRevision = committedCacheRevision;
         // The claim was refused, so it advances the visible authority baseline
         // only through the value it had captured. It did not publish a local
         // set and therefore cannot supersede owners authored after that set.
         committedCacheRevision = Math.max(committedCacheRevision, claimRevision);
-        if (decoded !== undefined) {
-            absencePresentation = 'default';
-        }
-        acceptedAuthorityEpoch += 1;
+        acceptAuthorityBaseline({ document, projected, slotPresent: decoded !== undefined });
         const conflictAuthorityEpoch = acceptedAuthorityEpoch;
         rebaseRemainingPendingWrites({
             decoded,
@@ -2532,17 +2528,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
         const visibleBefore = cachedValue;
 
-        hasObservedDocumentAuthority = true;
-        committedCacheValue = projected;
-        committedAuthorityDocument = document;
-        committedCacheIsDeferred = false;
-        forgetLastHydratedDocument();
         committedCacheRevision = Math.max(committedCacheRevision, claimRevision);
         committedSetRevision = Math.max(committedSetRevision, claimRevision);
-        if (decoded !== undefined) {
-            absencePresentation = 'default';
-        }
-        acceptedAuthorityEpoch += 1;
+        acceptAuthorityBaseline({ document, projected, slotPresent: decoded !== undefined });
         const authorityEpoch = acceptedAuthorityEpoch;
         const isCurrentAuthority = (): boolean =>
             projectionGeneration === generation && acceptedAuthorityEpoch === authorityEpoch;
@@ -2829,6 +2817,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         committedCacheValue = defaultValue;
         committedAuthorityDocument = undefined;
         committedCacheIsDeferred = false;
+        committedSlotPresent = false;
         committedCacheRevision = ++nextRevision;
         committedSetRevision = committedCacheRevision;
         absencePresentation = 'default';
@@ -3285,6 +3274,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 committedCacheValue = acceptedValue;
                 committedAuthorityDocument = doc;
                 committedCacheIsDeferred = false;
+                committedSlotPresent = true;
                 committedCacheRevision = authorityRevision;
                 committedSetRevision = committedCacheRevision;
                 absencePresentation = 'default';
@@ -3334,11 +3324,26 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 (cachedValue !== null || committedCacheValue !== null || pendingWritesByOwner.size > 0) &&
                 hydrateMissing
             ) {
-                const authorityRevision = ++nextRevision;
-                const initialActivePendings = selectActivePendingWrites(
-                    pendingWritesByOwner.values(),
-                    authorityRevision
-                );
+                const slotWasPresent = committedSlotPresent || committedCacheIsDeferred;
+                const isSupersededOnAbsentHydrate = (pending: AdapterPendingWrite): boolean => {
+                    if (pending.scoped || pending.metadata !== null) {
+                        return false;
+                    }
+                    if (pending.revision < committedSetRevision) {
+                        return true;
+                    }
+                    return (
+                        slotWasPresent ||
+                        pending.baseDocumentPresence === undefined ||
+                        pending.baseDocumentPresence.slot !== undefined ||
+                        pending.value === null
+                    );
+                };
+                const selectActivePendingsOnAbsentHydrate = (): AdapterPendingWrite[] =>
+                    Array.from(pendingWritesByOwner.values())
+                        .filter((pending) => pending.claimedExecution === null && !isSupersededOnAbsentHydrate(pending))
+                        .sort((left, right) => left.revision - right.revision);
+                const initialActivePendings = selectActivePendingsOnAbsentHydrate();
                 const priorCommittedCacheRevision = committedCacheRevision;
                 let missingInboundPurpose: 'baseline' | 'visible' = 'visible';
                 if (initialActivePendings.length > 0) {
@@ -3352,20 +3357,45 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 if (!isCurrentProjection()) {
                     return false;
                 }
-                const releasedSuperseded = releaseSupersededUnscopedPendings(authorityRevision);
-                const activePendings = selectActivePendingWrites(pendingWritesByOwner.values(), authorityRevision);
+                let releasedSuperseded = false;
+                let hasSupersededClaimedPending = false;
+                for (const pending of Array.from(pendingWritesByOwner.values())) {
+                    if (!isSupersededOnAbsentHydrate(pending)) {
+                        continue;
+                    }
+                    if (pending.claimedExecution !== null) {
+                        hasSupersededClaimedPending = true;
+                        continue;
+                    }
+                    if (releasePendingWrite(pending)) {
+                        releasedSuperseded = true;
+                    }
+                }
+                const activePendings = selectActivePendingsOnAbsentHydrate();
                 const visibleUnchanged =
                     activePendings.length === 0 && JSON.stringify(cachedValue) === JSON.stringify(missingValue);
                 if (pendingWritesByOwner.size === 0 && !releasedSuperseded && visibleUnchanged) {
+                    committedSlotPresent = false;
+                    committedCacheIsDeferred = false;
+                    committedAuthorityDocument = doc;
                     lastHydratedJson = null;
                     lastHydratedHeads = null;
                     return false;
                 }
+                const shouldAdvanceAuthorityRevision =
+                    slotWasPresent ||
+                    releasedSuperseded ||
+                    hasSupersededClaimedPending ||
+                    pendingWritesByOwner.size === 0;
+                if (shouldAdvanceAuthorityRevision) {
+                    const authorityRevision = ++nextRevision;
+                    committedCacheRevision = authorityRevision;
+                    committedSetRevision = authorityRevision;
+                }
                 committedCacheValue = missingValue;
                 committedAuthorityDocument = doc;
                 committedCacheIsDeferred = false;
-                committedCacheRevision = authorityRevision;
-                committedSetRevision = committedCacheRevision;
+                committedSlotPresent = false;
                 absencePresentation = missingValue === null ? 'null' : 'default';
                 lastHydratedJson = null;
                 lastHydratedHeads = null;
@@ -3397,6 +3427,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             }
 
             if (isCurrentProjection()) {
+                committedSlotPresent = false;
                 lastHydratedHeads = null;
             }
             return false;
