@@ -3,7 +3,9 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
+import { type Track } from '../../models/Track';
 import { getAlternativeClips } from '../../models/TrackAlternativeClips';
+import { buildRoutingPatchesForRemoval } from '../../services/buildRoutingPatchesForRemoval';
 import { getVcaGroupsState } from '../../stores/vcaGroupStore';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
@@ -13,11 +15,17 @@ import { publishTrackRemoved } from '../../useCases/publishTrackRemoved';
 import { removeTrack } from '../../useCases/removeTrack';
 import { removeTrackModulationReferences } from '../../useCases/removeTrackModulationReferences';
 import { getPlannedTrackState } from '../getPlannedTrackState';
-import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPriorBatchActions';
+import { collectCandidateTrackIdFromAction } from '../projectTrackThroughPriorBatchActions';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
 
 type RemoveTrackAction = Extract<AppAction, { type: 'removeTrack' }>;
+type RestoreTrackAction = Extract<AppAction, { type: 'restoreTrack' }>;
+type TrackRemovalSnapshot = NonNullable<ReturnType<typeof captureTrackRemovalSnapshot>>;
+
+// Batch descriptions precede every write. Keep the admitted inverse object,
+// then fill it from the live post-prefix stores right before `removeTrack` runs.
+const pendingInverseCaptures = new WeakMap<object, RestoreTrackAction>();
 
 function resolveCurrentTrack(trackId: string, context?: HandlerValidationContext) {
     if (context) {
@@ -92,28 +100,113 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
     return true;
 }
 
+function collectPlannedRemainingTracks(context: HandlerValidationContext, excludedTrackId: string): Track[] {
+    const liveTracks = getTrackStoreState()?.tracks ?? [];
+    const candidateIds = new Set<string>(liveTracks.map((track) => track.id));
+    for (const prior of context.actions.slice(0, context.actionIndex)) {
+        const createdId = collectCandidateTrackIdFromAction(prior);
+        if (createdId !== undefined) {
+            candidateIds.add(createdId);
+        }
+    }
+    const remainingTracks: Track[] = [];
+    for (const candidateId of candidateIds) {
+        if (candidateId === excludedTrackId) {
+            continue;
+        }
+        const candidate = getPlannedTrackState(context, candidateId);
+        if (candidate !== null) {
+            remainingTracks.push(candidate);
+        }
+    }
+    return remainingTracks;
+}
+
 /**
- * The track is restored as the earlier actions of its batch left its display state, activation and
- * notes, so a hide, fold, resize, disable or notes edit the batch made before the removal is not
- * undone by the restore and the inverse of that edit finds the state it guards.
+ * The track and its surviving routing patches are projected as the earlier actions
+ * of the batch leave them, so isolated previews and compensation checks see the
+ * post-prefix clip gains, sends, outputs, display state, and routing patches.
  */
-function withDisplayStateOfBatch(
-    snapshot: NonNullable<ReturnType<typeof captureTrackRemovalSnapshot>>,
+function withBatchStateOfSnapshot(
+    snapshot: TrackRemovalSnapshot,
     context: HandlerValidationContext | undefined
-): NonNullable<ReturnType<typeof captureTrackRemovalSnapshot>> {
-    const live = getTrackStoreState()?.tracks.find((track) => track.id === snapshot.trackSnapshot.id);
-    if (!context || !live) {
+): TrackRemovalSnapshot {
+    if (!context || context.actionIndex <= 0) {
         return snapshot;
     }
-    const { hidden, collapsed, height, disabled, notes } = projectTrackThroughPriorBatchActions(live, context);
-    const trackSnapshot = { ...snapshot.trackSnapshot, hidden, collapsed, height, disabled, notes };
-    return { ...snapshot, trackSnapshot };
+    const plannedTrack = getPlannedTrackState(context, snapshot.trackId);
+    if (!plannedTrack) {
+        return snapshot;
+    }
+    const remainingTracks = collectPlannedRemainingTracks(context, snapshot.trackId);
+    const routingPatches = buildRoutingPatchesForRemoval({
+        removedTrackId: snapshot.trackId,
+        removedOutputId: plannedTrack.outputId,
+        remainingTracks,
+    });
+    return {
+        ...snapshot,
+        trackSnapshot: structuredClone(plannedTrack),
+        trackName: plannedTrack.name,
+        trackKind: plannedTrack.kind,
+        trackGain: plannedTrack.gain,
+        trackParentId: plannedTrack.parentId,
+        routingPatches,
+    };
+}
+
+function buildPlannedTrackRemovalSnapshot(
+    trackId: string,
+    context: HandlerValidationContext
+): TrackRemovalSnapshot | null {
+    const plannedTrack = getPlannedTrackState(context, trackId);
+    if (!plannedTrack) {
+        return null;
+    }
+    const priorRestore = [...context.actions.slice(0, context.actionIndex)]
+        .reverse()
+        .find(
+            (action): action is RestoreTrackAction =>
+                action.type === 'restoreTrack' && action.payload.trackId === trackId
+        );
+    const trackIndex = priorRestore?.payload.trackIndex ?? getTrackStoreState()?.tracks.length ?? 0;
+    let baseSnapshot: TrackRemovalSnapshot;
+    if (priorRestore) {
+        baseSnapshot = {
+            ...structuredClone(priorRestore.payload),
+            trackIndex,
+            routingPatches: [],
+        };
+    } else {
+        baseSnapshot = {
+            trackId: plannedTrack.id,
+            trackSnapshot: structuredClone(plannedTrack),
+            trackName: plannedTrack.name,
+            trackKind: plannedTrack.kind,
+            trackGain: plannedTrack.gain,
+            trackParentId: plannedTrack.parentId,
+            trackIndex,
+            wasSelected: false,
+            routingPatches: [],
+            automationLaneSnapshots: [],
+            clipSatellites: [],
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            takeLaneSnapshots: [],
+            sidechainRouteSnapshots: [],
+            ownedModulatorSnapshots: [],
+            incomingModulationMappingSnapshots: [],
+        };
+    }
+    return withBatchStateOfSnapshot(baseSnapshot, context);
 }
 
 export const handleRemoveTrack = createHandler<'removeTrack'>({
     validate: (action, context) => currentStateMatches(action, context),
     execute: (action, context) => {
         if (!currentStateMatches(action)) {
+            pendingInverseCaptures.delete(action);
             return { status: 'conflict' };
         }
         // A redo replays this removal under the entry's id with the first run's restore
@@ -121,6 +214,14 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
         const removedTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
         if (removedTrack && context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, [removedTrack]);
+        }
+        const pendingInverse = pendingInverseCaptures.get(action);
+        pendingInverseCaptures.delete(action);
+        if (pendingInverse) {
+            const actualSnapshot = captureTrackRemovalSnapshot(action.payload.trackId);
+            if (actualSnapshot) {
+                pendingInverse.payload = actualSnapshot;
+            }
         }
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
         const result = removeTrack(action.payload.trackId, {
@@ -187,13 +288,24 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
     describe: (alpha, context) => {
         // Snapshot everything that removeTrack will delete, so the inverse
         // action (`restoreTrack`) can replay it. Runs pre-execute.
-        const snapshot = captureTrackRemovalSnapshot(alpha.payload.trackId, context);
+        const liveSnapshot = captureTrackRemovalSnapshot(alpha.payload.trackId, context);
+        let snapshot: TrackRemovalSnapshot | null = null;
+        if (liveSnapshot) {
+            snapshot = withBatchStateOfSnapshot(liveSnapshot, context);
+        } else if (context && context.actionIndex > 0) {
+            snapshot = buildPlannedTrackRemovalSnapshot(alpha.payload.trackId, context);
+        }
         if (!snapshot) {
             return { label: 'Remove track' };
         }
+        const inverseAction: RestoreTrackAction = {
+            type: 'restoreTrack',
+            payload: snapshot,
+        };
+        pendingInverseCaptures.set(alpha, inverseAction);
         return {
             label: `Remove track "${snapshot.trackName}"`,
-            inverseAction: { type: 'restoreTrack', payload: withDisplayStateOfBatch(snapshot, context) },
+            inverseAction,
         };
     },
     previewExecution: 'isolated-project',

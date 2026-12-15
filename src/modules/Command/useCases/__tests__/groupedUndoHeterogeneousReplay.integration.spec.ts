@@ -542,7 +542,7 @@ function expectClipAPresent(options: {
     expect(rawTrack?.clips.find((clip) => clip.id === CLIP_A_ID)).toMatchObject(expected);
 }
 
-describe('grouped undo saved session replay for #3814 clip-gain and removeTrack defects', () => {
+describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrack defects', () => {
     let notifications: NotifyPayload[] = [];
     let unsubscribeFromNotifications: () => void = () => undefined;
     let audioContext: AudioContext | null = null;
@@ -912,6 +912,46 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             expectClipAPresent({ trackId: REMOVED_TRACK_ID, expectedGain: 1 });
         });
 
+        it('commits batched [setClipGain, removeTrack] with requireCompensation: true and replays Undo and Redo', async () => {
+            seedDefect1Project();
+            const groupId = `batched-gain-remove-track-${crypto.randomUUID()}`;
+
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'setClipGain', payload: { clipId: CLIP_A_ID, gain: 0.5 } },
+                    { type: 'removeTrack', payload: { trackId: REMOVED_TRACK_ID } },
+                ],
+                { groupId, groupLabel: CLIP_GAIN_GROUP_LABEL, requireCompensation: true }
+            );
+            flushAutomergeStorageWrites();
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(trackStore.value?.tracks).toEqual([]);
+            expect(rootDoc().tracks?.tracks).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectClipAPresent({ trackId: REMOVED_TRACK_ID, expectedGain: 1 });
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks).toEqual([]);
+            expect(rootDoc().tracks?.tracks).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectClipAPresent({ trackId: REMOVED_TRACK_ID, expectedGain: 1 });
+        });
+
         it('replays Undo and Redo for sequential setClipGain -> removeClip(ripple: true) sharing one groupId', async () => {
             seedDefect1Project();
             const groupId = `gain-remove-clip-ripple-${crypto.randomUUID()}`;
@@ -991,7 +1031,7 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
         });
     });
 
-    describe('Defect 2: removeClip followed by removeTrack of its owning track sharing one groupId', () => {
+    describe('Defect 2: removeClip followed by removeTrack of its owning track sharing one groupId (in-session Undo/Redo & CRDT reload)', () => {
         const CLIP_A_NOTES = [
             { id: 'note-a1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 },
             { id: 'note-a2', pitch: 64, startBeat: 1, duration: 1, velocity: 90 },
@@ -2127,6 +2167,130 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             flushAutomergeStorageWrites();
             expect(notifications).toEqual([]);
             expectRestoredWithSends();
+        });
+
+        it('persists Automerge CRDT state across save/reload and drops the uncontracted removeTrack group whole without leaving an orphaned removeClip entry', async () => {
+            const bus1 = createTrack({ id: 'bus-1', name: 'Bus 1', kind: 'bus' });
+            const sourceTrack: Track = {
+                ...createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: 'midi' }),
+                outputId: REMOVED_TRACK_ID,
+                sends: [
+                    { busId: REMOVED_TRACK_ID, level: 0.5, preFader: false },
+                    { busId: 'bus-1', level: 0.3, preFader: true },
+                ],
+            };
+            const targetTrack = createTrack({ id: REMOVED_TRACK_ID, name: 'Target', kind: 'midi' });
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [sourceTrack, targetTrack, bus1],
+            });
+            if (addClip(clipSeed(REMOVED_TRACK_ID, CLIP_A_ID, 0, 4, 'midi')) === null) {
+                throw new Error('Expected clip-a to seed');
+            }
+            if (addClip(clipSeed(REMOVED_TRACK_ID, CLIP_D_ID, 8, 12, 'midi')) === null) {
+                throw new Error('Expected clip-d to seed');
+            }
+            midiStore.set({
+                probabilitySeed: 1,
+                notesByClipId: {
+                    [CLIP_A_ID]: structuredClone(CLIP_A_NOTES),
+                    [CLIP_D_ID]: structuredClone(CLIP_D_NOTES),
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            gainEnvelopeStore.set({
+                envelopes: { [CLIP_A_ID]: structuredClone(CLIP_A_ENVELOPE) },
+            });
+            automationStore.set({ lanes: [structuredClone(CLIP_A_LANE)] });
+            takeLaneStore.set({ lanes: [structuredClone(TAKE_LANE)] });
+            flushAutomergeStorageWrites();
+
+            const groupId = `remove-clip-track-crdt-reload-${crypto.randomUUID()}`;
+            await dispatchRemoveClipAndTrackGroup(groupId, false);
+            saveAndReloadPersistedProject();
+
+            const raw = rootDoc();
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
+            expect(raw.tracks?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('master');
+            expect(raw.tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('master');
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.3, preFader: true },
+            ]);
+            expect(raw.tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.3, preFader: true },
+            ]);
+            expect(midiStore.value?.notesByClipId).toEqual({});
+            expect(raw.midi?.notesByClipId).toEqual({});
+            expect(gainEnvelopeStore.value?.envelopes).toEqual({});
+            expect(raw.gainEnvelopes?.envelopes).toEqual({});
+            expect(automationStore.value?.lanes).toEqual([]);
+            expect(raw.automation?.lanes).toEqual([]);
+            expect(takeLaneStore.value?.lanes).toEqual([]);
+            expect(raw.takeLanes?.lanes).toEqual([]);
+            // `restoreTrack` has no session-mirror contract, so the entire group is
+            // dropped on reload rather than leaving an orphaned `removeClip` entry.
+            expect(undoHistoryStore.value?.past).toEqual([]);
+            expect(undoHistoryStore.value?.future).toEqual([]);
+        });
+
+        it('commits batched [setSend, removeTrack(bus)] with requireCompensation: true and replays Undo and Redo', async () => {
+            const busTrack = createTrack({ id: 'bus-1', name: 'Verb', kind: 'bus' });
+            const sourceTrack: Track = {
+                ...createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: 'audio' }),
+                sends: [{ busId: 'bus-1', level: 0.7, preFader: true }],
+            };
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [sourceTrack, busTrack],
+            });
+            flushAutomergeStorageWrites();
+
+            const groupId = `batched-set-send-remove-bus-${crypto.randomUUID()}`;
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'setSend', payload: { trackId: SOURCE_TRACK_ID, busId: 'bus-1', level: 0.3 } },
+                    { type: 'removeTrack', payload: { trackId: 'bus-1' } },
+                ],
+                { groupId, groupLabel: 'Adjust send and remove bus', requireCompensation: true }
+            );
+            flushAutomergeStorageWrites();
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID]);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.7, preFader: true },
+            ]);
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.7, preFader: true },
+            ]);
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID]);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.7, preFader: true },
+            ]);
         });
     });
 });

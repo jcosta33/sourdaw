@@ -772,6 +772,79 @@ describe('handleRemoveTrack', () => {
             // Automation store was null -> empty snapshot.
             expect(payload.automationLaneSnapshots).toEqual([]);
         });
+
+        it('projects prior batch setClipGain, setSend, and routingPatches onto the restoreTrack inverse snapshot', () => {
+            const clip = ClipDummy.create({ id: 'c1', trackId: 't1', gain: 1 });
+            const bus = TrackDummy.create({ id: 'bus-1', name: 'Verb', kind: 'bus', outputId: 'master' });
+            const source = TrackDummy.create({
+                id: 't1',
+                name: 'Vocals',
+                kind: 'audio',
+                clips: [clip],
+                sends: [{ busId: 'bus-1', level: 0.7, preFader: true }],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [source, bus], selectedTrackId: null });
+
+            const setClipGainAction = {
+                type: 'setClipGain' as const,
+                payload: { clipId: 'c1', gain: 0.4 },
+            };
+            const removeSource = { type: 'removeTrack' as const, payload: { trackId: 't1' } };
+            const sourceDesc = handleRemoveTrack.describe(removeSource, {
+                actions: [setClipGainAction, removeSource],
+                actionIndex: 1,
+            });
+            if (sourceDesc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+            expect(
+                (sourceDesc.inverseAction.payload.trackSnapshot as { clips: { gain: number }[] }).clips[0]?.gain
+            ).toBe(0.4);
+
+            const setSendAction = {
+                type: 'setSend' as const,
+                payload: { trackId: 't1', busId: 'bus-1', level: 0.25 },
+            };
+            const removeBus = { type: 'removeTrack' as const, payload: { trackId: 'bus-1' } };
+            const busDesc = handleRemoveTrack.describe(removeBus, {
+                actions: [setSendAction, removeBus],
+                actionIndex: 1,
+            });
+            if (busDesc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse for bus');
+            }
+            expect(busDesc.inverseAction.payload.routingPatches).toEqual([
+                {
+                    trackId: 't1',
+                    expected: { outputId: 'master', sends: [] },
+                    replacement: {
+                        outputId: 'master',
+                        sends: [{ busId: 'bus-1', level: 0.25, preFader: true }],
+                    },
+                },
+            ]);
+        });
+
+        it('synthesizes a planned restoreTrack inverse when the target track is created earlier in the batch', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null });
+            const addBus = { type: 'createBus' as const, payload: { busId: 'bus-new', name: 'New Bus' } };
+            const removeBus = { type: 'removeTrack' as const, payload: { trackId: 'bus-new' } };
+
+            const desc = handleRemoveTrack.describe(removeBus, {
+                actions: [addBus, removeBus],
+                actionIndex: 1,
+            });
+
+            expect(desc.label).toBe('Remove track "New Bus"');
+            expect(desc.inverseAction).toMatchObject({
+                type: 'restoreTrack',
+                payload: {
+                    trackId: 'bus-new',
+                    trackName: 'New Bus',
+                    trackKind: 'bus',
+                },
+            });
+        });
     });
 
     it('is undoable', () => {

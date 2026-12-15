@@ -27,7 +27,7 @@ function applyRestoredRows(options: {
     }
     const liveLaneIds = new Set(state.lanes.map((lane) => lane.id));
     const lanes = [...state.lanes, ...automationLanes.filter((lane) => !liveLaneIds.has(lane.id))];
-    const takeLanes = structuredClone([...state.takeLanes]);
+    const takeLanes = structuredClone(state.takeLanes);
     for (const lane of restored.takeLanes) {
         mergeTakeLane(takeLanes, lane, liveClipIds);
     }

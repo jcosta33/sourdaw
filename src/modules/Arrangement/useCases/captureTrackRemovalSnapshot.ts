@@ -6,7 +6,7 @@ import { type HandlerMaterializationContext } from '#/utils/handlerContract';
 import { type RestoreTrackPayloadSnapshot } from '../events/arrangementTrackSnapshots';
 import { projectsTakeLaneState } from '../models/ProjectsTakeLaneStateByActionType';
 import { getHeldClips } from '../models/TrackAlternativeClips';
-import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterRemoval';
+import { buildRoutingPatchesForRemoval } from '../services/buildRoutingPatchesForRemoval';
 import { readClipSatelliteEntry } from '../stores/clipSatelliteState';
 import { takeLaneStore } from '../stores/takeLaneStore';
 
@@ -58,29 +58,11 @@ export function captureTrackRemovalSnapshot(
 
     const trackSnapshot = structuredClone(track);
     const remainingTracks = trackState?.tracks.filter((candidate) => candidate.id !== trackId) ?? [];
-    const reconciledTracks = reconcileRoutingAfterRemoval({
+    const routingPatches = buildRoutingPatchesForRemoval({
         removedTrackId: trackId,
         removedOutputId: track.outputId,
         remainingTracks,
-    }).tracks;
-    const reconciledById = new Map(reconciledTracks.map((candidate) => [candidate.id, candidate]));
-    const routingPatches = structuredClone(
-        remainingTracks
-            .filter(
-                (candidate) => candidate.outputId === trackId || candidate.sends.some((send) => send.busId === trackId)
-            )
-            .map((candidate) => {
-                const reconciled = reconciledById.get(candidate.id);
-                if (!reconciled) {
-                    throw new Error(`Missing reconciled routing state for track: ${candidate.id}`);
-                }
-                return {
-                    trackId: candidate.id,
-                    expected: { outputId: reconciled.outputId, sends: reconciled.sends },
-                    replacement: { outputId: candidate.outputId, sends: candidate.sends },
-                };
-            })
-    );
+    });
 
     const autoState = automationStore.value;
     const autoLanes = autoState ? autoState.lanes.filter((lane) => lane.trackId === trackId) : [];

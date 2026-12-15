@@ -45,6 +45,10 @@ function hasExpectedRoutingState(current: RoutingState, expected: RoutingState):
     if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
         return false;
     }
+    const expectedBusIds = new Set(expected.sends.map((send) => send.busId));
+    if (expectedBusIds.size !== expected.sends.length) {
+        return false;
+    }
     const currentByBus = new Map(current.sends.map((send) => [send.busId, send]));
     if (currentByBus.size !== current.sends.length) {
         return false;
@@ -84,7 +88,6 @@ export function restoreTrackMatchesState(options: {
     readonly presentTrackIds?: ReadonlySet<string>;
     readonly occupiedClipIds?: ReadonlySet<string>;
     readonly extraOccupiedClipIds?: ReadonlySet<string>;
-    readonly projectRoutingState?: (track: Track) => RoutingState;
     readonly resolvePatchTargetRouting?: (trackId: string) => RoutingState | undefined;
 }): boolean {
     const {
@@ -94,7 +97,6 @@ export function restoreTrackMatchesState(options: {
         presentTrackIds,
         occupiedClipIds,
         extraOccupiedClipIds,
-        projectRoutingState,
         resolvePatchTargetRouting,
     } = options;
     if (isTrackPresent(payload.trackId, tracks, presentTrackIds)) {
@@ -120,6 +122,6 @@ export function restoreTrackMatchesState(options: {
         if (current === undefined) {
             return false;
         }
-        return hasExpectedRoutingState(projectRoutingState ? projectRoutingState(current) : current, patch.expected);
+        return hasExpectedRoutingState(current, patch.expected);
     });
 }

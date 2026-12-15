@@ -10,7 +10,8 @@ import { projectTrackAction } from './projectTrackAction';
 
 type TrackResolver = (prefixContext: HandlerValidationContext, trackId: string) => Track | null;
 
-function collectCandidateTrackIdFromAction(action: AppAction): string | undefined {
+/** Returns the track id created or restored by an action when it introduces a track to the batch. */
+export function collectCandidateTrackIdFromAction(action: AppAction): string | undefined {
     if (action.type === 'addTrack') {
         return action.payload.id;
     }
