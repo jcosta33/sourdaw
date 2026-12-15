@@ -7,6 +7,13 @@ import { NativeDspDeviceStrategy, createNativeDspStrategy } from '../NativeDspDe
 // type dispatch table in createNativeDspStrategy can be exercised per branch.
 const { creators } = vi.hoisted(() => {
     const nodeMock = { workletNode: {} as AudioWorkletNode, ready: Promise.resolve({}) };
+    const createEffect = (
+        _ctx: BaseAudioContext,
+        _url?: string,
+        _signal?: AbortSignal,
+        _target?: unknown,
+        _onFault?: (message: string) => void
+    ) => Promise.resolve(nodeMock);
     const creators = {
         createFermenterNode: vi.fn((_ctx?: BaseAudioContext, _wasmUrl?: string, _onFault?: (message: string) => void) =>
             Promise.resolve(nodeMock)
@@ -18,10 +25,10 @@ const { creators } = vi.hoisted(() => {
         createCrumbsNode: vi.fn((_ctx?: BaseAudioContext, _wasmUrl?: string, _onFault?: (message: string) => void) =>
             Promise.resolve(nodeMock)
         ),
-        createGlutenNode: vi.fn(() => Promise.resolve(nodeMock)),
-        createBacteriaNode: vi.fn(() => Promise.resolve(nodeMock)),
+        createGlutenNode: vi.fn(createEffect),
+        createBacteriaNode: vi.fn(createEffect),
         createGrinderNode: vi.fn(() => Promise.resolve(nodeMock)),
-        createProofNode: vi.fn(() => Promise.resolve(nodeMock)),
+        createProofNode: vi.fn(createEffect),
         createProofChamberNode: vi.fn(() => Promise.resolve(nodeMock)),
         createScoringNode: vi.fn(() => Promise.resolve(nodeMock)),
         createGrandBouleNode: vi.fn(
@@ -440,9 +447,39 @@ describe('createNativeDspStrategy factory dispatch', () => {
 
     it.each([
         ['gluten', 'createGlutenNode'],
-        ['crust', 'createCrustNode'],
         ['bacteria', 'createBacteriaNode'],
         ['proof', 'createProofNode'],
+    ] as const)('reports %s faults and checks the final quantum before accepting PCM', async (type, creator) => {
+        const requestLatencySamples = vi
+            .fn()
+            .mockResolvedValueOnce(64)
+            .mockResolvedValueOnce(64)
+            .mockRejectedValueOnce(new Error('faulted engine'));
+        const node = { workletNode: {} as AudioWorkletNode, ready: Promise.resolve({}), requestLatencySamples };
+        creators[creator].mockResolvedValueOnce(node);
+        const strategy = await createNativeDspStrategy(ctx, {
+            id: `offline-${type}`,
+            name: type,
+            type,
+            bypassed: false,
+            parameterValues: {},
+        });
+        expect(creators[creator]).toHaveBeenLastCalledWith(ctx, undefined, undefined, undefined, expect.any(Function));
+        const report = creators[creator].mock.lastCall?.[4];
+        if (!report || !strategy.runtimeHealthCheck) {
+            throw new Error('Missing offline failure handling');
+        }
+        expect(requestLatencySamples).toHaveBeenCalledTimes(1);
+        await strategy.runtimeHealthCheck();
+        expect(requestLatencySamples).toHaveBeenCalledTimes(2);
+        await expect(strategy.runtimeHealthCheck()).rejects.toThrow('faulted engine');
+        const rejection = expect(strategy.runtimeFailure).rejects.toThrow('processor crashed');
+        report('processor crashed');
+        await rejection;
+    });
+
+    it.each([
+        ['crust', 'createCrustNode'],
         ['dutch-oven', 'createProofChamberNode'],
         ['native-scoring', 'createScoringNode'],
         ['knead', 'createKneadNode'],

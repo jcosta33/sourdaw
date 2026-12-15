@@ -188,7 +188,9 @@ that part and the concrete limitation, and continue with the feasible checks. A 
 or a written test plan alone does not establish a manual result.
 
 If a check reveals a defect in the change, hold delivery and return to review and repair.
-Repeat manual validation after the revised head passes review.
+For a blocker on the approved head, use the same-head follow-up in
+[review records](references/review-records.md#review-bundles-and-publication). Repeat manual
+validation after the revised head passes review.
 
 #### Deliver the approved head
 

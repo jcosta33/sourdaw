@@ -15,9 +15,6 @@ import {
 import { fail } from './prContract.ts';
 import { readBundleGeneratedSet, reviewBundlePath } from './prepareReview.ts';
 import {
-    parseReviewDocument,
-    parseAcceptanceDocument,
-    renderReviewDocumentBody,
     reviewPublicationPayload,
     reviewPublicationPayloadDigest,
     type PublishReviewAuthentication,
@@ -38,7 +35,7 @@ import {
     type PullRequestMutationLockOwner,
     type PullRequestMutationLockOwnerFence,
 } from './pullRequestMutationLock.ts';
-import { assertReviewCommentLinesInBundleDiff } from './reviewCommentDiffPreflight.ts';
+import { afterApprovalRoundFor, excludePriorApproval } from './reviewAfterApproval.ts';
 import { recordRecoveredPublicationBindings } from './reviewPublicationBinding.ts';
 import { legacyReviewPublicationIncidents } from './reviewPublicationLegacyIncidents.ts';
 import {
@@ -48,6 +45,7 @@ import {
     assertSingleExactLandedReview,
     recoveryPublicationPort,
 } from './reviewPublicationReceiptAdoption.ts';
+import { readRecoveryBundleDocument, requireMatchingRecoveryDigest } from './reviewPublicationRecoveryDocument.ts';
 import {
     OPERATOR_ABSENT_ATTESTATION,
     hasExactRecoveryReceipt,
@@ -262,10 +260,15 @@ function replayAdoptedRecoveryReceipt(
         fail(`PR #${number} delivery lock ownership changed before recovery`);
     }
     const adoptedOwner = readPullRequestMutationLockOwner(primaryRoot, currentOid, number);
+    const originalOwner = readPullRequestMutationLockOwner(primaryRoot, ownerOid, number);
+    const originalApprovalId = isReviewPublicationPullRequestMutationLockOwner(originalOwner)
+        ? originalOwner.afterApprovalId
+        : undefined;
     if (
         !isReviewPublicationPullRequestMutationLockOwner(adoptedOwner) ||
         adoptedOwner.expectedHead !== persistedReceipt.head ||
-        adoptedOwner.payloadDigest !== persistedReceipt.payloadDigest
+        adoptedOwner.payloadDigest !== persistedReceipt.payloadDigest ||
+        adoptedOwner.afterApprovalId !== originalApprovalId
     ) {
         fail('review-publication recovery receipt does not attest the exact adopted owner, head, and payload');
     }
@@ -411,13 +414,23 @@ async function reconcileRecoveredOwner(
         assertRequiredRepository(dependencies.repositoryName(auth.session, primaryRoot));
         const document = readRecoveryBundleDocument(primaryRoot, number, attestation);
         const expectedDigest = requireMatchingRecoveryDigest(number, attestation, document);
-        const first = dependencies.inspect(
+        const firstRaw = dependencies.inspect(
             number,
             attestation.expectedActorNodeId,
             attestation.expectedHead,
             auth.session,
             primaryRoot
         );
+        let first = firstRaw;
+        if (attestation.journaledOwner?.afterApprovalId !== undefined) {
+            first = excludePriorApproval(
+                number,
+                attestation.expectedHead,
+                attestation.journaledOwner.afterApprovalId,
+                firstRaw,
+                (dependencies.publicationPort ?? recoveryPublicationPort)(auth.session, primaryRoot)
+            );
+        }
         assertNoUnauthorizedLandedEvidence(first, document, attestation.expectedHead, attestation.expectedActorNodeId);
         assertSingleExactLandedReview(first, document, attestation.expectedHead, attestation.expectedActorNodeId);
         const adoptedOwner = adoptedRecoveryOwner(number, ownerOid, attestation, expectedDigest, dependencies);
@@ -447,57 +460,6 @@ async function reconcileRecoveredOwner(
     }
 }
 
-function readRecoveryBundleDocument(
-    primaryRoot: string,
-    number: number,
-    attestation: AttestedRecoveryOwner
-): ReviewDocument {
-    const bundle = reviewBundlePath(primaryRoot, number, attestation.expectedHead);
-    const isAcceptance = attestation.expectedActorNodeId === ORCHESTRATOR_USER_NODE_ID;
-    const parsed = JSON.parse(
-        readFileSync(join(bundle, isAcceptance ? 'acceptance.json' : 'review.json'), 'utf8')
-    ) as unknown;
-    const document = isAcceptance ? parseAcceptanceDocument(parsed) : parseReviewDocument(parsed);
-    assertReviewCommentLinesInBundleDiff(document.comments, readFileSync(join(bundle, 'diff.patch'), 'utf8'));
-    if (
-        attestation.legacyIncident !== undefined &&
-        JSON.stringify(document) !== JSON.stringify(attestation.legacyIncident.preparedPayload)
-    ) {
-        fail('legacy review-publication recovery bundle does not match the trusted incident receipt');
-    }
-    return { ...document, body: renderReviewDocumentBody(document) };
-}
-
-function requireMatchingRecoveryDigest(
-    number: number,
-    attestation: AttestedRecoveryOwner,
-    document: ReviewDocument
-): string {
-    const payloadDigest = reviewPublicationPayloadDigest(
-        reviewPublicationPayload({
-            commitId: attestation.expectedHead,
-            event: document.event,
-            body: document.body,
-            comments: document.comments,
-        })
-    );
-    const expectedDigest =
-        attestation.legacyIncident === undefined
-            ? requireReviewPublicationOwner(attestation.originalOwner, number).payloadDigest
-            : reviewPublicationPayloadDigest(
-                  reviewPublicationPayload({
-                      commitId: attestation.expectedHead,
-                      event: attestation.legacyIncident.preparedPayload.event,
-                      body: attestation.legacyIncident.preparedPayload.body,
-                      comments: attestation.legacyIncident.preparedPayload.comments,
-                  })
-              );
-    if (payloadDigest !== expectedDigest) {
-        fail('review-publication recovery payload does not match the retained lock');
-    }
-    return expectedDigest;
-}
-
 function adoptedRecoveryOwner(
     number: number,
     ownerOid: string,
@@ -515,6 +477,7 @@ function adoptedRecoveryOwner(
         expectedHead,
         payloadDigest: expectedDigest,
         reviewerActorNodeId: expectedActorNodeId,
+        afterApprovalId: journaledOwner?.afterApprovalId,
         ownerFence: dependencies.currentOwnerFence?.() ?? currentMutationOwnerFence(),
         mutation: {
             phase: legacyIncident === undefined ? journaledOwner!.mutation.phase : ('prepared' as const),
@@ -539,6 +502,19 @@ function adoptedRecoveryOwner(
     };
 }
 
+function absentReleaseAuthorizedByOperator(outcome: 'landed' | 'absent', attestation: AttestedRecoveryOwner): boolean {
+    const absentReleaseAuthorizedByJournal =
+        attestation.journaledOwner?.mutation.phase === 'prepared' ||
+        attestation.legacyIncident?.definitiveNoMutationHttpStatus === 422 ||
+        attestation.journaledOwner?.mutation.definitiveNoMutationHttpStatus === 422;
+    if (outcome === 'absent' && !absentReleaseAuthorizedByJournal && !attestation.attestAbsent) {
+        fail(
+            'review-publication recovery cannot release an owner that attempted a remote mutation without landed evidence'
+        );
+    }
+    return outcome === 'absent' && attestation.attestAbsent && !absentReleaseAuthorizedByJournal;
+}
+
 function releaseAdoptedOwnerWithRecoveryReceipt(
     primaryRoot: string,
     number: number,
@@ -551,27 +527,27 @@ function releaseAdoptedOwnerWithRecoveryReceipt(
     dependencies: RecoverPublishReviewDependencies,
     session: GhSession
 ): number {
-    const second = dependencies.inspect(
+    const secondRaw = dependencies.inspect(
         number,
         attestation.expectedActorNodeId,
         attestation.expectedHead,
         session,
         primaryRoot
     );
+    let second = secondRaw;
+    if (attestation.journaledOwner?.afterApprovalId !== undefined) {
+        second = excludePriorApproval(
+            number,
+            attestation.expectedHead,
+            attestation.journaledOwner.afterApprovalId,
+            secondRaw,
+            (dependencies.publicationPort ?? recoveryPublicationPort)(session, primaryRoot)
+        );
+    }
     assertNoUnauthorizedLandedEvidence(second, document, attestation.expectedHead, attestation.expectedActorNodeId);
     assertReconciliationStable(first, second, document, attestation.expectedHead, attestation.expectedActorNodeId);
     const outcome = second.reviews.length === 1 ? 'landed' : 'absent';
-    const absentReleaseAuthorizedByJournal =
-        attestation.journaledOwner?.mutation.phase === 'prepared' ||
-        attestation.legacyIncident?.definitiveNoMutationHttpStatus === 422 ||
-        attestation.journaledOwner?.mutation.definitiveNoMutationHttpStatus === 422;
-    const absentReleaseAuthorizedByOperator =
-        outcome === 'absent' && attestation.attestAbsent && !absentReleaseAuthorizedByJournal;
-    if (outcome === 'absent' && !absentReleaseAuthorizedByJournal && !attestation.attestAbsent) {
-        fail(
-            'review-publication recovery cannot release an owner that attempted a remote mutation without landed evidence'
-        );
-    }
+    const operatorAttested = absentReleaseAuthorizedByOperator(outcome, attestation);
     // The dossier binding precedes the receipt: a crash between them leaves the adopted owner, whose
     // own recovery finds the binding already recorded and goes on to the receipt.
     if (outcome === 'landed' && attestation.expectedActorNodeId === REVIEWER_BOT_NODE_ID) {
@@ -583,6 +559,12 @@ function releaseAdoptedOwnerWithRecoveryReceipt(
                 state: second.state,
                 reviewId: second.reviews[0]!.id,
                 actorNodeId: attestation.expectedActorNodeId,
+                roundBundle: afterApprovalRoundFor(
+                    primaryRoot,
+                    number,
+                    attestation.expectedHead,
+                    attestation.journaledOwner?.afterApprovalId
+                ),
             },
             document,
             (dependencies.publicationPort ?? recoveryPublicationPort)(session, primaryRoot)
@@ -595,7 +577,7 @@ function releaseAdoptedOwnerWithRecoveryReceipt(
         attestation.expectedHead,
         expectedDigest,
         outcome,
-        absentReleaseAuthorizedByOperator ? OPERATOR_ABSENT_ATTESTATION : undefined
+        operatorAttested ? OPERATOR_ABSENT_ATTESTATION : undefined
     );
     recordReviewPublicationRecoveryReceipt(primaryRoot, number, ownerOid, receipt);
     if (!hasExactRecoveryReceipt(readPullRequestMutationLockReceipt(primaryRoot, number, ownerOid), receipt)) {

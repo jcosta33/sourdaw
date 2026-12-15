@@ -16,6 +16,15 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Platform identity of an opened directory (`dev` + `ino` on unix,
+/// volume serial + file index on Windows), used to verify a directory
+/// opened later is still the one that was authorized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DirectoryIdentity {
+    device: u64,
+    file: u64,
+}
+
 /// Why a directory could not be pinned.
 #[derive(Debug)]
 pub enum PinRefusal {
@@ -26,7 +35,8 @@ pub enum PinRefusal {
     /// Nothing exists at the path.
     NotFound,
     /// The directory opened is not the one the path named when the decision
-    /// was made: a component above it resolved somewhere else.
+    /// was made: a component above it resolved somewhere else, or another
+    /// directory now sits at that path.
     Moved,
     /// The path is not absolute, or holds a `.` or `..` component.
     NotCanonical,
@@ -79,11 +89,25 @@ impl PinnedDirectory {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Open `path` without following any link, requiring the opened directory
+    /// to carry `expected` as its platform identity.
+    pub fn open_with_identity(
+        path: &Path,
+        expected: DirectoryIdentity,
+    ) -> Result<Self, PinRefusal> {
+        let directory = Self::open(path)?;
+        let actual = directory.identity().map_err(PinRefusal::Io)?;
+        if actual != expected {
+            return Err(PinRefusal::Moved);
+        }
+        Ok(directory)
+    }
 }
 
 #[cfg(unix)]
 mod platform {
-    use super::{EntryKind, PinRefusal, PinnedDirectory, PinnedEntry};
+    use super::{DirectoryIdentity, EntryKind, PinRefusal, PinnedDirectory, PinnedEntry};
     use std::ffi::{CStr, CString, OsStr};
     use std::io;
     use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
@@ -111,6 +135,22 @@ mod platform {
             Ok(Self {
                 path: path.to_path_buf(),
                 handle,
+            })
+        }
+
+        /// Platform identity (`dev` + `ino`) of this open directory handle.
+        pub fn identity(&self) -> io::Result<DirectoryIdentity> {
+            // SAFETY: an all-zero `stat` is a valid value for `fstat` to fill.
+            let mut status: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: `self.handle` is an open descriptor owned here and `status`
+            // is a writable `stat`.
+            let result = unsafe { libc::fstat(self.handle.as_raw_fd(), &mut status) };
+            if result != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(DirectoryIdentity {
+                device: status.st_dev as u64,
+                file: status.st_ino as u64,
             })
         }
 
@@ -295,7 +335,7 @@ mod platform {
 
 #[cfg(windows)]
 mod platform {
-    use super::{EntryKind, PinRefusal, PinnedDirectory, PinnedEntry};
+    use super::{DirectoryIdentity, EntryKind, PinRefusal, PinnedDirectory, PinnedEntry};
     use std::collections::VecDeque;
     use std::ffi::{c_void, OsStr, OsString};
     use std::fs::{File, OpenOptions};
@@ -365,10 +405,41 @@ mod platform {
         information: usize,
     }
 
+    #[repr(C)]
+    #[derive(Default)]
+    #[allow(dead_code)]
+    struct FileTime {
+        low_date_time: u32,
+        high_date_time: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    #[allow(dead_code)]
+    struct ByHandleFileInformation {
+        file_attributes: u32,
+        creation_time: FileTime,
+        last_access_time: FileTime,
+        last_write_time: FileTime,
+        volume_serial_number: u32,
+        file_size_high: u32,
+        file_size_low: u32,
+        number_of_links: u32,
+        file_index_high: u32,
+        file_index_low: u32,
+    }
+
+    const _: () = assert!(std::mem::size_of::<ByHandleFileInformation>() == 52);
+    const _: () = assert!(std::mem::align_of::<ByHandleFileInformation>() == 4);
+
     // The calls the standard library does not expose. Declared here rather
     // than through the `windows` bindings, which this crate does not depend on.
     #[link(name = "kernel32")]
     extern "system" {
+        fn GetFileInformationByHandle(
+            file: RawHandle,
+            file_information: *mut ByHandleFileInformation,
+        ) -> i32;
         fn GetFileInformationByHandleEx(
             file: RawHandle,
             information_class: i32,
@@ -426,6 +497,22 @@ mod platform {
             Ok(Self {
                 path: path.to_path_buf(),
                 handle: OwnedHandle::from(file),
+            })
+        }
+
+        /// Platform identity (volume serial + file index) of this open
+        /// directory handle.
+        pub fn identity(&self) -> io::Result<DirectoryIdentity> {
+            let mut info = ByHandleFileInformation::default();
+            // SAFETY: `self.handle` is an open handle owned here and `info` is
+            // a live, writable `ByHandleFileInformation`.
+            let ok = unsafe { GetFileInformationByHandle(self.handle.as_raw_handle(), &mut info) };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(DirectoryIdentity {
+                device: u64::from(info.volume_serial_number),
+                file: (u64::from(info.file_index_high) << 32) | u64::from(info.file_index_low),
             })
         }
 
@@ -665,5 +752,62 @@ mod platform {
             io::ErrorKind::InvalidData,
             "directory listing record runs past its buffer",
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique_temp_root(test_name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock should be after unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "sourdaw-pinned-directory-{test_name}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).expect("temp root created");
+        std::fs::canonicalize(&path).expect("temp root canonicalized")
+    }
+
+    #[test]
+    fn open_with_identity_succeeds_for_the_same_directory() {
+        let temp = unique_temp_root("same-dir");
+        let root = temp.join("root");
+        std::fs::create_dir(&root).expect("root created");
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+        let expected = dir.identity().expect("identity reads");
+        drop(dir);
+
+        let reopened = PinnedDirectory::open_with_identity(&root, expected);
+        let is_same = reopened
+            .as_ref()
+            .is_ok_and(|opened| opened.identity().ok() == Some(expected));
+        let _ = std::fs::remove_dir_all(&temp);
+
+        assert!(is_same, "{reopened:?}");
+    }
+
+    #[test]
+    fn open_with_identity_refuses_a_different_real_directory_renamed_into_place() {
+        let temp = unique_temp_root("replaced-dir");
+        let root = temp.join("root");
+        let replacement = temp.join("replacement");
+        std::fs::create_dir(&root).expect("root created");
+        std::fs::create_dir(&replacement).expect("replacement created");
+
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+        let expected = dir.identity().expect("identity reads");
+        drop(dir);
+
+        std::fs::rename(&root, temp.join("moved")).expect("root moved aside");
+        std::fs::rename(&replacement, &root).expect("replacement moved into place");
+
+        let reopened = PinnedDirectory::open_with_identity(&root, expected);
+        let _ = std::fs::remove_dir_all(&temp);
+
+        assert!(matches!(reopened, Err(PinRefusal::Moved)), "{reopened:?}");
     }
 }

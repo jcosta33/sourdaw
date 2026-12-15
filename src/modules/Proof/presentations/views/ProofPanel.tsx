@@ -33,7 +33,7 @@ import { proofLimiterCeilingProjection } from '../../useCases/proofParamBridge/r
 import { rehydrateRestoredPatch } from '../../useCases/proofParamBridge/rehydrateRestoredPatch';
 import { reorderChain } from '../../useCases/proofParamBridge/reorderChain';
 import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
-import { setProofParam } from '../../useCases/proofParamBridge/setProofParam';
+import { setProofAbCompare } from '../../useCases/proofParamBridge/setProofAbCompare';
 import { setProofParamWithPatch } from '../../useCases/proofParamBridge/setProofParamWithPatch';
 import { PROOF_PRESETS } from '../../useCases/proofPresets';
 import { LoudnessHistory } from '../components/LoudnessHistory';
@@ -186,10 +186,7 @@ const ProofAbCompareChip = ({ deviceId }: { deviceId: string }): ReactElement =>
             size="sm"
             onClick={() => {
                 const next = !abBypass;
-                // Runtime-only by contract: the engine hears it, the project
-                // never stores it. `setProofParam` keeps `ab_bypass` out of the
-                // persisted device row.
-                setProofParam({ deviceId, name: 'ab_bypass', value: next ? 1 : 0 });
+                setProofAbCompare(deviceId, next);
                 setProofAbBypass({ deviceId, abBypass: next });
             }}
         >
