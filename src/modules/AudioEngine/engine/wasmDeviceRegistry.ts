@@ -9,7 +9,6 @@
 
 import { logger } from '#/infra/logger/appLogger';
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { getFaustModuleLatencyMs, isFaustModule } from '#/modules/PluginHost/useCases';
 
 import { type BuiltinDeviceNode } from '../models/AudioEngineState';
 import { type DeviceRuntimeLiveFacts } from '../models/BuiltinDeviceRuntime';
@@ -66,7 +65,7 @@ export type WasmDeviceCreateDeps = {
 
 export type WasmDeviceDescriptor = {
     requiresContent: boolean;
-    matches(deviceType: string): boolean;
+    matches(deviceType: string, isFaustModule: (deviceType: string) => boolean): boolean;
     runtime: DeviceRuntimeLiveFacts;
     create(deps: WasmDeviceCreateDeps): {
         placeholder: BuiltinDeviceNode;
@@ -1816,7 +1815,7 @@ const grandBouleDescriptor: WasmDeviceDescriptor = {
 
 const faustDescriptor: WasmDeviceDescriptor = {
     requiresContent: false,
-    matches: isFaustModule,
+    matches: (deviceType, isFaustModule) => isFaustModule(deviceType),
     runtime: {
         source: 'AudioEngine.wasmDeviceRegistry',
         ports: { availability: 'runtime-dependent' },
@@ -1861,7 +1860,7 @@ const faustDescriptor: WasmDeviceDescriptor = {
                 // here, before any parameter lands. Without this the Brick-Wall
                 // Limiter's look-ahead delay was unreported and its track slid
                 // against every other one; see `getFaustModuleLatencyMs`.
-                collaborators.reportLatency(deviceId, getFaustModuleLatencyMs(deviceType));
+                collaborators.reportLatency(deviceId, collaborators.getFaustModuleLatencyMs(deviceType));
                 for (const event of pending) {
                     if (event.kind === 'param') {
                         if (event.time !== undefined) {
@@ -2137,13 +2136,19 @@ const WASM_DEVICE_DESCRIPTORS: WasmDeviceDescriptor[] = [
     kneadDescriptor,
 ];
 
-export function findWasmDescriptor(deviceType: string): WasmDeviceDescriptor | undefined {
-    return WASM_DEVICE_DESCRIPTORS.find((data) => data.matches(deviceType));
+export function findWasmDescriptor(
+    deviceType: string,
+    isFaustModule: (deviceType: string) => boolean
+): WasmDeviceDescriptor | undefined {
+    return WASM_DEVICE_DESCRIPTORS.find((descriptor) => descriptor.matches(deviceType, isFaustModule));
 }
 
-export function findReleasedWasmDescriptor(deviceType: string): WasmDeviceDescriptor | undefined {
+export function findReleasedWasmDescriptor(
+    deviceType: string,
+    isFaustModule: (deviceType: string) => boolean
+): WasmDeviceDescriptor | undefined {
     if (!isDeviceReleaseAdmitted(deviceType)) {
         return undefined;
     }
-    return findWasmDescriptor(deviceType);
+    return findWasmDescriptor(deviceType, isFaustModule);
 }

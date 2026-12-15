@@ -1,4 +1,6 @@
-import { type EngineDeviceCollaborators } from '../models/EngineDeviceCollaborators';
+import { getFaustModuleLatencyMs, setPluginBypass, setPluginParameter } from '#/modules/PluginHost/useCases';
+
+import { type BuiltinDeviceNodeFactory, type EngineUseCaseCollaborators } from '../models/EngineDeviceCollaborators';
 
 import { captureDeviceParameterRuntimeWriteReceipt } from './deviceControls/captureDeviceParameterRuntimeWriteReceipt';
 import { applyParams } from './deviceResolvers/applyParams';
@@ -8,11 +10,14 @@ import { clearReportedLatency } from './latencyCompensation/compensation/clearRe
 import { reportLatency } from './latencyCompensation/compensation/reportLatency';
 
 /** The use cases the live graph builds devices and reports through; `engine/` may not import them itself. */
-export const engineDeviceCollaborators: EngineDeviceCollaborators = {
+export const engineDeviceCollaborators: BuiltinDeviceNodeFactory & EngineUseCaseCollaborators = {
     createBuiltinDeviceNode,
     applyParams,
     captureParameterWriteReceipt: captureDeviceParameterRuntimeWriteReceipt,
     createFaustDeviceNode,
+    getFaustModuleLatencyMs: (deviceType) => getFaustModuleLatencyMs(deviceType),
+    setHostedPluginParameter: (input) => setPluginParameter(input),
+    setHostedPluginBypass: (input) => setPluginBypass(input),
     reportLatency,
     clearReportedLatency,
 };

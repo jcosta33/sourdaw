@@ -12,10 +12,12 @@ import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { CrumbsPanel } from '#/modules/Crumbs/presentations/views';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { createHandler } from '#/utils/createHandler';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { createAudioEngine } from '../../useCases/engineAccess/createAudioEngine';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { createDeviceReadinessDiagnostics } from '../deviceReadinessDiagnostics';
@@ -89,6 +91,12 @@ const harness = vi.hoisted(() => ({
     updatePatch: null as null | ((deviceId: string, patch: Record<string, unknown>) => void),
     ensureTrackStrip: null as null | ((trackId: string) => unknown),
 }));
+
+function makeEngineCollaborators() {
+    const slot = createEngineDeviceCollaborators(matchesFaustModule);
+    slot.setUseCaseCollaborators(engineDeviceCollaborators);
+    return slot.collaborators;
+}
 
 function createInterceptedEngine(): ReturnType<typeof createAudioEngine> {
     return new Proxy(createAudioEngine(), {
@@ -266,7 +274,7 @@ function installStrip(deviceId: string, deviceType: string): StripHarness {
         getSendsForTrack: () => [],
         pendingDevicePromises: new Set(),
         readinessDiagnostics: createDeviceReadinessDiagnostics(),
-        collaborators: engineDeviceCollaborators,
+        collaborators: makeEngineCollaborators(),
     };
     const track = new TrackNode('track-1', deps);
 
