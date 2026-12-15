@@ -15,7 +15,7 @@ import {
     recoverRetainedSectionRenderEffects,
     setVoiceToggleEventBus,
 } from '#/modules/AiRuntime/useCases';
-import { persistDeviceParam, resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     getAllTracks,
@@ -30,6 +30,7 @@ import {
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
+    hostedPluginProjectIdentity,
     setClipAudioAssetStager,
     setTimeOperationDependencies,
     setVcaRuntimeProjectionDependencies,
@@ -105,6 +106,7 @@ import {
     setWebMidiRuntimeEventBus,
 } from '#/modules/MIDI/useCases';
 import { registerReleasedStripReportSink } from '#/modules/PluginHost/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
 import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
@@ -172,6 +174,7 @@ function registerCorePorts(): void {
     registerCrdtStorageRuntime();
     registerProjectSlotProjections();
     registerProjectLifecycle();
+    hostedPluginProjectIdentity.setProvider(getSettledProjectId);
     registerDeviceEnginePorts();
     registerSupportingServicePorts();
     registerKernelPorts();
@@ -328,7 +331,6 @@ function configureDeviceControlDependencies(): void {
     setFermenterDependencies({
         clampDeviceParameterValue,
         getAllTracks,
-        persistDeviceParam,
         persistDevicePatch,
         resolveEligibleDeviceWriteTarget,
         updateDeviceParam,

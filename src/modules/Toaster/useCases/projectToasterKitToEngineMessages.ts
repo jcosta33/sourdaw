@@ -2,6 +2,8 @@ import {
     BALANCED_TOASTER_VOICES,
     CALIBRATED_TOM_ENGINE_PARAM,
     type DrumEngineType,
+    HAND_PERCUSSION_ARTICULATION_PARAM,
+    isHandPercussionArticulation,
     type PadState,
     RESONATOR_TUNING_PARAM,
     type ToasterKit,
@@ -140,10 +142,7 @@ function projectPadEngineParams(pad: PadState, engineId: number | undefined): [s
         [CALIBRATED_TOM_ENGINE_PARAM]: calibratedTomEngine = 0,
         ...engineParams
     } = pad.engineParams;
-    if (engineId === undefined) {
-        // No engine-type write will reset a previously loaded cymbal mode.
-        engineParams.cymbal_articulation = 0;
-    }
+    normalizePadArticulations(engineParams, engineId);
     // The engine type write leaves articulation in place. A 909 without
     // an override must sound closed even on a pad that last played open.
     if (pad.engineType === 'hihat-909' && engineParams.open === undefined) {
@@ -156,4 +155,19 @@ function projectPadEngineParams(pad: PadState, engineId: number | undefined): [s
         [CALIBRATED_TOM_ENGINE_PARAM, Number.isFinite(calibratedTomEngine) ? calibratedTomEngine : 0],
         ...Object.entries(engineParams),
     ];
+}
+
+function normalizePadArticulations(
+    engineParams: ToasterKit['pads'][number]['engineParams'],
+    engineId: number | undefined
+): void {
+    const handPercussion = engineParams[HAND_PERCUSSION_ARTICULATION_PARAM];
+    if (engineId === undefined) {
+        // Without an engine-type write the previous articulation would persist.
+        engineParams.cymbal_articulation = 0;
+        engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
+    } else if (handPercussion !== undefined && !isHandPercussionArticulation(handPercussion)) {
+        // Reject fractional values before conversion to the engine's f32 rounds them.
+        engineParams[HAND_PERCUSSION_ARTICULATION_PARAM] = 0;
+    }
 }

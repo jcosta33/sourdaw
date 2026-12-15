@@ -44,7 +44,7 @@ import { bindRuntimeObservation } from './packagedRuntimeObservation.ts';
 
 export { readPackagedRuntimeProvenance } from './packagedLegalPayload.ts';
 
-const FORMATS = {
+export const FORMATS = {
     dmg: { extension: '.dmg', platform: 'darwin', arch: 'arm64', method: 'mount read-only and launch Sourdaw.app' },
     zip: { extension: '.zip', platform: 'darwin', arch: 'arm64', method: 'extract with ditto and launch Sourdaw.app' },
     nsis: {
@@ -60,7 +60,7 @@ const FORMATS = {
         method: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
     },
 } as const;
-type Format = keyof typeof FORMATS;
+export type Format = keyof typeof FORMATS;
 type DesktopWindow = Window & { readonly sourdaw?: SourdawBridge };
 type PackageArtifact = { name: string; sha256: string };
 type ReceiptStatus = 'passed' | 'failed';
@@ -88,7 +88,7 @@ const SAMPLE = 'levain/bassoon/PSBassoon_A1_v1_1.wav';
 const SAMPLE_URL = `${RENDERER_URL_PREFIX}samples/${SAMPLE}`;
 const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
 
-function parseFormat(value: string | undefined): Format {
+export function parseFormat(value: string | undefined): Format {
     switch (value) {
         case 'dmg':
         case 'zip':

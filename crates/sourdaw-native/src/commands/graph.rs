@@ -8636,6 +8636,7 @@ pub(crate) async fn render_graph_offline_with(
 #[cfg(test)]
 mod tests {
     mod channel_messages;
+    mod fader_parity;
 
     use super::*;
     use crate::block_on_test;
@@ -9514,16 +9515,15 @@ mod tests {
     /// Zero is a level — the fader pulled all the way down — and must apply.
     #[test]
     fn set_master_gain_refuses_a_negative_gain_and_applies_a_zero_one() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/fader_parity.json")).unwrap();
         let negative = batch(json!([
-            { "kind": "set-master-gain", "gain": -0.1 }
+            { "kind": "set-master-gain", "gain": fixture["illegal"] }
         ]));
         let mut registry = GraphRegistry::default();
         let refused = map_unbound_batch(&negative, &mut registry, &sample_pool(), 48_000.0)
             .expect_err("a negative gain must refuse");
-        assert!(
-            refused.contains("set-master-gain"),
-            "the refusal should name the command, got {refused}"
-        );
+        assert_eq!(refused, "commands[0]: set-master-gain: gain is negative");
 
         let silent = batch(json!([
             { "kind": "set-master-gain", "gain": 0.0 }

@@ -29,7 +29,7 @@ import {
     undo,
     redo,
 } from '#/modules/Command/useCases';
-import { actionHistoryStore, getSemanticContext } from '#/modules/CrdtDocument/stores';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -163,7 +163,6 @@ beforeEach(() => {
             return doc ? getHeads(doc) : undefined;
         },
         hasDoc: (id) => getCrdtDoc(id) !== undefined,
-        getSemanticMessage: () => getSemanticContext()?.message,
         mutateDoc: ({ docId, changeFn, beforeChange, changedKeys, message, snapshotTransaction }) => {
             if (publicationFault !== 'none') {
                 publicationFaultCalls++;

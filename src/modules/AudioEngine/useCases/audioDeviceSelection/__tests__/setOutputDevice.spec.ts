@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
-import { audioDeviceStore } from '../helpers';
+import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 import { setInputDevice } from '../setInputDevice';
 import { setOutputDevice } from '../setOutputDevice';
 

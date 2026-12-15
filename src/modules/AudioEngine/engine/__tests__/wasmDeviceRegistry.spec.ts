@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
@@ -108,20 +109,30 @@ describe('findWasmDescriptor', () => {
 
     it('should return the descriptor for each registered WASM device type', () => {
         for (const type of REGISTERED_WASM_DEVICE_TYPES) {
-            const desc = findWasmDescriptor(type);
+            const desc = findWasmDescriptor(type, matchesFaustModule);
             expect(desc, type).toBeDefined();
-            expect(desc!.matches(type)).toBe(true);
+            expect(desc!.matches(type, matchesFaustModule)).toBe(true);
         }
     });
 
+    it('keeps transient shaper ahead of Faust and Faust ahead of other descriptors', () => {
+        const alwaysMatch = () => true;
+        const neverMatch = () => false;
+        expect(findWasmDescriptor('transient-shaper', alwaysMatch)).toBe(
+            findWasmDescriptor('transient-shaper', neverMatch)
+        );
+        expect(findWasmDescriptor('fermenter', alwaysMatch)?.runtime.latency.kind).toBe('runtime-dependent');
+        expect(findWasmDescriptor('fermenter', neverMatch)?.runtime.latency.kind).not.toBe('runtime-dependent');
+    });
+
     it('should not return a descriptor for unknown device types', () => {
-        expect(findWasmDescriptor('unknown-plugin')).toBeUndefined();
-        expect(findWasmDescriptor('')).toBeUndefined();
+        expect(findWasmDescriptor('unknown-plugin', matchesFaustModule)).toBeUndefined();
+        expect(findWasmDescriptor('', matchesFaustModule)).toBeUndefined();
     });
 
     it('publishes Grand Boule through the released runtime registry', () => {
-        expect(findWasmDescriptor('grand-boule')).toBeDefined();
-        expect(findReleasedWasmDescriptor('grand-boule')).toBeDefined();
+        expect(findWasmDescriptor('grand-boule', matchesFaustModule)).toBeDefined();
+        expect(findReleasedWasmDescriptor('grand-boule', matchesFaustModule)).toBeDefined();
     });
 
     it('keeps complete owner replay final across several queued Proof targets', async () => {
@@ -133,7 +144,7 @@ describe('findWasmDescriptor', () => {
         });
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
         setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), syncProofPatch });
-        const descriptor = findWasmDescriptor('proof');
+        const descriptor = findWasmDescriptor('proof', matchesFaustModule);
         if (!descriptor) {
             throw new Error('Missing actual Proof descriptor');
         }
@@ -174,7 +185,7 @@ describe('findWasmDescriptor', () => {
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
         setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), registerProofDevice, syncProofPatch });
 
-        const desc = findWasmDescriptor('proof');
+        const desc = findWasmDescriptor('proof', matchesFaustModule);
         if (!desc) {
             throw new Error('Expected proof descriptor to be registered');
         }
@@ -212,7 +223,7 @@ describe('findWasmDescriptor', () => {
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
         setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), syncProofPatch });
 
-        const desc = findWasmDescriptor('proof');
+        const desc = findWasmDescriptor('proof', matchesFaustModule);
         if (!desc) {
             throw new Error('Expected proof descriptor to be registered');
         }
@@ -261,7 +272,7 @@ describe('findWasmDescriptor', () => {
             syncProofPatch,
         });
 
-        const desc = findWasmDescriptor('proof');
+        const desc = findWasmDescriptor('proof', matchesFaustModule);
         if (!desc) {
             throw new Error('Expected proof descriptor to be registered');
         }
@@ -298,7 +309,7 @@ describe('findWasmDescriptor', () => {
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
         setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), syncProofPatch });
 
-        const desc = findWasmDescriptor('proof');
+        const desc = findWasmDescriptor('proof', matchesFaustModule);
         if (!desc) {
             throw new Error('Expected proof descriptor to be registered');
         }
@@ -324,7 +335,7 @@ describe('findWasmDescriptor', () => {
         const onLoaded = vi.fn();
         fermenterNodeMocks.createFermenterNode.mockResolvedValue(createFermenterNodeResult());
 
-        const desc = findWasmDescriptor('fermenter');
+        const desc = findWasmDescriptor('fermenter', matchesFaustModule);
         if (!desc) {
             throw new Error('Expected fermenter descriptor to be registered');
         }
@@ -354,7 +365,7 @@ describe('findWasmDescriptor', () => {
         const onLoaded = vi.fn();
         grinderNodeMocks.createGrinderNode.mockResolvedValue(createGrinderNodeResult());
 
-        const desc = findWasmDescriptor('grinder');
+        const desc = findWasmDescriptor('grinder', matchesFaustModule);
         if (!desc) {
             throw new Error('Expected grinder descriptor to be registered');
         }
@@ -387,7 +398,7 @@ describe('findWasmDescriptor', () => {
         const onLoaded = vi.fn();
         bacteriaNodeMocks.createBacteriaNode.mockResolvedValue(createBacteriaNodeResult());
 
-        const desc = findWasmDescriptor('bacteria');
+        const desc = findWasmDescriptor('bacteria', matchesFaustModule);
         if (!desc) {
             throw new Error('Expected bacteria descriptor to be registered');
         }

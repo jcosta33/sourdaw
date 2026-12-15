@@ -14,6 +14,26 @@
   before waiting; an `UNKNOWN` answer is GitHub still computing, so check it again rather than
   treating it as a conflict.
 
+## Publication pacing
+
+Run `node scripts/ciPublicationQueue.ts` for a one-shot, read-only snapshot of one recent page of
+pull-request Health gates runs and one page of open pull requests. To inspect reported jobs for a
+run in that sample, use `node scripts/ciPublicationQueue.ts --jobs <run-id>`. The optional job
+sample is for that run's recorded attempt only. Workflow statuses and job statuses are separate:
+a queued or pending workflow does not establish a queued runner job. Check job evidence before
+attributing pending workflow pressure to runners. Jobs report only what GitHub
+has exposed; neither sample measures all runner capacity or proves the repository is idle.
+
+The snapshot compares each run's repository and branch to open PR heads. A matching SHA is current;
+a uniquely associated older SHA is superseded. Missing, ambiguous or incomplete association is
+unknown. Partial pages, unknown statuses, and unavailable data limit the observation. A missing job
+sample differs from a complete empty page. Do not treat this snapshot as a delivery gate or poll it.
+
+When the observed sample shows headroom, publish ready work as usual. When queued jobs show pressure,
+prioritize changes that unblock merges, batch ready fixes for the same head, and consider deferring
+optional churn. If data is unreadable or ambiguous, avoid inferring capacity and use lead judgment.
+These are advisory choices, not author limits, automatic delays, or changes to delivery requirements.
+
 ## Workflow separation
 
 Workflow separation is a security boundary. Owner-required `Gate` must pass on the PR head;
