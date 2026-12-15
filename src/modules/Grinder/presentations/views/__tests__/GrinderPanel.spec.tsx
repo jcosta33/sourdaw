@@ -471,7 +471,13 @@ describe('GrinderPanel', () => {
                 [
                     {
                         type: 'setDeviceParameter',
-                        payload: expect.objectContaining({ deviceId: device_id, paramId: x, value: 1 }),
+                        payload: expect.objectContaining({
+                            deviceId: device_id,
+                            paramId: x,
+                            value: 1,
+                            expectedDeviceIds: [device_id],
+                            expectedTrackFrozen: false,
+                        }),
                     },
                     {
                         type: 'setDeviceParameter',
@@ -486,6 +492,22 @@ describe('GrinderPanel', () => {
                 ['track-1', device_id, y, 0],
             ]);
             expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
+        });
+
+        it.each(['freeze', 'chain'])('stops writing after a track %s change', (change) => {
+            const { field } = fieldFixture();
+            fireEvent.pointerDown(within(field).getByText('2'), { pointerId: 7, button: 0 });
+            const track = grinderTrack({ mic2Enabled: 1, mic2PositionX: 0.62, mic2PositionY: 0.73 });
+            if (change === 'freeze') {
+                track.frozen = true;
+            } else {
+                track.devices.push({ id: 'next', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} });
+            }
+            setProjectTracks([track]);
+            fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
+            fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
+            expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
+            expect(batch).not.toHaveBeenCalled();
         });
 
         it('restores the selected microphone on cancellation without a commit', () => {

@@ -10,7 +10,9 @@ type Position = { positionX: number; positionY: number };
 
 function coordinates(event: PointerEvent<HTMLElement>): Position | undefined {
     const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    if (rect.width <= 0 || rect.height <= 0) {
+        return;
+    }
     return {
         positionX: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
         positionY: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
@@ -32,24 +34,34 @@ export const SpeakerField = ({ deviceId, patch }: { deviceId: string; patch: Gri
     );
 
     function start(event: PointerEvent<HTMLElement>) {
-        if (active.current || event.button !== 0) return;
+        if (active.current || event.button !== 0) {
+            return;
+        }
         const second = patch.mic2.enabled && event.target instanceof Element && event.target.closest('[data-mic="2"]');
         const gesture = beginMicDrag(deviceId, second ? 2 : 1, second ? patch.mic2 : patch.mic1);
-        if (!gesture) return;
+        if (!gesture) {
+            return;
+        }
         event.currentTarget.setPointerCapture(event.pointerId);
         active.current = { pointerId: event.pointerId, gesture };
     }
     function move(event: PointerEvent<HTMLElement>) {
         const drag = active.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
+        if (!drag || drag.pointerId !== event.pointerId) {
+            return;
+        }
         const position = coordinates(event);
-        if (!position) return;
+        if (!position) {
+            return;
+        }
         drag.gesture.preview(position);
         setPreview({ mic: drag.gesture.mic, position });
     }
     function end(event: PointerEvent<HTMLElement>) {
         const drag = active.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
+        if (!drag || drag.pointerId !== event.pointerId) {
+            return;
+        }
         active.current = undefined;
         setPreview(undefined);
         const position = coordinates(event);

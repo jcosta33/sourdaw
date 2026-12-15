@@ -18,6 +18,23 @@ describe('createRafBatcher', () => {
         vi.unstubAllGlobals();
     });
 
+    it('settles just the requested key once with its last scheduled value', () => {
+        const batcher = createRafBatcher<number>();
+        const write = vi.fn();
+        batcher.schedule('x', 1, write);
+        batcher.schedule('x', 2, write);
+        batcher.schedule('y', 3, write);
+        batcher.flushPending('x');
+        batcher.flushPending('x');
+        expect(write).toHaveBeenCalledExactlyOnceWith('x', 2);
+        expect(batcher.pendingSize).toBe(1);
+        for (const callback of rafCallbacks) callback(1);
+        expect(write.mock.calls).toEqual([
+            ['x', 2],
+            ['y', 3],
+        ]);
+    });
+
     it('should coalesce multiple schedules for the same key and flush the last value', () => {
         const batcher = createRafBatcher<number>();
         const flush = vi.fn();

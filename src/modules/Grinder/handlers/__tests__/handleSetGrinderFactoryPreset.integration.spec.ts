@@ -52,6 +52,7 @@ import { type GrinderFactoryPresetAction } from '../../events/grinderAppActions'
 import { grinderFactoryPresetRuntimePort } from '../../useCases/grinderFactoryPresetRuntimePort';
 import { beginMicDrag } from '../../useCases/grinderParamBridge/beginMicDrag';
 import { captureRectifierHeavyPreset } from '../../useCases/grinderParamBridge/captureRectifierHeavyPreset';
+import { setGrinderMicParamWithAudio } from '../../useCases/grinderParamBridge/setGrinderMicParamWithAudio';
 import { selectRectifierHeavyPreset } from '../../useCases/selectRectifierHeavyPreset';
 import { invertGrinderFactoryPresetAction, isGrinderFactoryPresetSessionEntry } from '../grinderFactoryPresetCapture';
 
@@ -201,6 +202,18 @@ describe('Grinder Rectifier project command', () => {
         sessionStorage.removeItem(sessionKey);
     });
 
+    it('preserves a queued microphone knob edit across a cancelled drag', () => {
+        registerDeviceEnginePorts();
+        setGrinderMicParamWithAudio('amp', 2, 'positionX', 0.8);
+        const drag = beginMicDrag('amp', 2, { positionX: 0.8, positionY: 0.7 });
+        if (!drag) {
+            throw new Error('Expected an eligible microphone');
+        }
+        drag.preview({ positionX: 0.3, positionY: 0.4 });
+        drag.restore();
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.mic2PositionX).toBe(0.8);
+    });
+
     it('undoes both coordinates of a speaker-field drag in one history step', async () => {
         registerDeviceEnginePorts();
         mutateCrdtDoc<Root>({
@@ -218,7 +231,9 @@ describe('Grinder Rectifier project command', () => {
         trackStore.hydrate();
         const before = structuredClone(rawDevice().parameterValues);
         const drag = beginMicDrag('amp', 2, { positionX: 0.6, positionY: 0.7 });
-        if (!drag) throw new Error('Expected an eligible microphone');
+        if (!drag) {
+            throw new Error('Expected an eligible microphone');
+        }
         await drag.commit({ positionX: 0.9, positionY: 0.3 });
         expect(rawDevice().parameterValues).toEqual({ ...before, mic2PositionX: 0.9, mic2PositionY: 0.3 });
         expect(await undo()).toEqual({ headConsumed: true });
