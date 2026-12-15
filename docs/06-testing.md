@@ -927,8 +927,8 @@ stopped run into success.
 
 A first-write memory stop from the literal malformed command `pnpm test:run -- --test
 <integration-target> <exact-case>` can use the specialized Cargo proof when its receipt contains the
-original invocation binding and witnessed process exit and storage removal. From the clean author
-lane root, run the protected primary's launcher with the SHA-256 of the unchanged receipt:
+original invocation binding and witnessed process exit and storage removal. Run the protected
+primary launcher from the clean author lane root using the SHA-256 of the unchanged receipt.
 
 ```sh
 node /absolute/protected-primary/scripts/resourceGuard.ts --recover --recover-cargo-test <receipt-sha256>
@@ -939,8 +939,8 @@ integration target, and supported Cargo configuration. It compiles into guard-ow
 and directly runs the exact case. A failed, ignored, missing or ambiguous case, uncertain cleanup, or
 changed receipt retains the stop. An attempt with unproved cleanup leaves a receipt-bound hold,
 including a release orphan, and blocks another specialized proof before spawn. Only matching
-Guard-witnessed disposal releases the hold. Legacy receipts without the original binding are ineligible; this
-route does not infer their cleanup. Do not add a command after `--` or combine this option with a cwd
+Guard-witnessed disposal releases the hold. Legacy receipts without the original binding stay held.
+This route does not infer their cleanup. Do not add a command after `--` or combine this option with a cwd
 or lint-target override.
 
 A stopped `pnpm dev` command cannot prove recovery by exiting zero on its own. Supply an explicit

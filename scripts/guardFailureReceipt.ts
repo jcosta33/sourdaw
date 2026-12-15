@@ -348,7 +348,9 @@ export function writeInitialGuardFailureReceipt(primaryRoot: string, receipt: Gu
         linkSync(candidatePath, receiptPath);
         return true;
     } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+            return false;
+        }
         throw error;
     } finally {
         rmSync(candidatePath);

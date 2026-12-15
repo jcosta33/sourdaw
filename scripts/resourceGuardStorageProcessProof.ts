@@ -1,3 +1,7 @@
+import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+
+import type { readStorageOwner } from './resourceGuardStorage.ts';
 import { observeProcessIdentity, type ProcessRow, type ProcessTreeHost } from './resourceGuardProcessTree.ts';
 import {
     storageReferenceState,
@@ -210,4 +214,143 @@ export function storageRecoveryPorts(
         },
     };
     return ports;
+}
+
+type GuardOwnershipPorts = {
+    readStorageOwner: typeof readStorageOwner;
+    resourceReservationRoot: (root: string) => string;
+    reservationWithState: (path: string) => {
+        token: string;
+        pid: number;
+        processToken?: string;
+        processStartedAt: string;
+        childPid?: number;
+        childStartedAt?: string;
+    };
+    reservationStatePrefix: (path: string) => string;
+    processStartedAt: (pid: number) => string | undefined;
+    isSameProcess: (pid: number, startedAt: string) => boolean;
+};
+function readCargoProofReservation(
+    ports: GuardOwnershipPorts,
+    resourceRoot: string,
+    sessionToken: string,
+    processToken: string
+): ReturnType<GuardOwnershipPorts['reservationWithState']> {
+    const reservationPath = join(ports.resourceReservationRoot(resourceRoot), `${sessionToken}.json`);
+    let record: ReturnType<GuardOwnershipPorts['reservationWithState']>;
+    try {
+        const reservationStat = lstatSync(reservationPath);
+        if (!reservationStat.isFile() || reservationStat.isSymbolicLink() || reservationStat.nlink !== 1) {
+            throw new Error('invalid reservation file');
+        }
+        record = ports.reservationWithState(reservationPath);
+        const statePrefix = basename(ports.reservationStatePrefix(reservationPath));
+        for (const name of readdirSync(dirname(reservationPath))) {
+            if (!name.startsWith(statePrefix) || !name.endsWith('.json')) {
+                continue;
+            }
+            const statePath = join(dirname(reservationPath), name);
+            const stateStat = lstatSync(statePath);
+            if (!stateStat.isFile() || stateStat.isSymbolicLink() || stateStat.nlink !== 1) {
+                throw new Error('invalid reservation state file');
+            }
+            const state = JSON.parse(readFileSync(statePath, 'utf8')) as Record<string, unknown>;
+            if (
+                state === null ||
+                typeof state !== 'object' ||
+                Array.isArray(state) ||
+                typeof state.recordedAt !== 'number' ||
+                !Number.isFinite(state.recordedAt) ||
+                state.processToken !== processToken ||
+                (state.childPid !== undefined && state.childPid !== process.pid) ||
+                (state.childStartedAt !== undefined &&
+                    (typeof state.childStartedAt !== 'string' ||
+                        state.childPid !== process.pid ||
+                        ports.processStartedAt(process.pid) !== state.childStartedAt))
+            ) {
+                throw new Error('invalid reservation state');
+            }
+        }
+    } catch {
+        throw new Error('Cargo proof requires a live Guard reservation');
+    }
+    return record;
+}
+
+function assertCargoProofReservationIdentity(
+    ports: GuardOwnershipPorts,
+    record: ReturnType<GuardOwnershipPorts['reservationWithState']>,
+    owner: NonNullable<ReturnType<GuardOwnershipPorts['readStorageOwner']>>,
+    sessionToken: string,
+    processToken: string
+): void {
+    const parentStart = ports.processStartedAt(process.ppid);
+    const mismatch = [
+        [record.token !== sessionToken, 'session token'],
+        [record.pid !== owner.owner.pid, 'supervisor pid'],
+        [record.processToken !== processToken, 'process token'],
+        [
+            typeof record.processStartedAt !== 'string' || record.processStartedAt !== owner.owner.startedAt,
+            'recorded supervisor birth',
+        ],
+        [
+            parentStart === undefined ||
+                parentStart !== owner.owner.startedAt ||
+                !ports.isSameProcess(process.ppid, parentStart),
+            'live supervisor birth',
+        ],
+        [record.childPid !== undefined && record.childPid !== process.pid, 'child pid'],
+        [
+            record.childStartedAt !== undefined && ports.processStartedAt(process.pid) !== record.childStartedAt,
+            'child birth',
+        ],
+    ].find(([failed]) => failed === true);
+    if (mismatch !== undefined) {
+        throw new Error(`Cargo proof reservation does not match its live Guard owner: ${mismatch[1]}`);
+    }
+}
+
+export function verifyCargoProofGuardOwnership(ports: GuardOwnershipPorts): string {
+    const sessionToken = process.env.SOURDAW_RESOURCE_SESSION;
+    const processToken = process.env.SOURDAW_PROCESS_SESSION;
+    const resourceRoot = process.env.SOURDAW_RESOURCE_ROOT;
+    const tempRoot = process.env.TMPDIR;
+    const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+    if (
+        sessionToken === undefined ||
+        !uuid.test(sessionToken) ||
+        processToken === undefined ||
+        !uuid.test(processToken) ||
+        resourceRoot === undefined ||
+        !isAbsolute(resourceRoot) ||
+        tempRoot === undefined ||
+        basename(tempRoot) !== 'tmp'
+    ) {
+        throw new Error('Cargo proof requires Guard-owned temporary storage and reservation');
+    }
+    try {
+        if (realpathSync(tempRoot) !== tempRoot) {
+            throw new Error('temporary storage is not canonical');
+        }
+    } catch {
+        throw new Error('Cargo proof requires Guard-owned temporary storage and reservation');
+    }
+    let owner: ReturnType<GuardOwnershipPorts['readStorageOwner']>;
+    try {
+        owner = ports.readStorageOwner(dirname(tempRoot), processToken);
+    } catch {
+        throw new Error('Cargo proof requires valid Guard storage ownership');
+    }
+    if (
+        owner === undefined ||
+        owner.owner.pid !== process.ppid ||
+        !['spawning', 'running'].includes(owner.phase) ||
+        (owner.child !== undefined && owner.child.pid !== process.pid)
+    ) {
+        throw new Error('Cargo proof storage owner does not match this child');
+    }
+    const record = readCargoProofReservation(ports, resourceRoot, sessionToken, processToken);
+    assertCargoProofReservationIdentity(ports, record, owner, sessionToken, processToken);
+    return tempRoot;
 }

@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
     cargoTestInvocationDigest,
@@ -95,8 +96,11 @@ describe('Cargo proof environment', () => {
                         })
                     ).toThrow('compiler or target environment overrides');
                 } finally {
-                    if (previous === undefined) delete process.env[key];
-                    else process.env[key] = previous;
+                    if (previous === undefined) {
+                        delete process.env[key];
+                    } else {
+                        process.env[key] = previous;
+                    }
                 }
             }
         } finally {
@@ -152,6 +156,34 @@ describe('Cargo recovery admission', () => {
             expect(() => readFileSync(marker)).toThrow();
             expect(readdirSync(join(root, 'storage'))).toEqual(['.claims']);
             expect(readdirSync(join(root, 'storage', '.claims'))).toEqual([]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('Cargo proof reservation ownership', () => {
+    it('rejects a missing reservation with real matching Guard storage and parent', async () => {
+        const { runGuardedCommand } = await import('../resourceGuard');
+        const root = mkdtempSync(join(tmpdir(), 'guard-cargo-reservation-'));
+        try {
+            const moduleUrl = pathToFileURL(join(process.cwd(), 'scripts/resourceGuard.ts')).href;
+            const script = `const m = await import(${JSON.stringify(moduleUrl)}); m.assertCargoProofGuardOwnership(); const temp = process.env.TMPDIR; process.env.TMPDIR = temp + '/missing/tmp'; try { m.assertCargoProofGuardOwnership(); process.exitCode = 3; } catch (error) { if (error.message !== 'Cargo proof requires Guard-owned temporary storage and reservation') throw error; console.log('temp-refused'); } process.env.TMPDIR = temp; process.env.SOURDAW_RESOURCE_SESSION = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; try { m.assertCargoProofGuardOwnership(); process.exitCode = 2; } catch (error) { if (error.message !== 'Cargo proof requires a live Guard reservation') throw error; console.log('reservation-refused'); }`;
+            const result = await runGuardedCommand({
+                command: process.execPath,
+                args: ['--input-type=module', '-e', script],
+                profile: 'focused',
+                cwd: root,
+                admissionRoot: root,
+                storageRoot: join(root, 'storage'),
+                availableMemoryBytes: 128 * 1024 ** 3,
+                requireOwnedSession: true,
+            });
+            expect({ code: result.code, output: result.output }).toEqual({
+                code: 0,
+                output: 'temp-refused\nreservation-refused',
+            });
+            expect(result.cleanupEvidence?.storage).toBe('removed');
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -221,6 +253,14 @@ describe('integrated Cargo recovery', () => {
         {
             scenario: 'absent target',
             target: 'absent',
+            caseName: 'selected',
+            duplicate: false,
+            success: false,
+            admissionRefusal: true,
+        },
+        {
+            scenario: 'custom harness',
+            target: 'example',
             caseName: 'selected',
             duplicate: false,
             success: false,
@@ -314,7 +354,9 @@ describe('integrated Cargo recovery', () => {
                         GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
                     },
                 });
-                if (result.status !== 0) throw new Error(`${command} failed: ${result.stderr}`);
+                if (result.status !== 0) {
+                    throw new Error(`${command} failed: ${result.stderr}`);
+                }
                 return result.stdout.trim();
             };
             try {
@@ -328,7 +370,10 @@ describe('integrated Cargo recovery', () => {
                 );
                 writeFileSync(
                     join(laneRoot, 'crates/first/Cargo.toml'),
-                    '[package]\nname = "first"\nversion = "0.1.0"\nedition = "2021"\n'
+                    '[package]\nname = "first"\nversion = "0.1.0"\nedition = "2021"\n' +
+                        (scenario === 'custom harness'
+                            ? '[[test]]\nname = "example"\npath = "tests/example.rs"\nharness = false\n'
+                            : '')
                 );
                 writeFileSync(
                     join(laneRoot, 'crates/first/tests/example.rs'),
@@ -393,7 +438,9 @@ describe('integrated Cargo recovery', () => {
                         directoryIdentity: '2:2',
                     };
                     input.beforeSpawn?.(proofRun);
-                    if (scenario === 'stale head after spawn') currentLane = { ...lane, headSha: 'b'.repeat(40) };
+                    if (scenario === 'stale head after spawn') {
+                        currentLane = { ...lane, headSha: 'b'.repeat(40) };
+                    }
                     if (scenario === 'identical replacement before postcheck') {
                         renameSync(receiptPath, `${receiptPath}.old`);
                         writeFileSync(receiptPath, before);
@@ -489,24 +536,31 @@ describe('integrated Cargo recovery', () => {
                         expect(secondErrors.join(' ')).toContain('existing attempt');
                         expect(readFileSync(receiptPath)).toEqual(before);
                     }
-                    if (scenario === 'zero exact match despite prefix decoy')
+                    if (scenario === 'zero exact match despite prefix decoy') {
                         expect(observedOutput).toContain('Cargo test output did not prove the exact successful case');
-                    if (scenario === 'failing exact case')
+                    }
+                    if (scenario === 'failing exact case') {
                         expect(observedOutput).toContain('Cargo test executable failed or produced unexpected stderr');
-                    if (scenario === 'orphaned attempt')
+                    }
+                    if (scenario === 'orphaned attempt') {
                         expect(errors.join(' ')).toContain('existing attempt or orphan');
-                    if (scenario === 'stale head after spawn')
+                    }
+                    if (scenario === 'stale head after spawn') {
                         expect(errors.join(' ')).toContain('receipt or lane identity does not match');
-                    if (scenario === 'identical replacement before postcheck')
+                    }
+                    if (scenario === 'identical replacement before postcheck') {
                         expect(errors.join(' ')).toContain('receipt was replaced');
-                    if (scenario === 'identical replacement after claim')
+                    }
+                    if (scenario === 'identical replacement after claim') {
                         expect(errors.join(' ')).toContain('receipt changed or could not be cleared');
+                    }
                     if (
                         scenario === 'missing cleanup evidence' ||
                         scenario === 'held storage' ||
                         scenario === 'mismatched cleanup identity'
-                    )
+                    ) {
                         expect(errors.join(' ')).toContain('proof or cleanup failed');
+                    }
                 }
             } finally {
                 rmSync(root, { recursive: true, force: true });
