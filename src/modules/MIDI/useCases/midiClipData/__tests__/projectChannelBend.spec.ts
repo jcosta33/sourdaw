@@ -844,5 +844,42 @@ describe('projectChannelBend', () => {
             expect(heardAt(anchoredAtHead, lanes, 2.5, 0)).toBeUndefined();
             expect(onHead(cutHead(anchoredAtHead, 2.5, 2.5), lanes)).toEqual([]);
         });
+
+        it('omits sub-noise trailing wrapped bend events at anchored loop clip ends', () => {
+            const decimalClip: Clip = {
+                startBeat: 0.35,
+                endBeat: 1.4,
+                loopOriginBeat: 0.7,
+                loopLength: 0.7,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            };
+            const decimalPoints = projectChannelBend({
+                clips: [{ clip: decimalClip, controlChanges: [], pitchBends: [bend('wrapped', 0.35, 4096)] }],
+                frameAtBeat,
+            });
+            expect(decimalPoints.some((point) => Math.abs(point.beat - 1.4) < 1e-9)).toBe(false);
+            expect(decimalPoints.filter((point) => point.beat === point.recordedBeat).map((p) => p.beat)).toEqual([
+                0.7,
+            ]);
+
+            const thirdClip: Clip = {
+                startBeat: 0.1,
+                endBeat: 1,
+                loopOriginBeat: 1 / 3,
+                loopLength: 1 / 3,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            };
+            const thirdPoints = projectChannelBend({
+                clips: [{ clip: thirdClip, controlChanges: [], pitchBends: [bend('wrapped', 1 / 3 - 0.1, 4096)] }],
+                frameAtBeat,
+            });
+            expect(thirdPoints.some((point) => Math.abs(point.beat - 1) < 1e-9)).toBe(false);
+            expect(thirdPoints.filter((point) => point.beat === point.recordedBeat).map((p) => p.beat)).toEqual([
+                1 / 3,
+                2 / 3,
+            ]);
+        });
     });
 });

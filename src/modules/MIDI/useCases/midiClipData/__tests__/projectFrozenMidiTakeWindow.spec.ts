@@ -837,4 +837,71 @@ describe('frozen MIDI take window non-dyadic boundaries', () => {
         expect(result?.notes.map((n) => [n.id, n.startBeat])).toEqual([['head-note', 0.45]]);
         expect(result?.controlChanges.map((cc) => [cc.id, cc.beat])).toEqual([['head-cc', 0.45]]);
     });
+
+    it('emits no phantom head note from earlier-loop folding at the fragment end on decimal repeats', () => {
+        const base = source();
+        const result = projectFrozenMidiTakeWindow({
+            source: {
+                ...base,
+                sourceEntryBeat: 0.05,
+                sourceEndBeat: 0.65,
+                phaseHeadBeat: 0.05,
+                passLengthBeats: 0.6,
+                rows: {
+                    notes: {
+                        present: true,
+                        value: [{ id: 'main', pitch: 60, startBeat: 0.05, duration: 0.2, velocity: 100 }],
+                    },
+                    controlChanges: { present: true, value: [] },
+                    pitchBends: { present: true, value: [] },
+                },
+            },
+            fragment: { startBeat: 0.05, endBeat: 1.25, loopEnabled: true, loopLength: 0.6 },
+            absoluteOccurrenceIndex: 1,
+            fromBeat: 0.05,
+            toBeat: 1.25,
+        });
+
+        expect(result?.notes.map((note) => [note.id, note.startBeat, note.duration])).toEqual([['main', 0.65, 0.2]]);
+    });
+
+    it('emits no phantom loop-end note across repeats on decimal 0.3 loop boundaries', () => {
+        const base = source();
+        const frozen: FrozenMidiTakeSource = {
+            ...base,
+            sourceEntryBeat: 0.05,
+            sourceEndBeat: 0.35,
+            phaseHeadBeat: 0.05,
+            passLengthBeats: 0.3,
+            rows: {
+                notes: {
+                    present: true,
+                    value: [
+                        { id: 'inside', pitch: 60, startBeat: 0.1, duration: 0.15, velocity: 100 },
+                        { id: 'at-loop-end', pitch: 64, startBeat: 0.35, duration: 0.2, velocity: 100 },
+                    ],
+                },
+                controlChanges: { present: true, value: [] },
+                pitchBends: { present: true, value: [] },
+            },
+        };
+        const fragment: FrozenMidiTakeFragment = { startBeat: 0.05, endBeat: 0.95, loopEnabled: true, loopLength: 0.3 };
+
+        for (const [occurrence, expectedStart] of [
+            [0, 0.1],
+            [1, 0.35 + (0.1 - 0.05)],
+            [2, 0.65 + (0.1 - 0.05)],
+        ] as const) {
+            const window = projectFrozenMidiTakeWindow({
+                source: frozen,
+                fragment,
+                absoluteOccurrenceIndex: occurrence,
+                fromBeat: fragment.startBeat,
+                toBeat: fragment.endBeat,
+            });
+            expect(window?.notes.map((note) => [note.id, note.startBeat, note.duration])).toEqual([
+                ['inside', expectedStart, 0.15],
+            ]);
+        }
+    });
 });

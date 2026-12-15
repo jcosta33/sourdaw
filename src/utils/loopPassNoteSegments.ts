@@ -58,28 +58,18 @@ export function loopPassSourceInstanceId(instanceId: string): string {
 }
 
 /**
- * Place a clip content beat on its timeline pass, relative to `offsetBeat`
- * and shifted by `anchorAdvanceBeats`.
+ * Place a clip content beat on its timeline pass, relative to `offsetBeat`.
  *
- * A window that does not move its content (`passStartBeat === offsetBeat` and
- * `anchorAdvanceBeats === 0`) returns `beat` unchanged so stored positions do
- * not pick up subtract-then-add rounding noise. Note and controller
- * projections share this single order so equal content beats land on
- * bit-identical timeline beats.
+ * A window that does not move its content (`passStartBeat === offsetBeat`)
+ * returns `beat` unchanged so stored positions do not pick up subtract-then-add
+ * rounding noise. Note and controller projections share this single order so
+ * equal content beats land on bit-identical timeline beats.
  */
-export function placeClipContentBeat(
-    beat: number,
-    passStartBeat: number,
-    offsetBeat: number,
-    anchorAdvanceBeats = 0
-): number {
-    if (anchorAdvanceBeats === 0) {
-        if (passStartBeat === offsetBeat) {
-            return beat;
-        }
-        return passStartBeat + (beat - offsetBeat);
+export function placeClipContentBeat(beat: number, passStartBeat: number, offsetBeat: number): number {
+    if (passStartBeat === offsetBeat) {
+        return beat;
     }
-    return passStartBeat + (beat - offsetBeat) + anchorAdvanceBeats;
+    return passStartBeat + (beat - offsetBeat);
 }
 
 /**

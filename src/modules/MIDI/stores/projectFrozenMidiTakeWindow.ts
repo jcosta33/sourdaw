@@ -1,3 +1,5 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
+
 import { type MidiCC, type MidiNote } from '../models/MidiNote';
 import { SAME_BEAT_TOLERANCE } from '../models/SameBeatTolerance';
 import {
@@ -172,7 +174,8 @@ function foldedNotes(
     const loopEndSourceBeat = loop.loopStartSourceBeat + loop.loopLengthBeats;
     const wrapped = sourceWindowAt(source, loop.passHeadBeat - loop.loopLengthBeats, startBeat, endBeat);
     if (wrapped) {
-        const crossing = notes.filter((note) => note.startBeat < loopEndSourceBeat);
+        const crossingCutoff = Math.min(loopEndSourceBeat, wrapped.visibleStartBeat);
+        const crossing = notes.filter((note) => note.startBeat < crossingCutoff);
         folded.push(...projectWindowNotes(crossing, wrapped));
     }
     const floorBeat = Math.max(
@@ -180,7 +183,7 @@ function foldedNotes(
         source.readStartBeat ?? -Infinity
     );
     for (let anchorBeat = loop.passHeadBeat + loop.loopLengthBeats; ; anchorBeat += loop.loopLengthBeats) {
-        if (endBeat - (anchorBeat - source.sourceEntryBeat) <= floorBeat) {
+        if (endBeat - (anchorBeat - source.sourceEntryBeat) <= floorBeat + LOOP_MODULO_NOISE_TOLERANCE) {
             return folded;
         }
         const earlier = sourceWindowAt(source, anchorBeat, startBeat, endBeat);

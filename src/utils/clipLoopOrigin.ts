@@ -82,7 +82,7 @@ export function positiveLoopModulo(value: number, divisor: number): number {
  * is ~1e-16 per beat and must snap to an exact seam, whereas deliberate
  * sub-tolerance trims (~1e-10) keep their non-zero `remainderBeats`.
  */
-const LOOP_MODULO_NOISE_TOLERANCE = 1e-12;
+export const LOOP_MODULO_NOISE_TOLERANCE = 1e-12;
 
 export type ClipLoopAnchorGeometry = Readonly<{
     remainderBeats: number;

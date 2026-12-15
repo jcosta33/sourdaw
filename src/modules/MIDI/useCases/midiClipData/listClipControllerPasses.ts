@@ -1,4 +1,8 @@
-import { resolveClipLoopAnchorGeometry, resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
+import {
+    LOOP_MODULO_NOISE_TOLERANCE,
+    resolveClipLoopAnchorGeometry,
+    resolveClipLoopOriginAdvance,
+} from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
@@ -119,7 +123,7 @@ function appendIterationWindows(
     const isClosingPass = iteration === lastPassIndex;
     // The closing line belongs to the pass's last segment: the wrapped
     // head window when the pass reaches it, the entry window otherwise.
-    const hasWrappedSegment = regionEntryBeats > 0 && passSpanBeats > headSegmentEndBeats;
+    const hasWrappedSegment = regionEntryBeats > 0 && passSpanBeats - headSegmentEndBeats > LOOP_MODULO_NOISE_TOLERANCE;
     const entryWindow: ClipControllerPass = {
         beatOffset: iterationStartBeat - entryOffsetBeat,
         timelineStartBeat: iterationStartBeat,

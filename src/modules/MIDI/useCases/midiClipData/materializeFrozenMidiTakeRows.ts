@@ -348,7 +348,7 @@ function resolvePreFlattenClosingLine(
     const granted =
         lastRepeat.endBeat === fragmentEndBeat &&
         lastVisibleStart < lastVisibleEnd &&
-        lastVisibleEnd + beatOffset === fragmentEndBeat;
+        Math.abs(lastVisibleEnd + beatOffset - fragmentEndBeat) <= SAME_BEAT_TOLERANCE;
     return { granted, lastVisibleEnd };
 }
 

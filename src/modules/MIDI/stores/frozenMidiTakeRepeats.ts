@@ -114,6 +114,9 @@ export function frozenMidiTakeSourceBeat(
     timelineBeat: number,
     passHeadBeat: number = source.phaseHeadBeat
 ): number {
+    if (timelineBeat === passHeadBeat) {
+        return source.sourceEntryBeat;
+    }
     return timelineBeat - (passHeadBeat - source.sourceEntryBeat);
 }
 

@@ -1980,7 +1980,7 @@ describe('flattenComp', () => {
         expect(undoDepth()).toBe(0);
     });
 
-    it('drops non-dyadic closing pedal lifts when pre-flatten closingLineBeat equality is false', () => {
+    it('preserves non-dyadic closing pedal lifts within same-beat tolerance across pre-flatten and flatten', () => {
         const clip = ClipDummy.create({
             id: 'clip-nondyadic-lift',
             trackId: TRACK_ID,
@@ -2033,13 +2033,20 @@ describe('flattenComp', () => {
             toBeat: 4.2,
         });
         expect(preWindow).not.toBeNull();
-        expect(preWindow!.closingControlChanges).toEqual([]);
-        const expectedCcs = preWindow!.controlChanges.map(({ controller, value, channel }) => ({
-            controller,
-            value,
-            channel,
-        }));
-        expect(expectedCcs).toEqual([{ controller: 64, value: 127, channel: 0 }]);
+        expect(preWindow!.closingControlChanges).toEqual([
+            { id: 'cc-lift', controller: 64, value: 0, channel: 0, beat: 4.2 },
+        ]);
+        const expectedCcs = [...preWindow!.controlChanges, ...preWindow!.closingControlChanges].map(
+            ({ controller, value, channel }) => ({
+                controller,
+                value,
+                channel,
+            })
+        );
+        expect(expectedCcs).toEqual([
+            { controller: 64, value: 127, channel: 0 },
+            { controller: 64, value: 0, channel: 0 },
+        ]);
 
         expect(flattenComp(TRACK_ID)).toBe(true);
         const flattened = liveClips()[0]!;
@@ -2221,7 +2228,9 @@ describe('flattenComp', () => {
             toBeat: 11 / 3,
         });
         expect(preNonDyadic).not.toBeNull();
-        expect(preNonDyadic!.closingControlChanges).toEqual([]);
+        expect(preNonDyadic!.closingControlChanges).toEqual([
+            { id: 'cc-lift', controller: 64, value: 0, channel: 0, beat: 11 / 3 },
+        ]);
         expect(flattenComp(TRACK_ID)).toBe(true);
         const flattenedNonDyadic = liveClips()[0]!;
         const postNonDyadicCcs = projectClipControllerEvents({
@@ -2236,6 +2245,7 @@ describe('flattenComp', () => {
         });
         expect(postNonDyadicCcs.map(({ controller, value, channel }) => ({ controller, value, channel }))).toEqual([
             { controller: 64, value: 127, channel: 0 },
+            { controller: 64, value: 0, channel: 0 },
         ]);
 
         // 4. Defect 5: lastRepeat ends before readEndBeat (3 < 3.5) -> flattens cleanly and drops cc-lift at 3.5.

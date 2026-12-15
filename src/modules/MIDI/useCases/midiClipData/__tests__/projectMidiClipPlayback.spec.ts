@@ -189,4 +189,56 @@ describe('projectMidiClipPlayback', () => {
         expect(played.notes.map((note) => note.startBeat)).toEqual([0.4166875, 2.4166874999999997]);
         expect(played.controlChanges.map((cc) => cc.beat)).toEqual(played.notes.map((note) => note.startBeat));
     });
+
+    it('drops sub-noise trailing wrapped windows on anchored loop ends while keeping closing lifts', () => {
+        const decimalPlayed = projectMidiClipPlayback({
+            notes: [kick(0.35, 0.1)],
+            controlChanges: [
+                { id: 'cc', controller: 1, value: 64, beat: 0.35, channel: 0 },
+                { id: 'lift', controller: 64, value: 0, beat: 1.05, channel: 0 },
+            ],
+            clip: {
+                id: 'decimal-clip',
+                startBeat: 0.35,
+                endBeat: 1.4,
+                loopOriginBeat: 0.7,
+                loopLength: 0.7,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            },
+        });
+        expect(decimalPlayed.notes.map((note) => note.startBeat)).toEqual([0.7]);
+        expect(decimalPlayed.controlChanges.map(({ id, beat }) => [id, beat])).toEqual([
+            ['cc', 0.35],
+            ['cc', 0.7],
+            ['cc', 0.35 + 0.7],
+            ['lift', 1.4],
+        ]);
+
+        const thirdPlayed = projectMidiClipPlayback({
+            notes: [kick(1 / 3 - 0.1, 0.05)],
+            controlChanges: [
+                { id: 'cc', controller: 1, value: 64, beat: 1 / 3 - 0.1, channel: 0 },
+                { id: 'lift', controller: 64, value: 0, beat: 2 / 3 - 0.1, channel: 0 },
+            ],
+            clip: {
+                id: 'third-clip',
+                startBeat: 0.1,
+                endBeat: 1,
+                loopOriginBeat: 1 / 3,
+                loopLength: 1 / 3,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            },
+        });
+        expect(thirdPlayed.notes.map((note) => note.startBeat)).toEqual([1 / 3, 2 / 3]);
+        expect(thirdPlayed.controlChanges.map(({ id, beat }) => [id, beat])).toEqual([
+            ['cc', 0.1],
+            ['cc', 1 / 3],
+            ['cc', 0.1 + 1 / 3],
+            ['cc', 2 / 3],
+            ['cc', 0.1 + 2 / 3],
+            ['lift', 1],
+        ]);
+    });
 });

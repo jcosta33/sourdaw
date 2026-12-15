@@ -1,6 +1,7 @@
 import {
     type ClipLoopAnchorGeometry,
     isBeatInClipLoopWindow,
+    LOOP_MODULO_NOISE_TOLERANCE,
     resolveClipLoopAnchorGeometry,
     resolveClipLoopOriginAdvance,
 } from '#/utils/clipLoopOrigin';
@@ -12,6 +13,7 @@ import {
     placeClipContentBeat,
 } from '#/utils/loopPassNoteSegments';
 
+import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
 import { type GrooveTemplateState } from '../../stores/grooveTemplateStore';
 
 import { applyGrooveTemplate } from './applyGrooveTemplate';
@@ -185,12 +187,34 @@ function segmentLoopPass<Event extends ClipMidiEvent>(
     return [...wrappedSegments, ...firstSegments];
 }
 
+function resolveAnchorPassEntryBeat({
+    clipStartBeat,
+    clipEndBeat,
+    iterationStartBeat,
+    firstPassStartBeat,
+    loopLengthBeats,
+}: {
+    clipStartBeat: number;
+    clipEndBeat: number;
+    iterationStartBeat: number;
+    firstPassStartBeat: number;
+    loopLengthBeats: number;
+}): number {
+    const passIndex = Math.round((iterationStartBeat - firstPassStartBeat) / loopLengthBeats);
+    const entryBeat = clipStartBeat + passIndex * loopLengthBeats;
+    if (entryBeat >= clipEndBeat - LOOP_MODULO_NOISE_TOLERANCE && entryBeat < clipEndBeat) {
+        return clipEndBeat;
+    }
+    return entryBeat;
+}
+
 function resolveClipEventTimelineStartBeat({
     eventStartBeat,
     eventsAreAbsolute,
     anchorGeometry,
     iterationStartBeat,
     clipStartBeat,
+    clipEndBeat,
     loopLengthBeats,
     midiOffsetBeats,
 }: {
@@ -199,6 +223,7 @@ function resolveClipEventTimelineStartBeat({
     anchorGeometry: ClipLoopAnchorGeometry | undefined;
     iterationStartBeat: number;
     clipStartBeat: number;
+    clipEndBeat: number;
     loopLengthBeats: number;
     midiOffsetBeats: number;
 }): number {
@@ -209,12 +234,27 @@ function resolveClipEventTimelineStartBeat({
         return placeClipContentBeat(eventStartBeat, iterationStartBeat, midiOffsetBeats);
     }
     if (eventStartBeat >= anchorGeometry.entryOffsetBeat) {
-        const passIndex = Math.round((iterationStartBeat - anchorGeometry.firstPassStartBeat) / loopLengthBeats);
-        return placeClipContentBeat(
-            eventStartBeat,
-            clipStartBeat + passIndex * loopLengthBeats,
-            anchorGeometry.entryOffsetBeat
-        );
+        const entryStartBeat = resolveAnchorPassEntryBeat({
+            clipStartBeat,
+            clipEndBeat,
+            iterationStartBeat,
+            firstPassStartBeat: anchorGeometry.firstPassStartBeat,
+            loopLengthBeats,
+        });
+        return placeClipContentBeat(eventStartBeat, entryStartBeat, anchorGeometry.entryOffsetBeat);
+    }
+    if (!anchorGeometry.headOnSeam) {
+        const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
+        const closingTolerance = Math.min(SAME_BEAT_TOLERANCE, anchorGeometry.remainderBeats / 2);
+        if (eventStartBeat >= wrappedEndBeat - closingTolerance) {
+            return resolveAnchorPassEntryBeat({
+                clipStartBeat,
+                clipEndBeat,
+                iterationStartBeat,
+                firstPassStartBeat: anchorGeometry.firstPassStartBeat,
+                loopLengthBeats,
+            });
+        }
     }
     let wrappedStartBeat = iterationStartBeat;
     if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
@@ -279,6 +319,7 @@ function projectSingleClipMidiEvent<Event extends ClipMidiEvent>({
         anchorGeometry,
         iterationStartBeat,
         clipStartBeat,
+        clipEndBeat,
         loopLengthBeats,
         midiOffsetBeats,
     });

@@ -1,3 +1,4 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { placeClipContentBeat } from '#/utils/loopPassNoteSegments';
 import { isPedalControllerLift } from '#/utils/pianoPedalController';
 
@@ -127,10 +128,16 @@ function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBe
  * it is never a visible row: it is dropped, or played where `closingLineBeat` says.
  */
 function closingLineTolerance(window: MidiClipWindow): number {
-    return Math.min(SAME_BEAT_TOLERANCE, (window.visibleEndBeat - window.visibleStartBeat) / 2);
+    return Math.min(
+        SAME_BEAT_TOLERANCE,
+        Math.max(0, window.visibleEndBeat - window.visibleStartBeat - LOOP_MODULO_NOISE_TOLERANCE)
+    );
 }
 
 function isAtOrPastVisibleEnd(beat: number, window: MidiClipWindow): boolean {
+    if (beat <= window.visibleStartBeat) {
+        return false;
+    }
     return beat >= window.visibleEndBeat - closingLineTolerance(window);
 }
 

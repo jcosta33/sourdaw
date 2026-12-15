@@ -258,7 +258,7 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
 
     it('orders a closing-line lift ahead of another clip’s head press on the same frame even when clips arrive out of start order', () => {
         const projectClipControllers: OfflineClipControllerProjector = ({ clip: playing }) =>
-            playing.id === 'clip-0' ? [move(0, 1, true)] : [move(127, 1, false)];
+            playing.startBeat === 0 ? [move(0, 1, true)] : [move(127, 1, false)];
         const messages = projectHostedChannelMessages({
             clips: [resolved(1), resolved(0)],
             source: {

@@ -1212,4 +1212,50 @@ describe('prepareMidiClipGlueState', () => {
             })
         ).toBeNull();
     });
+
+    it.each([
+        { field: 'timelineStartBeat', value: Number.NaN, timelineStartBeat: Number.NaN, timelineEndBeat: 4 },
+        {
+            field: 'timelineStartBeat',
+            value: Number.POSITIVE_INFINITY,
+            timelineStartBeat: Number.POSITIVE_INFINITY,
+            timelineEndBeat: 4,
+        },
+        {
+            field: 'timelineStartBeat',
+            value: Number.NEGATIVE_INFINITY,
+            timelineStartBeat: Number.NEGATIVE_INFINITY,
+            timelineEndBeat: 4,
+        },
+        { field: 'timelineEndBeat', value: Number.NaN, timelineStartBeat: 0, timelineEndBeat: Number.NaN },
+        {
+            field: 'timelineEndBeat',
+            value: Number.POSITIVE_INFINITY,
+            timelineStartBeat: 0,
+            timelineEndBeat: Number.POSITIVE_INFINITY,
+        },
+        {
+            field: 'timelineEndBeat',
+            value: Number.NEGATIVE_INFINITY,
+            timelineStartBeat: 0,
+            timelineEndBeat: Number.NEGATIVE_INFINITY,
+        },
+    ])('returns null when $field is non-finite ($value)', ({ timelineStartBeat, timelineEndBeat }) => {
+        expect(
+            prepareMidiClipGlueState({
+                sources: [
+                    {
+                        clipId: 'source-a',
+                        beatOffset: 0,
+                        timelineStartBeat,
+                        timelineEndBeat,
+                        visibleStartBeat: 0,
+                        visibleEndBeat: 4,
+                    },
+                    { clipId: 'source-b', beatOffset: 4, visibleStartBeat: 0, visibleEndBeat: 4 },
+                ],
+                targetClipId: 'target',
+            })
+        ).toBeNull();
+    });
 });
