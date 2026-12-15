@@ -3870,6 +3870,7 @@
           "scripts/electronRuntimeContract.ts",
           "scripts/flipElectronFuses.ts",
           "scripts/installHarnessPlugin.ts",
+          "scripts/nsisDefaultLifecycle.ts",
           "scripts/packagedAppSession.ts",
           "scripts/packagedLegalPayload.ts",
           "scripts/packagedRuntimeObservation.ts",
@@ -3967,6 +3968,15 @@
               "CSC_FOR_PULL_REQUEST": "${{ runner.os == 'macOS' && 'true' || 'false' }}"
             },
             "run": "pnpm desktop:build"
+          },
+          {
+            "name": "Verify default Windows NSIS install and uninstall",
+            "if": "runner.os == 'Windows' && matrix.format == 'nsis'",
+            "env": {
+              "SOURDAW_NSIS_DEFAULT_LIFECYCLE": "hosted-package-smoke"
+            },
+            "shell": "bash",
+            "run": "node --input-type=module - \"$RUNNER_TEMP/desktop-package-smoke\" <<'NODE'\nimport assert from 'node:assert/strict';\nimport { spawnSync } from 'node:child_process';\nimport { runDefaultNsisSmoke } from './scripts/nsisDefaultLifecycle.ts';\nconst run = (binary, args) => {\n  const result = spawnSync(binary, args, { stdio: 'inherit', timeout: 300000, shell: false });\n  if (result.error) throw result.error;\n  assert.equal(result.status, 0, 'NSIS process failed');\n};\nawait runDefaultNsisSmoke(process.argv[2], {\n  install: (candidate) => run(candidate, ['/S']),\n  uninstall: (uninstaller) => run(uninstaller, ['/currentuser', '/S']),\n});\nNODE\n"
           },
           {
             "name": "Launch the macOS DMG or installed Windows package and scan the fixture",

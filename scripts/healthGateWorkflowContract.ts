@@ -166,6 +166,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Install dependencies',
             'Install the real CLAP fixture',
             'Build the desktop packages',
+            'Verify default Windows NSIS install and uninstall',
             'Launch the macOS DMG or installed Windows package and scan the fixture',
             'Launch the extracted macOS ZIP and scan the fixture',
             'Verify AppImage legal export under Xvfb',
@@ -427,6 +428,12 @@ function pin(workflow: string, job: string, step: string, condition: string): Co
 }
 
 export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
+        'Verify default Windows NSIS install and uninstall',
+        "runner.os == 'Windows' && matrix.format == 'nsis'"
+    ),
     pin(
         'desktop-package-smoke.yml',
         'packages',
