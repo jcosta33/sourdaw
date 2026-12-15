@@ -19,7 +19,6 @@ import { detachActiveInput } from './detachActiveInput';
 import { attachInput } from './helpers';
 import { type NativeMidiPort } from './listNativeMidiInputs';
 import { listNativeMidiInputs } from './listNativeMidiInputs';
-import { nativeMidiLifecycle } from './nativeLifecycleState';
 import { resolveNativeMidiPort } from './resolveNativeMidiPort';
 import { retireNativeMidiWork } from './retireNativeMidiWork';
 import { selectMidiInputNative } from './selectMidiInputNative';
@@ -206,13 +205,13 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
     try {
         ports = await listNativeMidiInputs();
     } catch (error) {
-        if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+        if (generation !== webMidiRuntime.portsListenerGeneration) {
             return;
         }
         logger.warn('[MIDI] Failed to enumerate MIDI inputs on port change:', error);
         return;
     }
-    if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+    if (generation !== webMidiRuntime.portsListenerGeneration) {
         // A newer init or teardown retired the port surface.
         return;
     }
@@ -233,7 +232,7 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
                     portName: preferredPort.name,
                     onMidiMessage,
                 });
-                if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+                if (generation !== webMidiRuntime.portsListenerGeneration) {
                     return;
                 }
                 setState(
@@ -241,7 +240,7 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
                     { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME }
                 );
             } catch (error) {
-                if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+                if (generation !== webMidiRuntime.portsListenerGeneration) {
                     return;
                 }
                 logger.warn('[MIDI] Failed to restore replugged MIDI input:', error);
@@ -276,7 +275,7 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
             portName: standIn.name,
             onMidiMessage,
         });
-        if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+        if (generation !== webMidiRuntime.portsListenerGeneration) {
             return;
         }
         // Session-only stand-in: the user still prefers the device that was
@@ -291,7 +290,7 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
             { persistSelection: false }
         );
     } catch (error) {
-        if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+        if (generation !== webMidiRuntime.portsListenerGeneration) {
             return;
         }
         // The fresh enumeration is still news the picker must show even when
@@ -307,26 +306,26 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
  * down with it — the replug restore is a recovery path, not the device path.
  */
 async function registerPortsChangedListener(onMidiMessage: WebMidiMessageCallback): Promise<void> {
-    nativeMidiLifecycle.portsChangedUnlisten?.();
-    nativeMidiLifecycle.portsChangedUnlisten = null;
-    nativeMidiLifecycle.portsListenerGeneration += 1;
-    const generation = nativeMidiLifecycle.portsListenerGeneration;
+    webMidiRuntime.portsChangedUnlisten?.();
+    webMidiRuntime.portsChangedUnlisten = null;
+    webMidiRuntime.portsListenerGeneration += 1;
+    const generation = webMidiRuntime.portsListenerGeneration;
 
     try {
         const unlisten = await desktopListen(MIDI_PORTS_CHANGED_EVENT, () => {
-            if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+            if (generation !== webMidiRuntime.portsListenerGeneration) {
                 return;
             }
             void onPortsChangedTick({ generation, onMidiMessage });
         });
-        if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+        if (generation !== webMidiRuntime.portsListenerGeneration) {
             // A newer init or teardown retired this registration while it opened.
             unlisten();
             return;
         }
-        nativeMidiLifecycle.portsChangedUnlisten = unlisten;
+        webMidiRuntime.portsChangedUnlisten = unlisten;
     } catch (error) {
-        if (generation !== nativeMidiLifecycle.portsListenerGeneration) {
+        if (generation !== webMidiRuntime.portsListenerGeneration) {
             return;
         }
         logger.warn('[MIDI] MIDI replug watching is unavailable:', error);

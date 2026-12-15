@@ -1,4 +1,4 @@
-import { desktopInvoke } from '#/utils/desktopBridge';
+import { desktopInvoke, desktopListen } from '#/utils/desktopBridge';
 
 import { type WebMidiInputMessage } from '../../../models/WebMidiTypes';
 import { getNativeEventUnlisten } from '../getNativeEventUnlisten';
@@ -6,8 +6,7 @@ import { mapNativeMidiTimestamp } from '../mapNativeMidiTimestamp';
 import { resetInputDeviceControllerState } from '../resetInputDeviceControllerState';
 import { resetNativeMidiTimeAnchor } from '../resetNativeMidiTimeAnchor';
 import { setNativeEventUnlisten } from '../setNativeEventUnlisten';
-
-import { nativeMidiLifecycle } from './nativeLifecycleState';
+import { webMidiRuntime } from '../state';
 
 type NativeMidiMessageEvent = {
     payload: {
@@ -84,8 +83,8 @@ export async function selectMidiInputNative({
     portName,
     onMidiMessage,
 }: SelectMidiInputNativeInput): Promise<void> {
-    nativeMidiLifecycle.selectionGeneration += 1;
-    const generation = nativeMidiLifecycle.selectionGeneration;
+    webMidiRuntime.selectionGeneration += 1;
+    const generation = webMidiRuntime.selectionGeneration;
     resetInputDeviceControllerState();
 
     const currentUnlisten = getNativeEventUnlisten();
@@ -96,7 +95,7 @@ export async function selectMidiInputNative({
 
     const openedName = await desktopInvoke('open_midi_input', { portIndex });
 
-    if (generation !== nativeMidiLifecycle.selectionGeneration) {
+    if (generation !== webMidiRuntime.selectionGeneration) {
         // A newer selection or teardown retired this open while the port was opening;
         // never issue a blind close_midi_input that could clobber a successor's port.
         return;
@@ -109,9 +108,8 @@ export async function selectMidiInputNative({
 
     resetNativeMidiTimeAnchor();
 
-    const { desktopListen } = await import('#/utils/desktopBridge');
     const newUnlisten = await desktopListen('midi-message', (event) => {
-        if (generation !== nativeMidiLifecycle.selectionGeneration) {
+        if (generation !== webMidiRuntime.selectionGeneration) {
             return;
         }
         // Read before decoding: this is the closest we get to the instant the
@@ -137,7 +135,7 @@ export async function selectMidiInputNative({
         onMidiMessage({ data: uint8, timeStamp });
     });
 
-    if (generation !== nativeMidiLifecycle.selectionGeneration) {
+    if (generation !== webMidiRuntime.selectionGeneration) {
         // Superseded or torn down while subscribing. Drop this listener instead
         // of overwriting the newer one, or both stay subscribed and every note
         // is delivered twice.

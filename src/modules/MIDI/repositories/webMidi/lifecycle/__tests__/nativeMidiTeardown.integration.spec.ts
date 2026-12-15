@@ -21,7 +21,7 @@ function deferred<T>(): {
     return { promise, reject: rejectDeferred, resolve: resolveDeferred };
 }
 
-function flushMicrotasks(): Promise<void> {
+function settleMacrotaskTurn(): Promise<void> {
     return new Promise<void>((resolve) => {
         setTimeout(resolve, 0);
     });
@@ -57,6 +57,7 @@ type Harness = {
     setState: typeof import('../../setState').setState;
     webMidiRuntime: typeof import('../../state').webMidiRuntime;
     webMidiStore: typeof import('../../../../stores/webMidiStore').webMidiStore;
+    loggerWarnSpy: ReturnType<typeof vi.spyOn>;
     notificationEmitMock: ReturnType<typeof vi.fn<() => Promise<void>>>;
 };
 
@@ -71,6 +72,7 @@ async function loadHarness(): Promise<Harness> {
         { setState },
         { webMidiRuntime },
         { webMidiStore },
+        { logger },
         { notifyUser },
         { injectDependencies },
     ] = await Promise.all([
@@ -83,10 +85,12 @@ async function loadHarness(): Promise<Harness> {
         import('../../setState'),
         import('../../state'),
         import('../../../../stores/webMidiStore'),
+        import('#/infra/logger/appLogger'),
         import('#/utils/Notification/notifyUser'),
         import('#/infra/di/testing/injectDependencies'),
     ]);
 
+    const loggerWarnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     const notificationEmitMock = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     injectDependencies(notifyUser, {
         eventBus: {
@@ -105,6 +109,7 @@ async function loadHarness(): Promise<Harness> {
         setState,
         webMidiRuntime,
         webMidiStore,
+        loggerWarnSpy,
         notificationEmitMock,
     };
 }
@@ -132,6 +137,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         vi.unstubAllGlobals();
         localStorage.removeItem(NATIVE_STORAGE_KEY);
         localStorage.removeItem('sourdaw:midi:selectedInputId');
@@ -183,10 +189,12 @@ describe('Native MIDI teardown lifecycle integration', () => {
             const initPromise = harness.initWebMidi({ onMidiMessage: vi.fn() });
             await vi.waitFor(() => expect(desktopInvokeMock).toHaveBeenCalledWith('list_midi_inputs'));
 
+            harness.loggerWarnSpy.mockClear();
             teardownMidi(harness);
             listDeferred.reject(new Error('late enumeration failure'));
 
             expect(await initPromise).toBe(false);
+            expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
             expect(harness.webMidiStore.value).toMatchObject({
                 inputs: [],
                 selectedInputId: null,
@@ -235,7 +243,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
             expect(latePortsUnlisten).toHaveBeenCalledOnce();
 
             capturedPortsHandler?.({ event: 'midi-ports-changed', payload: null });
-            await flushMicrotasks();
+            await settleMacrotaskTurn();
 
             expect(desktopInvokeMock).not.toHaveBeenCalled();
             expect(harness.webMidiStore.value).toMatchObject({
@@ -303,7 +311,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
             teardownMidi(harness);
             desktopInvokeMock.mockClear();
             listDeferred.resolve([{ index: 0, id: 'port-b', name: 'Port B' }]);
-            await flushMicrotasks();
+            await settleMacrotaskTurn();
 
             expect(desktopInvokeMock).not.toHaveBeenCalled();
             expect(desktopListenMock).not.toHaveBeenCalled();
@@ -331,10 +339,12 @@ describe('Native MIDI teardown lifecycle integration', () => {
             portsChangedHandler({ event: 'midi-ports-changed', payload: null });
             await vi.waitFor(() => expect(desktopInvokeMock).toHaveBeenCalledWith('list_midi_inputs'));
 
+            harness.loggerWarnSpy.mockClear();
             teardownMidi(harness);
             listDeferred.reject(new Error('watcher enumeration failed'));
-            await flushMicrotasks();
+            await settleMacrotaskTurn();
 
+            expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
             expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
             expect(harness.getState()).toMatchObject({ inputs: [], selectedInputId: null });
             expect(localStorage.getItem(NATIVE_STORAGE_KEY)).toBe('saved-port');
@@ -371,6 +381,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     expect(desktopInvokeMock).toHaveBeenCalledWith('open_midi_input', { portIndex: 1 })
                 );
 
+                harness.loggerWarnSpy.mockClear();
                 teardownMidi(harness);
                 desktopListenMock.mockClear();
 
@@ -379,9 +390,10 @@ describe('Native MIDI teardown lifecycle integration', () => {
                 } else {
                     openDeferred.reject(new Error('preferred open failed'));
                 }
-                await flushMicrotasks();
+                await settleMacrotaskTurn();
 
                 expect(desktopListenMock).not.toHaveBeenCalledWith('midi-message', expect.any(Function));
+                expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
                 expect(onMidiMessage).not.toHaveBeenCalled();
                 expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
                 expect(harness.getState()).toMatchObject({ inputs: [], selectedInputId: null });
@@ -428,6 +440,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     expect(desktopListenMock).toHaveBeenCalledWith('midi-message', expect.any(Function))
                 );
 
+                harness.loggerWarnSpy.mockClear();
                 teardownMidi(harness);
 
                 if (outcome === 'resolve') {
@@ -437,9 +450,10 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     capturedMsgHandler?.({ event: 'midi-message', payload: { data: [144, 60, 127] } });
                 } else {
                     msgListenDeferred.reject(new Error('midi-message listen failed'));
-                    await flushMicrotasks();
+                    await settleMacrotaskTurn();
                 }
 
+                expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
                 expect(onMidiMessage).not.toHaveBeenCalled();
                 expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
                 expect(harness.getState()).toMatchObject({ inputs: [], selectedInputId: null });
@@ -475,6 +489,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     expect(desktopInvokeMock).toHaveBeenCalledWith('open_midi_input', { portIndex: 0 })
                 );
 
+                harness.loggerWarnSpy.mockClear();
                 teardownMidi(harness);
                 desktopListenMock.mockClear();
 
@@ -483,9 +498,10 @@ describe('Native MIDI teardown lifecycle integration', () => {
                 } else {
                     openDeferred.reject(new Error('stand-in open failed'));
                 }
-                await flushMicrotasks();
+                await settleMacrotaskTurn();
 
                 expect(desktopListenMock).not.toHaveBeenCalledWith('midi-message', expect.any(Function));
+                expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
                 expect(onMidiMessage).not.toHaveBeenCalled();
                 expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
                 expect(harness.getState()).toMatchObject({ inputs: [], selectedInputId: null });
@@ -529,6 +545,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     expect(desktopListenMock).toHaveBeenCalledWith('midi-message', expect.any(Function))
                 );
 
+                harness.loggerWarnSpy.mockClear();
                 teardownMidi(harness);
 
                 if (outcome === 'resolve') {
@@ -538,9 +555,10 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     capturedMsgHandler?.({ event: 'midi-message', payload: { data: [144, 62, 127] } });
                 } else {
                     msgListenDeferred.reject(new Error('stand-in listen failed'));
-                    await flushMicrotasks();
+                    await settleMacrotaskTurn();
                 }
 
+                expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
                 expect(onMidiMessage).not.toHaveBeenCalled();
                 expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
                 expect(harness.getState()).toMatchObject({ inputs: [], selectedInputId: null });
@@ -587,6 +605,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
                 harness.selectMidiInput({ deviceId: 'other-device', onMidiMessage });
                 await vi.waitFor(() => expect(desktopInvokeMock).toHaveBeenCalledWith('list_midi_inputs'));
 
+                harness.loggerWarnSpy.mockClear();
                 teardownMidi(harness);
                 desktopInvokeMock.mockClear();
                 desktopListenMock.mockClear();
@@ -599,10 +618,11 @@ describe('Native MIDI teardown lifecycle integration', () => {
                 } else {
                     listDeferred.reject(new Error('list failed'));
                 }
-                await flushMicrotasks();
+                await settleMacrotaskTurn();
 
                 expect(desktopInvokeMock).not.toHaveBeenCalledWith('open_midi_input', expect.anything());
                 expect(desktopListenMock).not.toHaveBeenCalled();
+                expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
                 expect(harness.notificationEmitMock).not.toHaveBeenCalled();
                 expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
                 expect(localStorage.getItem(NATIVE_STORAGE_KEY)).toBe('saved-device');
@@ -635,6 +655,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     expect(desktopInvokeMock).toHaveBeenCalledWith('open_midi_input', { portIndex: 1 })
                 );
 
+                harness.loggerWarnSpy.mockClear();
                 teardownMidi(harness);
                 desktopListenMock.mockClear();
                 harness.notificationEmitMock.mockClear();
@@ -644,9 +665,10 @@ describe('Native MIDI teardown lifecycle integration', () => {
                 } else {
                     openDeferred.reject(new Error('open failed'));
                 }
-                await flushMicrotasks();
+                await settleMacrotaskTurn();
 
                 expect(desktopListenMock).not.toHaveBeenCalledWith('midi-message', expect.any(Function));
+                expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
                 expect(harness.notificationEmitMock).not.toHaveBeenCalled();
                 expect(onMidiMessage).not.toHaveBeenCalled();
                 expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
@@ -688,6 +710,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     expect(desktopListenMock).toHaveBeenCalledWith('midi-message', expect.any(Function))
                 );
 
+                harness.loggerWarnSpy.mockClear();
                 teardownMidi(harness);
                 harness.notificationEmitMock.mockClear();
 
@@ -698,9 +721,10 @@ describe('Native MIDI teardown lifecycle integration', () => {
                     capturedMsgHandler?.({ event: 'midi-message', payload: { data: [144, 64, 127] } });
                 } else {
                     msgListenDeferred.reject(new Error('listen failed'));
-                    await flushMicrotasks();
+                    await settleMacrotaskTurn();
                 }
 
+                expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
                 expect(harness.notificationEmitMock).not.toHaveBeenCalled();
                 expect(onMidiMessage).not.toHaveBeenCalled();
                 expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
@@ -751,7 +775,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
             harness.notificationEmitMock.mockClear();
 
             listADeferred.resolve([{ index: 0, id: 'device-a', name: 'Device A' }]);
-            await flushMicrotasks();
+            await settleMacrotaskTurn();
 
             expect(desktopInvokeMock).not.toHaveBeenCalledWith('open_midi_input', expect.anything());
             expect(harness.notificationEmitMock).not.toHaveBeenCalled();
@@ -1079,7 +1103,7 @@ describe('Native MIDI teardown lifecycle integration', () => {
             selectListDeferred.resolve([{ index: 0, id: 'dev-1', name: 'Dev 1' }]);
             nativeOpenDeferred.resolve('Dev 1');
             await nativeSelectPromise;
-            await flushMicrotasks();
+            await settleMacrotaskTurn();
 
             expect(desktopInvokeMock).not.toHaveBeenCalled();
             expect(desktopListenMock).not.toHaveBeenCalled();

@@ -6,10 +6,10 @@ import { getMidiAccess } from '../getMidiAccess';
 import { getNativeMode } from '../getNativeMode';
 import { NATIVE_IDENTITY_SCHEME, WEB_MIDI_IDENTITY_SCHEME } from '../selectedInputIdStorageKeys';
 import { setState } from '../setState';
+import { webMidiRuntime } from '../state';
 
 import { attachInput } from './helpers';
 import { listNativeMidiInputs } from './listNativeMidiInputs';
-import { nativeMidiLifecycle } from './nativeLifecycleState';
 import { selectMidiInputNative } from './selectMidiInputNative';
 
 type SelectMidiInputInput = {
@@ -28,12 +28,12 @@ type SelectMidiInputInput = {
  * and the index would then open a different instrument (issue #1837 F9).
  */
 async function openNativePort({ deviceId, onMidiMessage }: SelectMidiInputInput): Promise<void> {
-    nativeMidiLifecycle.selectRequestGeneration += 1;
-    const requestGeneration = nativeMidiLifecycle.selectRequestGeneration;
+    webMidiRuntime.selectRequestGeneration += 1;
+    const requestGeneration = webMidiRuntime.selectRequestGeneration;
 
     try {
         const port = (await listNativeMidiInputs()).find((entry) => entry.id === deviceId);
-        if (requestGeneration !== nativeMidiLifecycle.selectRequestGeneration) {
+        if (requestGeneration !== webMidiRuntime.selectRequestGeneration) {
             return;
         }
         if (!port) {
@@ -43,12 +43,12 @@ async function openNativePort({ deviceId, onMidiMessage }: SelectMidiInputInput)
         }
 
         await selectMidiInputNative({ portIndex: port.portIndex, portName: port.name, onMidiMessage });
-        if (requestGeneration !== nativeMidiLifecycle.selectRequestGeneration) {
+        if (requestGeneration !== webMidiRuntime.selectRequestGeneration) {
             return;
         }
         setState({ selectedInputId: deviceId }, { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME });
     } catch (error: unknown) {
-        if (requestGeneration !== nativeMidiLifecycle.selectRequestGeneration) {
+        if (requestGeneration !== webMidiRuntime.selectRequestGeneration) {
             return;
         }
         logger.warn('[MIDI] Failed to open MIDI input:', error);

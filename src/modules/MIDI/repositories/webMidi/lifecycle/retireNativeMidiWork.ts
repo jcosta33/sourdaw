@@ -1,4 +1,4 @@
-import { nativeMidiLifecycle } from './nativeLifecycleState';
+import { webMidiRuntime } from '../state';
 
 /**
  * Retire every pending native MIDI async flow (replug watcher registration and
@@ -6,9 +6,9 @@ import { nativeMidiLifecycle } from './nativeLifecycleState';
  * tear down any registered `midi-ports-changed` listener.
  */
 export function retireNativeMidiWork(): void {
-    nativeMidiLifecycle.portsListenerGeneration += 1;
-    nativeMidiLifecycle.portsChangedUnlisten?.();
-    nativeMidiLifecycle.portsChangedUnlisten = null;
-    nativeMidiLifecycle.selectionGeneration += 1;
-    nativeMidiLifecycle.selectRequestGeneration += 1;
+    webMidiRuntime.portsListenerGeneration += 1;
+    webMidiRuntime.portsChangedUnlisten?.();
+    webMidiRuntime.portsChangedUnlisten = null;
+    webMidiRuntime.selectionGeneration += 1;
+    webMidiRuntime.selectRequestGeneration += 1;
 }
