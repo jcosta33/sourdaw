@@ -18,6 +18,8 @@ Our custom `Store` (factory at `#/infra/store/createStore`, React bind at `#/inf
 
 Business-layer stores (located at `ModuleName/stores/`, outside `presentations/`) are **cross-module read contracts**. Import only via the **`#/modules/<M>/stores` barrel** (never a deep file path). Other modules may **subscribe/read**; they must **not** call `store.set` on a foreign store — write through the owning module’s use cases or `executeAppAction`. Owning-module use cases may read/write their own store. Cross-module relative timeline zoom uses Arrangement’s synchronous `zoomTimelineBy` view operation; it does not create project history. Presentation **hooks/views** bind with `useStore`; leaf **components** should receive data via props (same-module store imports from components are machine-banned; prefer views/hooks).
 
+A foreign store writer remains a write capability when imported by name or alias. Reads through the store contract are permitted. Arrangement owns clip warp writes, including Elastic marker commands and their undo/redo. The ElasticAudio warp writer boundary spec checks named imports and namespace member or destructured access to its listed Arrangement writers. Other writer capability enforcement is review only.
+
 Presentation-layer stores (located at `ModuleName/presentations/stores/`) are **module-private**. They hold UI preferences (zoom, sidebar state, panel layout) and are never imported by another module.
 
 ```typescript

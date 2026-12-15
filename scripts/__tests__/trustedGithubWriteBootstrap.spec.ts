@@ -98,6 +98,7 @@ const supersessionPaths = [
     'scripts/githubAppIdentity.ts',
     'scripts/tokenBearingChildPlacement.ts',
     'scripts/prContract.ts',
+    'scripts/guardFailureReceipt.ts',
 ];
 const retirementPaths = [...supersessionPaths, 'scripts/retirePullRequest.ts', 'scripts/retirementRecord.ts'];
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
