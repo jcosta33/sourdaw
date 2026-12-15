@@ -90,14 +90,22 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
     const bendIds = buffer?.pitchBend.map((row) => row.id) ?? [];
     const seeds = [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].map((map) => map.get(clipId));
     const rows = structuredClone(planRecordedControllers(input));
-    state.preparedCommitClipIds.add(clipId);
+    const commitToken = Symbol(clipId);
+    state.preparedCommitClipIds.set(clipId, commitToken);
     let finished = false;
+
+    function release(): void {
+        if (state.preparedCommitClipIds.get(clipId) === commitToken) {
+            state.preparedCommitClipIds.delete(clipId);
+        }
+    }
 
     async function finish(): Promise<void> {
         if (finished) {
             return;
         }
         finished = true;
+        release();
         const currentBuffer = state.buffers.get(clipId);
         if (
             !isCommitOwnerValid({ clipId, root, buffer, currentBuffer, carried }) ||
@@ -105,7 +113,6 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         ) {
             return;
         }
-        state.preparedCommitClipIds.delete(clipId);
         currentBuffer?.cc.splice(0, ccIds.length);
         currentBuffer?.pitchBend.splice(0, bendIds.length);
         const hasSuffix = hasBufferSuffix(currentBuffer);
@@ -120,5 +127,6 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         rows,
         write: () => writeRecordedControllerRows({ clipId, ...rows }),
         finish,
+        release,
     };
 }

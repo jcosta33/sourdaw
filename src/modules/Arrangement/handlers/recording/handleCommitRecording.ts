@@ -83,11 +83,15 @@ export const handleCommitRecording = createHandler<'commitRecording'>({
     // Runtime consumption is deferred; every execute write belongs to the CRDT transaction.
     requiresAbortCompensation: false,
     validate: owningTrackExists,
+    prepareAbort: (action) => () => {
+        preparedControllers.get(action)?.release();
+    },
     execute: (action) => {
         const { clip } = action.payload;
         if (!owningTrackExists(action)) {
             // Refusal publishes nothing and cannot consume runtime capture.
             // The captured terminal retires only its committed missing owner.
+            preparedControllers.get(action)?.release();
             return toHandlerExecutionResult(false);
         }
         updateTrack(clip.trackId, (time) => {

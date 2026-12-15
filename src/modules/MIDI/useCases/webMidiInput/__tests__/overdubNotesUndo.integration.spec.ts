@@ -16,7 +16,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { takeLaneStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { activeRecordingRef, takeLaneStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
     getArrangementHandlers,
     startRecording,
@@ -63,6 +63,7 @@ import {
 import { playheadPositionRef, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
 import { isTransportIdle, stopPlayback } from '#/modules/Transport/useCases';
 
+import { recordedControllerTakeState } from '../../../repositories/webMidi/recordedControllerTakeState';
 import { activeNotes } from '../../../repositories/webMidi/state';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import { handleWebMidiMessage } from '../handleWebMidiMessage';
@@ -440,18 +441,21 @@ describe('overdub notes and controller undo integration', () => {
 
         const held = await holdSnapshotTransaction();
         let stopped = false;
+        let settledEarly = false;
+        let idleEarly = false;
         const stopping = stopPlayback().then(() => {
             stopped = true;
             return undefined;
         });
-
-        await vi.waitFor(() => {
-            expect(isOverdubLanding()).toBe(true);
-        });
-        const settledEarly = stopped;
-        const idleEarly = isTransportIdle();
-
-        held.release();
+        try {
+            await vi.waitFor(() => {
+                expect(isOverdubLanding()).toBe(true);
+            });
+            settledEarly = stopped;
+            idleEarly = isTransportIdle();
+        } finally {
+            held.release();
+        }
         await held.settled;
         await stopping;
 
@@ -462,7 +466,7 @@ describe('overdub notes and controller undo integration', () => {
         await waitForOverdubLanding();
         flushAutomergeStorageWrites();
 
-        expect(undoHistoryStore.value?.past.length).toBeGreaterThanOrEqual(2);
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
 
         await undo();
         flushAutomergeStorageWrites();
@@ -537,20 +541,36 @@ describe('overdub notes and controller undo integration', () => {
         await sendMidi(4.75, 0.375, 0x80, 60, 0);
 
         const held = await holdSnapshotTransaction();
-        transportStore.set({ ...transportStore.value!, isRecording: false });
-        const stoppingFirst = stopRecording(8);
+        let stoppingFirst!: ReturnType<typeof stopRecording>;
+        try {
+            transportStore.set({ ...transportStore.value!, isRecording: false });
+            stoppingFirst = stopRecording(8);
 
-        transportStore.set({ ...transportStore.value!, overdubEnabled: true });
-        expect(startRecording(6)).toEqual([]);
-        transportStore.set({ ...transportStore.value!, isRecording: true });
+            transportStore.set({ ...transportStore.value!, overdubEnabled: true });
+            expect(startRecording(6)).toEqual([]);
+            transportStore.set({ ...transportStore.value!, isRecording: true });
 
-        await sendMidi(6.25, 1.125, 0x90, 64, 100);
-        await sendMidi(6.75, 1.375, 0x80, 64, 0);
-        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
-
-        held.release();
+            // Pre-describe carried-over notes and CCs still belong to Take 1's commitRecording entry.
+            await sendMidi(6.25, 1.125, 0x90, 64, 100);
+            await sendMidi(6.5, 1.25, 0xb0, 1, 55);
+            await sendMidi(6.75, 1.375, 0x80, 64, 0);
+            expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60, 64]);
+        } finally {
+            held.release();
+        }
         await held.settled;
         await stoppingFirst;
+        flushAutomergeStorageWrites();
+
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60, 64]);
+        expect(midiStore.value?.ccByClipId[clipId]?.map((c) => c.value)).toEqual([55]);
+
+        // After Take 1's commit finishes while Take 2 is still recording, notes and CCs buffer as overdub.
+        await sendMidi(7.25, 1.625, 0x90, 67, 100);
+        await sendMidi(7.5, 1.75, 0xb0, 1, 90);
+        await sendMidi(7.75, 1.875, 0x80, 67, 0);
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60, 64]);
 
         await stopRecording(8);
         transportStore.set({ ...transportStore.value!, isRecording: false });
@@ -559,36 +579,46 @@ describe('overdub notes and controller undo integration', () => {
 
         expect(undoHistoryStore.value?.past).toHaveLength(2);
         const allNotes = structuredClone(midiStore.value?.notesByClipId[clipId] ?? []);
-        expect(allNotes.map((n) => n.pitch)).toEqual([60, 64]);
+        const allCc = structuredClone(midiStore.value?.ccByClipId[clipId] ?? []);
+        expect(allNotes.map((n) => n.pitch)).toEqual([60, 64, 67]);
+        expect(allCc.map((c) => c.value)).toEqual([55, 90]);
 
         await undo();
         flushAutomergeStorageWrites();
-        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60, 64]);
+        expect(midiStore.value?.ccByClipId[clipId]?.map((c) => c.value)).toEqual([55]);
 
         await undo();
         flushAutomergeStorageWrites();
         expect(midiStore.value?.notesByClipId[clipId]).toBeUndefined();
+        expect(midiStore.value?.ccByClipId[clipId]).toBeUndefined();
 
         await redo();
         flushAutomergeStorageWrites();
-        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);
+        expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60, 64]);
+        expect(midiStore.value?.ccByClipId[clipId]?.map((c) => c.value)).toEqual([55]);
 
         await redo();
         flushAutomergeStorageWrites();
         expect(midiStore.value?.notesByClipId[clipId]).toEqual(allNotes);
+        expect(midiStore.value?.ccByClipId[clipId]).toEqual(allCc);
     });
 
     it('does not leak a post-commit note-off into midiStore while openedClipIds still holds the committed clipId', async () => {
         const clipId = await startLiveTake();
         await sendMidi(4.25, 0.125, 0x90, 60, 100);
         await sendMidi(4.75, 0.375, 0x80, 60, 0);
-        await sendMidi(5.25, 0.625, 0x90, 64, 100);
 
         await stopRecording(8);
         flushAutomergeStorageWrites();
 
         expect(transportStore.value?.isRecording).toBe(true);
-        await sendMidi(8.5, 1.5, 0x80, 64, 0);
+        expect(activeRecordingRef.current).toEqual([]);
+        expect(recordedControllerTakeState.openedClipIds.has(clipId)).toBe(true);
+        expect(recordedControllerTakeState.committedClipIds.has(clipId)).toBe(true);
+
+        await sendMidi(6.25, 1.125, 0x90, 64, 100);
+        await sendMidi(6.75, 1.375, 0x80, 64, 0);
         flushAutomergeStorageWrites();
 
         expect(midiStore.value?.notesByClipId[clipId]?.map((n) => n.pitch)).toEqual([60]);

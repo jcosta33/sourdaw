@@ -33,8 +33,8 @@ import { withRecordedNoteExpression } from './withRecordedNoteExpression';
 const { getRecordingMidiAdmission, retireRecordingMidiAdmission } = recordingMidiAdmissionPort;
 
 function isOpenedRecordingClip(clipId: string): boolean {
-    const { openedClipIds, committedClipIds, carriedOverClips, preparedCommitClipIds } = recordedControllerTakeState;
-    if (committedClipIds.has(clipId) || carriedOverClips.has(clipId) || preparedCommitClipIds.has(clipId)) {
+    const { openedClipIds, committedClipIds, preparedCommitClipIds } = recordedControllerTakeState;
+    if (committedClipIds.has(clipId) || preparedCommitClipIds.has(clipId)) {
         return false;
     }
     return activeRecordingRef.current.includes(clipId) || openedClipIds.has(clipId);

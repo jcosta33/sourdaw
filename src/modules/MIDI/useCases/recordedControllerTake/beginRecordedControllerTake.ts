@@ -55,7 +55,7 @@ function findOpenedClipOnTrack(trackId: string): string | undefined {
 function pruneUnawaitedEntries(awaitingCommit: ReadonlySet<string>): void {
     const { buffers, preparedCommitClipIds, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } =
         recordedControllerTakeState;
-    for (const clipId of [...preparedCommitClipIds]) {
+    for (const clipId of [...preparedCommitClipIds.keys()]) {
         if (!awaitingCommit.has(clipId)) {
             preparedCommitClipIds.delete(clipId);
         }

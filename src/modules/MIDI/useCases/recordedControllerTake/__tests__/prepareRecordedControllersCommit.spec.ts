@@ -1,6 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { takeLaneStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { getArrangementHandlers, startRecording } from '#/modules/Arrangement/useCases';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+} from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { recordedControllerTakeState as state } from '../../../repositories/webMidi/recordedControllerTakeState';
@@ -169,5 +190,178 @@ describe('prepared recorded controller ownership', () => {
         expect(state.openedClipIds.has(clip.id)).toBe(false);
         expect(state.committedClipIds.has(clip.id)).toBe(false);
         expect(state.buffers.get(clip.id)?.notes.map((n) => n.id)).toEqual(['suffix-note-only']);
+    });
+
+    it.each(['root', 'buffer', 'committedClipIds', 'carriedOverClips', 'missing-prefix'] as const)(
+        'clears its preparedCommitClipIds token on early return (%s) without clobbering a newer commit',
+        async (reason) => {
+            append(10);
+            const first = prepareRecordedControllersCommit({ clip });
+            const firstToken = state.preparedCommitClipIds.get(clip.id);
+            expect(firstToken).toBeTypeOf('symbol');
+
+            if (reason === 'root') {
+                resetCrdtProjectAuthority('replacement controller root');
+            } else if (reason === 'buffer') {
+                state.buffers.delete(clip.id);
+                append(20);
+            } else if (reason === 'committedClipIds') {
+                state.committedClipIds.add(clip.id);
+            } else if (reason === 'carriedOverClips') {
+                state.carriedOverClips.set(clip.id, { cc: 1, pitchBend: 0 });
+            } else {
+                state.buffers.get(clip.id)?.cc.splice(0, 1);
+            }
+
+            await first.finish();
+            expect(state.preparedCommitClipIds.has(clip.id)).toBe(false);
+
+            // A newer prepared commit token must survive a stale earlier finish() or release().
+            state.committedClipIds.delete(clip.id);
+            state.carriedOverClips.delete(clip.id);
+            state.buffers.delete(clip.id);
+            append(30);
+            const stale = prepareRecordedControllersCommit({ clip });
+            state.buffers.delete(clip.id);
+            append(40);
+            const newer = prepareRecordedControllersCommit({ clip });
+            const newerToken = state.preparedCommitClipIds.get(clip.id);
+            expect(newerToken).toBeTypeOf('symbol');
+
+            await stale.finish();
+            expect(state.preparedCommitClipIds.get(clip.id)).toBe(newerToken);
+            stale.release();
+            expect(state.preparedCommitClipIds.get(clip.id)).toBe(newerToken);
+
+            await newer.finish();
+            expect(state.preparedCommitClipIds.has(clip.id)).toBe(false);
+        }
+    );
+});
+
+describe('commitRecording preparedCommitClipIds cleanup on refusal or abort', () => {
+    const TRACK_ID = 'track-midi-abort-cleanup';
+    const noActionHistoryMetadataPort = {
+        record: () => [],
+        markReverted: () => ({ status: 'unavailable' as const }),
+        clear: () => undefined,
+    };
+
+    function createMidiTrack(): Track {
+        return {
+            id: TRACK_ID,
+            name: 'MIDI',
+            kind: 'midi',
+            muted: false,
+            soloed: false,
+            armed: true,
+            gain: 0.8,
+            pan: 0,
+            color: '#ff0000',
+            clips: [],
+            devices: [],
+            sends: [],
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            parentId: null,
+            collapsed: false,
+            inputMonitoring: 'auto',
+            hidden: false,
+            disabled: false,
+            height: 80,
+            outputId: 'master',
+            automationMode: 'read',
+            groupId: null,
+            soloSafe: false,
+            notes: '',
+            inputId: null,
+            activeAlternativeId: 'alt-1',
+            alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+            vcaGroupId: null,
+            midiOutputTrackId: null,
+            followChordTrack: false,
+            midiFx: [],
+        };
+    }
+
+    beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('commitRecording prepared cleanup');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        trackStore.set({ tracks: [createMidiTrack()], selectedTrackId: TRACK_ID, ghostClips: [] });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set(structuredClone(defaultMidiStoreState));
+        transportStore.set({ ...transportStore.value!, isRecording: true, playheadPosition: 4 });
+        state.buffers.clear();
+        state.openedClipIds.clear();
+        state.committedClipIds.clear();
+        state.carriedOverClips.clear();
+        state.preparedCommitClipIds.clear();
+        state.heldPedalSeeds.clear();
+        state.bendRangeSeeds.clear();
+        state.heldWheelSeeds.clear();
+    });
+
+    afterEach(() => {
+        transportStore.set({ ...transportStore.value!, isRecording: false });
+        clearHandlerRegistry();
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set(structuredClone(defaultMidiStoreState));
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    it('releases preparedCommitClipIds when executeAppAction aborts via shouldCommit returning false', async () => {
+        const [provisional] = startRecording(4);
+        if (!provisional) {
+            throw new Error('expected a provisional recording clip');
+        }
+        state.openedClipIds.add(provisional.id);
+        bufferRecordedMidiCC({ clipId: provisional.id, row: { controller: 1, value: 64, beat: 1, channel: 0 } });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction(
+            { type: 'commitRecording', payload: { clip: { ...provisional, endBeat: 8 } } },
+            { shouldCommit: () => false }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(state.preparedCommitClipIds.has(provisional.id)).toBe(false);
+        expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+        expect(midiStore.value?.ccByClipId[provisional.id]).toBeUndefined();
+    });
+
+    it('releases preparedCommitClipIds when owning track disappears between describe and execute', async () => {
+        const [provisional] = startRecording(4);
+        if (!provisional) {
+            throw new Error('expected a provisional recording clip');
+        }
+        state.openedClipIds.add(provisional.id);
+        bufferRecordedMidiCC({ clipId: provisional.id, row: { controller: 1, value: 64, beat: 1, channel: 0 } });
+
+        const handler = getArrangementHandlers().commitRecording;
+        const action = { type: 'commitRecording' as const, payload: { clip: { ...provisional, endBeat: 8 } } };
+        handler.describe(action);
+        expect(state.preparedCommitClipIds.has(provisional.id)).toBe(true);
+
+        trackStore.set({ ...trackStore.value!, tracks: [] });
+        const result = await handler.execute(action);
+
+        expect(result).toEqual({ status: 'no-write' });
+        expect(state.preparedCommitClipIds.has(provisional.id)).toBe(false);
     });
 });
