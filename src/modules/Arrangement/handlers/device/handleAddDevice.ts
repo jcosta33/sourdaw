@@ -151,6 +151,7 @@ function matchesDeviceCreationState(action: AddDeviceAction, context?: HandlerVa
 }
 
 export const handleAddDevice = createHandler<'addDevice'>({
+    canReportConflict: true,
     materializeCommandArguments: (action, context) => {
         if (context?.undoEntryId !== undefined) {
             return;

@@ -121,6 +121,7 @@ function describeRestoreDevice(
 }
 
 export const handleRemoveDevice = createHandler<'removeDevice'>({
+    canReportConflict: true,
     validateSessionEntry: ({ action, inverseAction, redoAction }) =>
         action.type === 'removeDevice' &&
         inverseAction?.type === 'restoreDevice' &&

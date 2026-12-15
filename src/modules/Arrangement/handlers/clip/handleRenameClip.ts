@@ -7,6 +7,7 @@ import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { readPlannedClip } from './readPlannedClip';
 
 export const handleRenameClip = createExpectedValueHandler<'renameClip', string>({
+    canReportConflict: true,
     label: (action) => `Rename clip to "${action.payload.name}"`,
     requested: (action) => action.payload.name,
     expected: (action) => action.payload.expectedName,

@@ -7,6 +7,7 @@ import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { readPlannedClip } from './readPlannedClip';
 
 export const handleLockClip = createExpectedValueHandler<'lockClip', boolean>({
+    canReportConflict: true,
     label: (action) => (action.payload.locked ? 'Lock clip' : 'Unlock clip'),
     requested: (action) => action.payload.locked,
     expected: (action) => action.payload.expectedLocked,

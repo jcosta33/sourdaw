@@ -4,13 +4,22 @@ import { removeClip } from '../../useCases/clip/removeClip';
 import { captureRetiredTakeLanes } from '../../useCases/comping/captureRetiredTakeLanes';
 import { undoRippleInsertClip } from '../../useCases/rippleInsert/undoRippleInsertClip';
 
+import { expectedClipPlacementsMatch } from './expectedClipPlacementsMatch';
+
 /**
  * Guarded inverse of `drawClip`: removes the drawn clip and restores any
  * neighbors the ripple insert shifted forward. Emitted only by the `drawClip`
  * handler's `describe()` — never invoked directly.
  */
 export const handleDiscardDrawnClip = createHandler<'discardDrawnClip'>({
+    canReportConflict: true,
     execute: (action) => {
+        if (
+            action.payload.expectedPlacements !== undefined &&
+            !expectedClipPlacementsMatch(action.payload.expectedPlacements)
+        ) {
+            return { status: 'conflict' };
+        }
         const retiredTakeLanes = action.payload.retiredTakeLanes;
         if (retiredTakeLanes) {
             // Capture what removing the drawn clip is about to retire, in place, so

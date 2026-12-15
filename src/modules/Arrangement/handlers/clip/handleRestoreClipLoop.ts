@@ -15,6 +15,7 @@ function statesMatch(left: ClipLoopState, right: ClipLoopState): boolean {
 }
 
 export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
+    canReportConflict: true,
     execute: (action) => {
         const clip = getTrackStoreState()
             ?.tracks.flatMap((track) => track.clips)

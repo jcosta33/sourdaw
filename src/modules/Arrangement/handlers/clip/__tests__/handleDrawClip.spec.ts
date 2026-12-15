@@ -9,6 +9,7 @@ import { handleRestoreDrawnClip } from '../handleRestoreDrawnClip';
 const mocks = vi.hoisted(() => ({
     addClip: vi.fn(),
     getNextAppActionClipId: vi.fn(() => 'clip-next'),
+    getTrackStoreState: vi.fn(),
     planRippleInsert: vi.fn(),
     rippleInsertClip: vi.fn(),
     undoRippleInsertClip: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('../../../useCases/clip/addClip', () => ({ addClip: mocks.addClip }));
 vi.mock('../../../useCases/clip/getNextAppActionClipId', () => ({
     getNextAppActionClipId: mocks.getNextAppActionClipId,
 }));
+vi.mock('../../../useCases/getTrackStoreState', () => ({ getTrackStoreState: mocks.getTrackStoreState }));
 vi.mock('../../../useCases/clip/removeClip', () => ({ removeClip: mocks.removeClip }));
 vi.mock('../../../useCases/rippleInsert/planRippleInsert', () => ({ planRippleInsert: mocks.planRippleInsert }));
 vi.mock('../../../useCases/rippleInsert/rippleInsertClip', () => ({ rippleInsertClip: mocks.rippleInsertClip }));
@@ -43,6 +45,7 @@ describe('handleDrawClip', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.addClip.mockReturnValue({ id: 'clip-next' });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', clips: [] }] });
         mocks.planRippleInsert.mockReturnValue(null);
     });
 
@@ -99,7 +102,13 @@ describe('handleDrawClip', () => {
         expect(desc.label).toBe('Draw clip');
         expect(desc.inverseAction).toEqual({
             type: 'discardDrawnClip',
-            payload: { clipId: 'clip-next', trackId: 't1', ripplePlan: null, retiredTakeLanes: [] },
+            payload: {
+                clipId: 'clip-next',
+                trackId: 't1',
+                ripplePlan: null,
+                retiredTakeLanes: [],
+                expectedPlacements: [{ clipId: 'clip-next', trackId: 't1', startBeat: 2, endBeat: 5 }],
+            },
         });
         expect(desc.redoAction).toEqual({
             type: 'restoreDrawnClip',
@@ -142,6 +151,10 @@ describe('handleDrawClip', () => {
                 trackId: 't1',
                 ripplePlan: { shiftedClips: [{ clipId: 'c9', origStartBeat: 5, origEndBeat: 9 }] },
                 retiredTakeLanes: [],
+                expectedPlacements: [
+                    { clipId: 'clip-next', trackId: 't1', startBeat: 2, endBeat: 5 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 8, endBeat: 12 },
+                ],
             },
         });
     });
@@ -162,6 +175,10 @@ describe('handleDrawClip', () => {
                 trackId: 't1',
                 ripplePlan: { shiftedClips: [{ clipId: 'c9', origStartBeat: 5, origEndBeat: 9 }] },
                 retiredTakeLanes: [],
+                expectedPlacements: [
+                    { clipId: 'clip-next', trackId: 't1', startBeat: 2, endBeat: 5 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 8, endBeat: 12 },
+                ],
             },
         });
     });
@@ -180,6 +197,17 @@ describe('handleDrawClip', () => {
 
         // Undo through the guarded inverse; the user then flips ripple off —
         // irrelevant, because redo must not consult the live preference.
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'clip-next', startBeat: 2, endBeat: 5 },
+                        { id: 'c9', startBeat: 8, endBeat: 12 },
+                    ],
+                },
+            ],
+        });
         const inverse = desc.inverseAction;
         expect(inverse).not.toBeNull();
         // The toEqual above proved the concrete payload shape.
@@ -253,5 +281,33 @@ describe('handleDrawClip', () => {
 
     it('is undoable', () => {
         expect(handleDrawClip.undoable).toBe(true);
+    });
+
+    it('refuses discardDrawnClip undo when a collaborator moved the drawn clip before undo', () => {
+        const plan = { shiftedClips: [{ clipId: 'c9', origStartBeat: 5, origEndBeat: 9 }] };
+        mocks.planRippleInsert.mockReturnValue(plan);
+        const action = drawPayload({ ripple: true });
+
+        const desc = handleDrawClip.describe(action);
+        expect(handleDrawClip.execute(action)).toEqual({ status: 'written' });
+
+        // Collaborator moved the drawn clip from [2, 5) to [10, 13) before undo runs.
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'clip-next', startBeat: 10, endBeat: 13 },
+                        { id: 'c9', startBeat: 8, endBeat: 12 },
+                    ],
+                },
+            ],
+        });
+        const restoreResult = handleDiscardDrawnClip.execute(
+            desc.inverseAction! as Extract<AppAction, { type: 'discardDrawnClip' }>
+        );
+        expect(restoreResult).toEqual({ status: 'conflict' });
+        expect(mocks.removeClip).not.toHaveBeenCalled();
+        expect(mocks.undoRippleInsertClip).not.toHaveBeenCalled();
     });
 });

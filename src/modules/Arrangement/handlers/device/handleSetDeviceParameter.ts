@@ -267,6 +267,7 @@ function createRuntimeParameterRollbackFailure(input: {
 }
 
 export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined &&
         action.payload.expectedDeviceType !== undefined &&

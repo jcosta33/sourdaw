@@ -8,6 +8,7 @@ import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { readPlannedClip } from './readPlannedClip';
 
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (alpha) => alpha.payload.expectedEndBeat !== undefined,
     validate: (alpha, context) =>
         admitsBatchClipEdit(alpha, alpha.payload.expectedEndBeat !== undefined, context) &&

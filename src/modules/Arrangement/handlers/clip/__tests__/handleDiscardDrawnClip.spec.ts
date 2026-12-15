@@ -3,10 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleDiscardDrawnClip } from '../handleDiscardDrawnClip';
 
 const mocks = vi.hoisted(() => ({
+    getTrackStoreState: vi.fn(),
     removeClip: vi.fn(),
     undoRippleInsertClip: vi.fn(),
 }));
 
+vi.mock('../../../useCases/getTrackStoreState', () => ({ getTrackStoreState: mocks.getTrackStoreState }));
 vi.mock('../../../useCases/clip/removeClip', () => ({ removeClip: mocks.removeClip }));
 vi.mock('../../../useCases/rippleInsert/undoRippleInsertClip', () => ({
     undoRippleInsertClip: mocks.undoRippleInsertClip,
@@ -47,5 +49,29 @@ describe('handleDiscardDrawnClip', () => {
         expect(desc.label).toBe('Discard drawn clip');
         expect(desc.inverseAction).toBeUndefined();
         expect(handleDiscardDrawnClip.undoable).toBe(false);
+    });
+
+    it('declares canReportConflict and conflicts without mutating when expectedPlacements diverge', () => {
+        expect(handleDiscardDrawnClip.canReportConflict).toBe(true);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'clip-drawn', startBeat: 6, endBeat: 9 }] }],
+        });
+
+        const result = handleDiscardDrawnClip.execute({
+            type: 'discardDrawnClip',
+            payload: {
+                clipId: 'clip-drawn',
+                trackId: 't1',
+                ripplePlan: { shiftedClips: [{ clipId: 'c9', origStartBeat: 5, origEndBeat: 9 }] },
+                expectedPlacements: [
+                    { clipId: 'clip-drawn', trackId: 't1', startBeat: 2, endBeat: 5 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 8, endBeat: 12 },
+                ],
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.removeClip).not.toHaveBeenCalled();
+        expect(mocks.undoRippleInsertClip).not.toHaveBeenCalled();
     });
 });

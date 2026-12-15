@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handleMoveClips } from '../handleMoveClips';
+import { handleRestoreClipMoves } from '../handleRestoreClipMoves';
 
 const mocks = vi.hoisted(() => ({
     getTrackStoreState: vi.fn(),
@@ -181,6 +182,11 @@ describe('handleMoveClips', () => {
                 // Moved clips (c1, c2) are restored by movedClips and omitted from neighborShifts;
                 // unmoved neighbor c3 keeps its true pre-gesture origin rather than a shifted intermediate.
                 neighborShifts: [{ clipId: 'c3', origStartBeat: 8, origEndBeat: 12 }],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 4, endBeat: 8 },
+                    { clipId: 'c3', trackId: 't1', startBeat: 8, endBeat: 12 },
+                ],
             },
         });
     });
@@ -231,6 +237,10 @@ describe('handleMoveClips', () => {
                     { clipId: 'c2', trackId: 't1', startBeat: 4 },
                 ],
                 neighborShifts: [],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 4, endBeat: 8 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 0, endBeat: 4 },
+                ],
             },
         });
     });
@@ -285,6 +295,11 @@ describe('handleMoveClips', () => {
                     { clipId: 'c3', trackId: 't1', startBeat: 8 },
                 ],
                 neighborShifts: [],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 4, endBeat: 8 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 0, endBeat: 4 },
+                    { clipId: 'c3', trackId: 't1', startBeat: 8, endBeat: 12 },
+                ],
             },
         });
     });
@@ -312,6 +327,10 @@ describe('handleMoveClips', () => {
                 neighborShifts: [
                     { clipId: 'c2', origStartBeat: 4, origEndBeat: 8 },
                     { clipId: 'c4', origStartBeat: 12, origEndBeat: 16 },
+                ],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 4, endBeat: 8 },
                 ],
             },
         });
@@ -343,5 +362,52 @@ describe('handleMoveClips', () => {
 
     it('is undoable', () => {
         expect(handleMoveClips.undoable).toBe(true);
+    });
+
+    it('refuses undo of moveClips when a collaborator moved a moved clip or shifted neighbor before undo', () => {
+        const liveState = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 0, endBeat: 4 },
+                        { id: 'c2', startBeat: 4, endBeat: 8 },
+                    ],
+                },
+                { id: 't2', clips: [] as { id: string; startBeat: number; endBeat: number }[] },
+            ],
+        };
+        mocks.getTrackStoreState.mockImplementation(() => liveState);
+        mocks.moveClip.mockImplementation((clipId: string, trackId: string, startBeat: number) => {
+            const sourceTrack = liveState.tracks.find((t) => t.clips.some((c) => c.id === clipId));
+            const clip = sourceTrack?.clips.find((c) => c.id === clipId);
+            if (!sourceTrack || !clip) {
+                return false;
+            }
+            const duration = clip.endBeat - clip.startBeat;
+            sourceTrack.clips = sourceTrack.clips.filter((c) => c.id !== clipId);
+            liveState.tracks
+                .find((t) => t.id === trackId)!
+                .clips.push({
+                    id: clipId,
+                    startBeat,
+                    endBeat: startBeat + duration,
+                });
+            return true;
+        });
+
+        const action = moveAction([{ clipId: 'c1', trackId: 't2', startBeat: 6 }]);
+        const desc = handleMoveClips.describe(action);
+        expect(handleMoveClips.execute(action)).toEqual({ status: 'written' });
+
+        // Collaborator moves c1 from [6, 10) to [12, 16) before undo runs.
+        liveState.tracks[1]!.clips[0] = { id: 'c1', startBeat: 12, endBeat: 16 };
+        mocks.moveClip.mockClear();
+
+        const restoreResult = handleRestoreClipMoves.execute(
+            desc.inverseAction! as Extract<import('#/utils/handlerContract').AppAction, { type: 'restoreClipMoves' }>
+        );
+        expect(restoreResult).toEqual({ status: 'conflict' });
+        expect(mocks.moveClip).not.toHaveBeenCalled();
     });
 });

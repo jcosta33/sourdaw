@@ -7,6 +7,8 @@ import { relocateAudioSourceTimeFields } from '../../useCases/clip/relocateAudio
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackState } from '../../useCases/setTrackState';
 
+import { expectedClipPlacementsMatch } from './expectedClipPlacementsMatch';
+
 /**
  * Guarded inverse of `moveClips`: restores every moved clip to its pre-gesture
  * placement, then restores the neighbors any ripple plan shifted back to their
@@ -14,7 +16,14 @@ import { setTrackState } from '../../useCases/setTrackState';
  * `moveClips` handler — never invoked directly.
  */
 export const handleRestoreClipMoves = createHandler<'restoreClipMoves'>({
+    canReportConflict: true,
     execute: (action) => {
+        if (
+            action.payload.expectedPlacements !== undefined &&
+            !expectedClipPlacementsMatch(action.payload.expectedPlacements)
+        ) {
+            return { status: 'conflict' };
+        }
         for (const moved of action.payload.movedClips) {
             // `historicalPlacement`: each `moved` names the clip's pre-gesture
             // host — a placement the document itself held, which the placement

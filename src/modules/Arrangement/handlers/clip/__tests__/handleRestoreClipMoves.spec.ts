@@ -202,4 +202,36 @@ describe('handleRestoreClipMoves', () => {
         expect(writtenClips?.[1]).toEqual({ id: 'c2', startBeat: 4, endBeat: 8 });
         expect(mocks.shiftClipAutomation).toHaveBeenCalledExactlyOnceWith('c2', -4);
     });
+
+    it('declares canReportConflict and returns conflict without mutating when expectedPlacements diverge', () => {
+        expect(handleRestoreClipMoves.canReportConflict).toBe(true);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 2, endBeat: 6 },
+                        { id: 'c9', startBeat: 9, endBeat: 13 }, // diverged from expected 7..11
+                    ],
+                },
+            ],
+        });
+
+        const result = handleRestoreClipMoves.execute({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                neighborShifts: [{ clipId: 'c9', origStartBeat: 4, origEndBeat: 8 }],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 2, endBeat: 6 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 7, endBeat: 11 },
+                ],
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.moveClip).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+        expect(mocks.shiftClipAutomation).not.toHaveBeenCalled();
+    });
 });

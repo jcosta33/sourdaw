@@ -28,7 +28,7 @@ export type ArrangementDeviceAppAction =
               initialDeviceState?: DeviceStateChunkSnapshot;
           };
       }
-    | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean } }
+    | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean; expectedBypassed?: boolean } }
     | {
           type: 'removeDevice';
           payload: {

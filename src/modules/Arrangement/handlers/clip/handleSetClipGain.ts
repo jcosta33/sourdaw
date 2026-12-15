@@ -65,6 +65,7 @@ function assessRequest(action: SetClipGainAction, context: HandlerValidationCont
 }
 
 export const handleSetClipGain = createHandler<'setClipGain'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedGain !== undefined,
     validate: (action, context) => assessRequest(action, context).admitted,
     validationRefusalReason: (action, context) => {

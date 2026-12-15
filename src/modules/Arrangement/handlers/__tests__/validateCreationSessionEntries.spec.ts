@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 const mocks = vi.hoisted(() => ({
     addClip: vi.fn<(input: { id?: string }) => unknown>(),
@@ -19,7 +19,9 @@ import { handleAddTrack } from '../track/handleAddTrack';
 import {
     isAddClipSessionEntry,
     isAddTrackSessionEntry,
+    isDrawClipSessionEntry,
     isDuplicateClipAtSessionEntry,
+    isMoveClipsSessionEntry,
 } from '../validateCreationSessionEntries';
 
 type PayloadMutation = (payload: Record<string, unknown>) => void;
@@ -244,5 +246,119 @@ describe('isDuplicateClipAtSessionEntry', () => {
 
     it('rejects an inverse naming a clip other than the copy', () => {
         expect(isDuplicateClipAtSessionEntry(duplicateEntry({ clipId: 'other' }))).toBe(false);
+    });
+});
+
+function withRawExpectedPlacements(entry: HandlerSessionActionEntry, value: unknown): HandlerSessionActionEntry {
+    if (entry.inverseAction && 'payload' in entry.inverseAction && entry.inverseAction.payload) {
+        Reflect.set(entry.inverseAction.payload, 'expectedPlacements', value);
+    }
+    return entry;
+}
+
+describe('isMoveClipsSessionEntry', () => {
+    type ExpectedMovePlacements = Extract<AppAction, { type: 'restoreClipMoves' }>['payload']['expectedPlacements'];
+
+    const validEntry = (expectedPlacements?: ExpectedMovePlacements): HandlerSessionActionEntry => {
+        const payload: Extract<AppAction, { type: 'restoreClipMoves' }>['payload'] = {
+            movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+            neighborShifts: [],
+        };
+        if (expectedPlacements !== undefined) {
+            payload.expectedPlacements = expectedPlacements;
+        }
+        return {
+            action: {
+                type: 'moveClips',
+                payload: { moves: [{ clipId: 'c1', trackId: 't2', startBeat: 6 }], ripple: false },
+            },
+            inverseAction: {
+                type: 'restoreClipMoves',
+                payload,
+            },
+        };
+    };
+
+    it('accepts valid expectedPlacements and rejects invalid placement entries', () => {
+        expect(isMoveClipsSessionEntry(validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }]))).toBe(
+            true
+        );
+        expect(isMoveClipsSessionEntry(validEntry(undefined))).toBe(true);
+        expect(isMoveClipsSessionEntry(withRawExpectedPlacements(validEntry(), 'not-an-array'))).toBe(false);
+        expect(isMoveClipsSessionEntry(validEntry([{ clipId: '', trackId: 't2', startBeat: 6, endBeat: 10 }]))).toBe(
+            false
+        );
+        expect(isMoveClipsSessionEntry(validEntry([{ clipId: 'c1', trackId: 't2', startBeat: -1, endBeat: 4 }]))).toBe(
+            false
+        );
+        expect(isMoveClipsSessionEntry(validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 6 }]))).toBe(
+            false
+        );
+    });
+});
+
+describe('isDrawClipSessionEntry', () => {
+    type ExpectedDrawPlacements = Extract<AppAction, { type: 'discardDrawnClip' }>['payload']['expectedPlacements'];
+
+    const validDrawEntry = (expectedPlacements?: ExpectedDrawPlacements): HandlerSessionActionEntry => {
+        const inversePayload: Extract<AppAction, { type: 'discardDrawnClip' }>['payload'] = {
+            clipId: 'c-drawn',
+            trackId: 't1',
+            ripplePlan: { shiftedClips: [{ clipId: 'c9', origStartBeat: 5, origEndBeat: 9 }] },
+        };
+        if (expectedPlacements !== undefined) {
+            inversePayload.expectedPlacements = expectedPlacements;
+        }
+        return {
+            action: {
+                type: 'drawClip',
+                payload: {
+                    id: 'c-drawn',
+                    trackId: 't1',
+                    startBeat: 2,
+                    endBeat: 5,
+                    name: 'Drawn',
+                    type: 'audio',
+                    ripple: true,
+                },
+            },
+            inverseAction: {
+                type: 'discardDrawnClip',
+                payload: inversePayload,
+            },
+            redoAction: {
+                type: 'restoreDrawnClip',
+                payload: {
+                    clipId: 'c-drawn',
+                    trackId: 't1',
+                    startBeat: 2,
+                    endBeat: 5,
+                    name: 'Drawn',
+                    type: 'audio',
+                    ripplePlan: { shiftedClips: [{ clipId: 'c9', origStartBeat: 5, origEndBeat: 9 }] },
+                },
+            },
+        };
+    };
+
+    it('accepts matching expectedPlacements and rejects mismatched or malformed ones', () => {
+        expect(
+            isDrawClipSessionEntry(
+                validDrawEntry([
+                    { clipId: 'c-drawn', trackId: 't1', startBeat: 2, endBeat: 5 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 8, endBeat: 12 },
+                ])
+            )
+        ).toBe(true);
+        expect(isDrawClipSessionEntry(validDrawEntry(undefined))).toBe(true);
+        expect(
+            isDrawClipSessionEntry(
+                validDrawEntry([
+                    { clipId: 'c-drawn', trackId: 't1', startBeat: 2, endBeat: 5 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 9, endBeat: 12 },
+                ])
+            )
+        ).toBe(false);
+        expect(isDrawClipSessionEntry(withRawExpectedPlacements(validDrawEntry(), 'bad'))).toBe(false);
     });
 });

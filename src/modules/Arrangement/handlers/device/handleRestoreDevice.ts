@@ -47,6 +47,7 @@ function captureRestoreValidation(action: RestoreDeviceAction, context?: Handler
 }
 
 export const handleRestoreDevice = createHandler<'restoreDevice'>({
+    canReportConflict: true,
     rebindDeviceOwner: (action, owner) => {
         const { payload } = action;
         if (

@@ -140,6 +140,7 @@ function canReplayRecordedLeg(payload: NudgePayload, context: HandlerValidationC
 }
 
 export const handleNudgeClip = createHandler<'nudgeClip'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (alpha) => hasExpectation(alpha.payload),
     validate: (alpha, context) =>
         admitsBatchClipEdit(alpha, hasExpectation(alpha.payload), context) &&

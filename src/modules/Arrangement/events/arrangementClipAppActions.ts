@@ -359,6 +359,12 @@ export type ArrangementClipAppAction =
                * means the discard records nothing and the redo restores nothing.
                */
               retiredTakeLanes?: RetiredTakeLaneSnapshot[];
+              expectedPlacements?: readonly {
+                  readonly clipId: string;
+                  readonly trackId: string;
+                  readonly startBeat: number;
+                  readonly endBeat: number;
+              }[];
           };
       }
     | {
@@ -402,15 +408,38 @@ export type ArrangementClipAppAction =
            *  pre-gesture positions of every ripple-shifted neighbor. Emitted only
            *  by the `moveClips` handler — not invoked directly. */
           type: 'restoreClipMoves';
-          payload: { movedClips: readonly ClipMoveTarget[]; neighborShifts: readonly ClipShiftSnapshot[] };
+          payload: {
+              movedClips: readonly ClipMoveTarget[];
+              neighborShifts: readonly ClipShiftSnapshot[];
+              expectedPlacements?: readonly {
+                  readonly clipId: string;
+                  readonly trackId: string;
+                  readonly startBeat: number;
+                  readonly endBeat: number;
+              }[];
+          };
       }
-    | { type: 'setClipGainEnvelope'; payload: { clipId: string; envelope: ClipSatelliteGainEnvelopeSnapshot | null } }
+    | {
+          type: 'setClipGainEnvelope';
+          payload: {
+              clipId: string;
+              envelope: ClipSatelliteGainEnvelopeSnapshot | null;
+              expectedEnvelope?: ClipSatelliteGainEnvelopeSnapshot | null;
+          };
+      }
     | { type: 'toggleClipGainEnvelope'; payload: { clipId: string; expectedEnabled?: boolean } }
     | {
           type: 'addGainEnvelopePoint';
           payload: { clipId: string; beatOffset: number; gainDb: number; pointId?: string };
       }
-    | { type: 'removeGainEnvelopePoint'; payload: { clipId: string; pointId: string } }
+    | {
+          type: 'removeGainEnvelopePoint';
+          payload: {
+              clipId: string;
+              pointId: string;
+              expectedPoint?: { readonly id: string; readonly beatOffset: number; readonly gainDb: number };
+          };
+      }
     | { type: 'resetClipGainEnvelope'; payload: { clipId: string } }
     | { type: 'copyClip'; payload?: undefined }
     | { type: 'cutClip'; payload?: undefined }

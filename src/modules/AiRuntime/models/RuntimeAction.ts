@@ -30,6 +30,7 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
     addClip: ['trackId', 'startBeat', 'endBeat', 'name', 'type', 'audioBufferId'],
     addNotes: ['clipId', 'notes'],
     addDevice: ['trackId', 'deviceType', 'afterDeviceId'],
+    bypassDevice: ['deviceId', 'bypassed'],
     removeDevice: ['deviceId', 'expectedTrackId', 'expectedDeviceIds'],
     setDeviceParameter: [
         'deviceId',
@@ -123,6 +124,7 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     addClip: ['trackId', 'startBeat', 'endBeat', 'name'],
     addNotes: ['clipId', 'notes'],
     addDevice: ['trackId', 'deviceType'],
+    bypassDevice: ['deviceId', 'bypassed'],
     removeDevice: ['deviceId'],
     setDeviceParameter: ['deviceId', 'paramId', 'value'],
     createBus: ['name'],

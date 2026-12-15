@@ -78,6 +78,7 @@ function expectedMoveStateMatches(action: RestoreClipPlacementAction, projected:
 }
 
 export const handleRestoreClipPlacement = createHandler<'restoreClipPlacement'>({
+    canReportConflict: true,
     validateSessionActionArguments: isRestoreClipPlacementSessionPayload,
     // `expected` is mandatory on this payload (unlike optional replay guards elsewhere), so
     // every instance of this action carries a real precondition `validate` re-checks.

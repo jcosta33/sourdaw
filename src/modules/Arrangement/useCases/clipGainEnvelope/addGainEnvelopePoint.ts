@@ -4,15 +4,22 @@ import { ensureClipGainEnvelope } from './ensureClipGainEnvelope';
 
 export type { GainEnvelopePoint };
 
+export type AddGainEnvelopePointOptions = {
+    readonly pointId?: string;
+    readonly defaultPointId?: string;
+};
+
 /** `pointId` pins the new point's identity so a dispatched action replays to
  *  the same point everywhere (the action's inverse removes exactly that id). */
 export function addGainEnvelopePoint(
     clipId: string,
     beatOffset: number,
     gainDb: number,
-    pointId?: string
+    pointIdOrOptions?: string | AddGainEnvelopePointOptions
 ): GainEnvelopePoint {
-    const env = ensureClipGainEnvelope(clipId);
+    const pointId = typeof pointIdOrOptions === 'string' ? pointIdOrOptions : pointIdOrOptions?.pointId;
+    const defaultPointId = typeof pointIdOrOptions === 'string' ? undefined : pointIdOrOptions?.defaultPointId;
+    const env = ensureClipGainEnvelope(clipId, defaultPointId);
     const point: GainEnvelopePoint = {
         id: pointId ?? `gep-${crypto.randomUUID().slice(0, 6)}`,
         beatOffset: Math.max(0, beatOffset),

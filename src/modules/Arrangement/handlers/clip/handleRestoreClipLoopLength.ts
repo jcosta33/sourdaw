@@ -43,6 +43,7 @@ function loopLengthRestoreGuard(action: RestoreClipLoopLengthAction): LoopLength
 }
 
 export const handleRestoreClipLoopLength = createHandler<'restoreClipLoopLength'>({
+    canReportConflict: true,
     batchExecution: 'singleton',
     // `expected` is mandatory on this payload, so every instance carries a real precondition
     // `validate` re-checks.

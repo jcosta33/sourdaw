@@ -90,7 +90,15 @@ describe('handleToggleClipGainEnvelope', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: null },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: null,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: false,
+                    points: [{ id: expect.stringMatching(/^gep-/), beatOffset: 0, gainDb: 0 }],
+                },
+            },
         });
     });
 });
@@ -109,7 +117,11 @@ describe('handleAddGainEnvelopePoint', () => {
         const { inverseAction } = handleAddGainEnvelopePoint.describe(action);
         expect(inverseAction).toEqual({
             type: 'removeGainEnvelopePoint',
-            payload: { clipId: 'clip-vox', pointId },
+            payload: {
+                clipId: 'clip-vox',
+                pointId,
+                expectedPoint: { id: pointId, beatOffset: 2, gainDb: -3 },
+            },
         });
     });
 
@@ -121,7 +133,18 @@ describe('handleAddGainEnvelopePoint', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: null },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: null,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: true,
+                    points: [
+                        { id: expect.stringMatching(/^gep-/), beatOffset: 0, gainDb: 0 },
+                        { id: 'gep-x', beatOffset: 2, gainDb: -3 },
+                    ],
+                },
+            },
         });
     });
 });
@@ -143,7 +166,15 @@ describe('handleRemoveGainEnvelopePoint', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: priorEnvelope,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: true,
+                    points: [{ id: 'p1', beatOffset: 0, gainDb: 0 }],
+                },
+            },
         });
     });
 
@@ -168,7 +199,15 @@ describe('handleResetClipGainEnvelope', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: priorEnvelope,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: true,
+                    points: [{ id: expect.stringMatching(/^gep-/), beatOffset: 0, gainDb: 0 }],
+                },
+            },
         });
     });
 
@@ -180,7 +219,15 @@ describe('handleResetClipGainEnvelope', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: null },
+            payload: {
+                clipId: 'clip-vox',
+                envelope: null,
+                expectedEnvelope: {
+                    clipId: 'clip-vox',
+                    enabled: true,
+                    points: [{ id: expect.stringMatching(/^gep-/), beatOffset: 0, gainDb: 0 }],
+                },
+            },
         });
     });
 });
@@ -213,7 +260,92 @@ describe('handleSetClipGainEnvelope', () => {
         });
         expect(inverseAction).toEqual({
             type: 'setClipGainEnvelope',
-            payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+            payload: { clipId: 'clip-vox', envelope: priorEnvelope, expectedEnvelope: null },
         });
+    });
+
+    function expectSetEnvelopeInverse(action: AppAction | null | undefined) {
+        if (action?.type !== 'setClipGainEnvelope') {
+            throw new Error('Expected setClipGainEnvelope inverse');
+        }
+        return action;
+    }
+
+    function expectRemovePointInverse(action: AppAction | null | undefined) {
+        if (action?.type !== 'removeGainEnvelopePoint') {
+            throw new Error('Expected removeGainEnvelopePoint inverse');
+        }
+        return action;
+    }
+
+    it('refuses undo of setClipGainEnvelope, addGainEnvelopePoint, removeGainEnvelopePoint, resetClipGainEnvelope, and toggleClipGainEnvelope when live envelope diverged', () => {
+        const collaboratorEnvelope = {
+            clipId: 'clip-vox',
+            enabled: false,
+            points: [{ id: 'p-collab', beatOffset: 1, gainDb: 3 }],
+        };
+
+        // 1. setClipGainEnvelope undo refuses when live state diverges from what forward write left.
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const setDesc = handleSetClipGainEnvelope.describe({
+            type: 'setClipGainEnvelope',
+            payload: { clipId: 'clip-vox', envelope: null },
+        });
+        mockedGetEnvelope.mockReturnValue(collaboratorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(expectSetEnvelopeInverse(setDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(setEnvelope).not.toHaveBeenCalled();
+
+        // 2. addGainEnvelopePoint (existing envelope) undo refuses when collaborator modified the added point.
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const addDesc = handleAddGainEnvelopePoint.describe({
+            type: 'addGainEnvelopePoint',
+            payload: { clipId: 'clip-vox', beatOffset: 2, gainDb: -3, pointId: 'gep-added' },
+        });
+        mockedGetEnvelope.mockReturnValue({
+            ...priorEnvelope,
+            points: [...priorEnvelope.points, { id: 'gep-added', beatOffset: 2, gainDb: 6 }],
+        });
+        expect(handleRemoveGainEnvelopePoint.execute(expectRemovePointInverse(addDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(removeGainEnvelopePoint).not.toHaveBeenCalled();
+
+        // 3. removeGainEnvelopePoint undo refuses when collaborator modified the envelope.
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const removeDesc = handleRemoveGainEnvelopePoint.describe({
+            type: 'removeGainEnvelopePoint',
+            payload: { clipId: 'clip-vox', pointId: 'p2' },
+        });
+        mockedGetEnvelope.mockReturnValue(collaboratorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(expectSetEnvelopeInverse(removeDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(setEnvelope).not.toHaveBeenCalled();
+
+        // 4. resetClipGainEnvelope undo refuses when collaborator modified the envelope.
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const resetDesc = handleResetClipGainEnvelope.describe({
+            type: 'resetClipGainEnvelope',
+            payload: { clipId: 'clip-vox' },
+        });
+        mockedGetEnvelope.mockReturnValue(collaboratorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(expectSetEnvelopeInverse(resetDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(setEnvelope).not.toHaveBeenCalled();
+
+        // 5. toggleClipGainEnvelope (first toggle creating envelope) undo refuses when collaborator modified the envelope.
+        mockedGetEnvelope.mockReturnValue(undefined);
+        const toggleDesc = handleToggleClipGainEnvelope.describe({
+            type: 'toggleClipGainEnvelope',
+            payload: { clipId: 'clip-vox' },
+        });
+        mockedGetEnvelope.mockReturnValue(collaboratorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(expectSetEnvelopeInverse(toggleDesc.inverseAction))).toEqual({
+            status: 'conflict',
+        });
+        expect(removeEnvelope).not.toHaveBeenCalled();
     });
 });

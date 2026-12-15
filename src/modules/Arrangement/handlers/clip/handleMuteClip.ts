@@ -7,6 +7,7 @@ import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { readPlannedClip } from './readPlannedClip';
 
 export const handleMuteClip = createExpectedValueHandler<'muteClip', boolean>({
+    canReportConflict: true,
     label: (action) => (action.payload.muted ? 'Mute clip' : 'Unmute clip'),
     requested: (action) => action.payload.muted,
     expected: (action) => action.payload.expectedMuted,

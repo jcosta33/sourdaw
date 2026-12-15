@@ -7,6 +7,8 @@ import { isMidiClip } from '../isMidiClip';
 
 type AddGainEnvelopePointAction = Extract<AppAction, { type: 'addGainEnvelopePoint' }>;
 
+const pendingDefaultPointIds = new WeakMap<object, string>();
+
 // Mirror of handleAddMarker's ensureMarkerId: the inverse needs the new
 // point's id before execute runs, so describe mints it onto the payload and
 // execute reuses it (describe always runs before execute).
@@ -24,34 +26,78 @@ export const handleAddGainEnvelopePoint = createHandler<'addGainEnvelopePoint'>(
         if (isMidiClip(action.payload.clipId)) {
             return { status: 'no-write' };
         }
+        const defaultPointId = pendingDefaultPointIds.get(action);
+        const pointId = ensurePointId(action);
         addGainEnvelopePoint(
             action.payload.clipId,
             action.payload.beatOffset,
             action.payload.gainDb,
-            ensurePointId(action)
+            defaultPointId !== undefined ? { pointId, defaultPointId } : pointId
         );
         return undefined;
     },
     describe: (action) => {
         const pointId = ensurePointId(action);
         const prev = getEnvelope(action.payload.clipId);
+        const addedPoint = {
+            id: pointId,
+            beatOffset: Math.max(0, action.payload.beatOffset),
+            gainDb: Math.max(-60, Math.min(12, action.payload.gainDb)),
+        };
         // A point-level removal is the faithful inverse only when the prior
         // envelope survives the removal as itself: with no prior envelope the
         // add created one, and an empty prior points array means the removal
         // would fire the "never zero points" substitution — both need the
         // whole-envelope restore instead.
         if (prev === undefined || prev.points.length === 0) {
+            let basePoints = prev?.points ?? [];
+            if (prev === undefined) {
+                const defaultPointId = `gep-${crypto.randomUUID().slice(0, 6)}`;
+                pendingDefaultPointIds.set(action, defaultPointId);
+                basePoints = [{ id: defaultPointId, beatOffset: 0, gainDb: 0 }];
+            }
+            const idx = basePoints.findIndex((point) => point.beatOffset > action.payload.beatOffset);
+            let nextPoints: typeof basePoints;
+            if (idx === -1) {
+                nextPoints = [...basePoints, addedPoint];
+            } else {
+                nextPoints = [...basePoints.slice(0, idx), addedPoint, ...basePoints.slice(idx)];
+            }
+            const expectedEnvelope = {
+                clipId: action.payload.clipId,
+                enabled: prev?.enabled ?? true,
+                points: nextPoints,
+            };
             return {
                 label: 'Add gain envelope breakpoint',
                 inverseAction: {
                     type: 'setClipGainEnvelope',
-                    payload: { clipId: action.payload.clipId, envelope: prev ?? null },
+                    payload: {
+                        clipId: action.payload.clipId,
+                        envelope: prev ?? null,
+                        expectedEnvelope,
+                    },
+                },
+                redoAction: {
+                    type: 'setClipGainEnvelope',
+                    payload: {
+                        clipId: action.payload.clipId,
+                        envelope: expectedEnvelope,
+                        expectedEnvelope: prev ?? null,
+                    },
                 },
             };
         }
         return {
             label: 'Add gain envelope breakpoint',
-            inverseAction: { type: 'removeGainEnvelopePoint', payload: { clipId: action.payload.clipId, pointId } },
+            inverseAction: {
+                type: 'removeGainEnvelopePoint',
+                payload: {
+                    clipId: action.payload.clipId,
+                    pointId,
+                    expectedPoint: addedPoint,
+                },
+            },
         };
     },
     undoable: true,

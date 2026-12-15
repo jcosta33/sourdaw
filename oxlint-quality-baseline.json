@@ -5369,11 +5369,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/device/handleBypassDevice.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/device/handleRemoveDevice.ts": {
         "eslint/complexity": {
             "count": 2
@@ -5723,11 +5718,6 @@
     },
     "src/modules/Arrangement/handlers/trackAlternative/retiredAlternativeClips.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/validateCreationSessionEntries.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
