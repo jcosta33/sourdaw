@@ -1687,6 +1687,80 @@ mod tests {
             assert!(pairs.insert((ev.param_id, ev.value.to_bits())));
         }
         assert_eq!(pairs.len(), events.len());
+
+        for t in 0..THREADS {
+            let seq: Vec<u32> = events
+                .iter()
+                .filter(|ev| ev.param_id / 1000 == t as u32)
+                .map(|ev| {
+                    let idx = ev.param_id % 1000;
+                    assert_eq!(ev.value.to_bits(), f64::from(idx).to_bits());
+                    idx
+                })
+                .collect();
+            assert!(seq.windows(2).all(|w| w[0] < w[1]));
+        }
+    }
+
+    #[test]
+    fn concurrent_handler_gestures_preserve_per_thread_order_and_brackets() {
+        use std::sync::{Arc, Barrier};
+
+        const THREADS: usize = 2;
+        const GESTURES_PER_THREAD: usize = 40;
+        const EVENTS_PER_GESTURE: usize = 5;
+        const TOTAL_EVENTS: usize = THREADS * GESTURES_PER_THREAD * EVENTS_PER_GESTURE;
+
+        let state = Arc::new(Vst3HostState::default());
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let mut handles = vec![];
+
+        for t in 0..THREADS {
+            let h = Vst3ComponentHandler::new(Arc::clone(&state));
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                for g in 0..GESTURES_PER_THREAD {
+                    let id = (t as u32) * 100 + (g as u32);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and
+                    // `beginEdit`/`performEdit`/`endEdit` take plain values.
+                    unsafe {
+                        assert_eq!(h.beginEdit(id), kResultOk);
+                        assert_eq!(h.performEdit(id, 0.1), kResultOk);
+                        assert_eq!(h.performEdit(id, 0.5), kResultOk);
+                        assert_eq!(h.performEdit(id, 0.9), kResultOk);
+                        assert_eq!(h.endEdit(id), kResultOk);
+                    }
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let mut events = Vec::new();
+        state.parameter_event_queue().drain(&mut events);
+        assert_eq!(state.parameter_event_queue().take_dropped(), 0);
+        assert_eq!(events.len(), TOTAL_EVENTS);
+
+        for t in 0..THREADS {
+            let actual: Vec<PluginParameterEvent> = events
+                .iter()
+                .copied()
+                .filter(|ev| ev.param_id / 100 == t as u32)
+                .collect();
+            let mut expected = Vec::with_capacity(GESTURES_PER_THREAD * EVENTS_PER_GESTURE);
+            for g in 0..GESTURES_PER_THREAD {
+                let id = (t as u32) * 100 + (g as u32);
+                expected.push(PluginParameterEvent::gesture_begin(id));
+                expected.push(PluginParameterEvent::value(id, 0.1));
+                expected.push(PluginParameterEvent::value(id, 0.5));
+                expected.push(PluginParameterEvent::value(id, 0.9));
+                expected.push(PluginParameterEvent::gesture_end(id));
+            }
+            assert_eq!(actual, expected);
+        }
     }
 
     thread_local! {

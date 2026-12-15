@@ -113,37 +113,45 @@ impl PluginParameterEvent {
     }
 }
 
-/// A fixed-capacity wait-free ring for plugin-generated parameter events.
+/// A fixed-capacity lock-free ring for plugin-generated parameter events.
 ///
 /// # Real-time contract
 ///
-/// [`push`](Self::push) is called from `clap_process.out_events.try_push`, which
-/// runs inside the plugin's `process()` on the audio thread. Every operation it
-/// performs is bounded and lock-free: two atomic loads, one masked index, one
-/// plain store into memory allocated when the queue was built, two atomic stores
-/// (the write cursor and the process-wide pending hint), and — only when the
-/// queue is full — one atomic fetch-add instead of both stores. No allocation, no
-/// lock, no syscall, no division, no unbounded loop.
+/// [`push`](Self::push) feeds the `edits` lane, a lock-free bounded MPSC ring.
+/// On the uncontended single-producer CLAP audio and control paths
+/// (`clap_process.out_events.try_push` inside `process()` and `params.flush()`,
+/// where exclusive `&mut ClapWrapper` access guarantees no concurrent producer),
+/// `push` performs one `compare_exchange` to claim the slot, one plain store
+/// into memory allocated when the queue was built, one `Release` store on the
+/// slot sequence, and one `Release` store on the process-wide pending hint (or,
+/// when the queue is full, one `fetch_add` on the drop counter) — with zero
+/// allocations, locks, syscalls, or integer division.
+/// [`ProcessorReportProducer::push`] feeds the `processor_reports` lane, a
+/// wait-free SPSC [`EventRing`] that performs no allocation, lock, syscall, or
+/// CAS loop.
 ///
 /// # Producer discipline
 ///
-/// Two lanes, each with one producer at a time, not one producer thread.
+/// Two independent lanes:
 ///
-/// [`push`](Self::push) feeds the edit lane. In CLAP its two callers — the
-/// plugin's `process()` and the plugin's `params.flush()` — each hold the
-/// wrapper exclusively (`&mut ClapWrapper`), and the runtime owner never lets
-/// the audio path and the control path into the wrapper at once. In VST3 its
-/// caller is the plugin's `IComponentHandler`, which the plugin calls from its
-/// editor's thread without any host claim.
-///
-/// `processor_reports` feeds the processor lane: a VST3 processor's output parameter
-/// changes, recorded after `process` under the wrapper's exclusive access. It is
-/// a lane of its own because that producer and the VST3 edit handler run
-/// concurrently on different threads, and two producers on one set of single-producer
-/// indices would overwrite each other's slot without counting the loss.
+/// * `edits` is a bounded MPSC ring. In CLAP its callers — the plugin's
+///   `process()` and `params.flush()` — each hold the wrapper exclusively
+///   (`&mut ClapWrapper`), and the runtime owner never lets the audio path and
+///   the control path into the wrapper at once. In VST3 its callers arrive
+///   through `IComponentHandler` (`beginEdit`, `performEdit`, `endEdit`), which
+///   plugins may invoke concurrently from editor or worker threads; concurrent
+///   producers claim disjoint slots via CAS on the write cursor and publish
+///   each slot through its per-slot sequence number.
+/// * `processor_reports` is an SPSC `EventRing` accessed exclusively through
+///   [`ProcessorReportProducer`] (`!Sync`, `&mut self`), paired at construction
+///   via [`Self::with_processor_producer`] or
+///   [`Self::default_with_processor_producer`] for a VST3 processor's output
+///   parameter changes recorded after `process` under the wrapper's exclusive
+///   access.
 ///
 /// The consumer is the drain thread, and it is single by construction: the queue
-/// is drained from one watcher and nowhere else.
+/// is drained from one watcher (`DrainGuard` enforces a single active drainer
+/// per lane) and nowhere else.
 pub struct PluginParameterEventQueue {
     /// What the plugin's edit path reported: CLAP output events, VST3
     /// `IComponentHandler` edits and gesture boundaries.
@@ -930,7 +938,7 @@ mod tests {
     fn concurrent_pushes_from_multiple_threads_deliver_every_distinct_event() {
         use std::sync::{Arc, Barrier};
 
-        const CAPACITY: usize = 1024;
+        const CAPACITY: usize = 64;
         const THREADS: usize = 2;
         const EDITS_PER_THREAD: usize = 400;
         const TOTAL_EDITS: usize = THREADS * EDITS_PER_THREAD;
@@ -938,11 +946,13 @@ mod tests {
         for _round in 0..10 {
             let queue = Arc::new(PluginParameterEventQueue::with_capacity(CAPACITY));
             let barrier = Arc::new(Barrier::new(THREADS));
+            let remaining = Arc::new(AtomicUsize::new(THREADS));
             let mut handles = vec![];
 
             for t in 0..THREADS {
                 let q = Arc::clone(&queue);
                 let b = Arc::clone(&barrier);
+                let rem = Arc::clone(&remaining);
                 handles.push(std::thread::spawn(move || {
                     b.wait();
                     for i in 0..EDITS_PER_THREAD {
@@ -952,12 +962,18 @@ mod tests {
                             std::hint::spin_loop();
                         }
                     }
+                    rem.fetch_sub(1, Ordering::Release);
                 }));
             }
 
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             let mut observed = Vec::new();
             let mut batch = Vec::new();
-            while observed.len() < TOTAL_EDITS {
+            while remaining.load(Ordering::Acquire) > 0 || queue.has_pending() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "timed out draining concurrent MPSC pushes"
+                );
                 queue.drain(&mut batch);
                 observed.append(&mut batch);
                 std::hint::spin_loop();
@@ -970,14 +986,23 @@ mod tests {
             queue.drain(&mut batch);
             observed.append(&mut batch);
 
-            assert_eq!(queue.take_dropped(), 0);
             assert_eq!(observed.len(), TOTAL_EDITS);
 
             let mut pairs = HashSet::new();
-            for ev in observed {
+            for ev in &observed {
                 pairs.insert((ev.param_id, ev.value.to_bits()));
             }
             assert_eq!(pairs.len(), TOTAL_EDITS);
+
+            let expected_seq: Vec<u32> = (0..EDITS_PER_THREAD as u32).collect();
+            for t in 0..THREADS {
+                let seq: Vec<u32> = observed
+                    .iter()
+                    .filter(|ev| ev.param_id / 1000 == t as u32)
+                    .map(|ev| ev.param_id % 1000)
+                    .collect();
+                assert_eq!(seq, expected_seq);
+            }
         }
     }
 
@@ -1014,12 +1039,14 @@ mod tests {
 
             let mut observed = Vec::new();
             let mut batch = Vec::new();
-            while queue.has_pending() {
+            for _ in 0..1024 {
+                if !queue.has_pending() {
+                    break;
+                }
                 queue.drain(&mut batch);
                 observed.append(&mut batch);
             }
-            queue.drain(&mut batch);
-            observed.append(&mut batch);
+            assert!(!queue.has_pending(), "pending events did not drain");
 
             let dropped = queue.take_dropped();
             assert_eq!(observed.len() + dropped as usize, TOTAL_EDITS);
@@ -1031,7 +1058,123 @@ mod tests {
                 assert!(pairs.insert((ev.param_id, ev.value.to_bits())));
             }
             assert_eq!(pairs.len(), observed.len());
+
+            for t in 0..THREADS {
+                let seq: Vec<u32> = observed
+                    .iter()
+                    .filter(|ev| ev.param_id / 1000 == t as u32)
+                    .map(|ev| {
+                        let idx = ev.param_id % 1000;
+                        assert_eq!(ev.value.to_bits(), f64::from(idx).to_bits());
+                        idx
+                    })
+                    .collect();
+                assert!(seq.windows(2).all(|w| w[0] < w[1]));
+            }
         }
+    }
+
+    #[test]
+    fn capacity_one_mpsc_and_processor_rings_wrap_across_drains() {
+        let (queue, mut processor_producer) = PluginParameterEventQueue::with_processor_producer(1);
+
+        for step in 0..5u32 {
+            assert!(queue.push(PluginParameterEvent::value(step, f64::from(step))));
+            assert!(!queue.push(PluginParameterEvent::value(99, 99.0)));
+            assert!(processor_producer.push(PluginParameterEvent::value(
+                100 + step,
+                f64::from(step) + 0.5,
+            )));
+            assert!(!processor_producer.push(PluginParameterEvent::value(199, 199.0)));
+            assert_eq!(queue.take_dropped(), 2);
+
+            let mut out = Vec::new();
+            queue.drain(&mut out);
+            assert_eq!(
+                out,
+                vec![
+                    PluginParameterEvent::value(step, f64::from(step)),
+                    PluginParameterEvent::value(100 + step, f64::from(step) + 0.5),
+                ]
+            );
+            assert!(!queue.has_pending());
+        }
+    }
+
+    #[test]
+    fn drain_guard_refuses_concurrent_acquisition_until_released() {
+        let flag = AtomicBool::new(false);
+        let guard = DrainGuard::try_acquire(&flag).expect("first acquisition succeeds");
+        assert!(DrainGuard::try_acquire(&flag).is_none());
+        drop(guard);
+        assert!(DrainGuard::try_acquire(&flag).is_some());
+    }
+
+    #[test]
+    fn concurrent_drains_preserve_all_events_without_duplication() {
+        use std::sync::{Arc, Barrier};
+
+        const CAPACITY: usize = 64;
+        const TOTAL: u32 = 400;
+
+        let queue = Arc::new(PluginParameterEventQueue::with_capacity(CAPACITY));
+        let barrier = Arc::new(Barrier::new(3));
+        let done = Arc::new(AtomicBool::new(false));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+
+        let producer = {
+            let q = Arc::clone(&queue);
+            let b = Arc::clone(&barrier);
+            let d = Arc::clone(&done);
+            std::thread::spawn(move || {
+                b.wait();
+                for id in 0..TOTAL {
+                    let ev = PluginParameterEvent::value(id, f64::from(id));
+                    while !q.push(ev) {
+                        std::hint::spin_loop();
+                    }
+                }
+                d.store(true, Ordering::Release);
+            })
+        };
+
+        let spawn_consumer = || {
+            let q = Arc::clone(&queue);
+            let b = Arc::clone(&barrier);
+            let d = Arc::clone(&done);
+            std::thread::spawn(move || {
+                b.wait();
+                let mut local = Vec::new();
+                let mut batch = Vec::new();
+                while !d.load(Ordering::Acquire) || q.has_pending() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out draining concurrent consumers"
+                    );
+                    q.drain(&mut batch);
+                    local.append(&mut batch);
+                    std::hint::spin_loop();
+                }
+                local
+            })
+        };
+
+        let c1 = spawn_consumer();
+        let c2 = spawn_consumer();
+
+        producer.join().unwrap();
+        let mut combined = c1.join().unwrap();
+        combined.extend(c2.join().unwrap());
+        queue.drain(&mut combined);
+
+        assert_eq!(combined.len(), TOTAL as usize);
+        let mut seen = HashSet::with_capacity(TOTAL as usize);
+        for ev in &combined {
+            assert_eq!(ev.value.to_bits(), f64::from(ev.param_id).to_bits());
+            assert!(seen.insert(ev.param_id));
+        }
+        assert_eq!(seen.len(), TOTAL as usize);
+        assert!((0..TOTAL).all(|id| seen.contains(&id)));
     }
 
     #[test]
