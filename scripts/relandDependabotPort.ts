@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import {
     GITHUB_HTTPS_REMOTE,
     REQUIRED_REPOSITORY,
+    githubAuthorizationGitEnv,
     parseJson,
     resolvePrimaryRoot,
     spawnCapture,
@@ -21,6 +22,19 @@ import type { RestampResult } from './restampDependencyBump.ts';
 
 const GIT_HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const GIT_SAFE_CONFIG_FLAGS = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'] as const;
+const RAW_STAGED_ENTRY_PATTERN = /^:([0-7]{6}) ([0-7]{6}) [0-9a-f]+ [0-9a-f]+ ([A-Z][0-9]*)$/u;
+
+export type StagedDiffEntry = {
+    oldMode: string;
+    newMode: string;
+    status: string;
+    path: string;
+    oldPath?: string;
+};
+
+function isolatedGitEnv(): NodeJS.ProcessEnv {
+    return tokenFreeGitEnv(githubAuthorizationGitEnv(process.env));
+}
 
 export type DependabotPullRequest = {
     number: number;
@@ -44,7 +58,9 @@ export type RelandDependabotPort = {
     listNonMergeCommits: (lanePath: string, mergeBase: string, headSha: string) => string[];
     cherryPickNoCommit: (lanePath: string, commits: readonly string[]) => void;
     resetMerge: (lanePath: string) => void;
-    listStagedFiles: (lanePath: string) => string[];
+    listStagedEntries: (lanePath: string) => StagedDiffEntry[];
+    readHeadFile: (lanePath: string, path: string) => string;
+    readStagedFile: (lanePath: string, path: string) => string;
     hasRootNodeModules: (lanePath: string) => boolean;
     prepareRootNpm: (lanePath: string) => void;
     prepareServerNpm: (lanePath: string) => void;
@@ -130,6 +146,51 @@ export function parsePorcelainStatusPaths(output: string): string[] {
     return [...paths].sort();
 }
 
+export function parseRawStagedEntries(output: string): StagedDiffEntry[] {
+    if (output === '') {
+        return [];
+    }
+    if (!output.endsWith('\0')) {
+        fail(`unreadable staged diff output (missing NUL terminator): ${JSON.stringify(output)}`);
+    }
+    const tokens = output.split('\0');
+    const entries: StagedDiffEntry[] = [];
+    let index = 0;
+    while (index < tokens.length - 1) {
+        const metadata = tokens[index];
+        const match = metadata === undefined ? null : RAW_STAGED_ENTRY_PATTERN.exec(metadata);
+        if (match === null) {
+            fail(`unreadable staged diff metadata: ${JSON.stringify(metadata)}`);
+        }
+        const oldMode = match[1];
+        const newMode = match[2];
+        const status = match[3];
+        const firstPath = tokens[index + 1];
+        if (
+            oldMode === undefined ||
+            newMode === undefined ||
+            status === undefined ||
+            index + 1 >= tokens.length - 1 ||
+            firstPath === undefined ||
+            firstPath === ''
+        ) {
+            fail(`truncated staged diff entry after ${JSON.stringify(metadata)}`);
+        }
+        index += 2;
+        if (status.startsWith('R') || status.startsWith('C')) {
+            const secondPath = tokens[index];
+            if (index >= tokens.length - 1 || secondPath === undefined || secondPath === '') {
+                fail(`truncated staged rename/copy entry after ${JSON.stringify(metadata)}`);
+            }
+            index += 1;
+            entries.push({ oldMode, newMode, status, oldPath: firstPath, path: secondPath });
+            continue;
+        }
+        entries.push({ oldMode, newMode, status, path: firstPath });
+    }
+    return entries;
+}
+
 function isolatedFetchConfig(objectFormat: 'sha1' | 'sha256'): string {
     const lines = [
         '[core]',
@@ -170,7 +231,7 @@ function fetchPullRequestHeadInIsolatedDir(
     capture: typeof spawnCapture,
     run: typeof spawnRun
 ): void {
-    const gitEnv = tokenFreeGitEnv(process.env);
+    const gitEnv = isolatedGitEnv();
     const objects = capture('git', ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], {
         cwd: lanePath,
         env: gitEnv,
@@ -233,7 +294,7 @@ function isGitDiffExitOne(error: unknown): boolean {
 
 function runHasDiff(lanePath: string, mergeBase: string, headSha: string, run: typeof spawnRun): boolean {
     const args = [...GIT_SAFE_CONFIG_FLAGS, 'diff', '--quiet', mergeBase, headSha];
-    const env = tokenFreeGitEnv(process.env);
+    const env = isolatedGitEnv();
     if (run === spawnRun) {
         const result = spawnSync(trustedChildExecutable('git', env), args, {
             cwd: lanePath,
@@ -285,7 +346,7 @@ function runRestampChild(lanePath: string, run: typeof spawnRun): RestampResult 
 function resolveMergeBaseInLane(lanePath: string, headSha: string, capture: typeof spawnCapture): string {
     const mergeBase = capture('git', [...GIT_SAFE_CONFIG_FLAGS, 'merge-base', 'HEAD', headSha], {
         cwd: lanePath,
-        env: tokenFreeGitEnv(process.env),
+        env: isolatedGitEnv(),
     });
     if (!GIT_HASH_PATTERN.test(mergeBase)) {
         fail(`invalid merge-base SHA: ${JSON.stringify(mergeBase)}`);
@@ -302,7 +363,7 @@ function listNonMergeCommitsInLane(
     const raw = capture(
         'git',
         [...GIT_SAFE_CONFIG_FLAGS, 'rev-list', '--reverse', '--no-merges', `${mergeBase}..${headSha}`],
-        { cwd: lanePath, env: tokenFreeGitEnv(process.env) }
+        { cwd: lanePath, env: isolatedGitEnv() }
     );
     return raw
         .split(/\r?\n/)
@@ -329,6 +390,61 @@ function prepareRootNpmInLane(lanePath: string, run: typeof spawnRun): void {
     );
 }
 
+function prepareServerNpmInLane(lanePath: string, run: typeof spawnRun): void {
+    run(
+        'node',
+        [
+            'scripts/resourceGuard.ts',
+            '--profile',
+            'focused',
+            '--max-rss-mib',
+            '2048',
+            '--',
+            'npm',
+            '--prefix',
+            'server',
+            'ci',
+            '--ignore-scripts',
+        ],
+        { cwd: lanePath }
+    );
+}
+
+function prepareCargoInLane(lanePath: string, run: typeof spawnRun): void {
+    run(
+        'node',
+        [
+            'scripts/resourceGuard.ts',
+            '--profile',
+            'focused',
+            '--max-rss-mib',
+            '2048',
+            '--',
+            'cargo',
+            'fetch',
+            '--locked',
+        ],
+        { cwd: lanePath }
+    );
+}
+
+function listStagedEntriesInLane(lanePath: string, capture: typeof spawnCapture): StagedDiffEntry[] {
+    const raw = capture('git', [...GIT_SAFE_CONFIG_FLAGS, 'diff', '--cached', '--raw', '--no-renames', '-z'], {
+        cwd: lanePath,
+        env: isolatedGitEnv(),
+        trim: false,
+    });
+    return parseRawStagedEntries(raw);
+}
+
+function readGitObjectInLane(lanePath: string, spec: string, capture: typeof spawnCapture): string {
+    return capture('git', [...GIT_SAFE_CONFIG_FLAGS, 'show', spec], {
+        cwd: lanePath,
+        env: isolatedGitEnv(),
+        trim: false,
+    });
+}
+
 function commitChangesInLane(
     lanePath: string,
     paths: readonly string[],
@@ -340,7 +456,7 @@ function commitChangesInLane(
     run('node', ['scripts/gitCheckpoint.ts', 'commit', '-m', subject], { cwd: lanePath });
     return capture('git', ['rev-parse', '--verify', 'HEAD^{commit}'], {
         cwd: lanePath,
-        env: tokenFreeGitEnv(process.env),
+        env: isolatedGitEnv(),
     });
 }
 
@@ -350,11 +466,10 @@ export function shellPort(
     cwd: string = process.cwd()
 ): RelandDependabotPort {
     const primaryRoot = resolvePrimaryRoot(
-        (command, args, directory) => capture(command, args, { cwd: directory }),
+        (command, args, directory) => capture(command, args, { cwd: directory, env: isolatedGitEnv() }),
         cwd
     );
     const openLanePort = openLaneShellPort(capture, run, cwd);
-    const gitEnv = (): NodeJS.ProcessEnv => tokenFreeGitEnv(process.env);
 
     return {
         inspectPullRequest: (prNumber) => {
@@ -372,28 +487,19 @@ export function shellPort(
         cherryPickNoCommit: (lanePath, commits) => {
             run('git', [...GIT_SAFE_CONFIG_FLAGS, 'cherry-pick', '--no-commit', ...commits], {
                 cwd: lanePath,
-                env: gitEnv(),
+                env: isolatedGitEnv(),
             });
         },
         resetMerge: (lanePath) => {
-            run('git', [...GIT_SAFE_CONFIG_FLAGS, 'reset', '--merge'], { cwd: lanePath, env: gitEnv() });
+            run('git', [...GIT_SAFE_CONFIG_FLAGS, 'reset', '--merge'], { cwd: lanePath, env: isolatedGitEnv() });
         },
-        listStagedFiles: (lanePath) => {
-            const raw = capture('git', [...GIT_SAFE_CONFIG_FLAGS, 'diff', '--cached', '--name-only', '-z'], {
-                cwd: lanePath,
-                env: gitEnv(),
-                trim: false,
-            });
-            return raw.split('\0').filter((entry) => entry !== '');
-        },
+        listStagedEntries: (lanePath) => listStagedEntriesInLane(lanePath, capture),
+        readHeadFile: (lanePath, path) => readGitObjectInLane(lanePath, `HEAD:${path}`, capture),
+        readStagedFile: (lanePath, path) => readGitObjectInLane(lanePath, `:${path}`, capture),
         hasRootNodeModules: (lanePath) => existsSync(join(lanePath, 'node_modules')),
         prepareRootNpm: (lanePath) => prepareRootNpmInLane(lanePath, run),
-        prepareServerNpm: (lanePath) => {
-            run('npm', ['ci', '--ignore-scripts'], { cwd: join(lanePath, 'server') });
-        },
-        prepareCargo: (lanePath) => {
-            run('cargo', ['fetch', '--locked'], { cwd: lanePath });
-        },
+        prepareServerNpm: (lanePath) => prepareServerNpmInLane(lanePath, run),
+        prepareCargo: (lanePath) => prepareCargoInLane(lanePath, run),
         restampDependencyBump: (lanePath) => runRestampChild(lanePath, run),
         checkReleaseInventory: (lanePath) => {
             run('node', ['scripts/checkReleaseInventory.ts'], { cwd: lanePath });
@@ -402,7 +508,7 @@ export function shellPort(
             const raw = capture(
                 'git',
                 [...GIT_SAFE_CONFIG_FLAGS, 'status', '--porcelain=v1', '-z', '--untracked-files=all'],
-                { cwd: lanePath, env: gitEnv(), trim: false }
+                { cwd: lanePath, env: isolatedGitEnv(), trim: false }
             );
             return parsePorcelainStatusPaths(raw);
         },

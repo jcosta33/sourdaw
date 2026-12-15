@@ -13,16 +13,19 @@ import {
     fail,
     laneBranchName,
 } from './prContract.ts';
+import { assertAllowedManifestEdit, isManifestPath } from './relandDependabotManifests.ts';
 import { shellPort } from './relandDependabotPort.ts';
 
-import type { DependabotPullRequest, RelandDependabotPort } from './relandDependabotPort.ts';
+import type { DependabotPullRequest, RelandDependabotPort, StagedDiffEntry } from './relandDependabotPort.ts';
 
 export {
     parsePorcelainStatusPaths,
     parsePullRequestRestPayload,
+    parseRawStagedEntries,
     shellPort,
     type DependabotPullRequest,
     type RelandDependabotPort,
+    type StagedDiffEntry,
 } from './relandDependabotPort.ts';
 
 export const RELAND_DEPENDABOT_TYPES = ['build', 'fix'] as const;
@@ -40,11 +43,13 @@ const SHA1_HEX_PATTERN = /^[0-9a-f]{40}$/;
 const COMMIT_MSG_CONVENTIONAL_PATTERN =
     /^(?:feat|fix|chore|docs|test|refactor|perf|build|ci)(?:\([a-z0-9,._/-]+\))?!?: .+/u;
 
+const CARGO_MANIFEST_PATTERN = /^(?:crates\/[^/]+\/)?Cargo\.toml$/;
+
 const ALLOWED_DEPENDENCY_FILE_PATTERNS = [
     /^(?:server\/)?package\.json$/,
     /^pnpm-lock\.yaml$/,
     /^server\/package-lock\.json$/,
-    /(?:^|\/)Cargo\.toml$/,
+    CARGO_MANIFEST_PATTERN,
     /^Cargo\.lock$/,
 ] as const;
 
@@ -320,7 +325,86 @@ function hasServerNpmChanges(paths: readonly string[]): boolean {
 }
 
 function hasCargoChanges(paths: readonly string[]): boolean {
-    return paths.some((path) => path === 'Cargo.lock' || /(?:^|\/)Cargo\.toml$/.test(path));
+    return paths.some((path) => path === 'Cargo.lock' || CARGO_MANIFEST_PATTERN.test(path));
+}
+
+function resetLaneAndFail(port: RelandDependabotPort, lanePath: string, message: string): never {
+    let resetWarning = '';
+    try {
+        port.resetMerge(lanePath);
+    } catch (resetError) {
+        const resetDetail = resetError instanceof Error ? resetError.message : String(resetError);
+        resetWarning = `\nNote: git reset --merge also failed: ${resetDetail}`;
+    }
+    return fail(`${message}${resetWarning}`);
+}
+
+function assertAllowedStagedEntry(
+    port: RelandDependabotPort,
+    lanePath: string,
+    pr: DependabotPullRequest,
+    entry: StagedDiffEntry
+): void {
+    if (entry.status !== 'M' && entry.status !== 'A') {
+        resetLaneAndFail(
+            port,
+            lanePath,
+            `Dependabot PR #${pr.number} staged disallowed status ${entry.status} for ${entry.path} in ${lanePath}`
+        );
+    }
+    if (entry.newMode !== '100644') {
+        resetLaneAndFail(
+            port,
+            lanePath,
+            `Dependabot PR #${pr.number} staged disallowed file mode ${entry.newMode} for ${entry.path} in ${lanePath}`
+        );
+    }
+    if (entry.oldMode !== '000000' && entry.oldMode !== '100644') {
+        resetLaneAndFail(
+            port,
+            lanePath,
+            `Dependabot PR #${pr.number} staged disallowed prior file mode ${entry.oldMode} for ${entry.path} in ${lanePath}`
+        );
+    }
+    if (entry.oldPath !== undefined && !isAllowedDependencyFile(entry.oldPath)) {
+        resetLaneAndFail(
+            port,
+            lanePath,
+            `Dependabot PR #${pr.number} modified unexpected non-dependency files in ${lanePath}: ${entry.oldPath}`
+        );
+    }
+}
+
+function assertAllowedStagedManifests(
+    port: RelandDependabotPort,
+    lanePath: string,
+    pr: DependabotPullRequest,
+    stagedEntries: readonly StagedDiffEntry[]
+): void {
+    for (const entry of stagedEntries) {
+        if (!isManifestPath(entry.path)) {
+            continue;
+        }
+        if (entry.status !== 'M') {
+            resetLaneAndFail(
+                port,
+                lanePath,
+                `Dependabot PR #${pr.number} attempted to stage ${entry.status} manifest ${entry.path} in ${lanePath}; only modifications are allowed`
+            );
+        }
+        try {
+            const before = port.readHeadFile(lanePath, entry.path);
+            const after = port.readStagedFile(lanePath, entry.path);
+            assertAllowedManifestEdit(entry.path, before, after);
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            resetLaneAndFail(
+                port,
+                lanePath,
+                `Dependabot PR #${pr.number} failed manifest validation in ${lanePath}: ${detail}`
+            );
+        }
+    }
 }
 
 function cherryPickPullRequest(
@@ -342,16 +426,11 @@ function cherryPickPullRequest(
     try {
         port.cherryPickNoCommit(lanePath, commits);
     } catch (error) {
-        let resetWarning = '';
-        try {
-            port.resetMerge(lanePath);
-        } catch (resetError) {
-            const resetDetail = resetError instanceof Error ? resetError.message : String(resetError);
-            resetWarning = `\nNote: git reset --merge also failed: ${resetDetail}`;
-        }
         const detail = error instanceof Error ? error.message : String(error);
-        fail(
-            `cherry-pick failed for Dependabot PR #${pr.number} (${pr.headSha}) in ${lanePath}: ${detail}${resetWarning}\n` +
+        resetLaneAndFail(
+            port,
+            lanePath,
+            `cherry-pick failed for Dependabot PR #${pr.number} (${pr.headSha}) in ${lanePath}: ${detail}\n` +
                 `To resolve manually:\n` +
                 `  1. cd ${lanePath}\n` +
                 `  2. Apply or resolve the dependency bump from PR #${pr.number} (${pr.headSha})\n` +
@@ -360,17 +439,39 @@ function cherryPickPullRequest(
         );
     }
 
-    const stagedFiles = port.listStagedFiles(lanePath);
-    if (stagedFiles.length === 0) {
-        fail(`Dependabot PR #${pr.number} (${pr.headSha}) produced no staged files in ${lanePath}`);
+    let stagedEntries: StagedDiffEntry[];
+    try {
+        stagedEntries = port.listStagedEntries(lanePath);
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        resetLaneAndFail(
+            port,
+            lanePath,
+            `Dependabot PR #${pr.number} (${pr.headSha}) produced unreadable staged entries in ${lanePath}: ${detail}`
+        );
     }
-    const unexpectedFiles = stagedFiles.filter((file) => !isAllowedDependencyFile(file));
+    if (stagedEntries.length === 0) {
+        resetLaneAndFail(
+            port,
+            lanePath,
+            `Dependabot PR #${pr.number} (${pr.headSha}) produced no staged files in ${lanePath}`
+        );
+    }
+    for (const entry of stagedEntries) {
+        assertAllowedStagedEntry(port, lanePath, pr, entry);
+    }
+    const unexpectedFiles = stagedEntries
+        .filter((entry) => !isAllowedDependencyFile(entry.path))
+        .map((entry) => entry.path);
     if (unexpectedFiles.length > 0) {
-        fail(
+        resetLaneAndFail(
+            port,
+            lanePath,
             `Dependabot PR #${pr.number} modified unexpected non-dependency files in ${lanePath}: ${unexpectedFiles.join(', ')}`
         );
     }
-    return stagedFiles;
+    assertAllowedStagedManifests(port, lanePath, pr, stagedEntries);
+    return stagedEntries.map((entry) => entry.path);
 }
 
 function prepareAndRestampLane(port: RelandDependabotPort, lanePath: string, stagedFiles: readonly string[]): void {

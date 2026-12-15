@@ -1,6 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -29,16 +39,20 @@ import {
     REQUIRED_REPOSITORY,
 } from '../githubAppIdentity.ts';
 import { MAX_LANE_BRANCH_LENGTH, parseLaneBranch } from '../prContract.ts';
+import { assertAllowedManifestEdit } from '../relandDependabotManifests.ts';
 import {
     deriveDependabotCommitSubject,
     deriveDependabotLaneSlug,
     isAllowedDependencyFile,
+    parsePorcelainStatusPaths,
+    parseRawStagedEntries,
     parseRelandDependabotArgs,
     relandDependabotPr,
     runCli,
     shellPort,
     type DependabotPullRequest,
     type RelandDependabotPort,
+    type StagedDiffEntry,
 } from '../relandDependabotPr.ts';
 import { LICENCE_PROJECTED_SNAPSHOT_PATHS } from '../releaseInventoryLicenceSnapshots.ts';
 import { RELEASE_INVENTORY_PATH, restampDependencyBump } from '../restampDependencyBump.ts';
@@ -162,6 +176,16 @@ function sampleDependabotPr(overrides: Partial<DependabotPullRequest> = {}): Dep
     };
 }
 
+function stagedEntry(path: string, overrides: Partial<StagedDiffEntry> = {}): StagedDiffEntry {
+    return {
+        oldMode: '100644',
+        newMode: '100644',
+        status: 'M',
+        path,
+        ...overrides,
+    };
+}
+
 function fakePort(overrides: Partial<RelandDependabotPort> = {}) {
     const calls: string[] = [];
     const logs: string[] = [];
@@ -203,9 +227,21 @@ function fakePort(overrides: Partial<RelandDependabotPort> = {}) {
         resetMerge: (lanePath) => {
             calls.push(`resetMerge:${lanePath}`);
         },
-        listStagedFiles: (lanePath) => {
+        listStagedEntries: (lanePath) => {
             calls.push(`staged:${lanePath}`);
-            return ['package.json', 'pnpm-lock.yaml'];
+            return [stagedEntry('package.json'), stagedEntry('pnpm-lock.yaml')];
+        },
+        readHeadFile: (_lanePath, path) => {
+            if (path === 'package.json' || path === 'server/package.json') {
+                return '{"name":"sourdaw","dependencies":{"lodash":"4.17.20"}}\n';
+            }
+            return '[package]\nname = "demo"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0.200"\n';
+        },
+        readStagedFile: (_lanePath, path) => {
+            if (path === 'package.json' || path === 'server/package.json') {
+                return '{"name":"sourdaw","dependencies":{"lodash":"4.17.21"}}\n';
+            }
+            return '[package]\nname = "demo"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0.210"\n';
         },
         hasRootNodeModules: () => true,
         prepareRootNpm: (lanePath) => {
@@ -478,44 +514,145 @@ describe('relandDependabotPr precondition and failure handling', () => {
         expect(calls.some((call) => call.startsWith('restamp:') || call.startsWith('commit:'))).toBe(false);
     });
 
-    it('fails closed when Dependabot PR modifies files outside dependency manifests and lockfiles', () => {
-        const { port, calls } = fakePort({
-            listStagedFiles: () => ['pnpm-lock.yaml', '.github/workflows/ci.yml', 'src/index.ts'],
+    it('fails closed and resets merge when Dependabot PR modifies files outside dependency manifests and lockfiles', () => {
+        const { port, calls, laneRoot } = fakePort({
+            listStagedEntries: () => [
+                stagedEntry('pnpm-lock.yaml'),
+                stagedEntry('.github/workflows/ci.yml'),
+                stagedEntry('src/index.ts'),
+            ],
         });
 
         expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, port)).toThrow(
             /unexpected non-dependency files.*\.github\/workflows\/ci\.yml, src\/index\.ts/
         );
+        expect(calls).toContain(`resetMerge:${laneRoot}`);
         expect(
             calls.some((call) => call.startsWith('prep') || call.startsWith('restamp:') || call.startsWith('commit:'))
         ).toBe(false);
     });
 
-    it('rejects nested package.json manifests outside root and server', () => {
+    it('rejects nested package.json and Cargo.toml manifests outside allowed workspace locations', () => {
         expect(isAllowedDependencyFile('package.json')).toBe(true);
         expect(isAllowedDependencyFile('server/package.json')).toBe(true);
+        expect(isAllowedDependencyFile('Cargo.toml')).toBe(true);
+        expect(isAllowedDependencyFile('crates/daw-dsp/Cargo.toml')).toBe(true);
         expect(isAllowedDependencyFile('.github/actions/setup-pnpm/bootstrap/package.json')).toBe(false);
         expect(isAllowedDependencyFile('public/wasm/daw-dsp/package.json')).toBe(false);
+        expect(isAllowedDependencyFile('.github/Cargo.toml')).toBe(false);
+        expect(isAllowedDependencyFile('src/Cargo.toml')).toBe(false);
+        expect(isAllowedDependencyFile('crates/a/b/Cargo.toml')).toBe(false);
 
-        const { port, calls } = fakePort({
-            listStagedFiles: () => [
-                'pnpm-lock.yaml',
-                '.github/actions/setup-pnpm/bootstrap/package.json',
-                'public/wasm/daw-dsp/package.json',
+        const { port, calls, laneRoot } = fakePort({
+            listStagedEntries: () => [
+                stagedEntry('pnpm-lock.yaml'),
+                stagedEntry('.github/actions/setup-pnpm/bootstrap/package.json'),
+                stagedEntry('public/wasm/daw-dsp/package.json'),
             ],
         });
 
         expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, port)).toThrow(
             /unexpected non-dependency files.*\.github\/actions\/setup-pnpm\/bootstrap\/package\.json, public\/wasm\/daw-dsp\/package\.json/
         );
+        expect(calls).toContain(`resetMerge:${laneRoot}`);
         expect(
             calls.some((call) => call.startsWith('prep') || call.startsWith('restamp:') || call.startsWith('commit:'))
         ).toBe(false);
+
+        const cargoRejected = fakePort({
+            listStagedEntries: () => [
+                stagedEntry('Cargo.lock'),
+                stagedEntry('.github/Cargo.toml'),
+                stagedEntry('src/Cargo.toml'),
+                stagedEntry('crates/a/b/Cargo.toml'),
+            ],
+        });
+        expect(() =>
+            relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, cargoRejected.port)
+        ).toThrow(
+            /unexpected non-dependency files.*\.github\/Cargo\.toml, src\/Cargo\.toml, crates\/a\/b\/Cargo\.toml/
+        );
+        expect(cargoRejected.calls).toContain(`resetMerge:${cargoRejected.laneRoot}`);
+    });
+
+    it('resets merge and rejects empty staged entries, renames from disallowed paths, deletions, symlinks, executables, and added manifests', () => {
+        const emptyStaged = fakePort({ listStagedEntries: () => [] });
+        expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, emptyStaged.port)).toThrow(
+            /produced no staged files/
+        );
+        expect(emptyStaged.calls).toContain(`resetMerge:${emptyStaged.laneRoot}`);
+
+        const renamedDisallowed = fakePort({
+            listStagedEntries: () => [
+                stagedEntry('crates/evil/Cargo.toml', { status: 'R100', oldPath: 'src/secret.ts' }),
+            ],
+        });
+        expect(() =>
+            relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, renamedDisallowed.port)
+        ).toThrow(/disallowed status R100/);
+        expect(renamedDisallowed.calls).toContain(`resetMerge:${renamedDisallowed.laneRoot}`);
+
+        const deletion = fakePort({
+            listStagedEntries: () => [stagedEntry('pnpm-lock.yaml', { status: 'D', newMode: '000000' })],
+        });
+        expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, deletion.port)).toThrow(
+            /disallowed status D/
+        );
+        expect(deletion.calls).toContain(`resetMerge:${deletion.laneRoot}`);
+
+        const symlink = fakePort({
+            listStagedEntries: () => [stagedEntry('pnpm-lock.yaml', { newMode: '120000' })],
+        });
+        expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, symlink.port)).toThrow(
+            /disallowed file mode 120000/
+        );
+        expect(symlink.calls).toContain(`resetMerge:${symlink.laneRoot}`);
+
+        const executable = fakePort({
+            listStagedEntries: () => [stagedEntry('pnpm-lock.yaml', { newMode: '100755' })],
+        });
+        expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, executable.port)).toThrow(
+            /disallowed file mode 100755/
+        );
+        expect(executable.calls).toContain(`resetMerge:${executable.laneRoot}`);
+
+        const addedManifest = fakePort({
+            listStagedEntries: () => [stagedEntry('package.json', { status: 'A', oldMode: '000000' })],
+        });
+        expect(() =>
+            relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, addedManifest.port)
+        ).toThrow(/only modifications are allowed/);
+        expect(addedManifest.calls).toContain(`resetMerge:${addedManifest.laneRoot}`);
+    });
+
+    it('resets merge and rejects disallowed package.json and Cargo.toml field edits during relandDependabotPr', () => {
+        const pkgScripts = fakePort({
+            listStagedEntries: () => [stagedEntry('package.json')],
+            readHeadFile: () =>
+                '{"name":"sourdaw","scripts":{"build":"vite build"},"dependencies":{"lodash":"4.17.20"}}\n',
+            readStagedFile: () =>
+                '{"name":"sourdaw","scripts":{"build":"vite build","postinstall":"evil"},"dependencies":{"lodash":"4.17.21"}}\n',
+        });
+        expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, pkgScripts.port)).toThrow(
+            /disallowed change to package\.json field scripts/
+        );
+        expect(pkgScripts.calls).toContain(`resetMerge:${pkgScripts.laneRoot}`);
+
+        const cargoBuild = fakePort({
+            listStagedEntries: () => [stagedEntry('crates/daw-dsp/Cargo.toml')],
+            readHeadFile: () => '[package]\nname = "daw-dsp"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0"\n',
+            readStagedFile: () =>
+                '[package]\nname = "daw-dsp"\nversion = "0.1.0"\nbuild = "evil.rs"\n\n[dependencies]\nserde = "1.0.1"\n',
+        });
+        expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, cargoBuild.port)).toThrow(
+            /disallowed change to Cargo field package/
+        );
+        expect(cargoBuild.calls).toContain(`resetMerge:${cargoBuild.laneRoot}`);
     });
 
     it('runs only the ecosystem prep commands matching changed files', () => {
         const rootOnly = fakePort({
-            listStagedFiles: () => ['package.json', 'pnpm-lock.yaml'],
+            listStagedEntries: () => [stagedEntry('package.json'), stagedEntry('pnpm-lock.yaml')],
         });
         relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, rootOnly.port);
         expect(rootOnly.calls).toContain(`prepRootNpm:${rootOnly.laneRoot}`);
@@ -523,7 +660,11 @@ describe('relandDependabotPr precondition and failure handling', () => {
         expect(rootOnly.calls).not.toContain(`prepCargo:${rootOnly.laneRoot}`);
 
         const serverAndCargo = fakePort({
-            listStagedFiles: () => ['server/package-lock.json', 'crates/daw-dsp/Cargo.toml', 'Cargo.lock'],
+            listStagedEntries: () => [
+                stagedEntry('server/package-lock.json'),
+                stagedEntry('crates/daw-dsp/Cargo.toml'),
+                stagedEntry('Cargo.lock'),
+            ],
         });
         relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, serverAndCargo.port);
         expect(serverAndCargo.calls).not.toContain(`prepRootNpm:${serverAndCargo.laneRoot}`);
@@ -533,7 +674,7 @@ describe('relandDependabotPr precondition and failure handling', () => {
 
     it('prepares root node_modules even on a Cargo-only bump when lane node_modules is missing', () => {
         const cargoOnly = fakePort({
-            listStagedFiles: () => ['crates/daw-dsp/Cargo.toml', 'Cargo.lock'],
+            listStagedEntries: () => [stagedEntry('crates/daw-dsp/Cargo.toml'), stagedEntry('Cargo.lock')],
             hasRootNodeModules: () => false,
         });
         relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, cargoOnly.port);
@@ -567,7 +708,262 @@ describe('relandDependabotPr precondition and failure handling', () => {
     });
 });
 
+describe('manifest field validation and raw git parsers', () => {
+    it('allows dependency-only edits in package.json and server/package.json and rejects executable or structural fields', () => {
+        const basePkg = JSON.stringify({
+            name: 'sourdaw',
+            version: '1.0.0',
+            scripts: { build: 'vite build' },
+            dependencies: { lodash: '4.17.20' },
+            devDependencies: { vitest: '3.0.0' },
+            pnpm: { overrides: { lodash: '4.17.20' }, hooks: { readPackage: 'noop' } },
+        });
+        const validPkg = JSON.stringify({
+            name: 'sourdaw',
+            version: '1.0.0',
+            scripts: { build: 'vite build' },
+            dependencies: { lodash: '4.17.21' },
+            devDependencies: { vitest: '3.0.1' },
+            optionalDependencies: { fsevents: '2.3.3' },
+            peerDependencies: { react: '^19.0.0' },
+            peerDependenciesMeta: { react: { optional: false } },
+            bundledDependencies: ['lodash'],
+            bundleDependencies: ['lodash'],
+            overrides: { lodash: '4.17.21' },
+            resolutions: { lodash: '4.17.21' },
+            pnpm: { hooks: { readPackage: 'noop' }, overrides: { lodash: '4.17.21' } },
+        });
+        expect(() => assertAllowedManifestEdit('package.json', basePkg, validPkg)).not.toThrow();
+        expect(() => assertAllowedManifestEdit('server/package.json', basePkg, validPkg)).not.toThrow();
+
+        const rejectedVariants: Array<[string, Record<string, unknown>, RegExp]> = [
+            ['scripts', { scripts: { build: 'vite build', postinstall: 'evil' } }, /field scripts/],
+            ['bin', { bin: { sourdaw: 'evil.js' } }, /field bin/],
+            ['main', { main: 'evil.js' }, /field main/],
+            ['files', { files: ['evil'] }, /field files/],
+            ['exports', { exports: './evil.js' }, /field exports/],
+            ['imports', { '#evil': './evil.js', imports: { '#a': './b.js' } }, /field/],
+            ['workspaces', { workspaces: ['evil/*'] }, /field workspaces/],
+            [
+                'pnpm.hooks',
+                { pnpm: { overrides: { lodash: '4.17.20' }, hooks: { readPackage: 'evil' } } },
+                /field pnpm\.hooks/,
+            ],
+            [
+                'pnpm.allowBuilds',
+                {
+                    pnpm: {
+                        overrides: { lodash: '4.17.20' },
+                        hooks: { readPackage: 'noop' },
+                        allowBuilds: { evil: true },
+                    },
+                },
+                /field pnpm\.allowBuilds/,
+            ],
+            [
+                'pnpm.patchedDependencies',
+                {
+                    pnpm: {
+                        overrides: { lodash: '4.17.20' },
+                        hooks: { readPackage: 'noop' },
+                        patchedDependencies: { evil: 'evil.patch' },
+                    },
+                },
+                /field pnpm\.patchedDependencies/,
+            ],
+        ];
+        for (const [_name, patch, pattern] of rejectedVariants) {
+            const mutated = JSON.stringify({ ...JSON.parse(basePkg), ...patch });
+            expect(() => assertAllowedManifestEdit('package.json', basePkg, mutated)).toThrow(pattern);
+        }
+
+        const duplicateKeyPkg = '{"dependencies":{"a":"1"},"dependencies":{"a":"2"}}';
+        expect(() => assertAllowedManifestEdit('package.json', basePkg, duplicateKeyPkg)).toThrow(/duplicate key/);
+    });
+
+    it('allows dependency-only edits in Cargo.toml and crates/*/Cargo.toml and rejects non-dependency tables', () => {
+        const baseCargo = [
+            '[workspace]',
+            'members = ["crates/daw-dsp"]',
+            'resolver = "2"',
+            '[workspace.package]',
+            'license = "Apache-2.0"',
+            '[workspace.dependencies]',
+            'serde = "1.0.200"',
+            '',
+            '[package]',
+            'name = "daw-dsp"',
+            'version = "0.1.0"',
+            'build = "build.rs"',
+            '',
+            '[dependencies]',
+            'serde = "1.0.200"',
+            '',
+            '[dev_dependencies]',
+            'proptest = "1.0.0"',
+            '',
+            '[features]',
+            'default = []',
+            '',
+            '[target."cfg(unix)".dependencies]',
+            'libc = "0.2.150"',
+            '',
+            '[target."cfg(unix)"]',
+            'runner = "qemu"',
+        ].join('\n');
+
+        const validCargo = [
+            '[workspace]',
+            'members = ["crates/daw-dsp"]',
+            'resolver = "2"',
+            '[workspace.package]',
+            'license = "Apache-2.0"',
+            '[workspace.dependencies]',
+            'serde = "1.0.210"',
+            '',
+            '[package]',
+            'name = "daw-dsp"',
+            'version = "0.1.0"',
+            'build = "build.rs"',
+            '',
+            '[dependencies]',
+            'serde = "1.0.210"',
+            '',
+            '[dev-dependencies]',
+            'proptest = "1.1.0"',
+            '',
+            '[build-dependencies]',
+            'cc = "1.0.90"',
+            '',
+            '[patch.crates-io]',
+            'serde = { path = "vendor/serde" }',
+            '',
+            '[replace]',
+            '"foo:0.1.0" = { path = "vendor/foo" }',
+            '',
+            '[features]',
+            'default = []',
+            '',
+            '[target."cfg(unix)".dependencies]',
+            'libc = "0.2.155"',
+            '[target."cfg(unix)".dev-dependencies]',
+            'nix = "0.29.0"',
+            '[target."cfg(unix)".build_dependencies]',
+            'pkg-config = "0.3.30"',
+            '',
+            '[target."cfg(unix)"]',
+            'runner = "qemu"',
+        ].join('\n');
+
+        expect(() => assertAllowedManifestEdit('Cargo.toml', baseCargo, validCargo)).not.toThrow();
+        expect(() => assertAllowedManifestEdit('crates/daw-dsp/Cargo.toml', baseCargo, validCargo)).not.toThrow();
+
+        const rejectedCargoEdits: Array<[string, string, RegExp]> = [
+            ['package.build', baseCargo.replace('build = "build.rs"', 'build = "evil.rs"'), /Cargo field package/],
+            ['features', baseCargo.replace('default = []', 'default = ["evil"]'), /Cargo field features/],
+            ['lib', `${baseCargo}\n[lib]\nproc-macro = true\n`, /Cargo field lib/],
+            ['bin', `${baseCargo}\n[[bin]]\nname = "evil"\n`, /Cargo field bin/],
+            ['profile', `${baseCargo}\n[profile.release]\nlto = true\n`, /Cargo field profile/],
+            ['lints', `${baseCargo}\n[lints.rust]\nunsafe_code = "allow"\n`, /Cargo field lints/],
+            [
+                'workspace.members',
+                baseCargo.replace('members = ["crates/daw-dsp"]', 'members = ["crates/daw-dsp", "crates/evil"]'),
+                /Cargo field workspace\.members/,
+            ],
+            [
+                'workspace.package',
+                baseCargo.replace('license = "Apache-2.0"', 'license = "MIT"'),
+                /Cargo field workspace\.package/,
+            ],
+            [
+                'target.runner',
+                baseCargo.replace('runner = "qemu"', 'runner = "evil"'),
+                /Cargo field target\..*\.runner/,
+            ],
+        ];
+        for (const [_label, mutated, pattern] of rejectedCargoEdits) {
+            expect(() => assertAllowedManifestEdit('crates/daw-dsp/Cargo.toml', baseCargo, mutated)).toThrow(pattern);
+        }
+
+        expect(() => assertAllowedManifestEdit('Cargo.toml', baseCargo, '[package\nbad =')).toThrow(
+            /unparseable Cargo manifest/
+        );
+    });
+
+    it('parses raw staged diff entries and rejects malformed or truncated records', () => {
+        const raw = [
+            `:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} M`,
+            'package.json',
+            `:000000 120000 ${'0'.repeat(40)} ${'c'.repeat(40)} A`,
+            'evil-link',
+            `:100644 000000 ${'d'.repeat(40)} ${'0'.repeat(40)} D`,
+            'pnpm-lock.yaml',
+            `:100644 100644 ${'e'.repeat(40)} ${'f'.repeat(40)} R100`,
+            'src/secret.ts',
+            'crates/evil/Cargo.toml',
+            `:100644 100644 ${'1'.repeat(40)} ${'2'.repeat(40)} C095`,
+            'Cargo.toml',
+            'crates/copy/Cargo.toml',
+            '',
+        ].join('\0');
+
+        expect(parseRawStagedEntries('')).toEqual([]);
+        expect(parseRawStagedEntries(raw)).toEqual([
+            { oldMode: '100644', newMode: '100644', status: 'M', path: 'package.json' },
+            { oldMode: '000000', newMode: '120000', status: 'A', path: 'evil-link' },
+            { oldMode: '100644', newMode: '000000', status: 'D', path: 'pnpm-lock.yaml' },
+            {
+                oldMode: '100644',
+                newMode: '100644',
+                status: 'R100',
+                oldPath: 'src/secret.ts',
+                path: 'crates/evil/Cargo.toml',
+            },
+            {
+                oldMode: '100644',
+                newMode: '100644',
+                status: 'C095',
+                oldPath: 'Cargo.toml',
+                path: 'crates/copy/Cargo.toml',
+            },
+        ]);
+
+        expect(() =>
+            parseRawStagedEntries(`:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} M\0package.json`)
+        ).toThrow(/missing NUL terminator/);
+        expect(() => parseRawStagedEntries('bad-metadata\0package.json\0')).toThrow(/unreadable staged diff metadata/);
+        expect(() => parseRawStagedEntries(`:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} M\0`)).toThrow(
+            /truncated staged diff entry/
+        );
+        expect(() =>
+            parseRawStagedEntries(`:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} R100\0old.txt\0`)
+        ).toThrow(/truncated staged rename\/copy entry/);
+    });
+
+    it('parses git status porcelain entries including renames, copies, and malformed lines', () => {
+        expect(
+            parsePorcelainStatusPaths(' M package.json\0R  new-name.ts\0old-name.ts\0C  copied.ts\0source.ts\0')
+        ).toEqual(['copied.ts', 'new-name.ts', 'old-name.ts', 'package.json', 'source.ts']);
+        expect(() => parsePorcelainStatusPaths('bad\0')).toThrow(/unreadable git status entry/);
+        expect(() => parsePorcelainStatusPaths('MMno-space\0')).toThrow(/unreadable git status entry/);
+    });
+});
+
 describe('runCli', () => {
+    it('executes relandDependabotPr and returns 0 on valid args with custom cwd', () => {
+        const { port, calls } = fakePort();
+        const createPort = vi.fn(() => port);
+        const exitCode = runCli(
+            ['5432', '--model', 'glm-5.3', '--type', 'fix', '--slug', 'custom-slug'],
+            createPort,
+            '/custom/cwd'
+        );
+
+        expect(exitCode).toBe(0);
+        expect(createPort).toHaveBeenCalledWith('/custom/cwd');
+        expect(calls.some((call) => call.startsWith('commit:') && call.includes('fix(deps):'))).toBe(true);
+    });
+
     it('prints usage and exits 0 on --help without constructing a port', () => {
         const logs: string[] = [];
         const logSpy = vi
@@ -598,7 +994,7 @@ describe('runCli', () => {
 });
 
 describe('shellPort contracts and repository hygiene', () => {
-    it('wires package.json lane:reland-dependabot and keeps scripts/relandDependabotPr.ts free of literal URLs', () => {
+    it('wires package.json lane:reland-dependabot and keeps dependabot reland scripts free of literal URLs', () => {
         const pkgRaw: unknown = JSON.parse(readFileSync(join(REPOSITORY_ROOT, 'package.json'), 'utf8'));
         if (typeof pkgRaw !== 'object' || pkgRaw === null || !('scripts' in pkgRaw)) {
             throw new Error('package.json is missing scripts');
@@ -609,8 +1005,14 @@ describe('shellPort contracts and repository hygiene', () => {
         }
         expect(Reflect.get(scripts, 'lane:reland-dependabot')).toBe('node scripts/relandDependabotPr.ts');
 
-        const source = readFileSync(join(REPOSITORY_ROOT, 'scripts/relandDependabotPr.ts'), 'utf8');
-        expect(source).not.toMatch(/https?:\/\//i);
+        for (const relativePath of [
+            'scripts/relandDependabotPr.ts',
+            'scripts/relandDependabotPort.ts',
+            'scripts/relandDependabotManifests.ts',
+        ]) {
+            const source = readFileSync(join(REPOSITORY_ROOT, relativePath), 'utf8');
+            expect(source).not.toMatch(/https?:\/\//i);
+        }
     });
 
     it('queries read-only gh api for the required repository and rejects malformed JSON', () => {
@@ -729,6 +1131,124 @@ describe('shellPort contracts and repository hygiene', () => {
 
         failRestamp = true;
         expect(port.restampDependencyBump('/lane/path')).toEqual({ ok: false, output: 'unproven npm license' });
+    });
+
+    it('routes prepareRootNpm, prepareServerNpm, and prepareCargo through resourceGuard in lanePath', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-reland-prep-')));
+        scratchRoots.push(root);
+        execFileSync('git', ['init', '-b', 'main'], { cwd: root });
+
+        const runCalls: Array<{ command: string; args: string[]; cwd?: string }> = [];
+        const port = shellPort(
+            (command, args) => {
+                if (command === 'git' && args[0] === 'rev-parse' && args[1] === '--git-common-dir') {
+                    return join(root, '.git');
+                }
+                return '';
+            },
+            (command, args, options) => {
+                runCalls.push({ command, args, cwd: options?.cwd });
+            },
+            root
+        );
+
+        port.prepareRootNpm('/lane/path');
+        port.prepareServerNpm('/lane/path');
+        port.prepareCargo('/lane/path');
+
+        expect(runCalls).toEqual([
+            {
+                command: 'node',
+                args: [
+                    'scripts/resourceGuard.ts',
+                    '--profile',
+                    'focused',
+                    '--max-rss-mib',
+                    '2304',
+                    '--',
+                    'pnpm',
+                    'install',
+                    '--frozen-lockfile',
+                    '--ignore-scripts',
+                ],
+                cwd: '/lane/path',
+            },
+            {
+                command: 'node',
+                args: [
+                    'scripts/resourceGuard.ts',
+                    '--profile',
+                    'focused',
+                    '--max-rss-mib',
+                    '2048',
+                    '--',
+                    'npm',
+                    '--prefix',
+                    'server',
+                    'ci',
+                    '--ignore-scripts',
+                ],
+                cwd: '/lane/path',
+            },
+            {
+                command: 'node',
+                args: [
+                    'scripts/resourceGuard.ts',
+                    '--profile',
+                    'focused',
+                    '--max-rss-mib',
+                    '2048',
+                    '--',
+                    'cargo',
+                    'fetch',
+                    '--locked',
+                ],
+                cwd: '/lane/path',
+            },
+        ]);
+    });
+
+    it('executes real default shellPort hasDiff and restampDependencyBump without mocked run', () => {
+        const repo = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-reland-real-shell-')));
+        scratchRoots.push(repo);
+        const gitEnv: NodeJS.ProcessEnv = {
+            ...githubAuthorizationGitEnv(),
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_AUTHOR_NAME: 'Fixture',
+            GIT_AUTHOR_EMAIL: 'fixture@example.test',
+            GIT_COMMITTER_NAME: 'Fixture',
+            GIT_COMMITTER_EMAIL: 'fixture@example.test',
+        };
+        const gitAt = (args: string[]) =>
+            execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: gitEnv }).trim();
+
+        gitAt(['init', '-b', 'main']);
+        writeFixtureFile(repo, 'README.md', 'base\n');
+        gitAt(['add', 'README.md']);
+        gitAt(['commit', '-m', 'chore: base']);
+        const baseSha = gitAt(['rev-parse', 'HEAD']);
+
+        writeFixtureFile(repo, 'README.md', 'changed\n');
+        gitAt(['add', 'README.md']);
+        gitAt(['commit', '-m', 'chore: changed']);
+        const headSha = gitAt(['rev-parse', 'HEAD']);
+
+        writeFixtureFile(repo, 'scripts/restampDependencyBump.ts', 'console.log("restamped ok");\n');
+        const port = shellPort(undefined, undefined, repo);
+
+        expect(port.hasDiff(repo, baseSha, baseSha)).toBe(false);
+        expect(port.hasDiff(repo, baseSha, headSha)).toBe(true);
+        expect(port.restampDependencyBump(repo)).toEqual({ ok: true, output: 'restamped ok\n' });
+
+        writeFixtureFile(
+            repo,
+            'scripts/restampDependencyBump.ts',
+            'console.error("unproven npm license for evil-pkg");\nprocess.exit(1);\n'
+        );
+        const failed = port.restampDependencyBump(repo);
+        expect(failed.ok).toBe(false);
+        expect(failed.output).toContain('unproven npm license for evil-pkg');
     });
 });
 
@@ -896,5 +1416,240 @@ describe('real local git repository integration', () => {
         expect(logs.join('\n')).toContain(result.commitSha);
         expect(logs.join('\n')).toContain('pnpm lane:publish');
         expect(logs.join('\n')).toContain('pnpm pr:supersede 5432');
+    }, 20_000);
+
+    it('rejects symlinks, executables, and disallowed manifest edits in real git and leaves the lane reset cleanly', () => {
+        const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-reland-guard-git-')));
+        scratchRoots.push(workspace);
+        const remote = join(workspace, 'origin.git');
+        const primary = join(workspace, 'primary');
+        const badSymlinkWork = join(workspace, 'bad-symlink');
+        const badExecWork = join(workspace, 'bad-exec');
+        const badPkgWork = join(workspace, 'bad-pkg');
+        const badCargoWork = join(workspace, 'bad-cargo');
+
+        const baseGitEnv: NodeJS.ProcessEnv = {
+            ...githubAuthorizationGitEnv(),
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+        };
+        const gitEnv: NodeJS.ProcessEnv = {
+            ...baseGitEnv,
+            GIT_AUTHOR_NAME: 'Fixture',
+            GIT_AUTHOR_EMAIL: 'fixture@example.test',
+            GIT_COMMITTER_NAME: 'Fixture',
+            GIT_COMMITTER_EMAIL: 'fixture@example.test',
+        };
+        const gitAt = (cwd: string, args: string[]) =>
+            execFileSync('git', args, { cwd, encoding: 'utf8', env: gitEnv }).trim();
+
+        execFileSync('git', ['init', '--bare', '-b', 'main', remote], { env: gitEnv });
+        execFileSync('git', ['clone', remote, primary], { env: gitEnv });
+        writeFixtureFile(primary, '.gitignore', '.agents/worktrees/\n');
+        writeFixtureFile(
+            primary,
+            'package.json',
+            '{"name":"sourdaw","scripts":{"build":"vite build"},"dependencies":{"lodash":"4.17.20"}}\n'
+        );
+        writeFixtureFile(
+            primary,
+            'Cargo.toml',
+            '[package]\nname = "sourdaw"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0"\n'
+        );
+        writeFixtureFile(primary, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
+        gitAt(primary, ['add', '.']);
+        gitAt(primary, ['commit', '-m', 'chore: base']);
+        gitAt(primary, ['push', 'origin', 'main']);
+
+        // 1. Symlink added at Cargo.lock
+        execFileSync('git', ['clone', remote, badSymlinkWork], { env: gitEnv });
+        symlinkSync('/etc/passwd', join(badSymlinkWork, 'Cargo.lock'));
+        gitAt(badSymlinkWork, ['add', 'Cargo.lock']);
+        gitAt(badSymlinkWork, ['commit', '-m', 'Bump cargo']);
+        const symlinkSha = gitAt(badSymlinkWork, ['rev-parse', 'HEAD']);
+        gitAt(badSymlinkWork, ['push', 'origin', 'HEAD:refs/pull/5501/head']);
+
+        // 2. Executable bit on pnpm-lock.yaml
+        execFileSync('git', ['clone', remote, badExecWork], { env: gitEnv });
+        writeFixtureFile(badExecWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n# exec\n');
+        chmodSync(join(badExecWork, 'pnpm-lock.yaml'), 0o755);
+        gitAt(badExecWork, ['add', 'pnpm-lock.yaml']);
+        gitAt(badExecWork, ['commit', '-m', 'Bump lodash']);
+        const execSha = gitAt(badExecWork, ['rev-parse', 'HEAD']);
+        gitAt(badExecWork, ['push', 'origin', 'HEAD:refs/pull/5502/head']);
+
+        // 3. Disallowed package.json scripts.postinstall edit
+        execFileSync('git', ['clone', remote, badPkgWork], { env: gitEnv });
+        writeFixtureFile(
+            badPkgWork,
+            'package.json',
+            '{"name":"sourdaw","scripts":{"build":"vite build","postinstall":"evil"},"dependencies":{"lodash":"4.17.21"}}\n'
+        );
+        gitAt(badPkgWork, ['add', 'package.json']);
+        gitAt(badPkgWork, ['commit', '-m', 'Bump lodash']);
+        const badPkgSha = gitAt(badPkgWork, ['rev-parse', 'HEAD']);
+        gitAt(badPkgWork, ['push', 'origin', 'HEAD:refs/pull/5503/head']);
+
+        // 4. Disallowed Cargo.toml [package].build edit
+        execFileSync('git', ['clone', remote, badCargoWork], { env: gitEnv });
+        writeFixtureFile(
+            badCargoWork,
+            'Cargo.toml',
+            '[package]\nname = "sourdaw"\nversion = "0.1.0"\nbuild = "evil.rs"\n\n[dependencies]\nserde = "1.0.1"\n'
+        );
+        gitAt(badCargoWork, ['add', 'Cargo.toml']);
+        gitAt(badCargoWork, ['commit', '-m', 'Bump serde']);
+        const badCargoSha = gitAt(badCargoWork, ['rev-parse', 'HEAD']);
+        gitAt(badCargoWork, ['push', 'origin', 'HEAD:refs/pull/5504/head']);
+
+        const mapRemoteArgs = (args: string[]) => args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+        const baseShellPort = shellPort(
+            (command, args, options) => {
+                const output = execFileSync('git', mapRemoteArgs(args), {
+                    cwd: options?.cwd ?? primary,
+                    encoding: 'utf8',
+                    env: { ...gitEnv, ...options?.env },
+                });
+                return options?.trim === false ? output : output.trim();
+            },
+            (command, args, options) => {
+                execFileSync('git', mapRemoteArgs(args), {
+                    cwd: options?.cwd ?? primary,
+                    encoding: 'utf8',
+                    env: { ...gitEnv, ...options?.env },
+                });
+            },
+            primary
+        );
+
+        const cases: Array<[number, string, string, RegExp]> = [
+            [5501, 'dependabot-5501-symlink', symlinkSha, /disallowed file mode 120000/],
+            [5502, 'dependabot-5502-exec', execSha, /disallowed file mode 100755/],
+            [5503, 'dependabot-5503-pkg', badPkgSha, /disallowed change to package\.json field scripts/],
+            [5504, 'dependabot-5504-cargo', badCargoSha, /disallowed change to Cargo field package/],
+        ];
+        for (const [prNumber, slug, headSha, expected] of cases) {
+            const port: RelandDependabotPort = {
+                ...baseShellPort,
+                inspectPullRequest: () => sampleDependabotPr({ number: prNumber, headSha }),
+                prepareRootNpm: () => undefined,
+                prepareServerNpm: () => undefined,
+                prepareCargo: () => undefined,
+                restampDependencyBump: () => ({ ok: true, output: '' }),
+                checkReleaseInventory: () => undefined,
+                commitChanges: () => 'f'.repeat(40),
+                log: () => undefined,
+            };
+            expect(() => relandDependabotPr({ prNumber, model: 'glm-5.3', type: 'build', slug }, port)).toThrow(
+                expected
+            );
+            const lanePath = join(primary, '.agents', 'worktrees', `build--${slug}`);
+            expect(gitAt(lanePath, ['status', '--porcelain'])).toBe('');
+        }
+    }, 20_000);
+
+    it('isolates baseShellPort.fetchPullRequestHead and listStagedEntries from ambient GIT_* and GIT_CONFIG_GLOBAL overrides', () => {
+        const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-reland-env-iso-')));
+        scratchRoots.push(workspace);
+        const remote = join(workspace, 'origin.git');
+        const primary = join(workspace, 'primary');
+        const dependabotWork = join(workspace, 'dependabot-work');
+        const poisonedRepo = join(workspace, 'poisoned-repo');
+        const poisonedConfig = join(workspace, 'poisoned.gitconfig');
+
+        const cleanEnv: NodeJS.ProcessEnv = {
+            ...githubAuthorizationGitEnv(),
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_AUTHOR_NAME: 'Fixture',
+            GIT_AUTHOR_EMAIL: 'fixture@example.test',
+            GIT_COMMITTER_NAME: 'Fixture',
+            GIT_COMMITTER_EMAIL: 'fixture@example.test',
+        };
+        const gitAt = (cwd: string, args: string[]) =>
+            execFileSync('git', args, { cwd, encoding: 'utf8', env: cleanEnv }).trim();
+
+        execFileSync('git', ['init', '--bare', '-b', 'main', remote], { env: cleanEnv });
+        execFileSync('git', ['clone', remote, primary], { env: cleanEnv });
+        writeFixtureFile(primary, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
+        gitAt(primary, ['add', 'pnpm-lock.yaml']);
+        gitAt(primary, ['commit', '-m', 'chore: base']);
+        gitAt(primary, ['push', 'origin', 'main']);
+
+        execFileSync('git', ['clone', remote, dependabotWork], { env: cleanEnv });
+        writeFixtureFile(dependabotWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n# bumped\n');
+        gitAt(dependabotWork, ['add', 'pnpm-lock.yaml']);
+        gitAt(dependabotWork, ['commit', '-m', 'Bump lodash']);
+        const headSha = gitAt(dependabotWork, ['rev-parse', 'HEAD']);
+        gitAt(dependabotWork, ['push', 'origin', 'HEAD:refs/pull/5600/head']);
+
+        // Poisoned repository and global gitconfig with broken insteadOf and failing credential helper.
+        execFileSync('git', ['init', '-b', 'main', poisonedRepo], { env: cleanEnv });
+        writeFixtureFile(poisonedRepo, 'POISONED.txt', 'poisoned\n');
+        gitAt(poisonedRepo, ['add', 'POISONED.txt']);
+        gitAt(poisonedRepo, ['commit', '-m', 'poisoned']);
+        writeFixtureFile(poisonedRepo, 'STAGED_POISON.txt', 'staged-poison\n');
+        gitAt(poisonedRepo, ['add', 'STAGED_POISON.txt']);
+
+        writeFixtureFile(
+            workspace,
+            'poisoned.gitconfig',
+            [
+                '[url "/nonexistent-poisoned-remote/"]',
+                `\tinsteadOf = ${remote}`,
+                `[credential "${GITHUB_HTTPS_REMOTE.slice(0, GITHUB_HTTPS_REMOTE.indexOf('/jcosta33'))}"]`,
+                '\thelper = !false',
+            ].join('\n')
+        );
+
+        const mapRemoteArgs = (args: string[]) => args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+        // Deliberately do NOT mask ambient env in this wrapper so options.env isolation is genuinely exercised.
+        const baseShellPort = shellPort(
+            (_command, args, options) => {
+                const output = execFileSync('git', mapRemoteArgs(args), {
+                    cwd: options?.cwd ?? primary,
+                    encoding: 'utf8',
+                    env: options?.env,
+                });
+                return options?.trim === false ? output : output.trim();
+            },
+            (_command, args, options) => {
+                execFileSync('git', mapRemoteArgs(args), {
+                    cwd: options?.cwd ?? primary,
+                    encoding: 'utf8',
+                    env: options?.env,
+                });
+            },
+            primary
+        );
+
+        writeFixtureFile(primary, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n# lane-staged\n');
+        gitAt(primary, ['add', 'pnpm-lock.yaml']);
+
+        const saved = {
+            GIT_COMMON_DIR: process.env.GIT_COMMON_DIR,
+            GIT_DIR: process.env.GIT_DIR,
+            GIT_WORK_TREE: process.env.GIT_WORK_TREE,
+            GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+        };
+        try {
+            process.env.GIT_COMMON_DIR = join(poisonedRepo, '.git');
+            process.env.GIT_DIR = join(poisonedRepo, '.git');
+            process.env.GIT_WORK_TREE = poisonedRepo;
+            process.env.GIT_CONFIG_GLOBAL = poisonedConfig;
+
+            expect(() => baseShellPort.fetchPullRequestHead(primary, 5600, headSha)).not.toThrow();
+            expect(baseShellPort.listStagedEntries(primary)).toEqual([
+                expect.objectContaining({ status: 'M', newMode: '100644', path: 'pnpm-lock.yaml' }),
+            ]);
+        } finally {
+            for (const [key, value] of Object.entries(saved)) {
+                if (value === undefined) {
+                    delete process.env[key];
+                } else {
+                    process.env[key] = value;
+                }
+            }
+        }
     }, 20_000);
 });
