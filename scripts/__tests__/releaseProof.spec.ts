@@ -206,6 +206,12 @@ function writeJson(path: string, value: unknown): void {
     write(path, `${JSON.stringify(value, null, 4)}\n`);
 }
 
+function assertObject(value: unknown): asserts value is Record<string, unknown> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error('expected a JSON object');
+    }
+}
+
 function git(repository: string, args: readonly string[]): string {
     return execFileSync('git', [...args], { cwd: repository, encoding: 'utf8' }).trim();
 }
@@ -1526,9 +1532,13 @@ describe('release proof', { timeout: 30_000 }, () => {
         await assemble(fixture, runner);
         expect(await validate(fixture)).toBe('');
         const manifestPath = join(fixture.candidate, 'desktop/desktop-contents-manifest.json');
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
-        const receipt = manifest.buildReceipt as Record<string, unknown>;
-        delete (receipt.rendererFiles as Record<string, string>)['wasm/example.d.ts'];
+        const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        assertObject(manifest);
+        const receipt = manifest.buildReceipt;
+        assertObject(receipt);
+        const rendererFiles = receipt.rendererFiles;
+        assertObject(rendererFiles);
+        delete rendererFiles['wasm/example.d.ts'];
         writeJson(manifestPath, manifest);
         refreshProofHash(fixture, 'contentsManifestSha256', 'desktop/desktop-contents-manifest.json');
         expect(await validate(fixture)).toContain(
