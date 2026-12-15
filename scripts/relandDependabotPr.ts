@@ -1,27 +1,9 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import {
-    GITHUB_HTTPS_REMOTE,
-    REQUIRED_BASE_BRANCH,
-    REQUIRED_REPOSITORY,
-    parseJson,
-    resolvePrimaryRoot,
-    spawnCapture,
-    spawnRun,
-    tokenFreeGitEnv,
-    trustedChildExecutable,
-} from './githubAppIdentity.ts';
-import {
-    AUTHOR_MODEL_RULE,
-    normalizeAuthorModel,
-    openLane,
-    shellPort as openLaneShellPort,
-    type OpenLanePort,
-} from './openLane.ts';
+import { REQUIRED_BASE_BRANCH, REQUIRED_REPOSITORY, spawnCapture, spawnRun } from './githubAppIdentity.ts';
+import { AUTHOR_MODEL_RULE, normalizeAuthorModel, openLane } from './openLane.ts';
 import {
     MAX_LANE_BRANCH_LENGTH,
     PR_STATE,
@@ -31,8 +13,17 @@ import {
     fail,
     laneBranchName,
 } from './prContract.ts';
-import type { RestampResult } from './restampDependencyBump.ts';
-import { createIsolatedGitDirectory, releaseIsolatedGitDirectory } from './tokenBearingChildPlacement.ts';
+import { shellPort } from './relandDependabotPort.ts';
+
+import type { DependabotPullRequest, RelandDependabotPort } from './relandDependabotPort.ts';
+
+export {
+    parsePorcelainStatusPaths,
+    parsePullRequestRestPayload,
+    shellPort,
+    type DependabotPullRequest,
+    type RelandDependabotPort,
+} from './relandDependabotPort.ts';
 
 export const RELAND_DEPENDABOT_TYPES = ['build', 'fix'] as const;
 export type RelandDependabotType = (typeof RELAND_DEPENDABOT_TYPES)[number];
@@ -46,7 +37,6 @@ const DEPENDABOT_BRANCH_PREFIX = 'dependabot/';
 const MAX_COMMIT_SUBJECT_LENGTH = 100;
 const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/;
 const SHA1_HEX_PATTERN = /^[0-9a-f]{40}$/;
-const GIT_HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const COMMIT_MSG_CONVENTIONAL_PATTERN =
     /^(?:feat|fix|chore|docs|test|refactor|perf|build|ci)(?:\([a-z0-9,._/-]+\))?!?: .+/u;
 
@@ -57,19 +47,6 @@ const ALLOWED_DEPENDENCY_FILE_PATTERNS = [
     /(?:^|\/)Cargo\.toml$/,
     /^Cargo\.lock$/,
 ] as const;
-
-export type DependabotPullRequest = {
-    number: number;
-    title: string;
-    state: string;
-    mergedAt: string | null;
-    baseRepo: string;
-    baseRef: string;
-    headRef: string;
-    headSha: string;
-    authorLogin: string;
-    authorType: string;
-};
 
 export type ParsedRelandDependabotArgs =
     | { help: true }
@@ -99,36 +76,19 @@ export type RelandDependabotResult = {
     changedFiles: string[];
 };
 
-export type RelandDependabotPort = {
-    inspectPullRequest: (prNumber: number) => DependabotPullRequest;
-    openLanePort: OpenLanePort;
-    fetchPullRequestHead: (lanePath: string, prNumber: number, expectedHeadSha: string) => void;
-    resolveMergeBase: (lanePath: string, headSha: string) => string;
-    hasDiff: (lanePath: string, mergeBase: string, headSha: string) => boolean;
-    listNonMergeCommits: (lanePath: string, mergeBase: string, headSha: string) => string[];
-    cherryPickNoCommit: (lanePath: string, commits: readonly string[]) => void;
-    resetMerge: (lanePath: string) => void;
-    listStagedFiles: (lanePath: string) => string[];
-    hasRootNodeModules: (lanePath: string) => boolean;
-    prepareRootNpm: (lanePath: string) => void;
-    prepareServerNpm: (lanePath: string) => void;
-    prepareCargo: (lanePath: string) => void;
-    restampDependencyBump: (lanePath: string) => RestampResult;
-    checkReleaseInventory: (lanePath: string) => void;
-    listChangedFiles: (lanePath: string) => string[];
-    commitChanges: (lanePath: string, paths: readonly string[], subject: string) => string;
-    log: (message: string) => void;
+type ArgAccumulator = {
+    prNumber?: number;
+    model?: string;
+    type?: RelandDependabotType;
+    slug?: string;
+    path?: string;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function assertRelandType(value: string): RelandDependabotType {
     if (value === 'build' || value === 'fix') {
         return value;
     }
-    fail(`--type must be build or fix, got ${JSON.stringify(value)}`);
+    return fail(`--type must be build or fix, got ${JSON.stringify(value)}`);
 }
 
 function parsePositivePullRequestNumber(token: string): number {
@@ -142,6 +102,67 @@ function parsePositivePullRequestNumber(token: string): number {
     return parsed;
 }
 
+function requireFlagToken(
+    args: readonly string[],
+    index: number,
+    flag: string,
+    existing: unknown,
+    missingMessage: string
+): string {
+    if (existing !== undefined) {
+        fail(`duplicate ${flag} (${RELAND_DEPENDABOT_USAGE})`);
+    }
+    const token = args[index + 1];
+    if (token === undefined || token.startsWith('--')) {
+        fail(missingMessage);
+    }
+    return token;
+}
+
+function applyOption(args: readonly string[], index: number, acc: ArgAccumulator): boolean {
+    const arg = args[index];
+    if (arg === '--model') {
+        const token = requireFlagToken(
+            args,
+            index,
+            '--model',
+            acc.model,
+            `--model requires the authoring model (${AUTHOR_MODEL_RULE})`
+        );
+        acc.model = normalizeAuthorModel(token);
+        return true;
+    }
+    if (arg === '--type') {
+        const token = requireFlagToken(args, index, '--type', acc.type, '--type requires build or fix');
+        acc.type = assertRelandType(token);
+        return true;
+    }
+    if (arg === '--slug') {
+        const token = requireFlagToken(
+            args,
+            index,
+            '--slug',
+            acc.slug,
+            '--slug requires a lowercase [a-z0-9-]+ lane slug'
+        );
+        assertLaneSlug(token);
+        acc.slug = token;
+        return true;
+    }
+    if (arg === '--path') {
+        if (acc.path !== undefined) {
+            fail(`duplicate --path (${RELAND_DEPENDABOT_USAGE})`);
+        }
+        const token = args[index + 1];
+        if (token === undefined || !isAbsolute(token)) {
+            fail('--path requires an absolute checkout path');
+        }
+        acc.path = token;
+        return true;
+    }
+    return false;
+}
+
 export function parseRelandDependabotArgs(args: readonly string[]): ParsedRelandDependabotArgs {
     if (args.includes('--help')) {
         if (args.length !== 1 || args[0] !== '--help') {
@@ -153,95 +174,50 @@ export function parseRelandDependabotArgs(args: readonly string[]): ParsedReland
         fail(RELAND_DEPENDABOT_USAGE);
     }
 
-    let prNumber: number | undefined;
-    let model: string | undefined;
-    let type: RelandDependabotType | undefined;
-    let slug: string | undefined;
-    let path: string | undefined;
-
+    const acc: ArgAccumulator = {};
     for (let index = 0; index < args.length; index += 1) {
         const arg = args[index];
         if (arg === undefined) {
             continue;
         }
-        if (arg === '--model') {
-            if (model !== undefined) {
-                fail(`duplicate --model (${RELAND_DEPENDABOT_USAGE})`);
-            }
-            const token = args[index + 1];
-            if (token === undefined || token.startsWith('--')) {
-                fail(`--model requires the authoring model (${AUTHOR_MODEL_RULE})`);
-            }
-            model = normalizeAuthorModel(token);
-            index += 1;
-            continue;
-        }
-        if (arg === '--type') {
-            if (type !== undefined) {
-                fail(`duplicate --type (${RELAND_DEPENDABOT_USAGE})`);
-            }
-            const token = args[index + 1];
-            if (token === undefined || token.startsWith('--')) {
-                fail('--type requires build or fix');
-            }
-            type = assertRelandType(token);
-            index += 1;
-            continue;
-        }
-        if (arg === '--slug') {
-            if (slug !== undefined) {
-                fail(`duplicate --slug (${RELAND_DEPENDABOT_USAGE})`);
-            }
-            const token = args[index + 1];
-            if (token === undefined || token.startsWith('--')) {
-                fail('--slug requires a lowercase [a-z0-9-]+ lane slug');
-            }
-            assertLaneSlug(token);
-            slug = token;
-            index += 1;
-            continue;
-        }
-        if (arg === '--path') {
-            if (path !== undefined) {
-                fail(`duplicate --path (${RELAND_DEPENDABOT_USAGE})`);
-            }
-            const token = args[index + 1];
-            if (token === undefined || !isAbsolute(token)) {
-                fail('--path requires an absolute checkout path');
-            }
-            path = token;
+        if (applyOption(args, index, acc)) {
             index += 1;
             continue;
         }
         if (arg.startsWith('-')) {
             fail(`unknown option: ${arg}`);
         }
-        if (prNumber !== undefined) {
+        if (acc.prNumber !== undefined) {
             fail(`unexpected argument: ${arg} (${RELAND_DEPENDABOT_USAGE})`);
         }
-        prNumber = parsePositivePullRequestNumber(arg);
+        acc.prNumber = parsePositivePullRequestNumber(arg);
     }
 
-    if (prNumber === undefined) {
+    if (acc.prNumber === undefined) {
         fail(`<pr-number> is required (${RELAND_DEPENDABOT_USAGE})`);
     }
-    if (model === undefined) {
+    if (acc.model === undefined) {
         fail(`--model is required: ${AUTHOR_MODEL_RULE}`);
     }
 
-    const effectiveType = type ?? 'build';
-    if (slug !== undefined) {
-        laneBranchName(effectiveType, undefined, slug);
+    const effectiveType = acc.type ?? 'build';
+    if (acc.slug !== undefined) {
+        laneBranchName(effectiveType, undefined, acc.slug);
     }
 
-    return {
+    const result: ParsedRelandDependabotArgs = {
         help: false,
-        prNumber,
-        model,
+        prNumber: acc.prNumber,
+        model: acc.model,
         type: effectiveType,
-        ...(slug !== undefined && { slug }),
-        ...(path !== undefined && { path }),
     };
+    if (acc.slug !== undefined) {
+        result.slug = acc.slug;
+    }
+    if (acc.path !== undefined) {
+        result.path = acc.path;
+    }
+    return result;
 }
 
 export function deriveDependabotLaneSlug(
@@ -249,17 +225,21 @@ export function deriveDependabotLaneSlug(
     headRefName: string,
     type: RelandDependabotType = 'build'
 ): string {
-    const trimmedHead = headRefName.startsWith(DEPENDABOT_BRANCH_PREFIX)
-        ? headRefName.slice(DEPENDABOT_BRANCH_PREFIX.length)
-        : headRefName;
+    let trimmedHead = headRefName;
+    if (headRefName.startsWith(DEPENDABOT_BRANCH_PREFIX)) {
+        trimmedHead = headRefName.slice(DEPENDABOT_BRANCH_PREFIX.length);
+    }
     const sanitizedTail = trimmedHead
         .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
+        .replaceAll(/[^a-z0-9]+/g, '-')
+        .replaceAll(/^-+|-+$/g, '');
     const prefix = `dependabot-${prNumber}`;
     const rawSlug = sanitizedTail === '' ? `${prefix}-update` : `${prefix}-${sanitizedTail}`;
     const maxSlugLength = MAX_LANE_BRANCH_LENGTH - type.length - 1;
-    const bounded = rawSlug.length <= maxSlugLength ? rawSlug : rawSlug.slice(0, maxSlugLength).replace(/-+$/g, '');
+    let bounded = rawSlug;
+    if (rawSlug.length > maxSlugLength) {
+        bounded = rawSlug.slice(0, maxSlugLength).replaceAll(/-+$/g, '');
+    }
     const finalSlug = bounded === '' ? `${prefix}-update` : bounded;
     assertLaneSlug(finalSlug);
     laneBranchName(type, undefined, finalSlug);
@@ -268,8 +248,8 @@ export function deriveDependabotLaneSlug(
 
 export function deriveDependabotCommitSubject(prTitle: string, type: RelandDependabotType): string {
     const cleaned = prTitle
-        .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
-        .replace(/\s+/g, ' ')
+        .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+        .replaceAll(/\s+/g, ' ')
         .trim();
     if (cleaned === '') {
         fail('Dependabot pull-request title is empty');
@@ -327,49 +307,6 @@ export function assertDependabotPullRequest(pr: DependabotPullRequest, expectedP
     }
 }
 
-export function parsePullRequestRestPayload(rawText: string, expectedPrNumber: number): DependabotPullRequest {
-    const payload = parseJson<unknown>(rawText, `gh api pull request #${expectedPrNumber}`);
-    if (!isRecord(payload)) {
-        fail(`gh api pull request #${expectedPrNumber} returned a non-object payload`);
-    }
-    const base = isRecord(payload.base) ? payload.base : undefined;
-    const baseRepo = base !== undefined && isRecord(base.repo) ? base.repo : undefined;
-    const head = isRecord(payload.head) ? payload.head : undefined;
-    const user = isRecord(payload.user) ? payload.user : undefined;
-
-    if (
-        typeof payload.number !== 'number' ||
-        typeof payload.title !== 'string' ||
-        typeof payload.state !== 'string' ||
-        (payload.merged_at !== null && typeof payload.merged_at !== 'string') ||
-        base === undefined ||
-        typeof base.ref !== 'string' ||
-        baseRepo === undefined ||
-        typeof baseRepo.full_name !== 'string' ||
-        head === undefined ||
-        typeof head.ref !== 'string' ||
-        typeof head.sha !== 'string' ||
-        user === undefined ||
-        typeof user.login !== 'string' ||
-        typeof user.type !== 'string'
-    ) {
-        fail(`gh api pull request #${expectedPrNumber} returned an incomplete payload`);
-    }
-
-    return {
-        number: payload.number,
-        title: payload.title,
-        state: payload.state,
-        mergedAt: payload.merged_at,
-        baseRepo: baseRepo.full_name,
-        baseRef: base.ref,
-        headRef: head.ref,
-        headSha: head.sha,
-        authorLogin: user.login,
-        authorType: user.type,
-    };
-}
-
 export function isAllowedDependencyFile(path: string): boolean {
     return ALLOWED_DEPENDENCY_FILE_PATTERNS.some((pattern) => pattern.test(path));
 }
@@ -386,368 +323,12 @@ function hasCargoChanges(paths: readonly string[]): boolean {
     return paths.some((path) => path === 'Cargo.lock' || /(?:^|\/)Cargo\.toml$/.test(path));
 }
 
-export function parsePorcelainStatusPaths(output: string): string[] {
-    const tokens = output.split('\0');
-    const paths = new Set<string>();
-    for (let index = 0; index < tokens.length; index += 1) {
-        const entry = tokens[index];
-        if (entry === undefined || entry === '') {
-            continue;
-        }
-        if (entry.length < 4 || entry[2] !== ' ') {
-            fail(`unreadable git status entry: ${JSON.stringify(entry)}`);
-        }
-        const status = entry.slice(0, 2);
-        const path = entry.slice(3);
-        if (path !== '') {
-            paths.add(path);
-        }
-        if (status[0] === 'R' || status[0] === 'C' || status[1] === 'R' || status[1] === 'C') {
-            const original = tokens[index + 1];
-            if (original !== undefined && original !== '') {
-                paths.add(original);
-            }
-            index += 1;
-        }
-    }
-    return [...paths].sort();
-}
-
-function isolatedFetchConfig(objectFormat: 'sha1' | 'sha256'): string {
-    const lines = [
-        '[core]',
-        `\trepositoryformatversion = ${objectFormat === 'sha1' ? '0' : '1'}`,
-        '\tbare = true',
-        '\tlogAllRefUpdates = false',
-        '[gc]',
-        '\tauto = 0',
-        '[maintenance]',
-        '\tauto = false',
-        '[fetch]',
-        '\twriteCommitGraph = false',
-    ];
-    if (objectFormat === 'sha256') {
-        lines.push('[extensions]', '\tobjectFormat = sha256');
-    }
-    return `${lines.join('\n')}\n`;
-}
-
-function removeIsolatedDirSafely(gitDir: string): void {
-    const objectsLink = join(gitDir, 'objects');
-    try {
-        if (lstatSync(objectsLink).isSymbolicLink()) {
-            unlinkSync(objectsLink);
-        }
-    } catch (error) {
-        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
-            throw error;
-        }
-    }
-    rmSync(gitDir, { recursive: true, force: true });
-}
-
-function fetchPullRequestHeadInIsolatedDir(
+function cherryPickPullRequest(
+    port: RelandDependabotPort,
     lanePath: string,
-    prNumber: number,
-    expectedHeadSha: string,
-    capture: typeof spawnCapture,
-    run: typeof spawnRun
-): void {
-    const gitEnv = tokenFreeGitEnv(process.env);
-    const objects = capture('git', ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], {
-        cwd: lanePath,
-        env: gitEnv,
-    });
-    if (!isAbsolute(objects)) {
-        fail('lane object store did not resolve to an absolute path');
-    }
-    const objectFormat = capture('git', ['rev-parse', '--show-object-format'], {
-        cwd: lanePath,
-        env: gitEnv,
-    });
-    if (objectFormat !== 'sha1' && objectFormat !== 'sha256') {
-        fail(`unsupported repository object format: ${objectFormat}`);
-    }
-
-    const tmpGitDir = createIsolatedGitDirectory();
-    try {
-        writeFileSync(join(tmpGitDir, 'config'), isolatedFetchConfig(objectFormat), { mode: 0o600 });
-        writeFileSync(join(tmpGitDir, 'HEAD'), 'ref: refs/heads/main\n', { mode: 0o600 });
-        mkdirSync(join(tmpGitDir, 'refs', 'heads'), { recursive: true });
-        mkdirSync(join(tmpGitDir, 'refs', 'tags'), { recursive: true });
-        symlinkSync(objects, join(tmpGitDir, 'objects'), 'dir');
-
-        run(
-            'git',
-            [
-                `--git-dir=${tmpGitDir}`,
-                '-c',
-                'core.hooksPath=/dev/null',
-                '-c',
-                'core.fsmonitor=false',
-                '-c',
-                'credential.helper=',
-                'fetch',
-                '--no-tags',
-                '--no-write-fetch-head',
-                GITHUB_HTTPS_REMOTE,
-                `+refs/pull/${prNumber}/head:refs/heads/dependabot-pr`,
-            ],
-            { cwd: lanePath, env: gitEnv }
-        );
-
-        const fetchedSha = capture(
-            'git',
-            [`--git-dir=${tmpGitDir}`, 'rev-parse', '--verify', 'refs/heads/dependabot-pr^{commit}'],
-            { cwd: lanePath, env: gitEnv }
-        );
-        if (fetchedSha !== expectedHeadSha) {
-            fail(`fetched refs/pull/${prNumber}/head resolved to ${fetchedSha}, expected ${expectedHeadSha}`);
-        }
-    } finally {
-        releaseIsolatedGitDirectory(tmpGitDir);
-        removeIsolatedDirSafely(tmpGitDir);
-    }
-}
-
-function isGitDiffExitOne(error: unknown): boolean {
-    if (typeof error === 'object' && error !== null && 'status' in error && error.status === 1) {
-        return true;
-    }
-    return error instanceof Error && /failed with exit 1(?:$|[:\s])/.test(error.message);
-}
-
-export function shellPort(
-    capture: typeof spawnCapture = spawnCapture,
-    run: typeof spawnRun = spawnRun,
-    cwd: string = process.cwd()
-): RelandDependabotPort {
-    const primaryRoot = resolvePrimaryRoot(
-        (command, args, directory) => capture(command, args, { cwd: directory }),
-        cwd
-    );
-    const openLanePort = openLaneShellPort(capture, run, cwd);
-    const gitEnv = (): NodeJS.ProcessEnv => tokenFreeGitEnv(process.env);
-
-    return {
-        inspectPullRequest: (prNumber) => {
-            const raw = capture('gh', ['api', `repos/${REQUIRED_REPOSITORY}/pulls/${prNumber}`], {
-                cwd: primaryRoot,
-            });
-            return parsePullRequestRestPayload(raw, prNumber);
-        },
-        openLanePort,
-        fetchPullRequestHead: (lanePath, prNumber, expectedHeadSha) => {
-            fetchPullRequestHeadInIsolatedDir(lanePath, prNumber, expectedHeadSha, capture, run);
-        },
-        resolveMergeBase: (lanePath, headSha) => {
-            const mergeBase = capture(
-                'git',
-                ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', 'merge-base', 'HEAD', headSha],
-                { cwd: lanePath, env: gitEnv() }
-            );
-            if (!GIT_HASH_PATTERN.test(mergeBase)) {
-                fail(`invalid merge-base SHA: ${JSON.stringify(mergeBase)}`);
-            }
-            return mergeBase;
-        },
-        hasDiff: (lanePath, mergeBase, headSha) => {
-            const args = [
-                '-c',
-                'core.hooksPath=/dev/null',
-                '-c',
-                'core.fsmonitor=false',
-                'diff',
-                '--quiet',
-                mergeBase,
-                headSha,
-            ];
-            if (run === spawnRun) {
-                const env = gitEnv();
-                const result = spawnSync(trustedChildExecutable('git', env), args, {
-                    cwd: lanePath,
-                    env,
-                    encoding: 'utf8',
-                    shell: false,
-                });
-                if (result.error !== undefined) {
-                    throw result.error;
-                }
-                if (result.status === 0) {
-                    return false;
-                }
-                if (result.status === 1) {
-                    return true;
-                }
-                fail(result.stderr.trim() || `git diff --quiet failed with exit ${String(result.status ?? 'signal')}`);
-            }
-            try {
-                run('git', args, { cwd: lanePath, env: gitEnv() });
-                return false;
-            } catch (error) {
-                if (isGitDiffExitOne(error)) {
-                    return true;
-                }
-                throw error;
-            }
-        },
-        listNonMergeCommits: (lanePath, mergeBase, headSha) => {
-            const raw = capture(
-                'git',
-                [
-                    '-c',
-                    'core.hooksPath=/dev/null',
-                    '-c',
-                    'core.fsmonitor=false',
-                    'rev-list',
-                    '--reverse',
-                    '--no-merges',
-                    `${mergeBase}..${headSha}`,
-                ],
-                { cwd: lanePath, env: gitEnv() }
-            );
-            return raw
-                .split(/\r?\n/)
-                .map((line) => line.trim())
-                .filter((line) => line !== '');
-        },
-        cherryPickNoCommit: (lanePath, commits) => {
-            run(
-                'git',
-                [
-                    '-c',
-                    'core.hooksPath=/dev/null',
-                    '-c',
-                    'core.fsmonitor=false',
-                    'cherry-pick',
-                    '--no-commit',
-                    ...commits,
-                ],
-                { cwd: lanePath, env: gitEnv() }
-            );
-        },
-        resetMerge: (lanePath) => {
-            run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', 'reset', '--merge'], {
-                cwd: lanePath,
-                env: gitEnv(),
-            });
-        },
-        listStagedFiles: (lanePath) => {
-            const raw = capture(
-                'git',
-                [
-                    '-c',
-                    'core.hooksPath=/dev/null',
-                    '-c',
-                    'core.fsmonitor=false',
-                    'diff',
-                    '--cached',
-                    '--name-only',
-                    '-z',
-                ],
-                { cwd: lanePath, env: gitEnv(), trim: false }
-            );
-            return raw.split('\0').filter((entry) => entry !== '');
-        },
-        hasRootNodeModules: (lanePath) => existsSync(join(lanePath, 'node_modules')),
-        prepareRootNpm: (lanePath) => {
-            run(
-                'node',
-                [
-                    'scripts/resourceGuard.ts',
-                    '--profile',
-                    'focused',
-                    '--max-rss-mib',
-                    '2304',
-                    '--',
-                    'pnpm',
-                    'install',
-                    '--frozen-lockfile',
-                    '--ignore-scripts',
-                ],
-                { cwd: lanePath }
-            );
-        },
-        prepareServerNpm: (lanePath) => {
-            run('npm', ['ci', '--ignore-scripts'], { cwd: join(lanePath, 'server') });
-        },
-        prepareCargo: (lanePath) => {
-            run('cargo', ['fetch', '--locked'], { cwd: lanePath });
-        },
-        restampDependencyBump: (lanePath) => {
-            if (run === spawnRun) {
-                const result = spawnSync(
-                    trustedChildExecutable('node', process.env),
-                    ['scripts/restampDependencyBump.ts'],
-                    {
-                        cwd: lanePath,
-                        encoding: 'utf8',
-                        shell: false,
-                        maxBuffer: 64 * 1024 * 1024,
-                    }
-                );
-                if (result.error !== undefined) {
-                    throw result.error;
-                }
-                const output = [result.stdout, result.stderr]
-                    .filter((text) => text !== undefined && text.trim() !== '')
-                    .join('\n');
-                return { ok: result.status === 0, output };
-            }
-            try {
-                run('node', ['scripts/restampDependencyBump.ts'], { cwd: lanePath });
-                return { ok: true, output: '' };
-            } catch (error) {
-                return { ok: false, output: error instanceof Error ? error.message : String(error) };
-            }
-        },
-        checkReleaseInventory: (lanePath) => {
-            run('node', ['scripts/checkReleaseInventory.ts'], { cwd: lanePath });
-        },
-        listChangedFiles: (lanePath) => {
-            const raw = capture(
-                'git',
-                [
-                    '-c',
-                    'core.hooksPath=/dev/null',
-                    '-c',
-                    'core.fsmonitor=false',
-                    'status',
-                    '--porcelain=v1',
-                    '-z',
-                    '--untracked-files=all',
-                ],
-                { cwd: lanePath, env: gitEnv(), trim: false }
-            );
-            return parsePorcelainStatusPaths(raw);
-        },
-        commitChanges: (lanePath, paths, subject) => {
-            run('node', ['scripts/gitCheckpoint.ts', 'add', '--', ...paths], { cwd: lanePath });
-            run('node', ['scripts/gitCheckpoint.ts', 'commit', '-m', subject], { cwd: lanePath });
-            return capture('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: lanePath, env: gitEnv() });
-        },
-        log: (message) => {
-            console.log(message);
-        },
-    };
-}
-
-export function relandDependabotPr(
-    options: RelandDependabotOptions,
-    port: RelandDependabotPort
-): RelandDependabotResult {
-    const pr = port.inspectPullRequest(options.prNumber);
-    assertDependabotPullRequest(pr, options.prNumber);
-
-    const slug = options.slug ?? deriveDependabotLaneSlug(pr.number, pr.headRef, options.type);
-    if (options.slug !== undefined) {
-        assertLaneSlug(slug);
-    }
-    const branch = laneBranchName(options.type, undefined, slug);
-    const subject = deriveDependabotCommitSubject(pr.title, options.type);
-
-    const lanePath = openLane(options.type, undefined, slug, options.model, port.openLanePort, undefined, options.path);
-
+    pr: DependabotPullRequest,
+    subject: string
+): string[] {
     port.fetchPullRequestHead(lanePath, pr.number, pr.headSha);
     const mergeBase = port.resolveMergeBase(lanePath, pr.headSha);
     if (!port.hasDiff(lanePath, mergeBase, pr.headSha)) {
@@ -761,14 +342,16 @@ export function relandDependabotPr(
     try {
         port.cherryPickNoCommit(lanePath, commits);
     } catch (error) {
+        let resetWarning = '';
         try {
             port.resetMerge(lanePath);
-        } catch {
-            // Preserve the original cherry-pick error when reporting manual resolution steps.
+        } catch (resetError) {
+            const resetDetail = resetError instanceof Error ? resetError.message : String(resetError);
+            resetWarning = `\nNote: git reset --merge also failed: ${resetDetail}`;
         }
         const detail = error instanceof Error ? error.message : String(error);
         fail(
-            `cherry-pick failed for Dependabot PR #${pr.number} (${pr.headSha}) in ${lanePath}: ${detail}\n` +
+            `cherry-pick failed for Dependabot PR #${pr.number} (${pr.headSha}) in ${lanePath}: ${detail}${resetWarning}\n` +
                 `To resolve manually:\n` +
                 `  1. cd ${lanePath}\n` +
                 `  2. Apply or resolve the dependency bump from PR #${pr.number} (${pr.headSha})\n` +
@@ -787,7 +370,10 @@ export function relandDependabotPr(
             `Dependabot PR #${pr.number} modified unexpected non-dependency files in ${lanePath}: ${unexpectedFiles.join(', ')}`
         );
     }
+    return stagedFiles;
+}
 
+function prepareAndRestampLane(port: RelandDependabotPort, lanePath: string, stagedFiles: readonly string[]): void {
     if (hasRootNpmChanges(stagedFiles) || !port.hasRootNodeModules(lanePath)) {
         port.prepareRootNpm(lanePath);
     }
@@ -815,13 +401,15 @@ export function relandDependabotPr(
                 `Inspect the release inventory diagnostics in ${lanePath} before committing.`
         );
     }
+}
 
-    const changedFiles = port.listChangedFiles(lanePath);
-    if (changedFiles.length === 0) {
-        fail(`no changed files to commit in ${lanePath}`);
-    }
-    const commitSha = port.commitChanges(lanePath, changedFiles, subject);
-
+function logNextSteps(
+    port: RelandDependabotPort,
+    pr: DependabotPullRequest,
+    branch: string,
+    lanePath: string,
+    commitSha: string
+): void {
     port.log(`committed ${commitSha} on ${branch} in ${lanePath}`);
     port.log('next steps (run publish/deliver/supersede from the protected primary checkout):');
     port.log(`  1. If breaking API bump, run pnpm typecheck and affected tests in ${lanePath}`);
@@ -835,6 +423,32 @@ export function relandDependabotPr(
     port.log(
         `  5. pnpm pr:supersede ${pr.number} --head ${pr.headSha} --replacement <merged-pr> --lineage <lineage-json>`
     );
+}
+
+export function relandDependabotPr(
+    options: RelandDependabotOptions,
+    port: RelandDependabotPort
+): RelandDependabotResult {
+    const pr = port.inspectPullRequest(options.prNumber);
+    assertDependabotPullRequest(pr, options.prNumber);
+
+    const slug = options.slug ?? deriveDependabotLaneSlug(pr.number, pr.headRef, options.type);
+    if (options.slug !== undefined) {
+        assertLaneSlug(slug);
+    }
+    const branch = laneBranchName(options.type, undefined, slug);
+    const subject = deriveDependabotCommitSubject(pr.title, options.type);
+    const lanePath = openLane(options.type, undefined, slug, options.model, port.openLanePort, undefined, options.path);
+
+    const stagedFiles = cherryPickPullRequest(port, lanePath, pr, subject);
+    prepareAndRestampLane(port, lanePath, stagedFiles);
+
+    const changedFiles = port.listChangedFiles(lanePath);
+    if (changedFiles.length === 0) {
+        fail(`no changed files to commit in ${lanePath}`);
+    }
+    const commitSha = port.commitChanges(lanePath, changedFiles, subject);
+    logNextSteps(port, pr, branch, lanePath, commitSha);
 
     return {
         prNumber: pr.number,
@@ -857,16 +471,18 @@ export function runCli(
             console.log(RELAND_DEPENDABOT_USAGE.replace('usage:', 'Usage:'));
             return 0;
         }
-        relandDependabotPr(
-            {
-                prNumber: parsed.prNumber,
-                model: parsed.model,
-                type: parsed.type,
-                ...(parsed.slug !== undefined && { slug: parsed.slug }),
-                ...(parsed.path !== undefined && { path: parsed.path }),
-            },
-            createPort(cwd)
-        );
+        const relandOptions: RelandDependabotOptions = {
+            prNumber: parsed.prNumber,
+            model: parsed.model,
+            type: parsed.type,
+        };
+        if (parsed.slug !== undefined) {
+            relandOptions.slug = parsed.slug;
+        }
+        if (parsed.path !== undefined) {
+            relandOptions.path = parsed.path;
+        }
+        relandDependabotPr(relandOptions, createPort(cwd));
         return 0;
     } catch (error) {
         console.error(error instanceof Error ? error.message : error);

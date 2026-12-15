@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     loadRepositorySnapshot,
     projectLicenseDistributionReleaseInventoryContract,
+    readReleaseInventory,
     REQUIRED_SNAPSHOT_PATHS,
     validateReleaseInventory,
     type ReleaseInventory,
@@ -27,8 +28,7 @@ import {
     REQUIRED_BASE_BRANCH,
     REQUIRED_REPOSITORY,
 } from '../githubAppIdentity.ts';
-import { MAX_LANE_BRANCH_LENGTH, PR_STATE, parseLaneBranch } from '../prContract.ts';
-import { LICENCE_PROJECTED_SNAPSHOT_PATHS } from '../releaseInventoryLicenceSnapshots.ts';
+import { MAX_LANE_BRANCH_LENGTH, parseLaneBranch } from '../prContract.ts';
 import {
     deriveDependabotCommitSubject,
     deriveDependabotLaneSlug,
@@ -40,6 +40,7 @@ import {
     type DependabotPullRequest,
     type RelandDependabotPort,
 } from '../relandDependabotPr.ts';
+import { LICENCE_PROJECTED_SNAPSHOT_PATHS } from '../releaseInventoryLicenceSnapshots.ts';
 import { RELEASE_INVENTORY_PATH, restampDependencyBump } from '../restampDependencyBump.ts';
 
 const REPOSITORY_ROOT = join(import.meta.dirname, '../..');
@@ -132,11 +133,12 @@ function createReleaseInventoryFixture(): string {
                 `tracked-set-sha256:${sha256Of(root, GRAND_BOULE_DIGEST_PATH)}:${GRAND_BOULE_DIGEST_PATH}`,
             ]),
         ],
-        snapshots: REQUIRED_SNAPSHOT_PATHS.map((path) =>
-            LICENCE_PROJECTED_SNAPSHOT_PATHS.includes(path)
-                ? { path, ...licenceInputDigest(path, readFileSync(join(root, path))) }
-                : { path, sha256: sha256Of(root, path) }
-        ),
+        snapshots: REQUIRED_SNAPSHOT_PATHS.map((path) => {
+            if (LICENCE_PROJECTED_SNAPSHOT_PATHS.includes(path)) {
+                return { path, ...licenceInputDigest(path, readFileSync(join(root, path))) };
+            }
+            return { path, sha256: sha256Of(root, path) };
+        }),
         externalReferences: [],
         marks: [],
     };
@@ -242,9 +244,7 @@ describe('defect reproduction: un-restamped lockfile bump breaks release invento
         writeFixtureFile(root, 'pnpm-lock.yaml', 'dependabot bumped pnpm lockfile\n');
         const bumpedDigest = sha256Of(root, 'pnpm-lock.yaml');
 
-        const beforeInventory = JSON.parse(
-            readFileSync(join(root, RELEASE_INVENTORY_PATH), 'utf8')
-        ) as ReleaseInventory;
+        const beforeInventory = readReleaseInventory(root);
         const beforeSnapshot = loadRepositorySnapshot(root, beforeInventory, [
             ...REQUIRED_SNAPSHOT_PATHS,
             'LICENSE',
@@ -273,7 +273,7 @@ describe('defect reproduction: un-restamped lockfile bump breaks release invento
         });
         expect(restampResult.ok).toBe(true);
 
-        const afterInventory = JSON.parse(readFileSync(join(root, RELEASE_INVENTORY_PATH), 'utf8')) as ReleaseInventory;
+        const afterInventory = readReleaseInventory(root);
         const afterSnapshot = loadRepositorySnapshot(root, afterInventory, [
             ...REQUIRED_SNAPSHOT_PATHS,
             'LICENSE',
@@ -599,10 +599,15 @@ describe('runCli', () => {
 
 describe('shellPort contracts and repository hygiene', () => {
     it('wires package.json lane:reland-dependabot and keeps scripts/relandDependabotPr.ts free of literal URLs', () => {
-        const pkg = JSON.parse(readFileSync(join(REPOSITORY_ROOT, 'package.json'), 'utf8')) as {
-            scripts: Record<string, string>;
-        };
-        expect(pkg.scripts['lane:reland-dependabot']).toBe('node scripts/relandDependabotPr.ts');
+        const pkgRaw: unknown = JSON.parse(readFileSync(join(REPOSITORY_ROOT, 'package.json'), 'utf8'));
+        if (typeof pkgRaw !== 'object' || pkgRaw === null || !('scripts' in pkgRaw)) {
+            throw new Error('package.json is missing scripts');
+        }
+        const scripts = pkgRaw.scripts;
+        if (typeof scripts !== 'object' || scripts === null) {
+            throw new Error('package.json scripts must be an object');
+        }
+        expect(Reflect.get(scripts, 'lane:reland-dependabot')).toBe('node scripts/relandDependabotPr.ts');
 
         const source = readFileSync(join(REPOSITORY_ROOT, 'scripts/relandDependabotPr.ts'), 'utf8');
         expect(source).not.toMatch(/https?:\/\//i);
