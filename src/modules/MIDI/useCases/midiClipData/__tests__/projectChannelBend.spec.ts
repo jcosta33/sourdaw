@@ -1033,5 +1033,21 @@ describe('projectChannelBend', () => {
             });
             expect(headOnSeamPoints.map((point) => point.beat)).toEqual([2 - 1e-10, 4 - 1e-10]);
         });
+
+        it('carries a pitch bend row inside a deep -1e-10 headOnSeam entry window onto the clip start and plays it visible', () => {
+            const clip: Clip = {
+                startBeat: 4 - 1e-10,
+                endBeat: 6 - 1e-10,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 2,
+            };
+            const points = projectChannelBend({
+                clips: [{ clip, controlChanges: [], pitchBends: [bend('bend-entry', -2 + 5e-11, 2048)] }],
+                frameAtBeat,
+            });
+            expect(points.map((point) => point.beat)).toEqual([4 - 1e-10, 4 - 1e-10 + 5e-11]);
+        });
     });
 });

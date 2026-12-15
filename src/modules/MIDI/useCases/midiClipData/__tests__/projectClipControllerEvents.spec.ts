@@ -1632,4 +1632,16 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         expect(beatsOf(headOnSeamClip, [controller('cc', 4 - 1e-10, 64, 1)])).toEqual([2 - 1e-10, 4 - 1e-10]);
         expect(noteBeatsOf(headOnSeamClip, 4 - 1e-10, 0.02)).toEqual([2 - 1e-10, 4 - 1e-10]);
     });
+
+    it('carries a controller row inside a deep -1e-10 headOnSeam entry window onto the clip start and plays it visible', () => {
+        const clip: Clip = {
+            startBeat: 4 - 1e-10,
+            endBeat: 6 - 1e-10,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        expect(beatsOf(clip, [controller('cc-entry', -2 + 5e-11, 64, 1)])).toEqual([4 - 1e-10, 4 - 1e-10 + 5e-11]);
+    });
 });

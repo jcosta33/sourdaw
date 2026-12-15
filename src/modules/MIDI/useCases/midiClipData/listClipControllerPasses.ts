@@ -235,7 +235,7 @@ export function listClipControllerPasses(
     // head, a split's right fragment, a deep start trim) opens on material the
     // loop already ran through, so the clip begins with what that pass left;
     // a head inside the anchor's own first pass had no pass before it.
-    const headFollowsAPass = loopAdvanceBeats >= expansion.loopLengthBeats - SAME_BEAT_TOLERANCE;
+    const headFollowsAPass = loopAdvanceBeats >= expansion.loopLengthBeats - LOOP_MODULO_NOISE_TOLERANCE;
     const passes: ClipControllerPass[] = [];
 
     const context: ControllerPassContext = {

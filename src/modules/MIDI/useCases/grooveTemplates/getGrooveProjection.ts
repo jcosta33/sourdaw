@@ -333,19 +333,35 @@ function resolveClipEventTimelineStartBeat({
     if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
         wrappedStartBeat = iterationStartBeat + (loopLengthBeats - anchorGeometry.remainderBeats);
     }
+    if (eventStartBeat < anchorGeometry.regionStartBeat) {
+        return wrappedStartBeat;
+    }
     return placeClipContentBeat(eventStartBeat, wrappedStartBeat, anchorGeometry.regionStartBeat);
 }
 
-function shouldPreserveSubToleranceStart(
-    anchorGeometry: ClipLoopAnchorGeometry | undefined,
-    eventStartBeat: number,
-    intervalStartBeat: number,
-    absoluteStartBeat: number
-): boolean {
+function shouldPreserveSubToleranceStart({
+    anchorGeometry,
+    eventStartBeat,
+    intervalStartBeat,
+    iterationStartBeat,
+    loopLengthBeats,
+}: {
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    eventStartBeat: number;
+    intervalStartBeat: number;
+    iterationStartBeat: number;
+    loopLengthBeats: number;
+}): boolean {
     if (!anchorGeometry?.headOnSeam || anchorGeometry.remainderBeats <= 0) {
         return false;
     }
-    return eventStartBeat < anchorGeometry.entryOffsetBeat && intervalStartBeat === absoluteStartBeat;
+    const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
+    return (
+        eventStartBeat < anchorGeometry.entryOffsetBeat &&
+        eventStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats) &&
+        intervalStartBeat >= iterationStartBeat &&
+        intervalStartBeat < iterationStartBeat + loopLengthBeats
+    );
 }
 
 function projectSingleClipMidiEvent<Event extends ClipMidiEvent>({
@@ -439,12 +455,13 @@ function projectSingleClipMidiEvent<Event extends ClipMidiEvent>({
         durationBeats: intervalDurationBeats,
         loopLengthBeats,
         eventsAreAbsolute,
-        preserveSubToleranceStart: shouldPreserveSubToleranceStart(
+        preserveSubToleranceStart: shouldPreserveSubToleranceStart({
             anchorGeometry,
-            event.startBeat,
+            eventStartBeat: event.startBeat,
             intervalStartBeat,
-            absoluteStartBeat
-        ),
+            iterationStartBeat,
+            loopLengthBeats,
+        }),
     });
 }
 

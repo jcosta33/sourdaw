@@ -376,4 +376,24 @@ describe('projectMidiClipPlayback', () => {
         });
         expect(negativeDuration.notes.map((n) => n.startBeat)).toEqual([2]);
     });
+
+    it('clamps float-drift sub-tolerance wrapped starts onto wrappedStartBeat identically for notes and controllers', () => {
+        const played = projectMidiClipPlayback({
+            notes: [kick(-0.2 - 5e-10, 0.05), kick(-0.2 - 1e-10, 0.05)],
+            controlChanges: [{ id: 'cc-sub', controller: 1, value: 64, beat: -0.2 - 5e-10, channel: 0 }],
+            clip: {
+                id: 'decimal-pos-subtol',
+                startBeat: 0.3 + 1e-10,
+                endBeat: 0.65,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 0.1,
+                loopEnabled: true,
+                loopLength: 0.3,
+            },
+        });
+
+        expect(played.notes.map((n) => n.startBeat)).toEqual([0.3 + 1e-10, 0.6, 0.3 + 1e-10, 0.6]);
+        expect(played.notes.filter((n) => n.beatsIntoNote === undefined).map((n) => n.startBeat)).toEqual([0.6, 0.6]);
+        expect(played.controlChanges.map((cc) => cc.beat)).toEqual([0.3 + 1e-10, 0.6, 0.6 + 1e-10]);
+    });
 });

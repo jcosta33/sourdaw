@@ -190,6 +190,13 @@ function keepLatestRow<TRow extends ControllerRow>(
     }
 }
 
+function resolvePriorPassCutoffBeat(window: MidiClipWindow, priorPassEndBeat: number | undefined): number | undefined {
+    if (priorPassEndBeat === undefined) {
+        return undefined;
+    }
+    return priorPassEndBeat - closingLineTolerance({ ...window, visibleEndBeat: priorPassEndBeat });
+}
+
 /**
  * The rows inside the window, and the rows each lane carries onto its start: every lane whose value in force
  * at the window start was set by an earlier row begins with that value at the window start, unless the lane
@@ -207,6 +214,7 @@ function projectVisibleControllerRows<TRow extends ControllerRow>(
     const lanesStartingAtWindow = new Set<string>();
     const visible: TRow[] = [];
     const closing: TRow[] = [];
+    const priorPassCutoffBeat = resolvePriorPassCutoffBeat(window, priorPassEndBeat);
 
     for (const [sourceIndex, row] of rows.entries()) {
         if (!Number.isFinite(row.beat)) {
@@ -218,11 +226,7 @@ function projectVisibleControllerRows<TRow extends ControllerRow>(
             }
             continue;
         }
-        if (
-            priorPassEndBeat !== undefined &&
-            row.beat < priorPassEndBeat - SAME_BEAT_TOLERANCE &&
-            carriesIntoWindow(row)
-        ) {
+        if (priorPassCutoffBeat !== undefined && row.beat < priorPassCutoffBeat && carriesIntoWindow(row)) {
             keepLatestRow(inForceAtPriorPassEnd, laneKey(row), { row, sourceIndex });
         }
         if (isAtOrPastVisibleEnd(row.beat, window)) {
