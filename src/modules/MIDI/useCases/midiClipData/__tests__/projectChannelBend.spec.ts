@@ -1004,5 +1004,34 @@ describe('projectChannelBend', () => {
                 2 / 3,
             ]);
         });
+
+        it('keeps (1e-12, 1e-9] trailing loop passes for pitch bends on unanchored and headOnSeam clips', () => {
+            const unanchoredClip: Clip = {
+                startBeat: 0,
+                endBeat: 2 + 5e-10,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 2,
+            };
+            const unanchoredPoints = projectChannelBend({
+                clips: [{ clip: unanchoredClip, controlChanges: [], pitchBends: [bend('head', 0, 2048)] }],
+                frameAtBeat,
+            });
+            expect(unanchoredPoints.map((point) => point.beat)).toEqual([0, 2]);
+
+            const headOnSeamClip: Clip = {
+                startBeat: 2 - 1e-10,
+                endBeat: 4 - 5e-11,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 4 - 1e-10,
+                loopEnabled: true,
+                loopLength: 2,
+            };
+            const headOnSeamPoints = projectChannelBend({
+                clips: [{ clip: headOnSeamClip, controlChanges: [], pitchBends: [bend('head', 4 - 1e-10, 2048)] }],
+                frameAtBeat,
+            });
+            expect(headOnSeamPoints.map((point) => point.beat)).toEqual([2 - 1e-10, 4 - 1e-10]);
+        });
     });
 });

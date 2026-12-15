@@ -1581,4 +1581,55 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         expect(beatsOf(clipB, [controller('cc', contentBeatB, 64, 1)])).toEqual([0.9, 1.25, 1.6]);
         expect(noteBeatsOf(clipB, contentBeatB)).toEqual([0.9, 1.25, 1.6]);
     });
+
+    it('keeps (1e-12, 1e-9] trailing loop passes identically across notes and controllers on unanchored and headOnSeam clips', () => {
+        const projection = getGrooveProjection({ templates: [], assignments: [] });
+        const noteBeatsOf = (clip: Clip, startBeat: number, duration: number): number[] => {
+            const loopLengthBeats = clip.loopLength ?? clip.endBeat - clip.startBeat;
+            const { firstPassStartBeat, passCount } = resolveClipLoopPassGrid({
+                startBeat: clip.startBeat,
+                endBeat: clip.endBeat,
+                loopOriginBeat: clip.loopOriginBeat,
+                loopEnabled: clip.loopEnabled ?? false,
+                loopLengthBeats,
+                iterationCount: Math.ceil((clip.endBeat - clip.startBeat) / loopLengthBeats),
+            });
+            return Array.from({ length: passCount }, (_, pass) => pass).flatMap((pass) =>
+                projection
+                    .projectClipMidiEvents({
+                        events: [{ id: 'n', startBeat, duration, velocity: 100 }],
+                        clipId: 'clip-1',
+                        clipStartBeat: clip.startBeat,
+                        clipEndBeat: clip.endBeat,
+                        iterationStartBeat: firstPassStartBeat + pass * loopLengthBeats,
+                        loopLengthBeats,
+                        midiOffsetBeats: clip.midiOffsetBeats ?? 0,
+                        loopEnabled: clip.loopEnabled ?? false,
+                        loopOriginBeat: clip.loopOriginBeat,
+                    })
+                    .map((event) => event.startBeat)
+            );
+        };
+
+        const unanchoredClip: Clip = {
+            startBeat: 0,
+            endBeat: 2 + 5e-10,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        expect(beatsOf(unanchoredClip, [controller('cc', 0, 64, 1)])).toEqual([0, 2]);
+        expect(noteBeatsOf(unanchoredClip, 0, 0.1)).toEqual([0, 2]);
+
+        const headOnSeamClip: Clip = {
+            startBeat: 2 - 1e-10,
+            endBeat: 4 - 5e-11,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 4 - 1e-10,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        expect(beatsOf(headOnSeamClip, [controller('cc', 4 - 1e-10, 64, 1)])).toEqual([2 - 1e-10, 4 - 1e-10]);
+        expect(noteBeatsOf(headOnSeamClip, 4 - 1e-10, 0.02)).toEqual([2 - 1e-10, 4 - 1e-10]);
+    });
 });

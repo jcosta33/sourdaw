@@ -3319,7 +3319,9 @@ describe('prepareMidiClipFanOutState', () => {
         ).toBeNull();
 
         // 2. Sub-SAME_BEAT_TOLERANCE trailing repeat (> LOOP_MODULO_NOISE_TOLERANCE) emitting controls:
-        // [0.2, 1.1 + 5e-10) loopLength 0.3 has Repeat 3 starting at 1.1 < 1.1 + 5e-10, emitting carried CC 64 pre-flatten -> refuse.
+        // [0.2, 1.1 + 5e-10) loopLength 0.3 has Repeat 3 starting at 1.1 < 1.1 + 5e-10.
+        // Because countPasses uses LOOP_MODULO_NOISE_TOLERANCE, both pre-flatten and post-flatten keep Repeat 3
+        // and emit carried CC 64 at [0.2, 0.5, 0.8, 1.1] identically -> lossless flatten.
         const overshootEmittingSource = {
             sourceClipId: 'orig-overshoot-emit',
             rows: {
@@ -3338,22 +3340,39 @@ describe('prepareMidiClipFanOutState', () => {
             phaseHeadBeat: 0.2,
             passLengthBeats: 1,
         };
+        const overshootPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-overshoot-emit',
+                    frozenSource: overshootEmittingSource,
+                    fragmentStartBeat: 0.2,
+                    fragmentEndBeat: 1.1 + 5e-10,
+                    loopEnabled: true,
+                    loopLength: 0.3,
+                },
+            ],
+        });
+        expect(overshootPlan).not.toBeNull();
+        const overshootCcs = overshootPlan!.next.clips.find((c) => c.clipId === 'frag-overshoot-emit')!.data
+            .controlChanges.value;
         expect(
-            prepareMidiClipFanOutState({
-                sourceClipIds: ['host-clip'],
-                copies: [
-                    {
-                        sourceClipId: 'host-clip',
-                        targetClipId: 'frag-overshoot-emit',
-                        frozenSource: overshootEmittingSource,
-                        fragmentStartBeat: 0.2,
-                        fragmentEndBeat: 1.1 + 5e-10,
-                        loopEnabled: true,
-                        loopLength: 0.3,
-                    },
-                ],
+            projectClipControllerEvents({
+                controlChanges: overshootCcs,
+                clip: {
+                    startBeat: 0.2,
+                    endBeat: 1.1 + 5e-10,
+                    midiOffsetBeats: 1,
+                    loopEnabled: true,
+                    loopLength: 0.3,
+                },
+                fromBeat: 0.2,
+                toBeat: 1.1 + 5e-10,
             })
-        ).toBeNull();
+                .filter((event) => event.value === 127)
+                .map((event) => event.beat)
+        ).toEqual([0.2, 0.5, 0.8, 0.2 + 3 * 0.3]);
         // Exact decimal multiple [0.2, 1.1) drops the 1.11e-16 float-overshoot repeat and flattens losslessly.
         expect(
             prepareMidiClipFanOutState({
@@ -7441,39 +7460,63 @@ describe('prepareMidiClipFanOutState', () => {
     });
 
     it('refuses non-dyadic 1-ULP looped note fabrication/drop across all repeats, accepts unsorted source CCs, and deep-clones nested note expressions', () => {
-        // 1a. Finding 1 Input A (0-bend, 1-repeat triplet fabrication):
-        // Pre-flatten emits 0 notes (silence); post-flatten fabricates a 0.25-beat audible note -> must refuse (`null`).
+        // 1a. Finding 1 Input A (0-bend, 1-repeat triplet loop-end):
+        // Both pre-flatten (sub-noise sliver filter) and post-flatten (isBeatInClipLoopWindow ceiling) emit [] -> lossless flatten.
         midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
+        const tripletLoopEndSource = {
+            sourceClipId: 'clip-src',
+            sourceEntryBeat: 1 / 3,
+            sourceEndBeat: 1,
+            phaseHeadBeat: 2 / 3,
+            passLengthBeats: 1,
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'n1', pitch: 60, velocity: 100, startBeat: 4 / 3, duration: 0.25 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        const tripletLoopEndPre = projectFrozenMidiTakeWindow({
+            source: tripletLoopEndSource,
+            fragment: { startBeat: 4 / 3, endBeat: 5 / 3, loopEnabled: true, loopLength: 1 / 3 },
+            absoluteOccurrenceIndex: 0,
+            fromBeat: 4 / 3,
+            toBeat: 5 / 3,
+        });
+        expect(tripletLoopEndPre?.notes).toEqual([]);
+        const tripletLoopEndPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-src'],
+            copies: [
+                {
+                    sourceClipId: 'clip-src',
+                    targetClipId: 'frag-triplet-fab',
+                    frozenSource: tripletLoopEndSource,
+                    fragmentStartBeat: 4 / 3,
+                    fragmentEndBeat: 5 / 3,
+                    loopEnabled: true,
+                    loopLength: 1 / 3,
+                },
+            ],
+        });
+        expect(tripletLoopEndPlan).not.toBeNull();
+        const tripletLoopEndNotes = tripletLoopEndPlan!.next.clips.find((c) => c.clipId === 'frag-triplet-fab')!.data
+            .notes.value;
         expect(
-            prepareMidiClipFanOutState({
-                sourceClipIds: ['clip-src'],
-                copies: [
-                    {
-                        sourceClipId: 'clip-src',
-                        targetClipId: 'frag-triplet-fab',
-                        frozenSource: {
-                            sourceClipId: 'clip-src',
-                            sourceEntryBeat: 1 / 3,
-                            sourceEndBeat: 1,
-                            phaseHeadBeat: 2 / 3,
-                            passLengthBeats: 1,
-                            rows: {
-                                notes: {
-                                    present: true,
-                                    value: [{ id: 'n1', pitch: 60, velocity: 100, startBeat: 4 / 3, duration: 0.25 }],
-                                },
-                                controlChanges: { present: false, value: [] },
-                                pitchBends: { present: false, value: [] },
-                            },
-                        },
-                        fragmentStartBeat: 4 / 3,
-                        fragmentEndBeat: 5 / 3,
-                        loopEnabled: true,
-                        loopLength: 1 / 3,
-                    },
-                ],
-            })
-        ).toBeNull();
+            projectMidiClipPlayback({
+                notes: tripletLoopEndNotes,
+                controlChanges: [],
+                clip: {
+                    id: 'frag-triplet-fab',
+                    startBeat: 4 / 3,
+                    endBeat: 5 / 3,
+                    midiOffsetBeats: 1,
+                    loopEnabled: true,
+                    loopLength: 1 / 3,
+                },
+            }).notes
+        ).toEqual([]);
 
         // 1b. Finding 1 Input B (multi-repeat k = 5 drop WITH pitch bend present):
         // Repeat 5 ([2.2, 2.5)) emits a ~0.1-beat note pre-flatten that post-flatten drops -> must refuse (`null`).
@@ -8266,5 +8309,79 @@ describe('prepareMidiClipFanOutState', () => {
                 materializedPitchBends: seamLoopMaterialized!.pitchBends,
             })
         ).not.toBeNull();
+    });
+
+    it('losslessly flattens [0.05, 0.65) and [0.05, 1.25) 0.3-beat loops without phantom at-loop-end slivers', () => {
+        midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
+        const decimalSource = {
+            sourceClipId: 'clip-src',
+            sourceEntryBeat: 0.05,
+            sourceEndBeat: 0.35,
+            phaseHeadBeat: 0.05,
+            passLengthBeats: 0.3,
+            rows: {
+                notes: {
+                    present: true,
+                    value: [
+                        { id: 'inside', pitch: 60, startBeat: 0.1, duration: 0.15, velocity: 100 },
+                        { id: 'at-loop-end', pitch: 64, startBeat: 0.35, duration: 0.2, velocity: 100 },
+                    ],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+
+        for (const [endBeat, occurrences, expectedStartBeats] of [
+            [0.65, [0, 1], [0.1, 0.4]],
+            [1.25, [0, 1, 2, 3], [0.1, 0.4, 0.7, 1.0]],
+        ] as const) {
+            const fragment = {
+                startBeat: 0.05,
+                endBeat,
+                loopEnabled: true,
+                loopLength: 0.3,
+            };
+            const preStarts = occurrences.flatMap((occurrence) =>
+                projectFrozenMidiTakeWindow({
+                    source: decimalSource,
+                    fragment,
+                    absoluteOccurrenceIndex: occurrence,
+                    fromBeat: fragment.startBeat,
+                    toBeat: fragment.endBeat,
+                })!.notes.map((n) => Number(n.startBeat.toFixed(12)))
+            );
+            expect(preStarts).toEqual([...expectedStartBeats]);
+
+            const plan = prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-src'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-src',
+                        targetClipId: `frag-${endBeat}`,
+                        frozenSource: decimalSource,
+                        fragmentStartBeat: 0.05,
+                        fragmentEndBeat: endBeat,
+                        loopEnabled: true,
+                        loopLength: 0.3,
+                    },
+                ],
+            });
+            expect(plan).not.toBeNull();
+            const flattenedNotes = plan!.next.clips.find((c) => c.clipId === `frag-${endBeat}`)!.data.notes.value;
+            const postFlatten = projectMidiClipPlayback({
+                notes: flattenedNotes,
+                controlChanges: [],
+                clip: {
+                    id: `frag-${endBeat}`,
+                    startBeat: 0.05,
+                    endBeat,
+                    midiOffsetBeats: 0.05,
+                    loopEnabled: true,
+                    loopLength: 0.3,
+                },
+            });
+            expect(postFlatten.notes.map((n) => Number(n.startBeat.toFixed(12)))).toEqual([...expectedStartBeats]);
+        }
     });
 });

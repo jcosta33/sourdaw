@@ -2619,8 +2619,8 @@ describe('flattenComp', () => {
         ]);
     });
 
-    it('refuses to flatten when a sub-tolerance dropped trailing repeat emits controls without mutating stores or undo, while flattening [0.3, 0.9) decimal loops', () => {
-        const phantomHostClip = ClipDummy.create({
+    it('flattens (1e-12, 1e-9] trailing repeats losslessly with matching pre/post controls and notes alongside [0.3, 0.9) decimal loops', () => {
+        const trailingSubToleranceClip = ClipDummy.create({
             id: 'midi-trailing-phantom-host',
             trackId: TRACK_ID,
             type: 'midi',
@@ -2629,9 +2629,44 @@ describe('flattenComp', () => {
             loopEnabled: true,
             loopLength: 0.3,
         });
-        seedTrack([phantomHostClip], 'midi');
+        const trailingMidiSource = {
+            sourceClipId: trailingSubToleranceClip.id,
+            sourceEntryBeat: 0.2,
+            sourceEndBeat: 0.5,
+            phaseHeadBeat: 0.5,
+            passLengthBeats: 0.3,
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-carry', controller: 64, value: 127, beat: 0, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        const trailingPreNotes = [0, 1, 2].flatMap(
+            (occurrence) =>
+                projectFrozenMidiTakeWindow({
+                    source: trailingMidiSource,
+                    fragment: {
+                        startBeat: 0.3,
+                        endBeat: 0.9 + 5e-10,
+                        loopEnabled: true,
+                        loopLength: 0.3,
+                    },
+                    absoluteOccurrenceIndex: occurrence,
+                    fromBeat: 0.3,
+                    toBeat: 0.9 + 5e-10,
+                })?.notes ?? []
+        );
+        expect(trailingPreNotes).toHaveLength(3);
+
+        seedTrack([trailingSubToleranceClip], 'midi');
         midiStore.set({
-            notesByClipId: { [phantomHostClip.id]: [] },
+            notesByClipId: { [trailingSubToleranceClip.id]: [] },
             ccByClipId: {},
             pitchBendByClipId: {},
         });
@@ -2639,42 +2674,48 @@ describe('flattenComp', () => {
             [
                 {
                     id: 'take-trailing-phantom',
-                    clipId: phantomHostClip.id,
+                    clipId: trailingSubToleranceClip.id,
                     startBeat: 0.3,
                     endBeat: 0.9 + 5e-10,
-                    midiSource: {
-                        sourceClipId: phantomHostClip.id,
-                        sourceEntryBeat: 0.2,
-                        sourceEndBeat: 0.5,
-                        phaseHeadBeat: 0.5,
-                        passLengthBeats: 0.3,
-                        rows: {
-                            notes: {
-                                present: true,
-                                value: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.1, velocity: 100 }],
-                            },
-                            controlChanges: {
-                                present: true,
-                                value: [{ id: 'cc-carry', controller: 64, value: 127, beat: 0, channel: 0 }],
-                            },
-                            pitchBends: { present: false, value: [] },
-                        },
-                    },
+                    midiSource: trailingMidiSource,
                 },
             ],
             [{ startBeat: 0.3, endBeat: 0.9 + 5e-10, takeId: 'take-trailing-phantom' }]
         );
 
-        const clipsBefore = structuredClone(liveClips());
-        const midiBefore = structuredClone(midiStore.value);
-        const undoBefore = structuredClone(undoStore.value);
-        const lanesBefore = structuredClone(takeLaneStore.value!.lanes);
-
-        expect(flattenComp(TRACK_ID)).toBe(false);
-        expect(liveClips()).toEqual(clipsBefore);
-        expect(midiStore.value).toEqual(midiBefore);
-        expect(undoStore.value).toEqual(undoBefore);
-        expect(takeLaneStore.value!.lanes).toEqual(lanesBefore);
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const flattenedTrailing = liveClips()[0]!;
+        const postTrailingCcs = projectClipControllerEvents({
+            controlChanges: midiStore.value!.ccByClipId[flattenedTrailing.id] ?? [],
+            clip: {
+                startBeat: flattenedTrailing.startBeat,
+                endBeat: flattenedTrailing.endBeat,
+                midiOffsetBeats: flattenedTrailing.midiOffsetBeats,
+                loopEnabled: flattenedTrailing.loopEnabled,
+                loopLength: flattenedTrailing.loopLength,
+            },
+            fromBeat: flattenedTrailing.startBeat,
+            toBeat: flattenedTrailing.endBeat,
+        });
+        expect(postTrailingCcs.map((event) => event.beat)).toEqual([0.3, 0.6, 0.3 + 2 * 0.3]);
+        const postTrailingPlayback = projectMidiClipPlayback({
+            notes: midiStore.value!.notesByClipId[flattenedTrailing.id] ?? [],
+            controlChanges: midiStore.value!.ccByClipId[flattenedTrailing.id] ?? [],
+            clip: {
+                id: flattenedTrailing.id,
+                startBeat: flattenedTrailing.startBeat,
+                endBeat: flattenedTrailing.endBeat,
+                midiOffsetBeats: flattenedTrailing.midiOffsetBeats,
+                loopEnabled: flattenedTrailing.loopEnabled,
+                loopLength: flattenedTrailing.loopLength,
+            },
+        });
+        const roundNotes = (rows: readonly { startBeat: number; duration: number }[]) =>
+            rows.map(({ startBeat, duration }) => ({
+                startBeat: Number(startBeat.toFixed(12)),
+                duration: Number(duration.toFixed(12)),
+            }));
+        expect(roundNotes(postTrailingPlayback.notes)).toEqual(roundNotes(trailingPreNotes));
 
         const exactHostClip = ClipDummy.create({
             id: 'midi-trailing-exact-host',

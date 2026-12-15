@@ -223,18 +223,21 @@ function isTrailingSubNoiseLoopPass({
     loopEnabled,
     loopLengthBeats,
     iterationStartBeat,
+    clipStartBeat,
     clipEndBeat,
 }: {
     eventsAreAbsolute: boolean;
     loopEnabled: boolean;
     loopLengthBeats: number;
     iterationStartBeat: number;
+    clipStartBeat: number;
     clipEndBeat: number;
 }): boolean {
     return (
         !eventsAreAbsolute &&
         loopEnabled &&
         loopLengthBeats > 0 &&
+        iterationStartBeat > clipStartBeat &&
         iterationStartBeat >= clipEndBeat - LOOP_MODULO_NOISE_TOLERANCE
     );
 }
@@ -402,6 +405,78 @@ function projectSingleClipMidiEvent<Event extends ClipMidiEvent>({
     });
 }
 
+function projectClipMidiEventsWith<Event extends ClipMidiEvent>(
+    {
+        events,
+        clipId,
+        clipStartBeat,
+        clipEndBeat,
+        iterationStartBeat,
+        loopLengthBeats,
+        midiOffsetBeats,
+        loopEnabled = false,
+        loopOriginBeat,
+        clipGrooveAlreadyApplied = false,
+        eventsAreAbsolute = false,
+    }: ProjectClipMidiEventsInput<Event>,
+    projectCommittedGroove: GrooveProjection['projectCommittedGroove']
+): Event[] {
+    const clipProjected = clipGrooveAlreadyApplied
+        ? events
+        : projectCommittedGroove({ events, consumerType: 'clip', consumerId: clipId });
+    const loopAdvanceBeats = eventsAreAbsolute
+        ? 0
+        : resolveClipLoopOriginAdvance({ startBeat: clipStartBeat, loopOriginBeat, loopEnabled });
+    const anchorGeometry =
+        !eventsAreAbsolute && loopEnabled && loopLengthBeats > 0 && loopAdvanceBeats !== 0
+            ? resolveClipLoopAnchorGeometry({
+                  clipStartBeat,
+                  midiOffsetBeats,
+                  loopLengthBeats,
+                  loopAdvanceBeats,
+              })
+            : undefined;
+    // Order law (#5198 review): the committed clip groove displaces a
+    // stored start FIRST and the loop window below reads the GROOVED
+    // content figure — `groovedStart - midiOffsetBeats`. Every admission
+    // gate paired with this projection evaluates that same figure: the
+    // live generator's admission (`selectMidiNotesForLoopWindow`, passed
+    // the clip id) and scheduleMidiNotes' per-note test both groove the
+    // candidate before the window test. A groove carrying a note across a
+    // window bound therefore flips its admission on the live and offline
+    // twins together — a note either chain sounds, the other sounds. The
+    // rack chains invert the order (they admit the stored row before
+    // their own groove phase) and are internally consistent on the
+    // stored figure.
+    if (
+        isTrailingSubNoiseLoopPass({
+            eventsAreAbsolute,
+            loopEnabled,
+            loopLengthBeats,
+            iterationStartBeat,
+            clipStartBeat,
+            clipEndBeat,
+        })
+    ) {
+        return [];
+    }
+    return clipProjected.flatMap((event) =>
+        projectSingleClipMidiEvent({
+            event,
+            clipStartBeat,
+            clipEndBeat,
+            iterationStartBeat,
+            loopLengthBeats,
+            midiOffsetBeats,
+            loopEnabled,
+            loopOriginBeat,
+            eventsAreAbsolute,
+            anchorGeometry,
+            projectCommittedGroove,
+        })
+    );
+}
+
 export function getGrooveProjection(state: GrooveTemplateState): GrooveProjection {
     const existing = projectionsByState.get(state);
     if (existing) {
@@ -423,72 +498,8 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
         }
         return applyGrooveTemplate({ events, template, amount: assignment.amount });
     }
-    function projectClipMidiEvents<Event extends ClipMidiEvent>({
-        events,
-        clipId,
-        clipStartBeat,
-        clipEndBeat,
-        iterationStartBeat,
-        loopLengthBeats,
-        midiOffsetBeats,
-        loopEnabled = false,
-        loopOriginBeat,
-        clipGrooveAlreadyApplied = false,
-        eventsAreAbsolute = false,
-    }: ProjectClipMidiEventsInput<Event>): Event[] {
-        const clipProjected = clipGrooveAlreadyApplied
-            ? events
-            : projectCommittedGroove({ events, consumerType: 'clip', consumerId: clipId });
-        const loopAdvanceBeats = eventsAreAbsolute
-            ? 0
-            : resolveClipLoopOriginAdvance({ startBeat: clipStartBeat, loopOriginBeat, loopEnabled });
-        const anchorGeometry =
-            !eventsAreAbsolute && loopEnabled && loopLengthBeats > 0 && loopAdvanceBeats !== 0
-                ? resolveClipLoopAnchorGeometry({
-                      clipStartBeat,
-                      midiOffsetBeats,
-                      loopLengthBeats,
-                      loopAdvanceBeats,
-                  })
-                : undefined;
-        // Order law (#5198 review): the committed clip groove displaces a
-        // stored start FIRST and the loop window below reads the GROOVED
-        // content figure — `groovedStart - midiOffsetBeats`. Every admission
-        // gate paired with this projection evaluates that same figure: the
-        // live generator's admission (`selectMidiNotesForLoopWindow`, passed
-        // the clip id) and scheduleMidiNotes' per-note test both groove the
-        // candidate before the window test. A groove carrying a note across a
-        // window bound therefore flips its admission on the live and offline
-        // twins together — a note either chain sounds, the other sounds. The
-        // rack chains invert the order (they admit the stored row before
-        // their own groove phase) and are internally consistent on the
-        // stored figure.
-        if (
-            isTrailingSubNoiseLoopPass({
-                eventsAreAbsolute,
-                loopEnabled,
-                loopLengthBeats,
-                iterationStartBeat,
-                clipEndBeat,
-            })
-        ) {
-            return [];
-        }
-        return clipProjected.flatMap((event) =>
-            projectSingleClipMidiEvent({
-                event,
-                clipStartBeat,
-                clipEndBeat,
-                iterationStartBeat,
-                loopLengthBeats,
-                midiOffsetBeats,
-                loopEnabled,
-                loopOriginBeat,
-                eventsAreAbsolute,
-                anchorGeometry,
-                projectCommittedGroove,
-            })
-        );
+    function projectClipMidiEvents<Event extends ClipMidiEvent>(input: ProjectClipMidiEventsInput<Event>): Event[] {
+        return projectClipMidiEventsWith(input, projectCommittedGroove);
     }
     const created = { projectCommittedGroove, projectClipMidiEvents };
     projectionsByState.set(state, created);

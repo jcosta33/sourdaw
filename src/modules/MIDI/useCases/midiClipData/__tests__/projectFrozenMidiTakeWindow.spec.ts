@@ -996,4 +996,87 @@ describe('frozen MIDI take window non-dyadic boundaries', () => {
             closingControlChanges: [],
         });
     });
+
+    it('emits only inside without phantom at-loop-end slivers across Repeats 0..1 and 0..3 on 0.3 decimal loops', () => {
+        const base = source();
+        const frozen: FrozenMidiTakeSource = {
+            ...base,
+            sourceEntryBeat: 0.05,
+            sourceEndBeat: 0.35,
+            phaseHeadBeat: 0.05,
+            passLengthBeats: 0.3,
+            rows: {
+                notes: {
+                    present: true,
+                    value: [
+                        { id: 'inside', pitch: 60, startBeat: 0.1, duration: 0.15, velocity: 100 },
+                        { id: 'at-loop-end', pitch: 64, startBeat: 0.35, duration: 0.2, velocity: 100 },
+                    ],
+                },
+                controlChanges: { present: true, value: [] },
+                pitchBends: { present: true, value: [] },
+            },
+        };
+
+        for (const [endBeat, occurrences] of [
+            [0.65, [0, 1]],
+            [1.25, [0, 1, 2, 3]],
+        ] as const) {
+            const fragment: FrozenMidiTakeFragment = {
+                startBeat: 0.05,
+                endBeat,
+                loopEnabled: true,
+                loopLength: 0.3,
+            };
+            for (const occurrence of occurrences) {
+                const window = projectFrozenMidiTakeWindow({
+                    source: frozen,
+                    fragment,
+                    absoluteOccurrenceIndex: occurrence,
+                    fromBeat: fragment.startBeat,
+                    toBeat: fragment.endBeat,
+                });
+                expect(window?.notes.map((note) => note.id)).toEqual(['inside']);
+                expect(window?.notes[0]?.duration).toBe(0.15);
+                expect(window?.notes[0]?.startBeat).toBeCloseTo(0.1 + occurrence * 0.3, 12);
+            }
+        }
+    });
+
+    it('wraps a 1-ULP sub-loop-end note consistently across Repeats 0..3 including Repeat 3', () => {
+        const base = source();
+        const frozen: FrozenMidiTakeSource = {
+            ...base,
+            sourceEntryBeat: 0.05,
+            sourceEndBeat: 0.65,
+            phaseHeadBeat: 0.05,
+            passLengthBeats: 0.6,
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'ulp-wrap', pitch: 60, startBeat: 0.6499999999999999, duration: 0.2, velocity: 100 }],
+                },
+                controlChanges: { present: true, value: [] },
+                pitchBends: { present: true, value: [] },
+            },
+        };
+        const fragment: FrozenMidiTakeFragment = {
+            startBeat: 0.05,
+            endBeat: 2.45,
+            loopEnabled: true,
+            loopLength: 0.6,
+        };
+
+        const windows = [0, 1, 2, 3].map((occurrence) =>
+            projectFrozenMidiTakeWindow({
+                source: frozen,
+                fragment,
+                absoluteOccurrenceIndex: occurrence,
+                fromBeat: fragment.startBeat,
+                toBeat: fragment.endBeat,
+            })
+        );
+        expect(windows.map((window) => window?.notes.length ?? 0)).toEqual([1, 1, 1, 1]);
+        expect(windows[3]?.notes[0]?.startBeat).toBe(1.8499999999999999);
+    });
 });

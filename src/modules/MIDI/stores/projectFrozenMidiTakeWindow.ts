@@ -110,8 +110,30 @@ function sourceWindowAt(
     return { beatOffset, timelineStartBeat, visibleStartBeat, visibleEndBeat };
 }
 
+function filterSubNoiseProjectedNotes(
+    sourceNotes: readonly MidiNote[],
+    projectedNotes: readonly MidiNoteWindowRow[],
+    visibleEndBeat: number
+): MidiNoteWindowRow[] {
+    const sourceById = new Map(sourceNotes.map((note) => [note.id, note]));
+    return projectedNotes.filter((projected) => {
+        const original = sourceById.get(projected.id);
+        if (!original) {
+            return true;
+        }
+        if (original.duration > 0) {
+            return projected.duration > LOOP_MODULO_NOISE_TOLERANCE;
+        }
+        return original.startBeat < visibleEndBeat - LOOP_MODULO_NOISE_TOLERANCE;
+    });
+}
+
 function projectWindowNotes(notes: readonly MidiNote[], window: SourceWindow): MidiNoteWindowRow[] {
-    return projectMidiClipWindow({ notes, controlChanges: [], pitchBends: [], window, locatesOwnBend: true }).notes;
+    return filterSubNoiseProjectedNotes(
+        notes,
+        projectMidiClipWindow({ notes, controlChanges: [], pitchBends: [], window, locatesOwnBend: true }).notes,
+        window.visibleEndBeat
+    );
 }
 
 /** A looping clip holds a note for at most one loop length, wrapping what passes the loop end. */
@@ -174,10 +196,10 @@ function foldedNotes(
     const loopEndSourceBeat = loop.loopStartSourceBeat + loop.loopLengthBeats;
     const wrapped = sourceWindowAt(source, loop.passHeadBeat - loop.loopLengthBeats, startBeat, endBeat);
     if (wrapped) {
-        // Keep exact `<` without subtracting LOOP_MODULO_NOISE_TOLERANCE: 1-ULP notes strictly below
-        // `loopEndSourceBeat` (e.g. `1.5999999999999999 < 1.6`) must wrap under #7840 and parity checks.
-        const crossingCutoff = Math.min(loopEndSourceBeat, wrapped.visibleStartBeat);
-        const crossing = notes.filter((note) => note.startBeat < crossingCutoff);
+        // Keep exact `< loopEndSourceBeat` (never clamp to wrapped.visibleStartBeat or subtract tolerance):
+        // 1-ULP notes strictly below loopEndSourceBeat (e.g. 0.6499999999999999 < 0.65 on Repeat 3 or
+        // 1.5999999999999999 < 1.6) must wrap consistently across all repeats under #7840.
+        const crossing = notes.filter((note) => note.startBeat < loopEndSourceBeat);
         folded.push(...projectWindowNotes(crossing, wrapped));
     }
     const floorBeat = Math.max(
@@ -352,7 +374,7 @@ export function projectFrozenMidiTakeWindow({
     return {
         ...empty,
         ...projected,
-        notes: withFoldedNotes(projected.notes, folded),
+        notes: withFoldedNotes(filterSubNoiseProjectedNotes(notes, projected.notes, window.visibleEndBeat), folded),
         controlChanges: [...synthetic, ...projected.controlChanges],
     };
 }

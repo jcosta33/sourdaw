@@ -47,10 +47,10 @@ export type ClipControllerPass = {
 type IterationRange = { startIndex: number; endIndex: number };
 
 /**
- * The loop passes the clip plays. A pass whose head sits within float noise of the
- * clip end is the rounding overshoot of `ceil(duration / length)`, not a pass: its
+ * The loop passes the clip plays. A pass whose head sits within float noise (`<= 1e-12`) of
+ * the clip end is the rounding overshoot of `ceil(duration / length)`, not a pass: its
  * window would carry a held value onto the clip's closing line. A genuine short
- * final pass is longer than the tolerance and stays.
+ * final pass longer than the noise floor stays.
  */
 function countPasses(
     clip: ControllerProjectionClip,
@@ -59,7 +59,7 @@ function countPasses(
     if (!clip.loopEnabled || expansion.iterationCount === 0) {
         return Math.min(1, expansion.iterationCount);
     }
-    const playedBeats = clip.endBeat - clip.startBeat - SAME_BEAT_TOLERANCE;
+    const playedBeats = clip.endBeat - clip.startBeat - LOOP_MODULO_NOISE_TOLERANCE;
     const passesByHead = Math.max(1, Math.ceil(playedBeats / expansion.loopLengthBeats));
     return Math.min(expansion.iterationCount, passesByHead);
 }

@@ -290,4 +290,37 @@ describe('projectMidiClipPlayback', () => {
         expect(headAnchoredDecimal.notes.map((note) => note.startBeat)).toEqual([0.3, 0.6]);
         expect(headAnchoredDecimal.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
     });
+
+    it('keeps (1e-12, 1e-9] trailing loop passes for both notes and controllers on unanchored and headOnSeam clips', () => {
+        const unanchoredTrailing = projectMidiClipPlayback({
+            notes: [kick(0, 0.1)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0, channel: 0 }],
+            clip: {
+                id: 'unanchored-trailing',
+                startBeat: 0,
+                endBeat: 2 + 5e-10,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 2,
+            },
+        });
+        expect(unanchoredTrailing.notes.map((note) => note.startBeat)).toEqual([0, 2]);
+        expect(unanchoredTrailing.controlChanges.map((cc) => cc.beat)).toEqual([0, 2]);
+
+        const headOnSeamTrailing = projectMidiClipPlayback({
+            notes: [kick(4 - 1e-10, 0.02)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 4 - 1e-10, channel: 0 }],
+            clip: {
+                id: 'head-on-seam-trailing',
+                startBeat: 2 - 1e-10,
+                endBeat: 4 - 5e-11,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 4 - 1e-10,
+                loopEnabled: true,
+                loopLength: 2,
+            },
+        });
+        expect(headOnSeamTrailing.notes.map((note) => note.startBeat)).toEqual([2 - 1e-10, 4 - 1e-10]);
+        expect(headOnSeamTrailing.controlChanges.map((cc) => cc.beat)).toEqual([2 - 1e-10, 4 - 1e-10]);
+    });
 });
