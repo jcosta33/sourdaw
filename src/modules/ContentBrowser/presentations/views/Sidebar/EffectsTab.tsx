@@ -5,7 +5,6 @@ import { Shield, Waves as WavesIcon, Gauge, Sparkles, AudioLines, Layers, Guitar
 import { logger } from '#/infra/logger/appLogger';
 import { compileLoadPresetActions, getFactoryPresets } from '#/modules/Arrangement/useCases';
 import { PluginBrowser } from '#/modules/AudioEngine/presentations/views';
-import { MIDI_EFFECT_FACTORIES } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
@@ -39,6 +38,7 @@ import {
 } from './effectsTabHelpers';
 import { type SidebarRoute, type SidebarPanelActions } from './SidebarTypes';
 
+const YEAST_DESCRIPTION = 'Arpeggiator · Chord Generator · Scale Quantizer';
 const FX_PRESET_CATEGORIES = new Set(['fx', 'vocal']);
 
 type EffectsTabProps = {
@@ -228,7 +228,7 @@ export const EffectsTab = ({
                         icon={GitBranch}
                         label="Yeast"
                         badge="MIDI FX"
-                        description="Arpeggiator · Chord Generator · Scale Filter"
+                        description={YEAST_DESCRIPTION}
                         onClick={() => {
                             // The new device's own id, not `null`: Yeast rack
                             // state is per device instance, so the panel must
@@ -250,37 +250,17 @@ export const EffectsTab = ({
         }
     };
 
-    const midiFactories = MIDI_EFFECT_FACTORIES.filter((factory) => factory.name.toLowerCase().includes(query));
-    const showYeast = 'yeast'.includes(query);
-    const midiCount = midiFactories.length + Number(showYeast);
-    const midiCards = (
-        <>
-            {showYeast ? renderPremiumCard('yeast') : null}
-            {midiFactories.map((factory) => (
-                <InstrumentCard
-                    key={factory.id}
-                    icon={Music2}
-                    label={factory.name}
-                    badge="MIDI FX"
-                    description="Add to selected track"
-                    theme={YEAST_THEME}
-                    onClick={() => {
-                        addSelectedTrackDevice(factory.name, (deviceId) => {
-                            if (deviceId !== null) {
-                                panelActions?.revealDevice(deviceId);
-                            }
-                        });
-                    }}
-                />
-            ))}
-        </>
-    );
+    // Only the Yeast rack has a device add action. Standalone MIDI processor
+    // factories are not device descriptors and cannot be added by name.
+    const midiDevices = [{ id: 'yeast', search: `Yeast MIDI FX ${YEAST_DESCRIPTION}` }];
+    const matches = midiDevices.filter((device) => device.search.toLowerCase().includes(query));
+    const midiCards = matches.map(({ id }) => <Fragment key={id}>{renderPremiumCard(id)}</Fragment>);
 
     if (query) {
         const filteredEffects = effects.filter(
             (param) => param.name.toLowerCase().includes(query) || param.category.toLowerCase().includes(query)
         );
-        const total = filteredEffects.length + filteredFxPresets.length + midiCount;
+        const total = filteredEffects.length + filteredFxPresets.length + midiCards.length;
 
         return (
             <BrowserRouteBody>
@@ -304,7 +284,7 @@ export const EffectsTab = ({
                         })}
                     </BrowserRouteSection>
                 ) : null}
-                {midiCount > 0 ? <BrowserRouteSection label="MIDI FX">{midiCards}</BrowserRouteSection> : null}
+                {midiCards.length > 0 ? <BrowserRouteSection label="MIDI FX">{midiCards}</BrowserRouteSection> : null}
                 {filteredFxPresets.length > 0 ? (
                     <BrowserRouteSection
                         label="FX Chain Presets"
@@ -465,8 +445,8 @@ export const EffectsTab = ({
                 <NavCard
                     icon={Music2}
                     label="MIDI FX"
-                    description="Chord gen, scale filter, quantizer"
-                    count={midiCount}
+                    description="Yeast arpeggiator, chords and scales"
+                    count={midiCards.length}
                     color="bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]"
                     onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI FX' })}
                 />

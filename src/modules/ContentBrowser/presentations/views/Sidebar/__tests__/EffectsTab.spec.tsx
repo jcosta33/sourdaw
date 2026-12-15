@@ -276,26 +276,37 @@ describe('EffectsTab', () => {
         }
     );
 
-    it('renders and adds the MIDI effect counted by a unique search', async () => {
+    it('does not count a standalone MIDI factory as an addable device', () => {
+        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="CC Map" />);
+        expect(screen.getByText('0 results for "cc map"')).toBeInTheDocument();
+        expect(screen.getByText('No effects found.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /CC Map/i })).not.toBeInTheDocument();
+    });
+
+    it('finds the addable rack by processor name and opens the committed device', async () => {
         const panelActions = createPanelActions();
-        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="CC Map" panelActions={panelActions} />);
-        expect(screen.getByText('1 result for "cc map"')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: /CC Map/i }));
-        expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledWith('track-1', 'CC Map');
-        await waitFor(() => expect(panelActions.revealDevice).toHaveBeenCalledWith('device-77'));
+        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="Chord Generator" panelActions={panelActions} />);
+        expect(screen.getByText('1 result for "chord generator"')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Yeast/i }));
+        expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledWith('track-1', 'yeast');
+        await waitFor(() => expect(panelActions.showYeast).toHaveBeenCalledWith('device-77'));
     });
 
-    it('includes both audio and MIDI matches in the search count', () => {
-        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="delay" />);
-        expect(screen.getByText('2 results for "delay"')).toBeInTheDocument();
-        expect(screen.getByText('Delay')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /MIDI Delay/i })).toBeInTheDocument();
+    it('counts audio and MIDI results without duplicating the rack supplied by the catalog', () => {
+        const plugins = [
+            createPlugin({ id: 'chord-echo', name: 'Chord Echo', category: 'effect' }),
+            createPlugin({ id: 'yeast', name: 'Yeast', category: 'effect' }),
+        ];
+        renderWithTooltip(<EffectsTab {...defaultProps} plugins={plugins} searchQuery="chord" />);
+        expect(screen.getByText('2 results for "chord"')).toBeInTheDocument();
+        expect(screen.getByText('Chord Echo')).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: /Yeast/i })).toHaveLength(1);
     });
 
-    it('renders one Yeast and all factory actions in MIDI FX without an empty message', () => {
+    it('shows only the available rack without an empty message in MIDI FX', () => {
         renderWithTooltip(<EffectsTab {...defaultProps} currentRoute={{ id: 'effects-midifx', title: 'MIDI FX' }} />);
         const body = within(screen.getByTestId('browser-route-body'));
-        expect(body.getAllByRole('button')).toHaveLength(8);
+        expect(body.getAllByRole('button')).toHaveLength(1);
         expect(body.getByRole('button', { name: /yeast/i })).toBeInTheDocument();
         expect(body.queryByText(/No native MIDI effects/)).not.toBeInTheDocument();
     });
@@ -512,7 +523,7 @@ describe('EffectsTab', () => {
             { routeId: 'effects-audiofx', searchQuery: '', text: 'EQ & Filter' },
             { routeId: 'effects-audiofx-eq-filter', searchQuery: '', text: 'Parametric EQ' },
             { routeId: 'effects-fxpresets', searchQuery: '', text: 'Vocal Chain' },
-            { routeId: 'effects-midifx', searchQuery: '', text: 'CC Map' },
+            { routeId: 'effects-midifx', searchQuery: '', text: 'Yeast' },
             { routeId: 'effects', searchQuery: 'eq', text: 'Parametric EQ' },
         ])(
             'renders $routeId (search "$searchQuery") inside the shared route body with no route animation',
