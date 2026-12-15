@@ -230,3 +230,23 @@ export const readGpuMemoryBudget = (addon: NativeAddon | undefined): GpuMemoryBu
     }
     return { state: 'unknown' };
 };
+
+export type FormatNativeAddonLoadErrorInput = {
+    readonly addonPath: string;
+    readonly error: unknown;
+    readonly isPackaged: boolean;
+};
+
+/**
+ * Format the console error logged when the native addon fails to load.
+ * Packaged builds omit the `SOURDAW_NATIVE_ADDON` override hint because
+ * packaged builds ignore that environment variable.
+ */
+export const formatNativeAddonLoadError = ({
+    addonPath,
+    error,
+    isPackaged,
+}: FormatNativeAddonLoadErrorInput): string =>
+    isPackaged
+        ? `[shell] the native addon at ${addonPath} did not load: ${String(error)}. Native commands are unavailable.`
+        : `[shell] the native addon at ${addonPath} did not load: ${String(error)}. Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`;

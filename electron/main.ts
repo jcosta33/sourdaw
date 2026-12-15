@@ -56,8 +56,8 @@ import {
     notifyCurrentWindowDestroying,
 } from './mainWindowTeardown.js';
 import {
+    formatNativeAddonLoadError,
     loadNativeAddon,
-    NATIVE_ADDON_PATH_ENV,
     readGpuMemoryBudget,
     resolveNativeAddonPath,
     resolveScanHelperPath,
@@ -776,15 +776,7 @@ const startNativeSurface = (): void => {
         if (runtimeScope !== undefined) {
             throw error;
         }
-        if (app.isPackaged) {
-            console.error(
-                `[shell] the native addon at ${addonPath} did not load: ${String(error)}. Native commands are unavailable.`
-            );
-        } else {
-            console.error(
-                `[shell] the native addon at ${addonPath} did not load: ${String(error)}. Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`
-            );
-        }
+        console.error(formatNativeAddonLoadError({ addonPath, error, isPackaged: app.isPackaged }));
     }
 
     // Registration is unconditional. A known command whose backend is missing

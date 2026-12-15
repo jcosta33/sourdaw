@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+    formatNativeAddonLoadError,
     NATIVE_ADDON_FILE,
     NATIVE_ADDON_PATH_ENV,
     NATIVE_SCAN_HELPER_FILE,
@@ -197,5 +198,32 @@ describe('readGpuMemoryBudget', () => {
 
         expect(readGpuMemoryBudget(throwing)).toEqual({ state: 'unknown' });
         log.mockRestore();
+    });
+});
+
+describe('formatNativeAddonLoadError', () => {
+    it('omits the env override hint when packaged', () => {
+        const message = formatNativeAddonLoadError({
+            addonPath: '/Applications/Sourdaw.app/Contents/Resources/sourdaw-native.node',
+            error: new Error('dlopen failed'),
+            isPackaged: true,
+        });
+
+        expect(message).toBe(
+            '[shell] the native addon at /Applications/Sourdaw.app/Contents/Resources/sourdaw-native.node did not load: Error: dlopen failed. Native commands are unavailable.'
+        );
+        expect(message).not.toContain(NATIVE_ADDON_PATH_ENV);
+    });
+
+    it('includes the env override hint when unpackaged', () => {
+        const message = formatNativeAddonLoadError({
+            addonPath: '/repo/crates/sourdaw-native/sourdaw-native.node',
+            error: new Error('missing file'),
+            isPackaged: false,
+        });
+
+        expect(message).toBe(
+            `[shell] the native addon at /repo/crates/sourdaw-native/sourdaw-native.node did not load: Error: missing file. Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`
+        );
     });
 });

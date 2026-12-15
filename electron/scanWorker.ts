@@ -73,8 +73,8 @@ export const scanWorkerCommand = (helperPath: string): ScanWorkerCommand => ({
  * A plain object rather than a side effect on `process.env`: this is the pure
  * core {@link publishScanWorkerLaunch}, its one caller, applies to the main
  * process's own environment. The forked scan-supervisor process never calls
- * this directly — it inherits the published key through `main.ts`'s
- * `...process.env` spread when it forks.
+ * this directly — it receives the published key explicitly through `main.ts`'s
+ * `buildScanWorkerEnv` call when it forks.
  */
 export const scanWorkerLaunchEnvironment = (helperPath: string): { readonly [SCAN_WORKER_COMMAND_ENV]: string } => ({
     [SCAN_WORKER_COMMAND_ENV]: JSON.stringify(scanWorkerCommand(helperPath)),
