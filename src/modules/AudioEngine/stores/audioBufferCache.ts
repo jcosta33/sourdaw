@@ -1875,6 +1875,32 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
     return { status: 'staged', buffer, id, metadata: meta, persistenceRevision, source };
 }
 
+function applyUnpinnedStoredPcmRead(
+    read: UnpinnedStoredPcmRead,
+    absent: string[],
+    restored: Map<string, AudioBuffer>
+): void {
+    if (read.status === 'refused' || cache.has(read.id)) {
+        return;
+    }
+    // A write or removal that landed while storage was read supersedes it.
+    if (durabilitySourceById.get(read.id) !== read.source) {
+        return;
+    }
+    if (read.status === 'absent') {
+        absent.push(read.id);
+        return;
+    }
+    if (read.status === 'session') {
+        audioCacheSet(read.id, read.buffer, read.source.freezeProjectId, true);
+        restored.set(read.id, read.buffer);
+        return;
+    }
+    audioCacheSet(read.id, read.buffer, read.metadata?.freezeProjectId, read.metadata !== undefined);
+    recordHydratedDurabilitySource(read.id, read.metadata, read.persistenceRevision);
+    restored.set(read.id, read.buffer);
+}
+
 /**
  * Puts stored PCM back into the runtime cache for buffers a caller is about to
  * play, whether this session or an earlier one stored it: a library sample, or
@@ -1936,25 +1962,7 @@ async function restoreUnpinnedStoredBuffers(
             superseded = true;
             continue;
         }
-        if (read.status === 'refused' || cache.has(read.id)) {
-            continue;
-        }
-        // A write or removal that landed while storage was read supersedes it.
-        if (durabilitySourceById.get(read.id) !== read.source) {
-            continue;
-        }
-        if (read.status === 'absent') {
-            absent.push(read.id);
-            continue;
-        }
-        if (read.status === 'session') {
-            audioCacheSet(read.id, read.buffer, read.source.freezeProjectId, true);
-            restored.set(read.id, read.buffer);
-            continue;
-        }
-        audioCacheSet(read.id, read.buffer, read.metadata?.freezeProjectId, read.metadata !== undefined);
-        recordHydratedDurabilitySource(read.id, read.metadata, read.persistenceRevision);
-        restored.set(read.id, read.buffer);
+        applyUnpinnedStoredPcmRead(read, absent, restored);
     }
     return { absent, initiallyUncached, restored, readFailed: false, superseded };
 }

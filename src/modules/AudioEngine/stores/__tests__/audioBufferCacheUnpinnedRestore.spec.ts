@@ -514,9 +514,10 @@ describe('restoring stored audio without pinning it', () => {
             Object.defineProperty(request, 'onsuccess', {
                 configurable: true,
                 get: () => () => {
-                    void openGate.then(() => {
+                    void (async () => {
+                        await openGate;
                         successHandler?.call(request, new Event('success'));
-                    });
+                    })();
                 },
                 set: (handler: ((this: IDBRequest<IDBDatabase>, event: Event) => unknown) | null) => {
                     successHandler = handler;
