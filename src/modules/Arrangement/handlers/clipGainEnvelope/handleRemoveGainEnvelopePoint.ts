@@ -3,15 +3,20 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { getEnvelope } from '../../stores/gainEnvelopeStore';
 import { removeGainEnvelopePoint } from '../../useCases/clipGainEnvelope/removeGainEnvelopePoint';
-import { isMidiClip } from '../isMidiClip';
+
+import { preflightGainEnvelopeClip } from './preflightGainEnvelopeClip';
 
 const pendingReplacementPointIds = new WeakMap<object, string>();
 
 export const handleRemoveGainEnvelopePoint = createHandler<'removeGainEnvelopePoint'>({
     canReportConflict: true,
     execute: (action) => {
-        if (isMidiClip(action.payload.clipId)) {
-            return { status: 'no-write' };
+        const preflightFailure = preflightGainEnvelopeClip(
+            action.payload.clipId,
+            action.payload.expectedPoint !== undefined
+        );
+        if (preflightFailure) {
+            return preflightFailure;
         }
         const expectedPoint = action.payload.expectedPoint;
         if (expectedPoint !== undefined) {

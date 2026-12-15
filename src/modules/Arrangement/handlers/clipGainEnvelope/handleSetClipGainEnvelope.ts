@@ -3,7 +3,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipGainEnvelope, getEnvelope, removeEnvelope, setEnvelope } from '../../stores/gainEnvelopeStore';
-import { isMidiClip } from '../isMidiClip';
+
+import { preflightGainEnvelopeClip } from './preflightGainEnvelopeClip';
 
 type SetClipGainEnvelopeAction = Extract<AppAction, { type: 'setClipGainEnvelope' }>;
 
@@ -28,8 +29,12 @@ function thawEnvelope(snapshot: Exclude<SetClipGainEnvelopeAction['payload']['en
 export const handleSetClipGainEnvelope = createHandler<'setClipGainEnvelope'>({
     canReportConflict: true,
     execute: (action) => {
-        if (isMidiClip(action.payload.clipId)) {
-            return { status: 'no-write' };
+        const preflightFailure = preflightGainEnvelopeClip(
+            action.payload.clipId,
+            action.payload.expectedEnvelope !== undefined
+        );
+        if (preflightFailure) {
+            return preflightFailure;
         }
         if (action.payload.expectedEnvelope !== undefined) {
             const current = getEnvelope(action.payload.clipId) ?? null;

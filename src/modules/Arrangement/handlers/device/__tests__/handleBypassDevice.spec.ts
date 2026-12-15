@@ -105,20 +105,10 @@ describe('handleBypassDevice', () => {
         expect(desc.redoAction).toBeUndefined();
     });
 
-    it('declares canReportConflict and canReapplyAfterDivergence only when expectedBypassed is set', () => {
+    it('declares canReportConflict and singleton batchExecution without dead canReapplyAfterDivergence', () => {
         expect(handleBypassDevice.canReportConflict).toBe(true);
-        expect(
-            handleBypassDevice.canReapplyAfterDivergence?.({
-                type: 'bypassDevice',
-                payload: { deviceId: 'd1', bypassed: true },
-            })
-        ).toBe(false);
-        expect(
-            handleBypassDevice.canReapplyAfterDivergence?.({
-                type: 'bypassDevice',
-                payload: { deviceId: 'd1', bypassed: true, expectedBypassed: false },
-            })
-        ).toBe(true);
+        expect(handleBypassDevice.batchExecution).toBe('singleton');
+        expect(handleBypassDevice.canReapplyAfterDivergence).toBeUndefined();
     });
 
     it('detects an unchanged bypass state as a semantic no-op', () => {
@@ -175,5 +165,19 @@ describe('handleBypassDevice', () => {
         expect(handleBypassDevice.isNoop?.(desc.inverseAction!)).toBe(false);
         expect(handleBypassDevice.execute(desc.inverseAction!)).toEqual({ status: 'conflict' });
         expect(mocks.bypassDevice).not.toHaveBeenCalled();
+    });
+
+    it('returns conflict when expectedBypassed matches but bypassDevice refuses to write', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', devices: [{ id: 'd1', bypassed: true }] }],
+        });
+        mocks.bypassDevice.mockReturnValue(false);
+
+        const result = handleBypassDevice.execute({
+            type: 'bypassDevice',
+            payload: { deviceId: 'd1', bypassed: false, expectedBypassed: true },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
     });
 });

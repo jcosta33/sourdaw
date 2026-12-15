@@ -68,7 +68,11 @@ export const handleRestoreClipLoopLength = createHandler<'restoreClipLoopLength'
             return false;
         }
         const clip = findClipForLoopLength(action.payload.clipId);
-        return clip ? clipLoopLengthStatesMatch(readClipLoopLengthState(clip), action.payload.replacement) : false;
+        return (
+            clip !== undefined &&
+            !clip.locked &&
+            clipLoopLengthStatesMatch(readClipLoopLengthState(clip), action.payload.replacement)
+        );
     },
     undoable: false,
 });

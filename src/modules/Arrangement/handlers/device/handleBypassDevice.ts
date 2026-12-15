@@ -12,7 +12,6 @@ function findDevice(deviceId: string) {
 
 export const handleBypassDevice = createHandler<'bypassDevice'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) => action.payload.expectedBypassed !== undefined,
     execute: (alpha) => {
         if (alpha.payload.expectedBypassed !== undefined) {
             const device = findDevice(alpha.payload.deviceId);
@@ -20,7 +19,11 @@ export const handleBypassDevice = createHandler<'bypassDevice'>({
                 return { status: 'conflict' };
             }
         }
-        return toHandlerExecutionResult(bypassDevice(alpha.payload.deviceId, alpha.payload.bypassed));
+        const didWrite = bypassDevice(alpha.payload.deviceId, alpha.payload.bypassed);
+        if (!didWrite && alpha.payload.expectedBypassed !== undefined) {
+            return { status: 'conflict' };
+        }
+        return toHandlerExecutionResult(didWrite);
     },
     isNoop: (action) => {
         const device = findDevice(action.payload.deviceId);
