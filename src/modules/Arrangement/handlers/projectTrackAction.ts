@@ -10,6 +10,13 @@ import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
 
+import {
+    projectAddedMidiFx,
+    projectBypassedMidiFx,
+    projectRemovedMidiFx,
+    projectUpdatedMidiFxParam,
+} from './projectTrackMidiFxAction';
+
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
 function keepTrack(): void {
@@ -202,82 +209,6 @@ function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): voi
 
 function projectRemovedSend(action: ActionOf<'removeSend'>, projected: Track): void {
     projected.sends = projected.sends.filter((send) => send.busId !== action.payload.busId);
-}
-
-function projectAddedMidiFx(action: ActionOf<'addMidiFx'>, projected: Track): void {
-    if (
-        projected.id !== action.payload.trackId ||
-        !getTrackEligibility(projected.kind).acceptsMidiFxAdd ||
-        projected.kind !== 'midi'
-    ) {
-        return;
-    }
-    const nextMidiFx = [...projected.midiFx];
-    let nextId = action.payload.fxId ?? '';
-    if (action.payload.restore) {
-        nextId = action.payload.restore.fx.id;
-    }
-    if (nextId !== '' && nextMidiFx.some((fx) => fx.id === nextId)) {
-        return;
-    }
-    if (action.payload.restore) {
-        const { fx, atIndex } = action.payload.restore;
-        const index = Math.max(0, Math.min(nextMidiFx.length, atIndex));
-        nextMidiFx.splice(index, 0, {
-            id: fx.id,
-            name: fx.name,
-            type: fx.type,
-            bypassed: fx.bypassed,
-            parameterValues: structuredClone(fx.parameterValues),
-        });
-    } else {
-        nextMidiFx.push({
-            id: action.payload.fxId ?? '',
-            name: action.payload.name ?? action.payload.fxType.toUpperCase(),
-            type: action.payload.fxType,
-            bypassed: false,
-            parameterValues: {},
-        });
-    }
-    projected.midiFx = nextMidiFx;
-}
-
-function projectRemovedMidiFx(action: ActionOf<'removeMidiFx'>, projected: Track): void {
-    if (
-        projected.id !== action.payload.trackId ||
-        !getTrackEligibility(projected.kind).removesMidiFxProjectResidue ||
-        (projected.kind !== 'midi' && projected.kind !== 'vca')
-    ) {
-        return;
-    }
-    projected.midiFx = projected.midiFx.filter((fx) => fx.id !== action.payload.fxId);
-}
-
-function projectBypassedMidiFx(action: ActionOf<'bypassMidiFx'>, projected: Track): void {
-    if (projected.id !== action.payload.trackId || projected.kind !== 'midi') {
-        return;
-    }
-    projected.midiFx = projected.midiFx.map((fx) =>
-        fx.id === action.payload.fxId ? { ...fx, bypassed: action.payload.bypassed } : fx
-    );
-}
-
-function projectUpdatedMidiFxParam(action: ActionOf<'updateMidiFxParam'>, projected: Track): void {
-    if (projected.id !== action.payload.trackId || projected.kind !== 'midi') {
-        return;
-    }
-    projected.midiFx = projected.midiFx.map((fx) => {
-        if (fx.id !== action.payload.fxId) {
-            return fx;
-        }
-        const nextParameterValues: Record<string, number> = structuredClone(fx.parameterValues);
-        if (action.payload.deleteParameter) {
-            delete nextParameterValues[action.payload.paramId];
-        } else {
-            nextParameterValues[action.payload.paramId] = action.payload.value;
-        }
-        return { ...fx, parameterValues: nextParameterValues };
-    });
 }
 
 // Every action type states how it changes the projected track: a new action does not compile until it does.

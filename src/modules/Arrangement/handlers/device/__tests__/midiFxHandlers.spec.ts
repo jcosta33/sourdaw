@@ -8,8 +8,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { trackStore } from '../../../stores/trackStore';
-import type { Track } from '../../../stores/trackStore';
+import { type Track, trackStore } from '../../../stores/trackStore';
 import { handleAddMidiFx } from '../handleAddMidiFx';
 import { handleBypassMidiFx } from '../handleBypassMidiFx';
 import { handleRemoveMidiFx } from '../handleRemoveMidiFx';

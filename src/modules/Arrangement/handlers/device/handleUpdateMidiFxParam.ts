@@ -1,6 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerDescribeResult, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { type MidiFxDevice } from '../../models/Track';
 import { updateMidiFxParam } from '../../useCases/device/updateMidiFxParam';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
@@ -187,6 +188,21 @@ function describeNewParameter(action: UpdateMidiFxParamAction, label: string, fx
     };
 }
 
+function resolvePreviousParamState(
+    action: UpdateMidiFxParamAction,
+    fx: MidiFxDevice | undefined
+): { present: boolean | undefined; value: number | undefined } {
+    let present = action.payload.expectedValuePresent;
+    if (present === undefined && fx) {
+        present = Object.hasOwn(fx.parameterValues, action.payload.paramId);
+    }
+    let value = action.payload.expectedValue;
+    if (value === undefined && fx) {
+        value = fx.parameterValues[action.payload.paramId];
+    }
+    return { present, value };
+}
+
 export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
@@ -234,21 +250,16 @@ export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
         const track = readMidiFxTargetTrack(action.payload.trackId, context);
         const fx = findTargetMidiFx(track, action.payload.fxId);
         const label = `Set ${fx?.name ?? 'MIDI FX'} ${action.payload.paramId}`;
-
-        const previousValuePresent =
-            action.payload.expectedValuePresent ??
-            (fx ? Object.hasOwn(fx.parameterValues, action.payload.paramId) : undefined);
-        const previousValue =
-            action.payload.expectedValue ?? (fx ? fx.parameterValues[action.payload.paramId] : undefined);
-        if (previousValuePresent === undefined) {
+        const previous = resolvePreviousParamState(action, fx);
+        if (previous.present === undefined) {
             return { label, inverseAction: null };
         }
         const fxId = fx?.id ?? action.payload.fxId;
         if (action.payload.deleteParameter) {
-            return describeDeleteParameter(action, label, fxId, previousValuePresent ? previousValue : undefined);
+            return describeDeleteParameter(action, label, fxId, previous.present ? previous.value : undefined);
         }
-        if (previousValuePresent) {
-            return describeExistingParameter(action, label, fxId, previousValue);
+        if (previous.present) {
+            return describeExistingParameter(action, label, fxId, previous.value);
         }
         return describeNewParameter(action, label, fxId);
     },

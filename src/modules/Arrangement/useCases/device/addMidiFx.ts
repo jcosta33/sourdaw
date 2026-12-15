@@ -5,9 +5,9 @@ import {
     updateMidiFxParam as engineUpdateMidiFxParam,
 } from '#/modules/AudioEngine/useCases';
 
+import { type MidiFxTypeSnapshot } from '../../events/arrangementDeviceAppActions';
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import { type MidiFxTypeSnapshot } from '../../events/arrangementDeviceAppActions';
 import { updateTrack } from '../updateTrack';
 
 type AddMidiFxOptions = {

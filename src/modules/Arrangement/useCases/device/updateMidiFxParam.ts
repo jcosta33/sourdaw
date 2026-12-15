@@ -62,16 +62,17 @@ function writeMidiFxParamToTrack({
         if (track.kind !== 'midi') {
             return track;
         }
-        const nextMidiFx = track.midiFx.map((fx) => {
-            if (fx.id === fxId) {
-                fxType = fx.type;
-                return {
-                    ...fx,
-                    parameterValues: buildNextParameterValues(fx.parameterValues, paramId, value, deleteParameter),
-                };
-            }
-            return fx;
-        });
+        const nextMidiFx =
+            track.midiFx?.map((fx) => {
+                if (fx.id === fxId) {
+                    fxType = fx.type;
+                    return {
+                        ...fx,
+                        parameterValues: buildNextParameterValues(fx.parameterValues, paramId, value, deleteParameter),
+                    };
+                }
+                return fx;
+            }) ?? [];
         return { ...track, midiFx: nextMidiFx };
     });
     return fxType;
@@ -91,7 +92,7 @@ export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
             if (!track || !getTrackEligibility(track.kind).acceptsMidiFxUpdate || track.kind !== 'midi') {
                 return false;
             }
-            const targetFx = track.midiFx.find((fx) => fx.id === fxId);
+            const targetFx = track.midiFx?.find((fx) => fx.id === fxId);
             if (!targetFx) {
                 return false;
             }
