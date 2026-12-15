@@ -61,6 +61,11 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check changed files early
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/prChangedFilePreflight.ts
       # Only the scheduled or dispatched nightly on main is trusted; any failure
       # writes no map, and the planner then keeps the full browser suite.
       - name: Fetch coverage map

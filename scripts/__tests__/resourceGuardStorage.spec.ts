@@ -1895,7 +1895,7 @@ cp.execFileSync=(file,args,options)=>{
             bin,
         } = emptyProcessCensusFixture(holdPreparedRecord);
         const descendant = `
-const fs=require('node:fs');const {execFileSync}=require('node:child_process');
+const fs=require('node:fs');const {execFileSync}=require('node:child_process');const {publishJson}=require(${JSON.stringify(atomicJsonMarkerPath)});
 fs.writeFileSync(${JSON.stringify(childMarker)},String(process.pid));
 const watch=fs.watch(${JSON.stringify(root)},()=>ready());
 function ready(){
@@ -1903,7 +1903,7 @@ function ready(){
  const admission=JSON.parse(fs.readFileSync(${JSON.stringify(admitted)},'utf8'));
  if(admission.childPid!==process.pid)return;
  watch.close();
- fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({pid:process.pid,tmp:require('node:os').tmpdir(),group:Number(execFileSync('/bin/ps',['-p',String(process.pid),'-o','pgid='],{encoding:'utf8'})),sessionPresent:process.env.SOURDAW_PROCESS_SESSION!==undefined}));
+ publishJson(${JSON.stringify(marker)},{pid:process.pid,tmp:require('node:os').tmpdir(),group:Number(execFileSync('/bin/ps',['-p',String(process.pid),'-o','pgid='],{encoding:'utf8'})),sessionPresent:process.env.SOURDAW_PROCESS_SESSION!==undefined});
  setInterval(()=>{},1000);
 }
 ready();
@@ -1924,7 +1924,7 @@ ready();
             [
                 '--input-type=module',
                 '-e',
-                `const {writeFileSync}=await import('node:fs');const {runGuardedCommand}=await import(${JSON.stringify(guardPath)});const result=await runGuardedCommand(${JSON.stringify(options)});writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result));`,
+                `const {createRequire}=await import('node:module');const {publishJson}=createRequire(import.meta.url)(${JSON.stringify(atomicJsonMarkerPath)});const {runGuardedCommand}=await import(${JSON.stringify(guardPath)});const result=await runGuardedCommand(${JSON.stringify(options)});publishJson(${JSON.stringify(resultPath)},result);`,
             ],
             { stdio: 'ignore', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }
         );
