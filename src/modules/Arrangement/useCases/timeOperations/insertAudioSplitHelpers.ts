@@ -19,6 +19,7 @@ import { captureTakeReKeyTransitions } from '../comping/captureTakeReKeyTransiti
 import { type TakeReKeyClipWindow, type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
+import { rebaseInsertSplitTakeReKeyTransitions } from './rebaseInsertSplitTakeReKeyTransitions';
 import { type TimeOperationDependencies } from './timeOperationDependencies';
 
 export type InsertTimeOperation = {
@@ -507,7 +508,7 @@ function captureInsertTakeReKeyTransitions(
             sourceClips.push(...collected.sourceClips);
         }
     }
-    return captureTakeReKeyTransitions({
+    const transitions = captureTakeReKeyTransitions({
         sourceClips,
         windowsByTrackId,
         removedClipIds: new Set(),
@@ -515,6 +516,7 @@ function captureInsertTakeReKeyTransitions(
         deleteEndBeat: operation.atBeat,
         operationKind: 'clip-transform',
     });
+    return rebaseInsertSplitTakeReKeyTransitions(transitions, splitAudioClips, operation);
 }
 
 export const insertAudioSplitHelpers = {
