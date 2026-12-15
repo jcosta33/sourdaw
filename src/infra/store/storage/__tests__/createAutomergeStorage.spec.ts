@@ -3217,4 +3217,54 @@ describe('createAutomergeStorage', () => {
             ]);
         }
     );
+
+    it('releases a superseded unscoped pending write matching hydrateMissing default on absent-slot hydrate', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 9 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        storage.set({ count: 0 });
+        delete doc.state;
+
+        storage.hydrate?.();
+        flushAutomergeStorageWrites();
+
+        expect(Object.hasOwn(doc, 'state')).toBe(false);
+        expect(storage.get()).toEqual({ count: 0 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+
+        const aborted = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ count: 5 });
+        });
+        aborted.abort();
+        expect(storage.get()).toEqual({ count: 0 });
+    });
+
+    it('releases unscopedCommitOwner on absent-slot hydrate so a subsequent write preserves fields matching the deleted slot', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { a: 1, b: 2 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ a: number; b: number }>('root', 'state', {
+            hydrateMissing: () => ({ a: 0, b: 0 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        storage.set({ a: 10, b: 2 });
+        delete doc.state;
+
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ a: 0, b: 0 });
+
+        storage.set({ a: 1, b: 2 });
+        flushAutomergeStorageWrites();
+
+        expect(doc.state).toEqual({ a: 1, b: 2 });
+        expect(storage.get()).toEqual({ a: 1, b: 2 });
+    });
 });

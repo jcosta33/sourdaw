@@ -14,6 +14,7 @@ import {
     AutomergeStorageWriteConflictError,
 } from './automergeStorageErrors';
 import {
+    isSupersededUnscopedPending,
     rebaseAdapterPendingWrites,
     selectActivePendingWrites,
     type RebaseAuthoritySnapshot,
@@ -2157,6 +2158,18 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return true;
     };
 
+    const releaseSupersededUnscopedPendings = (revision: number): boolean => {
+        let released = false;
+        for (const pending of Array.from(pendingWritesByOwner.values())) {
+            if (pending.claimedExecution === null && isSupersededUnscopedPending(pending, revision)) {
+                if (releasePendingWrite(pending)) {
+                    released = true;
+                }
+            }
+        }
+        return released;
+    };
+
     const abortPendingWrite = (pending: AdapterPendingWrite): void => {
         if (!releasePendingWrite(pending)) {
             return;
@@ -3319,8 +3332,11 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 if (!isCurrentProjection()) {
                     return false;
                 }
+                const releasedSuperseded = releaseSupersededUnscopedPendings(authorityRevision);
                 const activePendings = selectActivePendingWrites(pendingWritesByOwner.values(), authorityRevision);
-                if (activePendings.length === 0 && JSON.stringify(cachedValue) === JSON.stringify(missingValue)) {
+                const visibleUnchanged =
+                    activePendings.length === 0 && JSON.stringify(cachedValue) === JSON.stringify(missingValue);
+                if (!releasedSuperseded && visibleUnchanged) {
                     lastHydratedHeads = null;
                     return false;
                 }
@@ -3356,7 +3372,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     }
                 }
                 recomputeCachedValue();
-                return true;
+                return !visibleUnchanged;
             }
 
             if (isCurrentProjection()) {
