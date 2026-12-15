@@ -179,12 +179,17 @@ describe('resource guard --show-output', () => {
             profile: cli.profile,
             showOutput: cli.showOutput,
             availableMemoryBytes: abundantMemoryBytes,
+            storageRoot: join(enforcementAdmissionRoot, 'storage'),
+            storageHost: { fileState: () => 'dead' },
         });
 
         expect(result.code).toBe(0);
         expect(result.omittedBytes).toBe(0);
-        expect(result.output.startsWith('LINE 1\n')).toBe(true);
-        expect(result.output).toContain(`LINE ${oversizedStdoutLineCount}`);
+        const expectedOutput = Array.from(
+            { length: oversizedStdoutLineCount },
+            (_, index) => `LINE ${index + 1}\n`
+        ).join('');
+        expect(result.output).toBe(expectedOutput);
     });
 
     it('emits the full child stdout on success when showOutput is set', () => {
