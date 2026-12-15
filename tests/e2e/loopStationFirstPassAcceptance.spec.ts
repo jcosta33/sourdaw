@@ -690,27 +690,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         page.evaluate(async () => {
             const { playheadClockRef, transportStore }: typeof import('../../src/modules/Transport/stores') =
                 await import('/src/modules/Transport/stores/index.ts');
-            let diagnostics: {
-                context: { state: string; currentTime: number; sink: string };
-                render: {
-                    primaryFrontier: number | null;
-                    mirror: ReturnType<ThreeBeatWitness['startupProgress']> | null;
-                };
-                scheduler: {
-                    workerPresent: boolean;
-                    generation: number;
-                    timing: Pick<
-                        ReturnType<typeof import('../../src/modules/Transport/useCases').getSchedulerTimingDiagnostics>,
-                        | 'messagesReceived'
-                        | 'lastSequence'
-                        | 'sequenceGaps'
-                        | 'ticksSettled'
-                        | 'ticksSkippedInFlight'
-                        | 'ticksSkippedBehindOverrun'
-                    >;
-                };
-            } | null = null;
-            try {
+            const readStartupDiagnostics = async () => {
                 const { getSchedulerTimingDiagnostics }: typeof import('../../src/modules/Transport/useCases') =
                     await import('/src/modules/Transport/useCases/index.ts');
                 const {
@@ -723,18 +703,17 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 const sink = 'sinkId' in context ? context.sinkId : undefined;
                 const witness = (window as WitnessWindow).__firstPassWitness;
                 const timing = getSchedulerTimingDiagnostics();
-                diagnostics = {
+                let sinkCategory = 'unavailable';
+                if (typeof sink === 'string') {
+                    sinkCategory = sink === '' ? 'default' : 'explicit device';
+                } else if (typeof sink === 'object' && sink !== null && 'type' in sink && sink.type === 'none') {
+                    sinkCategory = 'silent';
+                }
+                return {
                     context: {
                         state: context.state,
                         currentTime: context.currentTime,
-                        sink:
-                            typeof sink === 'string'
-                                ? sink === ''
-                                    ? 'default'
-                                    : 'explicit device'
-                                : typeof sink === 'object' && sink !== null && 'type' in sink && sink.type === 'none'
-                                  ? 'silent'
-                                  : 'unavailable',
+                        sink: sinkCategory,
                     },
                     render: {
                         primaryFrontier: witness?.outputFrames() ?? null,
@@ -753,9 +732,8 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                         },
                     },
                 };
-            } catch {
-                // Diagnostics must not change the playhead assertion.
-            }
+            };
+            const diagnostics = await readStartupDiagnostics().catch(() => null);
             return {
                 monotonicMs: performance.now(),
                 clock: {
@@ -784,7 +762,9 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 const current = await readStartupSample();
                 first ??= current;
                 last = current;
-                if (current.diagnostics !== null) lastWithDiagnostics = current;
+                if (current.diagnostics !== null) {
+                    lastWithDiagnostics = current;
+                }
                 return current.clock.beat;
             })
             .toBeGreaterThan(0.2);
