@@ -11,10 +11,8 @@
 
 **“If I can vibe code, can I vibe mix?”**
 
-Anyway, the answer is yeah, kinda.
-
 The sensible thing would’ve been to write a plugin or something, but for some
-reason I decided to build an entire DAW instead.
+reason I decided to build an entire DAW instead. Anyway, the answer is yeah, kinda.
 
 [![Concrete Pulse playing in Sourdaw. The kick, clap and hi-hats sit between the instrument browser and the master effects.](./docs/concrete-pulse.png)](https://app.sourdaw.studio/)
 
