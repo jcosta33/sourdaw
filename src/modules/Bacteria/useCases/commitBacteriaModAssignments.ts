@@ -1,54 +1,6 @@
-import { type DeviceStateValue, trackStore } from '#/modules/Arrangement/stores';
 import { type createUserAppActionRefusalEpisodes } from '#/modules/Command/useCases';
 
-import { toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
-import { encodeBacteriaSnapshotsData } from '../models/BacteriaSnapshotsState';
-import { bacteriaStore } from '../stores/bacteriaStore';
-
-type CommitBacteriaDeviceStateOptions = {
-    writeModAssignments: boolean;
-    writeSnapshots: boolean;
-};
-
-/**
- * Mirror selected fields (`modAssignments`, `snapshots`) of a device's live
- * session patch into its `deviceState` chunk in project truth while preserving
- * all sibling keys already stored there (such as `exportMetadata` or the field
- * not written in this call).
- */
-export function commitBacteriaDeviceState(
-    deviceId: string,
-    episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>,
-    options: CommitBacteriaDeviceStateOptions
-): void {
-    const state = bacteriaStore.value?.[deviceId];
-    if (!state || (!options.writeModAssignments && !options.writeSnapshots)) {
-        return;
-    }
-
-    const device = trackStore.value?.tracks
-        .flatMap((track) => track.devices)
-        .find((candidate) => candidate.id === deviceId);
-    const prior = device?.deviceState;
-    const data: Record<string, DeviceStateValue> = prior?.version === 1 ? { ...prior.data } : {};
-
-    if (options.writeModAssignments) {
-        data.modAssignments = toBacteriaModAssignmentsState(state.patch.modAssignments).data
-            .modAssignments as DeviceStateValue;
-    }
-    if (options.writeSnapshots) {
-        data.snapshots = encodeBacteriaSnapshotsData(state.patch.snapshots);
-    }
-
-    void episodes.execute(
-        deviceId,
-        {
-            type: 'setDeviceState',
-            payload: { deviceId, state: { version: 1, data } },
-        },
-        { skipMacroRecording: true }
-    );
-}
+import { commitBacteriaDeviceState } from './commitBacteriaDeviceState';
 
 /**
  * Mirror a device's live modulation-routing table into project truth.

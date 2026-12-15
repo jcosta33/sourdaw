@@ -1,11 +1,53 @@
 import { createUserAppActionRefusalEpisodes } from '#/modules/Command/useCases';
 
 import { type BacteriaModAssignment, type BacteriaSnapshot } from '../models/BacteriaPatch';
-import { bacteriaStore } from '../stores/bacteriaStore';
+import { type BacteriaState, bacteriaStore } from '../stores/bacteriaStore';
 
-import { commitBacteriaDeviceState } from './commitBacteriaModAssignments';
+import { commitBacteriaDeviceState } from './commitBacteriaDeviceState';
 import { isBacteriaModAssignmentsDocumented } from './isBacteriaModAssignmentsDocumented';
 import { isBacteriaSnapshotsDocumented } from './isBacteriaSnapshotsDocumented';
+
+function syncFieldEditState<TValue>(input: {
+    deviceId: string;
+    current: TValue;
+    committed: Map<string, TValue>;
+    edited: Set<string>;
+    isDocumented: (deviceId: string, value: TValue) => boolean;
+}): boolean {
+    const { deviceId, current, committed, edited, isDocumented } = input;
+    const previous = committed.get(deviceId);
+    committed.set(deviceId, current);
+    if (previous === undefined) {
+        return false;
+    }
+
+    const changed = previous !== current;
+    if (changed) {
+        if (isDocumented(deviceId, current)) {
+            edited.delete(deviceId);
+        } else {
+            edited.add(deviceId);
+        }
+    } else if (edited.has(deviceId) && isDocumented(deviceId, current)) {
+        edited.delete(deviceId);
+    }
+
+    return changed && edited.has(deviceId);
+}
+
+function resolveWriteFlags(
+    deviceId: string,
+    state: BacteriaState,
+    editedModDevices: ReadonlySet<string>,
+    editedSnapshotDevices: ReadonlySet<string>
+): { writeModAssignments: boolean; writeSnapshots: boolean } {
+    return {
+        writeModAssignments:
+            editedModDevices.has(deviceId) && !isBacteriaModAssignmentsDocumented(deviceId, state.patch.modAssignments),
+        writeSnapshots:
+            editedSnapshotDevices.has(deviceId) && !isBacteriaSnapshotsDocumented(deviceId, state.patch.snapshots),
+    };
+}
 
 /**
  * Mirror every Bacteria modulation-routing and morph-snapshot edit into project truth.
@@ -43,11 +85,12 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
             if (!state) {
                 return;
             }
-            const writeModAssignments =
-                editedModDevices.has(deviceId) &&
-                !isBacteriaModAssignmentsDocumented(deviceId, state.patch.modAssignments);
-            const writeSnapshots =
-                editedSnapshotDevices.has(deviceId) && !isBacteriaSnapshotsDocumented(deviceId, state.patch.snapshots);
+            const { writeModAssignments, writeSnapshots } = resolveWriteFlags(
+                deviceId,
+                state,
+                editedModDevices,
+                editedSnapshotDevices
+            );
             if (!writeModAssignments) {
                 editedModDevices.delete(deviceId);
             }
@@ -71,50 +114,28 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
         }
 
         for (const [deviceId, state] of Object.entries(instances)) {
-            const previousMod = committedTables.get(deviceId);
-            const previousSnaps = committedSnapshots.get(deviceId);
-            committedTables.set(deviceId, state.patch.modAssignments);
-            committedSnapshots.set(deviceId, state.patch.snapshots);
+            const shouldWriteMod = syncFieldEditState({
+                deviceId,
+                current: state.patch.modAssignments,
+                committed: committedTables,
+                edited: editedModDevices,
+                isDocumented: isBacteriaModAssignmentsDocumented,
+            });
+            const shouldWriteSnaps = syncFieldEditState({
+                deviceId,
+                current: state.patch.snapshots,
+                committed: committedSnapshots,
+                edited: editedSnapshotDevices,
+                isDocumented: isBacteriaSnapshotsDocumented,
+            });
 
-            const modChanged = previousMod !== undefined && previousMod !== state.patch.modAssignments;
-            const snapsChanged = previousSnaps !== undefined && previousSnaps !== state.patch.snapshots;
-
-            if (modChanged) {
-                if (isBacteriaModAssignmentsDocumented(deviceId, state.patch.modAssignments)) {
-                    editedModDevices.delete(deviceId);
-                } else {
-                    editedModDevices.add(deviceId);
-                }
-            } else if (
-                editedModDevices.has(deviceId) &&
-                isBacteriaModAssignmentsDocumented(deviceId, state.patch.modAssignments)
-            ) {
-                editedModDevices.delete(deviceId);
-            }
-
-            if (snapsChanged) {
-                if (isBacteriaSnapshotsDocumented(deviceId, state.patch.snapshots)) {
-                    editedSnapshotDevices.delete(deviceId);
-                } else {
-                    editedSnapshotDevices.add(deviceId);
-                }
-            } else if (
-                editedSnapshotDevices.has(deviceId) &&
-                isBacteriaSnapshotsDocumented(deviceId, state.patch.snapshots)
-            ) {
-                editedSnapshotDevices.delete(deviceId);
-            }
-
-            if (
-                (modChanged && editedModDevices.has(deviceId)) ||
-                (snapsChanged && editedSnapshotDevices.has(deviceId))
-            ) {
-                const writeModAssignments =
-                    editedModDevices.has(deviceId) &&
-                    !isBacteriaModAssignmentsDocumented(deviceId, state.patch.modAssignments);
-                const writeSnapshots =
-                    editedSnapshotDevices.has(deviceId) &&
-                    !isBacteriaSnapshotsDocumented(deviceId, state.patch.snapshots);
+            if (shouldWriteMod || shouldWriteSnaps) {
+                const { writeModAssignments, writeSnapshots } = resolveWriteFlags(
+                    deviceId,
+                    state,
+                    editedModDevices,
+                    editedSnapshotDevices
+                );
                 if (writeModAssignments || writeSnapshots) {
                     commitBacteriaDeviceState(deviceId, episodes, { writeModAssignments, writeSnapshots });
                 }

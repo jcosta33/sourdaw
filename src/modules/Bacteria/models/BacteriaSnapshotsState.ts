@@ -101,8 +101,9 @@ export function snapshotsEqual(a: readonly BacteriaSnapshot[], b: readonly Bacte
         return false;
     }
     return a.every((cornerA, index) => {
-        const cornerB = b[index]!;
+        const cornerB = b[index];
         return (
+            cornerB !== undefined &&
             cornerA.id === cornerB.id &&
             cornerA.name === cornerB.name &&
             paramValuesEqual(cornerA.paramValues, cornerB.paramValues)

@@ -143,9 +143,10 @@ function watchAudioEngine(): void {
 }
 
 function device(id: string, parameterValues: Device['parameterValues'], deviceState?: Device['deviceState']): Device {
-    return deviceState === undefined
-        ? { id, type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues }
-        : { id, type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues, deviceState };
+    if (deviceState === undefined) {
+        return { id, type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues };
+    }
+    return { id, type: 'bacteria', name: 'Bacteria', bypassed: false, parameterValues, deviceState };
 }
 
 function seedBacteriaTrack(devices: Device[]): void {
@@ -168,15 +169,16 @@ function rawDevice(id = DEVICE): Device {
     return structuredClone(value);
 }
 
-function expectCapturePopulated(container: HTMLElement, corner: (typeof CORNERS)[number], populated: boolean): void {
+function expectCapturePopulated(container: HTMLElement, corner: (typeof CORNERS)[number]): void {
     const button = within(container).getByRole('button', { name: `Capture snapshot ${corner}` });
-    if (populated) {
-        expect(button).toHaveAttribute('aria-description', 'Populated; capturing overwrites the stored snapshot');
-        expect(button).toHaveClass('text-[var(--color-accent-mint)]');
-    } else {
-        expect(button).not.toHaveAttribute('aria-description');
-        expect(button).not.toHaveClass('text-[var(--color-accent-mint)]');
-    }
+    expect(button).toHaveAttribute('aria-description', 'Populated; capturing overwrites the stored snapshot');
+    expect(button).toHaveClass('text-[var(--color-accent-mint)]');
+}
+
+function expectCaptureUnpopulated(container: HTMLElement, corner: (typeof CORNERS)[number]): void {
+    const button = within(container).getByRole('button', { name: `Capture snapshot ${corner}` });
+    expect(button).not.toHaveAttribute('aria-description');
+    expect(button).not.toHaveClass('text-[var(--color-accent-mint)]');
 }
 
 describe('Bacteria snapshot persistence round-trip', () => {
@@ -277,7 +279,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
         }
 
         for (const corner of CORNERS) {
-            expectCapturePopulated(container, corner, true);
+            expectCapturePopulated(container, corner);
         }
 
         await waitFor(() => {
@@ -297,8 +299,11 @@ describe('Bacteria snapshot persistence round-trip', () => {
         });
 
         const built = await buildProjectData({ includeAudioBuffers: false });
-        expect(built).not.toBeNull();
-        const parsed: unknown = JSON.parse(JSON.stringify(built!.data));
+        if (!built) {
+            throw new Error('Expected built project data');
+        }
+        const serialized = JSON.stringify(built.data);
+        const parsed: unknown = JSON.parse(serialized);
 
         cleanup();
         expect(await applyImportedProjectData({ data: parsed, outgoingProject: 'discard' })).toBe(true);
@@ -322,8 +327,8 @@ describe('Bacteria snapshot persistence round-trip', () => {
         const sentinelPanel = screen.getByTestId('panel-sentinel');
 
         for (const corner of CORNERS) {
-            expectCapturePopulated(devicePanel, corner, true);
-            expectCapturePopulated(sentinelPanel, corner, false);
+            expectCapturePopulated(devicePanel, corner);
+            expectCaptureUnpopulated(sentinelPanel, corner);
         }
 
         const morphPad = devicePanel.querySelector('.cursor-crosshair') as HTMLElement | null;
@@ -374,14 +379,17 @@ describe('Bacteria snapshot persistence round-trip', () => {
     it('leaves default empty corners when importing a legacy device with absent snapshots or deviceState', async () => {
         seedBacteriaTrack([device(DEVICE, { mix: 0.65 }), device(SENTINEL, { mix: 0.42 })]);
         const built = await buildProjectData({ includeAudioBuffers: false });
-        expect(built).not.toBeNull();
-        const parsed: unknown = JSON.parse(JSON.stringify(built!.data));
+        if (!built) {
+            throw new Error('Expected built project data');
+        }
+        const serialized = JSON.stringify(built.data);
+        const parsed: unknown = JSON.parse(serialized);
 
         expect(await applyImportedProjectData({ data: parsed, outgoingProject: 'discard' })).toBe(true);
         const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
 
         for (const corner of CORNERS) {
-            expectCapturePopulated(container, corner, false);
+            expectCaptureUnpopulated(container, corner);
         }
         expect(getBacteriaState(DEVICE).patch.snapshots).toEqual([
             { id: 'A', name: 'A', paramValues: {} },
@@ -400,10 +408,10 @@ describe('Bacteria snapshot persistence round-trip', () => {
             flushRaf();
         });
         fireEvent.click(screen.getByRole('button', { name: 'Capture snapshot A' }));
-        expectCapturePopulated(container, 'A', true);
+        expectCapturePopulated(container, 'A');
 
         await waitFor(() => {
-            expect(rawDevice(DEVICE).deviceState?.data?.snapshots).toBeDefined();
+            expect(rawDevice(DEVICE).deviceState?.data.snapshots).toBeDefined();
         });
         const capturedSnapshots = structuredClone(getBacteriaState(DEVICE).patch.snapshots);
         expect(capturedSnapshots[0]?.paramValues).toMatchObject({ mix: 0.22, band0_drive: 64 });
@@ -412,19 +420,19 @@ describe('Bacteria snapshot persistence round-trip', () => {
             await selectBacteriaFactoryPreset(DEVICE, BITCRUSH);
         });
         expect(undoStore.value?.past.length).toBeGreaterThanOrEqual(1);
-        expect(rawDevice(DEVICE).deviceState?.data?.snapshots).toEqual(capturedSnapshots);
-        expect(rawDevice(DEVICE).deviceState?.data?.exportMetadata).toEqual({ label: 'Guitar' });
+        expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual(capturedSnapshots);
+        expect(rawDevice(DEVICE).deviceState?.data.exportMetadata).toEqual({ label: 'Guitar' });
         expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
-        expectCapturePopulated(container, 'A', true);
+        expectCapturePopulated(container, 'A');
 
         await act(undo);
-        expect(rawDevice(DEVICE).deviceState?.data?.snapshots).toEqual(capturedSnapshots);
+        expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual(capturedSnapshots);
         expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
-        expectCapturePopulated(container, 'A', true);
+        expectCapturePopulated(container, 'A');
 
         await act(redo);
-        expect(rawDevice(DEVICE).deviceState?.data?.snapshots).toEqual(capturedSnapshots);
+        expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual(capturedSnapshots);
         expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
-        expectCapturePopulated(container, 'A', true);
+        expectCapturePopulated(container, 'A');
     });
 });

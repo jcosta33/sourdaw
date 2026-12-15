@@ -64,17 +64,20 @@ describe('BacteriaSnapshotsState codec', () => {
     });
 
     it('filters non-finite values and prototype-polluting keys while filling missing single corners', () => {
-        const polluted = JSON.parse(
+        const parsed: unknown = JSON.parse(
             '{"mix": 0.35, "__proto__": 99, "constructor": 1, "prototype": 2, "badString": "nope"}'
-        ) as Record<string, unknown>;
-        polluted.nonFinite = Number.NaN;
-        polluted.infinite = Number.POSITIVE_INFINITY;
+        );
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+            throw new Error('Expected JSON object');
+        }
+        Reflect.set(parsed, 'nonFinite', Number.NaN);
+        Reflect.set(parsed, 'infinite', Number.POSITIVE_INFINITY);
 
         const chunk = {
             version: BACTERIA_SNAPSHOTS_STATE_VERSION,
             data: {
                 snapshots: [
-                    { id: 'A', name: 'Alpha', paramValues: polluted },
+                    { id: 'A', name: 'Alpha', paramValues: parsed },
                     { id: 'B', name: 123, paramValues: { mix: 0.5 } },
                     { id: 'C', name: 'Gamma', paramValues: { band0_drive: 55 } },
                 ],
