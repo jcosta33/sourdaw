@@ -1,5 +1,5 @@
 import { getAudioSourcePositionSeconds, resolveAudioSourceOffsetSeconds } from '#/utils/audioSourceTime';
-import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
+import { loopOriginEntry, shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Clip, type Track } from '../../models/Track';
@@ -85,9 +85,23 @@ function sourceContentBeatAt(clip: Clip, beat: number): number {
     return (linearSourceSeconds * tempo) / 60;
 }
 
+function resolveInsertedLoopOrigin(clip: Clip): number | undefined {
+    return clip.loopEnabled ? (clip.loopOriginBeat ?? clip.startBeat) : clip.loopOriginBeat;
+}
+
+function isFiniteShiftedBeat(beat: number | undefined, durationBeats: number): boolean {
+    return beat === undefined || Number.isFinite(beat + durationBeats);
+}
+
 function hasValidStraddlingAudioInsert(clip: Clip, operation: InsertTimeOperation): boolean {
     const shiftedEndBeat = clip.endBeat + operation.durationBeats;
     if (!Number.isFinite(shiftedEndBeat) || shiftedEndBeat < 0) {
+        return false;
+    }
+    if (
+        !isFiniteShiftedBeat(resolveInsertedLoopOrigin(clip), operation.durationBeats) ||
+        !isFiniteShiftedBeat(clip.audioLoopPassOriginBeat, operation.durationBeats)
+    ) {
         return false;
     }
     const rawOffsetBeats =
@@ -162,10 +176,12 @@ function splitInsertedAudioClip(input: {
     }
     const timelineDelta = operation.atBeat - clip.startBeat;
     const contentSplitBeats = sourceContentBeatAt(clip, operation.atBeat);
+    const anchoredLoopOrigin = resolveInsertedLoopOrigin(clip);
     const leftClip: Clip = {
         ...clip,
         endBeat: operation.atBeat,
         name: `${clip.name} (L)`,
+        ...loopOriginEntry(anchoredLoopOrigin),
         ...leftSource,
     };
     const rightClip: Clip = {
@@ -175,7 +191,7 @@ function splitInsertedAudioClip(input: {
         endBeat: clip.endBeat + operation.durationBeats,
         name: `${clip.name} (R)`,
         audioOffsetBeats: contentSplitBeats,
-        ...shiftLoopOriginEntry(clip, operation.durationBeats),
+        ...loopOriginEntry(anchoredLoopOrigin === undefined ? undefined : anchoredLoopOrigin + operation.durationBeats),
         ...rightSource,
     };
     const record: SplitAudioInsertRecord = {
@@ -476,12 +492,11 @@ function captureInsertTakeReKeyTransitions(
     if (splitAudioClips.length === 0) {
         return [];
     }
-    const splitTrackIds = new Set(splitAudioClips.map((record) => record.sourceTrackId));
     const splitByClipId = new Map(splitAudioClips.map((record) => [record.sourceClip.id, record]));
     const windowsByTrackId = new Map<string, TakeReKeyClipWindow[]>();
     const sourceClips: Clip[] = [];
     for (const owner of owners) {
-        if (!owner.acceptsClipUpdate || !splitTrackIds.has(owner.id)) {
+        if (!owner.acceptsClipUpdate) {
             continue;
         }
         const collected = collectOwnerInsertWindows(owner, splitByClipId, operation);

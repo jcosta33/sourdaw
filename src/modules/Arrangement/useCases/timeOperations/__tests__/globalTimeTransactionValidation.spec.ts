@@ -63,6 +63,7 @@ vi.mock('../../../stores/markerStore', async (importOriginal) => {
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Clip } from '../../../models/Track';
+import { prepareAudioClipStartTrim } from '../../clipEditing/prepareAudioClipStartTrim';
 import { createUndoableGlobalTimeOperation } from '../createUndoableGlobalTimeOperation';
 import { executeGlobalTimeOperation } from '../executeGlobalTimeOperation';
 import { setTimeOperationDependencies, type TimeOperationDependencies } from '../timeOperationDependencies';
@@ -982,6 +983,136 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
 
         const result = executeGlobalTimeOperation({
             operation: { type: 'insert', atBeat: 0, durationBeats: Number.MAX_VALUE },
+        });
+        expect(result).toEqual(REJECTED);
+        expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+    });
+
+    it('insert anchors loopOriginBeat on both fragments of an unanchored looped straddling audio clip and survives start trim and undo/redo', () => {
+        const straddler = createClip({
+            id: 'unanchored-loop',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        expect(Object.hasOwn(straddler, 'loopOriginBeat')).toBe(false);
+        setStates({ tracks: [createTrack('track-1', 'audio', [straddler])] });
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue('12121212-1212-4121-8121-121212121212');
+        registerDependencies({
+            automation: createHandle('automation', false),
+            transport: createHandle('transport', false),
+            midi: createHandle('midi', false),
+        });
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 5, durationBeats: 4 } });
+        expect(result.status).toBe('applied');
+        if (result.status !== 'applied') {
+            throw new Error('Expected an applied insert');
+        }
+
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const leftClip = next.tracks[0]!.clips[0]!;
+        const rightClip = next.tracks[0]!.clips[1]!;
+        expect(leftClip.loopOriginBeat).toBe(0);
+        expect(rightClip.loopOriginBeat).toBe(4);
+        expect(rightClip.loopOriginBeat).toBe(rightClip.audioLoopPassOriginBeat);
+
+        const trimmed = prepareAudioClipStartTrim(rightClip, 10);
+        if (!trimmed) {
+            throw new Error('Expected start trim of split right fragment to succeed');
+        }
+        expect(trimmed.loopOriginBeat).toBe(4);
+        expect(trimmed.loopOriginBeat).toBe(trimmed.audioLoopPassOriginBeat);
+
+        const secondsAtBeat = (beat: number) => beat * 0.5;
+        const expectedSegments = projectAudioLoopPassSegments({
+            clip: straddler,
+            loopLengthBeats: 4,
+            iterationStartBeat: 6,
+            iterationEndBeat: 16,
+            stretchRatio: 1,
+            tempoAtClipStart: 120,
+            secondsAtBeat,
+        });
+        const actualSegments = projectAudioLoopPassSegments({
+            clip: trimmed,
+            loopLengthBeats: 4,
+            iterationStartBeat: 10,
+            iterationEndBeat: 20,
+            stretchRatio: 1,
+            tempoAtClipStart: 120,
+            secondsAtBeat,
+        });
+        expect(actualSegments).toEqual(expectedSegments);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
+        transaction.undo();
+        const undone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const undoneClip = undone.tracks[0]!.clips[0]!;
+        expect(Object.hasOwn(undoneClip, 'loopOriginBeat')).toBe(false);
+        expect(undoneClip).toEqual(straddler);
+
+        transaction.redo();
+        const redone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        expect(redone.tracks[0]!.clips[0]!.loopOriginBeat).toBe(0);
+        expect(redone.tracks[0]!.clips[1]!.loopOriginBeat).toBe(4);
+    });
+
+    it('rejects insert cleanly when shifting a post-insert clip overflows loopOriginBeat', () => {
+        const overflow = createClip({
+            id: 'overflow-post-loop-origin',
+            startBeat: 10,
+            endBeat: 12,
+            type: 'audio',
+            loopOriginBeat: Number.MAX_VALUE,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [overflow])] });
+        const deps = registerDependencies();
+
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 0, durationBeats: 1e307 },
+        });
+        expect(result).toEqual(REJECTED);
+        expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+    });
+
+    it('rejects insert cleanly when splitting a straddling looped audio clip overflows loopOriginBeat', () => {
+        const overflow = createClip({
+            id: 'overflow-straddle-loop-origin',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: Number.MAX_VALUE,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [overflow])] });
+        const deps = registerDependencies();
+
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 1e307 },
+        });
+        expect(result).toEqual(REJECTED);
+        expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+    });
+
+    it('rejects insert cleanly when splitting a straddling audio clip overflows audioLoopPassOriginBeat', () => {
+        const overflow = createClip({
+            id: 'overflow-straddle-pass-origin',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetSeconds: 0,
+            audioLoopPassOriginBeat: Number.MAX_VALUE,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [overflow])] });
+        const deps = registerDependencies();
+
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 1e307 },
         });
         expect(result).toEqual(REJECTED);
         expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();

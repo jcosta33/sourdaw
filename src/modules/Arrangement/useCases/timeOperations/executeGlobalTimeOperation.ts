@@ -345,6 +345,12 @@ function hasValidInsertedClipTimes(
             return false;
         }
         if (
+            clip.loopOriginBeat !== undefined &&
+            !isValidComputedOffset(clip.loopOriginBeat + operation.durationBeats)
+        ) {
+            return false;
+        }
+        if (
             clip.audioLoopPassOriginBeat !== undefined &&
             !isValidComputedOffset(clip.audioLoopPassOriginBeat + operation.durationBeats)
         ) {

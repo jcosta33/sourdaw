@@ -66,10 +66,10 @@ import { createUndoableGlobalTimeOperation } from '../createUndoableGlobalTimeOp
 import { executeGlobalTimeOperation } from '../executeGlobalTimeOperation';
 import { setTimeOperationDependencies } from '../timeOperationDependencies';
 
-function createClip(input: { id: string; startBeat: number; endBeat: number }): Clip {
+function createClip(input: { id: string; startBeat: number; endBeat: number; trackId?: string }): Clip {
     return {
         id: input.id,
-        trackId: 'track-1',
+        trackId: input.trackId ?? 'track-1',
         name: input.id,
         startBeat: input.startBeat,
         endBeat: input.endBeat,
@@ -460,5 +460,91 @@ describe('global time operations retire take-lane state (#4520)', () => {
             { startBeat: 8, endBeat: 20, takeId: rightTakeId },
             { startBeat: 20, endBeat: 24, takeId: take2.id },
         ]);
+    });
+
+    it('shifts post-insert takes and active comp regions on other tracks when a straddling audio clip splits on insert', () => {
+        mocks.trackState.value = {
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [createClip({ id: 'straddler', startBeat: 0, endBeat: 16 })],
+                }),
+                TrackDummy.create({
+                    id: 'track-2',
+                    kind: 'audio',
+                    clips: [createClip({ id: 'track2-after', trackId: 'track-2', startBeat: 16, endBeat: 20 })],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        };
+        mocks.markerState.value = { markers: [], sections: [] };
+
+        const take2 = createTake('track2-after', 'Track 2 take', 16, 20);
+        const track2Lane: TakeLane = {
+            ...createTakeLane('track-2'),
+            takes: [take2],
+            activeCompRegions: [{ startBeat: 16, endBeat: 20, takeId: take2.id }],
+        };
+        takeLaneStore.set({ lanes: [track2Lane] });
+        registerIdleDependencies();
+
+        const initialResult = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+        });
+        const applied = requireApplied(initialResult);
+
+        const trackStateAfter = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const track1ClipsAfter = trackStateAfter.tracks[0]!.clips;
+        const track2ClipsAfter = trackStateAfter.tracks[1]!.clips;
+        expect(track1ClipsAfter.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['straddler', 0, 4],
+            [track1ClipsAfter[1]!.id, 8, 20],
+        ]);
+        expect(track2ClipsAfter.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['track2-after', 20, 24],
+        ]);
+
+        const lanesAfter = takeLaneStore.value?.lanes ?? [];
+        expect(lanesAfter[0]?.takes).toMatchObject([
+            { id: take2.id, clipId: 'track2-after', startBeat: 20, endBeat: 24 },
+        ]);
+        expect(lanesAfter[0]?.activeCompRegions).toMatchObject([{ startBeat: 20, endBeat: 24, takeId: take2.id }]);
+        expect(
+            resolveClipsWithComping('track-2', [...track2ClipsAfter]).map((f) => [f.id, f.startBeat, f.endBeat])
+        ).toEqual([['track2-after', 20, 24]]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: applied });
+        transaction.undo();
+
+        const trackStateUndone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const track2ClipsUndone = trackStateUndone.tracks[1]!.clips;
+        expect(track2ClipsUndone.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['track2-after', 16, 20],
+        ]);
+        expect(takeLaneStore.value?.lanes[0]?.takes).toEqual([take2]);
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toEqual([
+            { startBeat: 16, endBeat: 20, takeId: take2.id },
+        ]);
+        expect(
+            resolveClipsWithComping('track-2', [...track2ClipsUndone]).map((f) => [f.id, f.startBeat, f.endBeat])
+        ).toEqual([['track2-after', 16, 20]]);
+
+        transaction.redo();
+
+        const trackStateRedone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const track2ClipsRedone = trackStateRedone.tracks[1]!.clips;
+        expect(track2ClipsRedone.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['track2-after', 20, 24],
+        ]);
+        expect(takeLaneStore.value?.lanes[0]?.takes).toMatchObject([
+            { id: take2.id, clipId: 'track2-after', startBeat: 20, endBeat: 24 },
+        ]);
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toMatchObject([
+            { startBeat: 20, endBeat: 24, takeId: take2.id },
+        ]);
+        expect(
+            resolveClipsWithComping('track-2', [...track2ClipsRedone]).map((f) => [f.id, f.startBeat, f.endBeat])
+        ).toEqual([['track2-after', 20, 24]]);
     });
 });
