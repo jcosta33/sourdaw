@@ -6,7 +6,6 @@ import { type TrackAlternativeStateSnapshot } from '../../events/arrangementTrac
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
-
 import { clipsMatch } from '../clip/clipSnapshotMatches';
 
 import { isPromotableRuntimeClipCollection } from './isPromotableRuntimeClipCollection';
@@ -39,6 +38,14 @@ function alternativeStateMatches(track: Track, snapshot: TrackAlternativeStateSn
     return track.alternatives.every((alternative, index) => alternative.id === snapshot.alternatives[index]?.id);
 }
 
+function hasExpectedAlternativeContents(
+    value: unknown
+): value is { readonly id: string; readonly name: string; readonly clips: readonly unknown[] } {
+    return (
+        isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string' && Array.isArray(value.clips)
+    );
+}
+
 function expectedAlternativeMatchesLive(
     liveAlt: TrackAlternative | undefined,
     expectedAlt: { readonly id: string },
@@ -47,7 +54,7 @@ function expectedAlternativeMatchesLive(
     if (!liveAlt || liveAlt.id !== expectedAlt.id) {
         return false;
     }
-    if (!isRecord(expectedAlt) || typeof expectedAlt.name !== 'string' || !Array.isArray(expectedAlt.clips)) {
+    if (!hasExpectedAlternativeContents(expectedAlt)) {
         return true;
     }
     return (

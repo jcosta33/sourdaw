@@ -574,6 +574,7 @@ describe('deleteTrackAlternative retires the clips the alternative held (#6633)'
     ])(
         'refuses redo of inactive alternative deletion when removed alternative clip %s was edited in place (#7018)',
         async (_field, editAction, hasEditedField) => {
+            automationStore.set({ lanes: automationStore.value!.lanes.filter((lane) => lane.id !== 'lane-c') });
             await executeAppAction(
                 { type: 'deleteTrackAlternative', payload: { trackId: 'a', alternativeId: 'alt-2' } },
                 { source: 'manual' }

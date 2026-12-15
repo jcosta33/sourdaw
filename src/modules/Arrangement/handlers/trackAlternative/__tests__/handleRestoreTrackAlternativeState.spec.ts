@@ -109,7 +109,7 @@ describe('handleRestoreTrackAlternativeState', () => {
         expect(newTrack.clips).toBe(replacementClips);
     });
 
-    it('writes replacement clips through untouched when the active alternative is not changing', () => {
+    it('preserves live track.clips when the active alternative is not changing', () => {
         const liveTrack = makeTrack();
         mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
         const replacementClips = [makeClip('c99')];
@@ -742,7 +742,13 @@ describe('handleRestoreTrackAlternativeState', () => {
             ],
         ] as const)('is false on active switch when track.clips %s differs', (_label, createPair) => {
             const { base: baseClip, live: liveClip } = createPair();
-            const liveTrack = makeTrack({ clips: [liveClip] });
+            const liveTrack = makeTrack({
+                clips: [liveClip],
+                alternatives: [
+                    makeAlternative('alt1', 'Alt 1', [baseClip]),
+                    makeAlternative('alt2', 'Alt 2', [makeClip('c2')]),
+                ],
+            });
             mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
 
             const isNoop = handleRestoreTrackAlternativeState.isNoop?.({
