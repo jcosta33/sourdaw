@@ -1788,7 +1788,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             }
 
             const emitDeviceLoaded = vi.fn();
-            setAudioDeviceRuntimeSink({ emitDeviceLoaded });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded });
             factoryMocks.createGrinderNode.mockResolvedValueOnce(makeGrinderResult());
             const deps = createDeps({ deviceType: 'grinder', deviceId: 'grind-emit' });
 

@@ -533,6 +533,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
             destroy,
         });
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: () =>
                 Promise.reject(new Error('Imported Grinder NAM content is unavailable in the neural library')),
         });
@@ -564,7 +565,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
 
     it('skips offline hydration for a bypassed Grinder device', async () => {
         const prepareOfflineInstrument = vi.fn(() => Promise.resolve());
-        setAudioDeviceRuntimeSink({ prepareOfflineInstrument });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument });
         const { input, output } = makeChainEnds();
 
         const entries = await buildDeviceChain(
@@ -608,7 +609,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
                 events.push('prepare-end');
             }
         );
-        setAudioDeviceRuntimeSink({ prepareOfflineInstrument });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument });
         const { input, output } = makeChainEnds();
 
         const entries = await buildDeviceChain(
@@ -643,6 +644,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
             destroy,
         });
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: () => Promise.reject(new Error('NAM model missing')),
         });
         const { input, output } = makeChainEnds();
@@ -757,6 +759,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
             destroy,
         });
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: () => Promise.reject(new Error('Fallback Grinder NAM missing')),
         });
         const { input, output } = makeChainEnds();
@@ -793,6 +796,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         });
         const originalError = createOfflineGrinderSetupError(new Error('already wrapped fallback Grinder error'));
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: () => Promise.reject(originalError),
         });
         const { input, output } = makeChainEnds();
@@ -834,6 +838,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
             destroy: destroyGrinder,
         });
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareOfflineInstrument: ({ deviceType }) => {
                 if (deviceType === 'grinder') {
                     return Promise.reject(
@@ -879,7 +884,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
             completeOfflineSetup,
             destroy: vi.fn(),
         });
-        setAudioDeviceRuntimeSink({ prepareOfflineInstrument });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument });
         const { input, output } = makeChainEnds();
         const parameterValues = { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 };
 
