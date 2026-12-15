@@ -60,7 +60,7 @@ type RowIds = RemoveAction['payload']['clips'][number];
 /** Ids to remove, from clips whose lists existed before the pass unless a case says otherwise. */
 const remove = (
     ...clips: (Pick<RowIds, 'clipId' | 'ccIds' | 'pitchBendIds'> &
-        Partial<Pick<RowIds, 'ccListExisted' | 'pitchBendListExisted'>>)[]
+        Partial<Pick<RowIds, 'noteIds' | 'notesListExisted' | 'ccListExisted' | 'pitchBendListExisted'>>)[]
 ): RemoveAction => ({
     type: 'removeOverdubControllers',
     payload: { clips: clips.map((clip) => ({ ccListExisted: true, pitchBendListExisted: true, ...clip })) },
@@ -489,14 +489,14 @@ describe('overdub controller handlers', () => {
             expect(Object.hasOwn(mocks.midi.value?.notesByClipId ?? {}, OTHER_CLIP)).toBe(false);
         });
 
-        it('keeps an empty notes list when notesListExisted is true', () => {
+        it('keeps an empty notes list when notesListExisted is true', async () => {
             mocks.midi.value = {
                 notesByClipId: { [OTHER_CLIP]: [note('only-overdub-note', 1, 65)] },
                 ccByClipId: {},
                 pitchBendByClipId: {},
             };
 
-            handleRemoveOverdubControllers.execute(
+            await handleRemoveOverdubControllers.execute(
                 remove({
                     clipId: OTHER_CLIP,
                     noteIds: ['only-overdub-note'],

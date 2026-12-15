@@ -16,6 +16,22 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { takeLaneStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import {
+    getArrangementHandlers,
+    startRecording,
+    stopRecording,
+    admitRecordingMidiNoteOn,
+    admitRecordingMidiNoteOff,
+    admitRecordingMidiExpression,
+    findOpenRecordingMidiAdmission,
+    findOpenRecordingMidiMemberAdmission,
+    getRecordingMidiAdmission,
+    retireRecordingMidiAdmission,
+    takeOwnsRecordingRoot,
+    recordingMidiSourceBeatAt,
+    isRecordingMidiInputExcluded,
+} from '#/modules/Arrangement/useCases';
 import { builtinSynthVoice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -43,29 +59,13 @@ import {
     setWebMidiRuntimeEventBus,
     waitForOverdubLanding,
 } from '#/modules/MIDI/useCases';
-import { takeLaneStore, trackStore, type Track } from '#/modules/Arrangement/stores';
-import {
-    getArrangementHandlers,
-    startRecording,
-    stopRecording,
-    admitRecordingMidiNoteOn,
-    admitRecordingMidiNoteOff,
-    admitRecordingMidiExpression,
-    findOpenRecordingMidiAdmission,
-    findOpenRecordingMidiMemberAdmission,
-    getRecordingMidiAdmission,
-    retireRecordingMidiAdmission,
-    takeOwnsRecordingRoot,
-    recordingMidiSourceBeatAt,
-    isRecordingMidiInputExcluded,
-} from '#/modules/Arrangement/useCases';
 import { playheadPositionRef, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
 import { isTransportIdle, stopPlayback } from '#/modules/Transport/useCases';
 
 import { activeNotes } from '../../../repositories/webMidi/state';
+import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import { handleWebMidiMessage } from '../handleWebMidiMessage';
 import { subscribeToRecordedControllerTake } from '../subscribeToRecordedControllerTake';
-import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 
 fillCommandRegisteredPorts();
 registerDeviceEnginePorts();
@@ -277,12 +277,10 @@ describe('overdub notes and controller undo integration', () => {
     const sendMidi = async (beat: number, seconds: number, ...bytes: number[]): Promise<void> => {
         mocks.audioClock.currentTime = seconds;
         const audioEngine = readAudioEngine();
-        if (audioEngine.context) {
-            (audioEngine.context as { currentTime: number }).currentTime = seconds;
-        }
+        (audioEngine.context as { currentTime: number }).currentTime = seconds;
         playheadPositionRef.current = beat;
         transportStore.set({ ...transportStore.value!, playheadPosition: beat });
-        await handleWebMidiMessage({ data: Uint8Array.from(bytes) });
+        await handleWebMidiMessage({ data: Uint8Array.from(bytes), timeStamp: undefined });
     };
 
     async function startLiveTake(): Promise<string> {
@@ -443,6 +441,7 @@ describe('overdub notes and controller undo integration', () => {
         let stopped = false;
         const stopping = stopPlayback().then(() => {
             stopped = true;
+            return undefined;
         });
 
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -460,7 +459,7 @@ describe('overdub notes and controller undo integration', () => {
         await waitForOverdubLanding();
         flushAutomergeStorageWrites();
 
-        expect(undoHistoryStore.value?.past?.length).toBeGreaterThanOrEqual(2);
+        expect(undoHistoryStore.value?.past.length).toBeGreaterThanOrEqual(2);
 
         await undo();
         flushAutomergeStorageWrites();
