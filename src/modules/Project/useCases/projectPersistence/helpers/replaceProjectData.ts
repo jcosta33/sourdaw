@@ -490,7 +490,9 @@ export async function replaceProjectData({
         return abortProjectReplacement();
     }
 
-    const canProceed = () => transaction.isCurrent() && (shouldProceed === undefined || shouldProceed());
+    function canProceed(): boolean {
+        return transaction.isCurrent() && (shouldProceed === undefined || shouldProceed());
+    }
     const preparedAudio = await prepareReplacementAudioBuffers({
         context,
         data,

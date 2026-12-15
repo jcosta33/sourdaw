@@ -24,18 +24,12 @@ import {
 } from '../../repositories/project/projectDirectoryBinding';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
-import { finishProjectLoading } from '../finishProjectLoading';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
-import {
-    loadIncomingCrdtFallback,
-    loadIncomingDirectorySource,
-    prepareLoadProjectTransaction,
-    type PreparedDirectoryAudio,
-} from './helpers/loadIncomingProjectSource';
+import { loadIncomingProjectSource, type PreparedDirectoryAudio } from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import {
     type OutgoingProjectDisposition,
@@ -259,15 +253,24 @@ export async function loadProject({
     if (!canActivate()) {
         return false;
     }
-    const yieldsToInFlight = providedTransaction === undefined;
-    if (!(await prepareLoadProjectTransaction({ transaction, yieldsToInFlight, canContinue }))) {
+    const sourceOutcome = await loadIncomingProjectSource({
+        directory,
+        explicit,
+        outgoingProject,
+        yieldsToInFlight: providedTransaction === undefined,
+        canContinue,
+        canProceedBeforeSwitch,
+        isTransactionCurrent,
+        transaction,
+    });
+    if (sourceOutcome.status === 'aborted') {
         return false;
     }
 
-    let preparedDirectoryAudio: PreparedDirectoryAudio | null = null;
-    let replacedDirectory: ReplacedProject | null = null;
+    const preparedDirectoryAudio: PreparedDirectoryAudio | null = sourceOutcome.preparedDirectoryAudio;
+    const replacedDirectory: ReplacedProject | null = sourceOutcome.replacedDirectory;
     let directoryResetFinalized = false;
-    let loadingSetByThisLoad = false;
+    let loadingSetByThisLoad = sourceOutcome.loadingSetByThisLoad;
 
     async function finalizeDirectoryReset(): Promise<boolean> {
         if (replacedDirectory === null || directoryResetFinalized) {
@@ -287,32 +290,6 @@ export async function loadProject({
             );
             return false;
         }
-    }
-
-    if (directory) {
-        const directoryOutcome = await loadIncomingDirectorySource({
-            directory,
-            explicit,
-            outgoingProject,
-            canProceedBeforeSwitch,
-            isTransactionCurrent,
-            transaction,
-        });
-        if (directoryOutcome.status === 'aborted') {
-            return false;
-        }
-        preparedDirectoryAudio = directoryOutcome.preparedDirectoryAudio;
-        replacedDirectory = directoryOutcome.replacedDirectory;
-        loadingSetByThisLoad = directoryOutcome.loadingSetByThisLoad;
-    } else if (
-        !(await loadIncomingCrdtFallback({
-            outgoingProject,
-            canProceedBeforeSwitch,
-            isTransactionCurrent,
-            transaction,
-        }))
-    ) {
-        return false;
     }
 
     if (!isTransactionCurrent()) {

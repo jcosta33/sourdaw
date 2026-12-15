@@ -15,12 +15,21 @@ import { unsavedClosedTakes } from './unsavedClosedTakes';
 
 export type PreparedDirectoryAudio = NonNullable<Awaited<ReturnType<typeof importCachedAudioBuffers>>>;
 
-export type DirectoryLoadOutcome =
+type DirectoryLoadOutcome =
     | { status: 'aborted' }
     | {
           status: 'ready';
           preparedDirectoryAudio: PreparedDirectoryAudio;
           replacedDirectory: ReplacedProject;
+          loadingSetByThisLoad: boolean;
+      };
+
+export type IncomingProjectSourceResult =
+    | { status: 'aborted' }
+    | {
+          status: 'ready';
+          preparedDirectoryAudio: PreparedDirectoryAudio | null;
+          replacedDirectory: ReplacedProject | null;
           loadingSetByThisLoad: boolean;
       };
 
@@ -33,7 +42,7 @@ function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): voi
     }
 }
 
-export async function prepareLoadProjectTransaction({
+async function prepareLoadProjectTransaction({
     transaction,
     yieldsToInFlight,
     canContinue,
@@ -99,7 +108,7 @@ async function prepareDirectoryAudio(
     return prepared;
 }
 
-export async function loadIncomingDirectorySource({
+async function loadIncomingDirectorySource({
     directory,
     explicit,
     outgoingProject,
@@ -153,7 +162,7 @@ export async function loadIncomingDirectorySource({
     };
 }
 
-export async function loadIncomingCrdtFallback({
+async function loadIncomingCrdtFallback({
     outgoingProject,
     canProceedBeforeSwitch,
     isTransactionCurrent,
@@ -190,4 +199,53 @@ export async function loadIncomingCrdtFallback({
         logger.error(new Error('[loadProject] CRDT load failed; preserving persisted project', { cause: error }));
         throw error;
     }
+}
+
+export async function loadIncomingProjectSource({
+    directory,
+    explicit,
+    outgoingProject,
+    yieldsToInFlight,
+    canContinue,
+    canProceedBeforeSwitch,
+    isTransactionCurrent,
+    transaction,
+}: {
+    directory: PreparedProjectDirectoryRead | undefined;
+    explicit: boolean;
+    outgoingProject: OutgoingProjectDisposition | undefined;
+    yieldsToInFlight: boolean;
+    canContinue: () => boolean;
+    canProceedBeforeSwitch: () => boolean;
+    isTransactionCurrent: () => boolean;
+    transaction: ProjectLoadTransaction;
+}): Promise<IncomingProjectSourceResult> {
+    if (!(await prepareLoadProjectTransaction({ transaction, yieldsToInFlight, canContinue }))) {
+        return { status: 'aborted' };
+    }
+    if (directory) {
+        return loadIncomingDirectorySource({
+            directory,
+            explicit,
+            outgoingProject,
+            canProceedBeforeSwitch,
+            isTransactionCurrent,
+            transaction,
+        });
+    }
+    const fallbackLoaded = await loadIncomingCrdtFallback({
+        outgoingProject,
+        canProceedBeforeSwitch,
+        isTransactionCurrent,
+        transaction,
+    });
+    if (!fallbackLoaded) {
+        return { status: 'aborted' };
+    }
+    return {
+        status: 'ready',
+        preparedDirectoryAudio: null,
+        replacedDirectory: null,
+        loadingSetByThisLoad: false,
+    };
 }
