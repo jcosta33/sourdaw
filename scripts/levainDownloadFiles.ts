@@ -3,6 +3,11 @@ import { existsSync } from 'node:fs';
 import { open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
+import { gitObjectSha } from './checkLevainUpstreamProof.ts';
+import { LEVAIN_SOURCE } from './levainSource.ts';
+
+const RAW_BASE = `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/${LEVAIN_SOURCE.revision}`;
+
 type ExistingArticulation = { type?: unknown; zones?: unknown };
 
 export function isSampleName(name: string): boolean {
@@ -92,4 +97,45 @@ export async function hasCompleteSample(path: string): Promise<boolean> {
     } finally {
         await file.close();
     }
+}
+
+export async function allSamplesCached(directory: string, files: Set<string>): Promise<boolean> {
+    for (const file of files) {
+        if (!(await hasCompleteSample(join(directory, file)))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+export async function downloadSample(
+    vscoPath: string,
+    directory: string,
+    filename: string,
+    blobs: ReadonlyMap<string, string>
+) {
+    const localPath = join(directory, filename);
+    if (await hasCompleteSample(localPath)) {
+        return 'cached';
+    }
+    const sourcePath = `${vscoPath}/${filename}`;
+    const expected = blobs.get(sourcePath);
+    if (!expected) {
+        throw new Error('Sample absent from pinned upstream tree');
+    }
+    const encoded = sourcePath.split('/').map(encodeURIComponent).join('/');
+    const url = `${RAW_BASE}/${encoded}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+        throw new Error(`${res.status} ${url}`);
+    }
+    const sample = Buffer.from(await res.arrayBuffer());
+    if (!completeWave(sample, sample.length)) {
+        throw new Error('Incomplete or invalid WAV response');
+    }
+    if (gitObjectSha('blob', sample) !== expected) {
+        throw new Error('Sample content differs from pinned upstream blob');
+    }
+    await publishDownload(directory, filename, sample);
+    return 'downloaded';
 }

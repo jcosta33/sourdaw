@@ -16,10 +16,10 @@
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { checkLevainUpstreamProof, gitObjectSha } from './checkLevainUpstreamProof.ts';
+import { checkLevainUpstreamProof } from './checkLevainUpstreamProof.ts';
 import {
-    completeWave,
-    hasCompleteSample,
+    allSamplesCached,
+    downloadSample,
     isSampleName,
     publishDownload,
     readExistingArticulations,
@@ -28,7 +28,6 @@ import {
 import { LEVAIN_SOURCE } from './levainSource.ts';
 
 const VSCO_REVISION = LEVAIN_SOURCE.revision;
-const RAW_BASE = `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/${VSCO_REVISION}`;
 const OUT_DIR = 'public/samples/levain';
 const PUBLIC_SAMPLE_DOWNLOAD_OPT_IN_ENV = 'SOURDAW_ALLOW_PUBLIC_SAMPLE_DOWNLOAD';
 const PRINT_ASSET_POLICY_FLAG = '--print-asset-policy';
@@ -156,42 +155,6 @@ function parseFilename(filename: string) {
 
 // ─── Download one file ───────────────────────────────────────────────────
 
-async function allSamplesCached(directory: string, files: Set<string>): Promise<boolean> {
-    for (const file of files) {
-        if (!(await hasCompleteSample(join(directory, file)))) {
-            return false;
-        }
-    }
-    return true;
-}
-
-async function download(vscoPath: string, directory: string, filename: string, blobs: ReadonlyMap<string, string>) {
-    const localPath = join(directory, filename);
-    if (await hasCompleteSample(localPath)) {
-        return 'cached';
-    }
-    const sourcePath = `${vscoPath}/${filename}`;
-    const expected = blobs.get(sourcePath);
-    if (!expected) {
-        throw new Error('Sample absent from pinned upstream tree');
-    }
-    const encoded = sourcePath.split('/').map(encodeURIComponent).join('/');
-    const url = `${RAW_BASE}/${encoded}`;
-    const res = await fetch(url);
-    if (!res.ok) {
-        throw new Error(`${res.status} ${url}`);
-    }
-    const sample = Buffer.from(await res.arrayBuffer());
-    if (!completeWave(sample, sample.length)) {
-        throw new Error('Incomplete or invalid WAV response');
-    }
-    if (gitObjectSha('blob', sample) !== expected) {
-        throw new Error('Sample content differs from pinned upstream blob');
-    }
-    await publishDownload(directory, filename, sample);
-    return 'downloaded';
-}
-
 // ─── Key range builder ──────────────────────────────────────────────────
 
 function buildKeyRanges(sortedMidis: number[], [rangeMin, rangeMax]: [number, number]) {
@@ -292,7 +255,7 @@ async function processArt({
             for (const sample of rrSamples) {
                 let result;
                 try {
-                    result = await download(vscoPath, outDir, sample.filename, blobs);
+                    result = await downloadSample(vscoPath, outDir, sample.filename, blobs);
                 } catch (error) {
                     console.warn(
                         `      ✗ ${sample.filename}: ${error instanceof Error ? error.message : String(error)}`
