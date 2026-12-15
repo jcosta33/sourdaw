@@ -286,7 +286,9 @@ describe('readiness timing evidence', () => {
             expect(compared).toBe(true);
             expect(brackets).toHaveLength(1);
             const bracket = brackets[0];
-            if (bracket === undefined) throw new Error('missing deadline bracket');
+            if (bracket === undefined) {
+                throw new Error('missing deadline bracket');
+            }
             expect(bracket.end >= bracket.start).toBe(true);
             expect(existsSync(marker)).toBe(true);
             expect(collectMonotonic(root, baseline).markerRename.result).toBe('return');
@@ -1602,6 +1604,7 @@ setInterval(() => {}, 1000);
             let previousLookup: typeof lookup;
             let deadlineRead: { start: bigint; end: bigint; expired: boolean } | undefined;
             let outcome = 'ready';
+            let emittedReceipt: unknown;
             try {
                 await waitUntil(
                     () => {
@@ -1646,44 +1649,67 @@ setInterval(() => {}, 1000);
                     }
                 });
                 const relativeNs = (value: unknown): string => {
-                    if (typeof value !== 'string' || !/^[0-9]{1,24}$/.test(value)) return 'unknown';
+                    if (typeof value !== 'string' || !/^[0-9]{1,24}$/.test(value)) {
+                        return 'unknown';
+                    }
                     const elapsed = BigInt(value) - monotonicStartedAt;
                     return elapsed >= 0n && elapsed <= 60_000_000_000n ? String(elapsed) : 'unknown';
                 };
                 const relativeSpan = (span: { start: bigint; end: bigint } | undefined) => {
-                    if (span === undefined) return 'unknown';
+                    if (span === undefined) {
+                        return 'unknown';
+                    }
                     const start = relativeNs(String(span.start));
                     const end = relativeNs(String(span.end));
                     return start !== 'unknown' && end !== 'unknown' && span.start <= span.end
                         ? { start, end }
                         : 'unknown';
                 };
-                console.log(
-                    JSON.stringify({
-                        fixtureReadiness: {
-                            scenario,
-                            program,
-                            outcome,
-                            deadlineMs: readinessTimeoutMs,
-                            lookup: { span: relativeSpan(lookup), present: lookup?.present ?? 'unknown' },
-                            previousLookup: {
-                                span: relativeSpan(previousLookup),
-                                present: previousLookup?.present ?? 'unknown',
-                            },
-                            deadlineRead: {
-                                span: relativeSpan(deadlineRead),
-                                expired: deadlineRead?.expired ?? 'unknown',
-                            },
-                            monotonicNs: collectMonotonic(trace, monotonicStartedAt),
-                            waitStartedMs: waitStartedAt - observationStartedAt,
-                            lastPollMs: lastPollAt - observationStartedAt,
-                            observationEndedMs: observationEndedAt - observationStartedAt,
-                            lastMarkerPresent,
-                            observations,
-                            traceReadErrors,
+                const output = JSON.stringify({
+                    fixtureReadiness: {
+                        scenario,
+                        program,
+                        outcome,
+                        deadlineMs: readinessTimeoutMs,
+                        lookup: { span: relativeSpan(lookup), present: lookup?.present ?? 'unknown' },
+                        previousLookup: {
+                            span: relativeSpan(previousLookup),
+                            present: previousLookup?.present ?? 'unknown',
                         },
-                    })
-                );
+                        deadlineRead: {
+                            span: relativeSpan(deadlineRead),
+                            expired: deadlineRead?.expired ?? 'unknown',
+                        },
+                        monotonicNs: collectMonotonic(trace, monotonicStartedAt),
+                        waitStartedMs: waitStartedAt - observationStartedAt,
+                        lastPollMs: lastPollAt - observationStartedAt,
+                        observationEndedMs: observationEndedAt - observationStartedAt,
+                        lastMarkerPresent,
+                        observations,
+                        traceReadErrors,
+                    },
+                });
+                const log = vi.spyOn(console, 'log');
+                try {
+                    console.log(output);
+                    emittedReceipt = JSON.parse(String(log.mock.calls[0]?.[0]));
+                } finally {
+                    log.mockRestore();
+                }
+            }
+            if (scenario === 'supervisor crash' && program === 'single-line program') {
+                expect(emittedReceipt).toMatchObject({
+                    fixtureReadiness: {
+                        monotonicNs: {
+                            parentTimerEntry: expect.any(String),
+                            parentLaunchIntent: expect.any(String),
+                            parentLaunch: expect.anything(),
+                            markerRenameIntent: expect.any(String),
+                            markerRename: expect.anything(),
+                            traceWriteError: expect.any(Boolean),
+                        },
+                    },
+                });
             }
             const started: { pid: number; tmp: string } = JSON.parse(readFileSync(marker, 'utf8'));
             const rootPid = Number(readFileSync(rootMarker, 'utf8'));
