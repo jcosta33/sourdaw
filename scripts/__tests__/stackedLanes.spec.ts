@@ -80,44 +80,60 @@ afterEach(() => {
 
 describe('fixture pressure correlation', () => {
     it.each([
-        [
-            'complete',
-            1500,
-            4,
-            [
+        {
+            label: 'complete slow window',
+            mode: 'complete',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
                 'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=2 own_cgroup_throttled_us=30',
             ],
-        ],
-        [
-            'missing',
-            1500,
-            3,
-            [
+        },
+        {
+            label: 'missing closing samples',
+            mode: 'missing',
+            duration: 1500,
+            expectedReads: 3,
+            expected: [
                 'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=3.000 system_cpu_psi_us=unavailable system_io_psi_us=unavailable own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
             ],
-        ],
-        [
-            'changed',
-            1500,
-            4,
-            [
+        },
+        {
+            label: 'changed cgroup membership',
+            mode: 'changed',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
                 'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
             ],
-        ],
-        ['complete', 500, 0, []],
-    ])('captures %s evidence for a %i ms window', (mode, duration, expectedReads, expected) => {
+        },
+        { label: 'healthy window', mode: 'complete', duration: 500, expectedReads: 0, expected: [] },
+    ])('$label', ({ mode, duration, expectedReads, expected }) => {
         let clock = 0;
         let closing = false;
         let closingReads = 0;
         const lines: string[] = [];
         const read: PressureReader = (path) => {
             clock++;
-            if (closing) closingReads++;
-            if (closing && mode === 'missing') return undefined;
-            if (path === '/proc/self/cgroup') return closing && mode === 'changed' ? '0::/other' : '0::/test';
-            if (path.endsWith('cpu.stat'))
+            if (closing) {
+                closingReads++;
+            }
+            if (closing && mode === 'missing') {
+                return undefined;
+            }
+            if (path === '/proc/self/cgroup') {
+                if (closing && mode === 'changed') {
+                    return '0::/other\n';
+                }
+                return '0::/test\n';
+            }
+            if (path.endsWith('cpu.stat')) {
                 return `nr_throttled ${closing ? 5 : 3}\nthrottled_usec ${closing ? 50 : 20}\n`;
-            const value = path.endsWith('/cpu') ? (closing ? 20 : 10) : closing ? 40 : 20;
+            }
+            let value = closing ? 40 : 20;
+            if (path.endsWith('/cpu')) {
+                value = closing ? 20 : 10;
+            }
             return `some avg10=0.00 avg60=0.00 avg300=0.00 total=${value}\n`;
         };
         const collector = pressureCollector(
@@ -673,11 +689,15 @@ function boundedPressureRead(path: string): string | undefined {
     let fd: number | undefined;
     let result: string | undefined;
     try {
-        if (path.startsWith('/sys/fs/cgroup/') && !realpathSync(path).startsWith('/sys/fs/cgroup/')) return undefined;
+        if (path.startsWith('/sys/fs/cgroup/') && !realpathSync(path).startsWith('/sys/fs/cgroup/')) {
+            return undefined;
+        }
         fd = openSync(path, 'r');
         const buffer = Buffer.alloc(4097);
         const size = readSync(fd, buffer, 0, buffer.length, null);
-        result = size <= 4096 ? buffer.subarray(0, size).toString('utf8') : undefined;
+        if (size <= 4096 && size > 0 && buffer[size - 1] === 10) {
+            result = buffer.subarray(0, size).toString('utf8');
+        }
     } catch {
         result = undefined;
     } finally {
@@ -695,7 +715,9 @@ function boundedPressureRead(path: string): string | undefined {
 function pressureSample(read: PressureReader): PressureSample {
     const counter = (value: string | undefined, pattern: RegExp): number | undefined => {
         const matches = value ? [...value.matchAll(pattern)] : [];
-        if (matches.length !== 1) return undefined;
+        if (matches.length !== 1) {
+            return undefined;
+        }
         const number = Number(matches[0]?.[1]);
         return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
     };
@@ -739,7 +761,9 @@ function pressureCollector(read: PressureReader, now: () => number, emit: (line:
         close: () => {
             const end = now();
             const duration = end - start;
-            if (!opening || !Number.isFinite(duration) || duration < 1000) return;
+            if (!opening || !Number.isFinite(duration) || duration < 1000) {
+                return;
+            }
             const closing = pressureSample(read);
             const closingAt = now();
             const delta = (a: number | undefined, b: number | undefined) =>
