@@ -189,6 +189,22 @@ function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+/** Runs a post-commit observer in isolation, logging failures as non-fatal observer warnings. */
+function runBatchPostCommitObserver(
+    label: string,
+    run: () => void,
+    warningDetails: BatchWarningDetail[],
+    batchLogger: Pick<typeof logger, 'error'>
+): void {
+    try {
+        run();
+    } catch (error) {
+        const warning = `${label}: ${failureReason(error)}`;
+        batchLogger.error(new Error(warning, { cause: error }));
+        warningDetails.push({ kind: 'observer', message: warning });
+    }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -1190,24 +1206,26 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 warningDetails.push({ kind: 'history', message: warning });
             }
 
-            try {
-                options?.onCommitted?.(committedActions);
-            } catch (error) {
-                const warning = `Committed observer failed: ${failureReason(error)}`;
-                logger.error(new Error(warning, { cause: error }));
-                warningDetails.push({ kind: 'observer', message: warning });
-            }
+            runBatchPostCommitObserver(
+                'Committed observer failed',
+                () => {
+                    options?.onCommitted?.(committedActions);
+                },
+                warningDetails,
+                logger
+            );
 
             if (!options?.skipMacroRecording) {
-                try {
-                    for (const { action } of executedActions) {
-                        recordAction(action);
-                    }
-                } catch (error) {
-                    const warning = `Macro recording failed: ${failureReason(error)}`;
-                    logger.error(new Error(warning, { cause: error }));
-                    warningDetails.push({ kind: 'observer', message: warning });
-                }
+                runBatchPostCommitObserver(
+                    'Macro recording failed',
+                    () => {
+                        for (const { action } of executedActions) {
+                            recordAction(action);
+                        }
+                    },
+                    warningDetails,
+                    logger
+                );
             }
 
             for (const executed of executedActions) {

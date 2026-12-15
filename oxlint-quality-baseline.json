@@ -11735,9 +11735,6 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-depth": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 2
         },

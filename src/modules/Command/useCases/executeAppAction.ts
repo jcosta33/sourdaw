@@ -88,6 +88,72 @@ function collapseCommittedFailures(failures: readonly unknown[], message: string
     return new AggregateError(failures, message);
 }
 
+type PublishSessionReplayAuthorityInput = {
+    readonly commandId: string;
+    readonly evictedEntryIds: readonly string[];
+    readonly historyMetadata: ActionHistoryMetadata | null;
+    readonly inverseAction: AppAction | null;
+};
+
+/** Revokes replay authority for evicted history entries and registers this command's replay capability. */
+function publishSessionReplayAuthority({
+    commandId,
+    evictedEntryIds,
+    historyMetadata,
+    inverseAction,
+}: PublishSessionReplayAuthorityInput): void {
+    if (!historyMetadata) {
+        return;
+    }
+    for (const evictedEntryId of evictedEntryIds) {
+        revokeActionReplayCapability(evictedEntryId);
+    }
+    if (inverseAction) {
+        registerActionReplayCapability({
+            entryId: commandId,
+            inverseAction,
+            metadata: historyMetadata,
+        });
+    }
+}
+
+type ResolveUndoGroupInput = {
+    readonly action: AppAction;
+    readonly entry: ReturnType<typeof createUndoEntry>;
+    readonly coalesceWithPrevious: boolean | undefined;
+    readonly historyGroupId: string | undefined;
+    readonly historyGroupLabel: string | undefined;
+};
+
+/** Assigns group metadata to a new undo entry by coalescing into the previous entry or applying the command group. */
+function resolveUndoGroup({
+    action,
+    entry,
+    coalesceWithPrevious,
+    historyGroupId,
+    historyGroupLabel,
+}: ResolveUndoGroupInput): void {
+    const previousEntry = undoStore.value?.past.at(-1);
+    const shouldCoalesce =
+        coalesceWithPrevious === true &&
+        previousEntry !== undefined &&
+        isActionEntry(previousEntry) &&
+        coalesceTargetsMatch(previousEntry.action, action);
+    if (shouldCoalesce) {
+        const groupId = previousEntry.groupId ?? `group-${crypto.randomUUID().slice(0, 8)}`;
+        previousEntry.groupId = groupId;
+        entry.groupId = groupId;
+        if (previousEntry.groupLabel) {
+            entry.groupLabel = previousEntry.groupLabel;
+        }
+        return;
+    }
+    if (historyGroupId) {
+        entry.groupId = historyGroupId;
+        entry.groupLabel = historyGroupLabel;
+    }
+}
+
 type PublishCommittedUndoInput = {
     readonly action: AppAction;
     readonly commandId: string;
@@ -118,19 +184,13 @@ function publishCommittedUndo({
         return;
     }
 
-    if (historyMetadata) {
-        const inverse_action = undoResult?.inverseAction ?? null;
-        for (const evicted_entry_id of evictedEntryIds) {
-            revokeActionReplayCapability(evicted_entry_id);
-        }
-        if (inverse_action) {
-            registerActionReplayCapability({
-                entryId: commandId,
-                inverseAction: inverse_action,
-                metadata: historyMetadata,
-            });
-        }
-    }
+    const inverseAction = undoResult?.inverseAction ?? null;
+    publishSessionReplayAuthority({
+        commandId,
+        evictedEntryIds,
+        historyMetadata,
+        inverseAction,
+    });
 
     if (!undoResult) {
         return;
@@ -139,28 +199,18 @@ function publishCommittedUndo({
     const entry = createUndoEntry(
         undoResult.label,
         action,
-        undoResult.inverseAction ?? null,
+        inverseAction,
         options?.source ?? 'manual',
         undoResult.redoAction,
         undoEntryStoresCommandIdByActionType[action.type] ? commandId : undefined
     );
-    const previousEntry = undoStore.value?.past.at(-1);
-    if (
-        options?.coalesceWithPrevious &&
-        previousEntry &&
-        isActionEntry(previousEntry) &&
-        coalesceTargetsMatch(previousEntry.action, action)
-    ) {
-        const groupId = previousEntry.groupId ?? `group-${crypto.randomUUID().slice(0, 8)}`;
-        previousEntry.groupId = groupId;
-        entry.groupId = groupId;
-        if (previousEntry.groupLabel) {
-            entry.groupLabel = previousEntry.groupLabel;
-        }
-    } else if (historyGroupId) {
-        entry.groupId = historyGroupId;
-        entry.groupLabel = historyGroupLabel;
-    }
+    resolveUndoGroup({
+        action,
+        entry,
+        coalesceWithPrevious: options?.coalesceWithPrevious,
+        historyGroupId,
+        historyGroupLabel,
+    });
     commitUndoEntry(entry);
 }
 
