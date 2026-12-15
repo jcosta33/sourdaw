@@ -172,23 +172,31 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
         );
         await startSchedulerWhenNativeSessionSettles(session, generation, release, onRoll);
     } catch (error) {
-        logger.error(new Error('Playback scheduler failed to start', { cause: error }));
-        // An unprepared scheduler increments the generation synchronously
-        // before opening its worker. A failure there can leave this roll
-        // published as playing without any clock; stop only this request, never
-        // a successor claimed during the native-session wait.
-        if (
-            captureProjectRootIdentity() !== requestRoot ||
-            getTransportState()?.isPlaying !== true ||
-            (schedulerSession.generation !== generation && schedulerSession.generation !== generation + 1)
-        ) {
-            return;
-        }
-        try {
-            await stopPlayback();
-        } catch (stopError) {
-            logger.error(new Error('Playback cleanup failed after scheduler startup', { cause: stopError }));
-        }
-        notifyUser('Playback could not start. Press Play again.', 'error');
+        await handleNativePlaybackStartError(error, requestRoot, generation);
     }
+}
+
+async function handleNativePlaybackStartError(
+    error: unknown,
+    requestRoot: ReturnType<typeof captureProjectRootIdentity>,
+    generation: number
+): Promise<void> {
+    logger.error(new Error('Playback scheduler failed to start', { cause: error }));
+    // An unprepared scheduler increments the generation synchronously
+    // before opening its worker. A failure there can leave this roll
+    // published as playing without any clock; stop only this request, never
+    // a successor claimed during the native-session wait.
+    if (
+        captureProjectRootIdentity() !== requestRoot ||
+        getTransportState()?.isPlaying !== true ||
+        (schedulerSession.generation !== generation && schedulerSession.generation !== generation + 1)
+    ) {
+        return;
+    }
+    try {
+        await stopPlayback();
+    } catch (stopError) {
+        logger.error(new Error('Playback cleanup failed after scheduler startup', { cause: stopError }));
+    }
+    notifyUser('Playback could not start. Press Play again.', 'error');
 }
