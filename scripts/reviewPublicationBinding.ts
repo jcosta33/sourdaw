@@ -163,13 +163,6 @@ export function bundleReplaysRecordedPublication(
 }
 
 /**
- * The advisory review-round escalation (ADR 0070), logged before approval context and comment
- * preflight so an escalated pull request is named before anything else is read (#4754). A replay
- * is exempt: it posts nothing. An unreadable public history logs the freeze flag and returns.
- * At or above the threshold the flag and the escalation warning are logged. This never refuses
- * publication.
- */
-/**
  * One log line naming the retired caller documents a bundle still carries, so an operator following
  * the old procedure learns they changed nothing. A `dossier.json` that is not the canonical record
  * is a retired caller input too; the derived record replaces it.

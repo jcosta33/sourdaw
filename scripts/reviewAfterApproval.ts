@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 
-import { REVIEWER_BOT_NODE_ID } from './githubAppIdentity.ts';
+import { REVIEWER_BOT_NODE_ID, type GhSession } from './githubAppIdentity.ts';
+import { currentMutationOwnerFence } from './pullRequestMutationLock.ts';
+import { reviewPublicationPayload, reviewPublicationPayloadDigest } from './publishReview.ts';
 import { fail } from './prContract.ts';
 import { reviewBundlePath } from './prepareReview.ts';
 import { parseReviewDocument, type ReviewDocument } from './reviewDocumentParser.ts';
@@ -10,7 +12,11 @@ import { recordedPublicationReplay } from './reviewPublicationBinding.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { recordedReviewStands, type RecoveryInspection } from './reviewPublicationRemoteInspection.ts';
 
-import type { PublishReviewPort } from './publishReview.ts';
+import type {
+    PreparedReviewPublication,
+    PublishReviewCoordinatorDependencies,
+    PublishReviewPort,
+} from './publishReview.ts';
 
 export function afterApprovalRoundPath(bundle: string, approvalId: number): string {
     if (!Number.isSafeInteger(approvalId) || approvalId <= 0) {
@@ -157,4 +163,62 @@ export function afterApprovalRoundFor(
         return undefined;
     }
     return afterApprovalRoundPath(reviewBundlePath(primaryRoot, number, head), approvalId);
+}
+
+function readAfterApprovalDigest(number: number, head: string, approvalId: number, port: PublishReviewPort): string {
+    const round = afterApprovalRoundPath(reviewBundlePath(port.primaryRoot(), number, head), approvalId);
+    const document = parseReviewDocument(port.readReviewJson(join(round, 'review.json')));
+    const body = renderReviewDocumentBody(afterApprovalDocument(document, approvalId));
+    return reviewPublicationPayloadDigest(
+        reviewPublicationPayload({ commitId: head, event: document.event, body, comments: document.comments })
+    );
+}
+
+export async function coordinateAfterApproval(input: {
+    number: number;
+    approvalId: number;
+    primaryRoot: string;
+    session: GhSession;
+    port: PublishReviewPort;
+    dependencies: PublishReviewCoordinatorDependencies;
+    prepare: (
+        number: number,
+        port: PublishReviewPort,
+        actorNodeId: string,
+        afterApprovalId: number
+    ) => PreparedReviewPublication;
+}): Promise<void> {
+    const { number, approvalId, primaryRoot, session, port, dependencies, prepare } = input;
+    const head = port.pullRequest(number).head;
+    const digest = readAfterApprovalDigest(number, head, approvalId, port);
+    await dependencies.serializeMutation(
+        primaryRoot,
+        number,
+        async (boundary) => {
+            const lockedPort = dependencies.reviewPort(
+                session,
+                primaryRoot,
+                boundary.markRemoteMutationAttempt,
+                boundary.markDefinitiveNoMutationHttpStatus
+            );
+            const lockedDigest = readAfterApprovalDigest(number, head, approvalId, lockedPort);
+            if (lockedPort.pullRequest(number).head !== head || lockedDigest !== digest) {
+                fail('after-approval input changed before acquiring the publication fence');
+            }
+            const prepared = prepare(number, lockedPort, REVIEWER_BOT_NODE_ID, approvalId);
+            if (prepared.head !== head || prepared.payloadDigest !== digest) {
+                fail('after-approval input changed before acquiring the publication fence');
+            }
+            return dependencies.publish(number, prepared, lockedPort, boundary);
+        },
+        {
+            reviewPublication: {
+                expectedHead: head,
+                payloadDigest: digest,
+                reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                afterApprovalId: approvalId,
+                ownerFence: currentMutationOwnerFence,
+            },
+        }
+    );
 }

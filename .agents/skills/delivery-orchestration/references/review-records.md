@@ -56,7 +56,7 @@ run `pnpm review:publish <pr> --after-approval <approval-review-id>`. The ID mus
 latest reviewer App approval and the original dossier authorization. The follow-up has its own
 canonical dossier, retains the original approval files, and binds the prior ID in its public body
 and interruption journal. The operator must dispatch fresh independent blind sessions. Where both
-rounds carry session receipts, the follow-up refuses reuse of a prior session ID. Only the new finding review can post through this route. A repeated exact
+rounds carry session receipts, the follow-up refuses reuse of a prior session ID. A repeated exact
 input replays its recorded review. Recover a retained owner with the usual
 `review:publish:recover` command; recovery reconciles the historical head without granting delivery
 authority. After repair, use the normal repair and confirmation commands and obtain a fresh review.

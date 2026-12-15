@@ -57,6 +57,7 @@ import { type PublishedReviewComment, type RemotePublishedReview } from './revie
 import { assertPublicReviewTextSafe } from './reviewStructuralAdmission.ts';
 import {
     afterApprovalDocument,
+    coordinateAfterApproval,
     afterApprovalRoundPath,
     afterApprovalRoundFor,
     assertPriorApproval,
@@ -282,15 +283,12 @@ function prepareReviewPublication(
     };
 }
 
-function publishPreparedReviewForActor(
-    actorNodeId: string,
+function assertPreparedReviewContext(
     number: number,
     prepared: PreparedReviewPublication,
-    port: PublishReviewPort,
-    boundary?: PullRequestReviewPublicationMutationBoundary
-): number {
+    port: PublishReviewPort
+): void {
     const pullRequest = port.pullRequest(number);
-    const roundBundle = afterApprovalRoundFor(port.primaryRoot(), number, prepared.head, prepared.afterApprovalId);
     if (pullRequest.state !== PR_STATE.OPEN) {
         fail(`pull request is ${pullRequest.state}; refusing to post a review`);
     }
@@ -305,6 +303,17 @@ function publishPreparedReviewForActor(
             fail('review governing merge base moved; refusing to post a stale review');
         }
     }
+}
+
+function publishPreparedReviewForActor(
+    actorNodeId: string,
+    number: number,
+    prepared: PreparedReviewPublication,
+    port: PublishReviewPort,
+    boundary?: PullRequestReviewPublicationMutationBoundary
+): number {
+    assertPreparedReviewContext(number, prepared, port);
+    const roundBundle = afterApprovalRoundFor(port.primaryRoot(), number, prepared.head, prepared.afterApprovalId);
     const document =
         actorNodeId === ORCHESTRATOR_USER_NODE_ID
             ? parseAcceptanceDocument(prepared.document)
@@ -312,7 +321,7 @@ function publishPreparedReviewForActor(
     if (actorNodeId === ORCHESTRATOR_USER_NODE_ID) {
         assertAcceptancePreconditions(number, prepared.head, document, port);
     }
-    assertPublicationEvidence(document, pullRequest.head);
+    assertPublicationEvidence(document, prepared.head);
     const context = publicationApprovalContext(number, prepared.head, document, port);
     if (context !== undefined) {
         assertSameApprovalContext(prepared.approvalContext, context);
@@ -496,68 +505,15 @@ async function coordinateReviewPublication(
                 () => undefined
             );
             if (afterApprovalId !== undefined) {
-                const port = preflightPort;
-                const head = port.pullRequest(number).head;
-                const bundle = reviewBundlePath(primaryRoot, number, head);
-                const roundBundle = afterApprovalRoundPath(bundle, afterApprovalId);
-                const document = parseReviewDocument(port.readReviewJson(join(roundBundle, 'review.json')));
-                const body = renderReviewDocumentBody(afterApprovalDocument(document, afterApprovalId));
-                const digest = reviewPublicationPayloadDigest(
-                    reviewPublicationPayload({
-                        commitId: head,
-                        event: document.event,
-                        body,
-                        comments: document.comments,
-                    })
-                );
-                await dependencies.serializeMutation(
-                    primaryRoot,
+                await coordinateAfterApproval({
                     number,
-                    async (boundary) => {
-                        const lockedPort = dependencies.reviewPort(
-                            auth.session,
-                            primaryRoot,
-                            boundary.markRemoteMutationAttempt,
-                            boundary.markDefinitiveNoMutationHttpStatus
-                        );
-                        const lockedDocument = parseReviewDocument(
-                            lockedPort.readReviewJson(join(roundBundle, 'review.json'))
-                        );
-                        const lockedBody = renderReviewDocumentBody(
-                            afterApprovalDocument(lockedDocument, afterApprovalId)
-                        );
-                        const lockedDigest = reviewPublicationPayloadDigest(
-                            reviewPublicationPayload({
-                                commitId: head,
-                                event: lockedDocument.event,
-                                body: lockedBody,
-                                comments: lockedDocument.comments,
-                            })
-                        );
-                        if (lockedPort.pullRequest(number).head !== head || lockedDigest !== digest) {
-                            fail('after-approval input changed before acquiring the publication fence');
-                        }
-                        const prepared = prepareReviewPublication(
-                            number,
-                            lockedPort,
-                            REVIEWER_BOT_NODE_ID,
-                            afterApprovalId
-                        );
-                        if (prepared.head !== head || prepared.payloadDigest !== digest) {
-                            fail('after-approval input changed before acquiring the publication fence');
-                        }
-                        return dependencies.publish(number, prepared, lockedPort, boundary);
-                    },
-                    {
-                        reviewPublication: {
-                            expectedHead: head,
-                            payloadDigest: digest,
-                            reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
-                            afterApprovalId: afterApprovalId,
-                            ownerFence: currentMutationOwnerFence,
-                        },
-                    }
-                );
+                    approvalId: afterApprovalId,
+                    primaryRoot,
+                    session: auth.session,
+                    port: preflightPort,
+                    dependencies,
+                    prepare: prepareReviewPublication,
+                });
                 return;
             }
             const prepared = prepareReviewPublication(number, preflightPort, actorNodeId);

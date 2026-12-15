@@ -408,10 +408,6 @@ const PR_5158_SCOPE_PATHS = [
     'scripts/__tests__/recoverPublishReviewLockReceiptReplay.spec.ts',
     'scripts/recoverPublishReviewLock.ts',
     'scripts/reviewPublicationBinding.ts',
-    'scripts/reviewAfterApproval.ts',
-    'scripts/reviewPublicationShellPort.ts',
-    'scripts/reviewPublicationRecoveryDocument.ts',
-    'scripts/reviewPublicationEscalation.ts',
     'scripts/reviewPublicationReceiptAdoption.ts',
     'scripts/trustedGithubWriteBootstrap.ts',
 ];

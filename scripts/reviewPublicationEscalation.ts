@@ -6,6 +6,13 @@ import {
 } from './reviewRoundEscalation.ts';
 import type { PublishReviewPort } from './publishReview.ts';
 
+/**
+ * The advisory review-round escalation (ADR 0070), logged before approval context and comment
+ * preflight so an escalated pull request is named before anything else is read (#4754). A replay
+ * is exempt: it posts nothing. An unreadable public history logs the freeze flag and returns.
+ * At or above the threshold the flag and the escalation warning are logged. This never refuses
+ * publication.
+ */
 export function warnReviewRoundPublicationEscalation(input: {
     number: number;
     head: string;
