@@ -28,7 +28,9 @@ describe('createRafBatcher', () => {
         batcher.flushPending('x');
         expect(write).toHaveBeenCalledExactlyOnceWith('x', 2);
         expect(batcher.pendingSize).toBe(1);
-        for (const callback of rafCallbacks) callback(1);
+        for (const callback of rafCallbacks) {
+            callback(1);
+        }
         expect(write.mock.calls).toEqual([
             ['x', 2],
             ['y', 3],
