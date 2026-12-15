@@ -152,10 +152,9 @@ describe('handleDeleteTime', () => {
                 type: 'deleteTime' as const,
                 payload: { startBeat: 2, endBeat: 6, trackIds: trackIds as string[] },
             };
-            expect(handleDeleteTime.validate?.(invalidAction, { actions: [invalidAction], actionIndex: 0 })).toBe(
-                false
-            );
-            expect(handleDeleteTime.validationRefusalReason?.(invalidAction)).toBeTruthy();
+            const context = { actions: [invalidAction], actionIndex: 0 };
+            expect(handleDeleteTime.validate?.(invalidAction, context)).toBe(false);
+            expect(handleDeleteTime.validationRefusalReason?.(invalidAction, context)).toBeTruthy();
         }
     });
 
