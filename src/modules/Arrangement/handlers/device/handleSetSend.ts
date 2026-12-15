@@ -22,19 +22,6 @@ function requestedLevel(action: SetSendAction, currentLevel: number): LevelResol
     return resolveSendLevelFields(action.payload, currentLevel);
 }
 
-function findExistingSend(action: SetSendAction, context: HandlerValidationContext) {
-    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-    // A second `setSend` on the same send in one batch must predict from what
-    // an earlier action in it will leave the send at: `validate` runs for
-    // every action in the batch before any `execute`, so a live-only read
-    // here would reject a legal compounding batch — including a grouped
-    // undo's own atomic replay of two `setSend` inverses — as conflicted.
-    const plannedSend = getPlannedTrackState(context, action.payload.trackId)?.sends.find(
-        (send) => send.busId === action.payload.busId
-    );
-    return plannedSend ?? track?.sends.find((send) => send.busId === action.payload.busId);
-}
-
 function expectationsHold(action: SetSendAction, existing: { level: number; preFader: boolean }): boolean {
     return (
         (action.payload.expectedLevel === undefined || existing.level === action.payload.expectedLevel) &&
@@ -43,9 +30,8 @@ function expectationsHold(action: SetSendAction, existing: { level: number; preF
 }
 
 function assessRequest(action: SetSendAction, context: HandlerValidationContext): LevelAssessment {
-    const state = getTrackStoreState();
-    const track = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-    const target = state?.tracks.find((candidate) => candidate.id === action.payload.busId);
+    const track = getPlannedTrackState(context, action.payload.trackId);
+    const target = getPlannedTrackState(context, action.payload.busId);
     const eligible =
         !!track &&
         !!target &&
@@ -59,7 +45,7 @@ function assessRequest(action: SetSendAction, context: HandlerValidationContext)
             ? ADMITTED
             : REFUSED_BY_GUARD;
     }
-    const existing = findExistingSend(action, context);
+    const existing = track.sends.find((send) => send.busId === action.payload.busId);
     if (!existing || !expectationsHold(action, existing)) {
         return REFUSED_BY_GUARD;
     }

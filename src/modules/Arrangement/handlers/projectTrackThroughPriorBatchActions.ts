@@ -14,7 +14,12 @@ export function projectTrackThroughPriorBatchActions(
 ): Track {
     const projected = structuredClone(track);
     for (const action of context.actions.slice(firstActionIndex, context.actionIndex)) {
-        if (action.payload && 'trackId' in action.payload && action.payload.trackId !== projected.id) {
+        if (
+            action.type !== 'restoreTrack' &&
+            action.payload &&
+            'trackId' in action.payload &&
+            action.payload.trackId !== projected.id
+        ) {
             continue;
         }
         const devices = projectDeviceChainAction(

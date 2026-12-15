@@ -348,4 +348,55 @@ describe('getPlannedTrackState', () => {
         const planned = plan([{ type: 'renameTrack', payload: { trackId: 'live', name: 'Renamed' } }], 'live');
         expect(planned?.name).toBe('Renamed');
     });
+
+    it('applies a preceding restoreTrack routing patch onto a surviving track unless batchRestoreTracks includes it', () => {
+        const survivor = { ...createTrack({ id: 'survivor', kind: 'audio', name: 'Survivor' }), outputId: 'master' };
+        const gone = createTrack({ id: 'gone', kind: 'audio', name: 'Gone' });
+        const baseRestorePayload = {
+            trackId: 'gone',
+            trackSnapshot: gone,
+            trackName: gone.name,
+            trackKind: gone.kind,
+            trackGain: gone.gain,
+            trackParentId: gone.parentId,
+            trackIndex: 1,
+            wasSelected: false,
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: { outputId: 'master', sends: [] },
+                    replacement: { outputId: 'gone', sends: [{ busId: 'bus-1', level: 0.5, preFader: true }] },
+                },
+            ],
+            automationLaneSnapshots: [],
+            clipSatellites: [],
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            takeLaneSnapshots: [],
+            sidechainRouteSnapshots: [],
+            ownedModulatorSnapshots: [],
+            incomingModulationMappingSnapshots: [],
+        };
+        trackStore.set({ ...defaultTrackState, tracks: [survivor] });
+
+        const patched = plan([{ type: 'restoreTrack', payload: baseRestorePayload }], 'survivor');
+        expect(patched?.outputId).toBe('gone');
+        expect(patched?.sends).toEqual([{ busId: 'bus-1', level: 0.5, preFader: true }]);
+
+        const skipped = plan(
+            [
+                {
+                    type: 'restoreTrack',
+                    payload: {
+                        ...baseRestorePayload,
+                        batchRestoreTracks: [{ trackId: 'survivor', trackIndex: 0 }],
+                    },
+                },
+            ],
+            'survivor'
+        );
+        expect(skipped?.outputId).toBe('master');
+        expect(skipped?.sends).toEqual([]);
+    });
 });

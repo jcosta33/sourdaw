@@ -49,6 +49,8 @@ describe('projectTrackAction', () => {
                 'nudgeClip',
                 'removeClip',
                 'renameClip',
+                'restoreClip',
+                'restoreTrack',
                 'setClipColor',
                 'setClipFade',
                 'slipClipContent',

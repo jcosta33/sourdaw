@@ -883,10 +883,13 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             activeCompRegions: [],
         };
 
-        function seedDefect2Project(options?: { readonly includeClipDLane?: boolean }): void {
+        function seedDefect2Project(options?: {
+            readonly includeClipDLane?: boolean;
+            readonly sourceOutputId?: string;
+        }): void {
             const sourceTrack: Track = {
                 ...createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: 'midi' }),
-                outputId: REMOVED_TRACK_ID,
+                outputId: options?.sourceOutputId ?? REMOVED_TRACK_ID,
             };
             const targetTrack = createTrack({ id: REMOVED_TRACK_ID, name: 'Target', kind: 'midi' });
             setTrackStoreState({
@@ -933,15 +936,21 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             );
         }
 
-        function expectRestoredTrackAndClipGraph(options?: { readonly includeClipDLane?: boolean }): void {
+        function expectRestoredTrackAndClipGraph(options?: {
+            readonly includeClipDLane?: boolean;
+            readonly expectedSourceOutputId?: string;
+        }): void {
             const raw = rootDoc();
+            const expectedSourceOutputId = options?.expectedSourceOutputId ?? REMOVED_TRACK_ID;
             expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, REMOVED_TRACK_ID]);
             expect(raw.tracks?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, REMOVED_TRACK_ID]);
 
             expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe(
-                REMOVED_TRACK_ID
+                expectedSourceOutputId
             );
-            expect(raw.tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe(REMOVED_TRACK_ID);
+            expect(raw.tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe(
+                expectedSourceOutputId
+            );
 
             expectClipAPresent({
                 trackId: REMOVED_TRACK_ID,
@@ -1304,6 +1313,69 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             flushAutomergeStorageWrites();
             expect(notifications).toEqual([]);
             expectRestoredTrackAndClipGraph();
+        });
+
+        it('replays Undo and Redo when setTrackOutput to the removed track runs between removeClip and removeTrack', async () => {
+            seedDefect2Project({ sourceOutputId: 'master' });
+            const groupId = `remove-clip-route-track-${crypto.randomUUID()}`;
+
+            await executeUserAppAction(
+                { type: 'removeClip', payload: { clipId: CLIP_A_ID, ripple: false } },
+                { groupId, groupLabel: CLIP_AND_TRACK_GROUP_LABEL }
+            );
+            await executeUserAppAction(
+                { type: 'setTrackOutput', payload: { trackId: SOURCE_TRACK_ID, outputId: REMOVED_TRACK_ID } },
+                { groupId, groupLabel: CLIP_AND_TRACK_GROUP_LABEL }
+            );
+            await executeUserAppAction(
+                { type: 'removeTrack', payload: { trackId: REMOVED_TRACK_ID } },
+                { groupId, groupLabel: CLIP_AND_TRACK_GROUP_LABEL }
+            );
+            flushAutomergeStorageWrites();
+
+            expectRemovedTrackAndClipGraph();
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('master');
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('master');
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['setTrackOutput', groupId],
+                ['removeTrack', groupId],
+            ]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph({ expectedSourceOutputId: 'master' });
+            expect(undoHistoryStore.value?.past).toEqual([]);
+            expect(actionTypesAndGroups(undoHistoryStore.value?.future ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['setTrackOutput', groupId],
+                ['removeTrack', groupId],
+            ]);
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expectRemovedTrackAndClipGraph();
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('master');
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('master');
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['setTrackOutput', groupId],
+                ['removeTrack', groupId],
+            ]);
+            expect(undoHistoryStore.value?.future).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph({ expectedSourceOutputId: 'master' });
         });
     });
 });

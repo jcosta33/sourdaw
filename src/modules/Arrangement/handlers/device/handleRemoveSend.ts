@@ -2,14 +2,15 @@ import { createHandler } from '#/utils/createHandler';
 
 import { removeSend } from '../../useCases/device/sendManagement/removeSend';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 
 export const handleRemoveSend = createHandler<'removeSend'>({
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
-    validate: (action) => {
-        const existing = getTrackStoreState()
-            ?.tracks.find((track) => track.id === action.payload.trackId)
-            ?.sends.find((send) => send.busId === action.payload.busId);
+    validate: (action, context) => {
+        const existing = getPlannedTrackState(context, action.payload.trackId)?.sends.find(
+            (send) => send.busId === action.payload.busId
+        );
         return (
             (action.payload.expectedLevel === undefined || existing?.level === action.payload.expectedLevel) &&
             (action.payload.expectedPreFader === undefined || existing?.preFader === action.payload.expectedPreFader)

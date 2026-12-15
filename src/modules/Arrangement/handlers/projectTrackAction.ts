@@ -4,6 +4,7 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { isExactClipSnapshot } from '../stores/isExactClipSnapshot';
 import { type Track } from '../stores/trackStore';
+import { applyRestoreTrackRoutingPatch } from '../useCases/applyRestoreTrackRoutingPatch';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
 import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSourceTimeFields';
 import { capturedClip } from '../useCases/clipEditing/capturedClip';
@@ -22,6 +23,14 @@ function keepTrack(): void {
 
 function projectDiscardedClip(action: ActionOf<'discardDuplicatedClip'>, projected: Track): void {
     projected.clips = projected.clips.filter((clip) => clip.id !== action.payload.clipId);
+}
+
+function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected: Track): void {
+    const patchedRouting = applyRestoreTrackRoutingPatch(projected, action.payload);
+    if (patchedRouting) {
+        projected.outputId = patchedRouting.outputId;
+        projected.sends = patchedRouting.sends;
+    }
 }
 
 function projectRemovedClip(action: ActionOf<'removeClip'>, projected: Track): void {
@@ -186,7 +195,7 @@ export const trackProjectionByActionType: {
     addTrack: keepTrack,
     removeTrack: keepTrack,
     discardCreatedTrack: keepTrack,
-    restoreTrack: keepTrack,
+    restoreTrack: projectRestoreTrackRouting,
     restoreClip: projectRestoredClip,
     discardDuplicatedClip: projectDiscardedClip,
     removeAllTracks: keepTrack,
