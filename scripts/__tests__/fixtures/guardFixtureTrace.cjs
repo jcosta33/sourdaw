@@ -21,34 +21,27 @@ function markMonotonic(directory, stage) {
     mark(directory, stage, String(process.hrtime.bigint()));
 }
 
-function renameWithTrace(directory, filesystem, ...args) {
-    markMonotonic(directory, 'marker-rename-intent');
+function traceCall(directory, intent, span, operation) {
+    markMonotonic(directory, intent);
     const start = process.hrtime.bigint();
     let result = 'return';
     try {
-        return filesystem.renameSync(...args);
+        return operation();
     } catch (error) {
         result = 'error';
         throw error;
     } finally {
         const end = process.hrtime.bigint();
-        mark(directory, 'marker-rename-span', JSON.stringify({ start: String(start), end: String(end), result }));
+        mark(directory, span, JSON.stringify({ start: String(start), end: String(end), result }));
     }
 }
 
+function renameWithTrace(directory, filesystem, ...args) {
+    return traceCall(directory, 'marker-rename-intent', 'marker-rename-span', () => filesystem.renameSync(...args));
+}
+
 function launchWithTrace(directory, launch) {
-    markMonotonic(directory, 'parent-launch-intent');
-    const start = process.hrtime.bigint();
-    let result = 'return';
-    try {
-        return launch();
-    } catch (error) {
-        result = 'error';
-        throw error;
-    } finally {
-        const end = process.hrtime.bigint();
-        mark(directory, 'parent-launch-span', JSON.stringify({ start: String(start), end: String(end), result }));
-    }
+    return traceCall(directory, 'parent-launch-intent', 'parent-launch-span', launch);
 }
 
 function collectMonotonic(directory, baseline) {
