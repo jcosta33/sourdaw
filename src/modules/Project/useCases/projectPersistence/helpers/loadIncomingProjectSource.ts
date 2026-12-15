@@ -1,0 +1,193 @@
+import { logger } from '#/infra/logger/appLogger';
+import { getAudioContext, importCachedAudioBuffers } from '#/modules/AudioEngine/useCases';
+import { loadCrdtProject } from '#/modules/CrdtDocument/useCases';
+
+import { finishProjectLoading } from '../../finishProjectLoading';
+import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
+import { projectOriginalMediaPort } from '../projectOriginalMediaPort';
+
+import { markOutgoingProjectDirtyAfterAbort } from './markOutgoingProjectDirtyAfterAbort';
+import { type OutgoingProjectDisposition, type ReplacedProject } from './replaceCrdtProjectWithTransportStopped';
+import { retainedProjectTransition } from './retainedProjectTransition';
+import { type ProjectLoadTransaction } from './runProjectLoadTransaction';
+import { switchToDirectoryDocument } from './switchToDirectoryDocument';
+import { unsavedClosedTakes } from './unsavedClosedTakes';
+
+export type PreparedDirectoryAudio = NonNullable<Awaited<ReturnType<typeof importCachedAudioBuffers>>>;
+
+export type DirectoryLoadOutcome =
+    | { status: 'aborted' }
+    | {
+          status: 'ready';
+          preparedDirectoryAudio: PreparedDirectoryAudio;
+          replacedDirectory: ReplacedProject;
+          loadingSetByThisLoad: boolean;
+      };
+
+function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): void {
+    if (!transaction.isCurrent() && !transaction.canActivate()) {
+        return;
+    }
+    if (retainedProjectTransition.restoreAfterAbort(transaction)) {
+        markOutgoingProjectDirtyAfterAbort();
+    }
+}
+
+export async function prepareLoadProjectTransaction({
+    transaction,
+    yieldsToInFlight,
+    canContinue,
+}: {
+    transaction: ProjectLoadTransaction;
+    yieldsToInFlight: boolean;
+    canContinue: () => boolean;
+}): Promise<boolean> {
+    if (!yieldsToInFlight && transaction.canActivate()) {
+        retainedProjectTransition.adoptOwner(transaction);
+    }
+    try {
+        const prepared = await transaction.prepare();
+        if (prepared && yieldsToInFlight && transaction.canActivate()) {
+            retainedProjectTransition.adoptOwner(transaction);
+        }
+        if (!prepared || !canContinue() || !transaction.activate()) {
+            if (prepared) {
+                restoreRetainedProjectOnAbort(transaction);
+            }
+            transaction.abandon();
+            return false;
+        }
+        return true;
+    } catch (error) {
+        restoreRetainedProjectOnAbort(transaction);
+        transaction.abandon();
+        logger.error(new Error('Failed to end collaboration before loading project', { cause: error }));
+        return false;
+    }
+}
+
+async function prepareDirectoryAudio(
+    directory: PreparedProjectDirectoryRead,
+    canProceedBeforeSwitch: () => boolean,
+    isTransactionCurrent: () => boolean,
+    signal: AbortSignal
+): Promise<PreparedDirectoryAudio | null> {
+    await projectOriginalMediaPort.restore(
+        directory.projectId,
+        directory.media,
+        canProceedBeforeSwitch,
+        'committed-folder'
+    );
+    if (!canProceedBeforeSwitch()) {
+        return null;
+    }
+    const prepared = await importCachedAudioBuffers({
+        audioContext: getAudioContext(),
+        buffers: directory.frozenAudioBuffers,
+        decodedBuffers: directory.decodedAudioBuffers,
+        decodedDurabilitySources: directory.decodedDurabilitySources,
+        signal,
+        cacheIds: [...Object.keys(directory.decodedAudioBuffers), ...Object.keys(directory.frozenAudioBuffers)],
+        // Retained past the authority switch by `prepared.publish()`; must track
+        // transaction ownership rather than pre-switch `shouldProceed` (e.g.
+        // `discardProjectChanges`), matching `replaceProjectData`.
+        shouldContinue: isTransactionCurrent,
+    });
+    if (!prepared || !canProceedBeforeSwitch()) {
+        return null;
+    }
+    return prepared;
+}
+
+export async function loadIncomingDirectorySource({
+    directory,
+    explicit,
+    outgoingProject,
+    canProceedBeforeSwitch,
+    isTransactionCurrent,
+    transaction,
+}: {
+    directory: PreparedProjectDirectoryRead;
+    explicit: boolean;
+    outgoingProject: OutgoingProjectDisposition | undefined;
+    canProceedBeforeSwitch: () => boolean;
+    isTransactionCurrent: () => boolean;
+    transaction: ProjectLoadTransaction;
+}): Promise<DirectoryLoadOutcome> {
+    let preparedDirectoryAudio: PreparedDirectoryAudio | null;
+    try {
+        preparedDirectoryAudio = await prepareDirectoryAudio(
+            directory,
+            canProceedBeforeSwitch,
+            isTransactionCurrent,
+            transaction.signal
+        );
+        if (!preparedDirectoryAudio) {
+            restoreRetainedProjectOnAbort(transaction);
+            return { status: 'aborted' };
+        }
+    } catch (error) {
+        restoreRetainedProjectOnAbort(transaction);
+        if (!canProceedBeforeSwitch()) {
+            return { status: 'aborted' };
+        }
+        logger.error(new Error('[loadProject] CRDT load failed; preserving persisted project', { cause: error }));
+        throw error;
+    }
+    const switched = await switchToDirectoryDocument({
+        directory,
+        explicit,
+        outgoingProject,
+        canProceedBeforeSwitch,
+        isTransactionCurrent,
+        transaction,
+    });
+    if (switched.status === 'aborted') {
+        return { status: 'aborted' };
+    }
+    return {
+        status: 'ready',
+        preparedDirectoryAudio,
+        replacedDirectory: switched.replaced,
+        loadingSetByThisLoad: switched.loadingSetByThisLoad,
+    };
+}
+
+export async function loadIncomingCrdtFallback({
+    outgoingProject,
+    canProceedBeforeSwitch,
+    isTransactionCurrent,
+    transaction,
+}: {
+    outgoingProject: OutgoingProjectDisposition | undefined;
+    canProceedBeforeSwitch: () => boolean;
+    isTransactionCurrent: () => boolean;
+    transaction: ProjectLoadTransaction;
+}): Promise<boolean> {
+    try {
+        const loaded = await loadCrdtProject({ shouldCommit: canProceedBeforeSwitch });
+        if (!loaded) {
+            restoreRetainedProjectOnAbort(transaction);
+            if (!canProceedBeforeSwitch()) {
+                return false;
+            }
+            finishProjectLoading();
+            return false;
+        }
+        retainedProjectTransition.commitAuthority();
+        if (!isTransactionCurrent()) {
+            return false;
+        }
+        if (outgoingProject === 'discard') {
+            unsavedClosedTakes.acknowledgeAll();
+        }
+        return true;
+    } catch (error) {
+        restoreRetainedProjectOnAbort(transaction);
+        if (!canProceedBeforeSwitch()) {
+            return false;
+        }
+        logger.error(new Error('[loadProject] CRDT load failed; preserving persisted project', { cause: error }));
+        throw error;
+    }
+}
