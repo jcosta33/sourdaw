@@ -458,7 +458,7 @@ describe('createNativeDspStrategy factory dispatch', () => {
         const node = { workletNode: {} as AudioWorkletNode, ready: Promise.resolve({}), requestLatencySamples };
         creators[creator].mockResolvedValueOnce(node);
         const strategy = await createNativeDspStrategy(ctx, {
-            id: 'offline-' + type,
+            id: `offline-${type}`,
             name: type,
             type,
             bypassed: false,
