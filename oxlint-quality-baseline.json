@@ -15644,9 +15644,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
         }
     },
     "src/modules/Project/useCases/projectPersistence/loadProject.ts": {
@@ -15658,11 +15655,6 @@
         }
     },
     "src/modules/Project/useCases/projectPersistence/migrateActiveProjectIdentity.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/useCases/projectPersistence/newProject.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
