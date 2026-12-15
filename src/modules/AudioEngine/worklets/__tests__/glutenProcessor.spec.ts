@@ -9,6 +9,7 @@ import {
     createGrowableMemory,
     resetGrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
+
 import { expectFaultContinuity, expectMonoProcessing } from './effectContinuityHarness';
 
 // GlutenProcessor message handling (param latency-change reporting, init guards,

@@ -9,6 +9,7 @@ import {
     resetGrowableMemory,
     type GrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
+
 import { expectFaultContinuity, expectMonoProcessing } from './effectContinuityHarness';
 
 // BacteriaProcessor message handling (init/init-sab/param, PARAM_MAP mapping,
