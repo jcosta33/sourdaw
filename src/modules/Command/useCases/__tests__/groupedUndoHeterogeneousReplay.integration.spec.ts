@@ -859,6 +859,133 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             ]);
             expect(undoHistoryStore.value?.future).toEqual([]);
         });
+
+        it('replays Undo and Redo for sequential setClipGain -> removeTrack sharing one groupId', async () => {
+            seedDefect1Project();
+            const groupId = `gain-remove-track-${crypto.randomUUID()}`;
+
+            await executeUserAppAction(
+                { type: 'setClipGain', payload: { clipId: CLIP_A_ID, gain: 0.5 } },
+                { groupId, groupLabel: CLIP_GAIN_GROUP_LABEL }
+            );
+            await executeUserAppAction(
+                { type: 'removeTrack', payload: { trackId: REMOVED_TRACK_ID } },
+                { groupId, groupLabel: CLIP_GAIN_GROUP_LABEL }
+            );
+            flushAutomergeStorageWrites();
+
+            expect(trackStore.value?.tracks).toEqual([]);
+            expect(rootDoc().tracks?.tracks).toEqual([]);
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['setClipGain', groupId],
+                ['removeTrack', groupId],
+            ]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectClipAPresent({ trackId: REMOVED_TRACK_ID, expectedGain: 1 });
+            expect(undoHistoryStore.value?.past).toEqual([]);
+            expect(actionTypesAndGroups(undoHistoryStore.value?.future ?? [])).toEqual([
+                ['setClipGain', groupId],
+                ['removeTrack', groupId],
+            ]);
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks).toEqual([]);
+            expect(rootDoc().tracks?.tracks).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectClipAPresent({ trackId: REMOVED_TRACK_ID, expectedGain: 1 });
+        });
+
+        it('replays Undo and Redo for sequential setClipGain -> removeClip(ripple: true) sharing one groupId', async () => {
+            seedDefect1Project();
+            const groupId = `gain-remove-clip-ripple-${crypto.randomUUID()}`;
+
+            await executeUserAppAction(
+                { type: 'setClipGain', payload: { clipId: CLIP_A_ID, gain: 0.5 } },
+                { groupId, groupLabel: CLIP_GAIN_GROUP_LABEL }
+            );
+            await executeUserAppAction(
+                { type: 'removeClip', payload: { clipId: CLIP_A_ID, ripple: true } },
+                { groupId, groupLabel: CLIP_GAIN_GROUP_LABEL }
+            );
+            flushAutomergeStorageWrites();
+
+            expectClipAAbsent(REMOVED_TRACK_ID);
+            expect(
+                trackStore.value?.tracks
+                    .find((track) => track.id === REMOVED_TRACK_ID)
+                    ?.clips.find((clip) => clip.id === CLIP_D_ID)
+            ).toMatchObject({ startBeat: 4, endBeat: 8, gain: 0.8 });
+            expect(
+                rootDoc()
+                    .tracks?.tracks.find((track) => track.id === REMOVED_TRACK_ID)
+                    ?.clips.find((clip) => clip.id === CLIP_D_ID)
+            ).toMatchObject({ startBeat: 4, endBeat: 8, gain: 0.8 });
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectClipAPresent({
+                trackId: REMOVED_TRACK_ID,
+                expectedGain: 1,
+                expectedStartBeat: 0,
+                expectedEndBeat: 4,
+            });
+            expect(
+                trackStore.value?.tracks
+                    .find((track) => track.id === REMOVED_TRACK_ID)
+                    ?.clips.find((clip) => clip.id === CLIP_D_ID)
+            ).toMatchObject({ startBeat: 8, endBeat: 12, gain: 0.8 });
+            expect(
+                rootDoc()
+                    .tracks?.tracks.find((track) => track.id === REMOVED_TRACK_ID)
+                    ?.clips.find((clip) => clip.id === CLIP_D_ID)
+            ).toMatchObject({ startBeat: 8, endBeat: 12, gain: 0.8 });
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expectClipAAbsent(REMOVED_TRACK_ID);
+            expect(
+                trackStore.value?.tracks
+                    .find((track) => track.id === REMOVED_TRACK_ID)
+                    ?.clips.find((clip) => clip.id === CLIP_D_ID)
+            ).toMatchObject({ startBeat: 4, endBeat: 8, gain: 0.8 });
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectClipAPresent({
+                trackId: REMOVED_TRACK_ID,
+                expectedGain: 1,
+                expectedStartBeat: 0,
+                expectedEndBeat: 4,
+            });
+            expect(
+                trackStore.value?.tracks
+                    .find((track) => track.id === REMOVED_TRACK_ID)
+                    ?.clips.find((clip) => clip.id === CLIP_D_ID)
+            ).toMatchObject({ startBeat: 8, endBeat: 12, gain: 0.8 });
+        });
     });
 
     describe('Defect 2: removeClip followed by removeTrack of its owning track sharing one groupId', () => {
