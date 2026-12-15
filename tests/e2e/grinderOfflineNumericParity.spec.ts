@@ -1,5 +1,5 @@
-import { expect, test } from './e2eTest';
 import { chooseProjectDirectory } from './chosenProjectDirectory';
+import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 test('bootstrapped Grinder automation blocks retained latency targets and preserves safe Gain edits across Recent reopen', async ({
