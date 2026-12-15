@@ -240,7 +240,13 @@ describe('TrackMidiFxSection', () => {
         expect(knob.getAttribute('data-value')).toBe('0.25');
 
         fireEvent.click(screen.getByTestId('knob-transient'));
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx-arp', 'rate', 0.75, { transient: true });
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx-arp',
+            paramId: 'rate',
+            value: 0.75,
+            transient: true,
+        });
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(knob.getAttribute('data-value')).toBe('0.75');
 

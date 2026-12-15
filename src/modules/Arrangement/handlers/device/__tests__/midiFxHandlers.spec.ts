@@ -509,7 +509,7 @@ describe('midiFxHandlers', () => {
         expect(
             handleAddMidiFx.validateSessionEntry?.({
                 action: addAction,
-                inverseAction: addDesc.inverseAction,
+                inverseAction: addDesc.inverseAction ?? null,
                 redoAction: addDesc.redoAction,
             })
         ).toBe(true);
@@ -541,7 +541,7 @@ describe('midiFxHandlers', () => {
                         },
                     },
                 },
-                inverseAction: addDesc.inverseAction,
+                inverseAction: addDesc.inverseAction ?? null,
                 redoAction: undefined,
             })
         ).toBe(false);
@@ -551,7 +551,7 @@ describe('midiFxHandlers', () => {
         expect(
             handleRemoveMidiFx.validateSessionEntry?.({
                 action: removeAction,
-                inverseAction: removeDesc.inverseAction,
+                inverseAction: removeDesc.inverseAction ?? null,
                 redoAction: removeDesc.redoAction,
             })
         ).toBe(true);
@@ -598,7 +598,7 @@ describe('midiFxHandlers', () => {
         expect(
             handleBypassMidiFx.validateSessionEntry?.({
                 action: bypassAction,
-                inverseAction: bypassDesc.inverseAction,
+                inverseAction: bypassDesc.inverseAction ?? null,
                 redoAction: bypassDesc.redoAction,
             })
         ).toBe(true);
@@ -612,7 +612,7 @@ describe('midiFxHandlers', () => {
         expect(
             handleBypassMidiFx.validateSessionEntry?.({
                 action: bypassAction,
-                inverseAction: bypassDesc.inverseAction,
+                inverseAction: bypassDesc.inverseAction ?? null,
                 redoAction: { type: 'bypassMidiFx', payload: { trackId: 'track-1', fxId: 'fx1', bypassed: false } },
             })
         ).toBe(false);
@@ -625,7 +625,7 @@ describe('midiFxHandlers', () => {
         expect(
             handleUpdateMidiFxParam.validateSessionEntry?.({
                 action: paramAction,
-                inverseAction: paramDesc.inverseAction,
+                inverseAction: paramDesc.inverseAction ?? null,
                 redoAction: paramDesc.redoAction,
             })
         ).toBe(true);
@@ -658,7 +658,7 @@ describe('midiFxHandlers', () => {
         expect(
             handleUpdateMidiFxParam.validateSessionEntry?.({
                 action: { ...paramAction, payload: { ...paramAction.payload, deleteParameter: true } },
-                inverseAction: paramDesc.inverseAction,
+                inverseAction: paramDesc.inverseAction ?? null,
                 redoAction: undefined,
             })
         ).toBe(false);

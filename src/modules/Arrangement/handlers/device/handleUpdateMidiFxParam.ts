@@ -1,10 +1,10 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerDescribeResult, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { updateMidiFxParam } from '../../useCases/device/updateMidiFxParam';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { isStringArray, matchesExpectedMidiFxIds, readMidiFxTargetTrack } from './midiFxGuards';
+import { findTargetMidiFx, isStringArray, matchesExpectedMidiFxIds, readMidiFxTargetTrack } from './midiFxGuards';
 
 type UpdateMidiFxParamAction = Extract<AppAction, { type: 'updateMidiFxParam' }>;
 
@@ -18,9 +18,8 @@ function hasParamGuards(action: UpdateMidiFxParamAction): boolean {
 
 function paramGuardsMatch(action: UpdateMidiFxParamAction, context?: HandlerValidationContext): boolean {
     const track = readMidiFxTargetTrack(action.payload.trackId, context);
-    const fx =
-        track?.kind === 'midi' ? track.midiFx?.find((candidate) => candidate.id === action.payload.fxId) : undefined;
-    if (!track || track.kind !== 'midi' || !fx) {
+    const fx = findTargetMidiFx(track, action.payload.fxId);
+    if (!track || !fx) {
         return false;
     }
     if (!matchesExpectedMidiFxIds(track, action.payload.expectedMidiFxIds)) {
@@ -34,6 +33,158 @@ function paramGuardsMatch(action: UpdateMidiFxParamAction, context?: HandlerVali
         return valuePresent && Object.is(fx.parameterValues[action.payload.paramId], action.payload.expectedValue);
     }
     return true;
+}
+
+function hasValidParamGuards(payload: {
+    expectedValue?: unknown;
+    expectedValuePresent?: unknown;
+    expectedMidiFxIds?: unknown;
+}): boolean {
+    if (payload.expectedValue !== undefined && !Number.isFinite(payload.expectedValue)) {
+        return false;
+    }
+    if (payload.expectedValuePresent !== undefined && typeof payload.expectedValuePresent !== 'boolean') {
+        return false;
+    }
+    return payload.expectedMidiFxIds === undefined || isStringArray(payload.expectedMidiFxIds);
+}
+
+function validateParamInverse(action: UpdateMidiFxParamAction, inverseAction: AppAction | null): boolean {
+    if (
+        !inverseAction ||
+        inverseAction.type !== 'updateMidiFxParam' ||
+        inverseAction.payload.trackId !== action.payload.trackId ||
+        inverseAction.payload.fxId !== action.payload.fxId ||
+        inverseAction.payload.paramId !== action.payload.paramId ||
+        !Number.isFinite(inverseAction.payload.value)
+    ) {
+        return false;
+    }
+    if (inverseAction.payload.deleteParameter === true) {
+        if (!Object.is(inverseAction.payload.value, action.payload.value)) {
+            return false;
+        }
+    } else if (Object.is(inverseAction.payload.value, action.payload.value)) {
+        return false;
+    }
+    return hasValidParamGuards(inverseAction.payload);
+}
+
+function validateParamRedo(action: UpdateMidiFxParamAction, redoAction: AppAction | undefined): boolean {
+    if (redoAction === undefined) {
+        return true;
+    }
+    if (
+        redoAction.type !== 'updateMidiFxParam' ||
+        redoAction.payload.trackId !== action.payload.trackId ||
+        redoAction.payload.fxId !== action.payload.fxId ||
+        redoAction.payload.paramId !== action.payload.paramId ||
+        !Object.is(redoAction.payload.value, action.payload.value) ||
+        redoAction.payload.deleteParameter === true
+    ) {
+        return false;
+    }
+    return hasValidParamGuards(redoAction.payload);
+}
+
+function describeDeleteParameter(
+    action: UpdateMidiFxParamAction,
+    label: string,
+    fxId: string,
+    previousValue: number | undefined
+): HandlerDescribeResult {
+    if (previousValue === undefined) {
+        return { label, inverseAction: null };
+    }
+    return {
+        label,
+        inverseAction: {
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: action.payload.trackId,
+                fxId,
+                paramId: action.payload.paramId,
+                value: previousValue,
+                expectedValuePresent: false,
+            },
+        },
+        redoAction: {
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: action.payload.trackId,
+                fxId,
+                paramId: action.payload.paramId,
+                value: action.payload.value,
+                deleteParameter: true,
+                expectedValue: previousValue,
+                expectedValuePresent: true,
+            },
+        },
+    };
+}
+
+function describeExistingParameter(
+    action: UpdateMidiFxParamAction,
+    label: string,
+    fxId: string,
+    previousValue: number | undefined
+): HandlerDescribeResult {
+    if (previousValue === undefined) {
+        return { label, inverseAction: null };
+    }
+    return {
+        label,
+        inverseAction: {
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: action.payload.trackId,
+                fxId,
+                paramId: action.payload.paramId,
+                value: previousValue,
+                expectedValue: action.payload.value,
+                expectedValuePresent: true,
+            },
+        },
+        redoAction: {
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: action.payload.trackId,
+                fxId,
+                paramId: action.payload.paramId,
+                value: action.payload.value,
+                expectedValue: previousValue,
+                expectedValuePresent: true,
+            },
+        },
+    };
+}
+
+function describeNewParameter(action: UpdateMidiFxParamAction, label: string, fxId: string): HandlerDescribeResult {
+    return {
+        label,
+        inverseAction: {
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: action.payload.trackId,
+                fxId,
+                paramId: action.payload.paramId,
+                value: action.payload.value,
+                deleteParameter: true,
+                expectedValue: action.payload.value,
+                expectedValuePresent: true,
+            },
+        },
+        redoAction: {
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: action.payload.trackId,
+                fxId,
+                paramId: action.payload.paramId,
+                value: action.payload.value,
+                expectedValuePresent: false,
+            },
+        },
+    };
 }
 
 export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
@@ -56,61 +207,21 @@ export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
             typeof action.payload.paramId !== 'string' ||
             action.payload.paramId.length === 0 ||
             !Number.isFinite(action.payload.value) ||
-            action.payload.deleteParameter === true ||
-            inverseAction?.type !== 'updateMidiFxParam' ||
-            inverseAction.payload.trackId !== action.payload.trackId ||
-            inverseAction.payload.fxId !== action.payload.fxId ||
-            inverseAction.payload.paramId !== action.payload.paramId ||
-            !Number.isFinite(inverseAction.payload.value)
+            action.payload.deleteParameter === true
         ) {
             return false;
         }
-        if (inverseAction.payload.deleteParameter === true) {
-            if (!Object.is(inverseAction.payload.value, action.payload.value)) {
-                return false;
-            }
-        } else if (Object.is(inverseAction.payload.value, action.payload.value)) {
+        if (!validateParamInverse(action, inverseAction)) {
             return false;
         }
-        if (
-            (inverseAction.payload.expectedValue !== undefined &&
-                !Number.isFinite(inverseAction.payload.expectedValue)) ||
-            (inverseAction.payload.expectedValuePresent !== undefined &&
-                typeof inverseAction.payload.expectedValuePresent !== 'boolean') ||
-            (inverseAction.payload.expectedMidiFxIds !== undefined &&
-                !isStringArray(inverseAction.payload.expectedMidiFxIds))
-        ) {
-            return false;
-        }
-        if (redoAction !== undefined) {
-            if (
-                redoAction.type !== 'updateMidiFxParam' ||
-                redoAction.payload.trackId !== action.payload.trackId ||
-                redoAction.payload.fxId !== action.payload.fxId ||
-                redoAction.payload.paramId !== action.payload.paramId ||
-                !Object.is(redoAction.payload.value, action.payload.value) ||
-                redoAction.payload.deleteParameter === true ||
-                (redoAction.payload.expectedValue !== undefined &&
-                    !Number.isFinite(redoAction.payload.expectedValue)) ||
-                (redoAction.payload.expectedValuePresent !== undefined &&
-                    typeof redoAction.payload.expectedValuePresent !== 'boolean') ||
-                (redoAction.payload.expectedMidiFxIds !== undefined &&
-                    !isStringArray(redoAction.payload.expectedMidiFxIds))
-            ) {
-                return false;
-            }
-        }
-        return true;
+        return validateParamRedo(action, redoAction);
     },
     isNoop: (action) => {
         if (hasParamGuards(action) && !paramGuardsMatch(action)) {
             return false;
         }
         const track = readMidiFxTargetTrack(action.payload.trackId);
-        const fx =
-            track?.kind === 'midi'
-                ? track.midiFx?.find((candidate) => candidate.id === action.payload.fxId)
-                : undefined;
+        const fx = findTargetMidiFx(track, action.payload.fxId);
         if (!fx) {
             return true;
         }
@@ -121,10 +232,7 @@ export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
     },
     describe: (action, context) => {
         const track = readMidiFxTargetTrack(action.payload.trackId, context);
-        const fx =
-            track?.kind === 'midi'
-                ? track.midiFx?.find((candidate) => candidate.id === action.payload.fxId)
-                : undefined;
+        const fx = findTargetMidiFx(track, action.payload.fxId);
         const label = `Set ${fx?.name ?? 'MIDI FX'} ${action.payload.paramId}`;
 
         const previousValuePresent =
@@ -137,102 +245,24 @@ export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
         }
         const fxId = fx?.id ?? action.payload.fxId;
         if (action.payload.deleteParameter) {
-            if (!previousValuePresent || previousValue === undefined) {
-                return { label, inverseAction: null };
-            }
-            return {
-                label,
-                inverseAction: {
-                    type: 'updateMidiFxParam',
-                    payload: {
-                        trackId: action.payload.trackId,
-                        fxId,
-                        paramId: action.payload.paramId,
-                        value: previousValue,
-                        expectedValuePresent: false,
-                    },
-                },
-                redoAction: {
-                    type: 'updateMidiFxParam',
-                    payload: {
-                        trackId: action.payload.trackId,
-                        fxId,
-                        paramId: action.payload.paramId,
-                        value: action.payload.value,
-                        deleteParameter: true,
-                        expectedValue: previousValue,
-                        expectedValuePresent: true,
-                    },
-                },
-            };
+            return describeDeleteParameter(action, label, fxId, previousValuePresent ? previousValue : undefined);
         }
         if (previousValuePresent) {
-            if (previousValue === undefined) {
-                return { label, inverseAction: null };
-            }
-            return {
-                label,
-                inverseAction: {
-                    type: 'updateMidiFxParam',
-                    payload: {
-                        trackId: action.payload.trackId,
-                        fxId,
-                        paramId: action.payload.paramId,
-                        value: previousValue,
-                        expectedValue: action.payload.value,
-                        expectedValuePresent: true,
-                    },
-                },
-                redoAction: {
-                    type: 'updateMidiFxParam',
-                    payload: {
-                        trackId: action.payload.trackId,
-                        fxId,
-                        paramId: action.payload.paramId,
-                        value: action.payload.value,
-                        expectedValue: previousValue,
-                        expectedValuePresent: true,
-                    },
-                },
-            };
+            return describeExistingParameter(action, label, fxId, previousValue);
         }
-        return {
-            label,
-            inverseAction: {
-                type: 'updateMidiFxParam',
-                payload: {
-                    trackId: action.payload.trackId,
-                    fxId,
-                    paramId: action.payload.paramId,
-                    value: action.payload.value,
-                    deleteParameter: true,
-                    expectedValue: action.payload.value,
-                    expectedValuePresent: true,
-                },
-            },
-            redoAction: {
-                type: 'updateMidiFxParam',
-                payload: {
-                    trackId: action.payload.trackId,
-                    fxId,
-                    paramId: action.payload.paramId,
-                    value: action.payload.value,
-                    expectedValuePresent: false,
-                },
-            },
-        };
+        return describeNewParameter(action, label, fxId);
     },
     execute: (action) => {
         if (hasParamGuards(action) && !paramGuardsMatch(action)) {
             return { status: 'conflict' };
         }
-        const written = updateMidiFxParam(
-            action.payload.trackId,
-            action.payload.fxId,
-            action.payload.paramId,
-            action.payload.value,
-            { deleteParameter: action.payload.deleteParameter }
-        );
+        const written = updateMidiFxParam({
+            trackId: action.payload.trackId,
+            fxId: action.payload.fxId,
+            paramId: action.payload.paramId,
+            value: action.payload.value,
+            deleteParameter: action.payload.deleteParameter,
+        });
         return toHandlerExecutionResult(written);
     },
     undoable: true,

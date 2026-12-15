@@ -79,7 +79,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
         if (isTransient) {
             commitTokensRef.current[key] = (commitTokensRef.current[key] ?? 0) + 1;
             setDraftValues((prev) => ({ ...prev, [key]: value }));
-            updateMidiFxParam(track.id, fxId, paramId, value, { transient: true });
+            updateMidiFxParam({ trackId: track.id, fxId, paramId, value, transient: true });
             return;
         }
         const token = (commitTokensRef.current[key] ?? 0) + 1;
@@ -96,7 +96,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                 if (!Object.hasOwn(prev, key)) {
                     return prev;
                 }
-                const next = { ...prev };
+                const next: Record<string, number> = structuredClone(prev);
                 delete next[key];
                 return next;
             });

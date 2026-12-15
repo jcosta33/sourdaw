@@ -1,7 +1,8 @@
 import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { type MidiFxSnapshot } from '../../events/arrangementDeviceAppActions';
-import { type Track } from '../../models/Track';
+import { type MidiFxDevice, type Track } from '../../models/Track';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
@@ -12,11 +13,18 @@ export function readMidiFxTargetTrack(trackId: string, context?: HandlerValidati
     return getTrackStoreState()?.tracks.find((track) => track.id === trackId) ?? null;
 }
 
+export function findTargetMidiFx(track: Track | null, fxId: string): MidiFxDevice | undefined {
+    if (track?.kind !== 'midi') {
+        return undefined;
+    }
+    return track.midiFx.find((candidate) => candidate.id === fxId);
+}
+
 export function matchesExpectedMidiFxIds(track: Track, expectedMidiFxIds: readonly string[] | undefined): boolean {
     if (expectedMidiFxIds === undefined) {
         return true;
     }
-    const actualIds = (track.midiFx ?? []).map((fx) => fx.id);
+    const actualIds = track.midiFx.map((fx) => fx.id);
     return (
         expectedMidiFxIds.length === actualIds.length && expectedMidiFxIds.every((id, index) => actualIds[index] === id)
     );
@@ -41,21 +49,18 @@ export function isStringArray(value: unknown): value is readonly string[] {
 }
 
 export function isValidMidiFxSnapshot(value: unknown): value is MidiFxSnapshot {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    if (!isRecord(value)) {
         return false;
     }
-    const candidate = value as Partial<MidiFxSnapshot>;
     if (
-        typeof candidate.id !== 'string' ||
-        candidate.id.length === 0 ||
-        typeof candidate.name !== 'string' ||
-        (candidate.type !== 'arp' && candidate.type !== 'velocity' && candidate.type !== 'probability') ||
-        typeof candidate.bypassed !== 'boolean' ||
-        typeof candidate.parameterValues !== 'object' ||
-        candidate.parameterValues === null ||
-        Array.isArray(candidate.parameterValues)
+        typeof value.id !== 'string' ||
+        value.id.length === 0 ||
+        typeof value.name !== 'string' ||
+        (value.type !== 'arp' && value.type !== 'velocity' && value.type !== 'probability') ||
+        typeof value.bypassed !== 'boolean' ||
+        !isRecord(value.parameterValues)
     ) {
         return false;
     }
-    return Object.values(candidate.parameterValues).every((v) => typeof v === 'number' && Number.isFinite(v));
+    return Object.values(value.parameterValues).every((v) => typeof v === 'number' && Number.isFinite(v));
 }

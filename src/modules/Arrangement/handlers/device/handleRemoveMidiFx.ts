@@ -1,10 +1,12 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { type MidiFxSnapshot } from '../../events/arrangementDeviceAppActions';
 import { removeMidiFx } from '../../useCases/device/removeMidiFx';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import {
+    findTargetMidiFx,
     isSameMidiFxSnapshot,
     isStringArray,
     isValidMidiFxSnapshot,
@@ -20,14 +22,69 @@ function hasRemoveGuards(action: RemoveMidiFxAction): boolean {
 
 function removeGuardsMatch(action: RemoveMidiFxAction, context?: HandlerValidationContext): boolean {
     const track = readMidiFxTargetTrack(action.payload.trackId, context);
-    const fx =
-        track?.kind === 'midi' ? track.midiFx?.find((candidate) => candidate.id === action.payload.fxId) : undefined;
+    const fx = findTargetMidiFx(track, action.payload.fxId);
     return (
         track !== null &&
-        track.kind === 'midi' &&
         fx !== undefined &&
         matchesExpectedMidiFxIds(track, action.payload.expectedMidiFxIds) &&
         (action.payload.expectedFx === undefined || isSameMidiFxSnapshot(fx, action.payload.expectedFx))
+    );
+}
+
+function isValidRemoveInverseRestore(
+    action: RemoveMidiFxAction,
+    inverseAction: Extract<AppAction, { type: 'addMidiFx' }>
+): boolean {
+    const { restore } = inverseAction.payload;
+    if (restore === undefined) {
+        return false;
+    }
+    return (
+        isValidMidiFxSnapshot(restore.fx) &&
+        restore.fx.id === action.payload.fxId &&
+        inverseAction.payload.fxType === restore.fx.type &&
+        Number.isSafeInteger(restore.atIndex) &&
+        restore.atIndex >= 0
+    );
+}
+
+function validateRemoveInverse(action: RemoveMidiFxAction, inverseAction: AppAction | null): boolean {
+    if (
+        !inverseAction ||
+        inverseAction.type !== 'addMidiFx' ||
+        inverseAction.payload.trackId !== action.payload.trackId ||
+        inverseAction.payload.fxId !== action.payload.fxId
+    ) {
+        return false;
+    }
+    if (!isValidRemoveInverseRestore(action, inverseAction)) {
+        return false;
+    }
+    return (
+        inverseAction.payload.expectedMidiFxIds === undefined || isStringArray(inverseAction.payload.expectedMidiFxIds)
+    );
+}
+
+function validateRemoveRedo(
+    action: RemoveMidiFxAction,
+    redoAction: AppAction | undefined,
+    restoredFx: MidiFxSnapshot
+): boolean {
+    if (redoAction === undefined) {
+        return true;
+    }
+    if (
+        redoAction.type !== 'removeMidiFx' ||
+        redoAction.payload.trackId !== action.payload.trackId ||
+        redoAction.payload.fxId !== action.payload.fxId
+    ) {
+        return false;
+    }
+    if (redoAction.payload.expectedMidiFxIds !== undefined && !isStringArray(redoAction.payload.expectedMidiFxIds)) {
+        return false;
+    }
+    return (
+        redoAction.payload.expectedFx === undefined || isSameMidiFxSnapshot(redoAction.payload.expectedFx, restoredFx)
     );
 }
 
@@ -49,63 +106,33 @@ export const handleRemoveMidiFx = createHandler<'removeMidiFx'>({
         if (
             action.type !== 'removeMidiFx' ||
             typeof action.payload.fxId !== 'string' ||
-            action.payload.fxId.length === 0 ||
-            inverseAction?.type !== 'addMidiFx' ||
-            inverseAction.payload.trackId !== action.payload.trackId ||
-            inverseAction.payload.fxId !== action.payload.fxId ||
-            inverseAction.payload.restore === undefined ||
-            !isValidMidiFxSnapshot(inverseAction.payload.restore.fx) ||
-            inverseAction.payload.restore.fx.id !== action.payload.fxId ||
-            inverseAction.payload.fxType !== inverseAction.payload.restore.fx.type ||
-            !Number.isSafeInteger(inverseAction.payload.restore.atIndex) ||
-            inverseAction.payload.restore.atIndex < 0
+            action.payload.fxId.length === 0
         ) {
             return false;
         }
-        if (
-            inverseAction.payload.expectedMidiFxIds !== undefined &&
-            !isStringArray(inverseAction.payload.expectedMidiFxIds)
-        ) {
+        if (!validateRemoveInverse(action, inverseAction)) {
             return false;
         }
-        if (redoAction !== undefined) {
-            if (
-                redoAction.type !== 'removeMidiFx' ||
-                redoAction.payload.trackId !== action.payload.trackId ||
-                redoAction.payload.fxId !== action.payload.fxId
-            ) {
-                return false;
-            }
-            if (
-                redoAction.payload.expectedMidiFxIds !== undefined &&
-                !isStringArray(redoAction.payload.expectedMidiFxIds)
-            ) {
-                return false;
-            }
-            if (
-                redoAction.payload.expectedFx !== undefined &&
-                !isSameMidiFxSnapshot(redoAction.payload.expectedFx, inverseAction.payload.restore.fx)
-            ) {
-                return false;
-            }
+        if (inverseAction?.type !== 'addMidiFx' || inverseAction.payload.restore === undefined) {
+            return false;
         }
-        return true;
+        return validateRemoveRedo(action, redoAction, inverseAction.payload.restore.fx);
     },
     isNoop: (action) => {
         if (hasRemoveGuards(action) && !removeGuardsMatch(action)) {
             return false;
         }
         const track = readMidiFxTargetTrack(action.payload.trackId);
-        return !track || !track.midiFx?.some((fx) => fx.id === action.payload.fxId);
+        return !track || !track.midiFx.some((fx) => fx.id === action.payload.fxId);
     },
     describe: (action, context) => {
         const track = readMidiFxTargetTrack(action.payload.trackId, context);
-        const fxList = track?.midiFx ?? [];
+        const fxList = track ? track.midiFx : [];
         const atIndex = fxList.findIndex((fx) => fx.id === action.payload.fxId);
         const fx = atIndex >= 0 ? fxList[atIndex] : undefined;
 
         const label = fx ? `Remove ${fx.name}` : 'Remove MIDI FX';
-        if (!fx || track?.kind !== 'midi') {
+        if (!track || !fx || track.kind !== 'midi') {
             return { label, inverseAction: null };
         }
         const beforeIds = fxList.map((candidate) => candidate.id);

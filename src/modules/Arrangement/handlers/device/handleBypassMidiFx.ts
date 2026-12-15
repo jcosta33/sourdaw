@@ -4,7 +4,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { bypassMidiFx } from '../../useCases/device/bypassMidiFx';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { isStringArray, matchesExpectedMidiFxIds, readMidiFxTargetTrack } from './midiFxGuards';
+import { findTargetMidiFx, isStringArray, matchesExpectedMidiFxIds, readMidiFxTargetTrack } from './midiFxGuards';
 
 type BypassMidiFxAction = Extract<AppAction, { type: 'bypassMidiFx' }>;
 
@@ -14,14 +14,60 @@ function hasBypassGuards(action: BypassMidiFxAction): boolean {
 
 function bypassGuardsMatch(action: BypassMidiFxAction, context?: HandlerValidationContext): boolean {
     const track = readMidiFxTargetTrack(action.payload.trackId, context);
-    const fx =
-        track?.kind === 'midi' ? track.midiFx?.find((candidate) => candidate.id === action.payload.fxId) : undefined;
+    const fx = findTargetMidiFx(track, action.payload.fxId);
     return (
         track !== null &&
-        track.kind === 'midi' &&
         fx !== undefined &&
         matchesExpectedMidiFxIds(track, action.payload.expectedMidiFxIds) &&
         (action.payload.expectedBypassed === undefined || fx.bypassed === action.payload.expectedBypassed)
+    );
+}
+
+function validateBypassGuards(expectedBypassed: unknown, expectedMidiFxIds: unknown, expectedValue: boolean): boolean {
+    if (expectedBypassed !== undefined && expectedBypassed !== expectedValue) {
+        return false;
+    }
+    return expectedMidiFxIds === undefined || isStringArray(expectedMidiFxIds);
+}
+
+function validateBypassInverse(action: BypassMidiFxAction, inverseAction: AppAction | null): boolean {
+    if (
+        !inverseAction ||
+        inverseAction.type !== 'bypassMidiFx' ||
+        inverseAction.payload.trackId !== action.payload.trackId ||
+        inverseAction.payload.fxId !== action.payload.fxId ||
+        typeof inverseAction.payload.bypassed !== 'boolean' ||
+        inverseAction.payload.bypassed === action.payload.bypassed
+    ) {
+        return false;
+    }
+    return validateBypassGuards(
+        inverseAction.payload.expectedBypassed,
+        inverseAction.payload.expectedMidiFxIds,
+        action.payload.bypassed
+    );
+}
+
+function validateBypassRedo(
+    action: BypassMidiFxAction,
+    redoAction: AppAction | undefined,
+    inverseBypassed: boolean
+): boolean {
+    if (redoAction === undefined) {
+        return true;
+    }
+    if (
+        redoAction.type !== 'bypassMidiFx' ||
+        redoAction.payload.trackId !== action.payload.trackId ||
+        redoAction.payload.fxId !== action.payload.fxId ||
+        redoAction.payload.bypassed !== action.payload.bypassed
+    ) {
+        return false;
+    }
+    return validateBypassGuards(
+        redoAction.payload.expectedBypassed,
+        redoAction.payload.expectedMidiFxIds,
+        inverseBypassed
     );
 }
 
@@ -38,68 +84,26 @@ export const handleBypassMidiFx = createHandler<'bypassMidiFx'>({
             action.type !== 'bypassMidiFx' ||
             typeof action.payload.fxId !== 'string' ||
             action.payload.fxId.length === 0 ||
-            typeof action.payload.bypassed !== 'boolean' ||
-            inverseAction?.type !== 'bypassMidiFx' ||
-            inverseAction.payload.trackId !== action.payload.trackId ||
-            inverseAction.payload.fxId !== action.payload.fxId ||
-            typeof inverseAction.payload.bypassed !== 'boolean' ||
-            inverseAction.payload.bypassed === action.payload.bypassed
+            typeof action.payload.bypassed !== 'boolean'
         ) {
             return false;
         }
-        if (
-            inverseAction.payload.expectedBypassed !== undefined &&
-            inverseAction.payload.expectedBypassed !== action.payload.bypassed
-        ) {
+        if (!validateBypassInverse(action, inverseAction)) {
             return false;
         }
-        if (
-            inverseAction.payload.expectedMidiFxIds !== undefined &&
-            !isStringArray(inverseAction.payload.expectedMidiFxIds)
-        ) {
-            return false;
-        }
-        if (redoAction !== undefined) {
-            if (
-                redoAction.type !== 'bypassMidiFx' ||
-                redoAction.payload.trackId !== action.payload.trackId ||
-                redoAction.payload.fxId !== action.payload.fxId ||
-                redoAction.payload.bypassed !== action.payload.bypassed
-            ) {
-                return false;
-            }
-            if (
-                redoAction.payload.expectedBypassed !== undefined &&
-                redoAction.payload.expectedBypassed !== inverseAction.payload.bypassed
-            ) {
-                return false;
-            }
-            if (
-                redoAction.payload.expectedMidiFxIds !== undefined &&
-                !isStringArray(redoAction.payload.expectedMidiFxIds)
-            ) {
-                return false;
-            }
-        }
-        return true;
+        return validateBypassRedo(action, redoAction, !action.payload.bypassed);
     },
     isNoop: (action) => {
         if (hasBypassGuards(action) && !bypassGuardsMatch(action)) {
             return false;
         }
         const track = readMidiFxTargetTrack(action.payload.trackId);
-        const fx =
-            track?.kind === 'midi'
-                ? track.midiFx?.find((candidate) => candidate.id === action.payload.fxId)
-                : undefined;
+        const fx = findTargetMidiFx(track, action.payload.fxId);
         return !fx || fx.bypassed === action.payload.bypassed;
     },
     describe: (action, context) => {
         const track = readMidiFxTargetTrack(action.payload.trackId, context);
-        const prev =
-            track?.kind === 'midi'
-                ? track.midiFx?.find((candidate) => candidate.id === action.payload.fxId)
-                : undefined;
+        const prev = findTargetMidiFx(track, action.payload.fxId);
 
         const label = action.payload.bypassed ? 'Bypass MIDI FX' : 'Enable MIDI FX';
         const previousBypassed = action.payload.expectedBypassed ?? prev?.bypassed;

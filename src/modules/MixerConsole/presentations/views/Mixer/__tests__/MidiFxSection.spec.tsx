@@ -203,7 +203,13 @@ describe('MidiFxSection', () => {
         fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
         fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
 
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx1', 'rate', 0.375, { transient: true });
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.375,
+            transient: true,
+        });
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(rateSlider).toHaveAttribute('aria-valuenow', '0.375');
 

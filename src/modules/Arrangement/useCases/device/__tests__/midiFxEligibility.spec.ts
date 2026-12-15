@@ -64,7 +64,7 @@ describe('dormant VCA MIDI FX eligibility', () => {
     it('rejects add, bypass, and parameter updates before project or engine work', () => {
         addMidiFx('vca-1', 'arp');
         bypassMidiFx('vca-1', 'fx-1', true);
-        updateMidiFxParam('vca-1', 'fx-1', 'rate', 2);
+        updateMidiFxParam({ trackId: 'vca-1', fxId: 'fx-1', paramId: 'rate', value: 2 });
 
         expect(mocks.updateTrack).not.toHaveBeenCalled();
         expect(mocks.addMidiFxToStrip).not.toHaveBeenCalled();
@@ -156,7 +156,7 @@ describe('MIDI-track MIDI FX operations', () => {
             mocks.updatedTrack = updater({ kind: 'midi', midiFx: [residue] });
         });
 
-        updateMidiFxParam('midi-1', 'fx-1', 'rate', 4);
+        updateMidiFxParam({ trackId: 'midi-1', fxId: 'fx-1', paramId: 'rate', value: 4 });
 
         expect(mocks.updatedTrack?.midiFx[0]?.parameterValues).toEqual({ rate: 4 });
         expect(mocks.updateMidiFxParam).toHaveBeenCalledWith('midi-1', 'fx-1', 'rate', 4);
@@ -191,7 +191,7 @@ describe('MIDI-track MIDI FX operations', () => {
 
             expect(addMidiFx(`${kind}-1`, 'arp', 'Arp', { fxId: 'fx-new' })).toBe(false);
             expect(bypassMidiFx(`${kind}-1`, 'fx-1', true)).toBe(false);
-            expect(updateMidiFxParam(`${kind}-1`, 'fx-1', 'rate', 0.5)).toBe(false);
+            expect(updateMidiFxParam({ trackId: `${kind}-1`, fxId: 'fx-1', paramId: 'rate', value: 0.5 })).toBe(false);
 
             expect(mocks.updateTrack).not.toHaveBeenCalled();
             expect(mocks.addMidiFxToStrip).not.toHaveBeenCalled();
@@ -209,12 +209,20 @@ describe('MIDI-track MIDI FX operations', () => {
 
     it('rejects bypassMidiFx and updateMidiFxParam for missing fxId or absent deleteParameter without calling updateTrack or engine', () => {
         expect(bypassMidiFx('midi-1', 'missing-fx', true)).toBe(false);
-        expect(updateMidiFxParam('midi-1', 'missing-fx', 'rate', 0.5)).toBe(false);
-        expect(updateMidiFxParam('midi-1', 'fx-1', 'rate', 0.5, { deleteParameter: true })).toBe(false);
+        expect(updateMidiFxParam({ trackId: 'midi-1', fxId: 'missing-fx', paramId: 'rate', value: 0.5 })).toBe(false);
+        expect(
+            updateMidiFxParam({
+                trackId: 'midi-1',
+                fxId: 'fx-1',
+                paramId: 'rate',
+                value: 0.5,
+                deleteParameter: true,
+            })
+        ).toBe(false);
 
         mocks.getTrackById.mockReturnValue({ id: 'midi-1', kind: 'midi' });
         expect(bypassMidiFx('midi-1', 'fx-1', true)).toBe(false);
-        expect(updateMidiFxParam('midi-1', 'fx-1', 'rate', 0.5)).toBe(false);
+        expect(updateMidiFxParam({ trackId: 'midi-1', fxId: 'fx-1', paramId: 'rate', value: 0.5 })).toBe(false);
 
         expect(mocks.updateTrack).not.toHaveBeenCalled();
         expect(mocks.updateMidiFxBypass).not.toHaveBeenCalled();
@@ -257,7 +265,7 @@ describe('MIDI-track MIDI FX operations', () => {
             mocks.updatedTrack = updater({ kind: 'midi', midiFx: [sibling, residue] });
         });
 
-        updateMidiFxParam('midi-1', 'fx-1', 'rate', 5);
+        updateMidiFxParam({ trackId: 'midi-1', fxId: 'fx-1', paramId: 'rate', value: 5 });
         const afterParam = mocks.updatedTrack;
         expect(afterParam?.midiFx[0]).toBe(sibling);
         expect(afterParam?.midiFx[0]?.parameterValues).toEqual({ existing: 1 });

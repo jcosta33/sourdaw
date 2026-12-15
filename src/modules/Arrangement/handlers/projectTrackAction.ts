@@ -212,8 +212,11 @@ function projectAddedMidiFx(action: ActionOf<'addMidiFx'>, projected: Track): vo
     ) {
         return;
     }
-    const nextMidiFx = [...(projected.midiFx ?? [])];
-    const nextId = action.payload.restore ? action.payload.restore.fx.id : (action.payload.fxId ?? '');
+    const nextMidiFx = [...projected.midiFx];
+    let nextId = action.payload.fxId ?? '';
+    if (action.payload.restore) {
+        nextId = action.payload.restore.fx.id;
+    }
     if (nextId !== '' && nextMidiFx.some((fx) => fx.id === nextId)) {
         return;
     }
@@ -225,7 +228,7 @@ function projectAddedMidiFx(action: ActionOf<'addMidiFx'>, projected: Track): vo
             name: fx.name,
             type: fx.type,
             bypassed: fx.bypassed,
-            parameterValues: { ...fx.parameterValues },
+            parameterValues: structuredClone(fx.parameterValues),
         });
     } else {
         nextMidiFx.push({
@@ -247,14 +250,14 @@ function projectRemovedMidiFx(action: ActionOf<'removeMidiFx'>, projected: Track
     ) {
         return;
     }
-    projected.midiFx = (projected.midiFx ?? []).filter((fx) => fx.id !== action.payload.fxId);
+    projected.midiFx = projected.midiFx.filter((fx) => fx.id !== action.payload.fxId);
 }
 
 function projectBypassedMidiFx(action: ActionOf<'bypassMidiFx'>, projected: Track): void {
     if (projected.id !== action.payload.trackId || projected.kind !== 'midi') {
         return;
     }
-    projected.midiFx = (projected.midiFx ?? []).map((fx) =>
+    projected.midiFx = projected.midiFx.map((fx) =>
         fx.id === action.payload.fxId ? { ...fx, bypassed: action.payload.bypassed } : fx
     );
 }
@@ -263,11 +266,11 @@ function projectUpdatedMidiFxParam(action: ActionOf<'updateMidiFxParam'>, projec
     if (projected.id !== action.payload.trackId || projected.kind !== 'midi') {
         return;
     }
-    projected.midiFx = (projected.midiFx ?? []).map((fx) => {
+    projected.midiFx = projected.midiFx.map((fx) => {
         if (fx.id !== action.payload.fxId) {
             return fx;
         }
-        const nextParameterValues = { ...fx.parameterValues };
+        const nextParameterValues: Record<string, number> = structuredClone(fx.parameterValues);
         if (action.payload.deleteParameter) {
             delete nextParameterValues[action.payload.paramId];
         } else {
