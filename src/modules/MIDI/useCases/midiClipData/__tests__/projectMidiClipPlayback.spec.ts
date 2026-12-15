@@ -323,4 +323,57 @@ describe('projectMidiClipPlayback', () => {
         expect(headOnSeamTrailing.notes.map((note) => note.startBeat)).toEqual([2 - 1e-10, 4 - 1e-10]);
         expect(headOnSeamTrailing.controlChanges.map((cc) => cc.beat)).toEqual([2 - 1e-10, 4 - 1e-10]);
     });
+
+    it('drops sub-noise (<= 1e-12) wrapped segments for both notes and controllers on headOnSeam clips', () => {
+        const positiveClip = {
+            id: 'pos-subnoise-wrap',
+            startBeat: 2 + 1e-10,
+            endBeat: 4 + 5e-13,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 4 + 1e-10,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        const positiveZeroDuration = projectMidiClipPlayback({
+            notes: [kick(2, 0)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 2, channel: 0 }],
+            clip: positiveClip,
+        });
+        expect(positiveZeroDuration.notes).toEqual([]);
+        expect(positiveZeroDuration.controlChanges).toEqual([
+            { id: 'cc', controller: 1, value: 64, beat: 2 + 1e-10, channel: 0 },
+        ]);
+
+        const positiveDuration = projectMidiClipPlayback({
+            notes: [kick(2, 0.05), kick(2 + 1e-10, 0.05)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 2, channel: 0 }],
+            clip: positiveClip,
+        });
+        expect(positiveDuration.notes.map((n) => n.startBeat)).toEqual([2 + 1e-10]);
+        expect(positiveDuration.controlChanges.map((cc) => cc.beat)).toEqual([2 + 1e-10]);
+
+        const negativeClip = {
+            id: 'neg-subnoise-wrap',
+            startBeat: 2 - 1e-10,
+            endBeat: 4 + 5e-13,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        const negativeZeroDuration = projectMidiClipPlayback({
+            notes: [kick(-2 + 1e-10, 0)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: -2 + 1e-10, channel: 0 }],
+            clip: negativeClip,
+        });
+        expect(negativeZeroDuration.notes.map((n) => n.startBeat)).toEqual([2]);
+        expect(negativeZeroDuration.controlChanges.map((cc) => cc.beat)).toEqual([2 - 1e-10, 2, 4 - 1e-10]);
+
+        const negativeDuration = projectMidiClipPlayback({
+            notes: [kick(-2 + 1e-10, 0.05)],
+            controlChanges: [],
+            clip: negativeClip,
+        });
+        expect(negativeDuration.notes.map((n) => n.startBeat)).toEqual([2]);
+    });
 });

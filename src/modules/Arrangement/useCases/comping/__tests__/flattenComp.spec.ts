@@ -2759,5 +2759,22 @@ describe('flattenComp', () => {
             [{ startBeat: 0.3, endBeat: 0.9, takeId: 'take-trailing-exact' }]
         );
         expect(flattenComp(TRACK_ID)).toBe(true);
+        const flattenedExact = liveClips()[0]!;
+        expect(midiStore.value!.notesByClipId[flattenedExact.id]).toMatchObject([
+            { pitch: 60, startBeat: 0, duration: 0.1 },
+        ]);
+        const postExactPlayback = projectMidiClipPlayback({
+            notes: midiStore.value!.notesByClipId[flattenedExact.id] ?? [],
+            controlChanges: midiStore.value!.ccByClipId[flattenedExact.id] ?? [],
+            clip: {
+                id: flattenedExact.id,
+                startBeat: flattenedExact.startBeat,
+                endBeat: flattenedExact.endBeat,
+                midiOffsetBeats: flattenedExact.midiOffsetBeats,
+                loopEnabled: flattenedExact.loopEnabled,
+                loopLength: flattenedExact.loopLength,
+            },
+        });
+        expect(postExactPlayback.notes.map((n) => n.startBeat)).toEqual([0.3, 0.6]);
     });
 });

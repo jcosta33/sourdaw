@@ -218,6 +218,37 @@ function anchorClosingTolerance(remainderBeats: number): number {
     return 0;
 }
 
+function isWrappedSubNoiseSegment({
+    eventsAreAbsolute,
+    anchorGeometry,
+    eventStartBeat,
+    clipEndBeat,
+    iterationStartBeat,
+    loopLengthBeats,
+}: {
+    eventsAreAbsolute: boolean;
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    eventStartBeat: number;
+    clipEndBeat: number;
+    iterationStartBeat: number;
+    loopLengthBeats: number;
+}): boolean {
+    if (eventsAreAbsolute || !anchorGeometry?.headOnSeam || anchorGeometry.remainderBeats <= 0) {
+        return false;
+    }
+    const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
+    const isWrappedEvent =
+        eventStartBeat < anchorGeometry.entryOffsetBeat &&
+        eventStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats);
+    if (!isWrappedEvent) {
+        return false;
+    }
+    const headSegmentEndBeats = loopLengthBeats - anchorGeometry.remainderBeats;
+    const iterationEndBeat = Math.min(clipEndBeat, iterationStartBeat + loopLengthBeats);
+    const passSpanBeats = iterationEndBeat - iterationStartBeat;
+    return passSpanBeats - headSegmentEndBeats <= LOOP_MODULO_NOISE_TOLERANCE;
+}
+
 function isTrailingSubNoiseLoopPass({
     eventsAreAbsolute,
     loopEnabled,
@@ -351,6 +382,18 @@ function projectSingleClipMidiEvent<Event extends ClipMidiEvent>({
             loopOriginBeat,
             loopLengthBeats,
             loopEnabled,
+        })
+    ) {
+        return [];
+    }
+    if (
+        isWrappedSubNoiseSegment({
+            eventsAreAbsolute,
+            anchorGeometry,
+            eventStartBeat: event.startBeat,
+            clipEndBeat,
+            iterationStartBeat,
+            loopLengthBeats,
         })
     ) {
         return [];

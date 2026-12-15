@@ -3374,22 +3374,39 @@ describe('prepareMidiClipFanOutState', () => {
                 .map((event) => event.beat)
         ).toEqual([0.2, 0.5, 0.8, 0.2 + 3 * 0.3]);
         // Exact decimal multiple [0.2, 1.1) drops the 1.11e-16 float-overshoot repeat and flattens losslessly.
+        const exactOvershootPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-overshoot-exact',
+                    frozenSource: overshootEmittingSource,
+                    fragmentStartBeat: 0.2,
+                    fragmentEndBeat: 1.1,
+                    loopEnabled: true,
+                    loopLength: 0.3,
+                },
+            ],
+        });
+        expect(exactOvershootPlan).not.toBeNull();
+        const exactOvershootCcs = exactOvershootPlan!.next.clips.find((c) => c.clipId === 'frag-overshoot-exact')!.data
+            .controlChanges.value;
         expect(
-            prepareMidiClipFanOutState({
-                sourceClipIds: ['host-clip'],
-                copies: [
-                    {
-                        sourceClipId: 'host-clip',
-                        targetClipId: 'frag-overshoot-exact',
-                        frozenSource: overshootEmittingSource,
-                        fragmentStartBeat: 0.2,
-                        fragmentEndBeat: 1.1,
-                        loopEnabled: true,
-                        loopLength: 0.3,
-                    },
-                ],
+            projectClipControllerEvents({
+                controlChanges: exactOvershootCcs,
+                clip: {
+                    startBeat: 0.2,
+                    endBeat: 1.1,
+                    midiOffsetBeats: 1,
+                    loopEnabled: true,
+                    loopLength: 0.3,
+                },
+                fromBeat: 0.2,
+                toBeat: 1.1,
             })
-        ).not.toBeNull();
+                .filter((e) => e.value === 127)
+                .map((e) => e.beat)
+        ).toEqual([0.2, 0.5, 0.8]);
 
         // 3. Looped [0, 8) loopLength 4, readStartBeat 4 - 5e-10, readEndBeat 4, ONLY closing pedal lift at 4:
         // Repeat 0 emits nothing, while Repeat 1 (last) emits closingControlChanges -> refuses (kills P12 & P13).
@@ -7728,6 +7745,19 @@ describe('prepareMidiClipFanOutState', () => {
         const trailingExactData = trailingExactPlan!.next.clips.find((c) => c.clipId === 'frag-trailing-phantom')!.data;
         expect(trailingExactData.notes.value.map((n) => [n.pitch, n.startBeat, n.duration])).toEqual([[60, 0, 0.1]]);
         expect(trailingExactData.controlChanges.value).toEqual([]);
+        const trailingExactPlayback = projectMidiClipPlayback({
+            notes: trailingExactData.notes.value,
+            controlChanges: [],
+            clip: {
+                id: 'frag-trailing-phantom',
+                startBeat: 0.3,
+                endBeat: 0.9,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 0.3,
+            },
+        });
+        expect(trailingExactPlayback.notes.map((n) => n.startBeat)).toEqual([0.3, 0.6]);
 
         // 2. Finding 1 Input 2 (bend-owner inversion on sub-tolerance dropped trailing repeat):
         // Clip A [0, 4 + 5e-10), loopLength 4 has Repeat 1 [4, 4 + 5e-10) in droppedTrailingRepeats.
