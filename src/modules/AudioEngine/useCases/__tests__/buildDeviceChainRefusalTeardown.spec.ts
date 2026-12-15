@@ -92,6 +92,94 @@ describe('buildDeviceChain — teardown when a refusal aborts the rack', () => {
         });
     });
 
+    it.each(['device edge', 'final edge'])(
+        'releases every acquired strategy when the %s fails and permits a fresh retry',
+        async (edge) => {
+            const first = meteredStrategy();
+            const second = meteredStrategy();
+            first.destroy = vi.fn();
+            second.destroy = vi.fn();
+            const error = new Error('connection failed');
+            if (edge === 'device edge') {
+                vi.mocked(first.node.outputNode.connect).mockImplementationOnce(() => {
+                    throw error;
+                });
+            } else {
+                vi.mocked(second.node.outputNode.connect).mockImplementationOnce(() => {
+                    throw error;
+                });
+            }
+            mocks.createDevice.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+            const devices: Device[] = [
+                { id: 'first', name: 'First', type: 'gluten', bypassed: false, parameterValues: {} },
+                { id: 'second', name: 'Second', type: 'gluten', bypassed: false, parameterValues: {} },
+            ];
+            await expect(buildDeviceChain({} as BaseAudioContext, devices, audioNode(), audioNode())).rejects.toBe(
+                error
+            );
+            expect(first.destroy).toHaveBeenCalledOnce();
+            expect(second.destroy).toHaveBeenCalledOnce();
+
+            const freshFirst = meteredStrategy();
+            const freshSecond = meteredStrategy();
+            mocks.createDevice.mockResolvedValueOnce(freshFirst).mockResolvedValueOnce(freshSecond);
+            const entries = await buildDeviceChain({} as BaseAudioContext, devices, audioNode(), audioNode());
+            expect(entries.map((entry) => entry.strategy)).toEqual([freshFirst, freshSecond]);
+        }
+    );
+
+    it('releases a degraded setup strategy but transfers the preceding successful strategy', async () => {
+        const retained = meteredStrategy();
+        const dropped = meteredStrategy();
+        retained.destroy = vi.fn();
+        dropped.destroy = vi.fn();
+        Object.defineProperty(dropped.node, 'inputNode', {
+            get: () => {
+                throw new Error('setup failed');
+            },
+        });
+        mocks.createDevice.mockResolvedValueOnce(retained).mockResolvedValueOnce(dropped);
+        const devices: Device[] = [
+            { id: 'first', name: 'First', type: 'gluten', bypassed: false, parameterValues: {} },
+            { id: 'second', name: 'Second', type: 'gluten', bypassed: false, parameterValues: {} },
+        ];
+        const warning = vi.fn();
+        const entries = await buildDeviceChain({} as BaseAudioContext, devices, audioNode(), audioNode(), {
+            onWarning: warning,
+        });
+        expect(entries.map((entry) => entry.strategy)).toEqual([retained]);
+        expect(retained.destroy).not.toHaveBeenCalled();
+        expect(dropped.destroy).toHaveBeenCalledOnce();
+        expect(warning).toHaveBeenCalledOnce();
+    });
+
+    it('releases both built and pending strategies if the warning callback throws', async () => {
+        const retained = meteredStrategy();
+        const dropped = meteredStrategy();
+        retained.destroy = vi.fn();
+        dropped.destroy = vi.fn();
+        Object.defineProperty(dropped.node, 'inputNode', {
+            get: () => {
+                throw new Error('setup failed');
+            },
+        });
+        mocks.createDevice.mockResolvedValueOnce(retained).mockResolvedValueOnce(dropped);
+        const devices: Device[] = [
+            { id: 'first', name: 'First', type: 'gluten', bypassed: false, parameterValues: {} },
+            { id: 'second', name: 'Second', type: 'gluten', bypassed: false, parameterValues: {} },
+        ];
+        const failure = new Error('warning failed');
+        await expect(
+            buildDeviceChain({} as BaseAudioContext, devices, audioNode(), audioNode(), {
+                onWarning: () => {
+                    throw failure;
+                },
+            })
+        ).rejects.toBe(failure);
+        expect(retained.destroy).toHaveBeenCalledOnce();
+        expect(dropped.destroy).toHaveBeenCalledOnce();
+    });
+
     it('destroys the strategies already built in the rack before the refusal throws', async () => {
         const input = audioNode();
         const output = audioNode();

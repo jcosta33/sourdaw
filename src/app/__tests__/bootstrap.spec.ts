@@ -64,8 +64,7 @@ const callbackWiring = vi.hoisted(() => {
         setEngineReady: vi.fn<(deviceId: string, isReady: boolean) => void>(),
         prepareCrumbsEngine: vi.fn(),
         captureOfflineLevain: vi.fn(),
-        setFermenterTelemetry:
-            vi.fn<(deviceId: string, peakL: number, peakR: number, scopeBuffer: Float32Array) => void>(),
+        acquireFermenterTelemetry: vi.fn(() => ({ publish: vi.fn(), release: vi.fn() })),
         updateCrustMeters: vi.fn<(deviceId: string, meters: Record<string, unknown>) => void>(),
         deleteCrustMeters: vi.fn<(deviceId: string) => void>(),
         updateBacteriaMeters: vi.fn(),
@@ -152,10 +151,15 @@ type RuntimeSinkUnderTest = {
         source?: undefined
     ) => (input: { port: MessagePort; signal?: AbortSignal }) => Promise<void>;
     prepareCrumbsDevice: (input: { deviceId: string; port: MessagePort; signal?: AbortSignal }) => Promise<unknown>;
-    setFermenterTelemetry: (
-        deviceId: string,
-        telemetry: { peakL: number; peakR: number; scopeBuffer: Float32Array }
-    ) => void;
+    acquireFermenterTelemetry: (deviceId: string) => {
+        publish: (telemetry: {
+            peakL: number;
+            peakR: number;
+            scopeBuffer: Float32Array;
+            activeVoices: number | undefined;
+        }) => void;
+        release: () => void;
+    };
     updateCrustMeters: (deviceId: string, meters: Record<string, unknown>) => void;
     deleteCrustMeters: (deviceId: string) => void;
     updateBacteriaMeters: (
@@ -702,7 +706,7 @@ vi.mock('#/modules/Bacteria/useCases', async (importOriginal) => ({
     getBacteriaHandlers: sentinelHandlers('Bacteria'),
 }));
 
-vi.mock('#/modules/Fermenter/stores', () => ({ setFermenterTelemetry: callbackWiring.setFermenterTelemetry }));
+vi.mock('#/modules/Fermenter/stores', () => ({ acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry }));
 
 vi.mock('#/modules/Fermenter/useCases', () => ({
     getFermenterHandlers: sentinelHandlers('Fermenter'),
@@ -2129,17 +2133,10 @@ describe('bootstrap', () => {
             });
         });
 
-        it('spreads a Fermenter telemetry frame into the store’s positional arguments', () => {
-            const scopeBuffer = new Float32Array([0.1, -0.2]);
-
-            getSink().setFermenterTelemetry('fermenter-1', { peakL: 0.5, peakR: 0.25, scopeBuffer });
-
-            expect(callbackWiring.setFermenterTelemetry).toHaveBeenCalledExactlyOnceWith(
-                'fermenter-1',
-                0.5,
-                0.25,
-                scopeBuffer
-            );
+        it('acquires a Fermenter telemetry owner for the device', () => {
+            const lease = getSink().acquireFermenterTelemetry('fermenter-1');
+            expect(callbackWiring.acquireFermenterTelemetry).toHaveBeenCalledExactlyOnceWith('fermenter-1');
+            expect(lease).toBe(callbackWiring.acquireFermenterTelemetry.mock.results.at(-1)?.value);
         });
 
         it('scopes a Crust meter frame to its device and forwards only the meter fields', () => {

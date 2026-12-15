@@ -176,14 +176,9 @@ describe('clip protection on the route the clip menu and palette dispatch throug
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        vi.stubGlobal(
-            'OfflineAudioContext',
-            class {
-                createBuffer(): AudioBuffer {
-                    return createFakeBuffer();
-                }
-            }
-        );
+        vi.stubGlobal('AudioBuffer', function () {
+            return createFakeBuffer();
+        });
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('clip protection user dispatch');
         removeCrdtDoc('root');

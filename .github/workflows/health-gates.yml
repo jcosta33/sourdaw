@@ -27,7 +27,7 @@ jobs:
     name: Plan required checks
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 32
     # Reading the nightly coverage map artifact needs actions: read.
     permissions:
       contents: read
@@ -42,13 +42,19 @@ jobs:
       lint: ${{ steps.plan.outputs.lint }}
     steps:
       - name: Checkout
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Enable Corepack
+        timeout-minutes: 1
         run: corepack enable
       - name: Set up pnpm
+        timeout-minutes: 5
         uses: ./.github/actions/setup-pnpm
         with:
           package_json_file: package.json
@@ -60,8 +66,10 @@ jobs:
           node-version: 26.13.1
           cache: pnpm
       - name: Install dependencies
+        timeout-minutes: 5
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Check changed files early
+        timeout-minutes: 2
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -70,12 +78,14 @@ jobs:
       # writes no map, and the planner then keeps the full browser suite.
       - name: Fetch coverage map
         id: coverage_map
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
           E2E_COVERAGE_MAP: ${{ runner.temp }}/e2e-coverage-map.json
         run: node scripts/fetchE2eCoverageMap.ts
       - name: Plan affected checks
         id: plan
+        timeout-minutes: 3
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -84,6 +94,7 @@ jobs:
         run: node scripts/prValidationScope.ts plan
       - name: Upload scope manifest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 2
         with:
           name: pr-validation-scope
           path: pr-validation-scope.json

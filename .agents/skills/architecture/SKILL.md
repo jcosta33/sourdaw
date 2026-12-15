@@ -119,6 +119,8 @@ Panel uses the normal Canvas spectrum separately.
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 
+One-shot worker clients retire on reply, send failure, crash, unreadable message, or a timeout or abort supplied by the caller. First settlement clears the timer and handlers and terminates once; callers own authorization to apply results to project state.
+
 Infra worker entries and their local helper closure must resolve and remain independent of `src/app`,
 `src/modules`, `src/helpers` and desktop IPC. The worker-spawn gate follows helper imports, re-exports
 and types and rejects nonliteral dynamic imports. Packages resolved by TypeScript are leaves. Browser
