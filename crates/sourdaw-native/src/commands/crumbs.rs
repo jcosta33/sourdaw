@@ -336,7 +336,7 @@ pub fn drain_pending_recording_commits(instance: &mut CrumbsInstanceData) {
             data: sample,
             target_pad: Some(target_pad),
         };
-        if !push_mirror_entry(&mut ends.command_tx, &entry) {
+        if !pending_mirror.is_empty() || !push_mirror_entry(&mut ends.command_tx, &entry) {
             pending_mirror.push(entry);
         }
         left.clear();
