@@ -240,6 +240,7 @@ const {
     recoverRetainedSectionRenderEffectsMock,
     flushDeferredStorageNoticeMock,
     getAutomationParameterRangeMock,
+    getAutomationParameterUnavailableReasonMock,
     setAutomationParameterRangeResolverMock,
     setTrackGainMock,
     setTrackPanMock,
@@ -360,6 +361,7 @@ const {
         recoverRetainedSectionRenderEffectsMock: vi.fn(() => Promise.resolve()),
         flushDeferredStorageNoticeMock: vi.fn(),
         getAutomationParameterRangeMock: vi.fn(),
+        getAutomationParameterUnavailableReasonMock: vi.fn(),
         setAutomationParameterRangeResolverMock: vi.fn(),
         // Distinguishable from the shared noop on purpose: the learned-controls
         // registration assertion pins these by reference, so rewiring bootstrap
@@ -488,6 +490,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     changesTrackOutsideDevicePlan: () => false,
     getPlannedDevicePatchState: () => null,
     getAutomationParameterRange: getAutomationParameterRangeMock,
+    getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
     getPluginById: callbackWiring.getPluginById,
     persistDevicePatch: noop,
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
@@ -1458,9 +1461,10 @@ describe('bootstrap', () => {
         });
     });
 
-    it('wires Automation lane ranges to Arrangement descriptor truth', () => {
+    it('wires Automation lane ranges and unavailable reasons to Arrangement descriptor truth', () => {
         expect(setAutomationParameterRangeResolverMock).toHaveBeenCalledExactlyOnceWith(
-            getAutomationParameterRangeMock
+            getAutomationParameterRangeMock,
+            getAutomationParameterUnavailableReasonMock
         );
     });
 

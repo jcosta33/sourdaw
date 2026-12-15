@@ -10,7 +10,7 @@ import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { getAutomationDeviceDescriptor } from '#/modules/Arrangement/useCases';
+import { getAutomationDeviceDescriptor, getDeviceAutomationUnavailableReason } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { toggleAutomationVisibility, removeAutomationLane } from '#/modules/Automation/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -63,6 +63,13 @@ function hasCurrentTarget(parameterId: string, devices: Track['devices']): boole
     );
 }
 
+function unavailableReason(parameterId: string, devices: Track['devices']): string | undefined {
+    if (parameterId === 'gain' || parameterId === 'pan') {
+        return undefined;
+    }
+    return getDeviceAutomationUnavailableReason(parameterId, devices);
+}
+
 const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement => {
     const [menuAuthority, setMenuAuthority] = useState<ReturnType<typeof captureProjectTransitionAuthority> | null>(
         null
@@ -79,6 +86,13 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
     useStore(externalPluginParameterStore, defaultExternalPluginParameterState);
 
     const trackLanes = autoState.lanes.filter((lane) => lane.trackId === track.id && !lane.clipId);
+    const unsupportedClipLanes = autoState.lanes.flatMap((lane) => {
+        if (lane.trackId !== track.id || !lane.clipId) {
+            return [];
+        }
+        const reason = unavailableReason(lane.parameterId, track.devices);
+        return reason ? [{ lane, reason }] : [];
+    });
 
     useEffect(() => {
         addedLaneLabelRef.current?.scrollIntoView({ block: 'nearest' });
@@ -126,8 +140,12 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
         }
     };
 
-    const parameterButton = (parameterId: string, label: string, parameterName = label) => {
-        const existing = existingLane(parameterId, trackLanes, track);
+    const parameterButton = (parameterId: string, label: string, parameterName = label, reason?: string) => {
+        const existing = existingLane(
+            parameterId,
+            trackLanes.filter((lane) => !lane.clipId),
+            track
+        );
         return (
             <Button
                 key={parameterId}
@@ -136,12 +154,17 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                 type="button"
                 role="menuitem"
                 className="flex w-full items-center justify-start gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-accent/50"
-                disabled={Boolean(existing) || pending}
+                disabled={Boolean(existing) || Boolean(reason) || pending}
                 onClick={() => {
                     void addLane(parameterId, parameterName);
                 }}
             >
-                <span className="min-w-0 whitespace-normal">{label}</span>
+                <span className="min-w-0 whitespace-normal">
+                    {label}
+                    {reason ? (
+                        <span className="block text-[10px] text-muted-foreground">Unavailable: {reason}</span>
+                    ) : null}
+                </span>
                 {existing ? (
                     <span className="ml-auto text-[9px] text-muted-foreground" title={existing.parameterName}>
                         Existing lane
@@ -208,7 +231,9 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                                         if (!plugin) {
                                             return null;
                                         }
-                                        const autoParams = plugin.parameters.filter((param) => param.automatable);
+                                        const autoParams = plugin.parameters.filter(
+                                            (param) => param.automatable || param.automationUnavailableReason
+                                        );
                                         if (autoParams.length === 0) {
                                             return null;
                                         }
@@ -219,7 +244,8 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                                                     parameterButton(
                                                         createDeviceAutomationTargetId(device.id, param.id),
                                                         param.name,
-                                                        `${device.name}: ${param.name}`
+                                                        `${device.name}: ${param.name}`,
+                                                        param.automationUnavailableReason
                                                     )
                                                 )}
                                             </div>
@@ -238,45 +264,53 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
             ) : null}
             {trackLanes.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
-                    {trackLanes.map((lane) => (
-                        <SurfaceCard key={lane.id} className="flex items-center justify-between">
-                            <span
-                                className="text-[10px] text-foreground font-medium truncate pr-2"
-                                ref={lane.id === addedLaneId ? addedLaneLabelRef : undefined}
-                                title={lane.parameterName}
-                            >
-                                {lane.parameterName}
-                            </span>
-                            <Row align="stretch" gap={0.5} shrink={false}>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className="h-6 w-6"
-                                    aria-label={lane.visible ? 'Hide' : 'Show'}
-                                    onClick={() => {
-                                        toggleAutomationVisibility(lane.id);
-                                    }}
-                                >
-                                    {lane.visible ? (
-                                        <Eye className="size-3" />
-                                    ) : (
-                                        <EyeOff className="size-3 text-muted-foreground" />
-                                    )}
-                                </Button>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className="h-6 w-6"
-                                    aria-label="Remove lane"
-                                    onClick={() => {
-                                        removeAutomationLane(lane.id);
-                                    }}
-                                >
-                                    <Trash2 className="size-3 text-muted-foreground" />
-                                </Button>
-                            </Row>
-                        </SurfaceCard>
-                    ))}
+                    {trackLanes.map((lane) => {
+                        const reason = unavailableReason(lane.parameterId, track.devices);
+                        return (
+                            <SurfaceCard key={lane.id} className="flex items-center justify-between">
+                                <div className="min-w-0 pr-2">
+                                    <span
+                                        className="text-[10px] text-foreground font-medium truncate"
+                                        ref={lane.id === addedLaneId ? addedLaneLabelRef : undefined}
+                                        title={lane.parameterName}
+                                    >
+                                        {lane.parameterName}
+                                    </span>
+                                    {reason ? (
+                                        <p className="text-[10px] text-muted-foreground">Unavailable: {reason}</p>
+                                    ) : null}
+                                </div>
+                                <Row align="stretch" gap={0.5} shrink={false}>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className="h-6 w-6"
+                                        aria-label={lane.visible ? 'Hide' : 'Show'}
+                                        onClick={() => {
+                                            toggleAutomationVisibility(lane.id);
+                                        }}
+                                    >
+                                        {lane.visible ? (
+                                            <Eye className="size-3" />
+                                        ) : (
+                                            <EyeOff className="size-3 text-muted-foreground" />
+                                        )}
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className="h-6 w-6"
+                                        aria-label="Remove lane"
+                                        onClick={() => {
+                                            removeAutomationLane(lane.id);
+                                        }}
+                                    >
+                                        <Trash2 className="size-3 text-muted-foreground" />
+                                    </Button>
+                                </Row>
+                            </SurfaceCard>
+                        );
+                    })}
                 </div>
             ) : (
                 <DawEmptyState
@@ -286,6 +320,15 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                     description="Add gain, pan, or device automation from the + menu."
                 />
             )}
+            {unsupportedClipLanes.length > 0 ? (
+                <div className="mt-2 space-y-1" aria-label="Unavailable clip automation">
+                    {unsupportedClipLanes.map(({ lane, reason }) => (
+                        <p key={lane.id} className="text-[10px] text-muted-foreground">
+                            Clip automation · {lane.parameterName} is unavailable: {reason}
+                        </p>
+                    ))}
+                </div>
+            ) : null}
         </div>
     );
 };

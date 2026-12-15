@@ -115,7 +115,13 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
         maxValue: param.max,
         unit: param.unit,
         scaling: param.scaling,
-        automatable: true,
+        automatable: param.id !== 'channel' && param.id !== 'engineMode',
+        ...(['channel', 'engineMode'].includes(param.id)
+            ? {
+                  automationUnavailableReason:
+                      'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.',
+              }
+            : {}),
         hasAutomation: false,
     })),
 };

@@ -22,6 +22,10 @@ export { getTrackById } from './getTrackById';
 export { getSynthParamsForTrack } from './getSynthParamsForTrack';
 export { getTrackStoreState } from './getTrackStoreState';
 export { getAutomationDeviceDescriptor } from './getAutomationDeviceDescriptor';
+export {
+    getAutomationParameterUnavailableReason,
+    getDeviceAutomationUnavailableReason,
+} from './getAutomationDeviceDescriptor';
 export { acceptsExternalPluginAutomationParameter } from './acceptsExternalPluginAutomationParameter';
 export { clampExternalPluginAutomationValue } from './clampExternalPluginAutomationValue';
 export { getAutomationParameterRange } from './getAutomationParameterRange';
