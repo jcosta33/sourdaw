@@ -67,7 +67,7 @@ export function parseMidiBuffer(buffer: ArrayBuffer): Promise<ReadMidiFileResult
             clearTimeout(timeoutId);
             worker.onmessage = null;
             worker.onerror = null;
-            worker.onmessageerror = null;
+            worker.removeEventListener('messageerror', onMessageError);
             worker.terminate();
             settle();
         }
@@ -93,9 +93,10 @@ export function parseMidiBuffer(buffer: ArrayBuffer): Promise<ReadMidiFileResult
         worker.onerror = (err) => {
             finish(() => reject(createMidiError(err.message || 'MIDI import worker crashed')));
         };
-        worker.onmessageerror = () => {
+        function onMessageError(): void {
             finish(() => reject(createMidiError('MIDI import worker sent an unreadable message')));
-        };
+        }
+        worker.addEventListener('messageerror', onMessageError);
         try {
             worker.postMessage({ type: 'parse', buffer }, [buffer]);
         } catch (error) {

@@ -14,7 +14,9 @@ type PostMessage = (message: { type: string; buffer: ArrayBuffer }, transfer: Ar
 type WorkerStub = {
     onmessage: ((event: MessageEvent) => void) | null;
     onerror: ((event: { message: string }) => void) | null;
-    onmessageerror: ((event: MessageEvent) => void) | null;
+    dispatchEvent: EventTarget['dispatchEvent'];
+    addEventListener: EventTarget['addEventListener'];
+    removeEventListener: EventTarget['removeEventListener'];
     postMessage: ReturnType<typeof vi.fn<PostMessage>>;
     terminate: ReturnType<typeof vi.fn>;
 };
@@ -22,10 +24,11 @@ type WorkerStub = {
 const workers: WorkerStub[] = [];
 let sendError: unknown;
 
-class StubWorker implements WorkerStub {
+class StubWorker extends EventTarget implements WorkerStub {
     onmessage: ((event: MessageEvent) => void) | null = null;
     onerror: ((event: { message: string }) => void) | null = null;
-    onmessageerror: ((event: MessageEvent) => void) | null = null;
+    addEventListener = vi.fn(super.addEventListener.bind(this));
+    removeEventListener = vi.fn(super.removeEventListener.bind(this));
     postMessage = vi.fn<PostMessage>(() => {
         if (sendError instanceof Error) {
             throw sendError;
@@ -38,6 +41,7 @@ class StubWorker implements WorkerStub {
     terminate = vi.fn();
 
     constructor() {
+        super();
         workers.push(this);
     }
 }
@@ -79,7 +83,6 @@ describe('readMidiFile', () => {
         expect(vi.getTimerCount()).toBe(0);
         expect(worker.onmessage).toBeNull();
         expect(worker.onerror).toBeNull();
-        expect(worker.onmessageerror).toBeNull();
     });
 
     it('normalizes a non-Error send failure and retires the worker', async () => {
@@ -102,19 +105,24 @@ describe('readMidiFile', () => {
         const worker = latestWorker();
         const lateMessage = worker.onmessage;
         const lateError = worker.onerror;
-        expect(worker.onmessageerror).not.toBeNull();
-        worker.onmessageerror?.(new MessageEvent('messageerror'));
+        const listener = vi.mocked(worker.addEventListener).mock.calls.find(([type]) => type === 'messageerror')?.[1];
+        worker.dispatchEvent(new MessageEvent('messageerror'));
+        expect(listener).toBeDefined();
         expect(worker.terminate).toHaveBeenCalledTimes(1);
         expect(vi.getTimerCount()).toBe(0);
         expect(worker.onmessage).toBeNull();
         expect(worker.onerror).toBeNull();
-        expect(worker.onmessageerror).toBeNull();
-        expect(await settled).toMatchObject({ _tag: 'Midi' });
+        expect(worker.removeEventListener).toHaveBeenCalledWith('messageerror', listener);
+        expect(await settled).toMatchObject({ _tag: 'Midi', message: 'MIDI import worker sent an unreadable message' });
         const next = readMidiFile(fakeMidiFile());
         await vi.advanceTimersByTimeAsync(0);
         const nextWorker = latestWorker();
         lateMessage?.(new MessageEvent('message', { data: { type: 'error', message: 'late' } }));
         lateError?.({ message: 'late' });
+        worker.dispatchEvent(new MessageEvent('messageerror'));
+        if (typeof listener === 'function') {
+            listener.call(worker, new MessageEvent('messageerror'));
+        }
         expect(worker.terminate).toHaveBeenCalledTimes(1);
         expect(nextWorker.terminate).not.toHaveBeenCalled();
         const call = nextWorker.postMessage.mock.calls[0];
