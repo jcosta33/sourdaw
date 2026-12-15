@@ -11,7 +11,7 @@
 
 **“If I can vibe code, can I vibe mix?”**
 
-This is the question that would do me in. Anyway, the answer is yeah, kinda.
+Anyway, the answer is yeah, kinda.
 
 The sensible thing would’ve been to write a plugin or something, but for some
 reason I decided to build an entire DAW instead.
