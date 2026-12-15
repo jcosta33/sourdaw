@@ -194,19 +194,24 @@ describe('LibraryBrowser', () => {
         setSearchQuery('');
     });
 
-    it.each([true, false])('matches both empty-library actions to picker availability (%s)', (available) => {
-        const picker = vi.fn().mockRejectedValue(new DOMException('cancel', 'AbortError'));
-        vi.stubGlobal('showDirectoryPicker', available ? picker : undefined);
+    it('hides the empty-library picker and disables the toolbar without folder access', () => {
+        vi.stubGlobal('showDirectoryPicker', undefined);
         try {
             render(<LibraryBrowser preview={mocks.preview} />);
-            const toolbar = screen.getByRole('button', { name: 'Connect Folder' });
-            if (!available) {
-                expect(toolbar).toBeDisabled();
-                expect(screen.queryByRole('button', { name: 'Connect Sample Folder' })).not.toBeInTheDocument();
-                expect(screen.getByText('Open the desktop app to connect a sample folder.')).toBeVisible();
-                return;
-            }
-            expect(toolbar).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeDisabled();
+            expect(screen.queryByRole('button', { name: 'Connect Sample Folder' })).not.toBeInTheDocument();
+            expect(screen.getByText('Open the desktop app to connect a sample folder.')).toBeVisible();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('enables the toolbar and opens the picker from an empty library with folder access', () => {
+        const picker = vi.fn().mockRejectedValue(new DOMException('cancel', 'AbortError'));
+        vi.stubGlobal('showDirectoryPicker', picker);
+        try {
+            render(<LibraryBrowser preview={mocks.preview} />);
+            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeEnabled();
             fireEvent.click(screen.getByRole('button', { name: 'Connect Sample Folder' }));
             expect(picker).toHaveBeenCalledOnce();
         } finally {
