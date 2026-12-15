@@ -12,6 +12,11 @@ import { handleRemoveGainEnvelopePoint } from '../handlers/clipGainEnvelope/hand
 import { handleResetClipGainEnvelope } from '../handlers/clipGainEnvelope/handleResetClipGainEnvelope';
 import { handleSetClipGainEnvelope } from '../handlers/clipGainEnvelope/handleSetClipGainEnvelope';
 import { handleToggleClipGainEnvelope } from '../handlers/clipGainEnvelope/handleToggleClipGainEnvelope';
+import {
+    handleElasticAddMarker,
+    handleElasticRemoveMarker,
+    handleElasticToggleMarkerLock,
+} from '../handlers/clipStretch/handleElasticMarkerEdits';
 import { handleEnableWarping } from '../handlers/clipStretch/handleEnableWarping';
 import { handleFitClipToBeats } from '../handlers/clipStretch/handleFitClipToBeats';
 import { handleRestoreClipStretchState } from '../handlers/clipStretch/handleRestoreClipStretchState';
@@ -23,14 +28,13 @@ import { handleRestoreCompRegionInterval } from '../handlers/comping/handleResto
 import { handleSetCompRegion } from '../handlers/comping/handleSetCompRegion';
 import { handleAddDevice } from '../handlers/device/handleAddDevice';
 import { handleAddMidiFx } from '../handlers/device/handleAddMidiFx';
-import { handleBypassMidiFx } from '../handlers/device/handleBypassMidiFx';
-import { handleRemoveMidiFx } from '../handlers/device/handleRemoveMidiFx';
-import { handleUpdateMidiFxParam } from '../handlers/device/handleUpdateMidiFxParam';
 import { handleAddSend } from '../handlers/device/handleAddSend';
 import { handleAddSidechainRoute } from '../handlers/device/handleAddSidechainRoute';
 import { handleBypassDevice } from '../handlers/device/handleBypassDevice';
+import { handleBypassMidiFx } from '../handlers/device/handleBypassMidiFx';
 import { handleLoadExternalPlugin } from '../handlers/device/handleLoadExternalPlugin';
 import { handleRemoveDevice } from '../handlers/device/handleRemoveDevice';
+import { handleRemoveMidiFx } from '../handlers/device/handleRemoveMidiFx';
 import { handleRemoveSend } from '../handlers/device/handleRemoveSend';
 import { handleRemoveSidechainRoute } from '../handlers/device/handleRemoveSidechainRoute';
 import { handleReorderDevices } from '../handlers/device/handleReorderDevices';
@@ -39,6 +43,7 @@ import { handleSetDeviceParameter } from '../handlers/device/handleSetDevicePara
 import { handleSetDeviceState } from '../handlers/device/handleSetDeviceState';
 import { handleSetExternalPluginState } from '../handlers/device/handleSetExternalPluginState';
 import { handleSetSend } from '../handlers/device/handleSetSend';
+import { handleUpdateMidiFxParam } from '../handlers/device/handleUpdateMidiFxParam';
 import { handleAddMarker } from '../handlers/marker/handleAddMarker';
 import { handleAddSection } from '../handlers/marker/handleAddSection';
 import { handleMoveMarker } from '../handlers/marker/handleMoveMarker';
@@ -241,6 +246,9 @@ export function getArrangementHandlers() {
         restoreLegacyVcaState: handleRestoreLegacyVcaState,
         enableWarping: handleEnableWarping,
         setClipWarpState: handleSetClipWarpState,
+        elasticAddMarker: handleElasticAddMarker,
+        elasticRemoveMarker: handleElasticRemoveMarker,
+        elasticToggleMarkerLock: handleElasticToggleMarkerLock,
         setClipStretchMode: handleSetClipStretchMode,
         setClipStretchRatio: handleSetClipStretchRatio,
         restoreClipStretchState: handleRestoreClipStretchState,
