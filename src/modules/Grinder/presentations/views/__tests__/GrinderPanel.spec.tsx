@@ -7,7 +7,9 @@ import { spy } from '#/infra/di/testing/spy';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
+import { grinderNeuralProfileParams } from '../../../models/GrinderNeuralProfileParams';
 import { DEFAULT_PATCH } from '../../../models/GrinderPatch';
+import { parseGrinderNamFile } from '../../../services/parseGrinderNamFile';
 import { grinderNeuralLibraryStore } from '../../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, grinderStore } from '../../../stores/grinderStore';
 import { grinderParamBridgeDependencies } from '../../../useCases/grinderParamBridge/grinderParamBridgeDependencies';
@@ -43,6 +45,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -183,6 +186,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -507,6 +511,7 @@ describe('GrinderPanel', () => {
             loading: true,
             importing: true,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -531,6 +536,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
 
@@ -612,5 +618,52 @@ describe('GrinderPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         expect(search).toHaveValue('rectifier heavy');
         expect(browser.getByRole('button', { name: /Rectifier Heavy/ })).toBeInTheDocument();
+    });
+
+    it('hydrates imported NAM model identity when the neural library finishes restoring after mount', async () => {
+        const entry = parseGrinderNamFile({
+            file_name: 'Studio Crunch.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+        const importedParams = {
+            neuralEnabled: 1,
+            engineMode: 1,
+            neuralModelMode: 1,
+            ...Object.fromEntries(grinderNeuralProfileParams(entry.profile)),
+        };
+        grinderNeuralLibraryStore.set({
+            hydrated: false,
+            loading: true,
+            importing: false,
+            error: null,
+            restoreError: null,
+            entries: [],
+        });
+        setProjectTracks([grinderTrack(importedParams)]);
+
+        render(<GrinderPanel deviceId={device_id} />);
+        expect(getGrinderState(device_id).patch.neuralModelProfile?.model).toBeNull();
+
+        act(() => {
+            grinderNeuralLibraryStore.set({
+                hydrated: true,
+                loading: false,
+                importing: false,
+                error: null,
+                restoreError: null,
+                entries: [entry],
+            });
+        });
+
+        await waitFor(() => {
+            expect(getGrinderState(device_id).patch.neuralModelName).toBe(entry.name);
+            expect(getGrinderState(device_id).patch.neuralModelProfile?.model).not.toBeNull();
+        });
     });
 });

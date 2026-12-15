@@ -1,5 +1,5 @@
 import { type NoteExpressionControls } from '../../engine/noteExpression';
-import { createOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
+import { createOfflineGrinderSetupError, isOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
 import { listOfflineReplayedParameters } from '../../models/OfflineParamReplay';
 import { isRuntimeDeviceControlId, type RuntimeDeviceControlTarget } from '../../models/RuntimeDeviceControl';
 import { type Device } from '../../models/TrackViewTypes';
@@ -13,6 +13,7 @@ import {
     type DeviceNoteOnRequest,
     type OfflineAutomationBinding,
     type OfflineAutomationSegment,
+    type OfflineDeviceHydrationHook,
 } from './AudioDeviceStrategy';
 import { findReleasedNativeDspDeviceFactory } from './findReleasedNativeDspDeviceFactory';
 import { type NativeDspNode } from './nativeDspDeviceFactories';
@@ -135,7 +136,35 @@ function destroyQuietly(node: NativeDspNode): void {
     }
 }
 
-export async function createNativeDspStrategy(ctx: BaseAudioContext, device: Device): Promise<NativeDspDeviceStrategy> {
+async function finishOfflineDeviceSetup(
+    result: NativeDspNode,
+    hydrateBeforeOfflineSetup?: OfflineDeviceHydrationHook
+): Promise<void> {
+    if (!result.completeOfflineSetup) {
+        return;
+    }
+    try {
+        if (hydrateBeforeOfflineSetup) {
+            await hydrateBeforeOfflineSetup({
+                port: result.workletNode.port,
+                applyPatch: result.applyOfflineNeuralPatch,
+            });
+        }
+        await result.completeOfflineSetup();
+    } catch (error) {
+        destroyQuietly(result);
+        if (isOfflineGrinderSetupError(error)) {
+            throw error;
+        }
+        throw createOfflineGrinderSetupError(error);
+    }
+}
+
+export async function createNativeDspStrategy(
+    ctx: BaseAudioContext,
+    device: Device,
+    hydrateBeforeOfflineSetup?: OfflineDeviceHydrationHook
+): Promise<NativeDspDeviceStrategy> {
     const factory = findReleasedNativeDspDeviceFactory(device.type);
     // Offline controls are local to this port and generation, as in Bacteria's
     // direct offline API. Bind the captured device instead of reading live state.
@@ -163,14 +192,7 @@ export async function createNativeDspStrategy(ctx: BaseAudioContext, device: Dev
     for (const [key, val] of listOfflineReplayedParameters(device.type, device.parameterValues)) {
         result.setParam?.(key, val);
     }
-    if (result.completeOfflineSetup) {
-        try {
-            await result.completeOfflineSetup();
-        } catch (error) {
-            destroyQuietly(result);
-            throw createOfflineGrinderSetupError(error);
-        }
-    }
+    await finishOfflineDeviceSetup(result, hydrateBeforeOfflineSetup);
     // Asked after the last replayed parameter: the port delivers in order, so
     // the processor answers from an engine that already holds every one.
     let offlineLatencySamples: number | undefined;

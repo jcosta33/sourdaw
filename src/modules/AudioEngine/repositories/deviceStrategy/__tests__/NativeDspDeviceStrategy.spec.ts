@@ -418,6 +418,7 @@ describe('createNativeDspStrategy factory dispatch', () => {
             parameterValues: {
                 engineMode: 1,
                 neuralEnabled: 1,
+                neuralModelMode: 1,
                 neuralCustomOutputTrim: 0.2,
                 invalid: Number.NaN,
             },
@@ -429,11 +430,12 @@ describe('createNativeDspStrategy factory dispatch', () => {
             trackId: 'offline-grinder-track',
             deviceId: 'captured-grinder',
             deviceType: 'grinder',
-            parameterIds: ['engineMode', 'neuralEnabled', 'neuralCustomOutputTrim'],
+            parameterIds: ['engineMode', 'neuralEnabled', 'neuralModelMode', 'neuralCustomOutputTrim'],
         });
-        expect(setParam.mock.calls.slice(0, 3)).toEqual([
+        expect(setParam.mock.calls.slice(0, 4)).toEqual([
             ['neuralEnabled', 1],
             ['engineMode', 1],
+            ['neuralModelMode', 1],
             ['neuralCustomOutputTrim', 0.2],
         ]);
     });
