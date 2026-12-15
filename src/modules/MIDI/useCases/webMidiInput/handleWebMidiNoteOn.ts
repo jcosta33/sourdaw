@@ -10,7 +10,6 @@ import {
     resolveLiveNoteControls,
     startFaustNote,
 } from '#/modules/AudioEngine/useCases';
-import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
 import { createWebMidiNoteKey, type ActiveNoteData } from '../../models/WebMidiTypes';
@@ -31,13 +30,13 @@ import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveAdmittedEventPosition } from './resolveAdmittedEventPosition';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
-import { resolveChannelBendAtNoteStart } from './resolveChannelBendAtNoteStart';
 import { resolveDeviceNode } from './resolveDeviceNode';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveLiveInputNoteReceiver } from './resolveLiveInputNoteReceiver';
 import { resolveNativeNoteSink } from './resolveNativeNoteSink';
+import { resolveOpeningNoteExpression } from './resolveOpeningNoteExpression';
 import { retireDrainOfRemovedYeast } from './retireDrainOfRemovedYeast';
 import { velocityCalibration } from './velocityCalibration';
 import { voiceYeastNoteOn } from './voiceYeastNoteOn';
@@ -48,7 +47,6 @@ import { voiceYeastNoteOn } from './voiceYeastNoteOn';
  * the note-off path tears the voice down regardless.
  */
 const HOLD_UNTIL_NOTE_OFF_SECONDS = 60;
-const CENTS_PER_SEMITONE = 100;
 
 let nextNoteInstanceSerial = 0;
 
@@ -157,10 +155,6 @@ export const handleWebMidiNoteOn = inject({
                     noteData.pitchBendRangeSemitones = change.bendRangeSemitones;
                 }
             }
-            if (isMember && noteData.pitchBend === 0 && noteData.expressionTrails?.pitchBend === undefined) {
-                noteData.pitchBend = undefined;
-                noteData.pitchBendRangeSemitones = undefined;
-            }
             activeNotes.set(noteKey, noteData);
 
             if (isMember) {
@@ -179,34 +173,12 @@ export const handleWebMidiNoteOn = inject({
             // The engines reset a voice's expression at its note-on, so opening
             // expression is posted behind the note-on on the same frame, and
             // skipped only when all expression dimensions are absent.
-            const hasOwnBend = isMember && noteData.pitchBend !== undefined;
-            let openingDetuneCents: number | undefined;
-            if (hasOwnBend && noteData.pitchBend !== undefined) {
-                const bendRangeSemitones =
-                    noteData.pitchBendRangeSemitones ?? resolveBendRangeSemitones({ channel, mpeEnabled });
-                noteData.pitchBendRangeSemitones = bendRangeSemitones;
-                if (noteData.pitchBend !== 0) {
-                    openingDetuneCents =
-                        (noteData.pitchBend / PITCH_BEND_CENTER) * bendRangeSemitones * CENTS_PER_SEMITONE;
-                }
-            } else {
-                const startBend = resolveChannelBendAtNoteStart({
-                    channel,
-                    mpeEnabled,
-                    ownPitchBend: noteData.pitchBend,
-                    admittedWheels,
-                });
-                if (startBend) {
-                    noteData.channelPitchBend = {
-                        pitchBend: startBend.pitchBend,
-                        bendRangeSemitones: startBend.bendRangeSemitones,
-                    };
-                    openingDetuneCents = startBend.detuneCents;
-                }
-            }
-            const postStartExpression = (): void => {
-                applyHeldNoteExpression(noteData, dispatchFrame);
-            };
+            const openingDetuneCents = resolveOpeningNoteExpression({
+                noteData,
+                channel,
+                mpeEnabled,
+                admittedWheels,
+            });
 
             const strip = engine.ensureTrackStrip(instrumentTrackId);
 
@@ -446,7 +418,7 @@ export const handleWebMidiNoteOn = inject({
                         dispatchFrame,
                         channel
                     );
-                    postStartExpression();
+                    applyHeldNoteExpression(noteData, dispatchFrame);
                     noteData.fermenterDeviceId = deviceNode.deviceId;
                 }
                 return;
@@ -486,7 +458,7 @@ export const handleWebMidiNoteOn = inject({
                         velocityCalibration.read('handleWebMidiNoteOn').calibratedVelocity(playedDeviceId, velocity) ??
                         liveNoteControls.scaleVelocity(velocity);
                     deviceNode.grandBouleControls.noteOn(note, finalVelocity, dispatchFrame, channel);
-                    postStartExpression();
+                    applyHeldNoteExpression(noteData, dispatchFrame);
                     noteData.grandBouleDeviceId = playedDeviceId;
                     void deps.eventBus.emit('midi.noteOn', {
                         deviceId: playedDeviceId,
@@ -507,7 +479,7 @@ export const handleWebMidiNoteOn = inject({
                         dispatchFrame,
                         channel
                     );
-                    postStartExpression();
+                    applyHeldNoteExpression(noteData, dispatchFrame);
                     noteData.levainDeviceId = deviceNode.deviceId;
                 }
                 return;

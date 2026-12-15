@@ -53,6 +53,7 @@ describe('handleWebMidiChannelPressure', () => {
         channelToNote.clear();
         resetChannelControllerState();
         apply_note_expression.mockClear();
+        target_track_id.value = null;
         mpe_enabled.value = true;
     });
 
@@ -180,7 +181,9 @@ describe('handleWebMidiChannelPressure passing pressure through to a hosted inst
     beforeEach(() => {
         activeNotes.clear();
         channelToNote.clear();
+        resetChannelControllerState();
         target_track_id.value = 'track-1';
+        mpe_enabled.value = false;
         send_native_live_midi_channel.mockClear();
     });
 

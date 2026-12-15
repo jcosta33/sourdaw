@@ -44,4 +44,24 @@ describe('captureRecordingMemberExpression', () => {
             pitchBendRangeSemitones: 48,
         });
     });
+
+    it('returns undefined when MPE is disabled', () => {
+        mocks.mpeEnabled = false;
+        memberExpressionState.set(3, { pitchBend: 4096, pressure: 80, slide: 30 });
+
+        expect(captureRecordingMemberExpression(3)).toBeUndefined();
+    });
+
+    it('returns undefined for the zone master channel (0)', () => {
+        mocks.mpeEnabled = true;
+        memberExpressionState.set(0, { pitchBend: 4096, pressure: 80, slide: 30 });
+
+        expect(captureRecordingMemberExpression(0)).toBeUndefined();
+    });
+
+    it('returns undefined when the member channel has no entry in memberExpressionState', () => {
+        mocks.mpeEnabled = true;
+
+        expect(captureRecordingMemberExpression(3)).toBeUndefined();
+    });
 });
