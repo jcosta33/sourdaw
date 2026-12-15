@@ -585,7 +585,9 @@ describe('AudioEngine — public API delegation and lifecycle', () => {
 
     it('setTrackMute and setTrackSoloGate forward to existing strips without materializing absent ones', () => {
         engine.setTrackMute('t-new', true);
+        engine.setTrackSoloGate('t-absent-solo', true);
         expect(engine.getTrackStrip('t-new')).toBeUndefined();
+        expect(engine.getTrackStrip('t-absent-solo')).toBeUndefined();
 
         engine.ensureTrackStrip('t1');
         engine.setTrackMute('t1', true);

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { TrackNode } from '../../../engine/TrackNode';
 import { createRuntimeGraphRevision } from '../createRuntimeGraphRevision';
 import { createTrackStrips, type TrackStripsPorts } from '../createTrackStrips';
 
@@ -117,6 +118,39 @@ describe('createTrackStrips', () => {
         strips.setTrackOutput('bus-hw', 'hw_out');
         strips.ensureBusStrip('bus-hw');
         expect(node('bus-hw').strip.outputId).toBe('hw_out');
+    });
+
+    it('leaves outputId undefined when ensuring a bus strip with no live master strip present', () => {
+        const { strips, node } = createStrips();
+        strips.ensureBusStrip('bus-1');
+        expect(node('bus-1').strip.outputId).toBeUndefined();
+    });
+
+    it('leaves outputId undefined when ensuring master itself as a bus strip', () => {
+        const { strips, node } = createStrips();
+        strips.ensureBusStrip('master');
+        expect(node('master').strip.outputId).toBeUndefined();
+    });
+
+    it('disposes the paired TrackNode and cleans both maps if setOutput throws during ensureBusStrip', () => {
+        const { strips } = createStrips();
+        strips.ensureTrackStrip('master');
+        const setSpy = vi.spyOn(strips.trackNodes, 'set');
+        const spy = vi.spyOn(TrackNode.prototype, 'setOutput').mockImplementationOnce(() => {
+            throw new Error('setOutput failed');
+        });
+        let pairedNode: FakeNode | undefined;
+        try {
+            expect(() => strips.ensureBusStrip('bus-err')).toThrow('setOutput failed');
+            pairedNode = setSpy.mock.calls.find(([id]) => id === 'bus-err')?.[1] as unknown as FakeNode | undefined;
+        } finally {
+            spy.mockRestore();
+            setSpy.mockRestore();
+        }
+        expect(pairedNode).toBeDefined();
+        expect(pairedNode?.dispose).toHaveBeenCalledOnce();
+        expect(strips.trackNodes.has('bus-err')).toBe(false);
+        expect(strips.busNodes.has('bus-err')).toBe(false);
     });
 
     it('sweeps the removed strip routing, reroutes its sources to hw_out and takes its devices out', () => {
