@@ -144,11 +144,13 @@ function describeRemoveDeviceRedoAction(
 }
 
 function isValidRemoveRedoAction(redoAction: AppAction | undefined, deviceId: string, trackId: string): boolean {
-    if (redoAction === undefined) {
-        return true;
+    if (redoAction === undefined || redoAction.type !== 'removeDevice') {
+        return false;
+    }
+    if (redoAction.payload.expectedFrozen !== undefined && typeof redoAction.payload.expectedFrozen !== 'boolean') {
+        return false;
     }
     return (
-        redoAction.type === 'removeDevice' &&
         redoAction.payload.deviceId === deviceId &&
         redoAction.payload.expectedTrackId === trackId &&
         Array.isArray(redoAction.payload.expectedDeviceIds)

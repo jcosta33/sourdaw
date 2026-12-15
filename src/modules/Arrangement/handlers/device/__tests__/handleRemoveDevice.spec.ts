@@ -270,7 +270,7 @@ describe('handleRemoveDevice', () => {
             expect(mocks.prepareRemoveDevice).not.toHaveBeenCalled();
         });
 
-        it('validates session entries both without redoAction and with matching guarded redoAction', () => {
+        it('requires guarded redoAction and rejects missing or mismatched redoAction in validateSessionEntry', () => {
             const action = { type: 'removeDevice', payload: { deviceId: 'd1' } } as const;
             const inverseAction = {
                 type: 'restoreDevice',
@@ -289,7 +289,7 @@ describe('handleRemoveDevice', () => {
                 },
             } as const;
 
-            expect(handleRemoveDevice.validateSessionEntry?.({ action, inverseAction })).toBe(true);
+            expect(handleRemoveDevice.validateSessionEntry?.({ action, inverseAction })).toBe(false);
             expect(
                 handleRemoveDevice.validateSessionEntry?.({
                     action,

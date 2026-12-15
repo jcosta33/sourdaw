@@ -2,7 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 
 import { bypassDevice } from '../../useCases/device/bypassDevice';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 function findDevice(deviceId: string) {
     return getTrackStoreState()
@@ -19,11 +19,9 @@ export const handleBypassDevice = createHandler<'bypassDevice'>({
                 return { status: 'conflict' };
             }
         }
-        const didWrite = bypassDevice(alpha.payload.deviceId, alpha.payload.bypassed);
-        if (!didWrite && alpha.payload.expectedBypassed !== undefined) {
-            return { status: 'conflict' };
-        }
-        return toHandlerExecutionResult(didWrite);
+        return toGuardedHandlerExecutionResult(bypassDevice(alpha.payload.deviceId, alpha.payload.bypassed), {
+            guarded: alpha.payload.expectedBypassed !== undefined,
+        });
     },
     isNoop: (action) => {
         const device = findDevice(action.payload.deviceId);

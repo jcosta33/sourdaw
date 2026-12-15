@@ -86,10 +86,7 @@ function isValidExpectedPlacements(value: unknown): boolean {
 }
 
 function drawClipExpectedPlacementsMatch(action: DrawClipActionPayload, inverse: DiscardDrawnClipPayload): boolean {
-    if (inverse.expectedPlacements === undefined) {
-        return true;
-    }
-    if (!isValidExpectedPlacements(inverse.expectedPlacements)) {
+    if (inverse.expectedPlacements === undefined || !isValidExpectedPlacements(inverse.expectedPlacements)) {
         return false;
     }
     const insertDuration = action.endBeat - action.startBeat;
@@ -206,7 +203,6 @@ export function isMoveClipsSessionEntry(entry: HandlerSessionActionEntry): boole
         (restored) => requestedClipIds.has(restored.clipId) && isValidMoveTarget(restored)
     );
     return (
-        movedValid &&
-        (inverse.expectedPlacements === undefined || isValidExpectedPlacements(inverse.expectedPlacements))
+        movedValid && inverse.expectedPlacements !== undefined && isValidExpectedPlacements(inverse.expectedPlacements)
     );
 }

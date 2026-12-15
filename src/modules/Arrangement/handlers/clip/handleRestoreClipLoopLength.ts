@@ -2,7 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { restoreClipLoopLength } from '../../useCases/clipLoop/restoreClipLoopLength';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import {
     clipLoopLengthStatesMatch,
@@ -58,8 +58,9 @@ export const handleRestoreClipLoopLength = createHandler<'restoreClipLoopLength'
             return { status: 'no-write' };
         }
         const replacement = action.payload.replacement;
-        return toHandlerExecutionResult(
-            restoreClipLoopLength(action.payload.clipId, replacement.present ? replacement.value : undefined)
+        return toGuardedHandlerExecutionResult(
+            restoreClipLoopLength(action.payload.clipId, replacement.present ? replacement.value : undefined),
+            { guarded: true }
         );
     },
     describe: () => ({ label: 'Restore clip loop length', inverseAction: null }),

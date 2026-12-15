@@ -283,7 +283,7 @@ describe('isMoveClipsSessionEntry', () => {
         expect(isMoveClipsSessionEntry(validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }]))).toBe(
             true
         );
-        expect(isMoveClipsSessionEntry(validEntry(undefined))).toBe(true);
+        expect(isMoveClipsSessionEntry(validEntry(undefined))).toBe(false);
         expect(isMoveClipsSessionEntry(withRawExpectedPlacements(validEntry(), 'not-an-array'))).toBe(false);
         expect(isMoveClipsSessionEntry(validEntry([{ clipId: '', trackId: 't2', startBeat: 6, endBeat: 10 }]))).toBe(
             false
@@ -350,7 +350,7 @@ describe('isDrawClipSessionEntry', () => {
                 ])
             )
         ).toBe(true);
-        expect(isDrawClipSessionEntry(validDrawEntry(undefined))).toBe(true);
+        expect(isDrawClipSessionEntry(validDrawEntry(undefined))).toBe(false);
         expect(
             isDrawClipSessionEntry(
                 validDrawEntry([

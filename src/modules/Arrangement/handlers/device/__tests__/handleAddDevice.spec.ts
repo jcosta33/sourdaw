@@ -687,4 +687,56 @@ describe('handleAddDevice', () => {
         expect(handleAddDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
         expect(mocks.writeDeviceToProject).not.toHaveBeenCalled();
     });
+
+    it('guards inverseAction with expectedFrozen and returns conflict when guarded writeDeviceToProject returns null', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+
+        const desc = handleAddDevice.describe({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'removeDevice',
+            payload: {
+                deviceId: 'd-new',
+                expectedTrackId: 't1',
+                expectedDeviceIds: [],
+                expectedFrozen: false,
+            },
+        });
+
+        // Guarded addDevice (expectedDeviceIds / expectedFrozen / afterDeviceId) whose writer returns null
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'vca', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        mocks.writeDeviceToProject.mockReturnValue(null);
+
+        expect(
+            handleAddDevice.execute({
+                type: 'addDevice',
+                payload: {
+                    trackId: 't1',
+                    deviceType: 'builtin-eq',
+                    deviceId: 'd-new',
+                    expectedDeviceIds: ['d-existing'],
+                    expectedFrozen: false,
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handleAddDevice.execute({
+                type: 'addDevice',
+                payload: {
+                    trackId: 't1',
+                    deviceType: 'builtin-eq',
+                    deviceId: 'd-new',
+                    afterDeviceId: 'd-existing',
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+    });
 });

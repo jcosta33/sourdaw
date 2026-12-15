@@ -2,7 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 
 import { setClipLoop } from '../../useCases/clipLoop/setClipLoop';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 type ClipLoopState = { present: boolean; enabled: boolean };
 
@@ -31,7 +31,12 @@ export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
         // the call — and the enable restamp — it always did; `null` records a
         // captured clip that carried no anchor and removes any key the forward
         // action minted; a value puts the captured anchor back (#5198).
-        return toHandlerExecutionResult(setClipLoop(action.payload.clipId, enabled, replacement.loopOriginBeat));
+        return toGuardedHandlerExecutionResult(
+            setClipLoop(action.payload.clipId, enabled, replacement.loopOriginBeat),
+            {
+                guarded: true,
+            }
+        );
     },
     describe: () => ({ label: 'Restore clip loop state', inverseAction: null }),
     isNoop: (action) => {
