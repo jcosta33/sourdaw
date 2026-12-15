@@ -10,6 +10,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type Track, trackStore } from '../../../stores/trackStore';
 import { addMidiFx } from '../../../useCases/device/addMidiFx';
+import { updateMidiFxParam as updateMidiFxParamUseCase } from '../../../useCases/device/updateMidiFxParam';
 import { handleAddMidiFx } from '../handleAddMidiFx';
 import { handleBypassMidiFx } from '../handleBypassMidiFx';
 import { handleRemoveMidiFx } from '../handleRemoveMidiFx';
@@ -1175,5 +1176,206 @@ describe('midiFxHandlers', () => {
                 actionIndex: 2,
             })
         ).toBe(false);
+    });
+
+    it('rejects adding MIDI FX when fxId collides with prior clip, alternative, or restoreTracks batch actions', () => {
+        trackStore.set({
+            tracks: [
+                { ...baseTrack, id: 'track-1', midiFx: [] },
+                { ...baseTrack, id: 'track-2', name: 'Track 2', midiFx: [] },
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const clipBatch: AppAction[] = [
+            {
+                type: 'addClip',
+                payload: { id: 'clip-batch', trackId: 'track-2', startBeat: 0, endBeat: 4, name: 'Clip' },
+            },
+            { type: 'addMidiFx', payload: { trackId: 'track-1', fxType: 'velocity', fxId: 'clip-batch' } },
+        ];
+        expect(
+            handleAddMidiFx.validate?.(clipBatch[1] as Extract<AppAction, { type: 'addMidiFx' }>, {
+                actions: clipBatch,
+                actionIndex: 1,
+            })
+        ).toBe(false);
+
+        const altBatch: AppAction[] = [
+            {
+                type: 'createTrackAlternative',
+                payload: { trackId: 'track-2', name: 'Alt 2', duplicateActive: false, alternativeId: 'alt-batch' },
+            },
+            { type: 'addMidiFx', payload: { trackId: 'track-1', fxType: 'velocity', fxId: 'alt-batch' } },
+        ];
+        expect(
+            handleAddMidiFx.validate?.(altBatch[1] as Extract<AppAction, { type: 'addMidiFx' }>, {
+                actions: altBatch,
+                actionIndex: 1,
+            })
+        ).toBe(false);
+
+        const restoredTrackSnapshot = {
+            ...baseTrack,
+            id: 'track-3',
+            name: 'Restored Track',
+            midiFx: [
+                {
+                    id: 'fx-restored-track',
+                    name: 'Arpeggiator',
+                    type: 'arp' as const,
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+            devices: [
+                {
+                    id: 'dev-restored-track',
+                    name: 'Synth',
+                    type: 'builtin-synth',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+            clips: [
+                {
+                    id: 'clip-restored-track',
+                    trackId: 'track-3',
+                    name: 'Restored Clip',
+                    startBeat: 0,
+                    endBeat: 4,
+                    type: 'midi' as const,
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#00ff00',
+                    locked: false,
+                    muted: false,
+                },
+            ],
+        };
+
+        for (const collidingId of [
+            'track-3',
+            'fx-restored-track',
+            'dev-restored-track',
+            'clip-restored-track',
+        ] as const) {
+            const restoreBatch: AppAction[] = [
+                {
+                    type: 'restoreTracks',
+                    payload: {
+                        restores: [
+                            {
+                                trackId: 'track-3',
+                                trackSnapshot: restoredTrackSnapshot,
+                                trackName: 'Restored Track',
+                                trackKind: 'midi',
+                                trackGain: 0.8,
+                                trackParentId: null,
+                                trackIndex: 2,
+                                wasSelected: false,
+                                routingPatches: [],
+                                automationLaneSnapshots: [],
+                                clipSatellites: [],
+                                midiNotesByClipId: {},
+                                midiCcByClipId: {},
+                                midiPitchBendByClipId: {},
+                                takeLaneSnapshots: [],
+                                sidechainRouteSnapshots: [],
+                                ownedModulatorSnapshots: [],
+                                incomingModulationMappingSnapshots: [],
+                            },
+                        ],
+                    },
+                },
+                { type: 'addMidiFx', payload: { trackId: 'track-1', fxType: 'velocity', fxId: collidingId } },
+            ];
+            expect(
+                handleAddMidiFx.validate?.(restoreBatch[1] as Extract<AppAction, { type: 'addMidiFx' }>, {
+                    actions: restoreBatch,
+                    actionIndex: 1,
+                })
+            ).toBe(false);
+        }
+    });
+
+    it('rejects non-finite parameter values in updateMidiFxParam use case and handleUpdateMidiFxParam.execute', () => {
+        const snapshot = structuredClone(trackStore.value);
+        for (const badValue of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+            expect(
+                updateMidiFxParamUseCase({ trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: badValue })
+            ).toBe(false);
+            expect(trackStore.value).toEqual(snapshot);
+
+            expect(
+                handleUpdateMidiFxParam.execute({
+                    type: 'updateMidiFxParam',
+                    payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: badValue },
+                })
+            ).toEqual({ status: 'no-write' });
+            expect(trackStore.value).toEqual(snapshot);
+        }
+        expect(updateMidiFxParam).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-finite restore parameterValues and malformed restore.fx in handleAddMidiFx and addMidiFx', () => {
+        const snapshot = structuredClone(trackStore.value);
+
+        for (const badValue of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+            const badRestoreAction: Extract<AppAction, { type: 'addMidiFx' }> = {
+                type: 'addMidiFx',
+                payload: {
+                    trackId: 'track-1',
+                    fxType: 'velocity',
+                    restore: {
+                        fx: {
+                            id: 'fx-bad-param',
+                            name: 'Velocity',
+                            type: 'velocity',
+                            bypassed: false,
+                            parameterValues: { scale: badValue },
+                        },
+                        atIndex: 0,
+                    },
+                },
+            };
+
+            expect(handleAddMidiFx.validate?.(badRestoreAction)).toBe(false);
+            expect(handleAddMidiFx.execute(badRestoreAction)).toEqual({ status: 'conflict' });
+            expect(trackStore.value).toEqual(snapshot);
+
+            expect(
+                addMidiFx('track-1', 'velocity', 'Velocity', {
+                    fxId: 'fx-nan',
+                    parameterValues: { scale: badValue },
+                })
+            ).toBe(false);
+            expect(trackStore.value).toEqual(snapshot);
+        }
+
+        const malformedRestoreAction = {
+            type: 'addMidiFx',
+            payload: {
+                trackId: 'track-1',
+                fxType: 'velocity',
+                restore: {
+                    fx: {
+                        id: 'fx-malformed',
+                        name: 123 as unknown as string,
+                        type: 'velocity',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                    atIndex: 0,
+                },
+            },
+        } as Extract<AppAction, { type: 'addMidiFx' }>;
+
+        expect(handleAddMidiFx.validate?.(malformedRestoreAction)).toBe(false);
+        expect(handleAddMidiFx.execute(malformedRestoreAction)).toEqual({ status: 'conflict' });
+        expect(trackStore.value).toEqual(snapshot);
+        expect(addMidiFxToStrip).not.toHaveBeenCalled();
     });
 });

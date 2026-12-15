@@ -111,6 +111,9 @@ export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
             transient,
             deleteParameter,
         }: UpdateMidiFxParamInput): boolean {
+            if (!Number.isFinite(value)) {
+                return false;
+            }
             const targetFx = findEligibleMidiFx(trackId, fxId);
             if (!targetFx) {
                 return false;

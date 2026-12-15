@@ -93,12 +93,19 @@ function insertMidiFxOnTrack({
     return { ...currentTrack, midiFx: nextMidiFx };
 }
 
+function hasValidParameterValues(values: Readonly<Record<string, number>> | undefined): boolean {
+    return values === undefined || Object.values(values).every((v) => typeof v === 'number' && Number.isFinite(v));
+}
+
 export function addMidiFx(
     trackId: string,
     fxType: MidiFxTypeSnapshot,
     name?: string,
     options?: AddMidiFxOptions
 ): boolean {
+    if (!hasValidParameterValues(options?.parameterValues)) {
+        return false;
+    }
     const track = getTrackById(trackId);
     if (!track || !getTrackEligibility(track.kind).acceptsMidiFxAdd || track.kind !== 'midi') {
         return false;

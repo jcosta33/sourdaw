@@ -267,6 +267,9 @@ export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
         if (hasParamGuards(action) && !paramGuardsMatch(action)) {
             return { status: 'conflict' };
         }
+        if (!Number.isFinite(action.payload.value)) {
+            return { status: 'no-write' };
+        }
         const written = updateMidiFxParam({
             trackId: action.payload.trackId,
             fxId: action.payload.fxId,

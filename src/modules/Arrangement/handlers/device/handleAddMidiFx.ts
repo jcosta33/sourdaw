@@ -26,10 +26,12 @@ function isValidRestoreForTrack(action: AddMidiFxAction, track: Track): boolean 
     if (!restore) {
         return true;
     }
+    if (!isValidMidiFxSnapshot(restore.fx)) {
+        return false;
+    }
     const existingLength = track.midiFx.length;
     return (
         restore.fx.type === action.payload.fxType &&
-        restore.fx.id.length > 0 &&
         Number.isSafeInteger(restore.atIndex) &&
         restore.atIndex >= 0 &&
         restore.atIndex <= existingLength &&
