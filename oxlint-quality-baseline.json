@@ -829,11 +829,6 @@
             "count": 5
         }
     },
-    "scripts/prContract.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        }
-    },
     "scripts/prValidationScope.ts": {
         "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
@@ -956,7 +951,7 @@
             "count": 2
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 19
+            "count": 16
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 4
@@ -5376,11 +5371,6 @@
     },
     "src/modules/Arrangement/handlers/device/handleBypassDevice.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/device/handleLoadExternalPlugin.ts": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -15159,14 +15149,6 @@
             "count": 1
         }
     },
-    "src/modules/PluginHost/useCases/pluginLifecycle/activateExternalPlugin.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/PluginHost/useCases/pluginLifecycle/forgetPluginInstance.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2
@@ -16333,11 +16315,6 @@
         },
         "vitest/expect-expect": {
             "count": 9
-        }
-    },
-    "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/SampleLibrary/repositories/libraryPersistence/requestPermission.ts": {

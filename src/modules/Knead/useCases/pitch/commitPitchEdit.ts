@@ -2,8 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { resolveEligibleClipWriteTarget } from '#/modules/Arrangement/stores';
 import { commitPitchEdit as renderPitchEdit } from '#/modules/AudioEngine/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
+import { digest } from '#/utils/canonicalDigest';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { basename_from_path } from '#/utils/path-basename';
 
 import { type PitchContourSnapshot, type PitchEditSegmentSnapshot } from '../../events/kneadAppActions';
 import { clearClipPitchAnalysis } from '../clearClipPitchAnalysis';
@@ -34,16 +35,36 @@ export type CommitPitchEditInput = {
  */
 const PITCH_EDIT_OUTPUT_ROOT = 'pitch-edits';
 
-/**
- * The native output path for one commit. The clip id disambiguates sources
- * that share a file name, so two clips' renders never overwrite each other,
- * and the `_pitch` suffix accumulates one segment per commit so successive
- * commits get distinct paths and an undone commit's render is never
- * overwritten by the next one.
- */
-function pitchEditOutputAudioPath(clipId: string, sourceFileId: string): string {
-    const sourceStem = basename_from_path(sourceFileId).replace(/\.wav$/i, '');
-    return `${PITCH_EDIT_OUTPUT_ROOT}/${clipId}/${sourceStem}_pitch.wav`;
+function pitchEditOutputAudioPath({
+    projectId,
+    clipId,
+    sourceFileId,
+    sourceAudioBufferId,
+    segments,
+    contour,
+    retuneSpeedMs,
+    formantPreserve,
+}: CommitPitchEditInput & {
+    projectId: string;
+    sourceFileId: string;
+    sourceAudioBufferId: string | undefined;
+}): string {
+    const identity = digest({
+        projectId,
+        clipId,
+        sourceFileId,
+        sourceAudioBufferId: sourceAudioBufferId ?? null,
+        segments,
+        contour: {
+            points: contour.points,
+            sample_rate: contour.sample_rate,
+            hop_size: contour.hop_size,
+            algorithm: contour.algorithm ?? null,
+        },
+        retuneSpeedMs,
+        formantPreserve,
+    });
+    return `${PITCH_EDIT_OUTPUT_ROOT}/v2/${identity}.wav`;
 }
 
 /**
@@ -70,6 +91,14 @@ export async function commitPitchEdit({
         return undefined;
     }
 
+    const projectId = getSettledProjectId();
+    if (!projectId) {
+        const error = new Error('Cannot commit pitch edit without a settled project identity');
+        logger.error(error);
+        notifyUser('Failed to commit pitch edit', 'error');
+        throw error;
+    }
+
     const operations = kneadClipOperations.read('commitPitchEdit');
     const rootIdentity = operations.captureRootIdentity();
     const originalFileId = targetClip.fileId;
@@ -83,11 +112,14 @@ export async function commitPitchEdit({
             current.audioBufferId === originalAudioBufferId
         );
     }
-    const outputAudioPath = pitchEditOutputAudioPath(clipId, originalFileId);
-    // Derived from the output path rather than randomly generated: this runs inside
-    // a replicated action, where a fresh uuid would differ per peer. The path is a
-    // pure function of the clip and its current file, so every peer replaying the
-    // action derives the same id.
+    const renderInput = { segments, contour, retuneSpeedMs, formantPreserve };
+    const outputAudioPath = pitchEditOutputAudioPath({
+        projectId,
+        clipId,
+        sourceFileId: originalFileId,
+        sourceAudioBufferId: originalAudioBufferId,
+        ...renderInput,
+    });
     const outputAudioBufferId = `audio-pitch:${outputAudioPath}`;
 
     // Audit CC-10 — both writes below happen after `await renderPitchEdit`, by
@@ -104,10 +136,7 @@ export async function commitPitchEdit({
             outputAudioPath,
             outputAudioBufferId,
             audioBufferId: originalAudioBufferId,
-            segments,
-            contour,
-            retuneSpeedMs,
-            formantPreserve,
+            ...renderInput,
         });
         renderFinished = true;
         if (!sourceIsCurrent()) {
@@ -136,9 +165,7 @@ export async function commitPitchEdit({
         // and left standing over freshly baked audio they would apply the same
         // shift a second time. Only on success — the catch path rethrows before
         // this point and keeps the edit intact and re-committable.
-        scope(() => {
-            clearClipPitchAnalysis(clipId);
-        });
+        scope(() => clearClipPitchAnalysis(clipId));
         return undefined;
     } catch (error) {
         if (!renderFinished && !sourceIsCurrent()) {

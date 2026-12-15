@@ -1,4 +1,5 @@
 use crate::events::EventSink;
+use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::ui_thread::{
     call_on_ui_thread, call_on_ui_thread_within, LentRef, UiThread, UiThreadError,
 };
@@ -1186,6 +1187,12 @@ pub struct LatencyChange {
 pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
     name: String,
     wrapper: UnsafeCell<Runtime>,
+    /// Runtime-only provenance, shared with the replacement owner when a
+    /// dormant runtime is moved into the engine.
+    pub(crate) reload_receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
+    // State writes can outlive unload or a newer write's admission. Only the
+    // latest turn may publish state provenance or its parameter snapshot.
+    restore_ticket: AtomicU64,
     access_state: AtomicU8,
     lifecycle: PluginRuntimeLifecycle,
     non_rt_control_lock: Mutex<()>,
@@ -1296,6 +1303,8 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         Self {
             name,
             wrapper: UnsafeCell::new(wrapper),
+            reload_receipt: None,
+            restore_ticket: AtomicU64::new(0),
             access_state: AtomicU8::new(PLUGIN_ACCESS_IDLE),
             lifecycle: PluginRuntimeLifecycle::new(),
             non_rt_control_lock: Mutex::new(()),
@@ -1614,24 +1623,39 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         })
     }
 
+    pub(crate) fn begin_state_restore(&self) -> u64 {
+        self.restore_ticket
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1)
+    }
+
+    pub(crate) fn state_restore_is_current(&self, ticket: u64) -> bool {
+        self.restore_ticket.load(Ordering::Acquire) == ticket
+            && self.ensure_active_lifecycle().is_ok()
+    }
+
     /// Restore a plugin state chunk and invalidate any queued host parameter
     /// writes that predate it, for both the processor and the editor.
     ///
     /// A failed `plugin.set_state` leaves both queues intact because the plugin
     /// continues running on its previous state.
-    pub fn set_state_invalidating_pending_parameters(
+    pub(crate) fn set_state_invalidating_pending_parameters(
         &self,
         timeout: Duration,
         plugin_state: &[u8],
-    ) -> Result<Vec<PluginParameter>, PluginControlError<PluginError>> {
+        admit: impl FnOnce() -> bool,
+    ) -> Result<Option<Vec<PluginParameter>>, PluginControlError<PluginError>> {
         let _non_rt_control_guard = self.lock_non_rt_control()?;
         self.ensure_active_lifecycle()?;
 
         self.with_control_locked(timeout, |plugin| {
+            if !admit() {
+                return Ok(None);
+            }
             plugin.set_state(plugin_state)?;
             self.pending_parameters.clear();
             self.editor_parameter_writes.clear();
-            Ok(plugin.get_parameters())
+            Ok(Some(plugin.get_parameters()))
         })
     }
 
@@ -3004,8 +3028,13 @@ mod tests {
 
         let restored_chunk = encode_editor_state_chunk(&[(3, 0.4), (7, 0.6)]);
         let restored_params = shared
-            .set_state_invalidating_pending_parameters(Duration::from_millis(50), &restored_chunk)
-            .expect("state restore succeeds");
+            .set_state_invalidating_pending_parameters(
+                Duration::from_millis(50),
+                &restored_chunk,
+                || true,
+            )
+            .expect("state restore succeeds")
+            .expect("the restore is admitted");
         assert_eq!(
             restored_params
                 .iter()
@@ -3056,8 +3085,13 @@ mod tests {
 
         let restored_chunk = encode_editor_state_chunk(&[(3, 0.4), (7, 0.6)]);
         shared
-            .set_state_invalidating_pending_parameters(Duration::from_millis(50), &restored_chunk)
-            .expect("state restore succeeds");
+            .set_state_invalidating_pending_parameters(
+                Duration::from_millis(50),
+                &restored_chunk,
+                || true,
+            )
+            .expect("state restore succeeds")
+            .expect("the restore is admitted");
 
         shared
             .enqueue_parameter(7, 0.15)
@@ -3109,8 +3143,13 @@ mod tests {
 
         let restored_chunk = encode_editor_state_chunk(&[(3, 0.4)]);
         shared
-            .set_state_invalidating_pending_parameters(Duration::from_millis(50), &restored_chunk)
-            .expect("state restore succeeds");
+            .set_state_invalidating_pending_parameters(
+                Duration::from_millis(50),
+                &restored_chunk,
+                || true,
+            )
+            .expect("state restore succeeds")
+            .expect("the restore is admitted");
 
         shared
             .with_process(|_, _| {
@@ -3171,7 +3210,11 @@ mod tests {
 
         let rejected_chunk = encode_editor_state_chunk(&[(3, 0.4)]);
         let error = shared
-            .set_state_invalidating_pending_parameters(Duration::from_millis(50), &rejected_chunk)
+            .set_state_invalidating_pending_parameters(
+                Duration::from_millis(50),
+                &rejected_chunk,
+                || true,
+            )
             .expect_err("refused state restore must return an error");
         assert!(
             matches!(
