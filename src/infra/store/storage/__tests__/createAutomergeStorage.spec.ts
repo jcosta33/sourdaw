@@ -695,7 +695,7 @@ describe('createAutomergeStorage', () => {
             hasDoc: () => true,
             mutateDoc: ({ changeFn }) => {
                 if (conflictNext) {
-                    doc.state = { tempo: 110, loopEnd: 16, metronome: true };
+                    doc.state = { tempo: 110, loopEnd: 16, metronome: false };
                     throw new AutomergeStorageWriteConflictError('conflict');
                 }
                 changeFn(doc);
@@ -719,13 +719,14 @@ describe('createAutomergeStorage', () => {
                 conflictNext = true;
                 try {
                     const tx3 = runWithAutomergeStorageTransaction(undefined, () => {
-                        storage.set({ tempo: 110, loopEnd: 16, metronome: true });
+                        storage.set({ tempo: 110, loopEnd: 16, metronome: false });
                     });
                     tx3.commit();
                 } catch (error) {
                     conflictError = error;
                 } finally {
                     conflictNext = false;
+                    doc.state = { tempo: 110, loopEnd: 16, metronome: true };
                 }
             }
             return value;
@@ -915,6 +916,63 @@ describe('createAutomergeStorage', () => {
 
         tx1.commit();
         expect(doc.state).toEqual({ tempo: 140, loopEnd: 8 });
+    });
+
+    it('preserves a pending write matching a hydrateMissing field without overwriting peer fields after absent-slot hydrate', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { tempo: 110, loopEnd: 8 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { tempo: number; loopEnd: number; peerAdded?: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            hydrateMissing: () => ({ tempo: 120, loopEnd: 4 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, loopEnd: 8 });
+        });
+        delete doc.state;
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ tempo: 120, loopEnd: 8 });
+
+        doc.state = { tempo: 99, loopEnd: 4, peerAdded: 42 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ tempo: 120, loopEnd: 8, peerAdded: 42 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ tempo: 120, loopEnd: 8, peerAdded: 42 });
+        expect(storage.get()).toEqual({ tempo: 120, loopEnd: 8, peerAdded: 42 });
+    });
+
+    it('preserves a pending write matching a hydrateMissing field on direct commit after absent-slot hydrate and peer population', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { tempo: 110, loopEnd: 8 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { tempo: number; loopEnd: number; peerAdded?: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            hydrateMissing: () => ({ tempo: 120, loopEnd: 4 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, loopEnd: 8 });
+        });
+        delete doc.state;
+        expect(storage.hydrate?.()).toBe(true);
+
+        doc.state = { tempo: 99, loopEnd: 4, peerAdded: 42 };
+        tx1.commit();
+
+        expect(doc.state).toEqual({ tempo: 120, loopEnd: 8, peerAdded: 42 });
+        expect(storage.get()).toEqual({ tempo: 120, loopEnd: 8, peerAdded: 42 });
     });
 
     it('does not overwrite a remaining pending write local runtime state during commit rebase without preserveLocalRuntimeStateOnRecompute', () => {
@@ -1182,6 +1240,41 @@ describe('createAutomergeStorage', () => {
         expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42 });
     });
 
+    it('preserves a toCrdt open pending write created over an absent slot across hydrate when a peer populates the slot', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {},
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b?: number; peerAdded?: number; playing: boolean };
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            toCrdt: ({ a, b, peerAdded }) => {
+                const durable: Partial<TestType> = { a };
+                if (b !== undefined) {
+                    durable.b = b;
+                }
+                if (peerAdded !== undefined) {
+                    durable.peerAdded = peerAdded;
+                }
+                return durable;
+            },
+            fromCrdt: (value) => ({ ...value, playing: false }),
+        });
+
+        expect(storage.hydrate?.()).toBe(false);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, playing: true });
+        });
+
+        doc.state = { a: 1, b: 99, peerAdded: 42 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42, playing: false });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, peerAdded: 42 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42, playing: false });
+    });
+
     it('replays a known-null-base pending created over an absent slot across subsequent commits', () => {
         const { doc, port } = createTestPort({
             initialDoc: {},
@@ -1208,6 +1301,41 @@ describe('createAutomergeStorage', () => {
         tx1.commit();
         expect(doc.state).toEqual({ a: 2, b: 99, peerAdded: 42 });
         expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42 });
+    });
+
+    it('preserves a toCrdt open pending write created over an absent slot across hydrate when a peer populates the slot', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {},
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b?: number; peerAdded?: number; playing: boolean };
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            toCrdt: ({ a, b, peerAdded }) => {
+                const durable: Partial<TestType> = { a };
+                if (b !== undefined) {
+                    durable.b = b;
+                }
+                if (peerAdded !== undefined) {
+                    durable.peerAdded = peerAdded;
+                }
+                return durable;
+            },
+            fromCrdt: (value) => ({ ...value, playing: false }),
+        });
+
+        expect(storage.hydrate?.()).toBe(false);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, playing: true });
+        });
+
+        doc.state = { a: 1, b: 99, peerAdded: 42 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42, playing: false });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, peerAdded: 42 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42, playing: false });
     });
 
     it('preserves baseValue and flushBaseUnknown when replay cannot run without toCrdt', () => {
@@ -1334,6 +1462,81 @@ describe('createAutomergeStorage', () => {
         txMid.commit();
         expect(doc.state).toEqual({ a: 2, b: 99, c: 9 });
         expect(storage.get()).toEqual({ a: 2, b: 99, c: 9 });
+    });
+
+    it('keeps an older open pending hidden behind a newer commit across hydrate while still rebasing it for commit', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 1 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 1 });
+        });
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 99, c: 1 });
+        });
+        tx2.commit();
+        expect(storage.get()).toEqual({ a: 1, b: 99, c: 1 });
+
+        doc.state = { a: 1, b: 99, c: 5 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ a: 1, b: 99, c: 5 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 5 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 5 });
+    });
+
+    it('keeps an older open pending hidden behind a newer commit across write conflict while still rebasing it for commit', () => {
+        const doc: TestDoc = {
+            state: { a: 1, b: 1, c: 1 },
+        };
+        let conflictNext = false;
+        const port: TestPort = {
+            getDoc: () => doc,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                if (conflictNext) {
+                    doc.state = { a: 1, b: 99, c: 5 };
+                    throw new AutomergeStorageWriteConflictError('conflict');
+                }
+                changeFn(doc);
+            },
+        };
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 1 });
+        });
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 99, c: 1 });
+        });
+        tx2.commit();
+        expect(storage.get()).toEqual({ a: 1, b: 99, c: 1 });
+
+        conflictNext = true;
+        const tx3 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 99, c: 3 });
+        });
+        expect(() => tx3.commit()).toThrow(AutomergeStorageWriteConflictError);
+        conflictNext = false;
+
+        expect(storage.get()).toEqual({ a: 1, b: 99, c: 5 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 5 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 5 });
     });
 
     it('commits same-document keys in one Automerge mutation', () => {

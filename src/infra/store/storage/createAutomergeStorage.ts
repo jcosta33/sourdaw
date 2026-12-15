@@ -2372,7 +2372,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
         rebaseRemainingPendingWrites({
             decoded,
-            fallbackBaseValue: committedCacheValue,
+            fallbackBaseValue: null,
             document,
             isCurrentAuthority,
             trustProvenanceBaseOnReplay: true,
@@ -2424,6 +2424,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         committedAuthorityDocument = document;
         committedCacheIsDeferred = false;
         forgetLastHydratedDocument();
+        const priorCommittedCacheRevision = committedCacheRevision;
         // The claim was refused, so it advances the visible authority baseline
         // only through the value it had captured. It did not publish a local
         // set and therefore cannot supersede owners authored after that set.
@@ -2435,7 +2436,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         const conflictAuthorityEpoch = acceptedAuthorityEpoch;
         rebaseRemainingPendingWrites({
             decoded,
-            fallbackBaseValue: projected,
+            fallbackBaseValue: null,
             document,
             excludePending: pending,
             isCurrentAuthority: () =>
@@ -2443,7 +2444,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 projectionGeneration === generation &&
                 acceptedAuthorityEpoch === conflictAuthorityEpoch,
             trustProvenanceBaseOnReplay: true,
-            shouldAdvanceRevision: () => true,
+            shouldAdvanceRevision: (candidate) => candidate.revision > priorCommittedCacheRevision,
         });
     };
 
@@ -2517,7 +2518,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             projectionGeneration === generation && acceptedAuthorityEpoch === authorityEpoch;
         rebaseRemainingPendingWrites({
             decoded,
-            fallbackBaseValue: projected,
+            fallbackBaseValue: null,
             document,
             isCurrentAuthority,
             trustProvenanceBaseOnReplay: true,
@@ -3237,58 +3238,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 }
 
                 const localSeed = cachedValue;
+                const priorCommittedCacheRevision = committedCacheRevision;
                 const authorityRevision = ++nextRevision;
+                let inboundPurpose: 'baseline' | 'visible' = 'visible';
                 if (visiblePending) {
-                    const acceptedBaseline = keepLocalRuntimeState(
-                        guardInboundValue(mergePartialAuthority(localSeed, crdtData), 'baseline'),
-                        localSeed,
-                        options
-                    );
-                    if (!isCurrentProjection()) {
-                        return false;
-                    }
-                    committedCacheValue = acceptedBaseline;
-                    committedAuthorityDocument = doc;
-                    committedCacheIsDeferred = false;
-                    committedCacheRevision = authorityRevision;
-                    committedSetRevision = committedCacheRevision;
-                    absencePresentation = 'default';
-                    acceptedAuthorityEpoch += 1;
-
-                    const visibleProjectionEpoch = acceptedAuthorityEpoch;
-                    const isCurrentVisibleProjection = (): boolean =>
-                        projectionGeneration === generation && acceptedAuthorityEpoch === visibleProjectionEpoch;
-                    const activePendings = selectActivePendingWrites(
-                        pendingWritesByOwner.values(),
-                        priorCommittedSetRevision
-                    );
-
-                    runPendingWritesRebase({
-                        activePendings,
-                        authority: {
-                            kind: 'present',
-                            authorityValue: crdtData,
-                            rawValueCount: rawValues.length,
-                            document: doc,
-                        },
-                        document: doc,
-                        isCurrentAuthority: isCurrentVisibleProjection,
-                        projectLocalState: (authorityValue, localValue) =>
-                            keepLocalRuntimeState(authorityValue, localValue, options),
-                        trustProvenanceBaseOnReplay: false,
-                        shouldAdvanceRevision: () => true,
-                    });
-                    if (!isCurrentVisibleProjection()) {
-                        return false;
-                    }
-                    recomputeCachedValue();
-                    lastHydratedJson = incomingJson;
-                    lastHydratedHeads = headsKey;
-                    return true;
+                    inboundPurpose = 'baseline';
                 }
-
                 const acceptedValue = keepLocalRuntimeState(
-                    guardInboundValue(mergePartialAuthority(localSeed, crdtData), 'visible'),
+                    guardInboundValue(mergePartialAuthority(localSeed, crdtData), inboundPurpose),
                     localSeed,
                     options
                 );
@@ -3325,7 +3282,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         projectLocalState: (authorityValue, localValue) =>
                             keepLocalRuntimeState(authorityValue, localValue, options),
                         trustProvenanceBaseOnReplay: false,
-                        shouldAdvanceRevision: () => true,
+                        shouldAdvanceRevision: (candidate) => candidate.revision > priorCommittedCacheRevision,
                     });
                     if (!isCurrentVisibleProjection()) {
                         return false;
@@ -3349,6 +3306,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     pendingWritesByOwner.values(),
                     priorCommittedSetRevision
                 );
+                const priorCommittedCacheRevision = committedCacheRevision;
                 const authorityRevision = ++nextRevision;
                 let missingInboundPurpose: 'baseline' | 'visible' = 'visible';
                 if (initialActivePendings.length > 0) {
@@ -3388,14 +3346,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         activePendings,
                         authority: {
                             kind: 'absent',
-                            fallbackBaseValue: missingValue,
+                            fallbackBaseValue: null,
                         },
                         document: doc,
                         isCurrentAuthority: isCurrentAbsentProjection,
                         projectLocalState: (authorityValue, localValue) =>
                             keepLocalRuntimeState(authorityValue, localValue, options),
                         trustProvenanceBaseOnReplay: false,
-                        shouldAdvanceRevision: () => true,
+                        shouldAdvanceRevision: (candidate) => candidate.revision > priorCommittedCacheRevision,
                     });
                     if (!isCurrentAbsentProjection()) {
                         return false;

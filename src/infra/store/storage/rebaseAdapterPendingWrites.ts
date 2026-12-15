@@ -172,7 +172,10 @@ function computeFieldRebase<TData, TWriteMetadata>(input: {
     const trustedBaseValue = pending.flushBaseUnknown ? null : pending.baseValue;
     const replayBaseValue = context.trustProvenanceBaseOnReplay ? pending.baseValue : trustedBaseValue;
     const allowNullBase =
-        context.trustProvenanceBaseOnReplay && pending.baseValue === null && !pending.flushBaseUnknown;
+        pending.baseValue === null &&
+        !pending.flushBaseUnknown &&
+        pending.baseDocumentPresence !== undefined &&
+        pending.baseDocumentPresence.slot === undefined;
     const projectedFlushValue = projectPendingFlush({
         ...sides,
         key: context.key,
