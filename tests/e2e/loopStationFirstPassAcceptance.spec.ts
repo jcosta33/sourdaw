@@ -378,7 +378,9 @@ async function attachAudioWitness(
                                 }
                             }
                             if (probe.ringReceipt && message?.type === 'start') {
-                                if (onset) onset.recorderStart = readLatency();
+                                if (onset) {
+                                    onset.recorderStart = readLatency();
+                                }
                                 probe.ringReceipt.start = message;
                             }
                             if (probe.ringReceipt && message?.type === 'stop') {
@@ -846,7 +848,9 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         function onsetEvidence() {
             try {
                 const onset = (window as WitnessWindow).__onsetReceipt;
-                if (!onset) return { status: 'missing' as const };
+                if (!onset) {
+                    return { status: 'missing' as const };
+                }
                 const started = onset.starts[0];
                 const candidates = onset.buffers.filter((buffer) => buffer !== started?.buffer);
                 function spans(buffer: AudioBuffer) {
@@ -863,19 +867,32 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     const found: { from: number; until: number; left: number; right: number }[] = [];
                     let span: (typeof found)[number] | undefined;
                     for (let frame = 0; frame < period; frame++) {
-                        const l = left[frame] ?? 0;
-                        const r = right[frame] ?? 0;
-                        if (Math.abs(l) < 0.001 && Math.abs(r) < 0.001) {
+                        const leftSample = left[frame] ?? 0;
+                        const rightSample = right[frame] ?? 0;
+                        if (Math.abs(leftSample) < 0.001 && Math.abs(rightSample) < 0.001) {
                             span = undefined;
                             continue;
                         }
                         if (!span) {
-                            span = { from: frame, until: frame, left: l, right: r };
+                            span = { from: frame, until: frame, left: leftSample, right: rightSample };
                             found.push(span);
                         }
                         span.until = frame + 1;
                     }
                     return { status: 'available' as const, spans: found };
+                }
+                const candidate = candidates[0];
+                let rawReadCandidate:
+                    | { status: 'unique-shape-candidate'; pcm: ReturnType<typeof spans> }
+                    | { status: 'source-missing' | 'ambiguous' | 'missing'; count: number };
+                if (!started) {
+                    rawReadCandidate = { status: 'source-missing', count: candidates.length };
+                } else if (candidates.length === 1 && candidate) {
+                    rawReadCandidate = { status: 'unique-shape-candidate', pcm: spans(candidate) };
+                } else if (candidates.length) {
+                    rawReadCandidate = { status: 'ambiguous', count: candidates.length };
+                } else {
+                    rawReadCandidate = { status: 'missing', count: 0 };
                 }
                 return {
                     status: 'available' as const,
@@ -890,17 +907,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                               pcm: spans(started.buffer),
                           }
                         : null,
-                    rawReadCandidate:
-                        started && candidates.length === 1
-                            ? { status: 'unique-shape-candidate' as const, pcm: spans(candidates[0]!) }
-                            : {
-                                  status: !started
-                                      ? ('source-missing' as const)
-                                      : candidates.length
-                                        ? ('ambiguous' as const)
-                                        : ('missing' as const),
-                                  count: candidates.length,
-                              },
+                    rawReadCandidate,
                 };
             } catch (error) {
                 return { status: 'unavailable' as const, reason: String(error) };
@@ -911,10 +918,12 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             const reference = scan(4, start - rate, end + rate);
             const input = scan(2, start - rate, end);
             const output = scan(0, launch.frame, launch.frame + 2 * period);
-            let nativeFrameClock = null;
+            let nativeFrameClock: ReturnType<typeof snapshot>['nativeFrameClock'] | null = null;
             try {
                 const first = output[0];
-                if (first) nativeFrameClock = snapshot(first.from).nativeFrameClock;
+                if (first) {
+                    nativeFrameClock = snapshot(first.from).nativeFrameClock;
+                }
             } catch {
                 /* Optional evidence must not hide the measured outcome. */
             }
