@@ -242,6 +242,9 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
         const preferredPort = resolveNativeMidiPort(ports, preferredId);
         if (preferredPort) {
             setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
+            if (!isCurrentPortsTick(generation, tickSequence)) {
+                return;
+            }
             const selectPromise = selectMidiInputNative({
                 portIndex: preferredPort.portIndex,
                 portName: preferredPort.name,

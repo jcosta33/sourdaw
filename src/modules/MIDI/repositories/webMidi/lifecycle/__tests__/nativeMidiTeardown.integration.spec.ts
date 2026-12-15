@@ -1286,5 +1286,143 @@ describe('Native MIDI teardown lifecycle integration', () => {
             expect(harness.getState().selectedInputId).toBe('port-b');
             expect(localStorage.getItem(NATIVE_STORAGE_KEY)).toBe('port-b');
         });
+
+        it.each(['resolve', 'reject'] as const)(
+            'does not let a superseded selectMidiInput (%s) overwrite or warn after onPortsChangedTick restores preferredPort',
+            async (outcome) => {
+                localStorage.setItem(NATIVE_STORAGE_KEY, 'pref-id');
+                let capturedPortsHandler: DesktopEventHandler | undefined;
+
+                desktopInvokeMock.mockImplementation((command) => {
+                    if (command === 'list_midi_inputs') {
+                        return Promise.resolve([
+                            { index: 0, id: 'standin', name: 'StandIn' },
+                            { index: 1, id: 'other-id', name: 'Other' },
+                        ]);
+                    }
+                    if (command === 'open_midi_input') {
+                        return Promise.resolve('StandIn');
+                    }
+                    return Promise.resolve(undefined);
+                });
+                desktopListenMock.mockImplementation((event, handler) => {
+                    if (event === 'midi-ports-changed') {
+                        capturedPortsHandler = handler;
+                    }
+                    return Promise.resolve(() => {});
+                });
+
+                expect(await harness.initWebMidi({ onMidiMessage: vi.fn() })).toBe(true);
+                await vi.waitFor(() =>
+                    expect(desktopListenMock).toHaveBeenCalledWith('midi-ports-changed', expect.any(Function))
+                );
+
+                const staleSelectOpenDeferred = deferred<string>();
+                desktopInvokeMock.mockImplementation((command, args) => {
+                    if (command === 'list_midi_inputs') {
+                        return Promise.resolve([
+                            { index: 0, id: 'standin', name: 'StandIn' },
+                            { index: 1, id: 'other-id', name: 'Other' },
+                        ]);
+                    }
+                    if (command === 'open_midi_input') {
+                        if (args?.portIndex === 1) {
+                            return staleSelectOpenDeferred.promise;
+                        }
+                    }
+                    return Promise.resolve(undefined);
+                });
+
+                harness.selectMidiInput({ deviceId: 'other-id', onMidiMessage: vi.fn() });
+                await vi.waitFor(() =>
+                    expect(desktopInvokeMock).toHaveBeenCalledWith('open_midi_input', { portIndex: 1 })
+                );
+
+                desktopInvokeMock.mockImplementation((command) => {
+                    if (command === 'list_midi_inputs') {
+                        return Promise.resolve([
+                            { index: 0, id: 'standin', name: 'StandIn' },
+                            { index: 1, id: 'other-id', name: 'Other' },
+                            { index: 2, id: 'pref-id', name: 'Preferred' },
+                        ]);
+                    }
+                    if (command === 'open_midi_input') {
+                        return Promise.resolve('Preferred');
+                    }
+                    return Promise.resolve(undefined);
+                });
+
+                capturedPortsHandler?.({ event: 'midi-ports-changed', payload: null });
+                await vi.waitFor(() => expect(harness.webMidiStore.value?.selectedInputId).toBe('pref-id'));
+
+                harness.notificationEmitMock.mockClear();
+                harness.loggerWarnSpy.mockClear();
+
+                if (outcome === 'resolve') {
+                    staleSelectOpenDeferred.resolve('Other');
+                } else {
+                    staleSelectOpenDeferred.reject(new Error('MIDI input open was superseded before completion'));
+                }
+                await settleMacrotaskTurn();
+
+                expect(harness.webMidiStore.value?.selectedInputId).toBe('pref-id');
+                expect(harness.getState().selectedInputId).toBe('pref-id');
+                expect(localStorage.getItem(NATIVE_STORAGE_KEY)).toBe('pref-id');
+                expect(harness.notificationEmitMock).not.toHaveBeenCalled();
+                expect(harness.loggerWarnSpy).not.toHaveBeenCalled();
+            }
+        );
+
+        it('does not open preferredPort when a store subscriber synchronously destroys MIDI during onPortsChangedTick inputs publish', async () => {
+            localStorage.setItem(NATIVE_STORAGE_KEY, 'pref-id');
+            let capturedPortsHandler: DesktopEventHandler | undefined;
+
+            desktopInvokeMock.mockImplementation((command) => {
+                if (command === 'list_midi_inputs') {
+                    return Promise.resolve([{ index: 0, id: 'standin', name: 'StandIn' }]);
+                }
+                if (command === 'open_midi_input') {
+                    return Promise.resolve('StandIn');
+                }
+                return Promise.resolve(undefined);
+            });
+            desktopListenMock.mockImplementation((event, handler) => {
+                if (event === 'midi-ports-changed') {
+                    capturedPortsHandler = handler;
+                }
+                return Promise.resolve(() => {});
+            });
+
+            expect(await harness.initWebMidi({ onMidiMessage: vi.fn() })).toBe(true);
+            await vi.waitFor(() =>
+                expect(desktopListenMock).toHaveBeenCalledWith('midi-ports-changed', expect.any(Function))
+            );
+
+            desktopInvokeMock.mockClear();
+            desktopInvokeMock.mockImplementation((command) => {
+                if (command === 'list_midi_inputs') {
+                    return Promise.resolve([
+                        { index: 0, id: 'standin', name: 'StandIn' },
+                        { index: 1, id: 'pref-id', name: 'Preferred' },
+                    ]);
+                }
+                return Promise.resolve(undefined);
+            });
+
+            const unsubscribe = harness.webMidiStore.subscribe(() => {
+                if (harness.webMidiStore.value?.inputs.some((input) => input.id === 'pref-id')) {
+                    unsubscribe();
+                    teardownMidi(harness);
+                }
+            });
+
+            capturedPortsHandler?.({ event: 'midi-ports-changed', payload: null });
+            await vi.waitFor(() => expect(desktopInvokeMock).toHaveBeenCalledWith('list_midi_inputs'));
+            await settleMacrotaskTurn();
+
+            expect(desktopInvokeMock).not.toHaveBeenCalledWith('open_midi_input', expect.anything());
+            expect(harness.webMidiStore.value).toMatchObject({ inputs: [], selectedInputId: null });
+            expect(harness.getState()).toMatchObject({ inputs: [], selectedInputId: null });
+        });
     });
 });

@@ -30,6 +30,7 @@ type SelectMidiInputInput = {
 async function openNativePort({ deviceId, onMidiMessage }: SelectMidiInputInput): Promise<void> {
     webMidiRuntime.selectRequestGeneration += 1;
     const requestGeneration = webMidiRuntime.selectRequestGeneration;
+    let expectedSelectionGeneration: number | undefined;
 
     try {
         const port = (await listNativeMidiInputs()).find((entry) => entry.id === deviceId);
@@ -42,13 +43,22 @@ async function openNativePort({ deviceId, onMidiMessage }: SelectMidiInputInput)
             return;
         }
 
-        await selectMidiInputNative({ portIndex: port.portIndex, portName: port.name, onMidiMessage });
-        if (requestGeneration !== webMidiRuntime.selectRequestGeneration) {
+        const selectPromise = selectMidiInputNative({ portIndex: port.portIndex, portName: port.name, onMidiMessage });
+        expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
+        await selectPromise;
+        if (
+            requestGeneration !== webMidiRuntime.selectRequestGeneration ||
+            expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+        ) {
             return;
         }
         setState({ selectedInputId: deviceId }, { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME });
     } catch (error: unknown) {
-        if (requestGeneration !== webMidiRuntime.selectRequestGeneration) {
+        if (
+            requestGeneration !== webMidiRuntime.selectRequestGeneration ||
+            (expectedSelectionGeneration !== undefined &&
+                expectedSelectionGeneration !== webMidiRuntime.selectionGeneration)
+        ) {
             return;
         }
         logger.warn('[MIDI] Failed to open MIDI input:', error);
