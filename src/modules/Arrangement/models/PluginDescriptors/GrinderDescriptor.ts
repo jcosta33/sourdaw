@@ -97,6 +97,8 @@ const GRINDER_PARAMS: readonly PluginParamDef[] = [
     { id: 'limiterThreshold', label: 'Limiter', min: -12, max: 0, default: -0.3, unit: 'dB', step: 0.1 },
 ];
 
+const GRINDER_LATENCY_CHANGING_PARAMETERS = new Set(['channel', 'engineMode']);
+
 const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     id: 'grinder',
     name: 'Grinder',
@@ -104,26 +106,29 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
-    parameters: GRINDER_PARAMS.map((param) => ({
-        id: param.id,
-        deviceId: 'grinder',
-        name: param.label,
-        type: param.step === 1 ? 'int' : 'float',
-        value: param.default,
-        defaultValue: param.default,
-        minValue: param.min,
-        maxValue: param.max,
-        unit: param.unit,
-        scaling: param.scaling,
-        automatable: param.id !== 'channel' && param.id !== 'engineMode',
-        ...(['channel', 'engineMode'].includes(param.id)
-            ? {
-                  automationUnavailableReason:
-                      'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.',
-              }
-            : {}),
-        hasAutomation: false,
-    })),
+    parameters: GRINDER_PARAMS.map((param) => {
+        const latencyChangesWithParameter = GRINDER_LATENCY_CHANGING_PARAMETERS.has(param.id);
+        return {
+            id: param.id,
+            deviceId: 'grinder',
+            name: param.label,
+            type: param.step === 1 ? 'int' : 'float',
+            value: param.default,
+            defaultValue: param.default,
+            minValue: param.min,
+            maxValue: param.max,
+            unit: param.unit,
+            scaling: param.scaling,
+            automatable: !latencyChangesWithParameter,
+            ...(latencyChangesWithParameter
+                ? {
+                      automationUnavailableReason:
+                          'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.',
+                  }
+                : {}),
+            hasAutomation: false,
+        };
+    }),
 };
 
 export const GRINDER_DESCRIPTOR = applySingleDescriptorGuidance(

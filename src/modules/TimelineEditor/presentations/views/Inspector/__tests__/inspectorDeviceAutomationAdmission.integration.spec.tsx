@@ -283,7 +283,12 @@ describe('Inspector device automation target admission', () => {
             screen.getByRole('menuitem', { name: new RegExp(`Engine Mode.*Unavailable: ${reason}`) })
         ).toBeDisabled();
         expect(screen.getByText(new RegExp(`Clip automation · Channel is unavailable: ${reason}`))).toBeVisible();
-        expect(screen.getAllByText(new RegExp(reason)).length).toBeGreaterThanOrEqual(3);
+        expect(
+            screen.getByText('Engine Mode', {
+                selector: 'span[aria-describedby="automation-unavailable-legacy-grinder-engine-mode"]',
+            })
+        ).toBeVisible();
+        expect(document.getElementById('automation-unavailable-legacy-grinder-engine-mode')).toHaveTextContent(reason);
 
         await expect(
             commandUseCases.executeAppAction({

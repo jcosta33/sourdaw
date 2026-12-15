@@ -141,11 +141,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
     };
 
     const parameterButton = (parameterId: string, label: string, parameterName = label, reason?: string) => {
-        const existing = existingLane(
-            parameterId,
-            trackLanes.filter((lane) => !lane.clipId),
-            track
-        );
+        const existing = existingLane(parameterId, trackLanes, track);
         return (
             <Button
                 key={parameterId}
@@ -266,6 +262,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                     {trackLanes.map((lane) => {
                         const reason = unavailableReason(lane.parameterId, track.devices);
+                        const reasonId = reason ? `automation-unavailable-${lane.id}` : undefined;
                         return (
                             <SurfaceCard key={lane.id} className="flex items-center justify-between">
                                 <div className="min-w-0 pr-2">
@@ -273,11 +270,14 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                                         className="text-[10px] text-foreground font-medium truncate"
                                         ref={lane.id === addedLaneId ? addedLaneLabelRef : undefined}
                                         title={lane.parameterName}
+                                        aria-describedby={reasonId}
                                     >
                                         {lane.parameterName}
                                     </span>
                                     {reason ? (
-                                        <p className="text-[10px] text-muted-foreground">Unavailable: {reason}</p>
+                                        <p id={reasonId} className="text-[10px] text-muted-foreground">
+                                            Unavailable: {reason}
+                                        </p>
                                     ) : null}
                                 </div>
                                 <Row align="stretch" gap={0.5} shrink={false}>
