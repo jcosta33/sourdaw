@@ -61,6 +61,7 @@ import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { UnisonSection } from '../components/UnisonSection';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
+import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
 
 import { TransformPad } from './TransformPad';
 
@@ -381,6 +382,11 @@ function SectionContent({
     );
 }
 
+function ActiveVoiceCount({ deviceId }: { deviceId: string }) {
+    const count = useFermenterActiveVoiceCount(deviceId);
+    return <span>{count === undefined ? 'Voices unavailable' : `${count} ${count === 1 ? 'voice' : 'voices'}`}</span>;
+}
+
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const projectDevice = useStoreSelector(trackStore, (state) =>
         (state?.tracks ?? []).flatMap((track) => track.devices).find((device) => device.id === deviceId)
@@ -393,19 +399,9 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         hydrateFermenterFromProject(deviceId);
     }, [deviceId, projectParameterValues, projectDeviceState]);
 
-    const { patch, activeVoices } = useStoreSelector(
+    const patch = useStoreSelector(
         fermenterStore,
-        (state: Record<string, FermenterState> | null) => {
-            const s = state ? state[deviceId] : null;
-            if (!s) {
-                return getFermenterState(deviceId);
-            }
-            return {
-                patch: s.patch,
-                activeVoices: s.activeVoices,
-            };
-        },
-        (a, b) => a.patch === b.patch && a.activeVoices === b.activeVoices
+        (state: Record<string, FermenterState> | null) => state?.[deviceId]?.patch ?? getFermenterState(deviceId).patch
     );
 
     // User patches come from the TanStack Query cache — never a render-body
@@ -825,8 +821,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                             <Row align="center" justify="between" wrap gap={1}>
                                 <h3 className="text-xs font-semibold text-foreground">Output</h3>
                                 <Row align="center" gap={2} className="text-[10px] text-muted-foreground">
-                                    <Cpu className="size-3" />
-                                    <span>{activeVoices} voices</span>
+                                    <Cpu aria-hidden="true" className="size-3" />
+                                    <ActiveVoiceCount deviceId={deviceId} />
                                     <OutputMeter deviceId={deviceId} height={18} />
                                 </Row>
                             </Row>

@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { addonMethodName, commandChannel, DENIED_COMMANDS, EXPOSED_COMMANDS } from '../commands.js';
+import { createHostedPluginDocument } from '../hostedPluginDocument.js';
 import { createPluginCommandAdmission } from '../pluginCommandAdmission.js';
 import {
     registerCommandRouter,
@@ -62,6 +63,11 @@ const setup = ({
         commands,
         acceptsCommand,
         observeSettlement,
+        captureHostedDocument: () => ({
+            windowId: 'test-window',
+            documentId: 'test-document',
+            isCurrent: () => true,
+        }),
     });
     return handlers;
 };
@@ -166,6 +172,71 @@ describe('the sender-origin gate', () => {
     });
 });
 
+describe('hosted restore sender admission', () => {
+    it('keeps an in-flight binary restore bound to its sending document across navigation', async () => {
+        const frame = (frameToken: string) => ({ url: 'app://sourdaw/index.html', processId: 77, frameToken });
+        const outgoingFrame = frame('one');
+        const incomingFrame = frame('three');
+        const sender = { mainFrame: outgoingFrame };
+        const window = { id: 13, isDestroyed: () => false, webContents: sender };
+        const previousSender = { mainFrame: incomingFrame };
+        const previousWindow = { id: 11, isDestroyed: () => false, webContents: previousSender };
+        const original = { sender, senderFrame: outgoingFrame };
+        const successor = { sender, senderFrame: incomingFrame };
+        const replacedWindow = { sender: previousSender, senderFrame: incomingFrame };
+
+        const held = Promise.withResolvers<string>();
+        const setPluginStateBytes = vi.fn().mockReturnValueOnce(held.promise).mockResolvedValue('restored');
+        const { ipcMain, handlers } = collectingIpc();
+        const publish = vi.fn(() => true);
+        const document = createHostedPluginDocument(publish);
+        document.beginWindow(previousWindow);
+        document.commitDocument(previousWindow);
+        document.beginWindow(window);
+        document.commitDocument(window);
+        registerCommandRouter({
+            captureHostedDocument: document.capture,
+            ipcMain,
+            native: () => hostWith({ setPluginStateBytes }),
+            isTrustedFrameUrl: (url) => url === APP_FRAME.senderFrame?.url,
+            createStream: nullStream,
+        });
+        const restore = handlers.get(commandChannel('set_plugin_state_bytes'));
+        expect(restore).toBeDefined();
+        const bytes = new Uint8Array([1, 2, 3]);
+        const payload = ['instance', bytes];
+        const oldResult = restore?.(original, payload);
+
+        sender.mainFrame = frame('two');
+        document.commitDocument(window);
+        sender.mainFrame = incomingFrame;
+        document.commitDocument(window);
+        document.commitDocument(window);
+        document.endWindow(previousWindow);
+        const oldRejected = expect(oldResult).rejects.toThrow(/hosted plugin document/u);
+        held.resolve('outgoing restore');
+        await oldRejected;
+        await expect(restore?.(original, payload)).rejects.toThrow(/hosted plugin document/u);
+        await expect(restore?.(replacedWindow, payload)).rejects.toThrow(/hosted plugin document/u);
+        await expect(restore?.(successor, payload)).resolves.toBe('restored');
+        await expect(restore?.(successor, payload)).resolves.toBe('restored');
+
+        expect(setPluginStateBytes.mock.calls).toEqual([
+            ['13', '77:one', 'instance', Buffer.from(bytes)],
+            ['13', '77:three', 'instance', Buffer.from(bytes)],
+            ['13', '77:three', 'instance', Buffer.from(bytes)],
+        ]);
+        expect(publish.mock.calls).toEqual([
+            ['11', null],
+            ['11', '77:three'],
+            ['13', null],
+            ['13', '77:one'],
+            ['13', '77:two'],
+            ['13', '77:three'],
+        ]);
+    });
+});
+
 describe('argument forwarding', () => {
     it('forwards the positional arguments to the addon method unchanged', async () => {
         const loadPlugin = vi.fn(() => 'loaded');
@@ -174,7 +245,7 @@ describe('argument forwarding', () => {
         await expect(handlers.get(commandChannel('load_plugin'))?.(APP_FRAME, ['id', 'instance'])).resolves.toBe(
             'loaded'
         );
-        expect(loadPlugin).toHaveBeenCalledWith('id', 'instance');
+        expect(loadPlugin).toHaveBeenCalledWith('test-window', 'test-document', 'id', 'instance');
     });
 
     it('refuses arguments that are not a positional array', async () => {

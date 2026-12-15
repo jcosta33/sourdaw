@@ -898,7 +898,7 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
+            "count": 5
         }
     },
     "scripts/releaseProof.ts": {
@@ -5374,11 +5374,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/device/handleLoadExternalPlugin.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/device/handleRemoveDevice.ts": {
         "eslint/complexity": {
             "count": 2
@@ -7008,9 +7003,6 @@
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/trimClipStart.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
@@ -7153,11 +7145,6 @@
     "src/modules/Arrangement/useCases/comping/compRegionIntervalValidation.ts": {
         "eslint/complexity": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/comping/flattenComp.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/comping/insertTakeLane.ts": {
@@ -7717,11 +7704,6 @@
     "src/modules/Arrangement/useCases/rippleDelete/__tests__/undoRippleDelete.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/rippleMove/planRippleMove.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/runtimeGraphTopology.ts": {
@@ -9104,11 +9086,8 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-depth": {
-            "count": 2
-        },
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-params": {
             "count": 1
@@ -9118,9 +9097,6 @@
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/compileAudioGraphTopology.ts": {
@@ -14913,14 +14889,6 @@
             "count": 1
         }
     },
-    "src/modules/MixerConsole/presentations/views/Mixer/MasterChannelStrip.tsx": {
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 3
-        }
-    },
     "src/modules/MixerConsole/presentations/views/Mixer/MixHealthDialog.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -15151,14 +15119,6 @@
     },
     "src/modules/PluginHost/useCases/pluginLifecycle/__tests__/projectSessionPluginRetirement.integration.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
-    "src/modules/PluginHost/useCases/pluginLifecycle/activateExternalPlugin.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

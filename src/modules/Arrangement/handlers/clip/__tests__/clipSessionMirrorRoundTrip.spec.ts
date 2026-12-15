@@ -2530,14 +2530,9 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
         beforeEach(() => {
             setArrangementEventBus({ emit: () => Promise.resolve() });
-            vi.stubGlobal(
-                'OfflineAudioContext',
-                class {
-                    createBuffer(): AudioBuffer {
-                        return fakeBuffer();
-                    }
-                }
-            );
+            vi.stubGlobal('AudioBuffer', function () {
+                return fakeBuffer();
+            });
             audioBufferCache.set('verse-source', fakeBuffer());
             seedStructureProject();
         });

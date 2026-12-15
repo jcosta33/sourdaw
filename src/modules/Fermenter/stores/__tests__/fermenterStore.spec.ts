@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setFermenterTelemetry } from '../../__tests__/telemetryFixture';
 import { DEFAULT_PATCH } from '../../models/FermenterPatch';
 import {
     fermenterStore,
@@ -8,8 +9,13 @@ import {
     setFermenterParam,
     setFermenterUiLevel,
 } from '../fermenterStore';
-import { fermenterTelemetry, setFermenterTelemetry } from '../fermenterTelemetryStore';
-import { fermenterStore as barrelFermenterStore, setFermenterTelemetry as barrelSetFermenterTelemetry } from '../index';
+import {
+    acquireFermenterTelemetry,
+    fermenterTelemetry,
+    resetFermenterTelemetry,
+    selectFermenterActiveVoiceCount,
+} from '../fermenterTelemetryStore';
+import { fermenterStore as barrelFermenterStore } from '../index';
 
 async function flushPendingFrame(): Promise<void> {
     await new Promise<void>((resolve) => {
@@ -152,8 +158,38 @@ describe('fermenterStore', () => {
         expect(getFermenterState('device-a').patch.filterCutoff).toBe(3300);
     });
 
-    it('should re-export the store and telemetry setter from the stores barrel', () => {
+    it('keeps voice counts independent and rejects retired, replaced and reset publishers', async () => {
+        resetFermenterTelemetry();
+        const old = acquireFermenterTelemetry('a');
+        const b = acquireFermenterTelemetry('b');
+        const frame = (activeVoices: number) => ({ peakL: 0, peakR: 0, scopeBuffer: new Float32Array(), activeVoices });
+        old.publish(frame(2));
+        b.publish(frame(1));
+        await flushPendingFrame();
+        expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'a')).toBe(2);
+        expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'b')).toBe(1);
+        old.publish(frame(9));
+        const next = acquireFermenterTelemetry('a');
+        old.release();
+        old.publish(frame(8));
+        await flushPendingFrame();
+        expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'a')).toBeUndefined();
+        next.publish(frame(0));
+        old.publish(frame(8));
+        await flushPendingFrame();
+        expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'a')).toBe(0);
+        expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'b')).toBe(1);
+        next.publish(frame(3));
+        resetFermenterTelemetry();
+        next.publish(frame(4));
+        b.publish(frame(4));
+        await flushPendingFrame();
+        expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'a')).toBeUndefined();
+        expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'b')).toBeUndefined();
+        expect(selectFermenterActiveVoiceCount(null, 'a')).toBeUndefined();
+    });
+
+    it('should re-export the patch store from the stores barrel', () => {
         expect(barrelFermenterStore).toBe(fermenterStore);
-        expect(barrelSetFermenterTelemetry).toBe(setFermenterTelemetry);
     });
 });

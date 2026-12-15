@@ -224,9 +224,9 @@ export class ScoringInstance {
         return ret;
     }
     /**
-     * Number of non-finite output samples scrubbed to silence since
-     * construction (DSP-8). Non-zero means a poisoned block was caught at the
-     * wasm output boundary and surfaced for health telemetry.
+     * Number of non-finite samples scrubbed to silence at the wasm boundary
+     * since construction (DSP-8). Non-zero means a poisoned block was caught
+     * and surfaced for health telemetry.
      * @returns {number}
      */
     get_nan_flush_count() {
