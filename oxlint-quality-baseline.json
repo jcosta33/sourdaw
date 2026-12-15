@@ -14908,14 +14908,6 @@
             "count": 1
         }
     },
-    "src/modules/MixerConsole/presentations/views/Mixer/MasterChannelStrip.tsx": {
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 3
-        }
-    },
     "src/modules/MixerConsole/presentations/views/Mixer/MixHealthDialog.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
