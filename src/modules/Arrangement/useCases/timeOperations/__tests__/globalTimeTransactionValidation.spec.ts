@@ -118,6 +118,8 @@ function createClip(input: {
     loopOriginBeat?: number;
     stretchMode?: Clip['stretchMode'];
     stretchRatio?: number;
+    fadeInBeats?: number;
+    fadeOutBeats?: number;
 }): Clip {
     const clip: Clip = {
         id: input.id,
@@ -126,8 +128,8 @@ function createClip(input: {
         startBeat: input.startBeat,
         endBeat: input.endBeat,
         type: input.type ?? 'midi',
-        fadeInBeats: 0,
-        fadeOutBeats: 0,
+        fadeInBeats: input.fadeInBeats ?? 0,
+        fadeOutBeats: input.fadeOutBeats ?? 0,
         gain: 1,
         color: '',
         locked: false,
@@ -1116,6 +1118,56 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
         });
         expect(result).toEqual(REJECTED);
         expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+    });
+
+    it('clears inner split-seam fades while preserving outer fades on straddling audio insert and undo/redo', () => {
+        const straddler = createClip({
+            id: 'faded-straddler',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            audioOffsetBeats: 0,
+            fadeInBeats: 1.5,
+            fadeOutBeats: 2.5,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [straddler])] });
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue('23232323-2323-4232-8232-232323232323');
+        registerDependencies({
+            automation: createHandle('automation', false),
+            transport: createHandle('transport', false),
+            midi: createHandle('midi', false),
+        });
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 5, durationBeats: 4 } });
+        expect(result.status).toBe('applied');
+        if (result.status !== 'applied') {
+            throw new Error('Expected an applied insert');
+        }
+
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const leftClip = next.tracks[0]!.clips[0]!;
+        const rightClip = next.tracks[0]!.clips[1]!;
+        expect(leftClip.fadeInBeats).toBe(1.5);
+        expect(leftClip.fadeOutBeats).toBe(0);
+        expect(rightClip.fadeInBeats).toBe(0);
+        expect(rightClip.fadeOutBeats).toBe(2.5);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
+        transaction.undo();
+        const undone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const undoneClip = undone.tracks[0]!.clips[0]!;
+        expect(undoneClip.fadeInBeats).toBe(1.5);
+        expect(undoneClip.fadeOutBeats).toBe(2.5);
+        expect(undoneClip).toEqual(straddler);
+
+        transaction.redo();
+        const redone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const redoneLeft = redone.tracks[0]!.clips[0]!;
+        const redoneRight = redone.tracks[0]!.clips[1]!;
+        expect(redoneLeft.fadeInBeats).toBe(1.5);
+        expect(redoneLeft.fadeOutBeats).toBe(0);
+        expect(redoneRight.fadeInBeats).toBe(0);
+        expect(redoneRight.fadeOutBeats).toBe(2.5);
     });
 });
 

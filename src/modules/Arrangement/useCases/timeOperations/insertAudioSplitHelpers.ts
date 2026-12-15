@@ -181,6 +181,7 @@ function splitInsertedAudioClip(input: {
         ...clip,
         endBeat: operation.atBeat,
         name: `${clip.name} (L)`,
+        fadeOutBeats: 0,
         ...loopOriginEntry(anchoredLoopOrigin),
         ...leftSource,
     };
@@ -190,6 +191,7 @@ function splitInsertedAudioClip(input: {
         startBeat: operation.atBeat + operation.durationBeats,
         endBeat: clip.endBeat + operation.durationBeats,
         name: `${clip.name} (R)`,
+        fadeInBeats: 0,
         audioOffsetBeats: contentSplitBeats,
         ...loopOriginEntry(anchoredLoopOrigin === undefined ? undefined : anchoredLoopOrigin + operation.durationBeats),
         ...rightSource,
