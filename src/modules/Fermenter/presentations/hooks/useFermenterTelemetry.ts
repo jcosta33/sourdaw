@@ -1,6 +1,10 @@
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 
-import { fermenterTelemetry, type FermenterTelemetry } from '../../stores/fermenterTelemetryStore';
+import {
+    fermenterTelemetry,
+    selectFermenterActiveVoiceCount,
+    type FermenterTelemetry,
+} from '../../stores/fermenterTelemetryStore';
 
 export function useFermenterBuffer(deviceId: string) {
     return useStoreSelector(
@@ -28,4 +32,8 @@ export function useFermenterPeaks(deviceId: string) {
         },
         (a, b) => a.peakL === b.peakL && a.peakR === b.peakR
     );
+}
+
+export function useFermenterActiveVoiceCount(deviceId: string) {
+    return useStoreSelector(fermenterTelemetry, (state) => selectFermenterActiveVoiceCount(state, deviceId));
 }

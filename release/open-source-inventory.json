@@ -35,6 +35,8 @@
                 ".gitleaks.toml",
                 ".node-version",
                 ".oxlint-plugins.json",
+                ".oxlint-preflight-native.json",
+                ".oxlint-preflight-quality.json",
                 ".oxlint-quality.json",
                 ".oxlintrc.json",
                 ".prettierignore",
@@ -1392,10 +1394,10 @@
                 "daw-dsp sha256:39d6c2920d81b5b5208c3c4e8df42b82f01963db6475dba56fb70429af156d31",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:7577a63b6d8df799d7f65dedc66e990a6ac27abf59cbeb154483683bf5afe937"
+                "scoring sha256:e1da6fe9e76c6ec25532e11ead846dbd9d42b31b3fb4f97886e2a6948790895f"
             ],
             "digests": [
-                "sha256:5476b8a23dd4bd5aab35bf1ccb0176ef0593f797ef0338074752751eca901c89:public/wasm/manifest.json"
+                "sha256:664db92912005fdcc8b7289bf088227f15c06b0b5cf6fc0abd91aea3068228e9:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1952,7 +1954,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "5476b8a23dd4bd5aab35bf1ccb0176ef0593f797ef0338074752751eca901c89"
+            "sha256": "664db92912005fdcc8b7289bf088227f15c06b0b5cf6fc0abd91aea3068228e9"
         }
     ],
     "externalReferences": [
