@@ -331,7 +331,8 @@ async function withExternalProjectPage(
     testInfo: TestInfo,
     baseURL: string | undefined,
     evidence: ReturnType<typeof createSmokeExitEvidence> | null,
-    run: (page: Page, folderPath: string, markWarmClose: () => void) => Promise<void>
+    run: (page: Page, folderPath: string, markWarmClose: () => void) => Promise<void>,
+    stage?: (name: string) => void
 ): Promise<void> {
     if (typeof baseURL !== 'string') {
         throw new TypeError('The offline smoke project has no application origin');
@@ -352,7 +353,9 @@ async function withExternalProjectPage(
             const page = context.pages()[0] ?? (await context.newPage());
             await run(page, folderPath, () => {});
         } finally {
+            stage?.('context-close-start');
             await context.close();
+            stage?.('context-close-complete');
         }
         return;
     }
@@ -712,8 +715,10 @@ async function prepareFreshRealmForFolderReopen(page: Page, appRootUrl: string, 
  * browser re-asks during the user's gesture. The persistent profile keeps the
  * grant, so downgrade the reported state to force the re-request path.
  */
-async function installLostFolderGrant(page: Page): Promise<void> {
-    await page.addInitScript(() => {
+const FOLDER_PERMISSION_MESSAGE = 'SOURDAW_FOLDER_PERMISSION_REQUEST';
+
+async function installLostFolderGrant(page: Page, permissionMessage: string | null = null): Promise<void> {
+    await page.addInitScript((permissionMessage) => {
         const prototype = FileSystemDirectoryHandle.prototype;
         const queryPermission = prototype.queryPermission;
         prototype.queryPermission = async function (options?: FileSystemHandlePermissionDescriptor) {
@@ -721,11 +726,14 @@ async function installLostFolderGrant(page: Page): Promise<void> {
             return state === 'granted' ? 'prompt' : state;
         };
         prototype.requestPermission = async function () {
+            if (permissionMessage) {
+                console.log(permissionMessage);
+            }
             const key = '__sourdawFolderGrantRequests';
             Reflect.set(window, key, Number(Reflect.get(window, key) ?? 0) + 1);
             return 'granted';
         };
-    });
+    }, permissionMessage);
 }
 
 async function folderGrantRequestCount(page: Page): Promise<number> {
@@ -735,36 +743,63 @@ async function folderGrantRequestCount(page: Page): Promise<number> {
 async function openSavedProjectInFreshPage(
     page: Page,
     name: string,
-    { loseGrant = false, observe }: { loseGrant?: boolean; observe?: (page: Page) => Promise<void> } = {}
+    {
+        loseGrant = false,
+        observe,
+        stage,
+    }: { loseGrant?: boolean; observe?: (page: Page) => Promise<void>; stage?: (name: string) => void } = {}
 ) {
     const browserContext = page.context();
     const appRootUrl = new URL('/', page.url()).toString();
+    stage?.('old-page-close-start');
     await page.close();
+    stage?.('old-page-close-complete');
 
     const realm = await browserContext.newPage();
     const assertRealmOffline = await blockExternalRequests(realm);
     try {
+        stage?.('realm-prepare-start');
         await prepareFreshRealmForFolderReopen(realm, appRootUrl, name);
+        stage?.('realm-prepare-complete');
         await assertRealmOffline();
     } finally {
+        stage?.('realm-close-start');
         await realm.close();
+        stage?.('realm-close-complete');
     }
 
     const reopenedPage = await browserContext.newPage();
     await observe?.(reopenedPage);
     if (loseGrant) {
-        await installLostFolderGrant(reopenedPage);
+        if (stage) {
+            reopenedPage.on('console', (message) => {
+                if (message.text() === FOLDER_PERMISSION_MESSAGE) {
+                    stage('permission-request');
+                }
+            });
+        }
+        await installLostFolderGrant(reopenedPage, stage ? FOLDER_PERMISSION_MESSAGE : null);
     }
     const assertOffline = await blockExternalRequests(reopenedPage);
     // Attached before the navigation so a first-paint timeout here — the wait
     // that red in #4781's second case — diagnoses itself from the console.
     attach_first_paint_console(reopenedPage);
+    stage?.('navigation-start');
     await reopenedPage.goto(appRootUrl);
+    stage?.('navigation-complete');
+    stage?.('first-paint-start');
     await wait_for_launch_first_paint(reopenedPage);
+    stage?.('first-paint-complete');
     const recentProject = reopenedPage.getByRole('button', { name: `Open recent project ${name}` });
+    stage?.('recent-visible-start');
     await expect(recentProject).toBeVisible();
+    stage?.('recent-visible-complete');
+    stage?.('recent-click-start');
     await recentProject.click();
+    stage?.('recent-click-complete');
+    stage?.('workspace-ready-start');
     await wait_for_workspace_ready(reopenedPage);
+    stage?.('workspace-ready-complete');
     const projectName = reopenedPage.getByTestId('project-name');
     await expect(projectName).toHaveText(name, { timeout: 30_000 });
     if (loseGrant) {
@@ -852,38 +887,64 @@ test.describe('Offline project smoke', () => {
     });
 
     test('saves and reopens an edited project', async ({ baseURL }, testInfo) => {
-        await withExternalProjectPage(testInfo, baseURL, null, async (page, folderPath) => {
-            const assertOffline = await openNewProject(page);
-            await useExternalProjectFolder(page, folderPath);
-            await expect(dirtyIndicator(page)).toHaveCount(0);
-
-            await renameProject(page, 'Smoke Persistence');
-
-            await addMidiTrack(page);
-            await expect(dirtyIndicator(page)).toBeVisible();
-
-            await page.keyboard.press(`${MODIFIER}+s`);
-            await expect(dirtyIndicator(page)).toHaveCount(0);
-            await expectCommittedProjectFolder(page, folderPath);
-            await startBlankProject(page);
-            await assertOffline();
-
-            let reopened = await openSavedProjectInFreshPage(page, 'Smoke Persistence');
+        const started = performance.now();
+        const stage = (name: string) => {
             try {
-                await expect(reopened.page.getByTestId('project-name')).toHaveText('Smoke Persistence');
-                await expect(trackList(reopened.page).getByText('MIDI 1', { exact: true })).toBeVisible();
-                await reopened.assertOffline();
-
-                // A restored handle lapses its grant between sessions; the user's click must be
-                // able to re-ask for it and still reopen the folder bytes.
-                reopened = await openSavedProjectInFreshPage(reopened.page, 'Smoke Persistence', {
-                    loseGrant: true,
-                });
-                await expect(reopened.page.getByTestId('project-name')).toHaveText('Smoke Persistence');
-            } finally {
-                await reopened.page.close();
+                process.stderr.write(
+                    `SOURDAW_REOPEN_STAGE ${JSON.stringify({ stage: name, elapsedMs: Math.round(performance.now() - started) })}\n`
+                );
+            } catch {
+                // Diagnostics must not change the test result.
             }
-        });
+        };
+        await withExternalProjectPage(
+            testInfo,
+            baseURL,
+            null,
+            async (page, folderPath) => {
+                const assertOffline = await openNewProject(page);
+                await useExternalProjectFolder(page, folderPath);
+                await expect(dirtyIndicator(page)).toHaveCount(0);
+
+                await renameProject(page, 'Smoke Persistence');
+
+                await addMidiTrack(page);
+                await expect(dirtyIndicator(page)).toBeVisible();
+
+                await page.keyboard.press(`${MODIFIER}+s`);
+                await expect(dirtyIndicator(page)).toHaveCount(0);
+                await expectCommittedProjectFolder(page, folderPath);
+                await startBlankProject(page);
+                await assertOffline();
+
+                let reopened = await openSavedProjectInFreshPage(page, 'Smoke Persistence');
+                let secondPageOpened = false;
+                try {
+                    await expect(reopened.page.getByTestId('project-name')).toHaveText('Smoke Persistence');
+                    await expect(trackList(reopened.page).getByText('MIDI 1', { exact: true })).toBeVisible();
+                    await reopened.assertOffline();
+
+                    // A restored handle lapses its grant between sessions; the user's click must be
+                    // able to re-ask for it and still reopen the folder bytes.
+                    reopened = await openSavedProjectInFreshPage(reopened.page, 'Smoke Persistence', {
+                        loseGrant: true,
+                        stage,
+                    });
+                    secondPageOpened = true;
+                    await expect(reopened.page.getByTestId('project-name')).toHaveText('Smoke Persistence');
+                    stage('resolved-project-verified');
+                } finally {
+                    if (secondPageOpened) {
+                        stage('reopened-page-close-start');
+                    }
+                    await reopened.page.close();
+                    if (secondPageOpened) {
+                        stage('reopened-page-close-complete');
+                    }
+                }
+            },
+            stage
+        );
     });
 
     test('reopens bounded PCM from an external project folder and plays the located region', async ({
