@@ -244,6 +244,16 @@ function scheduleClipCommand(
     };
 }
 
+function resolveNativeRoutingSets(input: NativeOfflineRenderInput) {
+    const { renderableTracks } = input;
+    const projectTracks = input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? renderableTracks;
+    const disabledSinks = collectDisabledOutputSinks(renderableTracks, projectTracks);
+    const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
+    const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
+    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busIds, trackIds, disabledSinks);
+    return { disabledSinks, busIds, routingBusIds, routingTrackIds };
+}
+
 function buildNativeStripCommands({
     renderableTracks,
     disabledSinks,
@@ -364,11 +374,7 @@ export async function renderOfflineWithNativeEngine(
     const regionStartBeat = 0;
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
 
-    const projectTracks = input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? renderableTracks;
-    const disabledSinks = collectDisabledOutputSinks(renderableTracks, projectTracks);
-    const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
-    const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
-    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busIds, trackIds, disabledSinks);
+    const { disabledSinks, busIds, routingBusIds, routingTrackIds } = resolveNativeRoutingSets(input);
     const engineHostedStripIds = nativeEngineHostedStripIds(renderableTracks);
 
     // The same lanes and the same declared law the web render reads, bound to
