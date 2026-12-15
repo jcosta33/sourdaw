@@ -5,7 +5,7 @@ import { type LibraryRoot, type SampleRecord, isAudioFile } from '../../models/L
 import { persistLibraryRoots } from '../../repositories/libraryPersistence/persistLibraryRoots';
 import { persistSamples } from '../../repositories/libraryPersistence/persistSamples';
 import { readNativeDirectory } from '../../repositories/readNativeDirectory';
-import { addSamples, setScanProgress, updateLibraryRootStatus } from '../../stores/libraryStore';
+import { addSamples, libraryStore, setScanProgress, updateLibraryRootStatus } from '../../stores/libraryStore';
 import { buildFolderTree } from '../buildFolderTree';
 
 import { classifyScanError } from './classifyScanError';
@@ -15,8 +15,10 @@ import { reconcileScannedRoot } from './reconcileScannedRoot';
 import { setScanAbortController } from './setScanAbortController';
 
 export async function scanNativeDirectory(root: LibraryRoot): Promise<void> {
-    setScanAbortController(new AbortController());
-    const signal = getScanAbortController()!.signal;
+    const controller = new AbortController();
+    setScanAbortController(controller);
+    const { signal } = controller;
+    const connected = () => libraryStore.value?.roots.some((candidate) => candidate.id === root.id);
     setScanProgress(true, 0);
 
     try {
@@ -44,6 +46,9 @@ export async function scanNativeDirectory(root: LibraryRoot): Promise<void> {
             }
 
             for (const entry of entries) {
+                if (!connected()) {
+                    return;
+                }
                 if (signal.aborted) {
                     return;
                 }
@@ -75,6 +80,10 @@ export async function scanNativeDirectory(root: LibraryRoot): Promise<void> {
 
         await scanDir(root.rootRef, '');
 
+        // Disconnect may have completed while awaiting the last directory entry.
+        if (!connected()) {
+            return;
+        }
         if (batch.length > 0) {
             addSamples([...batch]);
         }
@@ -97,12 +106,17 @@ export async function scanNativeDirectory(root: LibraryRoot): Promise<void> {
             );
         }
     } catch (error) {
+        if (!connected()) {
+            return;
+        }
         logger.error(error instanceof Error ? error : new Error(String(error)));
         const { status, message } = classifyScanError(error, root.name);
         updateLibraryRootStatus(root.id, status);
         notifyUser(message, 'error');
     } finally {
-        setScanProgress(false, 1);
-        setScanAbortController(null);
+        if (getScanAbortController() === controller) {
+            setScanProgress(false, 1);
+            setScanAbortController(null);
+        }
     }
 }
