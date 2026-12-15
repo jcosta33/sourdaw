@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
     existsSync,
     type linkSync,
@@ -17,7 +18,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -68,6 +69,7 @@ import {
 } from '../resourceGuardProcessTree';
 import { parseArgs as parseLintArgs } from '../runLint';
 
+import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
 import { readSignalAcknowledgement, startSignalFixture } from './fixtures/resourceGuardSignalHarness';
 
 function fixtureRoot(label: string): string {
@@ -6321,5 +6323,147 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                 rmSync(repoRoot, { recursive: true, force: true });
             }
         });
+    });
+});
+
+describe('guard before node_modules exists', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
+    it('imports only node builtins or relative paths in resourceGuard closure', () => {
+        const repositoryRoot = join(import.meta.dirname, '..', '..');
+        const closure = collectRelativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
+        expect(closure.length).toBeGreaterThan(1);
+        for (const file of closure) {
+            const content = readFileSync(join(repositoryRoot, file), 'utf8');
+            const { specifiers, computedDynamic } = inspectModuleSpecifiers(file, content);
+            expect(computedDynamic, file).toEqual([]);
+            for (const spec of specifiers) {
+                expect(spec.startsWith('node:') || spec.startsWith('.')).toBe(true);
+            }
+        }
+    });
+
+    it('resolves pnpm script name and max RSS bytes for pnpm install --offline --frozen-lockfile', () => {
+        expect(pnpmScriptName('pnpm', ['install', '--offline', '--frozen-lockfile'])).toBe('install');
+        expect(
+            resolveDefaultMaxRssBytes({
+                profile: 'focused',
+                command: 'pnpm',
+                args: ['install', '--offline', '--frozen-lockfile'],
+            })
+        ).toBe(4 * 1024 ** 3);
+    });
+
+    it('runs guard CLI and --recover via real Node without node_modules existing in temp fixture', () => {
+        const sandbox = realpathSync(
+            mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'sourdaw-guard-no-modules-'))
+        );
+        try {
+            const primary = join(sandbox, 'repo');
+            const home = join(sandbox, 'home');
+            const resourceRoot = join(sandbox, 'resource-root');
+            const tempDir = join(sandbox, 'tmp');
+            mkdirSync(primary, { recursive: true });
+            mkdirSync(home, { recursive: true });
+            mkdirSync(resourceRoot, { recursive: true });
+            mkdirSync(tempDir, { recursive: true });
+
+            const repositoryRoot = join(import.meta.dirname, '..', '..');
+            const closure = collectRelativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
+            for (const file of closure) {
+                const destination = join(primary, file);
+                mkdirSync(dirname(destination), { recursive: true });
+                writeFileSync(destination, readFileSync(join(repositoryRoot, file), 'utf8'));
+            }
+            writeFileSync(
+                join(primary, 'package.json'),
+                JSON.stringify({ name: 'no-modules-fixture', private: true, type: 'module' })
+            );
+            writeFileSync(join(primary, 'pnpm-workspace.yaml'), 'packages:\n  - .\nverifyDepsBeforeRun: error\n');
+
+            const gitEnv: NodeJS.ProcessEnv = {
+                ...process.env,
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_CONFIG_NOSYSTEM: '1',
+            };
+            execFileSync('git', ['init', '-b', 'main'], { cwd: primary, env: gitEnv });
+            execFileSync('git', ['config', 'user.name', 'Fixture'], { cwd: primary, env: gitEnv });
+            execFileSync('git', ['config', 'user.email', 'fixture@example.test'], { cwd: primary, env: gitEnv });
+            execFileSync('git', ['add', '.'], { cwd: primary, env: gitEnv });
+            execFileSync('git', ['commit', '-m', 'chore: base'], { cwd: primary, env: gitEnv });
+
+            execFileSync('git', ['worktree', 'add', '-b', 'fix/no-modules', '.agents/worktrees/fix--no-modules'], {
+                cwd: primary,
+                env: gitEnv,
+            });
+            execFileSync(
+                'git',
+                ['worktree', 'lock', '--reason', 'active:sourdaw-author', '.agents/worktrees/fix--no-modules'],
+                { cwd: primary, env: gitEnv }
+            );
+
+            const lane = join(primary, '.agents', 'worktrees', 'fix--no-modules');
+            expect(existsSync(join(lane, 'node_modules'))).toBe(false);
+            expect(existsSync(join(primary, 'node_modules'))).toBe(false);
+
+            const isolatedEnv: NodeJS.ProcessEnv = {
+                ...process.env,
+                SOURDAW_RESOURCE_ROOT: resourceRoot,
+                HOME: home,
+                TMPDIR: tempDir,
+                TMP: tempDir,
+                TEMP: tempDir,
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_CONFIG_NOSYSTEM: '1',
+            };
+            delete isolatedEnv.SOURDAW_RESOURCE_SESSION;
+            delete isolatedEnv.SOURDAW_PROCESS_SESSION;
+
+            execFileSync(
+                process.execPath,
+                [
+                    'scripts/resourceGuard.ts',
+                    '--profile',
+                    'focused',
+                    '--max-rss-mib',
+                    '512',
+                    '--',
+                    process.execPath,
+                    '-e',
+                    "process.getBuiltinModule('node:fs').writeFileSync('ran.txt', 'ok')",
+                ],
+                { cwd: lane, env: isolatedEnv, encoding: 'utf8' }
+            );
+            expect(readFileSync(join(lane, 'ran.txt'), 'utf8')).toBe('ok');
+
+            const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+                cwd: lane,
+                env: isolatedEnv,
+                encoding: 'utf8',
+            }).trim();
+            writeGuardFailureReceipt(primary, {
+                version: 1,
+                lane: 'fix--no-modules',
+                branch: 'fix/no-modules',
+                headSha,
+                failedAt: '2026-12-14T00:00:00.000Z',
+                reason: 'memory',
+                command: process.execPath,
+                args: ['-e', "process.getBuiltinModule('node:fs').writeFileSync('recovered.txt', 'ok')"],
+                cwd: lane,
+                profile: 'focused',
+                peakRssBytes: 600 * 1024 ** 2,
+                maxRssBytes: 512 * 1024 ** 2,
+                durationMs: 100,
+            });
+
+            execFileSync(process.execPath, ['scripts/resourceGuard.ts', '--recover'], {
+                cwd: lane,
+                env: isolatedEnv,
+                encoding: 'utf8',
+            });
+            expect(readFileSync(join(lane, 'recovered.txt'), 'utf8')).toBe('ok');
+            expect(readGuardFailureReceipt(primary, 'fix--no-modules')).toBeUndefined();
+        } finally {
+            rmSync(sandbox, { recursive: true, force: true });
+        }
     });
 });
