@@ -36,6 +36,21 @@ function renameWithTrace(directory, filesystem, ...args) {
     }
 }
 
+function launchWithTrace(directory, launch) {
+    markMonotonic(directory, 'parent-launch-intent');
+    const start = process.hrtime.bigint();
+    let result = 'return';
+    try {
+        return launch();
+    } catch (error) {
+        result = 'error';
+        throw error;
+    } finally {
+        const end = process.hrtime.bigint();
+        mark(directory, 'parent-launch-span', JSON.stringify({ start: String(start), end: String(end), result }));
+    }
+}
+
 function collectMonotonic(directory, baseline) {
     const relative = (value) => {
         if (typeof value !== 'string' || !/^[0-9]{1,24}$/.test(value)) return 'unknown';
@@ -49,31 +64,33 @@ function collectMonotonic(directory, baseline) {
             return 'unknown';
         }
     };
-    let markerRename = 'unknown';
-    try {
-        const raw = JSON.parse(readFileSync(join(directory, 'marker-rename-span'), 'utf8'));
-        const start = relative(raw.start);
-        const end = relative(raw.end);
-        if (
-            start !== 'unknown' &&
-            end !== 'unknown' &&
-            BigInt(start) <= BigInt(end) &&
-            (raw.result === 'return' || raw.result === 'error')
-        ) {
-            markerRename = { start, end, result: raw.result };
+    const span = (stage) => {
+        let markerRename = 'unknown';
+        try {
+            const raw = JSON.parse(readFileSync(join(directory, stage), 'utf8'));
+            const start = relative(raw.start);
+            const end = relative(raw.end);
+            if (
+                start !== 'unknown' &&
+                end !== 'unknown' &&
+                BigInt(start) <= BigInt(end) &&
+                (raw.result === 'return' || raw.result === 'error')
+            ) {
+                markerRename = { start, end, result: raw.result };
+            }
+        } catch {
+            /* An incomplete record is unknown. */
         }
-    } catch {
-        /* An incomplete record is unknown. */
-    }
+        return markerRename;
+    };
     return {
         parentTimerEntry: read('parent-timer-entry'),
-        parentLaunchStart: read('parent-launch-start'),
-        parentLaunchReturn: read('parent-launch-return'),
-        parentLaunchError: read('parent-launch-error'),
+        parentLaunchIntent: read('parent-launch-intent'),
+        parentLaunch: span('parent-launch-span'),
         markerRenameIntent: read('marker-rename-intent'),
-        markerRename,
+        markerRename: span('marker-rename-span'),
         traceWriteError: existsSync(join(directory, 'trace-write-error')),
     };
 }
 
-module.exports = { mark, markMonotonic, renameWithTrace, collectMonotonic };
+module.exports = { mark, markMonotonic, renameWithTrace, launchWithTrace, collectMonotonic };

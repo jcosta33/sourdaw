@@ -15,7 +15,6 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
-import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -233,7 +232,11 @@ describe('readiness timing evidence', () => {
             publishFixtureJson(
                 marker,
                 { ready: true },
-                { ...fs, renameSync: (...args: Parameters<typeof renameSync>) => renameWithTrace(root, fs, ...args) }
+                {
+                    writeFileSync,
+                    renameSync: (...args: Parameters<typeof renameSync>) =>
+                        renameWithTrace(root, { renameSync }, ...args),
+                }
             );
             vi.setSystemTime(10_020);
             await vi.advanceTimersByTimeAsync(20);
@@ -265,9 +268,9 @@ describe('readiness timing evidence', () => {
                             marker,
                             { ready: true },
                             {
-                                ...fs,
+                                writeFileSync,
                                 renameSync: (...args: Parameters<typeof renameSync>) =>
-                                    renameWithTrace(root, fs, ...args),
+                                    renameWithTrace(root, { renameSync }, ...args),
                             }
                         );
                         return present;
@@ -287,6 +290,20 @@ describe('readiness timing evidence', () => {
             expect(bracket.end >= bracket.start).toBe(true);
             expect(existsSync(marker)).toBe(true);
             expect(collectMonotonic(root, baseline).markerRename.result).toBe('return');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('times out before a genuinely late marker is published', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValueOnce(10_000);
+        try {
+            await expect(waitUntil(() => existsSync(marker))).rejects.toThrow('storage fixture condition timed out');
+            expect(existsSync(marker)).toBe(false);
+            publishFixtureJson(marker, { ready: true });
+            expect(existsSync(marker)).toBe(true);
         } finally {
             clock.mockRestore();
         }
@@ -1480,14 +1497,12 @@ setInterval(() => {}, 1000);
                 'require(traceWriter).markMonotonic(trace, "parent-timer-entry");',
                 'if (!fs.existsSync(lifetime)) return;',
                 'try {',
-                'require(traceWriter).markMonotonic(trace, "parent-launch-start");',
-                'const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
-                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } });',
-                'require(traceWriter).markMonotonic(trace, "parent-launch-return");',
+                'const child = require(traceWriter).launchWithTrace(trace, () => require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
+                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } }));',
                 'child.on("spawn", () => mark("descendant-spawned"));',
                 'child.on("error", () => mark("descendant-spawn-error"));',
                 'child.unref();',
-                '} catch { require(traceWriter).markMonotonic(trace, "parent-launch-error"); mark("descendant-spawn-error"); }',
+                '} catch { mark("descendant-spawn-error"); }',
                 '}, 2_000);',
                 'const timer = setInterval(() => { if (!fs.existsSync(lifetime) || (fs.existsSync(marker) && exitWhenMarker === "true")) { clearInterval(timer); process.exit(0); } }, 5);',
             ].join(' ');
