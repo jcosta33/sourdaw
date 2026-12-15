@@ -36,7 +36,9 @@ globalThis.fetch = async (url) => {
         return new Response(html);
     }
     if (url === 'https://raw.githubusercontent.com/sgossner/VSCO-2-CE/' + revision + '/Strings/Solo%20Violin/spic/' + names[2]) {
-        return existsSync('available') ? new Response('recovered') : new Response(null, {status: 503});
+        if (existsSync('truncated')) return new Response('RIFF');
+        if (!existsSync('available')) return new Response(null, {status: 503});
+        return new Response(Buffer.from('524946462600000057415645666d7420100000000100010080bb0000007701000200100064617461020000000100','hex'));
     }
     throw new Error('Unexpected fetch: ' + url);
 };
@@ -134,6 +136,18 @@ describe.each(scripts)('%s', (script) => {
     });
 });
 
+it('keeps an interrupted HTTP success out of the sample cache', () => {
+    const { cwd, preload } = fixture();
+    const output = join(cwd, 'public/samples/levain/violin-1');
+    mkdirSync(output, { recursive: true });
+    for (const name of names.slice(0, 2)) writeFileSync(join(output, name), 'cached');
+    writeFileSync(join(cwd, 'truncated'), 'yes');
+    const failed = run('download-levain-samples-direct.ts', cwd, preload, '1');
+    expect(failed.stderr).toContain(names[2]);
+    expect(existsSync(join(output, names[2]!))).toBe(false);
+    expect(existsSync(join(output, 'manifest.json'))).toBe(false);
+});
+
 it.each(['fresh', 'legacy', 'interrupted'])(
     'recovers %s partial direct downloads without duplicating zones',
     (scenario) => {
@@ -170,12 +184,12 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const manifest = JSON.parse(complete);
         expect(manifest.articulations).toHaveLength(1);
         expect(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file)).toEqual(names);
-        expect(readFileSync(join(output, names[2]!), 'utf8')).toBe('recovered');
+        expect(readFileSync(join(output, names[2]!)).readInt16LE(44)).toBe(1);
         expect(run(script, cwd, preload, '1').status).toBe(0);
         expect(readFileSync(path, 'utf8')).toEqual(complete);
         const transfers = readFileSync(join(cwd, 'fetch.log'), 'utf8')
             .split('\n')
-            .filter((url) => url.includes('raw.githubusercontent.com'));
+            .filter((url) => url.length > 0 && new URL(url).origin === 'https://raw.githubusercontent.com');
         expect(transfers.map((url) => url.split('/').at(-1))).toEqual([names[2], names[2]]);
     }
 );

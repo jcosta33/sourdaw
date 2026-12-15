@@ -157,10 +157,18 @@ async function download(remotePath: string, localPath: string) {
     const url = `${RAW_BASE}/${encoded}`;
     const res = await fetch(url);
     if (!res.ok) {
-        // Try with raw URL from download_url format
         throw new Error(`${res.status} ${url}`);
     }
-    await publishDownload(localPath, Buffer.from(await res.arrayBuffer()));
+    const sample = Buffer.from(await res.arrayBuffer());
+    if (
+        sample.length < 44 ||
+        sample.toString('ascii', 0, 4) !== 'RIFF' ||
+        sample.toString('ascii', 8, 12) !== 'WAVE' ||
+        sample.readUInt32LE(4) + 8 !== sample.length
+    ) {
+        throw new Error('Incomplete or invalid WAV response');
+    }
+    await publishDownload(localPath, sample);
     return 'downloaded';
 }
 
@@ -334,10 +342,11 @@ async function fetchFileList(vscoPath: string) {
             continue;
         }
         const fullPath = decodeURIComponent(captured);
-        const filename = fullPath.split('/').pop();
-        if (filename !== undefined) {
-            uniqueFiles.add(filename);
+        const filename = fullPath.slice(vscoPath.length + 1);
+        if (!fullPath.startsWith(`${vscoPath}/`) || !/^[a-z0-9_#().+ -]+\.wav$/i.test(filename)) {
+            throw new Error('Unexpected sample path in pinned directory listing');
         }
+        uniqueFiles.add(filename);
     }
     return [...uniqueFiles];
 }
