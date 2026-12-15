@@ -4962,8 +4962,11 @@ describe('health gates workflow contract', () => {
         expect(stepNamed(shard, 'Report shard failure').if).toBe(
             "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}"
         );
-        expect(stepNamed(shard, 'Upload blob report')).toMatchObject({
+        const upload = stepNamed(shard, 'Upload blob report');
+        expect(upload['continue-on-error']).toBeUndefined();
+        expect(upload).toMatchObject({
             if: '${{ !cancelled() }}',
+            'timeout-minutes': 7,
             with: { name: 'e2e-blob-${{ matrix.id }}', path: 'blob-report/', 'if-no-files-found': 'error' },
         });
 
