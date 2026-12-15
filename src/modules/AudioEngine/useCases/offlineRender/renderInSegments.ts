@@ -1,5 +1,5 @@
 import { createExportError } from '../../errors/ExportError';
-import { prepareOfflineFaustNotes } from '../../repositories/offlineScheduler/prepareOfflineFaustNotes';
+import { prepareOfflineWorkletPlans } from '../../repositories/offlineScheduler/prepareOfflineWorkletPlans';
 
 import {
     NO_PROGRESS_POLL_MS,
@@ -152,12 +152,12 @@ function closeAbandonedContext(offlineCtx: MaybeClosableOfflineContext): void {
  */
 export function renderInSegments(input: RenderInSegmentsInput): Promise<AudioBuffer> {
     const { offlineCtx, cancelSource = EXPORT_CANCEL_SOURCE } = input;
-    const prepared = prepareOfflineFaustNotes(offlineCtx, cancelSource);
+    const prepared = prepareOfflineWorkletPlans(offlineCtx, cancelSource);
     if (!prepared) {
         return renderPreparedContext(input);
     }
     if (prepared === 'already-claimed') {
-        return Promise.reject(createExportError('Faust offline context was already claimed for rendering'));
+        return Promise.reject(createExportError('Offline worklet context was already claimed for rendering'));
     }
     return prepared.then(
         () => renderPreparedContext(input),

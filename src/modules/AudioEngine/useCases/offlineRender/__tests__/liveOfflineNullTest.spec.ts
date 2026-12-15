@@ -170,6 +170,9 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
+
+import faderParity from '../../../../../../crates/sourdaw-native/tests/fixtures/fader_parity.json';
 import {
     type AudioGraphCommand,
     type AudioGraphParameterWrite,
@@ -179,6 +182,7 @@ import { type Device } from '../../../models/TrackViewTypes';
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { type NativeGraphWireBatch } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
+import { createEngineDeviceCollaborators } from '../../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { engineDeviceCollaborators } from '../../engineDeviceCollaborators';
 
@@ -230,6 +234,12 @@ type TrackFixture = {
     muted: boolean;
     devices: Device[];
 };
+
+function makeEngineCollaborators() {
+    const slot = createEngineDeviceCollaborators(matchesFaustModule);
+    slot.setUseCaseCollaborators(engineDeviceCollaborators);
+    return slot.collaborators;
+}
 
 function device(input: {
     id: string;
@@ -375,7 +385,7 @@ async function renderLive(fixture: TrackFixture, options: RenderOptions = {}): P
         getSendsForTrack: () => [],
         pendingDevicePromises: new Set<Promise<unknown>>(),
         readinessDiagnostics: createDeviceReadinessDiagnostics(),
-        collaborators: engineDeviceCollaborators,
+        collaborators: makeEngineCollaborators(),
     });
 
     for (const entry of fixture.devices) {
@@ -546,7 +556,8 @@ const FIXTURE_DEVICE_ENTRIES = Object.entries(FIXTURE_DEVICES);
 const SHARED_FIXTURES = {
     unityStrip: { ...BASE_TRACK, gain: 1 },
     faderOffUnity: { ...BASE_TRACK, gain: 0.37 },
-    faderAboveCeiling: { ...BASE_TRACK, gain: 1.8 },
+    faderBoost: { ...BASE_TRACK, gain: faderParity.cases.boost.input },
+    faderAboveCeiling: { ...BASE_TRACK, gain: faderParity.cases.ceiling.input },
     pannedStrip: { ...BASE_TRACK, pan: -31 },
     chainInProjectOrder: {
         ...BASE_TRACK,
@@ -569,13 +580,16 @@ describe('live/offline null test — the strip itself', () => {
         expectNull(await nullTestFixture(SHARED_FIXTURES.unityStrip));
     });
 
-    it('nulls a strip whose fader is not at unity', async () => {
-        expectNull(await nullTestFixture(SHARED_FIXTURES.faderOffUnity));
+    it.each([
+        ['below unity', SHARED_FIXTURES.faderOffUnity],
+        ['legal make-up gain', SHARED_FIXTURES.faderBoost],
+    ])('nulls a strip with %s', async (_name, fixture) => {
+        expectNull(await nullTestFixture(fixture));
     });
 
     it('nulls a strip whose stored gain sits above the fader ceiling', async () => {
         // FX-7: live clamps in `TrackNode.setGain`, offline in
-        // `createOfflineTrackStrip`. A project carrying gain > 1 — importers and
+        // `createOfflineTrackStrip`. A project carrying gain above +6 dB — importers and
         // older files do — is where the two laws can part.
         expectNull(await nullTestFixture(SHARED_FIXTURES.faderAboveCeiling));
     });
@@ -1004,7 +1018,7 @@ const AGREEING_BACKEND_B = standInBackendB({ name: 'agrees', misread: (fixture) 
  * a probe rather than noise. `write-parameter` is the surface a lane, a mixer
  * move and the native engine's `AutomateParam` all arrive through, and it can
  * only be idempotent if it applies the same laws strip construction did. The
- * `faderAboveCeiling` fixture stores 1.8 and the `pannedStrip` fixture stores
+ * `faderAboveCeiling` fixture stores 3 and the `pannedStrip` fixture stores
  * −31: a write path that forgot `clampFaderGain` or the −50…50 pan scale reds
  * those two, loudly, instead of shipping a second level law nothing compares.
  */
@@ -2897,7 +2911,11 @@ const NATIVE_LEG_FIXTURES: Array<[string, AudioGraphCommand[]]> = [
     ],
     // FX-7 across the runtime boundary: web clamps in `createOfflineTrackStrip`,
     // native in `map_batch`'s level law. Same projects carry gain > 1.
-    ['a strip whose stored gain sits above the fader ceiling', nativeLegStripCommands({ gain: 1.8, pan: 0 })],
+    ['a strip with legal make-up gain', nativeLegStripCommands({ gain: faderParity.cases.boost.input, pan: 0 })],
+    [
+        'a strip whose stored gain sits above the fader ceiling',
+        nativeLegStripCommands({ gain: faderParity.cases.ceiling.input, pan: 0 }),
+    ],
     ['a source feeding a bus through a pre-fader send', nativeLegSendGraphCommands(NATIVE_SEND_GRAPH_BASE)],
     [
         'a solo-gated source, whose send is gated with it',

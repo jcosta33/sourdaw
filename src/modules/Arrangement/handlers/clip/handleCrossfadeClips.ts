@@ -35,6 +35,14 @@ function isValidCrossfadeGeometry(
     return true;
 }
 
+function capturePreviousCrossfadeAudioSource(clip: Clip, next: ClipAudioSourceFields | undefined) {
+    const previous = captureClipAudioSource(clip);
+    if (previous || next) {
+        return { clipBAudioSource: previous ?? {} };
+    }
+    return {};
+}
+
 function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: number) {
     const halfDuration = durationBeats / 2;
     const clipAEndBeat = clipA.endBeat + halfDuration;
@@ -85,6 +93,7 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
         clipAFadeOutBeats: clipA.fadeOutBeats,
         clipBStartBeat: clipB.startBeat,
         clipBFadeInBeats: clipB.fadeInBeats,
+        ...capturePreviousCrossfadeAudioSource(clipB, newClipBAudioSource),
     };
     if (clipB.audioOffsetBeats !== undefined) {
         previous.clipBAudioOffsetBeats = clipB.audioOffsetBeats;
@@ -94,10 +103,6 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
     }
     if (clipB.loopOriginBeat !== undefined) {
         previous.clipBLoopOriginBeat = clipB.loopOriginBeat;
-    }
-    const previousAudioSource = captureClipAudioSource(clipB);
-    if (previousAudioSource) {
-        previous.clipBAudioSource = previousAudioSource;
     }
 
     const next: {
@@ -125,11 +130,12 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
         next.clipBAudioSource = newClipBAudioSource;
     }
     if (clipB.loopOriginBeat !== undefined) {
-        // The forward leg shifts a beat-only audio clip B's anchor by
-        // `clipBDelta - contentDelta` and leaves a canonical clip B's
-        // untouched; the redo snapshot records the same result so both legs
-        // restore the anchor their side of the crossfade held (#5198).
-        const shifted = crossfadeClipBLoopOriginEntry(clipB, clipBDelta, contentDelta);
+        const shifted = crossfadeClipBLoopOriginEntry(
+            clipB,
+            clipBDelta,
+            contentDelta,
+            newClipBAudioSource !== undefined
+        );
         next.clipBLoopOriginBeat = 'loopOriginBeat' in shifted ? shifted.loopOriginBeat : clipB.loopOriginBeat;
     }
 

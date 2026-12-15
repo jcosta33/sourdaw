@@ -33,8 +33,7 @@ const mocks = vi.hoisted(() => {
         migrateActiveProjectIdentity: vi.fn(() => Promise.resolve(false)),
         repairState,
         actionHistory: { value: null },
-        setSemanticContext: vi.fn(),
-        clearSemanticContext: vi.fn(),
+
         writeNamedProjectJsonByKey: vi.fn<(key: string, json: string) => Promise<void>>(),
         ensureCachedAudioBuffersDurable: vi.fn<typeof ensureCachedAudioBuffersDurable>(() =>
             Promise.resolve({ status: 'durable', isCurrent: () => true, release: vi.fn() })
@@ -110,8 +109,6 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     actionHistoryStore: mocks.actionHistory,
     captureProjectIdentity: vi.fn(() => 'project-identity'),
     captureProjectRootIdentity: vi.fn(() => 'project-root-identity'),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
 }));
 
 vi.mock('../../../../repositories/project/writeNamedProjectJsonByKey', () => ({

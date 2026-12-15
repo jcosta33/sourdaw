@@ -649,6 +649,14 @@ module.exports = {
             },
         },
 
+        {
+            name: 'audio-engine-no-plugin-host-usecases',
+            severity: 'error',
+            comment: 'AudioEngine runtime receives PluginHost commands and registry facts through its collaborators.',
+            from: { path: '^src/modules/AudioEngine/engine/.+' + SOURCE_FILE_RE },
+            to: { path: '^src/modules/PluginHost/useCases/.+' + SOURCE_FILE_RE },
+        },
+
         // --------------------------------------------------------------------
         // React confinement
         // --------------------------------------------------------------------

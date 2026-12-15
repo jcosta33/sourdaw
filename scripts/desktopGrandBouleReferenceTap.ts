@@ -1,12 +1,16 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { Readable } from 'node:stream';
 
 import { type Page } from 'playwright';
 
 import { compareGrandBouleReferencePair, MAX_REFERENCE_CAPTURE_BYTES } from './desktopGrandBouleReferencePair.ts';
 import { readStableRegularFile } from './proveDesktopFermenter.ts';
 
+// Matches ReturnPipe in the helper and the fourth stdio slot below.
+const RETURN_PIPE_FD = 3;
 const TOOL_TIMEOUT_MS = 12000;
 const STOP_TIMEOUT_MS = 5000;
 const INFO = `<?xml version="1.0" encoding="UTF-8"?>
@@ -93,7 +97,7 @@ const STARTUP_FAILURE_BY_EXIT: Partial<Record<number, StartupFailure>> = {
 type StartupFailure =
     'process-or-device-validation' | 'process-tap-creation' | 'aggregate-creation' | 'io-proc-start' | 'child-failure';
 
-// The native helper emits ASCII 1–5 in order before its existing ready line.
+// The native helper emits these numbered stages in order.
 const STARTUP_STAGES = [
     'process-or-device-validation',
     'process-tap-creation',
@@ -103,14 +107,137 @@ const STARTUP_STAGES = [
 ] as const;
 type StartupStage = (typeof STARTUP_STAGES)[number];
 
+const TRACE_OPERATIONS = [
+    'source-create',
+    'source-start',
+    'receiver-stop',
+    'receiver-destroy',
+    'source-stop',
+    'source-destroy',
+    'aggregate-destroy',
+    'tap-destroy',
+] as const;
+type TraceOperation = (typeof TRACE_OPERATIONS)[number];
+type StartupObservation =
+    | { operation: TraceOperation; phase: 'entered'; elapsedMs: number }
+    | { operation: TraceOperation; phase: 'returned'; elapsedMs: number; status: number };
+
+function parseObservation(line: string): StartupObservation | null {
+    const match = /^trace ([a-z-]+) (entered|returned) (0|[1-9]\d*)(?: (-?(?:0|[1-9]\d*)))?$/.exec(line);
+    if (!match) {
+        return null;
+    }
+    const operation = TRACE_OPERATIONS.find((candidate) => candidate === match[1]);
+    const elapsedMs = Number(match[3]);
+    if (!operation || !Number.isSafeInteger(elapsedMs)) {
+        return null;
+    }
+    if (match[2] === 'entered' && match[4] === undefined) {
+        return { operation, phase: 'entered', elapsedMs };
+    }
+    if (match[2] !== 'returned' || match[4] === undefined) {
+        return null;
+    }
+    const status = Number(match[4]);
+    if (!Number.isInteger(status) || status < -2147483648 || status > 2147483647) {
+        return null;
+    }
+    return { operation, phase: 'returned', elapsedMs, status };
+}
+
+function readStartup(stdout: Readable | null) {
+    const ready = Promise.withResolvers<'ready'>();
+    let pending = '';
+    let discarding = false;
+    let stageCount = 0;
+    const startupTrace: StartupObservation[] = [];
+    function acceptLine(line: string) {
+        if (line === `stage ${stageCount + 1}` && stageCount < STARTUP_STAGES.length) {
+            stageCount += 1;
+            return;
+        }
+        if (line === 'ready') {
+            ready.resolve('ready');
+            return;
+        }
+        const observation = parseObservation(line);
+        if (observation && startupTrace.length < 32) {
+            startupTrace.push(observation);
+        }
+    }
+    stdout?.setEncoding('utf8');
+    stdout?.on('data', (part: string) => {
+        for (const character of part) {
+            if (character === '\n') {
+                if (!discarding) {
+                    acceptLine(pending);
+                }
+                pending = '';
+                discarding = false;
+                continue;
+            }
+            if (discarding) {
+                continue;
+            }
+            pending += character;
+            if (pending.length > 128) {
+                pending = '';
+                discarding = true;
+            }
+        }
+    });
+    return {
+        ready: ready.promise,
+        snapshot: () => ({ lastStartupStage: STARTUP_STAGES[stageCount - 1] ?? null, trace: startupTrace.slice() }),
+    };
+}
+
+function readIndependentReturn(stream: Readable | null, deadline: number) {
+    let pending = '';
+    let observed = false;
+    let invalid = false;
+    stream?.setEncoding('utf8');
+    stream?.on('data', (part: string) => {
+        if (invalid || observed) {
+            return;
+        }
+        if (performance.now() > deadline) {
+            invalid = true;
+            return;
+        }
+        pending += part.slice(0, 9 - pending.length);
+        const end = pending.indexOf('\n');
+        if (end !== -1) {
+            observed = pending.slice(0, end) === 'returned';
+            invalid = !observed;
+        } else if (pending.length > 8) {
+            invalid = true;
+        }
+    });
+    stream?.on('error', () => {
+        invalid = true;
+    });
+    return () => observed;
+}
+
+type IndependentEvidence = { sourceCreateReturn: 'observed' | 'unknown'; exitObservedBeforeDeadline: boolean };
+
 type CaptureResult =
     | { state: 'measured'; pair: ReturnType<typeof compareGrandBouleReferencePair> }
-    | { state: 'unavailable'; reason: 'tap-admission'; startupFailure: StartupFailure }
+    | {
+          state: 'unavailable';
+          reason: 'tap-admission';
+          startupFailure: StartupFailure;
+          startupTrace: StartupObservation[];
+          independentEvidence?: IndependentEvidence;
+      }
     | {
           state: 'unavailable';
           reason: 'tap-admission';
           startupFailure: 'timeout';
           lastStartupStage: StartupStage | null;
+          startupTrace: StartupObservation[];
+          independentEvidence: IndependentEvidence;
       }
     | { state: 'unavailable'; reason: 'process-id' | 'tap-ended-early' | 'tap-exit' | 'capture-files' };
 
@@ -128,26 +255,28 @@ export async function captureReferencePair(
     const source = join(directory, 'source.bin');
     const input = join(directory, 'input.bin');
     const child = spawn(helper, [String(pid), realpathSync(binary), source, input], {
-        stdio: ['ignore', 'pipe', 'ignore'],
+        stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
     });
     const exited = Promise.withResolvers<{ code: number | null }>();
     child.once('error', () => exited.resolve({ code: null }));
     child.once('close', (code) => exited.resolve({ code }));
-    const ready = Promise.withResolvers<'ready'>();
-    let output = '';
-    let stageCount = 0;
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (part: string) => {
-        output = (output + part).slice(0, 16);
-        while (stageCount < STARTUP_STAGES.length && output[stageCount] === String(stageCount + 1)) {
-            stageCount += 1;
-        }
-        if (output.slice(stageCount) === 'ready\n') {
-            ready.resolve('ready');
-        }
+    const observationDeadline = performance.now() + TOOL_TIMEOUT_MS;
+    let exitObserved = false;
+    child.once('exit', () => {
+        exitObserved = performance.now() <= observationDeadline;
     });
-    const startup = await within(Promise.race([ready.promise, exited.promise]), TOOL_TIMEOUT_MS);
-    const lastStartupStage = STARTUP_STAGES[stageCount - 1] ?? null;
+    const independentReturn = readIndependentReturn(
+        child.stdio[RETURN_PIPE_FD] instanceof Readable ? child.stdio[RETURN_PIPE_FD] : null,
+        observationDeadline
+    );
+    const reader = readStartup(child.stdout);
+    const startup = await within(Promise.race([reader.ready, exited.promise]), TOOL_TIMEOUT_MS);
+    const { lastStartupStage, trace } = reader.snapshot();
+    const independentEvidence: IndependentEvidence = {
+        sourceCreateReturn: independentReturn() ? 'observed' : 'unknown',
+        exitObservedBeforeDeadline: exitObserved,
+    };
+    const observedReturn = independentEvidence.sourceCreateReturn === 'observed' ? { independentEvidence } : {};
     let endedEarly = false;
     let exit: { code: number | null } | null;
     try {
@@ -164,11 +293,24 @@ export async function captureReferencePair(
         }
     }
     if (startup === null) {
-        return { state: 'unavailable', reason: 'tap-admission', startupFailure: 'timeout', lastStartupStage };
+        return {
+            state: 'unavailable',
+            reason: 'tap-admission',
+            startupFailure: 'timeout',
+            lastStartupStage,
+            startupTrace: trace,
+            independentEvidence,
+        };
     }
     if (startup !== 'ready') {
         const failure = STARTUP_FAILURE_BY_EXIT[startup.code ?? 0] ?? 'child-failure';
-        return { state: 'unavailable', reason: 'tap-admission', startupFailure: failure };
+        return {
+            state: 'unavailable',
+            reason: 'tap-admission',
+            startupFailure: failure,
+            startupTrace: trace,
+            ...observedReturn,
+        };
     }
     if (endedEarly) {
         return { state: 'unavailable', reason: 'tap-ended-early' };

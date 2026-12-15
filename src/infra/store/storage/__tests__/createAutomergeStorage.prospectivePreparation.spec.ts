@@ -144,6 +144,35 @@ describe('invisible conditional Automerge preparation', () => {
         expect(prepared.plan.stage()).toBe(false);
     });
 
+    it.each(['owned', 'unlabeled'] as const)(
+        'keeps the %s transaction message through captured preparation despite a different port message',
+        (kind) => {
+            const storage = createAutomergeStorage<{ count: number }>('root', 'state');
+            storage.hydrate?.();
+            const transaction = runWithAutomergeStorageTransaction(undefined, captureAutomergeStoragePreparationScope, {
+                message: kind === 'owned' ? 'Owned preparation' : undefined,
+            });
+            if (transaction.status !== 'returned') {
+                throw transaction.error;
+            }
+            message = 'Different command';
+            const plan = storage.prepareSet?.(transaction.value, { count: 1 });
+            if (!plan) {
+                throw new Error('Expected eligible preparation');
+            }
+            plan.clone();
+            plan.materialize();
+            expect(transaction.scope(plan.stage)).toBe(true);
+            transaction.validateDocument('root', () => null);
+            transaction.commit();
+            const bytes = getLastLocalChange(document);
+            if (!bytes) {
+                throw new Error('Expected prepared change');
+            }
+            expect(decodeChange(bytes).message).toBe(kind === 'owned' ? 'Owned preparation' : null);
+        }
+    );
+
     it.each(['metadata', 'checkpoint', 'coalesced value', 'message'] as const)(
         'retains the complete actual group after late %s',
         (kind) => {

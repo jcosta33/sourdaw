@@ -3417,6 +3417,35 @@ describe('guard failure receipt contract', () => {
         );
     });
 
+    it('validates bounded original evidence without accepting ambiguous fields', () => {
+        const original = {
+            reason: 'leak',
+            phase: 'running',
+            process: 'exited',
+            storage: 'held',
+            run: {
+                token: '12345678-1234-4234-8234-123456789abc',
+                supervisor: { pid: 42, startedAt: 'start' },
+                directoryIdentity: '1:2',
+            },
+        };
+        expect(parseGuardFailureReceipt(JSON.stringify({ ...validReceipt, original })).original).toEqual(original);
+        for (const bad of [
+            { ...original, phase: ['running'] },
+            { ...original, extra: 'unbounded' },
+            { ...original, run: { ...original.run, token: 'invalid' } },
+            {
+                ...original,
+                run: { ...original.run, supervisor: { ...original.run.supervisor, startedAt: 'x'.repeat(201) } },
+            },
+            { ...original, run: null, storage: 'removed' },
+        ]) {
+            expect(() => parseGuardFailureReceipt(JSON.stringify({ ...validReceipt, original: bad }))).toThrow(
+                /original evidence is invalid/
+            );
+        }
+    });
+
     it('rejects invalid JSON', () => {
         expect(() => parseGuardFailureReceipt('not-json')).toThrow(/not valid JSON/);
     });

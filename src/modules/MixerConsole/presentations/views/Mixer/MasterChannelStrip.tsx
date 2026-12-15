@@ -189,10 +189,15 @@ async function dispatchCurrentMasterGainAction(
     return action;
 }
 
+type MasterGainSettlementOptions = {
+    wasGestureSettle: boolean;
+    allowPriorCoalesce: boolean;
+    entry?: MasterGainEntry;
+};
+
 function consumeRecordedGrooveWindow(
     stamp: { current: number | null },
-    wasGestureSettle: boolean,
-    allowPriorCoalesce: boolean
+    { wasGestureSettle, allowPriorCoalesce }: MasterGainSettlementOptions
 ): boolean {
     if (!allowPriorCoalesce) {
         stamp.current = null;
@@ -260,20 +265,14 @@ function createMasterGainCommitHandlers(state: MasterGainInteractionState) {
     const commitMasterGain = async (
         value: number,
         token: number,
-        wasGestureSettle: boolean,
-        allowPriorCoalesce: boolean,
         record: PendingMasterGainCommit,
-        entry?: MasterGainEntry
+        options: MasterGainSettlementOptions
     ): Promise<void> => {
-        const coalesceWithPrevious = consumeRecordedGrooveWindow(
-            lastGrooveSettleTime,
-            wasGestureSettle,
-            allowPriorCoalesce
-        );
+        const coalesceWithPrevious = consumeRecordedGrooveWindow(lastGrooveSettleTime, options);
         try {
-            const action = await dispatchCurrentMasterGainAction(value, coalesceWithPrevious, record, entry);
+            const action = await dispatchCurrentMasterGainAction(value, coalesceWithPrevious, record, options.entry);
             const stackTop = undoHistoryStore.value?.past.at(-1);
-            if (action && wasGestureSettle && stackTop?.kind === 'action' && stackTop.action === action) {
+            if (action && options.wasGestureSettle && stackTop?.kind === 'action' && stackTop.action === action) {
                 lastGrooveSettleTime.current = performance.now();
             }
         } catch (error) {
@@ -283,20 +282,13 @@ function createMasterGainCommitHandlers(state: MasterGainInteractionState) {
         }
     };
 
-    const settleMasterGain = (
-        value: number,
-        wasGestureSettle: boolean,
-        allowPriorCoalesce: boolean,
-        entry?: MasterGainEntry
-    ): void => {
+    const settleMasterGain = (value: number, options: MasterGainSettlementOptions): void => {
         gestureToken.current += 1;
         const token = gestureToken.current;
         displayedValue.current = value;
         setGestureGain(value);
         setMasterGain(value * 100, true);
-        commitQueue.enqueue(value, (record) =>
-            commitMasterGain(value, token, wasGestureSettle, allowPriorCoalesce, record, entry)
-        );
+        commitQueue.enqueue(value, (record) => commitMasterGain(value, token, record, options));
     };
 
     const commitPastedGain = (value: number, entry: MasterGainEntry): void => {
@@ -327,7 +319,7 @@ function createMasterGainControlHandlers(
         }
         const wasOpen = gestureOpen.current;
         gestureOpen.current = false;
-        settleMasterGain(value, wasOpen, true);
+        settleMasterGain(value, { wasGestureSettle: wasOpen, allowPriorCoalesce: true });
     };
     const enterGain = (value: number): void => {
         const entry = commitQueue.captureEntry();
@@ -336,13 +328,16 @@ function createMasterGainControlHandlers(
         }
         gestureOpen.current = false;
         lastGrooveSettleTime.current = null;
-        settleMasterGain(value, false, false, entry);
+        settleMasterGain(value, { wasGestureSettle: false, allowPriorCoalesce: false, entry });
     };
     const resetMasterGainFromMenu = (): void => {
         commitQueue.invalidateIntent();
         gestureOpen.current = false;
         lastGrooveSettleTime.current = null;
-        settleMasterGain(defaultTransportState.masterGain / 100, false, false);
+        settleMasterGain(defaultTransportState.masterGain / 100, {
+            wasGestureSettle: false,
+            allowPriorCoalesce: false,
+        });
     };
     const invalidatePendingMasterGain = (): void => commitQueue.invalidateIntent();
     return { handleFaderChange, enterGain, resetMasterGainFromMenu, invalidatePendingMasterGain };

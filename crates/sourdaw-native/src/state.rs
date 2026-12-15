@@ -436,6 +436,8 @@ pub struct AppState {
     /// that commits — a same-window reload replaces its renderer). See
     /// [`AppState::begin_renderer_session`].
     pub session_generation: Arc<AtomicU64>,
+    pub(crate) hosted_plugin_document:
+        RwLock<Option<crate::host::hosted_reload::HostedPluginDocument>>,
     /// Set once by the quit cascade, after which the dormant re-attach worker
     /// takes nothing from this state. A plain flag, so its position reorders
     /// no teardown. See `commands::dormant_reattach::close_dormant_reattach`.
@@ -787,6 +789,19 @@ impl AppState {
         self.session_generation.fetch_add(1, Ordering::AcqRel) + 1
     }
 
+    /// Set the main-document witness supplied by the shell for hosted activation and restore.
+    pub fn set_hosted_plugin_document(
+        &self,
+        document: Option<crate::commands::plugins::HostedPluginDocument>,
+    ) -> Result<(), String> {
+        let mut current = self
+            .hosted_plugin_document
+            .write()
+            .map_err(|error| format!("Hosted plugin document is unavailable: {error}"))?;
+        *current = document;
+        Ok(())
+    }
+
     /// The generation retrospective arms are currently stamped against.
     pub fn session_generation(&self) -> u64 {
         self.session_generation.load(Ordering::Acquire)
@@ -815,6 +830,7 @@ impl AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
+            hosted_plugin_document: RwLock::new(None),
             engine: Arc::new(Mutex::new(None)),
             plugins: Arc::new(Mutex::new(HashMap::new())),
             engine_plugins: Arc::new(Mutex::new(HashMap::new())),
