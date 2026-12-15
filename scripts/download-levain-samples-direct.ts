@@ -15,6 +15,7 @@
 
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { checkLevainUpstreamProof } from './checkLevainUpstreamProof.ts';
 import {
@@ -193,7 +194,7 @@ function velLayers(dynamics: string[]) {
 
 // ─── Process one articulation from a hardcoded file list ────────────────
 
-async function processArt({
+export async function processArt({
     blobs,
     files,
     vscoPath,
@@ -526,7 +527,7 @@ async function main() {
                     incomplete = true;
                     continue;
                 }
-                if (current.size === expected.size && (await allSamplesCached(outDir, current))) {
+                if (current.size === expected.size && (await allSamplesCached(outDir, current, art.vscoPath, blobs))) {
                     continue;
                 }
             }
@@ -574,7 +575,9 @@ async function main() {
     }
 }
 
-main().catch((error) => {
-    console.error('❌', error);
-    process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main().catch((error) => {
+        console.error('❌', error);
+        process.exit(1);
+    });
+}

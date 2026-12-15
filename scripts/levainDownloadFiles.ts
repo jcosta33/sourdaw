@@ -76,7 +76,7 @@ export function completeWave(header: Buffer, size: number): boolean {
     );
 }
 
-export async function hasCompleteSample(path: string): Promise<boolean> {
+export async function hasCompleteSample(path: string, expected: string): Promise<boolean> {
     let file;
     try {
         file = await open(path, 'r');
@@ -91,17 +91,22 @@ export async function hasCompleteSample(path: string): Promise<boolean> {
         if (!metadata.isFile()) {
             throw new Error('Expected a regular sample file');
         }
-        const header = Buffer.alloc(12);
-        const { bytesRead } = await file.read(header, 0, header.length, 0);
-        return bytesRead === header.length && completeWave(header, metadata.size);
+        const sample = await file.readFile();
+        return completeWave(sample, metadata.size) && gitObjectSha('blob', sample) === expected;
     } finally {
         await file.close();
     }
 }
 
-export async function allSamplesCached(directory: string, files: Set<string>): Promise<boolean> {
+export async function allSamplesCached(
+    directory: string,
+    files: Set<string>,
+    vscoPath: string,
+    blobs: ReadonlyMap<string, string>
+): Promise<boolean> {
     for (const file of files) {
-        if (!(await hasCompleteSample(join(directory, file)))) {
+        const expected = blobs.get(`${vscoPath}/${file}`);
+        if (!expected || !(await hasCompleteSample(join(directory, file), expected))) {
             return false;
         }
     }
@@ -115,13 +120,13 @@ export async function downloadSample(
     blobs: ReadonlyMap<string, string>
 ) {
     const localPath = join(directory, filename);
-    if (await hasCompleteSample(localPath)) {
-        return 'cached';
-    }
     const sourcePath = `${vscoPath}/${filename}`;
     const expected = blobs.get(sourcePath);
     if (!expected) {
         throw new Error('Sample absent from pinned upstream tree');
+    }
+    if (await hasCompleteSample(localPath, expected)) {
+        return 'cached';
     }
     const encoded = sourcePath.split('/').map(encodeURIComponent).join('/');
     const url = `${RAW_BASE}/${encoded}`;

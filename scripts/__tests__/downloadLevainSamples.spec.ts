@@ -3,8 +3,10 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { gitObjectSha } from '../checkLevainUpstreamProof.ts';
+import { processArt } from '../download-levain-samples-direct.ts';
 import { hasCompleteSample, publishDownload } from '../levainDownloadFiles.ts';
 import { LEVAIN_SOURCE } from '../levainSource.ts';
 
@@ -18,7 +20,11 @@ const names = ['Test_C4_v1_rr1.wav', 'Test_C4_v1_rr2.wav', 'Test_Eb4_v2_rr1.wav'
 
 const pinnedFile = 'LLVln_spic_E4_v2_rr1.wav';
 const pinnedPath = resolve('public/samples/levain/violin-1', pinnedFile);
-const recoveryFiles = ['Test_C4_v1_rr1.wav', 'Test_C4_v1_rr2.wav', pinnedFile];
+const recoveryFiles = ['LLVln_spic_C4_v1_rr1.wav', 'LLVln_spic_C4_v1_rr2.wav', pinnedFile];
+
+function pinnedSample(name: string) {
+    return readFileSync(resolve('public/samples/levain/violin-1', name));
+}
 
 function fixture(listing = names, articulation = 'spic') {
     const cwd = mkdtempSync(join(tmpdir(), 'levain-tooling-'));
@@ -68,6 +74,7 @@ function run(script: string, cwd: string, preload: string, optIn: string | undef
 }
 
 afterEach(() => {
+    vi.unstubAllGlobals();
     for (const directory of directories.splice(0)) {
         rmSync(directory, { recursive: true, force: true });
     }
@@ -75,8 +82,8 @@ afterEach(() => {
 
 it('distinguishes a missing sample from a directory and rejects unrelated output files', async () => {
     const { cwd } = fixture();
-    expect(await hasCompleteSample(join(cwd, 'missing.wav'))).toBe(false);
-    await expect(hasCompleteSample(cwd)).rejects.toThrow();
+    expect(await hasCompleteSample(join(cwd, 'missing.wav'), gitObjectSha('blob', wav))).toBe(false);
+    await expect(hasCompleteSample(cwd, gitObjectSha('blob', wav))).rejects.toThrow();
     await expect(publishDownload(cwd, 'notes.txt', wav)).rejects.toThrow('Expected a sample or manifest filename');
     expect(readdirSync(cwd)).toEqual(['preload.mjs']);
 });
@@ -108,13 +115,15 @@ describe.each(scripts)('%s', (script) => {
     });
 
     it('uses pinned listings and cached files to generate zones offline', () => {
-        const { cwd, preload } = fixture();
+        const direct = script.includes('-direct');
+        const listing = direct ? recoveryFiles : names;
+        const { cwd, preload } = fixture(listing);
         const output = join(cwd, 'public/samples/levain/violin-1');
         mkdirSync(output, { recursive: true });
-        for (const name of names) {
-            writeFileSync(join(output, name), wav);
+        for (const name of listing) {
+            writeFileSync(join(output, name), direct ? pinnedSample(name) : wav);
         }
-        if (script.includes('-direct')) {
+        if (direct) {
             writeFileSync(
                 join(output, 'manifest.json'),
                 JSON.stringify({ articulations: [{ type: 'sustain', extra: 'retained' }, { extra: 'untyped' }] })
@@ -160,7 +169,7 @@ describe.each(scripts)('%s', (script) => {
         ).toEqual([
             [60, 55, 62, 0, 63, 0, 2],
             [60, 55, 62, 0, 63, 1, 2],
-            [63, 63, 103, 64, 127, 0, 1],
+            [direct ? 64 : 63, 63, 103, 64, 127, 0, 1],
         ]);
     });
 });
@@ -179,7 +188,7 @@ it('keeps an interrupted HTTP success out of the sample cache', () => {
     const output = join(cwd, 'public/samples/levain/violin-1');
     mkdirSync(output, { recursive: true });
     for (const name of recoveryFiles.slice(0, 2)) {
-        writeFileSync(join(output, name), wav);
+        writeFileSync(join(output, name), pinnedSample(name));
     }
     writeFileSync(join(cwd, 'truncated'), 'yes');
     const failed = run('download-levain-samples-direct.ts', cwd, preload, '1');
@@ -188,15 +197,21 @@ it('keeps an interrupted HTTP success out of the sample cache', () => {
     expect(existsSync(join(output, 'manifest.json'))).toBe(false);
 });
 
-it.each([true, false])('repairs a truncated cache entry with complete manifest %s', (complete) => {
+it.each([
+    { complete: true, damage: 'truncated' },
+    { complete: false, damage: 'truncated' },
+    { complete: true, damage: 'substituted' },
+    { complete: false, damage: 'substituted' },
+])('repairs a $damage cache entry with complete manifest $complete', ({ complete, damage }) => {
     const { cwd, preload } = fixture(recoveryFiles);
     const output = join(cwd, 'public/samples/levain/violin-1');
     mkdirSync(output, { recursive: true });
     for (const name of recoveryFiles.slice(0, 2)) {
-        writeFileSync(join(output, name), wav);
+        writeFileSync(join(output, name), pinnedSample(name));
     }
     const damaged = join(output, pinnedFile);
-    writeFileSync(damaged, wav.subarray(0, 44));
+    const damagedBytes = damage === 'truncated' ? wav.subarray(0, 44) : wav;
+    writeFileSync(damaged, damagedBytes);
     const path = join(output, 'manifest.json');
     const recorded = complete ? recoveryFiles : recoveryFiles.slice(0, 2);
     const prior = JSON.stringify({
@@ -206,6 +221,7 @@ it.each([true, false])('repairs a truncated cache entry with complete manifest %
     const script = 'download-levain-samples-direct.ts';
     expect(run(script, cwd, preload, '1').stderr).toContain(pinnedFile);
     expect(readFileSync(path, 'utf8')).toBe(prior);
+    expect(readFileSync(damaged)).toEqual(damagedBytes);
     writeFileSync(join(cwd, 'available'), 'yes');
     const result = run(script, cwd, preload, '1');
     expect(result.status, result.stderr).toBe(0);
@@ -223,7 +239,7 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const path = join(output, 'manifest.json');
         const cached = recoveryFiles.slice(0, 2);
         for (const name of cached) {
-            writeFileSync(join(output, name), wav);
+            writeFileSync(join(output, name), pinnedSample(name));
         }
         if (scenario === 'legacy') {
             writeFileSync(
@@ -262,25 +278,42 @@ it.each(['fresh', 'legacy', 'interrupted'])(
 it.each([
     ['p', 'loud'],
     ['ppp', 'soft', 'p', 'mp', 'medium', 'mf', 'f', 'loud', 'fff', 'v1', 'v2', 'v10'],
-])('orders mixed dynamics starting at %s regardless of listing order', (...dynamics) => {
+])('orders mixed dynamics starting at %s regardless of listing order', async (...dynamics) => {
     const files = dynamics.flatMap((dynamic) => [1, 2].map((rr) => `Test_A3_${dynamic}_rr${rr}.wav`));
     for (const listing of [files, [...files].reverse()]) {
-        const { cwd, preload } = fixture(listing);
-        const output = join(cwd, 'public/samples/levain/violin-1');
-        mkdirSync(output, { recursive: true });
+        const { cwd } = fixture(listing);
+        const vscoPath = 'Synthetic';
+        const blobs = new Map<string, string>();
         for (const name of listing) {
-            writeFileSync(join(output, name), wav);
+            writeFileSync(join(cwd, name), wav);
+            blobs.set(`${vscoPath}/${name}`, gitObjectSha('blob', wav));
         }
-        const result = run('download-levain-samples-direct.ts', cwd, preload, '1');
-        expect(result.status, result.stderr).toBe(0);
-        const zones = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8')).articulations[0].zones;
+        const fetch = vi.fn().mockRejectedValue(new Error('Unexpected download'));
+        vi.stubGlobal('fetch', fetch);
+        const result = await processArt({
+            blobs,
+            files: listing,
+            vscoPath,
+            artType: 'spiccato',
+            artId: 7,
+            loopMode: 'none',
+            keyRange: [55, 103],
+            outDir: cwd,
+        });
+        expect(fetch).not.toHaveBeenCalled();
+        expect(result).not.toBeNull();
+        const zones = result?.zones ?? [];
         expect(zones.map((zone: { file: string }) => zone.file)).toEqual(files);
         let next = 0;
         for (let i = 0; i < files.length; i += 2) {
-            expect(zones[i]).toMatchObject({ loVel: next, rrPos: 0, rrLen: 2 });
-            expect(zones[i].hiVel).toBeGreaterThanOrEqual(next);
-            expect(zones[i + 1]).toMatchObject({ loVel: next, hiVel: zones[i].hiVel, rrPos: 1, rrLen: 2 });
-            next = zones[i].hiVel + 1;
+            const zone = zones[i];
+            if (!zone) {
+                throw new Error(`Missing velocity layer at index ${i}`);
+            }
+            expect(zone).toMatchObject({ loVel: next, rrPos: 0, rrLen: 2 });
+            expect(zone.hiVel).toBeGreaterThanOrEqual(next);
+            expect(zones[i + 1]).toMatchObject({ loVel: next, hiVel: zone.hiVel, rrPos: 1, rrLen: 2 });
+            next = zone.hiVel + 1;
         }
         expect(next).toBe(128);
     }
