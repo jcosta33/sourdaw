@@ -22,7 +22,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: mocks.trackStore,
 }));
 
-vi.mock('../../../useCases/keyDetection', () => ({
+vi.mock('../../../useCases/detectKeyAsync', () => ({
     detectKeyAsync: mocks.detectKey,
 }));
 

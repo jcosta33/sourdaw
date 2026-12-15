@@ -4,7 +4,7 @@ import { createHandler } from '#/utils/createHandler';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { describeDetectedKey } from '../../useCases/describeDetectedKey';
-import { detectKeyAsync } from '../../useCases/keyDetection';
+import { detectKeyAsync } from '../../useCases/detectKeyAsync';
 
 let active: AbortController | undefined;
 

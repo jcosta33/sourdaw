@@ -104,8 +104,9 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 
-import { chromaFromSamples, type ChromaFromSamplesInput } from '../../services/chromaFromSamples';
-import { detectKey, detectKeyAsync } from '../keyDetection';
+import { chromaFromSamples, type ChromaFromSamplesInput } from '../../transformers/chromaFromSamples';
+import { detectKeyAsync } from '../detectKeyAsync';
+import { detectKey } from '../keyDetection';
 
 function label(result: ReturnType<typeof detectKey>): string {
     if (!result) {
