@@ -15,6 +15,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
+import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -82,7 +83,7 @@ const atomicJsonMarkerPath = resolve('scripts/__tests__/fixtures/atomicJsonMarke
 const { publishJson: publishFixtureJson } = createRequire(import.meta.url)(atomicJsonMarkerPath);
 const guardReadinessMarkersPath = resolve('scripts/__tests__/fixtures/guardReadinessMarkers.cjs');
 const fixtureTracePath = resolve('scripts/__tests__/fixtures/guardFixtureTrace.cjs');
-const { mark: markFixtureTrace } = createRequire(import.meta.url)(fixtureTracePath);
+const { mark: markFixtureTrace, collectMonotonic, renameWithTrace } = createRequire(import.meta.url)(fixtureTracePath);
 const { publishDescendantReady, publishRootPid } = createRequire(import.meta.url)(guardReadinessMarkersPath);
 
 function fixture(): string {
@@ -142,13 +143,19 @@ function isAlive(pid: number): boolean {
 async function waitUntil(
     predicate: () => boolean,
     timeoutMs = 10_000,
-    onStart?: (startedAt: number) => void
+    onStart?: (startedAt: number) => void,
+    onDeadline?: (start: bigint, end: bigint, expired: boolean) => void
 ): Promise<void> {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
     onStart?.(startedAt);
     while (!predicate()) {
-        if (Date.now() >= deadline) {
+        const deadlineReadStart = onDeadline === undefined ? undefined : process.hrtime.bigint();
+        const expired = Date.now() >= deadline;
+        if (deadlineReadStart !== undefined) {
+            onDeadline?.(deadlineReadStart, process.hrtime.bigint(), expired);
+        }
+        if (expired) {
             throw new Error('storage fixture condition timed out');
         }
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -211,6 +218,87 @@ afterEach(async () => {
         rmSync(root, { recursive: true, force: true });
     }
     roots.length = 0;
+});
+
+describe('readiness timing evidence', () => {
+    it('accepts a marker visible when a delayed waiter resumes after its deadline', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const baseline = process.hrtime.bigint();
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+        vi.setSystemTime(0);
+        const clock = vi.spyOn(Date, 'now');
+        try {
+            const waiting = waitUntil(() => existsSync(marker));
+            publishFixtureJson(
+                marker,
+                { ready: true },
+                { ...fs, renameSync: (...args: Parameters<typeof renameSync>) => renameWithTrace(root, fs, ...args) }
+            );
+            vi.setSystemTime(10_020);
+            await vi.advanceTimersByTimeAsync(20);
+            await expect(waiting).resolves.toBeUndefined();
+            expect(clock).toHaveBeenCalledTimes(2);
+            const evidence = collectMonotonic(root, baseline);
+            expect(evidence.markerRename.result).toBe('return');
+            expect(BigInt(evidence.markerRename.start)).toBeGreaterThanOrEqual(0n);
+            expect(evidence.parentTimerEntry).toBe('unknown');
+        } finally {
+            clock.mockRestore();
+            vi.useRealTimers();
+        }
+    });
+
+    it('times out on a false lookup even if the marker appears before the deadline comparison', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const baseline = process.hrtime.bigint();
+        const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValueOnce(10_000);
+        let compared: boolean | undefined;
+        const brackets: { start: bigint; end: bigint }[] = [];
+        try {
+            await expect(
+                waitUntil(
+                    () => {
+                        const present = existsSync(marker);
+                        publishFixtureJson(
+                            marker,
+                            { ready: true },
+                            {
+                                ...fs,
+                                renameSync: (...args: Parameters<typeof renameSync>) =>
+                                    renameWithTrace(root, fs, ...args),
+                            }
+                        );
+                        return present;
+                    },
+                    10_000,
+                    undefined,
+                    (start, end, expired) => {
+                        compared = expired;
+                        brackets.push({ start, end });
+                    }
+                )
+            ).rejects.toThrow('storage fixture condition timed out');
+            expect(compared).toBe(true);
+            expect(brackets).toHaveLength(1);
+            const bracket = brackets[0];
+            if (bracket === undefined) throw new Error('missing deadline bracket');
+            expect(bracket.end >= bracket.start).toBe(true);
+            expect(existsSync(marker)).toBe(true);
+            expect(collectMonotonic(root, baseline).markerRename.result).toBe('return');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('reports missing and malformed timing records as unknown', () => {
+        const root = fixture();
+        const baseline = process.hrtime.bigint();
+        expect(collectMonotonic(root, baseline).markerRename).toBe('unknown');
+        writeFileSync(join(root, 'marker-rename-span'), '{bad');
+        expect(collectMonotonic(root, baseline).markerRename).toBe('unknown');
+    });
 });
 
 describe('atomic JSON fixture markers', () => {
@@ -1357,6 +1445,7 @@ setInterval(() => {}, 1000);
             mkdirSync(trace);
             writeFileSync(lifetime, 'alive');
             const observationStartedAt = Date.now();
+            const monotonicStartedAt = process.hrtime.bigint();
             // Every variable part reaches both programs by argv, never by program-text construction:
             // the descendant runs from its own file, so the spec builds no code from values.
             const descendantPath = join(root, 'descendant.cjs');
@@ -1368,7 +1457,7 @@ setInterval(() => {}, 1000);
                     'const mark = (stage) => require(traceWriter).mark(trace, stage);',
                     'mark("descendant-entry");',
                     'if (!fs.existsSync(lifetime)) process.exit(0);',
-                    'try { require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require("node:os").tmpdir() }); mark("marker-published"); } catch { mark("marker-error"); process.exit(1); }',
+                    'try { const renameWithTrace = require(traceWriter).renameWithTrace; require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require("node:os").tmpdir() }, { ...fs, renameSync: (...args) => renameWithTrace(trace, fs, ...args) }); mark("marker-published"); } catch { mark("marker-error"); process.exit(1); }',
                     'setInterval(() => { if (!fs.existsSync(lifetime)) process.exit(0); }, 1000);',
                 ].join(program === 'multiline program' ? '\n' : ' ')
             );
@@ -1388,14 +1477,17 @@ setInterval(() => {}, 1000);
                 'if (!fs.existsSync(lifetime)) process.exit(0);',
                 'fs.writeFileSync(rootMarker, String(process.pid));',
                 'setTimeout(() => {',
+                'require(traceWriter).markMonotonic(trace, "parent-timer-entry");',
                 'if (!fs.existsSync(lifetime)) return;',
                 'try {',
+                'require(traceWriter).markMonotonic(trace, "parent-launch-start");',
                 'const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
                 '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } });',
+                'require(traceWriter).markMonotonic(trace, "parent-launch-return");',
                 'child.on("spawn", () => mark("descendant-spawned"));',
                 'child.on("error", () => mark("descendant-spawn-error"));',
                 'child.unref();',
-                '} catch { mark("descendant-spawn-error"); }',
+                '} catch { require(traceWriter).markMonotonic(trace, "parent-launch-error"); mark("descendant-spawn-error"); }',
                 '}, 2_000);',
                 'const timer = setInterval(() => { if (!fs.existsSync(lifetime) || (fs.existsSync(marker) && exitWhenMarker === "true")) { clearInterval(timer); process.exit(0); } }, 5);',
             ].join(' ');
@@ -1490,17 +1582,27 @@ setInterval(() => {}, 1000);
             let lastPollAt = observationStartedAt;
             let observationEndedAt = observationStartedAt;
             let lastMarkerPresent = false;
+            let lookup: { start: bigint; end: bigint; present: boolean } | undefined;
+            let previousLookup: typeof lookup;
+            let deadlineRead: { start: bigint; end: bigint; expired: boolean } | undefined;
             let outcome = 'ready';
             try {
                 await waitUntil(
                     () => {
+                        previousLookup = lookup;
+                        const start = process.hrtime.bigint();
                         lastMarkerPresent = existsSync(marker);
+                        const end = process.hrtime.bigint();
+                        lookup = { start, end, present: lastMarkerPresent };
                         lastPollAt = Date.now();
                         return lastMarkerPresent;
                     },
                     readinessTimeoutMs,
                     (startedAt) => {
                         waitStartedAt = startedAt;
+                    },
+                    (start, end, expired) => {
+                        deadlineRead = { start, end, expired };
                     }
                 );
                 observationEndedAt = Date.now();
@@ -1527,6 +1629,19 @@ setInterval(() => {}, 1000);
                         return [];
                     }
                 });
+                const relativeNs = (value: unknown): string => {
+                    if (typeof value !== 'string' || !/^[0-9]{1,24}$/.test(value)) return 'unknown';
+                    const elapsed = BigInt(value) - monotonicStartedAt;
+                    return elapsed >= 0n && elapsed <= 60_000_000_000n ? String(elapsed) : 'unknown';
+                };
+                const relativeSpan = (span: { start: bigint; end: bigint } | undefined) => {
+                    if (span === undefined) return 'unknown';
+                    const start = relativeNs(String(span.start));
+                    const end = relativeNs(String(span.end));
+                    return start !== 'unknown' && end !== 'unknown' && span.start <= span.end
+                        ? { start, end }
+                        : 'unknown';
+                };
                 console.log(
                     JSON.stringify({
                         fixtureReadiness: {
@@ -1534,6 +1649,16 @@ setInterval(() => {}, 1000);
                             program,
                             outcome,
                             deadlineMs: readinessTimeoutMs,
+                            lookup: { span: relativeSpan(lookup), present: lookup?.present ?? 'unknown' },
+                            previousLookup: {
+                                span: relativeSpan(previousLookup),
+                                present: previousLookup?.present ?? 'unknown',
+                            },
+                            deadlineRead: {
+                                span: relativeSpan(deadlineRead),
+                                expired: deadlineRead?.expired ?? 'unknown',
+                            },
+                            monotonicNs: collectMonotonic(trace, monotonicStartedAt),
                             waitStartedMs: waitStartedAt - observationStartedAt,
                             lastPollMs: lastPollAt - observationStartedAt,
                             observationEndedMs: observationEndedAt - observationStartedAt,
