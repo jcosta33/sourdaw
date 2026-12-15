@@ -80,12 +80,13 @@ class BacteriaInstanceMock {
         if (processShouldThrow) {
             throw new Error('wasm trap');
         }
-        // Echo left input to both output windows so we can assert wiring.
+        // Echo each input independently so a duplicated output fails the stereo check.
         const left = new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, frames);
         const right = new RealFloat32Array(memory.buffer, OUT_RIGHT_PTR, frames);
         const inLeft = new RealFloat32Array(memory.buffer, IN_LEFT_PTR, frames);
+        const inRight = new RealFloat32Array(memory.buffer, IN_RIGHT_PTR, frames);
         left.set(inLeft);
-        right.set(inLeft);
+        right.set(inRight);
         // Seed a 6-element band-level array with distinct linear amplitudes.
         const bands = new RealFloat32Array(memory.buffer, BAND_PTR, 6);
         for (let i = 0; i < 6; i++) {

@@ -68,10 +68,11 @@ class GlutenInstanceMock {
         }
         // Copy main input into the output windows so process() reads it back.
         const inLeft = new RealFloat32Array(memory.buffer, IN_LEFT_PTR, frames);
+        const inRight = new RealFloat32Array(memory.buffer, IN_RIGHT_PTR, frames);
         const outLeft = new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, frames);
         const outRight = new RealFloat32Array(memory.buffer, OUT_RIGHT_PTR, frames);
         outLeft.set(inLeft);
-        outRight.set(inLeft); // duplicate left to right
+        outRight.set(inRight);
         return OUT_LEFT_PTR;
     }
     get_latency_samples(): number {

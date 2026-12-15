@@ -21,7 +21,8 @@ export function expectMonoProcessing(effect: Effect, left: Float32Array, right: 
     expect(right).toEqual(mono);
     expect(output).toEqual([mono, mono]);
     expect(render(effect, [mono, mono])).toEqual(output);
-    render(effect, [mono, block(-0.75)]);
+    const stereo = [mono, block(-0.75)];
+    expect(render(effect, stereo)).toEqual(stereo);
     expect(left).toEqual(mono);
     expect(right).toEqual(block(-0.75));
     expect(render(effect, [])).toEqual([block(0), block(0)]);
