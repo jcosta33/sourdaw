@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 
@@ -18,7 +18,7 @@ function fixtureRoot(label: string): string {
 }
 
 const abundantMemoryBytes = 128 * 1024 ** 3;
-const enforcementAdmissionRoot = fixtureRoot('enforcement');
+const enforcementAdmissionRoot = realpathSync(fixtureRoot('enforcement'));
 
 afterAll(() => rmSync(enforcementAdmissionRoot, { recursive: true, force: true }));
 
