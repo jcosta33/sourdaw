@@ -485,6 +485,11 @@ describe('overlapping failed newProject dirty tracking', () => {
         });
 
         await expect(second).resolves.toEqual({ status: 'aborted' });
+        expect(projectStore.value).toMatchObject({
+            name: 'Retained Project',
+            loading: true,
+            initialized: false,
+        });
 
         olderShutdown.reject(new Error('older collab shutdown failed'));
         await expect(first).resolves.toBe(false);
