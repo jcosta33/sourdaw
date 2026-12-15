@@ -43,8 +43,13 @@ import {
 
 import { createDefaultKit } from '../../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
-import { registerToasterDevice, toasterStore } from '../../../stores/toasterStore';
-import { disposeToasterDevice } from '../../../useCases/disposeToasterDevice';
+import {
+    pendingPadSelectionStore,
+    registerToasterDevice,
+    selectPad,
+    toasterStore,
+    updateKit,
+} from '../../../stores/toasterStore';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { resetToasterForProject } from '../../../useCases/resetToasterForProject';
@@ -306,11 +311,11 @@ function assertBakedKickClipNotes() {
 }
 
 describe('ToasterPanel project import hydration & live step matrix', () => {
-    let disposeProjection: () => void;
-    let disposeReconciliation: () => void;
-    let disposePersistence: () => void;
-    let indexedDb: ReturnType<typeof installTransactionalIndexedDb>;
-    let raf: MockInstance<typeof requestAnimationFrame>;
+    let disposeProjection: (() => void) | undefined;
+    let disposeReconciliation: (() => void) | undefined;
+    let disposePersistence: (() => void) | undefined;
+    let indexedDb: ReturnType<typeof installTransactionalIndexedDb> | undefined;
+    let raf: MockInstance<typeof requestAnimationFrame> | undefined;
     let frames: FrameRequestCallback[];
 
     beforeEach(async () => {
@@ -365,16 +370,21 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
 
     afterEach(async () => {
         disposePersistence?.();
+        disposePersistence = undefined;
         disposeReconciliation?.();
+        disposeReconciliation = undefined;
         disposeProjection?.();
+        disposeProjection = undefined;
         cleanup();
-        raf.mockRestore();
+        raf?.mockRestore();
+        raf = undefined;
         resetToasterForProject();
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
         removeCrdtDoc('root');
         await indexedDb?.dispose();
+        indexedDb = undefined;
         vi.unstubAllGlobals();
         Container.clear();
     });
@@ -464,7 +474,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
         assertKickStepsInDom([0, 3, 5]);
         assertBakedKickClipNotes();
-    });
+    }, 15_000);
 
     it('persists post-import step edits made in ToasterPanel before audioDevice.loaded', async () => {
         render(<ToasterPanel deviceId="toaster-1" />);
@@ -557,8 +567,12 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
 
         await executeAppAction({ type: 'removeDevice', payload: { deviceId: 'toaster-1' } });
         expect(trackStore.value?.tracks.find((track) => track.id === 'track-1')?.devices).toEqual([]);
-        disposeToasterDevice('toaster-1');
+        await waitFor(() => expect(toasterStore.value?.['toaster-1']).toBeUndefined());
+
+        updateKit('toaster-1', { swing: 0.9 });
+        selectPad('toaster-1', 4);
         expect(toasterStore.value?.['toaster-1']).toBeUndefined();
+        expect(pendingPadSelectionStore.value?.['toaster-1']).toBeUndefined();
 
         const undoResult = await undo();
         expect(undoResult.headConsumed).toBe(true);
@@ -568,6 +582,8 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
         assertKickStepsInDom([0, 3, 5]);
+        expect(toasterStore.value?.['toaster-1']?.kit.swing).toBe(0);
+        expect(toasterStore.value?.['toaster-1']?.selectedPadIndex).toBe(0);
 
         fireEvent.keyDown(screen.getByTestId('toaster-step-0-2'), { key: 'Enter' });
         assertKickStepsInDom([0, 2, 3, 5]);

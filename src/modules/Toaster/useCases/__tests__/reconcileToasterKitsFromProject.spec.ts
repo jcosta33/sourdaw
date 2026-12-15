@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 type FixtureDevice = { id: string; type: string; deviceState: unknown };
 type FixtureTracks = { tracks: { id: string; kind: string; devices: FixtureDevice[] }[] };
 
@@ -35,7 +37,16 @@ vi.mock('#/modules/Command/useCases', () => ({
 
 import { createDefaultKit } from '../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
-import { registerToasterDevice, selectPad, toasterStore, updateKit, updatePad } from '../../stores/toasterStore';
+import {
+    defaultToasterState,
+    pendingPadSelectionStore,
+    registerToasterDevice,
+    resetToasterDeviceLifecycleState,
+    selectPad,
+    toasterStore,
+    updateKit,
+    updatePad,
+} from '../../stores/toasterStore';
 import { getToasterPresetDeviceState } from '../getToasterPresetDeviceState';
 import { initToasterKitPersistence } from '../initToasterKitPersistence';
 import { reconcileToasterKitFromProject } from '../reconcileToasterKitFromProject';
@@ -73,9 +84,11 @@ describe('reconcileToasterKitsFromProject', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         mocks.resolveWriteTarget.mockReturnValue({ status: 'eligible', trackId: TRACK_ID, deviceId: DEVICE_ID });
         mocks.trackStore.value = undefined;
         toasterStore.set({});
+        resetToasterDeviceLifecycleState();
         // The persistence subscriber runs beside the sweep exactly as bootstrap
         // wires them: a reconciled kit is a store edit its committed map has
         // never seen, which is what the data-loss case reads back.
@@ -86,6 +99,7 @@ describe('reconcileToasterKitsFromProject', () => {
     afterEach(() => {
         stopPersistence();
         toasterStore.set({});
+        resetToasterDeviceLifecycleState();
     });
 
     it('reconciles a Master-only project change without replaying the kit', () => {
@@ -265,5 +279,58 @@ describe('reconcileToasterKitsFromProject', () => {
         const pads = commit.payload.state.data.kit.pads;
         expect(pads[3]?.name).toBe('Rimshot');
         expect(pads[2]?.muted).toBe(true);
+    });
+
+    it('disposes a registered Toaster when it leaves trackStore while preserving an active sibling Toaster', () => {
+        const siblingId = 'toaster-peer-2';
+        const siblingKit = createDefaultKit();
+        siblingKit.masterGain = 0.77;
+        registerToasterDevice(siblingId, siblingKit);
+        mocks.trackStore.value = {
+            tracks: [
+                { id: TRACK_ID, kind: 'midi', devices: [] },
+                {
+                    id: 'track-2',
+                    kind: 'midi',
+                    devices: [{ id: siblingId, type: 'toaster', deviceState: toToasterKitState(siblingKit) }],
+                },
+            ],
+        };
+
+        reconcileToasterKitsFromProject();
+
+        expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
+        expect(toasterStore.value?.[siblingId]?.kit.masterGain).toBe(0.77);
+
+        // Stale writes to the disposed id are refused and never reach a later re-registration.
+        updateKit(DEVICE_ID, { swing: 0.9 });
+        selectPad(DEVICE_ID, 4);
+        expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
+        expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBeUndefined();
+
+        registerToasterDevice(DEVICE_ID);
+        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
+        expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(defaultToasterState.selectedPadIndex);
+    });
+
+    it('disposes a loading Toaster with pending pad/kit writes when it leaves trackStore before registration', () => {
+        toasterStore.set({});
+        resetToasterDeviceLifecycleState();
+        updateKit(DEVICE_ID, { swing: 0.85 });
+        selectPad(DEVICE_ID, 5);
+        expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBe(5);
+        projectWith();
+
+        reconcileToasterKitsFromProject();
+
+        expect(toasterStore.value?.[DEVICE_ID]).toBeUndefined();
+        expect(pendingPadSelectionStore.value?.[DEVICE_ID]).toBeUndefined();
+
+        // Stale writes stay refused and never bleed into a subsequent registration.
+        updateKit(DEVICE_ID, { swing: 0.9 });
+        selectPad(DEVICE_ID, 4);
+        registerToasterDevice(DEVICE_ID);
+        expect(toasterStore.value?.[DEVICE_ID]?.kit.swing).toBe(defaultToasterState.kit.swing);
+        expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(defaultToasterState.selectedPadIndex);
     });
 });
