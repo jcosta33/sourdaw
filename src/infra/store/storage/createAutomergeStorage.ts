@@ -1624,6 +1624,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const isLocalRuntimeStateUpdate = options?.isLocalRuntimeStateUpdate;
     const preserveLocalRuntimeStateOnRecompute = options?.preserveLocalRuntimeStateOnRecompute;
     type AdapterPendingWrite = {
+        authoredWithDocumentAuthority: boolean;
         /**
          * The base-capture snapshot of the document slot — `getDoc`, never
          * the cache. The reconcile's absence law reads it: a node the
@@ -2633,6 +2634,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             snapshotTransaction: context.snapshotTransaction,
         };
         pending = {
+            authoredWithDocumentAuthority: hasObservedDocumentAuthority,
             baseDocumentPresence: captureBaseDocumentPresence(),
             baseValue: cachedValue,
             // A base derived from a retained deferred baseline describes no
@@ -3114,6 +3116,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             cachedRevision = ++nextRevision;
             pending.value = scopedValue;
             pending.revision = cachedRevision;
+            pending.authoredWithDocumentAuthority = hasObservedDocumentAuthority;
         },
 
         clear(): void {
@@ -3136,6 +3139,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             cachedRevision = ++nextRevision;
             pending.value = scopedValue;
             pending.revision = cachedRevision;
+            pending.authoredWithDocumentAuthority = hasObservedDocumentAuthority;
         },
 
         /**
@@ -3341,6 +3345,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         return pending.value === null;
                     }
                     return (
+                        !pending.authoredWithDocumentAuthority ||
                         slotWasPresent ||
                         pending.baseDocumentPresence === undefined ||
                         pending.baseDocumentPresence.slot !== undefined ||
