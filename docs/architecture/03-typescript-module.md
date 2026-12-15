@@ -603,6 +603,8 @@ Use cases reach owner-private repositories for storage. An eager store may compo
 
 ### Good repository behavior
 
+A completion marker for multiple writes must be recorded only after every required transaction commits successfully. Request success alone is not a commit.
+
 A storage read that authorizes automatic reconciliation must distinguish failure from an empty successful read. Callers must not reconcile persisted data after a failed read.
 
 - translate inputs/outputs
@@ -901,7 +903,7 @@ These folders hold code that runs outside the plain request/response flow of use
 The code that builds and drives live runtime objects: graph nodes, WASM-backed device hosts, note schedulers, and worker clients. Runtime handles (`AudioNode`, WASM instances, `MessagePort`) belong here and in the repositories that wrap platform APIs; models and stores stay handle-free (§4.1, §4.6).
 
 - Use cases and repositories create and drive engine objects; presentation never imports them (`presentation-no-engine-runtime-imports`).
-- Engine code does not import `repositories/` (`usecases-only-write-boundary-to-repositories`), nor its own module's `useCases/` or `handlers/` (`engine-no-own-application-layers`). Whoever builds an engine object passes those collaborators in: constructor deps, factory options, or a composition-root port (§4.15).
+- Engine code does not import `repositories/` (`usecases-only-write-boundary-to-repositories`), nor its own module's `useCases/` or `handlers/` (`engine-no-own-application-layers`). AudioEngine's engine receives PluginHost commands and registry facts through its device collaborators (`audio-engine-no-plugin-host-usecases`). Whoever builds an engine object passes those collaborators in: constructor deps, factory options, or a composition-root port (§4.15).
 - Worklets and workers never import it (`worklets-no-module-runtime-imports`, `workers-no-module-runtime-imports`).
 - `runtime/` is a reserved name that the presentation, worklet, worker, model, event, and layer-purity rules list beside `engine/`. New runtime code goes in `engine/`.
 

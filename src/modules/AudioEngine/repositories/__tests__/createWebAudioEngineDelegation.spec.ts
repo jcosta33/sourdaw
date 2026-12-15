@@ -2,12 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { DROPOUT_IDX, dropoutCounters } from '../../engine/dropoutCounter';
-import { createPhaser } from '../devices/modulation/createPhaser';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
+import { createPhaser } from '../devices/modulation/createPhaser';
 
 import type {
     AdjustmentLayerTickInput,

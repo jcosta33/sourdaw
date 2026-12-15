@@ -27,7 +27,7 @@ jobs:
     name: Plan required checks
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 32
     # Reading the nightly coverage map artifact needs actions: read.
     permissions:
       contents: read
@@ -68,6 +68,12 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 5
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check changed files early
+        timeout-minutes: 2
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/prChangedFilePreflight.ts
       # Only the scheduled or dispatched nightly on main is trusted; any failure
       # writes no map, and the planner then keeps the full browser suite.
       - name: Fetch coverage map
