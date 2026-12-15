@@ -103,4 +103,20 @@ describe('setLoopRegion', () => {
         setLoopRegion(-8, -4, false);
         expect(update).toHaveBeenCalledWith({ loopStart: 0, loopEnd: 0, isLooping: false });
     });
+
+    it.each([
+        ['NaN startBeat', Number.NaN, 8],
+        ['NaN endBeat', 0, Number.NaN],
+        ['positive Infinity startBeat', Number.POSITIVE_INFINITY, 8],
+        ['negative Infinity startBeat', Number.NEGATIVE_INFINITY, 8],
+        ['positive Infinity endBeat', 0, Number.POSITIVE_INFINITY],
+        ['negative Infinity endBeat', 0, Number.NEGATIVE_INFINITY],
+    ])('should reject %s without updating transport state', (_label, startBeat, endBeat) => {
+        const update = vi.fn();
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
+        vi.mocked(updateTransportState).mockImplementation(update);
+
+        expect(setLoopRegion(startBeat, endBeat)).toBe(false);
+        expect(update).not.toHaveBeenCalled();
+    });
 });

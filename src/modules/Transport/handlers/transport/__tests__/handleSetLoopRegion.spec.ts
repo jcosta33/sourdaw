@@ -97,6 +97,28 @@ describe('handleSetLoopRegion', () => {
         );
     });
 
+    it('treats equal bounds as non-noop while looping is active and noop when looping is inactive', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 8,
+            loopEnd: 8,
+            isLooping: true,
+        });
+        expect(handleSetLoopRegion.isNoop?.({ type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 8 } })).toBe(
+            false
+        );
+
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 8,
+            loopEnd: 8,
+            isLooping: false,
+        });
+        expect(handleSetLoopRegion.isNoop?.({ type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 8 } })).toBe(
+            true
+        );
+    });
+
     it('normalizes both-negative bounds to 0..0 and clears isLooping in describe', () => {
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
