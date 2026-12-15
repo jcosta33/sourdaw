@@ -251,18 +251,18 @@ async function attachAudioWitness(
                 output: context.outputLatency,
                 track: getCompensationDelay(id),
             });
-            const onset: OnsetReceipt | undefined =
-                useSharedTap === 'three-beat-evidence'
-                    ? {
-                          buffers: [],
-                          expectedFrames: null,
-                          starts: [],
-                          setup: { frame: Math.round(context.currentTime * rate), ...latencySeconds },
-                          beforeRecord: null,
-                          recorderStart: null,
-                          readLatency,
-                      }
-                    : undefined;
+            let onset: OnsetReceipt | undefined;
+            if (useSharedTap === 'three-beat-evidence') {
+                onset = {
+                    buffers: [],
+                    expectedFrames: null,
+                    starts: [],
+                    setup: { frame: Math.round(context.currentTime * rate), ...latencySeconds },
+                    beforeRecord: null,
+                    recorderStart: null,
+                    readLatency,
+                };
+            }
             (window as WitnessWindow).__onsetReceipt = onset;
             if (onset) {
                 const createBuffer = context.createBuffer.bind(context);
@@ -851,7 +851,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 if (!onset) {
                     return { status: 'missing' as const };
                 }
-                const started = onset.starts[0];
+                const started = onset.starts.at(0);
                 const candidates = onset.buffers.filter((buffer) => buffer !== started?.buffer);
                 function spans(buffer: AudioBuffer) {
                     if (buffer.numberOfChannels !== 2 || buffer.length !== period || buffer.sampleRate !== rate) {
@@ -881,7 +881,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     }
                     return { status: 'available' as const, spans: found };
                 }
-                const candidate = candidates[0];
+                const candidate = candidates.at(0);
                 let rawReadCandidate:
                     | { status: 'unique-shape-candidate'; pcm: ReturnType<typeof spans> }
                     | { status: 'source-missing' | 'ambiguous' | 'missing'; count: number };
@@ -889,24 +889,31 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     rawReadCandidate = { status: 'source-missing', count: candidates.length };
                 } else if (candidates.length === 1 && candidate) {
                     rawReadCandidate = { status: 'unique-shape-candidate', pcm: spans(candidate) };
-                } else if (candidates.length) {
+                } else if (candidates.length > 0) {
                     rawReadCandidate = { status: 'ambiguous', count: candidates.length };
                 } else {
                     rawReadCandidate = { status: 'missing', count: 0 };
+                }
+                let source: {
+                    requestedSeconds: number;
+                    beforeFrame: number;
+                    afterFrame: number;
+                    pcm: ReturnType<typeof spans>;
+                } | null = null;
+                if (started) {
+                    source = {
+                        requestedSeconds: started.requestedSeconds,
+                        beforeFrame: started.beforeFrame,
+                        afterFrame: started.afterFrame,
+                        pcm: spans(started.buffer),
+                    };
                 }
                 return {
                     status: 'available' as const,
                     setup: onset.setup,
                     beforeRecord: onset.beforeRecord,
                     recorderStart: onset.recorderStart,
-                    source: started
-                        ? {
-                              requestedSeconds: started.requestedSeconds,
-                              beforeFrame: started.beforeFrame,
-                              afterFrame: started.afterFrame,
-                              pcm: spans(started.buffer),
-                          }
-                        : null,
+                    source,
                     rawReadCandidate,
                 };
             } catch (error) {
@@ -919,18 +926,20 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             const input = scan(2, start - rate, end);
             const output = scan(0, launch.frame, launch.frame + 2 * period);
             let nativeFrameClock: ReturnType<typeof snapshot>['nativeFrameClock'] | null = null;
+            let nativeFrameClockError: string | null = null;
             try {
-                const first = output[0];
+                const first = output.at(0);
                 if (first) {
                     nativeFrameClock = snapshot(first.from).nativeFrameClock;
                 }
-            } catch {
-                /* Optional evidence must not hide the measured outcome. */
+            } catch (error) {
+                nativeFrameClockError = String(error);
             }
             return {
                 measured: {
                     onset,
                     nativeFrameClock,
+                    nativeFrameClockError,
                     launch,
                     finalized: witness.finalized,
                     actual: capture.readFrames(),
