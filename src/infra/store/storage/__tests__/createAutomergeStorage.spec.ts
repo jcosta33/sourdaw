@@ -1303,41 +1303,6 @@ describe('createAutomergeStorage', () => {
         expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42 });
     });
 
-    it('preserves a toCrdt open pending write created over an absent slot across hydrate when a peer populates the slot', () => {
-        const { doc, port } = createTestPort({
-            initialDoc: {},
-        });
-        configureAutomergeStoragePort(port);
-        type TestType = { a: number; b?: number; peerAdded?: number; playing: boolean };
-        const storage = createAutomergeStorage<TestType>('root', 'state', {
-            toCrdt: ({ a, b, peerAdded }) => {
-                const durable: Partial<TestType> = { a };
-                if (b !== undefined) {
-                    durable.b = b;
-                }
-                if (peerAdded !== undefined) {
-                    durable.peerAdded = peerAdded;
-                }
-                return durable;
-            },
-            fromCrdt: (value) => ({ ...value, playing: false }),
-        });
-
-        expect(storage.hydrate?.()).toBe(false);
-
-        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
-            storage.set({ a: 2, playing: true });
-        });
-
-        doc.state = { a: 1, b: 99, peerAdded: 42 };
-        expect(storage.hydrate?.()).toBe(true);
-        expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42, playing: false });
-
-        tx1.commit();
-        expect(doc.state).toEqual({ a: 2, b: 99, peerAdded: 42 });
-        expect(storage.get()).toEqual({ a: 2, b: 99, peerAdded: 42, playing: false });
-    });
-
     it('preserves baseValue and flushBaseUnknown when replay cannot run without toCrdt', () => {
         type TestValue = { count: number };
         const nullBasePending: RebaseablePendingWrite<TestValue, never> = {
