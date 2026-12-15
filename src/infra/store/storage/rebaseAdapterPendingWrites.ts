@@ -280,16 +280,16 @@ function rebaseSinglePresentPending<TData, TWriteMetadata>(input: {
     readonly rawValueCount: number;
     readonly document: Readonly<Record<string, unknown>> | undefined;
     readonly context: RebaseAdapterPendingWritesInput<TData, TWriteMetadata>;
-}): boolean {
+}): number | null {
     const { plan, authorityValue, rawValueCount, document, context } = input;
     const { pending, expectedRevision, nextRevision } = plan;
     const isCurrent = (): boolean => context.isCurrentPending(pending, expectedRevision);
     if (!isCurrent()) {
-        return false;
+        return null;
     }
     const attempt = computeRebasedValue({ pending, authorityValue, rawValueCount, document, context });
     if (!isCurrent()) {
-        return false;
+        return null;
     }
     let guardedValue: TData | null;
     if (attempt.fieldRebase) {
@@ -303,16 +303,16 @@ function rebaseSinglePresentPending<TData, TWriteMetadata>(input: {
         guardedValue = context.guardInboundValue(attempt.rebasedValue, 'visible');
     }
     if (!isCurrent()) {
-        return false;
+        return null;
     }
     const acceptedValue = context.projectLocalState(guardedValue, pending.value);
     if (!isCurrent()) {
-        return false;
+        return null;
     }
     if (attempt.reanchoredAuthority) {
         const baseDocumentPresence = context.captureDocumentPresence();
         if (!isCurrent()) {
-            return false;
+            return null;
         }
         pending.baseValue = authorityValue;
         pending.baseDocumentPresence = baseDocumentPresence;
@@ -322,13 +322,13 @@ function rebaseSinglePresentPending<TData, TWriteMetadata>(input: {
     if (nextRevision !== null) {
         pending.revision = nextRevision;
     }
-    return true;
+    return pending.revision;
 }
 
 export function rebaseAdapterPendingWrites<TData, TWriteMetadata>(
     context: RebaseAdapterPendingWritesInput<TData, TWriteMetadata>
-): Set<RebaseablePendingWrite<TData, TWriteMetadata>> {
-    const completed = new Set<RebaseablePendingWrite<TData, TWriteMetadata>>();
+): Map<RebaseablePendingWrite<TData, TWriteMetadata>, number> {
+    const completed = new Map<RebaseablePendingWrite<TData, TWriteMetadata>, number>();
     const plans = planPendingRebases(context);
     if (context.authority.kind === 'absent') {
         for (const plan of plans) {
@@ -346,21 +346,20 @@ export function rebaseAdapterPendingWrites<TData, TWriteMetadata>(
             if (nextRevision !== null) {
                 pending.revision = nextRevision;
             }
-            completed.add(pending);
+            completed.set(pending, pending.revision);
         }
         return completed;
     }
     for (const plan of plans) {
-        if (
-            rebaseSinglePresentPending({
-                plan,
-                authorityValue: context.authority.authorityValue,
-                rawValueCount: context.authority.rawValueCount,
-                document: context.authority.document,
-                context,
-            })
-        ) {
-            completed.add(plan.pending);
+        const settledRevision = rebaseSinglePresentPending({
+            plan,
+            authorityValue: context.authority.authorityValue,
+            rawValueCount: context.authority.rawValueCount,
+            document: context.authority.document,
+            context,
+        });
+        if (settledRevision !== null) {
+            completed.set(plan.pending, settledRevision);
         }
     }
     return completed;

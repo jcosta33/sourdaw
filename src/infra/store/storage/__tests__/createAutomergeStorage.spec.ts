@@ -4077,4 +4077,117 @@ describe('createAutomergeStorage', () => {
         expect(doc.state).toEqual({ a: 3, b: 99, c: 7 });
         expect(storage.get()).toEqual({ a: 3, b: 99, c: 7 });
     });
+
+    it('rebases p1 when a second active pending p2 re-enters p1 owner during hydrate', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 0 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            rebasePending: ({ baseValue, pendingValue, hydratedValue }) => {
+                if (pendingValue?.c === 7) {
+                    return { ...hydratedValue, a: pendingValue.a, c: pendingValue.c };
+                }
+                return {
+                    ...hydratedValue,
+                    a: pendingValue?.a !== baseValue?.a ? pendingValue!.a : hydratedValue.a,
+                    c: pendingValue?.c !== baseValue?.c ? pendingValue!.c : hydratedValue.c,
+                };
+            },
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        // p1 (tx1) is first in activePendings; p2 (unscoped) is second.
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 0 });
+        });
+        storage.set({ a: 2, b: 1, c: 5 });
+
+        let injected = false;
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (purpose === 'visible' && value?.c === 5 && !injected) {
+                injected = true;
+                // Re-enter p1's owner while p2 is rebasing, after p1 already completed Pass 1.
+                tx1.scope(() => {
+                    storage.set({ a: 2, b: 1, c: 7 });
+                });
+            }
+            return value;
+        });
+
+        doc.state = { a: 1, b: 99, c: 0 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(injected).toBe(true);
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+
+        flushAutomergeStorageWrites();
+        expect(doc.state).toEqual({ a: 1, b: 99, c: 5 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 7 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+    });
+
+    it('rebases scoped p1 when a second active pending p2 re-enters p1 owner during recordCommittedWrite', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 0 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            rebasePending: ({ baseValue, pendingValue, hydratedValue }) => {
+                if (pendingValue?.c === 7) {
+                    return { ...hydratedValue, a: pendingValue.a, c: pendingValue.c };
+                }
+                return {
+                    ...hydratedValue,
+                    a: pendingValue?.a !== baseValue?.a ? pendingValue!.a : hydratedValue.a,
+                    c: pendingValue?.c !== baseValue?.c ? pendingValue!.c : hydratedValue.c,
+                };
+            },
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx0 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 99, c: 0 });
+        });
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 0 });
+        });
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 5 });
+        });
+
+        let injected = false;
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (purpose === 'visible' && value?.c === 5 && !injected) {
+                injected = true;
+                tx1.scope(() => {
+                    storage.set({ a: 2, b: 1, c: 7 });
+                });
+            }
+            return value;
+        });
+
+        tx0.commit();
+        expect(injected).toBe(true);
+        expect(doc.state).toEqual({ a: 1, b: 99, c: 0 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+
+        tx2.commit();
+        expect(doc.state).toEqual({ a: 1, b: 99, c: 5 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 7 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+    });
 });

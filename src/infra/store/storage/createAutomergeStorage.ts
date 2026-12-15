@@ -2326,9 +2326,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             if (!isCurrentAuthority()) {
                 return;
             }
-            for (const candidate of completed) {
+            for (const [candidate, settledRevision] of completed) {
                 if (pendingWritesByOwner.get(candidate.write.commitOwner) === candidate) {
-                    settledRevisions.set(candidate, candidate.revision);
+                    settledRevisions.set(candidate, settledRevision);
                 }
             }
             batch = selectActivePendingWrites(pendingWritesByOwner.values(), committedSetRevision).filter(
