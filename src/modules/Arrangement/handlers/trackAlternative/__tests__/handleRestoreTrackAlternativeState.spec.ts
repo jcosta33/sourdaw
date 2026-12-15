@@ -11,6 +11,25 @@ function makeClip(id: string, trackId = 't1') {
     return ClipDummy.create({ id, trackId });
 }
 
+function withReversedKeyOrder(clip: ReturnType<typeof makeClip>): ReturnType<typeof makeClip> {
+    return {
+        overrides: { muted: false, gain: true },
+        muted: clip.muted,
+        locked: clip.locked,
+        color: clip.color,
+        gain: clip.gain,
+        fadeOutBeats: clip.fadeOutBeats,
+        fadeInBeats: clip.fadeInBeats,
+        audioBufferId: clip.audioBufferId,
+        type: clip.type,
+        endBeat: clip.endBeat,
+        startBeat: clip.startBeat,
+        name: clip.name,
+        trackId: clip.trackId,
+        id: clip.id,
+    };
+}
+
 // Returned through a function call rather than an inline object literal so the
 // contract's narrow `{ readonly id: string }` alternative-identity type does not
 // trip an excess-property check on the `name`/`clips` fields the live track
@@ -480,13 +499,7 @@ describe('handleRestoreTrackAlternativeState', () => {
                 kneadState: { blobs: [], retuneSpeedMs: 50, humanizePercent: 0, formantPreserve: true },
             }),
         ],
-        [
-            'reordered clip object keys',
-            (clip: ReturnType<typeof makeClip>) =>
-                Object.fromEntries(
-                    Object.entries({ ...clip, overrides: { muted: false, gain: true } }).reverse()
-                ) as ReturnType<typeof makeClip>,
-        ],
+        ['reordered clip object keys', withReversedKeyOrder],
     ] as const)('active-switch restore (alt1 -> alt2) succeeds despite %s', (_label, mutateLiveClip) => {
         const baseClip = { ...makeClip('c1'), overrides: { gain: true, muted: false } };
         const liveTrack = makeTrack({
@@ -531,13 +544,7 @@ describe('handleRestoreTrackAlternativeState', () => {
                 kneadState: { blobs: [], retuneSpeedMs: 50, humanizePercent: 0, formantPreserve: true },
             }),
         ],
-        [
-            'reordered clip object keys',
-            (clip: ReturnType<typeof makeClip>) =>
-                Object.fromEntries(
-                    Object.entries({ ...clip, overrides: { muted: false, gain: true } }).reverse()
-                ) as ReturnType<typeof makeClip>,
-        ],
+        ['reordered clip object keys', withReversedKeyOrder],
     ] as const)(
         'inactive-removal redo succeeds despite %s on the removed alternative clip',
         (_label, mutateLiveClip) => {
