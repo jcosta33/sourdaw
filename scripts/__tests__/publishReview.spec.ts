@@ -6801,7 +6801,7 @@ describe('fresh reviewer dossier publication', () => {
             await expect(runRecoverPublishReviewLockCli([String(number), '--owner', owner], recovery)).resolves.toBe(0);
             locked = false;
             expect(inspect).toHaveBeenCalledTimes(6);
-            remote[99] = { ...remote[99]!, state: 'APPROVED' };
+            remote[99] = { ...remote[99], state: 'APPROVED' };
             liveHead = head;
             writeFileSync(join(round, 'dossier.json'), beforeBinding);
             const beforePostOwner = writePullRequestMutationLockOwner(

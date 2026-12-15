@@ -194,7 +194,7 @@ export async function coordinateAfterApproval(input: {
     await dependencies.serializeMutation(
         primaryRoot,
         number,
-        async (boundary) => {
+        (boundary) => {
             const lockedPort = dependencies.reviewPort(
                 session,
                 primaryRoot,
@@ -209,7 +209,7 @@ export async function coordinateAfterApproval(input: {
             if (prepared.head !== head || prepared.payloadDigest !== digest) {
                 fail('after-approval input changed before acquiring the publication fence');
             }
-            return dependencies.publish(number, prepared, lockedPort, boundary);
+            return Promise.resolve(dependencies.publish(number, prepared, lockedPort, boundary));
         },
         {
             reviewPublication: {
