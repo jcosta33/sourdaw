@@ -4259,4 +4259,125 @@ describe('createAutomergeStorage', () => {
         expect(doc.state).toEqual({ a: 2, b: 99, c: 7 });
         expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
     });
+
+    it('retains the reset baseline when projectCommittedLocalState resets projections during recordWriteConflictAuthority', () => {
+        const doc: TestDoc = { state: { count: 1 } };
+        let conflictNext = false;
+        let resetOnConflict = false;
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                if (conflictNext) {
+                    doc.state = { count: 9 };
+                    throw new AutomergeStorageWriteConflictError('conflict');
+                }
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+            preserveLocalRuntimeStateOnRecompute: true,
+            projectCommittedLocalState: ({ authorityValue }) => {
+                if (resetOnConflict && authorityValue.count === 9) {
+                    resetOnConflict = false;
+                    resetAutomergeStorageProjections('root');
+                }
+                return authorityValue;
+            },
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ count: 1 });
+
+        const tx = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ count: 2 });
+        });
+        conflictNext = true;
+        resetOnConflict = true;
+
+        expect(() => tx.commit()).toThrow(AutomergeStorageWriteConflictError);
+        expect(storage.get()).toEqual({ count: 0 });
+    });
+
+    it('keeps an older open transaction hidden behind re-entrant hydrate during settleStaleCommittedWrite and commits it cleanly afterward', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { a: 1, b: 1, c: 0 } },
+        });
+        configureAutomergeStoragePort(port);
+        type State = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<State>('root', 'state', {
+            rebasePending: ({ baseValue, pendingValue, hydratedValue }) => ({
+                ...hydratedValue,
+                a: pendingValue?.a !== baseValue?.a ? pendingValue!.a : hydratedValue.a,
+                b: pendingValue?.b !== baseValue?.b ? pendingValue!.b : hydratedValue.b,
+                c: pendingValue?.c !== baseValue?.c ? pendingValue!.c : hydratedValue.c,
+            }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const txOlder = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 0 });
+        });
+        const txNewer = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 2, c: 0 });
+        });
+
+        let injected = false;
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (purpose === 'visible' && value?.b === 2 && !injected) {
+                injected = true;
+                doc.state = { a: 1, b: 2, c: 9 };
+                storage.hydrate?.();
+            }
+            return value;
+        });
+
+        txNewer.commit();
+
+        expect(injected).toBe(true);
+        expect(doc.state).toEqual({ a: 1, b: 2, c: 9 });
+        expect(storage.get()).toEqual({ a: 1, b: 2, c: 9 });
+
+        txOlder.commit();
+
+        expect(doc.state).toEqual({ a: 2, b: 2, c: 9 });
+        expect(storage.get()).toEqual({ a: 2, b: 2, c: 9 });
+    });
+
+    it('preserves a re-entrant unscoped set authored via registerInboundProjector during absent-slot hydrate', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 1 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        let injected = false;
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (purpose === 'visible' && value?.count === 0 && !injected) {
+                injected = true;
+                storage.set({ count: 7 });
+            }
+            return value;
+        });
+
+        delete doc.state;
+
+        expect(storage.hydrate?.()).toBe(true);
+        expect(injected).toBe(true);
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+        expect(storage.get()).toEqual({ count: 7 });
+
+        flushAutomergeStorageWrites();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(doc.state).toEqual({ count: 7 });
+        expect(storage.get()).toEqual({ count: 7 });
+    });
 });

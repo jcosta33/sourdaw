@@ -2453,6 +2453,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (preserveLocalRuntimeStateOnRecompute && projected !== null && committedCacheValue !== null) {
             projected = keepLocalRuntimeState(projected, committedCacheValue, { keepLocalRuntimeState: true });
         }
+        if (!isCurrentProjection()) {
+            return;
+        }
         const priorCommittedCacheRevision = committedCacheRevision;
         // The claim was refused, so it advances the visible authority baseline
         // only through the value it had captured. It did not publish a local
@@ -3302,7 +3305,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         projectLocalState: (authorityValue, localValue) =>
                             keepLocalRuntimeState(authorityValue, localValue, options),
                         trustProvenanceBaseOnReplay: false,
-                        shouldAdvanceRevision: (candidate) => candidate.revision > priorCommittedCacheRevision,
+                        shouldAdvanceRevision: (candidate) =>
+                            candidate.revision > Math.max(priorCommittedCacheRevision, priorCommittedSetRevision),
                     });
                     if (!isCurrentVisibleProjection()) {
                         return false;
@@ -3324,6 +3328,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 (cachedValue !== null || committedCacheValue !== null || pendingWritesByOwner.size > 0) &&
                 hydrateMissing
             ) {
+                const hydrateEntryRevision = nextRevision;
                 const slotWasPresent = committedSlotPresent || committedCacheIsDeferred;
                 const isSupersededOnAbsentHydrate = (pending: AdapterPendingWrite): boolean => {
                     if (pending.scoped || pending.metadata !== null) {
@@ -3331,6 +3336,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     }
                     if (pending.revision < committedSetRevision) {
                         return true;
+                    }
+                    if (pending.revision > hydrateEntryRevision) {
+                        return pending.value === null;
                     }
                     return (
                         slotWasPresent ||
@@ -3345,6 +3353,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         .sort((left, right) => left.revision - right.revision);
                 const initialActivePendings = selectActivePendingsOnAbsentHydrate();
                 const priorCommittedCacheRevision = committedCacheRevision;
+                const priorCommittedSetRevision = committedSetRevision;
                 let missingInboundPurpose: 'baseline' | 'visible' = 'visible';
                 if (initialActivePendings.length > 0) {
                     missingInboundPurpose = 'baseline';
@@ -3416,7 +3425,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         projectLocalState: (authorityValue, localValue) =>
                             keepLocalRuntimeState(authorityValue, localValue, options),
                         trustProvenanceBaseOnReplay: false,
-                        shouldAdvanceRevision: (candidate) => candidate.revision > priorCommittedCacheRevision,
+                        shouldAdvanceRevision: (candidate) =>
+                            candidate.revision > Math.max(priorCommittedCacheRevision, priorCommittedSetRevision),
                     });
                     if (!isCurrentAbsentProjection()) {
                         return false;
