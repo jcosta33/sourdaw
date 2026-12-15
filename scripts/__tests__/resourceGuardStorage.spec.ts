@@ -1737,8 +1737,13 @@ setInterval(() => {}, 1000);
             expect(isAlive(started.pid)).toBe(false);
             expectMarkedRecovery(root, prior, recovery);
             if (scenario === 'supervisor crash' && program === 'single-line program') {
-                expect(JSON.parse(String(emittedReceipt))).toMatchObject({
+                const receipt = JSON.parse(String(emittedReceipt));
+                expect(receipt).toMatchObject({
                     fixtureReadiness: {
+                        deadlineMs: 10_000,
+                        lookup: { span: expect.anything(), present: true },
+                        previousLookup: { span: expect.anything(), present: expect.anything() },
+                        deadlineRead: { span: expect.anything(), expired: expect.anything() },
                         monotonicNs: {
                             parentTimerEntry: expect.any(String),
                             parentLaunchIntent: expect.any(String),
@@ -1749,6 +1754,19 @@ setInterval(() => {}, 1000);
                         },
                     },
                 });
+                const { lookup, previousLookup, deadlineRead } = receipt.fixtureReadiness;
+                for (const span of [lookup.span, previousLookup.span, deadlineRead.span]) {
+                    if (span !== 'unknown') {
+                        expect(span).toEqual({
+                            start: expect.stringMatching(/^\d+$/),
+                            end: expect.stringMatching(/^\d+$/),
+                        });
+                        expect(BigInt(span.start)).toBeLessThanOrEqual(BigInt(span.end));
+                        expect(BigInt(span.end)).toBeLessThanOrEqual(60_000_000_000n);
+                    }
+                }
+                expect([true, false, 'unknown']).toContain(previousLookup.present);
+                expect([true, false, 'unknown']).toContain(deadlineRead.expired);
             }
         },
         15_000
