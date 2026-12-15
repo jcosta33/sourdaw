@@ -25,7 +25,6 @@ import {
     screen,
     session,
     shell,
-    utilityProcess,
 } from 'electron';
 
 import {
@@ -87,11 +86,9 @@ import { completeMacCloseAfterSessionQuiesce, createRendererSessionQuiescer } fr
 import { activateRendererWindow } from './rendererWindowActivation.js';
 import { registerCommandRouter } from './router.js';
 import { resolveRuntimeScope } from './runtimeScope.js';
-import { createScanSupervisor, type ScanSupervisor } from './scan.js';
 import { publishScanWorkerLaunch, SCAN_WORKER_COMMAND_ENV, scanWorkerLaunchEnvironment } from './scanWorker.js';
 import {
     applyPermissionPolicy,
-    buildScanWorkerEnv,
     decideWindowOpen,
     DEV_SERVER_URL_ENV,
     isNavigationAllowed,
@@ -101,11 +98,13 @@ import {
 import { createProductionShellComposition, requestApprovedWindowClose } from './shellComposition.js';
 import { runBeforeQuitCascade, type QuitPreparationOutcome, type ShutdownOutcome } from './shutdown.js';
 import { systemTimers } from './timers.js';
+import { createUtilityScanSupervisor } from './utilityScanSupervisor.js';
 import { registerVoiceDictation } from './voiceDictation.js';
 import { getWindowChromeOptions } from './windowChrome.js';
 import { createWindowCloseCoordinator } from './windowCloseCoordinator.js';
 import { askToSaveBeforeClose } from './windowCloseDialog.js';
 
+import type { ScanSupervisor } from './scan.js';
 import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
 
 // Logging must never crash the shell. When stdout or stderr is a closed pipe
@@ -698,45 +697,6 @@ shellComposition = createProductionShellComposition({
 });
 
 /**
- * The plugin-scan supervisor, over a real `utilityProcess`.
- *
- * The adapter is here rather than in `scan.ts` so that the supervisor's logic —
- * single-flight, timeout, crash-is-a-failed-scan, next-scan-works — is testable
- * without an Electron process, and this is the only code that has to know what
- * Electron calls those two signals.
- */
-const createUtilityScanSupervisor = (addonPath: string, scanWorkerCommand: string): ScanSupervisor =>
-    createScanSupervisor({
-        timers: systemTimers,
-        fork: () => {
-            // `startNativeSurface` computes the leaf launch command once and
-            // passes it here explicitly so the fork never re-reads colliding
-            // override keys from `process.env`.
-            const child = utilityProcess.fork(join(import.meta.dirname, 'scanWorker.js'), [], {
-                env: buildScanWorkerEnv({
-                    baseEnv: process.env,
-                    addonPath,
-                    scanWorkerCommand,
-                    runtimeScopeEnv: runtimeScope?.environment,
-                }),
-                stdio: 'ignore',
-            });
-            return {
-                postMessage: (message) => child.postMessage(message),
-                onMessage: (listener) => {
-                    child.on('message', listener);
-                },
-                onExit: (listener) => {
-                    child.on('exit', listener);
-                },
-                kill: () => {
-                    child.kill();
-                },
-            };
-        },
-    });
-
-/**
  * The scale of the display a plugin editor window is on.
  *
  * The editor's own window when there is one, because an editor dragged to a
@@ -832,7 +792,11 @@ const startNativeSurface = (): void => {
 
     registerVoiceDictation({ ipcMain, native: () => nativeHost, isTrustedFrameUrl: isAllowedFrameUrl });
 
-    scanSupervisor = createUtilityScanSupervisor(addonPath, scanWorkerCommand);
+    scanSupervisor = createUtilityScanSupervisor({
+        addonPath,
+        scanWorkerCommand,
+        runtimeScopeEnv: runtimeScope?.environment,
+    });
     registerScanCommand({
         ipcMain,
         isTrustedFrameUrl: isAllowedFrameUrl,
