@@ -1138,7 +1138,6 @@
                 "src/modules/Crumbs/useCases/initCrumbsDeviceStatePersistence.ts",
                 "src/modules/Crumbs/useCases/loadSample.ts",
                 "src/modules/DawInterchange/models/DawProjectEntryNames.ts",
-                "src/modules/DawInterchange/useCases/importDawProject.ts",
                 "src/modules/ElasticAudio/repositories/transientOnsetWorkerClient.ts",
                 "src/modules/ElasticAudio/useCases/elasticAudio/captureElasticDetectionOwner.ts",
                 "src/modules/ElasticAudio/useCases/elasticAudio/detectTransientsForClip.ts",

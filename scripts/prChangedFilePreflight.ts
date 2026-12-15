@@ -11,7 +11,7 @@ import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runL
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
-const SUPPORTED_PATH = /^(?:src\/.+\.tsx?|(?:scripts|electron)\/.+\.ts)$/u;
+const SUPPORTED_PATH = /^(?:src\/.+\.tsx?|(?:scripts|electron|tests\/e2e)\/.+\.ts)$/u;
 const UNSAFE_CHARACTERS = '*?[]{}!\\:';
 
 function unsafeTarget(path: string): boolean {

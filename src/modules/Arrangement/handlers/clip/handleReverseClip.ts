@@ -6,13 +6,12 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type Clip } from '../../models/Track';
 import { captureClipAudioSource } from '../../useCases/clipEditing/clipAudioSourceFields';
+import { findReversedBufferIdRefusal } from '../../useCases/clipEditing/findReversedBufferIdRefusal';
 import { reverseClip } from '../../useCases/clipEditing/reverseClip';
 import { reversedClipAudioOffsetBeats } from '../../useCases/clipEditing/reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from '../../useCases/clipEditing/reversedClipAudioSource';
-import { collectAudioBufferIdFields } from '../../useCases/collectAudioBufferIdFields';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { liveTempoTimeline } from '../../useCases/liveTempoTimeline';
-import { readUndoHistoryAudioBufferIds } from '../../useCases/readUndoHistoryAudioBufferIds';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isReverseClipSessionEntry } from './isReverseClipSessionEntry';
@@ -79,28 +78,13 @@ function findRefusal(action: ReverseClipAction): string | null {
     return findWriteProtectionRefusal({ clipIds: [clipId] }) ?? findAudioRefusal(clip, action.payload.reversedBufferId);
 }
 
-/**
- * The reverse caches its mirrored audio under its minted id, so an id the cache, any clip of the project
- * or any undo entry already names, the clip's own among them, would overwrite audio a clip or a later
- * undo replay still needs. The cache is bounded, so it alone cannot say an id is free.
- */
-function isAudioBufferInUse(bufferId: string): boolean {
-    return (
-        getCachedAudioBuffer({ bufferId }) !== null ||
-        collectAudioBufferIdFields(getTrackStoreState()).includes(bufferId) ||
-        readUndoHistoryAudioBufferIds().has(bufferId)
-    );
-}
-
 function findAudioRefusal(clip: Clip, reversedBufferId: string | undefined): string | null {
     if (!clip.audioBufferId || !getCachedAudioBuffer({ bufferId: clip.audioBufferId })) {
         return `The audio of clip "${clip.id}" is not loaded`;
     }
-    if (reversedBufferId !== undefined && reversedBufferId.trim() === '') {
-        return 'The reversed buffer ID must not be blank';
-    }
-    if (reversedBufferId !== undefined && isAudioBufferInUse(reversedBufferId)) {
-        return `Audio buffer "${reversedBufferId}" already exists, so it cannot hold the reversed audio`;
+    const bufferRefusal = findReversedBufferIdRefusal(reversedBufferId, getTrackStoreState());
+    if (bufferRefusal !== null) {
+        return bufferRefusal;
     }
     if (resolveReversedSource(clip).audioSource === null) {
         return `Clip "${clip.id}" cannot be mirrored while it loops; bounce it to audio first`;
@@ -115,6 +99,10 @@ export const handleReverseClip = createHandler<'reverseClip'>({
     validationRefusalReason: findRefusal,
     validateSessionEntry: isReverseClipSessionEntry,
     execute: (alpha) => {
+        const bufferRefusal = findReversedBufferIdRefusal(alpha.payload.reversedBufferId, getTrackStoreState());
+        if (bufferRefusal !== null) {
+            return { status: 'conflict', reason: bufferRefusal };
+        }
         const didWrite = reverseClip(alpha.payload.clipId, alpha.payload.reversedBufferId);
         return toHandlerExecutionResult(didWrite);
     },
