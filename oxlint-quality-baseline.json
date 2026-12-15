@@ -5387,11 +5387,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/device/handleRemoveSend.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/device/handleRemoveSidechainRoute.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -5426,7 +5421,7 @@
     },
     "src/modules/Arrangement/handlers/device/handleSetSend.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/isGeneratedMidiStateCurrent.ts": {

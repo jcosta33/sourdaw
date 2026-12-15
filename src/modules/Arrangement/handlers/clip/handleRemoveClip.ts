@@ -280,7 +280,10 @@ function batchMembersAreIndependent(action: RemoveClipAction, context: HandlerVa
     if (sharesClipTarget) {
         return false;
     }
-    const owningTrackId = findOwningTrackId(action.payload.clipId);
+    const owningTrackId =
+        projectClipReplayPrefix(context.actions.slice(0, context.actionIndex))?.clips.find(
+            (owner) => owner.clip.id === action.payload.clipId
+        )?.owningTrackId ?? findOwningTrackId(action.payload.clipId);
     if (!owningTrackId) {
         return true;
     }

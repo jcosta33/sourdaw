@@ -6,8 +6,10 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
+import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
 import { takeLaneStore } from '../../stores/takeLaneStore';
+import { type Track } from '../../stores/trackStore';
 import { buildRestoredTracks } from '../../useCases/buildRestoredTracks';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { insertTakeLane } from '../../useCases/comping/insertTakeLane';
@@ -226,40 +228,92 @@ function addRestoredClipOccupiedClips(
     }
 }
 
-function applyPrefixActionToOccupiedClips(prior: AppAction, occupiedByTrack: Map<string, Set<string>>): void {
-    if (prior.type === 'restoreTrack') {
-        addRestoredTrackOccupiedClips(prior, occupiedByTrack);
-        return;
+function resolveCreatedTrackIdFromPrefixAction(prior: AppAction): string | undefined {
+    if (prior.type === 'addTrack') {
+        return prior.payload.id;
     }
+    if (prior.type === 'createBus') {
+        return prior.payload.busId;
+    }
+    if (prior.type === 'createFolder') {
+        return prior.payload.folderTrackId;
+    }
+    if (prior.type === 'duplicateTrack') {
+        return prior.payload.targetTrackId;
+    }
+    return undefined;
+}
+
+function applyTrackPresencePrefixAction(
+    prior: AppAction,
+    presentTrackIds: Set<string>,
+    occupiedByTrack: Map<string, Set<string>>
+): boolean {
+    if (prior.type === 'removeTrack' || prior.type === 'discardCreatedTrack') {
+        presentTrackIds.delete(prior.payload.trackId);
+        occupiedByTrack.delete(prior.payload.trackId);
+        return true;
+    }
+    if (prior.type === 'removeAllTracks') {
+        presentTrackIds.clear();
+        occupiedByTrack.clear();
+        return true;
+    }
+    if (prior.type === 'restoreTrack') {
+        presentTrackIds.add(prior.payload.trackId);
+        addRestoredTrackOccupiedClips(prior, occupiedByTrack);
+        return true;
+    }
+    const createdId = resolveCreatedTrackIdFromPrefixAction(prior);
+    if (createdId !== undefined) {
+        presentTrackIds.add(createdId);
+        return true;
+    }
+    return false;
+}
+
+function applyClipPresencePrefixAction(prior: AppAction, occupiedByTrack: Map<string, Set<string>>): void {
     if (prior.type === 'restoreClip') {
         addRestoredClipOccupiedClips(prior, occupiedByTrack);
         return;
     }
-    if (prior.type === 'removeClip' || prior.type === 'discardDuplicatedClip') {
+    if (prior.type === 'removeClip' || prior.type === 'discardDuplicatedClip' || prior.type === 'discardDrawnClip') {
         removeOccupiedClipId(occupiedByTrack, prior.payload.clipId);
         return;
     }
-    if (prior.type === 'restoreClipSplitState' && !prior.payload.replacement.rightClip) {
-        removeOccupiedClipId(occupiedByTrack, prior.payload.rightClipId);
+    if (prior.type === 'restoreClipSplitState') {
+        if (!prior.payload.replacement.rightClip) {
+            removeOccupiedClipId(occupiedByTrack, prior.payload.rightClipId);
+            return;
+        }
+        addOccupiedClipForTrack(occupiedByTrack, prior.payload.replacement.trackId, prior.payload.rightClipId);
         return;
     }
-    if (prior.type === 'removeTrack') {
-        occupiedByTrack.delete(prior.payload.trackId);
+    if (prior.type === 'addClip' && 'id' in prior.payload && typeof prior.payload.id === 'string') {
+        addOccupiedClipForTrack(occupiedByTrack, prior.payload.trackId, prior.payload.id);
     }
 }
 
-function collectPrefixOccupiedClipIds(context: HandlerValidationContext): ReadonlySet<string> {
-    const occupiedByTrack = new Map<string, Set<string>>();
+function resolveRestorePrefixState(
+    liveTracks: readonly Track[],
+    context: HandlerValidationContext
+): { presentTrackIds: ReadonlySet<string>; occupiedClipIds: ReadonlySet<string> } {
+    const presentTrackIds = new Set<string>(liveTracks.map((track) => track.id));
+    const occupiedByTrack = new Map<string, Set<string>>(
+        liveTracks.map((track) => [track.id, new Set(getHeldClips(track).map((clip) => clip.id))])
+    );
     for (const prior of context.actions.slice(0, context.actionIndex)) {
-        applyPrefixActionToOccupiedClips(prior, occupiedByTrack);
-    }
-    const occupied = new Set<string>();
-    for (const clips of occupiedByTrack.values()) {
-        for (const clipId of clips) {
-            occupied.add(clipId);
+        if (!applyTrackPresencePrefixAction(prior, presentTrackIds, occupiedByTrack)) {
+            applyClipPresencePrefixAction(prior, occupiedByTrack);
         }
     }
-    return occupied;
+    const occupiedClipIds = new Set<string>();
+    for (const clips of occupiedByTrack.values()) {
+        for (const clipId of clips) {
+            occupiedClipIds.add(clipId);
+        }
+    }
+    return { presentTrackIds, occupiedClipIds };
 }
 
 /**
@@ -289,11 +343,13 @@ function restoreStateMatches(
             tracks: state.tracks,
         });
     }
+    const { presentTrackIds, occupiedClipIds } = resolveRestorePrefixState(state.tracks, context);
     return restoreTrackMatchesState({
         payload: action.payload,
         restored,
         tracks: state.tracks,
-        extraOccupiedClipIds: collectPrefixOccupiedClipIds(context),
+        presentTrackIds,
+        occupiedClipIds,
         resolvePatchTargetRouting: (trackId) => getPlannedTrackState(context, trackId) ?? undefined,
     });
 }

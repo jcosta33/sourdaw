@@ -90,6 +90,7 @@ function projectTrackRemoval(action: ActionOf<'removeTrack'>, state: ShiftedOwne
         tracks: reconciled.tracks,
         clips: state.clips.filter((owner) => owner.owningTrackId !== action.payload.trackId),
         lanes: state.lanes.filter((lane) => lane.trackId !== action.payload.trackId),
+        takeLanes: state.takeLanes.filter((lane) => lane.trackId !== action.payload.trackId),
     };
 }
 

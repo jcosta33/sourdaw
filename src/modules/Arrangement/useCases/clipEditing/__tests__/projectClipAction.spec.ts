@@ -292,7 +292,10 @@ describe('projectClipAction', () => {
         };
         const prefix = projectClipReplayPrefix([], {
             tracks: [survivor, bus],
-            takeLanes: [],
+            takeLanes: [
+                { id: 'take-bus', trackId: 'bus-1', takes: [], activeCompRegions: [] },
+                { id: 'take-survivor', trackId: 'survivor', takes: [], activeCompRegions: [] },
+            ],
             automationLanes: [busLane, survivorLane],
             clock: { tempo: 120, changes: [] },
         });
@@ -310,5 +313,6 @@ describe('projectClipAction', () => {
         expect(projected?.tracks?.[0]?.sends).toEqual([]);
         expect(projected?.clips.map((owner) => owner.clip.id)).toEqual(['keep-clip']);
         expect(projected?.lanes.map((lane) => lane.id)).toEqual(['lane-survivor']);
+        expect(projected?.takeLanes.map((lane) => lane.id)).toEqual(['take-survivor']);
     });
 });

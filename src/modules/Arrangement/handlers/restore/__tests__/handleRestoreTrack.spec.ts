@@ -598,6 +598,73 @@ describe('handleRestoreTrack', () => {
         expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreA, restoreB], actionIndex: 1 })).toBe(false);
     });
 
+    it('admits removeTrack then restoreTrack for the same trackId in preflight', () => {
+        const liveTrack = TrackDummy.create({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [liveTrack],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const removeAction = { type: 'removeTrack' as const, payload: { trackId: 'track-1' } };
+        const restoreAction = createRestoreTrackAction({
+            trackId: liveTrack.id,
+            trackSnapshot: liveTrack,
+            trackName: liveTrack.name,
+        });
+
+        expect(
+            handleRestoreTrack.validate?.(restoreAction, {
+                actions: [removeAction, restoreAction],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+    });
+
+    it('admits removeClip then restoreTrack reusing that clipId in preflight', () => {
+        const liveTrack = TrackDummy.create({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
+        const restoredTrack = TrackDummy.create({ id: 'track-2', clips: [clipOf('track-2', 'clip-1')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [liveTrack],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const removeClipAction = { type: 'removeClip' as const, payload: { clipId: 'clip-1', ripple: false } };
+        const restoreAction = createRestoreTrackAction({
+            trackId: restoredTrack.id,
+            trackSnapshot: restoredTrack,
+            trackName: restoredTrack.name,
+            trackIndex: 1,
+        });
+
+        expect(
+            handleRestoreTrack.validate?.(restoreAction, {
+                actions: [removeClipAction, restoreAction],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+    });
+
+    it('refuses two restoreTrack actions for the same empty trackId in one batch', () => {
+        const emptyTrack = TrackDummy.create({ id: 'track-1', clips: [] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restore1 = createRestoreTrackAction({
+            trackId: emptyTrack.id,
+            trackSnapshot: emptyTrack,
+            trackName: emptyTrack.name,
+        });
+        const restore2 = createRestoreTrackAction({
+            trackId: emptyTrack.id,
+            trackSnapshot: emptyTrack,
+            trackName: emptyTrack.name,
+        });
+
+        expect(handleRestoreTrack.validate?.(restore2, { actions: [restore1, restore2], actionIndex: 1 })).toBe(false);
+    });
+
     it('attempts sidechain wiring when live strip projection fails', async () => {
         const failure = new Error('projection failed');
         mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });

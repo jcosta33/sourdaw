@@ -32,6 +32,7 @@ import { automationStore, type AutomationStoreState } from '#/modules/Automation
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppActionBatch,
     executeUserAppAction,
     reconcileSessionUndoForProject,
     redo,
@@ -1501,6 +1502,209 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             flushAutomergeStorageWrites();
             expect(notifications).toEqual([]);
             expectRestoredTrackAndClipGraph({ expectedSourceOutputId: REMOVED_TRACK_ID });
+        });
+
+        it('replays batched [setSend, removeSend] Undo and Redo through planned send state', async () => {
+            const busTrack = createTrack({ id: 'bus-1', name: 'Verb', kind: 'bus' });
+            const sourceTrack: Track = {
+                ...createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: 'audio' }),
+                sends: [{ busId: 'bus-1', level: 0.6, preFader: false }],
+            };
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [sourceTrack, busTrack],
+            });
+            flushAutomergeStorageWrites();
+
+            const groupId = `batched-set-remove-send-${crypto.randomUUID()}`;
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'setSend', payload: { trackId: SOURCE_TRACK_ID, busId: 'bus-1', level: 0.2 } },
+                    { type: 'removeSend', payload: { trackId: SOURCE_TRACK_ID, busId: 'bus-1' } },
+                ],
+                { groupId, groupLabel: 'Set and remove send', requireCompensation: true }
+            );
+            flushAutomergeStorageWrites();
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([]);
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.6, preFader: false },
+            ]);
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.6, preFader: false },
+            ]);
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([]);
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.6, preFader: false },
+            ]);
+        });
+
+        it('commits batched [createBus, addSend, setSend] with requireCompensation: true and replays Undo', async () => {
+            const sourceTrack = createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: 'audio' });
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [sourceTrack],
+            });
+            flushAutomergeStorageWrites();
+
+            const groupId = `batched-create-bus-set-send-${crypto.randomUUID()}`;
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'createBus', payload: { busId: 'bus-1', name: 'Verb' } },
+                    {
+                        type: 'addSend',
+                        payload: { trackId: SOURCE_TRACK_ID, busId: 'bus-1', level: 0.7, preFader: true },
+                    },
+                    { type: 'setSend', payload: { trackId: SOURCE_TRACK_ID, busId: 'bus-1', level: 0.4 } },
+                ],
+                { groupId, groupLabel: 'Create bus and set send', requireCompensation: true }
+            );
+            flushAutomergeStorageWrites();
+
+            expect(result).toMatchObject({ status: 'committed' });
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.4, preFader: true },
+            ]);
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.4, preFader: true },
+            ]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID]);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([]);
+        });
+
+        it('commits batched [restoreTrack(bus), setSend] and captures planned setSend inverse for Undo', async () => {
+            const busTrack = createTrack({ id: 'bus-1', name: 'Verb', kind: 'bus' });
+            const sourceTrack: Track = {
+                ...createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: 'audio' }),
+                sends: [{ busId: 'bus-1', level: 0.7, preFader: true }],
+            };
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [sourceTrack, busTrack],
+            });
+            const removeAction: AppAction = { type: 'removeTrack', payload: { trackId: 'bus-1' } };
+            const removeDescription = getCommandHandler(removeAction)?.describe(removeAction);
+            if (removeDescription?.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected bus removal restoreTrack snapshot');
+            }
+            const snapshot = removeDescription.inverseAction.payload;
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [{ ...sourceTrack, sends: [] }],
+            });
+            flushAutomergeStorageWrites();
+
+            const groupId = `batched-restore-bus-set-send-${crypto.randomUUID()}`;
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'restoreTrack', payload: snapshot },
+                    { type: 'setSend', payload: { trackId: SOURCE_TRACK_ID, busId: 'bus-1', level: 0.4 } },
+                ],
+                { groupId, groupLabel: 'Restore bus and set send' }
+            );
+            flushAutomergeStorageWrites();
+
+            expect(result).toMatchObject({ status: 'committed-with-warning' });
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.4, preFader: true },
+            ]);
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.4, preFader: true },
+            ]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.7, preFader: true },
+            ]);
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
+                { busId: 'bus-1', level: 0.7, preFader: true },
+            ]);
+        });
+
+        it('replays sequential removeTrack(t2 holding clip-a) + addClip(id: clip-a on t1) sharing one groupId', async () => {
+            seedDefect2Project({ sourceOutputId: 'master' });
+            const groupId = `remove-track-reuse-clip-id-${crypto.randomUUID()}`;
+
+            await executeUserAppAction(
+                { type: 'removeTrack', payload: { trackId: REMOVED_TRACK_ID } },
+                { groupId, groupLabel: 'Remove track and reuse clip id' }
+            );
+            await executeUserAppAction(
+                {
+                    type: 'addClip',
+                    payload: {
+                        id: CLIP_A_ID,
+                        trackId: SOURCE_TRACK_ID,
+                        startBeat: 0,
+                        endBeat: 4,
+                        name: 'Reused A',
+                        type: 'midi',
+                    },
+                },
+                { groupId, groupLabel: 'Remove track and reuse clip id' }
+            );
+            flushAutomergeStorageWrites();
+
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID]);
+            expect(clipIdsOnTrack(SOURCE_TRACK_ID)).toEqual([CLIP_A_ID]);
+            expect(
+                rootDoc()
+                    .tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)
+                    ?.clips.map((c) => c.id)
+            ).toEqual([CLIP_A_ID]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph({ expectedSourceOutputId: 'master' });
+            expect(clipIdsOnTrack(SOURCE_TRACK_ID)).toEqual([]);
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID]);
+            expect(clipIdsOnTrack(SOURCE_TRACK_ID)).toEqual([CLIP_A_ID]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph({ expectedSourceOutputId: 'master' });
+            expect(clipIdsOnTrack(SOURCE_TRACK_ID)).toEqual([]);
         });
     });
 });

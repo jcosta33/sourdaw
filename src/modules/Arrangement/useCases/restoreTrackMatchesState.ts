@@ -56,25 +56,52 @@ function hasExpectedRoutingState(current: RoutingState, expected: RoutingState):
     });
 }
 
-/** Validates track absence, clip/lane non-collision, and surviving-track routing preconditions. */
-export function restoreTrackMatchesState(options: {
-    readonly payload: RestoreTrackPayload;
-    readonly restored: DecodedRestoredTrackRows;
-    readonly tracks: readonly Track[];
-    readonly extraOccupiedClipIds?: ReadonlySet<string>;
-    readonly projectRoutingState?: (track: Track) => RoutingState;
-    readonly resolvePatchTargetRouting?: (trackId: string) => RoutingState | undefined;
-}): boolean {
-    const { payload, restored, tracks, extraOccupiedClipIds, projectRoutingState, resolvePatchTargetRouting } = options;
-    if (tracks.some((track) => track.id === payload.trackId)) {
-        return false;
+function isTrackPresent(trackId: string, tracks: readonly Track[], presentTrackIds?: ReadonlySet<string>): boolean {
+    if (presentTrackIds) {
+        return presentTrackIds.has(trackId);
     }
-    const liveHeldClipIds = collectLiveHeldClipIds(tracks);
+    return tracks.some((track) => track.id === trackId);
+}
+
+function buildLiveHeldClipIds(
+    tracks: readonly Track[],
+    occupiedClipIds?: ReadonlySet<string>,
+    extraOccupiedClipIds?: ReadonlySet<string>
+): Set<string> {
+    const liveHeldClipIds = occupiedClipIds ? new Set(occupiedClipIds) : collectLiveHeldClipIds(tracks);
     if (extraOccupiedClipIds) {
         for (const clipId of extraOccupiedClipIds) {
             liveHeldClipIds.add(clipId);
         }
     }
+    return liveHeldClipIds;
+}
+
+/** Validates track absence, clip/lane non-collision, and surviving-track routing preconditions. */
+export function restoreTrackMatchesState(options: {
+    readonly payload: RestoreTrackPayload;
+    readonly restored: DecodedRestoredTrackRows;
+    readonly tracks: readonly Track[];
+    readonly presentTrackIds?: ReadonlySet<string>;
+    readonly occupiedClipIds?: ReadonlySet<string>;
+    readonly extraOccupiedClipIds?: ReadonlySet<string>;
+    readonly projectRoutingState?: (track: Track) => RoutingState;
+    readonly resolvePatchTargetRouting?: (trackId: string) => RoutingState | undefined;
+}): boolean {
+    const {
+        payload,
+        restored,
+        tracks,
+        presentTrackIds,
+        occupiedClipIds,
+        extraOccupiedClipIds,
+        projectRoutingState,
+        resolvePatchTargetRouting,
+    } = options;
+    if (isTrackPresent(payload.trackId, tracks, presentTrackIds)) {
+        return false;
+    }
+    const liveHeldClipIds = buildLiveHeldClipIds(tracks, occupiedClipIds, extraOccupiedClipIds);
     if (
         reusesLiveHeldClipId(restored.track, liveHeldClipIds) ||
         !lanesSpareLiveClips(payload, restored.ownClipIds, liveHeldClipIds)

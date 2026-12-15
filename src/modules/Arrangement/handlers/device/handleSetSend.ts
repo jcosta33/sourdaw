@@ -52,6 +52,13 @@ function assessRequest(action: SetSendAction, context: HandlerValidationContext)
     return assessLevelResolution(requestedLevel(action, existing.level));
 }
 
+function resolveTrackForDescribe(context: HandlerValidationContext | undefined, trackId: string) {
+    if (context) {
+        return getPlannedTrackState(context, trackId);
+    }
+    return getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
+}
+
 export const handleSetSend = createHandler<'setSend'>({
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
@@ -124,9 +131,8 @@ export const handleSetSend = createHandler<'setSend'>({
         );
     },
     describe: (alpha, context) => {
-        const state = getTrackStoreState();
-        const track = state?.tracks.find((time) => time.id === alpha.payload.trackId);
-        const target = state?.tracks.find((time) => time.id === alpha.payload.busId);
+        const track = resolveTrackForDescribe(context, alpha.payload.trackId);
+        const target = resolveTrackForDescribe(context, alpha.payload.busId);
         const label = 'Set send level';
         if (
             !track ||
@@ -142,9 +148,7 @@ export const handleSetSend = createHandler<'setSend'>({
         // any `execute`, so a live-only prediction here would build an inverse
         // whose `expectedLevel` the batch's own sequential execution can never
         // match.
-        const plannedTrack = context ? getPlannedTrackState(context, alpha.payload.trackId) : undefined;
-        const plannedSend = plannedTrack?.sends.find((send) => send.busId === alpha.payload.busId);
-        const existing = plannedSend ?? track.sends.find((state) => state.busId === alpha.payload.busId);
+        const existing = track.sends.find((send) => send.busId === alpha.payload.busId);
         if (!existing) {
             return { label, inverseAction: null };
         }

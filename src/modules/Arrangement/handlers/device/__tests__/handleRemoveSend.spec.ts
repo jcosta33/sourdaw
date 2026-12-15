@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { handleRemoveSend } from '../handleRemoveSend';
 
 const mocks = vi.hoisted(() => ({
@@ -103,6 +104,52 @@ describe('handleRemoveSend', () => {
                 trackId: 't1',
                 busId: 'bus-1',
                 level: 0.7,
+                preFader: true,
+                expectedAbsent: true,
+            },
+        });
+    });
+
+    it('describes an inverse from planned track state when an earlier batch action modified or added the send', () => {
+        const liveTrack = TrackDummy.create({
+            id: 't1',
+            kind: 'audio',
+            sends: [{ busId: 'bus-1', level: 0.7, preFader: true }],
+        });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+        const actions = [
+            { type: 'setSend', payload: { trackId: 't1', busId: 'bus-1', level: 0.2, preFader: false } } as const,
+            { type: 'removeSend', payload: { trackId: 't1', busId: 'bus-1' } } as const,
+        ];
+        const desc = handleRemoveSend.describe(actions[1], { actions, actionIndex: 1 });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'addSend',
+            payload: {
+                trackId: 't1',
+                busId: 'bus-1',
+                level: 0.2,
+                preFader: false,
+                expectedAbsent: true,
+            },
+        });
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', kind: 'audio', sends: [] })],
+        });
+        const addThenRemove = [
+            { type: 'addSend', payload: { trackId: 't1', busId: 'bus-1', level: 0.4, preFader: true } } as const,
+            { type: 'removeSend', payload: { trackId: 't1', busId: 'bus-1' } } as const,
+        ];
+        const addedDesc = handleRemoveSend.describe(addThenRemove[1], { actions: addThenRemove, actionIndex: 1 });
+
+        expect(addedDesc.inverseAction).toEqual({
+            type: 'addSend',
+            payload: {
+                trackId: 't1',
+                busId: 'bus-1',
+                level: 0.4,
                 preFader: true,
                 expectedAbsent: true,
             },

@@ -1,8 +1,16 @@
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { removeSend } from '../../useCases/device/sendManagement/removeSend';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+
+function resolveTrackForDescribe(context: HandlerValidationContext | undefined, trackId: string) {
+    if (context) {
+        return getPlannedTrackState(context, trackId);
+    }
+    return getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
+}
 
 export const handleRemoveSend = createHandler<'removeSend'>({
     canReapplyAfterDivergence: (action) =>
@@ -38,24 +46,24 @@ export const handleRemoveSend = createHandler<'removeSend'>({
             afterAmbiguousCommit: runtimeEffect.afterAmbiguousCommit,
         };
     },
-    describe: (alpha) => {
-        const existing = getTrackStoreState()
-            ?.tracks.find((time) => time.id === alpha.payload.trackId)
-            ?.sends.find((state) => state.busId === alpha.payload.busId);
+    describe: (alpha, context) => {
+        const track = resolveTrackForDescribe(context, alpha.payload.trackId);
+        const existing = track?.sends.find((state) => state.busId === alpha.payload.busId);
+        if (!existing) {
+            return { label: 'Remove send', inverseAction: null };
+        }
         return {
             label: 'Remove send',
-            inverseAction: existing
-                ? {
-                      type: 'addSend',
-                      payload: {
-                          trackId: alpha.payload.trackId,
-                          busId: alpha.payload.busId,
-                          level: existing.level,
-                          preFader: existing.preFader,
-                          expectedAbsent: true,
-                      },
-                  }
-                : null,
+            inverseAction: {
+                type: 'addSend',
+                payload: {
+                    trackId: alpha.payload.trackId,
+                    busId: alpha.payload.busId,
+                    level: existing.level,
+                    preFader: existing.preFader,
+                    expectedAbsent: true,
+                },
+            },
         };
     },
     previewExecution: 'isolated-project',

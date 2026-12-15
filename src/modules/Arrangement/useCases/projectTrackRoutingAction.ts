@@ -47,6 +47,9 @@ function projectSendLevel(action: ActionOf<'setSend'>, projected: Track): void {
     );
     if (resolved.ok) {
         send.level = resolved.linear;
+        if (action.payload.preFader !== undefined) {
+            send.preFader = action.payload.preFader;
+        }
     }
 }
 
