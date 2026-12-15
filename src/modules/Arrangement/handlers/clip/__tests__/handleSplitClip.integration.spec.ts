@@ -529,6 +529,54 @@ describe('handleSplitClip atomic integration', () => {
         expect(undoStore.value?.past).toHaveLength(0);
     });
 
+    it('refuses an admitted take-lane projection that differs from the authoritative raw prefix', async () => {
+        const clip = ClipDummy.create({ id: 'clip-1', trackId: 'track-1', startBeat: 0, endBeat: 8 });
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [clip] })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [] });
+        flushAutomergeStorageWrites();
+        const rawTake = createTake('clip-1', 'Raw take', 0, 8);
+        mutateCrdtDoc<{ takeLanes: TakeLaneStoreState }>({
+            id: 'root',
+            changeFn: (document) => {
+                document.takeLanes = {
+                    lanes: [
+                        {
+                            ...createTakeLane('track-1'),
+                            takes: [rawTake],
+                            activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: rawTake.id }],
+                        },
+                    ],
+                };
+            },
+        });
+        const before = structuredClone(getCrdtDoc('root'));
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        const split = vi.spyOn(splitClipUseCase, 'splitClip');
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'splitClip',
+                    payload: {
+                        clipId: clip.id,
+                        beat: 4,
+                        resolvedBeat: 4,
+                        rightClipId: 'stale-take-lanes-right',
+                    },
+                },
+            ],
+            { source: 'manual', requireCompensation: true }
+        );
+        expect(split).not.toHaveBeenCalled();
+        expect(result.status).toBe('conflicted');
+        expect(getCrdtDoc('root')).toEqual(before);
+        expect(getCrdtDoc('root')?.[AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY]).toBeUndefined();
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
     it('does not publish a source member when a forward split reports success without its domain effect', async () => {
         const clip = ClipDummy.create({ id: 'clip-1', trackId: 'track-1', startBeat: 0, endBeat: 8 });
         trackStore.set({

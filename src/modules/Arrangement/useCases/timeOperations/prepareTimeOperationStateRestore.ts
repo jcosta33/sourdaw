@@ -257,19 +257,7 @@ function takeRetirementsMatchDeletedRange(
     );
 }
 
-/** Satellite writes follow erased clips and surviving re-keyed sources, never every shifted clip. */
-function rightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): boolean {
-    if (!hasExactAudioSourceFields(original) || !hasExactAudioSourceFields(candidate)) {
-        return false;
-    }
-    if (original.type !== 'audio') {
-        return timeOperationStateCodec.valuesEqual(candidate, expected);
-    }
-    if (!Object.hasOwn(candidate, 'audioOffsetSeconds')) {
-        return (
-            !Object.hasOwn(original, 'audioOffsetSeconds') && timeOperationStateCodec.valuesEqual(candidate, expected)
-        );
-    }
+function audioOwnerFacetsMatch(candidate: Clip, original: Clip, expected: Clip): boolean {
     const sourceFields = new Set([
         'audioOffsetSeconds',
         'audioUnwrappedOffsetSeconds',
@@ -295,17 +283,8 @@ function rightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): 
     return timeOperationStateCodec.valuesEqual(ownerFacets(candidate), ownerFacets(expectedOwner));
 }
 
-function selectedRangeRightContentEntry(clip: Clip, endBeat: number, timelineDelta: number, contentDelta: number) {
-    if (clip.type === 'midi') {
-        return midiFragmentWindowEntry(clip, endBeat, endBeat);
-    }
-    if (clip.audioOffsetSeconds !== undefined) {
-        return { midiOffsetBeats: 0 };
-    }
-    return { midiOffsetBeats: 0, ...shiftLoopOriginEntry(clip, timelineDelta - contentDelta) };
-}
-
-function selectedRangeRightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): boolean {
+/** Satellite writes follow erased clips and surviving re-keyed sources, never every shifted clip. */
+function rightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): boolean {
     if (!hasExactAudioSourceFields(original) || !hasExactAudioSourceFields(candidate)) {
         return false;
     }
@@ -317,16 +296,17 @@ function selectedRangeRightSurvivorMatches(candidate: Clip, original: Clip, expe
             !Object.hasOwn(original, 'audioOffsetSeconds') && timeOperationStateCodec.valuesEqual(candidate, expected)
         );
     }
-    const sourceFields = new Set([
-        'audioOffsetSeconds',
-        'audioUnwrappedOffsetSeconds',
-        'audioLoopStartSeconds',
-        'audioLoopPassEntrySeconds',
-        'audioLoopPassOriginBeat',
-    ]);
-    const ownerFacets = (clip: Clip) =>
-        Object.fromEntries(Object.entries(clip).filter(([key]) => !sourceFields.has(key)));
-    return timeOperationStateCodec.valuesEqual(ownerFacets(candidate), ownerFacets(expected));
+    return audioOwnerFacetsMatch(candidate, original, expected);
+}
+
+function selectedRangeRightContentEntry(clip: Clip, endBeat: number, timelineDelta: number, contentDelta: number) {
+    if (clip.type === 'midi') {
+        return midiFragmentWindowEntry(clip, endBeat, endBeat);
+    }
+    if (clip.audioOffsetSeconds !== undefined) {
+        return { midiOffsetBeats: 0 };
+    }
+    return { midiOffsetBeats: 0, ...shiftLoopOriginEntry(clip, timelineDelta - contentDelta) };
 }
 
 type SatelliteOwnerTrackContext = {
@@ -358,7 +338,7 @@ function findSelectedRangeSpanningSurvivorId(input: {
         (candidate) =>
             !beforeIds.has(candidate.id) &&
             afterIdCounts.get(candidate.id) === 1 &&
-            selectedRangeRightSurvivorMatches(candidate, clip, {
+            rightSurvivorMatches(candidate, clip, {
                 ...clip,
                 id: candidate.id,
                 startBeat: range.endBeat,

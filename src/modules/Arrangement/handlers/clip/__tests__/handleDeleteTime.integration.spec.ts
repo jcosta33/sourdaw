@@ -2233,6 +2233,21 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             expect(undoStore.value?.past).toEqual([]);
         }
 
+        // 3d (pure scope guard). Identical peer entry passes satelliteWritesMatchDeletedRange and is rejected by clipSatellitesTouchesOnlySelected
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const satPlan = unwrapNodePlan(inversePlan.clipSatellites);
+            type PeerSatEntry = { clipId: string; gainEnvelope: null; warpState: null };
+            const expectedState = satPlan.expected as { entries: PeerSatEntry[] };
+            const replacementState = satPlan.replacement as { entries: PeerSatEntry[] };
+            const peerEntry: PeerSatEntry = { clipId: 'peer-clip', gainEnvelope: null, warpState: null };
+            expectedState.entries.push(structuredClone(peerEntry));
+            replacementState.entries.push(structuredClone(peerEntry));
+            inversePlan.clipSatellites = rewrapNodePlan(inversePlan.clipSatellites, satPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
         // 4. Control: untampered entry with active midi, automation, and takeLanes.retiredLanes still hydrates
         sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
         projectCrdtToStores({ resetProjections: true });
@@ -2240,7 +2255,9 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         expect(undoStore.value?.past).toHaveLength(1);
     });
 
-    it('persists selected-track deleteTimeRange over a spanning clip carrying gainEnvelope and warpState across CRDT save/load and reload', async () => {
+    async function verifySelectedSpanningSatelliteRoundTrip(
+        clipOverrides: Parameters<typeof ClipDummy.create>[0] = {}
+    ) {
         hydrateProductionContracts();
         const spanning = ClipDummy.create({
             id: 'span-sat',
@@ -2249,6 +2266,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             startBeat: 0,
             endBeat: 10,
             audioBufferId: 'span-buffer',
+            ...clipOverrides,
         });
         const peerClip = ClipDummy.create({
             id: 'peer-clip',
@@ -2329,6 +2347,20 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         await redo();
         flushAutomergeStorageWrites();
         expectDurableOwners(deleted);
+        return deletedDoc;
+    }
+
+    it('persists selected-track deleteTimeRange over a spanning clip carrying gainEnvelope and warpState across CRDT save/load and reload', async () => {
+        const deletedDoc = await verifySelectedSpanningSatelliteRoundTrip();
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
+    });
+
+    it('persists selected-track deleteTimeRange over a looping spanning clip without configured loopLength across CRDT save/load and reload', async () => {
+        const deletedDoc = await verifySelectedSpanningSatelliteRoundTrip({
+            loopEnabled: true,
+            loopLength: undefined,
+            loopOriginBeat: 0,
+        });
         expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
     });
 });
