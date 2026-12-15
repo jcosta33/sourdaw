@@ -63,8 +63,9 @@ export function restoreTrackMatchesState(options: {
     readonly tracks: readonly Track[];
     readonly extraOccupiedClipIds?: ReadonlySet<string>;
     readonly projectRoutingState?: (track: Track) => RoutingState;
+    readonly resolvePatchTargetRouting?: (trackId: string) => RoutingState | undefined;
 }): boolean {
-    const { payload, restored, tracks, extraOccupiedClipIds, projectRoutingState } = options;
+    const { payload, restored, tracks, extraOccupiedClipIds, projectRoutingState, resolvePatchTargetRouting } = options;
     if (tracks.some((track) => track.id === payload.trackId)) {
         return false;
     }
@@ -84,6 +85,10 @@ export function restoreTrackMatchesState(options: {
     return payload.routingPatches.every((patch) => {
         if (batchRestoreTrackIds.has(patch.trackId)) {
             return true;
+        }
+        if (resolvePatchTargetRouting) {
+            const resolved = resolvePatchTargetRouting(patch.trackId);
+            return resolved !== undefined && hasExpectedRoutingState(resolved, patch.expected);
         }
         const current = tracks.find((track) => track.id === patch.trackId);
         if (current === undefined) {

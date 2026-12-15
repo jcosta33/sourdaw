@@ -8,7 +8,6 @@ import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
 import { takeLaneStore } from '../../stores/takeLaneStore';
-import { type Track } from '../../stores/trackStore';
 import { buildRestoredTracks } from '../../useCases/buildRestoredTracks';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { insertTakeLane } from '../../useCases/comping/insertTakeLane';
@@ -16,9 +15,9 @@ import { decodeRestoredTrackRows } from '../../useCases/decodeRestoredTrackRows'
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
-import { restoreTrackMatchesState, type RoutingState } from '../../useCases/restoreTrackMatchesState';
+import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesState';
 import { setTrackState } from '../../useCases/setTrackState';
-import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPriorBatchActions';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
 /**
@@ -189,24 +188,91 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
     undoable: false,
 });
 
+function addOccupiedClipForTrack(occupiedByTrack: Map<string, Set<string>>, trackId: string, clipId: string): void {
+    let clips = occupiedByTrack.get(trackId);
+    if (!clips) {
+        clips = new Set<string>();
+        occupiedByTrack.set(trackId, clips);
+    }
+    clips.add(clipId);
+}
+
+function removeOccupiedClipId(occupiedByTrack: Map<string, Set<string>>, clipId: string): void {
+    for (const clips of occupiedByTrack.values()) {
+        clips.delete(clipId);
+    }
+}
+
+function addRestoredTrackOccupiedClips(
+    action: Extract<AppAction, { type: 'restoreTrack' }>,
+    occupiedByTrack: Map<string, Set<string>>
+): void {
+    const decoded = decodeRestoredTrackRows(action.payload);
+    if (!decoded) {
+        return;
+    }
+    for (const clipId of decoded.ownClipIds) {
+        addOccupiedClipForTrack(occupiedByTrack, action.payload.trackId, clipId);
+    }
+}
+
+function addRestoredClipOccupiedClips(
+    action: Extract<AppAction, { type: 'restoreClip' }>,
+    occupiedByTrack: Map<string, Set<string>>
+): void {
+    const clips = action.payload.ripplePlan?.removedClips ?? [{ id: action.payload.clipId }];
+    for (const clip of clips) {
+        addOccupiedClipForTrack(occupiedByTrack, action.payload.trackId, clip.id);
+    }
+}
+
+function applyPrefixActionToOccupiedClips(prior: AppAction, occupiedByTrack: Map<string, Set<string>>): void {
+    if (prior.type === 'restoreTrack') {
+        addRestoredTrackOccupiedClips(prior, occupiedByTrack);
+        return;
+    }
+    if (prior.type === 'restoreClip') {
+        addRestoredClipOccupiedClips(prior, occupiedByTrack);
+        return;
+    }
+    if (prior.type === 'removeClip' || prior.type === 'discardDuplicatedClip') {
+        removeOccupiedClipId(occupiedByTrack, prior.payload.clipId);
+        return;
+    }
+    if (prior.type === 'restoreClipSplitState' && !prior.payload.replacement.rightClip) {
+        removeOccupiedClipId(occupiedByTrack, prior.payload.rightClipId);
+        return;
+    }
+    if (prior.type === 'removeTrack') {
+        occupiedByTrack.delete(prior.payload.trackId);
+    }
+}
+
+function collectPrefixOccupiedClipIds(context: HandlerValidationContext): ReadonlySet<string> {
+    const occupiedByTrack = new Map<string, Set<string>>();
+    for (const prior of context.actions.slice(0, context.actionIndex)) {
+        applyPrefixActionToOccupiedClips(prior, occupiedByTrack);
+    }
+    const occupied = new Set<string>();
+    for (const clips of occupiedByTrack.values()) {
+        for (const clipId of clips) {
+            occupied.add(clipId);
+        }
+    }
+    return occupied;
+}
+
 /**
  * #3814 order sensitivity: a group's inverse batch replays newest-first, so a
  * `restoreTrack` whose `removeTrack` member committed LAST validates first,
  * against the live state that member's reconciliation produced — the plain
  * live read is then exact. A sibling CAN precede it when a later group member
- * edited a surviving track's routing (its own inverse — `setTrackOutput` is
- * self-inverse — runs before this restore): the preflight must read that
- * sibling's projected effect, or a group the sequential execution would
- * cleanly replay refuses here on every retry, wedging the group. Siblings
- * that do not touch the patched track project it unchanged.
+ * edited a surviving track's routing or removed another track that was restored
+ * earlier in the inverse batch: the preflight must read that sibling's planned
+ * state, or a group the sequential execution would cleanly replay refuses here
+ * on every retry, wedging the group. Siblings that do not touch the patched
+ * track project it unchanged.
  */
-function projectedRoutingState(track: Track, context: HandlerValidationContext | undefined): RoutingState {
-    if (!context) {
-        return track;
-    }
-    return projectTrackThroughPriorBatchActions(track, context);
-}
-
 function restoreStateMatches(
     action: Extract<AppAction, { type: 'restoreTrack' }>,
     context?: HandlerValidationContext
@@ -216,10 +282,18 @@ function restoreStateMatches(
     if (!state || !restored) {
         return false;
     }
+    if (!context) {
+        return restoreTrackMatchesState({
+            payload: action.payload,
+            restored,
+            tracks: state.tracks,
+        });
+    }
     return restoreTrackMatchesState({
         payload: action.payload,
         restored,
         tracks: state.tracks,
-        projectRoutingState: (track) => projectedRoutingState(track, context),
+        extraOccupiedClipIds: collectPrefixOccupiedClipIds(context),
+        resolvePatchTargetRouting: (trackId) => getPlannedTrackState(context, trackId) ?? undefined,
     });
 }

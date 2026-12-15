@@ -399,4 +399,39 @@ describe('getPlannedTrackState', () => {
         expect(skipped?.outputId).toBe('master');
         expect(skipped?.sends).toEqual([]);
     });
+
+    it('projects removeTrack routing reconciliation onto surviving tracks using planned removed track output', () => {
+        const busB = createTrack({ id: 'bus-b', kind: 'bus', name: 'Bus B' });
+        const busA = { ...createTrack({ id: 'bus-a', kind: 'bus', name: 'Bus A' }), outputId: 'master' };
+        const survivor = {
+            ...createTrack({ id: 'survivor', kind: 'audio', name: 'Survivor' }),
+            outputId: 'bus-a',
+            sends: [
+                { busId: 'bus-a', level: 0.6, preFader: false },
+                { busId: 'bus-b', level: 0.3, preFader: true },
+            ],
+        };
+        trackStore.set({ ...defaultTrackState, tracks: [survivor, busA, busB] });
+
+        const planned = plan(
+            [
+                { type: 'setTrackOutput', payload: { trackId: 'bus-a', outputId: 'bus-b' } },
+                { type: 'removeTrack', payload: { trackId: 'bus-a' } },
+            ],
+            'survivor'
+        );
+
+        expect(planned?.outputId).toBe('bus-b');
+        expect(planned?.sends).toEqual([{ busId: 'bus-b', level: 0.3, preFader: true }]);
+    });
+
+    it('falls back to master when removeTrack routing inheritance would close a pre-existing cycle', () => {
+        const busA = { ...createTrack({ id: 'bus-a', kind: 'bus', name: 'Bus A' }), outputId: 'survivor' };
+        const survivor = { ...createTrack({ id: 'survivor', kind: 'audio', name: 'Survivor' }), outputId: 'bus-a' };
+        trackStore.set({ ...defaultTrackState, tracks: [survivor, busA] });
+
+        const planned = plan([{ type: 'removeTrack', payload: { trackId: 'bus-a' } }], 'survivor');
+
+        expect(planned?.outputId).toBe('master');
+    });
 });

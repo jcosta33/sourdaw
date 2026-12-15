@@ -1377,5 +1377,130 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             expect(notifications).toEqual([]);
             expectRestoredTrackAndClipGraph({ expectedSourceOutputId: 'master' });
         });
+
+        it('replays Undo and Redo when guarded setTrackOutput on a reconciled surviving track follows removeClip and removeTrack', async () => {
+            seedDefect2Project({ sourceOutputId: REMOVED_TRACK_ID });
+            const groupId = `remove-clip-track-guarded-routing-${crypto.randomUUID()}`;
+
+            await dispatchRemoveClipAndTrackGroup(groupId, false);
+            await executeUserAppAction(
+                {
+                    type: 'setTrackOutput',
+                    payload: { trackId: SOURCE_TRACK_ID, outputId: 'hw_out', expectedOutputId: 'master' },
+                },
+                { groupId, groupLabel: CLIP_AND_TRACK_GROUP_LABEL }
+            );
+            flushAutomergeStorageWrites();
+
+            expectRemovedTrackAndClipGraph();
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('hw_out');
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('hw_out');
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+                ['setTrackOutput', groupId],
+            ]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph({ expectedSourceOutputId: REMOVED_TRACK_ID });
+            expect(undoHistoryStore.value?.past).toEqual([]);
+            expect(actionTypesAndGroups(undoHistoryStore.value?.future ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+                ['setTrackOutput', groupId],
+            ]);
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expectRemovedTrackAndClipGraph();
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('hw_out');
+            expect(rootDoc().tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe('hw_out');
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+                ['setTrackOutput', groupId],
+            ]);
+            expect(undoHistoryStore.value?.future).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph({ expectedSourceOutputId: REMOVED_TRACK_ID });
+        });
+
+        it('replays Undo and Redo when removeTrack removes the reconciled surviving source track after removeClip and removeTrack', async () => {
+            seedDefect2Project({ sourceOutputId: REMOVED_TRACK_ID });
+            const groupId = `remove-clip-both-tracks-${crypto.randomUUID()}`;
+
+            await dispatchRemoveClipAndTrackGroup(groupId, false);
+            await executeUserAppAction(
+                { type: 'removeTrack', payload: { trackId: SOURCE_TRACK_ID } },
+                { groupId, groupLabel: CLIP_AND_TRACK_GROUP_LABEL }
+            );
+            flushAutomergeStorageWrites();
+
+            const expectBothTracksRemoved = () => {
+                const raw = rootDoc();
+                expect(trackStore.value?.tracks).toEqual([]);
+                expect(raw.tracks?.tracks).toEqual([]);
+                expect(midiStore.value?.notesByClipId).toEqual({});
+                expect(raw.midi?.notesByClipId).toEqual({});
+                expect(gainEnvelopeStore.value?.envelopes).toEqual({});
+                expect(raw.gainEnvelopes?.envelopes).toEqual({});
+                expect(automationStore.value?.lanes).toEqual([]);
+                expect(raw.automation?.lanes).toEqual([]);
+                expect(takeLaneStore.value?.lanes).toEqual([]);
+                expect(raw.takeLanes?.lanes).toEqual([]);
+            };
+
+            expectBothTracksRemoved();
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+                ['removeTrack', groupId],
+            ]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph({ expectedSourceOutputId: REMOVED_TRACK_ID });
+            expect(undoHistoryStore.value?.past).toEqual([]);
+            expect(actionTypesAndGroups(undoHistoryStore.value?.future ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+                ['removeTrack', groupId],
+            ]);
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expectBothTracksRemoved();
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+                ['removeTrack', groupId],
+            ]);
+            expect(undoHistoryStore.value?.future).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph({ expectedSourceOutputId: REMOVED_TRACK_ID });
+        });
     });
 });

@@ -532,6 +532,72 @@ describe('handleRestoreTrack', () => {
         });
     });
 
+    it('validates routingPatches in preflight against a track restored earlier in the batch without batchRestoreTracks', () => {
+        const trackA = TrackDummy.create({ id: 'track-a', outputId: 'master' });
+        const trackB = TrackDummy.create({ id: 'track-b', outputId: 'master' });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restoreA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: trackA,
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        const restoreB = createRestoreTrackAction({
+            trackId: trackB.id,
+            trackSnapshot: trackB,
+            trackName: trackB.name,
+            trackIndex: 1,
+            routingPatches: [
+                {
+                    trackId: trackA.id,
+                    expected: { outputId: 'master', sends: [] },
+                    replacement: { outputId: trackB.id, sends: [] },
+                },
+            ],
+        });
+
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreA, restoreB], actionIndex: 1 })).toBe(true);
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreB], actionIndex: 0 })).toBe(false);
+
+        const mismatchedA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: { ...trackA, outputId: 'hw_out' },
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [mismatchedA, restoreB], actionIndex: 1 })).toBe(
+            false
+        );
+    });
+
+    it('refuses in preflight when an earlier restoreTrack in the same batch holds a colliding clip id', () => {
+        const trackA = TrackDummy.create({ id: 'track-a', clips: [clipOf('track-a', 'shared-clip')] });
+        const trackB = TrackDummy.create({ id: 'track-b', clips: [clipOf('track-b', 'shared-clip')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restoreA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: trackA,
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        const restoreB = createRestoreTrackAction({
+            trackId: trackB.id,
+            trackSnapshot: trackB,
+            trackName: trackB.name,
+            trackIndex: 1,
+        });
+
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreA, restoreB], actionIndex: 1 })).toBe(false);
+    });
+
     it('attempts sidechain wiring when live strip projection fails', async () => {
         const failure = new Error('projection failed');
         mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });

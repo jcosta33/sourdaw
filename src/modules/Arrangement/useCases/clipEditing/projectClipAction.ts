@@ -1,5 +1,6 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { reconcileRoutingAfterRemoval } from '../../services/reconcileRoutingAfterRemoval';
 import { projectTrackRoutingAction, type TrackRoutingAction } from '../projectTrackRoutingAction';
 
 import { hasUnprojectedAudioSourceWrite } from './hasUnprojectedAudioSourceWrite';
@@ -68,6 +69,30 @@ function projectTrackRouting(action: TrackRoutingAction, state: ShiftedOwnerStat
     };
 }
 
+function projectTrackRemoval(action: ActionOf<'removeTrack'>, state: ShiftedOwnerState): ShiftedOwnerState {
+    if (!state.tracks) {
+        return state;
+    }
+    const removedTrack = state.tracks.find((track) => track.id === action.payload.trackId);
+    if (!removedTrack) {
+        return state;
+    }
+    const remainingTracks = state.tracks
+        .filter((track) => track.id !== action.payload.trackId)
+        .map((track) => structuredClone(track));
+    const reconciled = reconcileRoutingAfterRemoval({
+        removedTrackId: action.payload.trackId,
+        removedOutputId: removedTrack.outputId,
+        remainingTracks,
+    });
+    return {
+        ...state,
+        tracks: reconciled.tracks,
+        clips: state.clips.filter((owner) => owner.owningTrackId !== action.payload.trackId),
+        lanes: state.lanes.filter((lane) => lane.trackId !== action.payload.trackId),
+    };
+}
+
 // Every action type states how the prefix projects it: a new action does not compile until it does.
 const projectClipActionByActionType: {
     readonly [Type in AppActionType]: (
@@ -79,7 +104,7 @@ const projectClipActionByActionType: {
     importStemSet: keepState,
     discardImportedStemSet: keepState,
     addTrack: keepState,
-    removeTrack: keepState,
+    removeTrack: projectTrackRemoval,
     discardCreatedTrack: keepState,
     restoreTrack: projectTrackRestore,
     restoreClip: projectClipRestore,

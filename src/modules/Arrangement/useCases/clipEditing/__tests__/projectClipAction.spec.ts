@@ -256,4 +256,59 @@ describe('projectClipAction', () => {
         expect(projected?.tracks?.map((track) => track.id)).toEqual(['track', 'track-2']);
         expect(projected?.tracks?.[0]?.outputId).toBe('track-2');
     });
+
+    it('projects removeTrack by reconciling surviving routing and dropping the track, its clips, and its lanes', () => {
+        const bus = TrackDummy.create({
+            id: 'bus-1',
+            kind: 'bus',
+            outputId: 'hw_out',
+            clips: [ClipDummy.create({ id: 'bus-clip', trackId: 'bus-1', startBeat: 0, endBeat: 4 })],
+        });
+        const survivor = TrackDummy.create({
+            id: 'survivor',
+            outputId: 'bus-1',
+            sends: [{ busId: 'bus-1', level: 0.4, preFader: false }],
+            clips: [ClipDummy.create({ id: 'keep-clip', trackId: 'survivor', startBeat: 0, endBeat: 4 })],
+        });
+        const busLane: ClipAutomationLaneSnapshot = {
+            id: 'lane-bus',
+            trackId: 'bus-1',
+            clipId: 'bus-clip',
+            parameterId: 'gain',
+            parameterName: 'Gain',
+            points: [],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 1,
+        };
+        const survivorLane: ClipAutomationLaneSnapshot = {
+            ...busLane,
+            id: 'lane-survivor',
+            trackId: 'survivor',
+            clipId: 'keep-clip',
+        };
+        const prefix = projectClipReplayPrefix([], {
+            tracks: [survivor, bus],
+            takeLanes: [],
+            automationLanes: [busLane, survivorLane],
+            clock: { tempo: 120, changes: [] },
+        });
+        if (!prefix) {
+            throw new Error('the fixture prefix must project');
+        }
+
+        const projected = projectClipAction(prefix, { type: 'removeTrack', payload: { trackId: 'bus-1' } }, [
+            'survivor',
+            'bus-1',
+        ]);
+
+        expect(projected?.tracks?.map((track) => track.id)).toEqual(['survivor']);
+        expect(projected?.tracks?.[0]?.outputId).toBe('hw_out');
+        expect(projected?.tracks?.[0]?.sends).toEqual([]);
+        expect(projected?.clips.map((owner) => owner.clip.id)).toEqual(['keep-clip']);
+        expect(projected?.lanes.map((lane) => lane.id)).toEqual(['lane-survivor']);
+    });
 });
