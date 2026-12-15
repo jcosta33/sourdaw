@@ -31,6 +31,7 @@ import {
     setSearchQuery,
     setFavoritesOnly,
 } from '../../stores/libraryStore';
+import { canConnectFolder } from '../../useCases/connectFolder/canConnectFolder';
 import { connectFolder } from '../../useCases/connectFolder/connectFolder';
 import { disconnectLibraryRoot } from '../../useCases/connectFolder/disconnectLibraryRoot';
 import { rescanRoot } from '../../useCases/connectFolder/rescanRoot';
@@ -258,6 +259,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
     // tree hasn't indexed yet (e.g. mid-scan before the tree is rebuilt).
     const countFilesIn = (path: string): number => fileCountIndex.get(path) ?? 0;
 
+    const folderAvailable = canConnectFolder();
     const handleConnectFolder = (): void => {
         void connectFolder();
     };
@@ -505,18 +507,24 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                     eyebrow="Sample Library"
                     icon={<FolderPlus className="size-8" />}
                     title="No folders connected"
-                    description="Connect a folder from your computer to browse and search your samples."
+                    description={
+                        folderAvailable
+                            ? 'Connect a folder from your computer to browse and search your samples.'
+                            : 'Open the desktop app to connect a sample folder.'
+                    }
                     summary="Local folders only. No upload, no account, and your files stay on your machine."
                     action={
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className="rounded-md bg-white/[0.08] px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-white/[0.12]"
-                            onClick={handleConnectFolder}
-                        >
-                            Connect Sample Folder
-                        </Button>
+                        folderAvailable ? (
+                            <Button
+                                variant="bare"
+                                size="bare"
+                                type="button"
+                                className="rounded-md bg-white/[0.08] px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-white/[0.12]"
+                                onClick={handleConnectFolder}
+                            >
+                                Connect Sample Folder
+                            </Button>
+                        ) : null
                     }
                 />
             ) : null}

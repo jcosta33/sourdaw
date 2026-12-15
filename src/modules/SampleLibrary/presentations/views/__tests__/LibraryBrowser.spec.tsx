@@ -194,9 +194,24 @@ describe('LibraryBrowser', () => {
         setSearchQuery('');
     });
 
-    it('should render without crashing', () => {
-        render(<LibraryBrowser preview={mocks.preview} />);
-        expect(document.body).toBeTruthy();
+    it.each([true, false])('matches both empty-library actions to picker availability (%s)', (available) => {
+        const picker = vi.fn().mockRejectedValue(new DOMException('cancel', 'AbortError'));
+        vi.stubGlobal('showDirectoryPicker', available ? picker : undefined);
+        try {
+            render(<LibraryBrowser preview={mocks.preview} />);
+            const toolbar = screen.getByRole('button', { name: 'Connect Folder' });
+            if (!available) {
+                expect(toolbar).toBeDisabled();
+                expect(screen.queryByRole('button', { name: 'Connect Sample Folder' })).not.toBeInTheDocument();
+                expect(screen.getByText('Open the desktop app to connect a sample folder.')).toBeVisible();
+                return;
+            }
+            expect(toolbar).toBeEnabled();
+            fireEvent.click(screen.getByRole('button', { name: 'Connect Sample Folder' }));
+            expect(picker).toHaveBeenCalledOnce();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('should handle store state', () => {
