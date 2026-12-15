@@ -1,10 +1,14 @@
-import { CLIP_GAIN_LAW, resolveLevelFields, SEND_LEVEL_LAW, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { resolveLevelFields, SEND_LEVEL_LAW, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { isExactClipSnapshot } from '../stores/isExactClipSnapshot';
 import { type Track } from '../stores/trackStore';
-import { clampClipGain } from '../transformers/clampClipGain';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
+import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSourceTimeFields';
+import { capturedClip } from '../useCases/clipEditing/capturedClip';
 import { projectClipFields } from '../useCases/clipEditing/projectClipFields';
+import { resolveClipRestoreInsertionIndex } from '../useCases/clipEditing/resolveClipRestoreInsertionIndex';
 import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
@@ -32,6 +36,50 @@ function projectRemovedClip(action: ActionOf<'removeClip'>, projected: Track): v
     if (plan) {
         projected.clips = plan.nextClips;
     }
+}
+
+function projectRestoredClip(action: ActionOf<'restoreClip'>, projected: Track): void {
+    const { trackId, clipId, clipSnapshot, ripplePlan } = action.payload;
+    if (trackId !== projected.id) {
+        return;
+    }
+    let removedSnapshots = [clipSnapshot];
+    let hasValidSnapshots = isExactClipSnapshot(clipSnapshot, clipId, projected.id);
+    if (ripplePlan) {
+        removedSnapshots = ripplePlan.removedClips;
+        hasValidSnapshots = removedSnapshots.every((clip) => isExactClipSnapshot(clip, clip.id, projected.id));
+    }
+    if (
+        !hasValidSnapshots ||
+        removedSnapshots.some((clip) => projected.clips.some((existing) => existing.id === clip.id))
+    ) {
+        return;
+    }
+    let baseClips = projected.clips;
+    if (ripplePlan) {
+        const shiftMap = new Map(ripplePlan.shiftedClips.map((shift) => [shift.clipId, shift]));
+        baseClips = projected.clips.map((clip) => {
+            const shift = shiftMap.get(clip.id);
+            if (!shift) {
+                return clip;
+            }
+            const delta = shift.origStartBeat - clip.startBeat;
+            return {
+                ...clip,
+                startBeat: shift.origStartBeat,
+                endBeat: shift.origEndBeat,
+                ...shiftLoopOriginEntry(clip, delta),
+                ...relocateAudioSourceTimeFields(clip, delta),
+            };
+        });
+    }
+    const insertionIndex = resolveClipRestoreInsertionIndex(baseClips, action.payload);
+    if (insertionIndex === null) {
+        return;
+    }
+    const clips = [...baseClips];
+    clips.splice(insertionIndex, 0, ...removedSnapshots.map(capturedClip));
+    projected.clips = clips;
 }
 
 function projectTrackGain(action: ActionOf<'setTrackGain'>, projected: Track): void {
@@ -175,30 +223,6 @@ function projectSendLevel(action: ActionOf<'setSend'>, projected: Track): void {
     }
 }
 
-function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): void {
-    // A clip payload carries no `trackId`, so the foreign-track skip in
-    // `projectTrackThroughPriorBatchActions` never fires for it; match the clip by id across whichever track holds it.
-    const clip = projected.clips.find((candidate) => candidate.id === action.payload.clipId);
-    if (!clip) {
-        return;
-    }
-    const resolved = resolveLevelFields(
-        {
-            linear: action.payload.gain,
-            absoluteDb: action.payload.gainDb,
-            deltaDb: action.payload.deltaDb,
-        },
-        clip.gain,
-        CLIP_GAIN_LAW
-    );
-    // The writer clamps a resolved gain on write, so the projection must
-    // clamp it too or a later action in the batch would plan against a
-    // gain the store could never actually hold.
-    if (resolved.ok) {
-        clip.gain = clampClipGain(resolved.linear);
-    }
-}
-
 function projectRemovedSend(action: ActionOf<'removeSend'>, projected: Track): void {
     projected.sends = projected.sends.filter((send) => send.busId !== action.payload.busId);
 }
@@ -213,7 +237,7 @@ export const trackProjectionByActionType: {
     removeTrack: keepTrack,
     discardCreatedTrack: keepTrack,
     restoreTrack: keepTrack,
-    restoreClip: keepTrack,
+    restoreClip: projectRestoredClip,
     discardDuplicatedClip: projectDiscardedClip,
     removeAllTracks: keepTrack,
     renameTrack: projectTrackName,
@@ -383,7 +407,7 @@ export const trackProjectionByActionType: {
     nudgeClip: projectClipFields,
     crossfadeClips: keepTrack,
     restoreCrossfadeClips: keepTrack,
-    setClipGain: projectClipGain,
+    setClipGain: projectClipFields,
     setClipColor: projectClipFields,
     lockClip: projectClipFields,
     consolidateSelection: keepTrack,

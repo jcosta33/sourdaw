@@ -16,7 +16,7 @@ export const clipSatelliteReplacementByActionType: {
     addTrack: noReplacements,
     removeTrack: noReplacements,
     discardCreatedTrack: noReplacements,
-    restoreTrack: noReplacements,
+    restoreTrack: (action) => action.payload.clipSatellites,
     restoreClip: (action) => action.payload.ripplePlan?.clipSatellites,
     discardDuplicatedClip: noReplacements,
     removeAllTracks: noReplacements,

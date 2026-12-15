@@ -10,6 +10,7 @@ import { projectRelinkAudioSourceTracks } from './projectRelinkAudioSourceTracks
 import { projectRemoval } from './projectRemoval';
 import { projectSplitReplay } from './projectSplitReplay';
 import { projectTempoAction } from './projectTempoAction';
+import { projectTrackRestore } from './projectTrackRestore';
 import { type ShiftedOwnerState } from './ShiftedOwnerState';
 import { tracksWithProjectedClips } from './tracksWithProjectedClips';
 
@@ -62,7 +63,7 @@ const projectClipActionByActionType: {
     addTrack: keepState,
     removeTrack: keepState,
     discardCreatedTrack: keepState,
-    restoreTrack: keepState,
+    restoreTrack: projectTrackRestore,
     restoreClip: projectClipRestore,
     discardDuplicatedClip: projectDiscard,
     removeAllTracks: keepState,
@@ -233,7 +234,7 @@ const projectClipActionByActionType: {
     nudgeClip: projectClipFieldEdit,
     crossfadeClips: keepState,
     restoreCrossfadeClips: keepState,
-    setClipGain: keepState,
+    setClipGain: projectClipFieldEdit,
     setClipColor: projectClipFieldEdit,
     lockClip: projectClipFieldEdit,
     consolidateSelection: keepState,

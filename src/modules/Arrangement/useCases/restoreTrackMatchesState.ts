@@ -1,0 +1,94 @@
+import { type AppAction } from '#/utils/handlerContract';
+
+import { getHeldClips } from '../models/TrackAlternativeClips';
+import { type Track } from '../stores/trackStore';
+
+import { type DecodedRestoredTrackRows } from './decodeRestoredTrackRows';
+
+type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload'];
+
+export type RoutingState = {
+    readonly outputId: string;
+    readonly sends: readonly { readonly busId: string; readonly level: number; readonly preFader: boolean }[];
+};
+
+function collectLiveHeldClipIds(liveTracks: readonly Track[]): Set<string> {
+    return new Set(liveTracks.flatMap((track) => getHeldClips(track).map((clip) => clip.id)));
+}
+
+// A clip id names one clip project-wide: MIDI data and satellites are keyed by
+// it. Both sides count held clips, so the active alternative's stored copy,
+// which a cross-track move leaves stale, never collides with the moved clip.
+function reusesLiveHeldClipId(row: Track, liveHeldClipIds: ReadonlySet<string>): boolean {
+    return getHeldClips(row).some((clip) => liveHeldClipIds.has(clip.id));
+}
+
+// The capture takes every automation lane of the track. A clip lane rides one
+// of the row's held clips, or a clip no track holds any more: deleting an
+// alternative drops its clips and leaves their lanes behind. A lane on a clip a
+// live track holds, including one only the row's stale active copy still
+// names, would retarget that clip's automation. The contract type names only
+// the lane's identity, so a captured `clipId` is narrowed from the snapshot.
+function lanesSpareLiveClips(
+    payload: RestoreTrackPayload,
+    ownClipIds: ReadonlySet<string>,
+    liveHeldClipIds: ReadonlySet<string>
+): boolean {
+    return payload.automationLaneSnapshots.every(
+        (lane) =>
+            !('clipId' in lane) ||
+            (typeof lane.clipId === 'string' && (ownClipIds.has(lane.clipId) || !liveHeldClipIds.has(lane.clipId)))
+    );
+}
+
+function hasExpectedRoutingState(current: RoutingState, expected: RoutingState): boolean {
+    if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
+        return false;
+    }
+    return current.sends.every((send, index) => {
+        const expectedSend = expected.sends[index];
+        return (
+            expectedSend !== undefined &&
+            send.busId === expectedSend.busId &&
+            send.level === expectedSend.level &&
+            send.preFader === expectedSend.preFader
+        );
+    });
+}
+
+/** Validates track absence, clip/lane non-collision, and surviving-track routing preconditions. */
+export function restoreTrackMatchesState(options: {
+    readonly payload: RestoreTrackPayload;
+    readonly restored: DecodedRestoredTrackRows;
+    readonly tracks: readonly Track[];
+    readonly extraOccupiedClipIds?: ReadonlySet<string>;
+    readonly projectRoutingState?: (track: Track) => RoutingState;
+}): boolean {
+    const { payload, restored, tracks, extraOccupiedClipIds, projectRoutingState } = options;
+    if (tracks.some((track) => track.id === payload.trackId)) {
+        return false;
+    }
+    const liveHeldClipIds = collectLiveHeldClipIds(tracks);
+    if (extraOccupiedClipIds) {
+        for (const clipId of extraOccupiedClipIds) {
+            liveHeldClipIds.add(clipId);
+        }
+    }
+    if (
+        reusesLiveHeldClipId(restored.track, liveHeldClipIds) ||
+        !lanesSpareLiveClips(payload, restored.ownClipIds, liveHeldClipIds)
+    ) {
+        return false;
+    }
+    const batchRestoreTrackIds = new Set(payload.batchRestoreTracks?.map((track) => track.trackId) ?? []);
+    return payload.routingPatches.every((patch) => {
+        if (batchRestoreTrackIds.has(patch.trackId)) {
+            return true;
+        }
+        const current = tracks.find((track) => track.id === patch.trackId);
+        if (current === undefined) {
+            return false;
+        }
+        return hasExpectedRoutingState(projectRoutingState ? projectRoutingState(current) : current, patch.expected);
+    });
+}

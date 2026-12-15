@@ -15,6 +15,10 @@ import { projectClipAction } from './projectClipAction';
 import { type ShiftedOwnerState } from './ShiftedOwnerState';
 import { tracksWithProjectedClips } from './tracksWithProjectedClips';
 
+function resolveTrackIds(tracks: readonly Track[] | null, fallback: readonly string[]): readonly string[] {
+    return tracks ? tracks.map((track) => track.id) : fallback;
+}
+
 /** Exactly the geometry and automation clip removal and `undoRippleDelete` write, in group order.
  * Restored lanes matter even when that earlier removal did not ripple: a later
  * inverse may shift the clip the earlier inverse just brought back. */
@@ -44,7 +48,7 @@ export function projectClipReplayPrefix(
         timeline: capturedTimeline(clock),
     };
     for (const action of priorActions) {
-        const next = projectClipAction(state, action, trackIds);
+        const next = projectClipAction(state, action, resolveTrackIds(state.tracks, trackIds));
         if (!next) {
             return null;
         }

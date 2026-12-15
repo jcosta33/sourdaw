@@ -1,6 +1,8 @@
+import { CLIP_GAIN_LAW, resolveLevelFields } from '#/utils/audioLevelLaw';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { type Track } from '../../stores/trackStore';
+import { clampClipGain } from '../../transformers/clampClipGain';
 
 import { assignClipLoopAnchors } from './assignClipLoopAnchors';
 import { planClipNudge } from './planClipNudge';
@@ -17,6 +19,7 @@ export type ClipFieldEditAction = ActionOf<
     | 'lockClip'
     | 'setClipColor'
     | 'setClipFade'
+    | 'setClipGain'
     | 'trimClipEnd'
     | 'nudgeClip'
     | 'trimClipStart'
@@ -62,6 +65,28 @@ function projectClipFade(action: ActionOf<'setClipFade'>, projected: Track): voi
     if (clip && clip.type !== 'midi') {
         clip.fadeInBeats = Math.max(0, action.payload.fadeInBeats);
         clip.fadeOutBeats = Math.max(0, action.payload.fadeOutBeats);
+    }
+}
+
+function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): void {
+    const clip = findProjectedClip(projected, action.payload.clipId);
+    if (!clip) {
+        return;
+    }
+    const resolved = resolveLevelFields(
+        {
+            linear: action.payload.gain,
+            absoluteDb: action.payload.gainDb,
+            deltaDb: action.payload.deltaDb,
+        },
+        clip.gain,
+        CLIP_GAIN_LAW
+    );
+    // The writer clamps a resolved gain on write, so the projection must
+    // clamp it too or a later action in the batch would plan against a
+    // gain the store could never actually hold.
+    if (resolved.ok) {
+        clip.gain = clampClipGain(resolved.linear);
     }
 }
 
@@ -127,6 +152,9 @@ export function projectClipFields(action: ClipFieldEditAction, projected: Track)
             break;
         case 'setClipFade':
             projectClipFade(action, projected);
+            break;
+        case 'setClipGain':
+            projectClipGain(action, projected);
             break;
         case 'trimClipEnd':
             projectClipEnd(action, projected);

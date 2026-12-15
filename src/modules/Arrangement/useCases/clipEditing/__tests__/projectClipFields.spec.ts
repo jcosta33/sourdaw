@@ -301,4 +301,32 @@ describe('projectClipFields', () => {
 
         expect(projected).toEqual(before);
     });
+
+    it('projects linear, dB, and delta dB clip gains clamped to the writer range', () => {
+        const clip = ClipDummy.create({ id: 'c1', gain: 1 });
+        const bystander = ClipDummy.create({ id: 'c2', gain: 0.7 });
+        const projected = trackWith(clip, bystander);
+
+        projectClipFields({ type: 'setClipGain', payload: { clipId: 'c1', gain: 0.5 } }, projected);
+        expect(clip.gain).toBe(0.5);
+
+        projectClipFields({ type: 'setClipGain', payload: { clipId: 'c1', deltaDb: 6 } }, projected);
+        expect(clip.gain).toBeCloseTo(0.5 * 10 ** (6 / 20), 6);
+
+        projectClipFields({ type: 'setClipGain', payload: { clipId: 'c1', gain: 5 } }, projected);
+        expect(clip.gain).toBe(2);
+
+        projectClipFields({ type: 'setClipGain', payload: { clipId: 'c1', gain: -1 } }, projected);
+        expect(clip.gain).toBe(0);
+
+        projectClipFields({ type: 'setClipGain', payload: { clipId: 'c1', gainDb: -6 } }, projected);
+        expect(clip.gain).toBeCloseTo(10 ** (-6 / 20), 6);
+
+        const beforeRefusal = clip.gain;
+        projectClipFields({ type: 'setClipGain', payload: { clipId: 'c1', gainDb: -100 } }, projected);
+        expect(clip.gain).toBe(beforeRefusal);
+
+        projectClipFields({ type: 'setClipGain', payload: { clipId: 'missing', gain: 0.2 } }, projected);
+        expect(bystander.gain).toBe(0.7);
+    });
 });

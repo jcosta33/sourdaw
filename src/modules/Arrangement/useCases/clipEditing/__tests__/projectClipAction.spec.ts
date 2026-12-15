@@ -6,6 +6,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type ClipAutomationLaneSnapshot } from '../../../events/arrangementClipStateSnapshots';
 import { changesTempoByActionType } from '../../../models/ChangesTempoByActionType';
 import { projectClipAction } from '../projectClipAction';
 import { projectClipReplayPrefix } from '../projectClipReplayPrefix';
@@ -21,6 +22,7 @@ const projectingActionTypes = [
     'restoreClip',
     'restoreClipSplitState',
     'restoreTempoEdit',
+    'restoreTrack',
     'setTempo',
     'splitClip',
 ];
@@ -68,5 +70,133 @@ describe('projectClipAction', () => {
 
         expect(keepState.length).toBeGreaterThan(projectingActionTypes.length);
         expect(keepState.filter((type) => !projectsAsKeepState(type))).toEqual([]);
+    });
+
+    it('projects setClipGain onto the target clip across state.clips and state.tracks', () => {
+        if (!start) {
+            throw new Error('the fixture prefix must project');
+        }
+        const projected = projectClipAction(
+            start,
+            { type: 'setClipGain', payload: { clipId: 'a', gain: 0.4, expectedGain: 1 } },
+            ['track']
+        );
+
+        expect(projected?.clips.find((owner) => owner.clip.id === 'a')?.clip.gain).toBe(0.4);
+        expect(projected?.tracks?.[0]?.clips.find((clip) => clip.id === 'a')?.gain).toBe(0.4);
+    });
+
+    it('projects restoreTrack with tracks, clips, routing patches, automation lanes, and take lanes', () => {
+        if (!start) {
+            throw new Error('the fixture prefix must project');
+        }
+        const restoredClip = ClipDummy.create({ id: 'restored-clip', trackId: 'track-2', startBeat: 2, endBeat: 6 });
+        const restoredTrack = TrackDummy.create({ id: 'track-2', name: 'Track 2', clips: [restoredClip] });
+        const restoredLane: ClipAutomationLaneSnapshot = {
+            id: 'lane-2',
+            trackId: 'track-2',
+            clipId: restoredClip.id,
+            parameterId: 'gain',
+            parameterName: 'Gain',
+            points: [],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 1,
+        };
+        const restoredTakeLane = {
+            id: 'take-lane-2',
+            trackId: 'track-2',
+            takes: [
+                { id: 'take-2', clipId: restoredClip.id, name: 'Take 2', startBeat: 2, endBeat: 6, selected: true },
+            ],
+            activeCompRegions: [],
+        };
+        const restoreTrack: Extract<AppAction, { type: 'restoreTrack' }> = {
+            type: 'restoreTrack',
+            payload: {
+                trackId: restoredTrack.id,
+                trackSnapshot: restoredTrack,
+                trackName: restoredTrack.name,
+                trackKind: restoredTrack.kind,
+                trackGain: restoredTrack.gain,
+                trackParentId: restoredTrack.parentId,
+                trackIndex: 1,
+                wasSelected: false,
+                routingPatches: [
+                    {
+                        trackId: 'track',
+                        expected: { outputId: 'master', sends: [] },
+                        replacement: { outputId: 'track-2', sends: [] },
+                    },
+                ],
+                automationLaneSnapshots: [restoredLane],
+                clipSatellites: [],
+                midiNotesByClipId: {},
+                midiCcByClipId: {},
+                midiPitchBendByClipId: {},
+                takeLaneSnapshots: [restoredTakeLane],
+                sidechainRouteSnapshots: [],
+                ownedModulatorSnapshots: [],
+                incomingModulationMappingSnapshots: [],
+            },
+        };
+
+        const projected = projectClipAction(start, restoreTrack, ['track']);
+
+        expect(projected?.tracks?.map((track) => track.id)).toEqual(['track', 'track-2']);
+        expect(projected?.tracks?.[0]?.outputId).toBe('track-2');
+        expect(projected?.clips.map((owner) => owner.clip.id)).toEqual(['a', 'b', 'restored-clip']);
+        expect(projected?.lanes).toEqual([restoredLane]);
+        expect(projected?.takeLanes).toEqual([restoredTakeLane]);
+    });
+
+    it('refuses restoreTrack when the track or any held clip collides with live state', () => {
+        if (!start) {
+            throw new Error('the fixture prefix must project');
+        }
+        const collidingTrack = TrackDummy.create({
+            id: 'track-2',
+            name: 'Track 2',
+            clips: [ClipDummy.create({ id: 'a', trackId: 'track-2', startBeat: 0, endBeat: 4 })],
+        });
+        const basePayload = {
+            trackId: collidingTrack.id,
+            trackSnapshot: collidingTrack,
+            trackName: collidingTrack.name,
+            trackKind: collidingTrack.kind,
+            trackGain: collidingTrack.gain,
+            trackParentId: collidingTrack.parentId,
+            trackIndex: 1,
+            wasSelected: false,
+            routingPatches: [],
+            automationLaneSnapshots: [],
+            clipSatellites: [],
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            takeLaneSnapshots: [],
+            sidechainRouteSnapshots: [],
+            ownedModulatorSnapshots: [],
+            incomingModulationMappingSnapshots: [],
+        };
+
+        expect(projectClipAction(start, { type: 'restoreTrack', payload: basePayload }, ['track'])).toBeNull();
+        expect(
+            projectClipAction(
+                start,
+                {
+                    type: 'restoreTrack',
+                    payload: {
+                        ...basePayload,
+                        trackId: 'track',
+                        trackSnapshot: TrackDummy.create({ id: 'track' }),
+                    },
+                },
+                ['track']
+            )
+        ).toBeNull();
     });
 });
