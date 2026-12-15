@@ -145,7 +145,7 @@ function parseObservation(line: string): StartupObservation | null {
     return { operation, phase: 'returned', elapsedMs, status };
 }
 
-function readStartup(stdout: Readable) {
+function readStartup(stdout: Readable | null) {
     const ready = Promise.withResolvers<'ready'>();
     let pending = '';
     let discarding = false;
@@ -165,8 +165,8 @@ function readStartup(stdout: Readable) {
             startupTrace.push(observation);
         }
     }
-    stdout.setEncoding('utf8');
-    stdout.on('data', (part: string) => {
+    stdout?.setEncoding('utf8');
+    stdout?.on('data', (part: string) => {
         for (const character of part) {
             if (character === '\n') {
                 if (!discarding) {
