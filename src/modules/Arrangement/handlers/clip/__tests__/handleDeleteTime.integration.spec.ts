@@ -2078,7 +2078,12 @@ describe('Delete Time take ownership through Command and CRDT', () => {
                 existing.value = migratedValue;
             } else {
                 entries.push({ key: 'migratedAbsoluteNoteClipIds', value: migratedValue });
-                entries.sort((left, right) => (left.key! < right.key! ? -1 : left.key! > right.key! ? 1 : 0));
+                entries.sort((left, right) => {
+                    if (left.key! < right.key!) {
+                        return -1;
+                    }
+                    return left.key! > right.key! ? 1 : 0;
+                });
                 expectedNode.entries = entries;
             }
             midiPlan.expected = expectedNode;
