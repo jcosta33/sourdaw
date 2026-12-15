@@ -515,3 +515,88 @@ describe('integrated Cargo recovery', () => {
         120_000
     );
 });
+
+describe('Cargo binding CLI lineage', () => {
+    it.each(['ordinary', 'recovery'] as const)(
+        'mints the first binding and removes it after a failed %s rewrite',
+        async (route) => {
+            const { main } = await import('../resourceGuard');
+            const root = realpathSync(mkdtempSync(join(tmpdir(), 'guard-cargo-lineage-')));
+            const laneRoot = join(root, 'lane');
+            const primaryRoot = join(root, 'primary');
+            mkdirSync(laneRoot);
+            mkdirSync(primaryRoot);
+            const lane = {
+                primaryRoot,
+                laneName: 'lineage',
+                branch: 'fix/lineage',
+                headSha: 'a'.repeat(40),
+                worktreePath: laneRoot,
+            };
+            const evidence = {
+                phase: 'running' as const,
+                run: {
+                    token: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                    supervisor: { pid: 11, startedAt: 'first' },
+                    directoryIdentity: '1:11',
+                },
+                process: 'exited' as const,
+                storage: 'removed' as const,
+            };
+            const failedResult = {
+                code: 1,
+                signal: null,
+                reason: 'memory' as const,
+                output: '',
+                omittedBytes: 0,
+                peakRssBytes: 1,
+                maxRssBytes: 2,
+                durationMs: 3,
+                cleanupEvidence: evidence,
+            };
+            const argv = ['--', 'pnpm', 'test:run', '--', '--test', 'example', 'selected'];
+            const path = guardFailureReceiptPath(primaryRoot, lane.laneName);
+            try {
+                const options = {
+                    cwd: laneRoot,
+                    detectLane: () => lane,
+                    assertModulesPreflight: () => {},
+                    runCommand: async () => failedResult,
+                    log: () => {},
+                    error: () => {},
+                };
+                expect(await main(argv, options)).toBe(1);
+                const first = parseGuardFailureReceipt(readFileSync(path, 'utf8'));
+                expect(first.originalInvocationDigest).toBe(cargoTestInvocationDigest(first));
+                expect(first.originalInvocationDigest).toMatch(/^[a-f0-9]{64}$/);
+                expect(first.original).toEqual({ reason: 'memory', ...evidence });
+                const nextLane = route === 'ordinary' ? { ...lane, headSha: 'b'.repeat(40) } : lane;
+                const rewriteArgs = route === 'ordinary' ? argv : ['--recover'];
+                expect(await main(rewriteArgs, { ...options, detectLane: () => nextLane })).toBe(1);
+                const bytes = readFileSync(path);
+                const rewritten = parseGuardFailureReceipt(bytes.toString('utf8'));
+                expect(rewritten.original).toEqual(first.original);
+                expect(rewritten.originalInvocationDigest).toBeUndefined();
+                let spawned = false;
+                const errors: string[] = [];
+                const digest = createHash('sha256').update(bytes).digest('hex');
+                expect(
+                    await main(['--recover', '--recover-cargo-test', digest], {
+                        ...options,
+                        detectLane: () => nextLane,
+                        runCommand: async () => {
+                            spawned = true;
+                            return failedResult;
+                        },
+                        error: (message) => errors.push(message),
+                    })
+                ).toBe(1);
+                expect(spawned).toBe(false);
+                expect(errors.join(' ')).toContain('receipt or lane identity does not match');
+                expect(readFileSync(path)).toEqual(bytes);
+            } finally {
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
+});
