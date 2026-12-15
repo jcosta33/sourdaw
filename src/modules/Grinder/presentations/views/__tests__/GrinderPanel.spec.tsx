@@ -503,7 +503,7 @@ describe('GrinderPanel', () => {
             } else {
                 track.devices.push({ id: 'next', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} });
             }
-            setProjectTracks([track]);
+            act(() => setProjectTracks([track]));
             fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
             fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
             expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
