@@ -19,12 +19,9 @@ function coordinates(event: PointerEvent<HTMLElement>): Position | undefined {
     };
 }
 
-export const SpeakerField = ({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement => {
+function useSpeakerDrag(deviceId: string, patch: GrinderPatch) {
     const active = useRef<Drag | undefined>(undefined);
     const [preview, setPreview] = useState<{ mic: 1 | 2; position: Position }>();
-    const mic1 = preview?.mic === 1 ? preview.position : patch.mic1;
-    const mic2 = preview?.mic === 2 ? preview.position : patch.mic2;
-
     useEffect(
         () => () => {
             active.current?.gesture.restore();
@@ -73,6 +70,14 @@ export const SpeakerField = ({ deviceId, patch }: { deviceId: string; patch: Gri
             drag.gesture.restore();
         }
     }
+    return { preview, start, move, end };
+}
+
+export const SpeakerField = ({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement => {
+    const { preview, start, move, end } = useSpeakerDrag(deviceId, patch);
+    const mic1 = preview?.mic === 1 ? preview.position : patch.mic1;
+    const mic2 = preview?.mic === 2 ? preview.position : patch.mic2;
+
     return (
         <Row
             justify="center"
