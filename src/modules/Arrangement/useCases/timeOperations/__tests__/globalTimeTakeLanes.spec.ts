@@ -68,8 +68,14 @@ import { createUndoableGlobalTimeOperation } from '../createUndoableGlobalTimeOp
 import { executeGlobalTimeOperation } from '../executeGlobalTimeOperation';
 import { setTimeOperationDependencies } from '../timeOperationDependencies';
 
-function createClip(input: { id: string; startBeat: number; endBeat: number; trackId?: string }): Clip {
-    return {
+function createClip(input: {
+    id: string;
+    startBeat: number;
+    endBeat: number;
+    trackId?: string;
+    audioOffsetSeconds?: number;
+}): Clip {
+    const clip: Clip = {
         id: input.id,
         trackId: input.trackId ?? 'track-1',
         name: input.id,
@@ -83,6 +89,10 @@ function createClip(input: { id: string; startBeat: number; endBeat: number; tra
         locked: false,
         muted: false,
     };
+    if (input.audioOffsetSeconds !== undefined) {
+        clip.audioOffsetSeconds = input.audioOffsetSeconds;
+    }
+    return clip;
 }
 
 function setTracks(clips: Clip[]): void {
@@ -665,6 +675,190 @@ describe('global time operations retire take-lane state (#4520)', () => {
         expect(resolvedRedone.map((f) => [f.id, f.startBeat, f.endBeat, f.audioOffsetSeconds])).toEqual([
             ['straddler', 0, 4, 0],
             [rightClipId, 8, 20, 3],
+        ]);
+    });
+
+    it('rebases placed-pass passOriginBeat and passOriginSourceSeconds across a pre-insert tempo change on split', () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 't2', beat: 2, tempo: 60, curve: 'instant' },
+            ],
+        });
+        const straddler = createClip({ id: 'straddler', startBeat: 0, endBeat: 16, audioOffsetSeconds: 0 });
+        setTracks([straddler]);
+        const take: Take = {
+            ...createTake('straddler', 'Placed pass', 0, 16, 0),
+            passAnchorSeconds: 1,
+            passDepthSeconds: 1,
+            passOriginBeat: 0,
+            passOriginSourceSeconds: 0,
+        };
+        const lane: TakeLane = {
+            ...createTakeLane('track-1'),
+            takes: [take],
+            activeCompRegions: [{ startBeat: 0, endBeat: 16, takeId: take.id }],
+        };
+        takeLaneStore.set({ lanes: [lane] });
+        registerIdleDependencies();
+
+        const resolvedBefore = resolveClipsWithComping('track-1', [straddler]);
+        expect(resolvedBefore.map((f) => [f.id, f.startBeat, f.endBeat, f.audioOffsetSeconds])).toEqual([
+            ['straddler', 2, 16, 1],
+        ]);
+
+        const initialResult = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+        });
+        const applied = requireApplied(initialResult);
+
+        const clipsAfter = liveTrackClips();
+        const rightClipId = clipsAfter[1]!.id;
+        const rightTakeId = `${take.id}:time-delete-right:4:4`;
+        expect(takeLaneStore.value?.lanes[0]?.takes).toMatchObject([
+            {
+                id: take.id,
+                clipId: 'straddler',
+                startBeat: 0,
+                endBeat: 4,
+                passOriginBeat: 0,
+                passOriginSourceSeconds: 0,
+            },
+            {
+                id: rightTakeId,
+                clipId: rightClipId,
+                startBeat: 8,
+                endBeat: 20,
+                passOriginBeat: 8,
+                passOriginSourceSeconds: 3,
+            },
+        ]);
+        const resolvedAfter = resolveClipsWithComping('track-1', [...clipsAfter]);
+        expect(resolvedAfter.map((f) => [f.id, f.startBeat, f.endBeat, f.audioOffsetSeconds])).toEqual([
+            ['straddler', 2, 4, 1],
+            [rightClipId, 8, 20, 3],
+        ]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: applied });
+        transaction.undo();
+
+        const clipsUndone = liveTrackClips();
+        expect(takeLaneStore.value?.lanes[0]?.takes).toEqual([take]);
+        expect(
+            resolveClipsWithComping('track-1', [...clipsUndone]).map((f) => [
+                f.id,
+                f.startBeat,
+                f.endBeat,
+                f.audioOffsetSeconds,
+            ])
+        ).toEqual([['straddler', 2, 16, 1]]);
+
+        transaction.redo();
+
+        const clipsRedone = liveTrackClips();
+        expect(takeLaneStore.value?.lanes[0]?.takes).toMatchObject([
+            {
+                id: take.id,
+                clipId: 'straddler',
+                startBeat: 0,
+                endBeat: 4,
+                passOriginBeat: 0,
+                passOriginSourceSeconds: 0,
+            },
+            {
+                id: rightTakeId,
+                clipId: rightClipId,
+                startBeat: 8,
+                endBeat: 20,
+                passOriginBeat: 8,
+                passOriginSourceSeconds: 3,
+            },
+        ]);
+        const resolvedRedone = resolveClipsWithComping('track-1', [...clipsRedone]);
+        expect(resolvedRedone.map((f) => [f.id, f.startBeat, f.endBeat, f.audioOffsetSeconds])).toEqual([
+            ['straddler', 2, 4, 1],
+            [rightClipId, 8, 20, 3],
+        ]);
+    });
+
+    it('preserves post-split region audioSource starting strictly after atBeat without rebasing back to the split seam', () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 't2', beat: 2, tempo: 60, curve: 'instant' },
+            ],
+        });
+        const straddler = createClip({ id: 'straddler', startBeat: 0, endBeat: 16 });
+        setTracks([straddler]);
+        const take1 = createTake('straddler', 'Take 1', 0, 16);
+        const lane: TakeLane = {
+            ...createTakeLane('track-1'),
+            takes: [take1],
+            activeCompRegions: [{ startBeat: 6, endBeat: 16, takeId: take1.id }],
+        };
+        takeLaneStore.set({ lanes: [lane] });
+        registerIdleDependencies();
+
+        const initialResult = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+        });
+        const applied = requireApplied(initialResult);
+
+        const clipsAfter = liveTrackClips();
+        const rightClipId = clipsAfter[1]!.id;
+        const rightTakeId = `${take1.id}:time-delete-right:4:4`;
+        const regionsAfter = takeLaneStore.value?.lanes[0]?.activeCompRegions ?? [];
+        expect(regionsAfter).toMatchObject([
+            {
+                startBeat: 10,
+                endBeat: 20,
+                takeId: rightTakeId,
+                audioSource: {
+                    startBeat: 10,
+                    audioOffsetSeconds: 5,
+                },
+            },
+        ]);
+        const resolvedAfter = resolveClipsWithComping('track-1', [...clipsAfter]);
+        expect(resolvedAfter.map((f) => [f.id, f.startBeat, f.endBeat, f.audioOffsetSeconds])).toEqual([
+            ['straddler', 0, 4, 0],
+            [rightClipId, 8, 10, 3],
+            [rightClipId, 10, 20, 5],
+        ]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: applied });
+        transaction.undo();
+
+        const clipsUndone = liveTrackClips();
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toEqual([
+            { startBeat: 6, endBeat: 16, takeId: take1.id },
+        ]);
+        expect(resolveClipsWithComping('track-1', [...clipsUndone]).map((f) => [f.id, f.startBeat, f.endBeat])).toEqual(
+            [
+                ['straddler', 0, 6],
+                ['straddler', 6, 16],
+            ]
+        );
+
+        transaction.redo();
+
+        const clipsRedone = liveTrackClips();
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toMatchObject([
+            {
+                startBeat: 10,
+                endBeat: 20,
+                takeId: rightTakeId,
+                audioSource: {
+                    startBeat: 10,
+                    audioOffsetSeconds: 5,
+                },
+            },
+        ]);
+        const resolvedRedone = resolveClipsWithComping('track-1', [...clipsRedone]);
+        expect(resolvedRedone.map((f) => [f.id, f.startBeat, f.endBeat, f.audioOffsetSeconds])).toEqual([
+            ['straddler', 0, 4, 0],
+            [rightClipId, 8, 10, 3],
+            [rightClipId, 10, 20, 5],
         ]);
     });
 });
