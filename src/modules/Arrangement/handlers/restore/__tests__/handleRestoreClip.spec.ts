@@ -501,6 +501,12 @@ describe('handleRestoreClip', () => {
         });
 
         it('refuses restoreClip when restoreTrack on its owning track appears after it', () => {
+            const existingTracks = trackStore.value?.tracks ?? [];
+            trackStore.set({
+                tracks: [...existingTracks, createTrack({ id: 't2', name: 'Track 2', kind: 'midi' })],
+                selectedTrackId: 't1',
+            });
+            flushAutomergeStorageWrites();
             const restoreTrack = createRestoreTrackActionForClipTests('t2');
             const restoreClip = createRestoreClipAction({
                 trackId: 't2',

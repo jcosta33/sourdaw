@@ -28,6 +28,7 @@ import {
     type TrackStoreState,
 } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { getAudioContext, getTrackStrip, removeBusStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -543,6 +544,8 @@ function expectClipAPresent(options: {
 describe('grouped undo saved session replay for #3814 clip-gain and removeTrack defects', () => {
     let notifications: NotifyPayload[] = [];
     let unsubscribeFromNotifications: () => void = () => undefined;
+    let audioContext: AudioContext | null = null;
+    let originalCreateStereoPanner: PropertyDescriptor | undefined;
 
     beforeEach(() => {
         Container.clear();
@@ -550,6 +553,24 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
         registerCommandPorts();
         registerKernelPorts();
         fillAudioEngineToken();
+        audioContext = getAudioContext();
+        originalCreateStereoPanner = Object.getOwnPropertyDescriptor(audioContext, 'createStereoPanner');
+        if (typeof audioContext.createStereoPanner !== 'function') {
+            Object.defineProperty(audioContext, 'createStereoPanner', {
+                value: () => ({
+                    pan: {
+                        value: 0,
+                        setValueAtTime: (): void => {},
+                        linearRampToValueAtTime: (): void => {},
+                        setTargetAtTime: (): void => {},
+                        cancelScheduledValues: (): void => {},
+                    },
+                    connect: (destination: AudioNode) => destination,
+                    disconnect: () => {},
+                }),
+                configurable: true,
+            });
+        }
         initInputMonitoringProjectAccess();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
@@ -585,6 +606,20 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         unsubscribeFromNotifications();
         unsubscribeFromNotifications = () => undefined;
+        const busMeterPort = getTrackStrip('bus-1')?.meterNode?.port;
+        if (busMeterPort && typeof busMeterPort.close !== 'function') {
+            Object.defineProperty(busMeterPort, 'close', { value: () => undefined, configurable: true });
+        }
+        removeBusStrip('bus-1');
+        if (audioContext) {
+            if (originalCreateStereoPanner) {
+                Object.defineProperty(audioContext, 'createStereoPanner', originalCreateStereoPanner);
+            } else {
+                Reflect.deleteProperty(audioContext, 'createStereoPanner');
+            }
+            audioContext = null;
+            originalCreateStereoPanner = undefined;
+        }
         Container.clear();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
@@ -1630,7 +1665,7 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             );
             flushAutomergeStorageWrites();
 
-            expect(result).toMatchObject({ status: 'committed-with-warning' });
+            expect(result).toMatchObject({ status: 'committed' });
             expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
             expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual([
                 { busId: 'bus-1', level: 0.4, preFader: true },
