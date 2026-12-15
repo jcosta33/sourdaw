@@ -734,7 +734,7 @@ export function scheduleAudioClips(
     // itself, upstream of every send tap, so a solo-gated track feeds nothing
     // even when scheduled — the scheduler stays solo-blind, as it always has.
     const busTrackIds = new Set(
-        tracks.filter((candidate) => candidate.kind === 'bus').map((candidate) => candidate.id)
+        tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
     );
 
     // The window floor below (#4784) names a boundary the playhead stands at or
@@ -787,7 +787,9 @@ export function scheduleAudioClips(
             // replaces frozenBufferId, and a bare-id key would keep the dedup
             // entry and leave the refrozen track silent for the whole session.
             const frozenKey = `${track.id}:${track.freezeState.frozenBufferId}`;
-            const maySound = !track.muted || track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+            const maySound =
+                !track.disabled &&
+                (!track.muted || track.sends.some((send) => send.preFader && busTrackIds.has(send.busId)));
             if (track.kind === 'audio' && maySound && !scheduledFrozenTracks.has(frozenKey)) {
                 const scheduled = scheduleFrozenTrack(
                     track,
@@ -813,7 +815,10 @@ export function scheduleAudioClips(
         }
 
         unfrozenTracks.push(track);
-        if (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId))) {
+        if (
+            track.disabled ||
+            (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId)))
+        ) {
             continue;
         }
         const parts = resolveClipsWithComping(track.id, track.clips);

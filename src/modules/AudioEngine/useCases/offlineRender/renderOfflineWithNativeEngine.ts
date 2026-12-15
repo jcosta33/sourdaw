@@ -109,6 +109,11 @@ import { answerNativeRenderFailure } from './answerNativeRenderFailure';
 import { automationWriteCommand } from './automationWriteCommand';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
+import {
+    collectDisabledOutputSinks,
+    createDisabledSinkStripCommand,
+    expandRoutingStripIds,
+} from './collectDisabledOutputSinks';
 import { deviceParameterOverlapReason } from './deviceParameterOverlapReason';
 import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
 import { nativeOfflineDeviceEntries } from './nativeOfflineDeviceEntries';
@@ -152,6 +157,11 @@ export type NativeOfflineRenderInput = Readonly<{
     resolveTempoAtBeat: OfflineTempoAtBeatResolver;
     /** Every strip this render builds, in project order. */
     renderableTracks: readonly Track[];
+    /**
+     * Full project track list (including disabled tracks), used to resolve
+     * disabled output sinks without falling back to `master`.
+     */
+    projectTracks?: readonly Track[];
     /** The tracks whose programme reaches the mix — audible plus cue-send-only. */
     scheduledTracks: readonly Track[];
     /**
@@ -281,8 +291,11 @@ export async function renderOfflineWithNativeEngine(
     const regionStartBeat = 0;
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
 
+    const projectTracks = input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? renderableTracks;
+    const disabledSinks = collectDisabledOutputSinks(renderableTracks, projectTracks);
     const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
+    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busIds, trackIds, disabledSinks);
     const engineHostedStripIds = nativeEngineHostedStripIds(renderableTracks);
 
     // The same lanes and the same declared law the web render reads, bound to
@@ -299,53 +312,63 @@ export async function renderOfflineWithNativeEngine(
         input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime(input.captured?.loadedExternalInstanceIds);
 
     // ── Strips, exactly as the web path seeds them ─────────────────────────
-    const stripCommands = renderableTracks.map((track): AudioGraphCommand => {
-        const state = {
-            gain: track.gain,
-            pan: track.pan,
-            muted: track.muted,
-            soloGated: soloGatedByTrackId.get(track.id) ?? false,
-            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
-        };
-        const devices = track.devices.map((device) =>
-            input.captured
-                ? (input.captured.nativeDevices.get(device.id) ?? device)
-                : projectDeviceForNativeBody(device)
-        );
-        return track.kind === 'bus'
-            ? {
-                  kind: 'create-bus-strip',
-                  busId: track.id,
-                  name: track.name,
-                  state,
-                  devices,
-                  honorMuted: true,
-                  contributesAudio: contributingTrackIds.has(track.id),
-              }
-            : {
-                  kind: 'create-track-strip',
-                  trackId: track.id,
-                  name: track.name,
-                  state,
-                  devices,
-                  honorMuted: true,
-                  contributesAudio: contributingTrackIds.has(track.id),
-              };
-    });
+    const stripCommands = [
+        ...renderableTracks.map((track): AudioGraphCommand => {
+            const state = {
+                gain: track.gain,
+                pan: track.pan,
+                muted: track.muted,
+                soloGated: soloGatedByTrackId.get(track.id) ?? false,
+                vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+            };
+            const devices = track.devices.map((device) =>
+                input.captured
+                    ? (input.captured.nativeDevices.get(device.id) ?? device)
+                    : projectDeviceForNativeBody(device)
+            );
+            return track.kind === 'bus'
+                ? {
+                      kind: 'create-bus-strip',
+                      busId: track.id,
+                      name: track.name,
+                      state,
+                      devices,
+                      honorMuted: true,
+                      contributesAudio: contributingTrackIds.has(track.id),
+                  }
+                : {
+                      kind: 'create-track-strip',
+                      trackId: track.id,
+                      name: track.name,
+                      state,
+                      devices,
+                      honorMuted: true,
+                      contributesAudio: contributingTrackIds.has(track.id),
+                  };
+        }),
+        ...disabledSinks.map(createDisabledSinkStripCommand),
+    ];
 
     // ── Routing, on the same precedence the web path decides it ───────────
-    const routingCommands = renderableTracks.flatMap((track): AudioGraphCommand[] => [
-        {
+    const routingCommands: AudioGraphCommand[] = [
+        ...renderableTracks.flatMap((track): AudioGraphCommand[] => [
+            {
+                kind: 'set-track-output',
+                trackId: track.id,
+                target: resolveOutputTarget({
+                    outputId: track.outputId,
+                    busStripIds: routingBusIds,
+                    trackStripIds: routingTrackIds,
+                }),
+            },
+            ...sendCommands({ track, busStripIds: busIds }),
+        ]),
+        ...disabledSinks.map((sink): AudioGraphCommand => ({
             kind: 'set-track-output',
-            trackId: track.id,
-            target: resolveOutputTarget({
-                outputId: track.outputId,
-                busStripIds: busIds,
-                trackStripIds: trackIds,
-            }),
-        },
-        ...sendCommands({ track, busStripIds: busIds }),
-    ]);
+            trackId: sink.id,
+            target: { kind: 'master' },
+        })),
+    ];
 
     // ── Programme: automation writes and clip playbacks per scheduled track ─
     // The decoded audio an audio clip plays, or `null` (warned) when it has none worth scheduling.

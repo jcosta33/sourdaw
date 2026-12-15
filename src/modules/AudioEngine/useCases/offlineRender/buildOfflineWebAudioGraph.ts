@@ -1,5 +1,7 @@
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
+import { type Track } from '#/modules/Arrangement/stores';
+
 import { createExportError } from '../../errors/ExportError';
 import { type AudioGraphApplyResult, type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { connectOfflineSidechainRoutes } from '../../repositories/offlineRouting/connectOfflineSidechainRoutes';
@@ -9,6 +11,7 @@ import { type LatencyCompensationInput } from '../latencyCompensation/compensati
 
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
+import { collectDisabledOutputSinks, createDisabledSinkStripCommand } from './collectDisabledOutputSinks';
 import { composeOfflineStripLevel } from './composeOfflineStripLevel';
 import { connectOfflineToasterPadRoutes } from './connectOfflineToasterPadRoutes';
 import { createOfflineAdjustmentBusChain } from './createOfflineAdjustmentBusChain';
@@ -56,9 +59,11 @@ function assertBatchApplied(result: AudioGraphApplyResult, attempt: string): voi
 async function routeOfflineStrips(
     { backend, plan }: GraphInput,
     trackStripsById: ReadonlyMap<string, OfflineTrackStrip>,
-    busStripsById: ReadonlyMap<string, OfflineBusStrip>
+    busStripsById: ReadonlyMap<string, OfflineBusStrip>,
+    disabledSinks: readonly Track[]
 ) {
     const { allRenderableTracks } = plan;
+    const disabledSinkIds = new Set(disabledSinks.map((sink) => sink.id));
     const sendAutomationParamsByTrack = new Map<string, ReadonlyMap<string, AudioParam>>();
     for (const track of allRenderableTracks) {
         const strip = trackStripsById.get(track.id);
@@ -79,13 +84,15 @@ async function routeOfflineStrips(
             schemaVersion: 1,
             commands: [
                 { kind: 'set-track-output', trackId: track.id, target: outputTarget },
-                ...track.sends.map((send): AudioGraphCommand => ({
-                    kind: 'add-send',
-                    trackId: track.id,
-                    busId: send.busId,
-                    tap: send.preFader ? 'pre-fader' : 'post-fader',
-                    level: send.level,
-                })),
+                ...track.sends
+                    .filter((send) => !disabledSinkIds.has(send.busId))
+                    .map((send): AudioGraphCommand => ({
+                        kind: 'add-send',
+                        trackId: track.id,
+                        busId: send.busId,
+                        tap: send.preFader ? 'pre-fader' : 'post-fader',
+                        level: send.level,
+                    })),
             ],
         });
         assertBatchApplied(routingResult, `route the output and sends of track "${track.name}"`);
@@ -93,6 +100,17 @@ async function routeOfflineStrips(
         if (sendAutomationParams) {
             sendAutomationParamsByTrack.set(track.id, sendAutomationParams);
         }
+    }
+
+    for (const sink of disabledSinks) {
+        if (!trackStripsById.has(sink.id)) {
+            continue;
+        }
+        const routingResult = await backend.apply({
+            schemaVersion: 1,
+            commands: [{ kind: 'set-track-output', trackId: sink.id, target: { kind: 'master' } }],
+        });
+        assertBatchApplied(routingResult, `route the output of disabled sink track "${sink.name}"`);
     }
 
     return sendAutomationParamsByTrack;
@@ -341,6 +359,27 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
         }
     }
 
+    const disabledSinks = collectDisabledOutputSinks(allRenderableTracks, plan.renderContext.tracks?.tracks ?? []);
+    for (const sink of disabledSinks) {
+        checkCancel(abortSignal);
+        const stripResult = await backend.apply({
+            schemaVersion: 1,
+            commands: [createDisabledSinkStripCommand(sink)],
+        });
+        assertBatchApplied(stripResult, `build the disabled sink strip for track "${sink.name}"`);
+        const strip = backend.getTrackStrip(sink.id);
+        if (!strip) {
+            continue;
+        }
+        trackStripsById.set(sink.id, strip);
+        if (sink.kind === 'bus') {
+            const busStrip = backend.getBusStrip(sink.id);
+            if (busStrip) {
+                busStripsById.set(sink.id, busStrip);
+            }
+        }
+    }
+
     connectOfflineToasterPadRoutes({
         tracks: plan.renderContext.tracks?.tracks ?? [],
         trackStripsById,
@@ -356,7 +395,7 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
         keyDelaySecFor: (route) => getSidechainKeyDelay(route, input.scheduling.latency),
     });
 
-    const sendAutomationParamsByTrack = await routeOfflineStrips(args, trackStripsById, busStripsById);
+    const sendAutomationParamsByTrack = await routeOfflineStrips(args, trackStripsById, busStripsById, disabledSinks);
 
     insertAdjustmentBusChains({
         offlineCtx,

@@ -95,16 +95,16 @@ export function applySoloLogic({
             continue;
         }
 
-        if (!anySoloed) {
-            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
-            actions.push({ type: 'setMute', trackId: track.id, muted: track.disabled || track.muted });
-            continue;
-        }
-
         if (track.disabled) {
             restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
             actions.push({ type: 'setMute', trackId: track.id, muted: true });
             soloGatedTrackIds.add(track.id);
+            continue;
+        }
+
+        if (!anySoloed) {
+            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
+            actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
             continue;
         }
 
@@ -128,9 +128,9 @@ export function applySoloLogic({
             actions.push({ type: 'setMute', trackId: track.id, muted: shouldMute || track.muted });
         }
 
-        // Solo-safe and soloed tracks returned above or are explicitly audible;
-        // everything else that solo is silencing is gated. Reached only while a
-        // solo is engaged, so an unsoloed session gates nothing.
+        // Disabled tracks returned above as gated regardless of solo; solo-safe
+        // and soloed tracks returned above or are explicitly audible; everything
+        // else that solo is silencing is gated while a solo is engaged.
         if (!track.soloed && !routedToSoloed) {
             soloGatedTrackIds.add(track.id);
         }

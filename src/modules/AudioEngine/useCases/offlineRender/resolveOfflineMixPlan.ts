@@ -4,6 +4,7 @@ import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { clampRenderFrameCount, MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
 
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
+import { collectDisabledOutputSinks, expandRoutingStripIds } from './collectDisabledOutputSinks';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { resolveOfflineMixAudibility } from './resolveOfflineMixAudibility';
 import { resolveOutputTarget } from './resolveOutputTarget';
@@ -103,6 +104,9 @@ export function resolveOfflineMixPlan(
 
     const { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds } =
         resolveOfflineMixAudibility(input);
+    const disabledSinks = collectDisabledOutputSinks(allRenderableTracks, renderContext.tracks?.tracks ?? []);
+    const disabledSinkIds = new Set(disabledSinks.map((sink) => sink.id));
+    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busTrackIds, trackTrackIds, disabledSinks);
     const sidechainRoutes = input.scheduling.latency.routes;
     // Snapshot once: every strip and every gain lane in this render must see
     // the same group levels, however long the render takes.
@@ -119,16 +123,19 @@ export function resolveOfflineMixPlan(
     // routed into a muted bus — leaves an upstream contributor silent even
     // though that contributor is unmuted and scheduled.
     const contributingTrackIds = resolvePrintReachability({
-        tracks: allRenderableTracks,
+        tracks: [...allRenderableTracks, ...disabledSinks],
         honorMuted: () => true,
-        sendsRendered: () => true,
+        sendsRendered: (trackId) => !disabledSinkIds.has(trackId),
         detectorRoutes: wiredDetectorRoutes,
-        isSoloGated: (trackId) => soloGatedByTrackId.get(trackId) ?? false,
+        isSoloGated: (trackId) => (soloGatedByTrackId.get(trackId) ?? false) || disabledSinkIds.has(trackId),
         resolveOutputRoute: (track) => {
+            if (disabledSinkIds.has(track.id)) {
+                return { kind: 'prints' };
+            }
             const outputTarget = resolveOutputTarget({
                 outputId: track.outputId,
-                busStripIds: busTrackIds,
-                trackStripIds: trackTrackIds,
+                busStripIds: routingBusIds,
+                trackStripIds: routingTrackIds,
             });
             if (outputTarget.kind === 'bus') {
                 return { kind: 'strip', trackId: outputTarget.busId };

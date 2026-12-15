@@ -40,6 +40,7 @@ describe('applySoloLogic', () => {
             { type: 'setMute', trackId: 'a', muted: true },
             { type: 'setMute', trackId: 'b', muted: false },
         ]);
+        expect(result.soloGatedTrackIds).toEqual(new Set(['a']));
     });
 
     it('keeps solo-safe and routed tracks audible in SIP mode', () => {
@@ -155,7 +156,7 @@ describe('applySoloLogic', () => {
             { type: 'setMute', trackId: 'a', muted: true },
             { type: 'setMute', trackId: 'b', muted: false },
         ]);
-        expect(result.soloGatedTrackIds).toEqual(new Set());
+        expect(result.soloGatedTrackIds).toEqual(new Set(['a']));
 
         const busTracks = [
             TrackDummy.create({ id: 'live-solo', soloed: true }),
@@ -283,6 +284,28 @@ describe('applySoloLogic', () => {
             });
 
             expect([...result.soloGatedTrackIds]).toEqual([]);
+        });
+
+        it('keeps disabled tracks solo-gated when no solo is engaged while leaving non-disabled muted tracks ungated', () => {
+            const tracks = [
+                TrackDummy.create({ id: 'disabled', disabled: true, muted: false }),
+                TrackDummy.create({ id: 'user-muted', disabled: false, muted: true }),
+                TrackDummy.create({ id: 'active', disabled: false, muted: false }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['disabled', 'user-muted', 'active']),
+            });
+
+            expect(result.actions).toEqual([
+                { type: 'setMute', trackId: 'disabled', muted: true },
+                { type: 'setMute', trackId: 'user-muted', muted: true },
+                { type: 'setMute', trackId: 'active', muted: false },
+            ]);
+            expect(result.soloGatedTrackIds).toEqual(new Set(['disabled']));
         });
 
         it('separates a user mute from a solo gate on the same non-soloed track', () => {

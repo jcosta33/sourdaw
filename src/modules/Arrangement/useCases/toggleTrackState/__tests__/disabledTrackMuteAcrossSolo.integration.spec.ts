@@ -117,7 +117,7 @@ describe('disabled track mute across solo', () => {
 
         disableTrack('a', true);
         expect(lastTrackMute('a')).toBe(true);
-        expect(lastTrackSoloGate('a')).toBe(false);
+        expect(lastTrackSoloGate('a')).toBe(true);
         expect(lastTrackMute('b')).toBe(false);
         expect(lastTrackSoloGate('b')).toBe(false);
 
@@ -149,7 +149,7 @@ describe('disabled track mute across solo', () => {
 
         disableTrack('bus', true);
         expect(lastTrackMute('bus')).toBe(true);
-        expect(lastTrackSoloGate('bus')).toBe(false);
+        expect(lastTrackSoloGate('bus')).toBe(true);
         expect(lastTrackMute('feeder')).toBe(false);
         expect(lastTrackSoloGate('feeder')).toBe(false);
         expect(lastTrackMute('other')).toBe(false);
@@ -196,5 +196,43 @@ describe('disabled track mute across solo', () => {
 
         clearSolos();
         expect(lastTrackGain('a')).toBe(0.4);
+    });
+
+    it('keeps a disabled track with a pre-fader send solo-gated across disable, solo, clearSolos, and un-gates on enable', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'a',
+                    name: 'A',
+                    muted: false,
+                    disabled: false,
+                    sends: [{ busId: 'bus', level: 0.8, preFader: true }],
+                }),
+                TrackDummy.create({ id: 'b', name: 'B', muted: false, disabled: false }),
+                TrackDummy.create({ id: 'bus', name: 'Bus', kind: 'bus', muted: false, disabled: false }),
+            ],
+            selectedTrackId: null,
+        });
+        applySoloLogic({ resetSavedGains: true, applyActions: false });
+
+        disableTrack('a', true);
+        expect(lastTrackMute('a')).toBe(true);
+        expect(lastTrackSoloGate('a')).toBe(true);
+
+        soloTrack('b', true);
+        expect(lastTrackMute('a')).toBe(true);
+        expect(lastTrackSoloGate('a')).toBe(true);
+        expect(lastTrackMute('b')).toBe(false);
+        expect(lastTrackSoloGate('b')).toBe(false);
+
+        clearSolos();
+        expect(lastTrackMute('a')).toBe(true);
+        expect(lastTrackSoloGate('a')).toBe(true);
+        expect(lastTrackMute('b')).toBe(false);
+        expect(lastTrackSoloGate('b')).toBe(false);
+
+        disableTrack('a', false);
+        expect(lastTrackMute('a')).toBe(false);
+        expect(lastTrackSoloGate('a')).toBe(false);
     });
 });

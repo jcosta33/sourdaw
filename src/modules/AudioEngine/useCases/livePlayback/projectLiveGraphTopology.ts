@@ -83,6 +83,11 @@ import {
     type AudioGraphDeviceChain,
     type AudioGraphStripState,
 } from '../../models/AudioGraphBackend';
+import {
+    collectDisabledOutputSinks,
+    createDisabledSinkStripCommand,
+    expandRoutingStripIds,
+} from '../offlineRender/collectDisabledOutputSinks';
 import { resolveOutputTarget } from '../offlineRender/resolveOutputTarget';
 
 import { projectDeviceForNativeBody } from './projectDeviceForNativeBody';
@@ -217,21 +222,22 @@ function sendCommands(input: { track: Track; busStripIds: ReadonlySet<string> })
 
 function routingCommands(input: {
     track: Track;
-    busStripIds: ReadonlySet<string>;
-    trackStripIds: ReadonlySet<string>;
+    sendBusStripIds: ReadonlySet<string>;
+    routingBusStripIds: ReadonlySet<string>;
+    routingTrackStripIds: ReadonlySet<string>;
 }): AudioGraphCommand[] {
-    const { track, busStripIds, trackStripIds } = input;
+    const { track, sendBusStripIds, routingBusStripIds, routingTrackStripIds } = input;
     return [
         {
             kind: 'set-track-output',
             trackId: track.id,
             target: resolveOutputTarget({
                 outputId: track.outputId,
-                busStripIds,
-                trackStripIds,
+                busStripIds: routingBusStripIds,
+                trackStripIds: routingTrackStripIds,
             }),
         },
-        ...sendCommands({ track, busStripIds }),
+        ...sendCommands({ track, busStripIds: sendBusStripIds }),
     ];
 }
 
@@ -279,6 +285,8 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
 
     const busStripIds = new Set(stripTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const trackStripIds = new Set(stripTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
+    const disabledSinks = collectDisabledOutputSinks(stripTracks, projectTracks);
+    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busStripIds, trackStripIds, disabledSinks);
     const carriers = projectStripCarriers({
         stripTracks,
         projectTracks,
@@ -293,15 +301,32 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
     const schedulesStrip = (trackId: string): boolean =>
         monitor === 'shadowed' || carriers.get(trackId)?.carrier === 'native';
 
-    const strips = stripTracks.map((track) =>
-        createStripCommand({
-            track,
-            state: stripState({ track, soloGatedTrackIds, vcaMultiplierByTrackId }),
-            programme,
-            carriers,
-        })
-    );
-    const routes = stripTracks.flatMap((track) => routingCommands({ track, busStripIds, trackStripIds }));
+    const strips = [
+        ...stripTracks.map((track) =>
+            createStripCommand({
+                track,
+                state: stripState({ track, soloGatedTrackIds, vcaMultiplierByTrackId }),
+                programme,
+                carriers,
+            })
+        ),
+        ...disabledSinks.map(createDisabledSinkStripCommand),
+    ];
+    const routes: AudioGraphCommand[] = [
+        ...stripTracks.flatMap((track) =>
+            routingCommands({
+                track,
+                sendBusStripIds: busStripIds,
+                routingBusStripIds: routingBusIds,
+                routingTrackStripIds: routingTrackIds,
+            })
+        ),
+        ...disabledSinks.map((sink): AudioGraphCommand => ({
+            kind: 'set-track-output',
+            trackId: sink.id,
+            target: { kind: 'master' },
+        })),
+    ];
     const inputMonitors: AudioGraphCommand[] = [];
     if (monitor === 'audible') {
         for (const trackId of nativeMonitoredTrackIds ?? []) {

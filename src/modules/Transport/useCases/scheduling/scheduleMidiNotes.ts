@@ -544,7 +544,7 @@ export async function scheduleMidiNotes(
     // exists reaches nothing, so both stay skipped, as the audio twin skips
     // them.
     const busTrackIds = new Set(
-        tracks.filter((candidate) => candidate.kind === 'bus').map((candidate) => candidate.id)
+        tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
     );
     // The devices a relocating window restored, so the sweep after the tracks
     // lifts only what no track restored.
@@ -765,7 +765,10 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
-        if (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId))) {
+        if (
+            track.disabled ||
+            (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId)))
+        ) {
             noteStoredControllersTrackMuteWithheld(track.id);
             completeTrack();
             continue;

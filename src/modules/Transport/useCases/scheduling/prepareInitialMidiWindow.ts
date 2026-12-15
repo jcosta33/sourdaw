@@ -25,7 +25,7 @@ export async function prepareInitialMidiWindow(
     const { trackState, midiState, tempoState, isCurrent } = programme;
     const yeastByTrack = new Map<string, PreparedYeastTrackNotes>();
     const tracks = trackState?.tracks ?? [];
-    const busIds = new Set(tracks.filter((track) => track.kind === 'bus').map((track) => track.id));
+    const busIds = new Set(tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id));
     if (midiState) {
         for (const track of tracks) {
             if (!isCurrent()) {
@@ -33,6 +33,7 @@ export async function prepareInitialMidiWindow(
             }
             if (
                 track.kind !== 'midi' ||
+                track.disabled ||
                 (track.muted && !track.sends.some((send) => send.preFader && busIds.has(send.busId))) ||
                 (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) ||
                 !track.devices.some((device) => isMidiTransformDevice(device.type))

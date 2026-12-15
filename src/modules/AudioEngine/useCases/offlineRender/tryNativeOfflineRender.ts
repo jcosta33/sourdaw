@@ -92,6 +92,7 @@ export async function tryNativeOfflineRender(
         // composition do — not against the renderable subset, whose index
         // space a folder or disabled track ahead of the stack shifts.
         projectTrackIds: (tracks?.tracks ?? allRenderableTracks).map((track) => track.id),
+        projectTracks: tracks?.tracks,
         hostedPluginRuntime,
     });
     if (selection.engine === 'native/offline') {
@@ -107,6 +108,7 @@ export async function tryNativeOfflineRender(
             projectPpqEndpoints,
             resolveTempoAtBeat,
             renderableTracks: allRenderableTracks,
+            projectTracks: tracks?.tracks,
             scheduledTracks,
             contributingTrackIds,
             soloGatedByTrackId,
