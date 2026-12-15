@@ -9,22 +9,26 @@
 
 </div>
 
-**If you can vibe code, can you vibe mix?**
+This all started with a question I had one day. **If I can vibe code, can I vibe mix?**
 
-I could’ve tried to answer that with a plugin. Somewhere along the way I ended up
-building the whole studio.
+The sensible thing would’ve been to write a plugin or something, but for some
+reason I decided to build an entire DAW instead.
 
 [![Concrete Pulse playing in Sourdaw. The kick, clap and hi-hats sit between the instrument browser and the master effects.](./docs/concrete-pulse.png)](https://app.sourdaw.studio/)
 
 ## Try it
 
-Open [Sourdaw](https://app.sourdaw.studio/) in a Chromium browser. To hear the
-project above, open the **Project menu** next to the project name, choose
-**Load Demo Project…**, select **Concrete Pulse** and press **Play**.
-Mute the kick for a few bars, then bring it back. That’s a good way to find out who’s doing all the work.
+If you’re curious what the project in the screenshot sounds like, you can open
+it yourself.
 
-Starting from scratch? Record audio, play MIDI, arrange clips and automate the mix.
-You can save projects locally or work on the same arrangement with someone else.
+1. Open [Sourdaw](https://app.sourdaw.studio/) in a Chromium browser.
+2. Open the **Project menu** next to the project name and choose **Load Demo Project…**.
+3. Pick **Concrete Pulse** and hit **Play**.
+
+Try muting the kick for a few bars. You’ll miss it pretty quickly.
+
+If you’d rather start from scratch, you can record audio, play MIDI, arrange clips
+and automate the mix. Save the project locally or work on it with a friend.
 
 | If you want to…           | Start here                                                                                                                                      |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,10 +38,13 @@ You can save projects locally or work on the same arrangement with someone else.
 
 ## Mix with an agent
 
-Try asking the agent to _turn the bass down a little_. It can work on tracks,
-clips, MIDI, devices, routing and automation. Sourdaw checks the proposed edits
-and asks for confirmation when needed. Agent edits go through the same project history
-as your own edits. If the bass was fine where it was, hit **Undo**.
+Say you’ve been listening to the same eight bars for half an hour and you’re
+starting to think the bass is a bit loud. Ask the agent to turn it down a little.
+If you liked it better before, hit **Undo**. It works just like moving the fader
+yourself.
+
+The agent can also edit tracks, clips, MIDI, devices, routing and automation.
+Sourdaw checks the proposed edits and asks for confirmation when needed.
 
 - **Local models** run through WebLLM on the web and desktop with WebGPU.
   If WebGPU is unavailable, Sourdaw won’t silently switch to a hosted provider.
