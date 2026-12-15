@@ -145,7 +145,7 @@ describe('runProjectLoadTransaction — launch race', () => {
     it('makes a yielding boot restore stand down while an explicit transaction is allocated before prepare', async () => {
         const { runProjectLoadTransaction } = await loadFreshMachinery();
 
-        const user = runProjectLoadTransaction();
+        const user = runProjectLoadTransaction({ trackPrePrepareIntent: true });
         const boot = runProjectLoadTransaction({ yieldToInFlight: true });
 
         await expect(boot.prepare()).resolves.toBe(false);
@@ -160,8 +160,36 @@ describe('runProjectLoadTransaction — launch race', () => {
     it('releases the in-flight count when an explicit transaction is abandoned before prepare', async () => {
         const { runProjectLoadTransaction } = await loadFreshMachinery();
 
-        const abandoned = runProjectLoadTransaction();
+        const abandoned = runProjectLoadTransaction({ trackPrePrepareIntent: true });
         abandoned.abandon();
+
+        const boot = runProjectLoadTransaction({ yieldToInFlight: true });
+        await expect(boot.prepare()).resolves.toBe(true);
+        expect(boot.activate()).toBe(true);
+        expect(boot.isCurrent()).toBe(true);
+    });
+
+    it('does not block a yielding boot restore when an ordinary transaction is allocated without prepare', async () => {
+        const { runProjectLoadTransaction } = await loadFreshMachinery();
+
+        const unprepared = runProjectLoadTransaction();
+        const boot = runProjectLoadTransaction({ yieldToInFlight: true });
+
+        await expect(boot.prepare()).resolves.toBe(true);
+        expect(boot.activate()).toBe(true);
+        expect(boot.isCurrent()).toBe(true);
+        await expect(unprepared.prepare()).resolves.toBe(false);
+    });
+
+    it('releases pre-prepare intent count when superseded before prepare without explicit abandon', async () => {
+        const { runProjectLoadTransaction } = await loadFreshMachinery();
+
+        const first = runProjectLoadTransaction({ trackPrePrepareIntent: true });
+        const second = runProjectLoadTransaction();
+        await expect(second.prepare()).resolves.toBe(true);
+        second.abandon();
+
+        await expect(first.prepare()).resolves.toBe(false);
 
         const boot = runProjectLoadTransaction({ yieldToInFlight: true });
         await expect(boot.prepare()).resolves.toBe(true);

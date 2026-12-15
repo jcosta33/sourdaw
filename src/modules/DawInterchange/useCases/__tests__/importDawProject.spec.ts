@@ -45,10 +45,23 @@ vi.mock('../extractDawProjectZipEntries', async () => {
     return { extractDawProjectZipEntries: extractDawProjectZipEntriesInProcess };
 });
 
-const mockTransaction = { canActivate: () => true, abandon: vi.fn() };
+function createMockTransaction() {
+    let abandoned = false;
+    return {
+        prepare: vi.fn(async () => !abandoned),
+        activate: vi.fn(() => !abandoned),
+        abandon: vi.fn(() => {
+            abandoned = true;
+        }),
+        canActivate: vi.fn(() => !abandoned),
+        isCurrent: vi.fn(() => !abandoned),
+        signal: new AbortController().signal,
+    };
+}
 
 function setupHappyPath() {
-    mocks.runProjectLoadTransaction.mockReturnValue(mockTransaction);
+    const transaction = createMockTransaction();
+    mocks.runProjectLoadTransaction.mockReturnValue(transaction);
     mocks.parseDawProject.mockReturnValue({
         meta: { title: 'My Song' },
         audioAssets: [],
@@ -62,6 +75,7 @@ function setupHappyPath() {
         arrangement: { tracks: [{ id: 't1' }, { id: 't2' }] },
     });
     mocks.applyImportedProjectData.mockResolvedValue(true);
+    return transaction;
 }
 
 const [{ parseDawProject: realParser }, { mapToProjectData: realMapper }] = await Promise.all([
@@ -69,17 +83,20 @@ const [{ parseDawProject: realParser }, { mapToProjectData: realMapper }] = awai
     vi.importActual<typeof import('../mapToProjectData')>('../mapToProjectData'),
 ]);
 
-function setupRealImport(): void {
-    mocks.runProjectLoadTransaction.mockReturnValue(mockTransaction);
+function setupRealImport() {
+    const transaction = createMockTransaction();
+    mocks.runProjectLoadTransaction.mockReturnValue(transaction);
     mocks.parseDawProject.mockImplementation(realParser);
     mocks.mapToProjectData.mockImplementation(realMapper);
     mocks.decodeDawProjectAssets.mockResolvedValue({ audioBuffers: {}, bufferIdsByPath: new Map(), failedPaths: [] });
     mocks.applyImportedProjectData.mockResolvedValue(true);
+    return transaction;
 }
 
 describe('importDawProject', () => {
     it('returns false and notifies on parse error', async () => {
-        mocks.runProjectLoadTransaction.mockReturnValue(mockTransaction);
+        const transaction = createMockTransaction();
+        mocks.runProjectLoadTransaction.mockReturnValue(transaction);
         mocks.parseDawProject.mockImplementation(() => {
             throw new Error('bad xml');
         });
@@ -87,6 +104,7 @@ describe('importDawProject', () => {
         const result = await importDawProject({ buffer: new ArrayBuffer(8), fileName: 'test.dawproject' });
 
         expect(result).toEqual({ ok: false, warnings: [] });
+        expect(transaction.abandon).toHaveBeenCalledOnce();
         expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('bad xml'), 'error');
         expect(mocks.logger.warn).toHaveBeenCalledTimes(1);
     });
@@ -117,7 +135,7 @@ describe('importDawProject', () => {
 
     it('notifies with fileName when title is empty', async () => {
         vi.clearAllMocks();
-        mocks.runProjectLoadTransaction.mockReturnValue(mockTransaction);
+        mocks.runProjectLoadTransaction.mockReturnValue(createMockTransaction());
         mocks.parseDawProject.mockReturnValue({ meta: { title: '' }, audioAssets: [] });
         mocks.decodeDawProjectAssets.mockResolvedValue({ audioBuffers: [], bufferIdsByPath: {}, failedPaths: [] });
         mocks.mapToProjectData.mockReturnValue({ arrangement: { tracks: [{ id: 't1' }] } });
@@ -130,7 +148,8 @@ describe('importDawProject', () => {
 
     it('returns false and notifies on apply error', async () => {
         vi.clearAllMocks();
-        mocks.runProjectLoadTransaction.mockReturnValue(mockTransaction);
+        const transaction = createMockTransaction();
+        mocks.runProjectLoadTransaction.mockReturnValue(transaction);
         mocks.parseDawProject.mockReturnValue({ meta: { title: '' }, audioAssets: [] });
         mocks.decodeDawProjectAssets.mockResolvedValue({ audioBuffers: [], bufferIdsByPath: {}, failedPaths: [] });
         mocks.mapToProjectData.mockReturnValue({ arrangement: { tracks: [] } });
@@ -139,6 +158,7 @@ describe('importDawProject', () => {
         const result = await importDawProject({ buffer: new ArrayBuffer(8), fileName: 'test.dawproject' });
 
         expect(result).toEqual({ ok: false, warnings: [] });
+        expect(transaction.abandon).toHaveBeenCalledOnce();
         expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to apply imported DAWproject data', 'error');
     });
 
@@ -189,7 +209,8 @@ describe('importDawProject', () => {
 
     it('does not notify success when apply returns false', async () => {
         vi.clearAllMocks();
-        mocks.runProjectLoadTransaction.mockReturnValue(mockTransaction);
+        const transaction = createMockTransaction();
+        mocks.runProjectLoadTransaction.mockReturnValue(transaction);
         mocks.parseDawProject.mockReturnValue({ meta: { title: 'X' }, audioAssets: [] });
         mocks.decodeDawProjectAssets.mockResolvedValue({ audioBuffers: [], bufferIdsByPath: {}, failedPaths: [] });
         mocks.mapToProjectData.mockReturnValue({ arrangement: { tracks: [{ id: 't1' }] } });
@@ -198,6 +219,7 @@ describe('importDawProject', () => {
         const result = await importDawProject({ buffer: new ArrayBuffer(8), fileName: 'test.dawproject' });
 
         expect(result).toEqual({ ok: false, warnings: [] });
+        expect(transaction.abandon).toHaveBeenCalledOnce();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
@@ -1104,6 +1126,144 @@ describe('importDawProject', () => {
             deferredParse.reject(new Error('corrupt archive'));
 
             await expect(importing).resolves.toEqual({ ok: false, warnings: [] });
+            expect(suppliedTransaction.abandon).toHaveBeenCalledOnce();
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+            expect(mocks.logger.warn).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it.each(['transaction', 'caller'] as const)(
+        'abandons quietly without notifying when applyImportedProjectData rejects after %s revocation',
+        async (revokedBy) => {
+            vi.clearAllMocks();
+            setupHappyPath();
+            let transactionCurrent = true;
+            let callerCurrent = true;
+            const suppliedTransaction = createMockTransaction();
+            suppliedTransaction.canActivate.mockImplementation(
+                () => suppliedTransaction.abandon.mock.calls.length === 0 && transactionCurrent
+            );
+            const deferredApply = Promise.withResolvers<boolean>();
+            mocks.applyImportedProjectData.mockReturnValueOnce(deferredApply.promise);
+
+            const importing = importDawProject({
+                buffer: new ArrayBuffer(8),
+                fileName: 'late-apply.dawproject',
+                shouldProceed: () => callerCurrent,
+                transaction: suppliedTransaction,
+            });
+            await vi.waitFor(() => expect(mocks.applyImportedProjectData).toHaveBeenCalledOnce());
+
+            if (revokedBy === 'transaction') {
+                transactionCurrent = false;
+            } else {
+                callerCurrent = false;
+            }
+            deferredApply.reject(new Error('late apply failure'));
+
+            await expect(importing).resolves.toEqual({ ok: false, warnings: [] });
+            expect(suppliedTransaction.abandon).toHaveBeenCalledOnce();
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+            expect(mocks.logger.warn).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it('abandons and notifies an error when decodeDawProjectAssets rejects while current', async () => {
+        vi.clearAllMocks();
+        const transaction = setupHappyPath();
+        mocks.decodeDawProjectAssets.mockRejectedValueOnce(new Error('audio decode failed'));
+
+        const result = await importDawProject({ buffer: new ArrayBuffer(8), fileName: 'bad-audio.dawproject' });
+
+        expect(result).toEqual({ ok: false, warnings: [] });
+        expect(transaction.abandon).toHaveBeenCalledOnce();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('audio decode failed'), 'error');
+        expect(mocks.logger.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['transaction', 'caller'] as const)(
+        'abandons quietly without notifying when decodeDawProjectAssets rejects after %s revocation',
+        async (revokedBy) => {
+            vi.clearAllMocks();
+            setupHappyPath();
+            let transactionCurrent = true;
+            let callerCurrent = true;
+            const suppliedTransaction = createMockTransaction();
+            suppliedTransaction.canActivate.mockImplementation(
+                () => suppliedTransaction.abandon.mock.calls.length === 0 && transactionCurrent
+            );
+            const deferredDecode = Promise.withResolvers<never>();
+            mocks.decodeDawProjectAssets.mockReturnValueOnce(deferredDecode.promise);
+
+            const importing = importDawProject({
+                buffer: new ArrayBuffer(8),
+                fileName: 'bad-audio.dawproject',
+                shouldProceed: () => callerCurrent,
+                transaction: suppliedTransaction,
+            });
+            await vi.waitFor(() => expect(mocks.decodeDawProjectAssets).toHaveBeenCalledOnce());
+
+            if (revokedBy === 'transaction') {
+                transactionCurrent = false;
+            } else {
+                callerCurrent = false;
+            }
+            deferredDecode.reject(new Error('late decode failure'));
+
+            await expect(importing).resolves.toEqual({ ok: false, warnings: [] });
+            expect(suppliedTransaction.abandon).toHaveBeenCalledOnce();
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+            expect(mocks.logger.warn).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it('abandons and notifies an error when mapToProjectData throws while current', async () => {
+        vi.clearAllMocks();
+        const transaction = setupHappyPath();
+        mocks.mapToProjectData.mockImplementationOnce(() => {
+            throw new Error('mapping failed');
+        });
+
+        const result = await importDawProject({ buffer: new ArrayBuffer(8), fileName: 'bad-map.dawproject' });
+
+        expect(result).toEqual({ ok: false, warnings: [] });
+        expect(transaction.abandon).toHaveBeenCalledOnce();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('mapping failed'), 'error');
+        expect(mocks.logger.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['transaction', 'caller'] as const)(
+        'abandons quietly without notifying when mapToProjectData throws after %s revocation',
+        async (revokedBy) => {
+            vi.clearAllMocks();
+            setupHappyPath();
+            let transactionCurrent = true;
+            let callerCurrent = true;
+            const suppliedTransaction = createMockTransaction();
+            suppliedTransaction.canActivate.mockImplementation(
+                () => suppliedTransaction.abandon.mock.calls.length === 0 && transactionCurrent
+            );
+            mocks.mapToProjectData.mockImplementationOnce(() => {
+                if (revokedBy === 'transaction') {
+                    transactionCurrent = false;
+                } else {
+                    callerCurrent = false;
+                }
+                throw new Error('late mapping failure');
+            });
+
+            const result = await importDawProject({
+                buffer: new ArrayBuffer(8),
+                fileName: 'bad-map.dawproject',
+                shouldProceed: () => callerCurrent,
+                transaction: suppliedTransaction,
+            });
+
+            expect(result).toEqual({ ok: false, warnings: [] });
             expect(suppliedTransaction.abandon).toHaveBeenCalledOnce();
             expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
             expect(mocks.notifyUser).not.toHaveBeenCalled();

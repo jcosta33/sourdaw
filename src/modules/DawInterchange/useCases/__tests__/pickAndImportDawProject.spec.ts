@@ -126,7 +126,8 @@ describe('pickAndImportDawProject', () => {
 
         const transaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
         expect(transaction).toBeDefined();
-        expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(1);
+        expect(runProjectLoadTransaction).toHaveBeenCalledWith({ trackPrePrepareIntent: true });
+        expect(saveProjectBeforeReplacement).toHaveBeenCalledWith({ shouldContinue: expect.any(Function) });
         expect(importDawProject).toHaveBeenCalledWith({
             buffer: expect.any(ArrayBuffer),
             fileName: 'song.dawproject',
@@ -224,8 +225,59 @@ describe('pickAndImportDawProject', () => {
 
         await expect(pickAndImportDawProject()).resolves.toBe(false);
 
+        const transaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
+        expect(transaction).toBeDefined();
+        expect(transaction.abandon).toHaveBeenCalledOnce();
         expect(importDawProject).not.toHaveBeenCalled();
     });
+
+    it('abandons and notifies an error when saveProjectBeforeReplacement rejects while current', async () => {
+        const failure = new Error('pre-save crashed');
+        vi.mocked(pickFiles).mockResolvedValue([new File([new Uint8Array([1])], 'song.dawproject')]);
+        vi.mocked(saveProjectBeforeReplacement).mockRejectedValueOnce(failure);
+
+        await expect(pickAndImportDawProject()).resolves.toBe(false);
+
+        const transaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
+        expect(transaction).toBeDefined();
+        expect(transaction.abandon).toHaveBeenCalledOnce();
+        expect(importDawProject).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Failed to save open project before importing DAWproject file',
+            'error'
+        );
+        expect(logger.warn).toHaveBeenCalledWith('[pickAndImportDawProject] pre-save failure', failure);
+    });
+
+    it.each(['superseded', 'withdrawn'] as const)(
+        'abandons quietly without notifying when saveProjectBeforeReplacement rejects after %s',
+        async (reason) => {
+            const file = new File([new Uint8Array([1])], 'song.dawproject');
+            const save = Promise.withResolvers<'save-closed-takes'>();
+            vi.mocked(pickFiles).mockResolvedValue([file]);
+            vi.mocked(saveProjectBeforeReplacement).mockReturnValueOnce(save.promise);
+
+            const importOperation = pickAndImportDawProject();
+            await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+            const transaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
+            expect(transaction).toBeDefined();
+
+            if (reason === 'superseded') {
+                const successor = runProjectLoadTransaction();
+                await successor.prepare();
+            } else {
+                pendingProjectReplacements.withdraw();
+            }
+            const failure = new Error('late pre-save failure');
+            save.reject(failure);
+
+            await expect(importOperation).resolves.toBe(false);
+            expect(transaction.abandon).toHaveBeenCalledOnce();
+            expect(importDawProject).not.toHaveBeenCalled();
+            expect(notifyUser).not.toHaveBeenCalled();
+            expect(logger.warn).toHaveBeenCalledWith('[pickAndImportDawProject] pre-save failure', failure);
+        }
+    );
 
     it("imports discarding the outgoing project when the user chose Don't Save", async () => {
         vi.mocked(pickFiles).mockResolvedValue([new File([new Uint8Array([1])], 'song.dawproject')]);

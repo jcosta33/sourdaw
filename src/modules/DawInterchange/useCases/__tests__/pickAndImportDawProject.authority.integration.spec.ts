@@ -174,7 +174,9 @@ let database: ReturnType<typeof installTransactionalIndexedDb> | undefined;
 let setupComplete = false;
 const stopAutosaves: Array<() => void> = [];
 let notifications: NotifyPayload[] = [];
+let confirms: ConfirmPayload[] = [];
 let unsubscribeNotifications = () => {};
+let unsubscribeConfirms = () => {};
 
 function captureAuthority() {
     flushAutomergeStorageWrites();
@@ -268,6 +270,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         });
         mocks.saveProjectBeforeReplacement.mockResolvedValue('save-closed-takes');
         notifications = [];
+        confirms = [];
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;
             'ui.confirm': ConfirmPayload;
@@ -275,6 +278,9 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         }>();
         unsubscribeNotifications = bus.on('ui.notify', (notice) => {
             notifications.push(notice);
+        });
+        unsubscribeConfirms = bus.on('ui.confirm', (confirm) => {
+            confirms.push(confirm);
         });
         setNotificationEventBus(bus);
     });
@@ -287,6 +293,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
             stop();
         }
         unsubscribeNotifications();
+        unsubscribeConfirms();
         runtime.command.clearUndoHistory();
         runtime.commandStores.clearHandlerRegistry();
         await runtime.audio.clearRuntimeCachedAudioBuffers();
@@ -893,4 +900,46 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         expect(notifications[0]?.message).toContain('Points "Cutoff" on "Imported Lead"');
         expect(notifications[1]?.message).toBe('Imported Current Import (2 tracks)');
     });
+
+    it('keeps New Session intact without error toasts or confirmUser prompts when real pre-save saveProject is superseded', async () => {
+        const { installNativePreparationWorker, holdNextNativePreparation, settleNativePreparationWorkers } =
+            await import('#/helpers/__tests__/nativePreparationWorker');
+        const { getWorkspaceHandlers } = await import('#/modules/WorkspaceShell/useCases');
+        installNativePreparationWorker();
+        runtime.commandStores.registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
+        try {
+            await seedBaselineProject('Open Baseline', 'Baseline Master');
+            const { saveProjectBeforeReplacement: actualSaveProjectBeforeReplacement } =
+                await vi.importActual<typeof import('#/modules/Project/useCases')>('#/modules/Project/useCases');
+            mocks.saveProjectBeforeReplacement.mockImplementationOnce(actualSaveProjectBeforeReplacement);
+
+            const hold = holdNextNativePreparation();
+            const { file, readBuffer } = createDawProjectFile(
+                'stale.dawproject',
+                dawProjectBytes('Stale DAWproject', 'Stale Lead', true)
+            );
+            mocks.pickFiles.mockResolvedValueOnce([file]);
+
+            const pendingImport = runtime.picker.pickAndImportDawProject();
+            await hold.requested;
+
+            await expect(runtime.project.newProject('New Session', { outgoingProject: 'discard' })).resolves.toBe(true);
+            await recordSuccessorEdit('New Master');
+            const before = captureAuthority();
+
+            hold.release();
+            await expect(pendingImport).resolves.toBe(false);
+
+            expect(readBuffer).not.toHaveBeenCalled();
+            expect(captureAuthority()).toEqual(before);
+            expect(runtime.projectStores.projectStore.value?.name).toBe('New Session');
+            expect(runtime.arrangementStores.trackStore.value?.tracks.map((track) => track.name)).toEqual([
+                'New Master',
+            ]);
+            expect(notifications.filter((notice) => notice.level === 'error')).toEqual([]);
+            expect(confirms).toEqual([]);
+        } finally {
+            await settleNativePreparationWorkers();
+        }
+    }, 30_000);
 });

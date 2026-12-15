@@ -109,6 +109,14 @@ type RunProjectLoadTransactionInput = {
     // wins; once every transition has settled the normal last-wins rule applies,
     // which keeps boot-vs-boot supersession intact.
     yieldToInFlight?: boolean;
+    /**
+     * Opt-in for callers that allocate a transaction before `prepare()` (for
+     * example during pre-save or file-read async steps) so a yielding boot
+     * restore stands down immediately. Callers enabling this must guarantee
+     * `abandon()` runs on every non-committed exit so `preparingProjectTransitionCount`
+     * never leaks.
+     */
+    trackPrePrepareIntent?: boolean;
 };
 
 type RunProjectLoadTransactionOutput = ProjectLoadTransaction;
@@ -164,6 +172,7 @@ async function prepareProjectTransition(
 
 export function runProjectLoadTransaction({
     yieldToInFlight = false,
+    trackPrePrepareIntent = false,
 }: RunProjectLoadTransactionInput = {}): RunProjectLoadTransactionOutput {
     const transitionId = ++nextProjectTransitionId;
     const revocation = new AbortController();
@@ -174,7 +183,7 @@ export function runProjectLoadTransaction({
         countedAsPreparing: false,
         preparation: null,
     };
-    if (!yieldToInFlight) {
+    if (!yieldToInFlight && trackPrePrepareIntent) {
         claimPreparingCount(ticket);
     }
 

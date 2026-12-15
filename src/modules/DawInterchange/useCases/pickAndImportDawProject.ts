@@ -12,11 +12,28 @@ import { importDawProject } from './importDawProject';
 
 let latestPickIntent = 0;
 
-type ProjectLoadTransaction = ReturnType<typeof runProjectLoadTransaction>;
+type PreSaveDisposition = Awaited<ReturnType<typeof saveProjectBeforeReplacement>>;
+
+async function saveBeforeImportReplacement(
+    abandonTransaction: () => void,
+    shouldContinue: () => boolean
+): Promise<PreSaveDisposition> {
+    try {
+        return await saveProjectBeforeReplacement({ shouldContinue });
+    } catch (error) {
+        const stillCurrent = shouldContinue();
+        abandonTransaction();
+        if (stillCurrent) {
+            notifyUser('Failed to save open project before importing DAWproject file', 'error');
+        }
+        logger.warn('[pickAndImportDawProject] pre-save failure', error);
+        return 'stay';
+    }
+}
 
 async function readDawProjectFileBuffer(
     file: File,
-    transaction: ProjectLoadTransaction,
+    abandonTransaction: () => void,
     shouldContinue: () => boolean
 ): Promise<ArrayBuffer | null> {
     try {
@@ -24,7 +41,7 @@ async function readDawProjectFileBuffer(
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
         const stillCurrent = shouldContinue();
-        transaction.abandon();
+        abandonTransaction();
         if (stillCurrent) {
             notifyUser(`Failed to read DAWproject file: ${message}`, 'error');
         }
@@ -49,39 +66,45 @@ export async function pickAndImportDawProject(): Promise<boolean> {
     // Allocate the replacement transaction at user intent time (immediately after
     // the file is chosen), so any replacement chosen during pre-save or File read
     // supersedes this load instead of letting a late-completing read overwrite it.
-    const transaction = runProjectLoadTransaction();
-    // Choosing the open project's Recent entry from here on withdraws the import.
-    const isStillChosen = pendingProjectReplacements.capture();
-    function isPickStillIntended(): boolean {
-        return pickIntent === latestPickIntent && isStillChosen();
+    const transaction = runProjectLoadTransaction({ trackPrePrepareIntent: true });
+    let abandoned = false;
+    function abandonTransaction(): void {
+        if (!abandoned) {
+            abandoned = true;
+            transaction.abandon();
+        }
     }
-    function shouldContinue(): boolean {
-        return transaction.canActivate() && isPickStillIntended();
+    try {
+        // Choosing the open project's Recent entry from here on withdraws the import.
+        const isStillChosen = pendingProjectReplacements.capture();
+        function isPickStillIntended(): boolean {
+            return pickIntent === latestPickIntent && isStillChosen();
+        }
+        function shouldContinue(): boolean {
+            return transaction.canActivate() && isPickStillIntended();
+        }
+        // The import replaces the open project: pre-save it first (audit #568 F2).
+        // A failed save, or one that resolved with the project still dirty (a
+        // plugin capture rejected before commit keeps that edit uncaptured), asks
+        // whether to leave without saving; Cancel keeps the project open.
+        const outgoingProject = await saveBeforeImportReplacement(abandonTransaction, shouldContinue);
+        if (outgoingProject === 'stay' || !shouldContinue()) {
+            return false;
+        }
+        const buffer = await readDawProjectFileBuffer(file, abandonTransaction, shouldContinue);
+        if (buffer === null || !shouldContinue()) {
+            return false;
+        }
+        return (
+            await importDawProject({
+                buffer,
+                fileName: file.name,
+                outgoingProject,
+                shouldProceed: isPickStillIntended,
+                transaction,
+            })
+        ).ok;
+    } finally {
+        abandonTransaction();
     }
-    // The import replaces the open project: pre-save it first (audit #568 F2).
-    // A failed save, or one that resolved with the project still dirty (a
-    // plugin capture rejected before commit keeps that edit uncaptured), asks
-    // whether to leave without saving; Cancel keeps the project open.
-    const outgoingProject = await saveProjectBeforeReplacement();
-    if (outgoingProject === 'stay' || !shouldContinue()) {
-        transaction.abandon();
-        return false;
-    }
-    const buffer = await readDawProjectFileBuffer(file, transaction, shouldContinue);
-    if (buffer === null) {
-        return false;
-    }
-    if (!shouldContinue()) {
-        transaction.abandon();
-        return false;
-    }
-    return (
-        await importDawProject({
-            buffer,
-            fileName: file.name,
-            outgoingProject,
-            shouldProceed: isPickStillIntended,
-            transaction,
-        })
-    ).ok;
 }
