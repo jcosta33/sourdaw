@@ -768,6 +768,56 @@ describe('renderTrackSubgraphOffline', () => {
         expect(bends).toEqual([6]);
     });
 
+    it('cancels pending instrument setup and can render again', async () => {
+        const controller = new AbortController();
+        const track = TrackDummy.create({ id: 'track-1', kind: 'audio' });
+        let enterSetup: () => void = () => {};
+        const entered = new Promise<void>((resolve) => {
+            enterSetup = resolve;
+        });
+        mocks.buildDeviceChain.mockImplementationOnce(
+            (
+                _ctx: unknown,
+                _devices: unknown,
+                _input: unknown,
+                _output: unknown,
+                options: { cancellationSignal?: AbortSignal }
+            ) => {
+                const signal = options.cancellationSignal;
+                if (!signal) {
+                    return Promise.reject(new Error('setup received no cancellation signal'));
+                }
+                enterSetup();
+                return new Promise((_resolve, reject) => {
+                    signal.addEventListener('abort', () => reject(new Error('Export cancelled')), { once: true });
+                });
+            }
+        );
+        const rendering = renderTrackSubgraphOffline({
+            targetTrackId: track.id,
+            renderTracks: [track],
+            startBeat: 0,
+            endBeat: 4,
+            abortSignal: controller.signal,
+        });
+        const settled = rendering.then(
+            () => 'resolved',
+            (error: Error) => error.message
+        );
+        expect(await Promise.race([entered.then(() => 'entered'), settled])).toBe('entered');
+        controller.abort();
+        expect(await settled).toBe('Render aborted');
+        mocks.buildDeviceChain.mockResolvedValueOnce([]);
+        await expect(
+            renderTrackSubgraphOffline({
+                targetTrackId: track.id,
+                renderTracks: [track],
+                startBeat: 0,
+                endBeat: 4,
+            })
+        ).resolves.not.toBeNull();
+    });
+
     it('rejects an already-aborted render instead of returning a buffer', async () => {
         const controller = new AbortController();
         controller.abort();

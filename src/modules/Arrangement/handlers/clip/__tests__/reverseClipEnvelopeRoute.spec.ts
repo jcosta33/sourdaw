@@ -165,14 +165,9 @@ describe('reverseClip through the action batch route', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        vi.stubGlobal(
-            'OfflineAudioContext',
-            class {
-                createBuffer(): AudioBuffer {
-                    return createFakeBuffer();
-                }
-            }
-        );
+        vi.stubGlobal('AudioBuffer', function () {
+            return createFakeBuffer();
+        });
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('reverse clip batch route');
         removeCrdtDoc('root');

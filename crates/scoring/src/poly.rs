@@ -4,6 +4,7 @@
 /// NMF or transcription because the problem is constrained to known pitches.
 use crate::preprocess::Bandpass;
 use crate::yin::{max_analysis_window, YinDetector, MAX_TAU};
+use daw_dsp::primitives::flush_denormal;
 
 pub const MAX_STRINGS: usize = 8;
 
@@ -162,6 +163,7 @@ impl PolyStringTracker {
         if !self.enabled || self.strings.is_empty() {
             return;
         }
+        let sample = if sample.is_finite() { sample } else { 0.0 };
 
         // Filter into per-string bands and accumulate
         for i in 0..self.strings.len() {
@@ -192,18 +194,23 @@ impl PolyStringTracker {
 
         let (freq, conf) = self.detectors[i].detect(&self.scratch);
 
-        if freq > 0.0 && conf > 0.4 {
+        if freq.is_finite() && conf.is_finite() && freq > 0.0 && conf > 0.4 {
             let target = self.strings[i].freq_hz;
             let cents = 1200.0 * (freq / target).log2();
-            self.results[i] = StringResult {
-                cents,
-                confidence: conf,
-                active: true,
-                freq,
-            };
+            if cents.is_finite() {
+                self.results[i] = StringResult {
+                    cents,
+                    confidence: conf,
+                    active: true,
+                    freq,
+                };
+            } else {
+                self.results[i].active = false;
+                self.results[i].confidence = flush_denormal(self.results[i].confidence * 0.9);
+            }
         } else {
             self.results[i].active = false;
-            self.results[i].confidence *= 0.9;
+            self.results[i].confidence = flush_denormal(self.results[i].confidence * 0.9);
         }
     }
 
@@ -312,6 +319,86 @@ mod tests {
             r.cents.abs() < 30.0,
             "E1 string cents at 96 kHz {:.1}, expected |cents| < 30",
             r.cents
+        );
+    }
+
+    #[test]
+    fn poly_tracker_recovers_after_non_finite_sample() {
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut tracker = PolyStringTracker::new(44100.0);
+            tracker.set_guitar_standard();
+            tracker.enabled = true;
+            feed_sine(&mut tracker, 82.41, 2.5);
+            assert!(tracker.results[0].active);
+
+            tracker.process_sample(poison);
+
+            feed_sine(&mut tracker, 110.0, 3.0);
+            let a2 = &tracker.results[1];
+            assert!(
+                a2.active,
+                "PolyStringTracker A2 died after poison={poison:?} (freq={:.2}, conf={:.2})",
+                a2.freq, a2.confidence
+            );
+            assert!(
+                a2.cents.is_finite() && a2.cents.abs() < 30.0,
+                "PolyStringTracker A2 cents {} out of range after poison={poison:?}",
+                a2.cents
+            );
+        }
+    }
+
+    #[test]
+    fn poly_tracker_flushes_subnormal_confidence_and_rejects_non_finite_cents() {
+        // Silent hop must flush subnormal decaying confidence to exact 0.0.
+        for bits in [1_u32, 0x0000_1000_u32] {
+            let mut tracker = PolyStringTracker::new(44100.0);
+            tracker.set_guitar_standard();
+            tracker.enabled = true;
+            tracker.results[0].confidence = f32::from_bits(bits);
+            for _ in 0..tracker.hop_size {
+                tracker.process_sample(0.0);
+            }
+            assert!(!tracker.results[0].active);
+            assert_eq!(
+                tracker.results[0].confidence, 0.0,
+                "PolyStringTracker failed to flush subnormal confidence (bits={bits:#x})"
+            );
+        }
+
+        // Warm up string 0 until active, then zero its target `freq_hz` so the
+        // very next single-hop detection takes the `freq > 0.0 && conf > 0.4 &&
+        // !cents.is_finite()` branch directly (never the outer `else`).
+        let mut tracker = PolyStringTracker::new(44100.0);
+        tracker.set_guitar_standard();
+        tracker.enabled = true;
+        feed_sine(&mut tracker, 82.41, 2.5);
+        assert!(
+            tracker.results[0].active,
+            "warmup must activate E2 string before testing !cents.is_finite()"
+        );
+
+        tracker.strings[0].freq_hz = 0.0;
+        tracker.results[0].confidence = f32::from_bits(0x0000_1000);
+        tracker.next_string = 0;
+        tracker.hop_counter = 0;
+        let sr = tracker.sample_rate;
+        let offset = (sr * 2.5) as usize;
+        for step in 0..tracker.hop_size {
+            let s = (TAU * 82.41 * (offset + step) as f32 / sr).sin() * 0.8;
+            tracker.process_sample(s);
+        }
+        assert!(
+            !tracker.results[0].active,
+            "non-finite cents must deactivate an active string"
+        );
+        assert!(
+            tracker.results[0].cents.is_finite(),
+            "non-finite cents leaked into string result"
+        );
+        assert_eq!(
+            tracker.results[0].confidence, 0.0,
+            "subnormal confidence was not flushed on non-finite cents"
         );
     }
 }
