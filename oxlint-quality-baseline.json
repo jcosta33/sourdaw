@@ -16306,16 +16306,6 @@
             "count": 1
         }
     },
-    "src/modules/SampleLibrary/useCases/connectFolder/scanBrowserDirectory.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/SampleLibrary/useCases/connectFolder/scanNativeDirectory.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/SampleLibrary/useCases/findSimilarSamples.ts": {
         "typescript/no-non-null-assertion": {
             "count": 6
