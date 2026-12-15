@@ -518,6 +518,53 @@ function scheduledEvents(
     return mergeChannelMessages(events, messages);
 }
 
+function collectDestinationSourceTracks(destinationTrack: Track, stripTracks: readonly Track[]): Track[] {
+    const sourceTracks: Track[] = [];
+    if (!destinationTrack.midiOutputTrackId) {
+        sourceTracks.push(destinationTrack);
+    }
+    for (const candidate of stripTracks) {
+        if (
+            candidate.id !== destinationTrack.id &&
+            candidate.kind === 'midi' &&
+            !candidate.disabled &&
+            !candidate.muted &&
+            Boolean(candidate.midiOutputTrackId) &&
+            !candidate.devices.some((device) => isMidiTransformDevice(device.type)) &&
+            resolveMidiOutputDestinationTrack(stripTracks, candidate)?.id === destinationTrack.id
+        ) {
+            sourceTracks.push(candidate);
+        }
+    }
+    return sourceTracks;
+}
+
+function projectDestinationClipNotes(
+    sourceTracks: readonly Track[],
+    deviceType: string,
+    input: LiveMidiProgrammeInput,
+    projectBeatToSeconds: (beat: number) => number
+): { clips: ResolvedClip[]; notes: ProjectedNote[] } {
+    const clips: ResolvedClip[] = [];
+    const notes: ProjectedNote[] = [];
+    for (const sourceTrack of sourceTracks) {
+        const sourceClips = resolveTrackClipsWithComping(
+            sourceTrack.id,
+            sourceTrack.clips,
+            input.takeLanes,
+            input.tempoTimeline
+        )
+            // Muted clips render nothing, exactly as `scheduleMidiNotes` skips
+            // them on the Web Audio path.
+            .filter((clip) => clip.type === 'midi' && !clip.muted);
+        for (const clip of sourceClips) {
+            clips.push(clip);
+            notes.push(...projectClipNotes({ clip, track: sourceTrack, deviceType, input, projectBeatToSeconds }));
+        }
+    }
+    return { clips, notes };
+}
+
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
     const { stripTracks, attachedInstanceIds, bakedStripIds, carriedStripIds, sampleRate, span } = input;
     const frameSeconds = 1 / sampleRate;
@@ -556,49 +603,13 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         }
         nativeVoicedStripIds.add(track.id);
 
-        const sourceTracks: Track[] = [];
-        if (!track.midiOutputTrackId) {
-            sourceTracks.push(track);
-        }
-        for (const candidate of stripTracks) {
-            if (
-                candidate.id !== track.id &&
-                candidate.kind === 'midi' &&
-                !candidate.disabled &&
-                !candidate.muted &&
-                Boolean(candidate.midiOutputTrackId) &&
-                !candidate.devices.some((device) => isMidiTransformDevice(device.type)) &&
-                resolveMidiOutputDestinationTrack(stripTracks, candidate)?.id === track.id
-            ) {
-                sourceTracks.push(candidate);
-            }
-        }
-
-        const clips: ResolvedClip[] = [];
-        const notes: ProjectedNote[] = [];
-        for (const sourceTrack of sourceTracks) {
-            const sourceClips = resolveTrackClipsWithComping(
-                sourceTrack.id,
-                sourceTrack.clips,
-                input.takeLanes,
-                input.tempoTimeline
-            )
-                // Muted clips render nothing, exactly as `scheduleMidiNotes` skips
-                // them on the Web Audio path.
-                .filter((clip) => clip.type === 'midi' && !clip.muted);
-            for (const clip of sourceClips) {
-                clips.push(clip);
-                notes.push(
-                    ...projectClipNotes({
-                        clip,
-                        track: sourceTrack,
-                        deviceType: sink.device.type,
-                        input,
-                        projectBeatToSeconds,
-                    })
-                );
-            }
-        }
+        const sourceTracks = collectDestinationSourceTracks(track, stripTracks);
+        const { clips, notes } = projectDestinationClipNotes(
+            sourceTracks,
+            sink.device.type,
+            input,
+            projectBeatToSeconds
+        );
 
         // A hosted instrument reports no body here and always takes its
         // releases: the engine holds one key per (channel, note) for it, so the
