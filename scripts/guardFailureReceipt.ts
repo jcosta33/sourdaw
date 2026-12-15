@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
     closeSync,
     constants,
@@ -39,6 +39,7 @@ export type GuardOriginalEvidence = {
 export type GuardFailureReceipt = {
     version: 1;
     original?: GuardOriginalEvidence;
+    originalInvocationDigest?: string;
     lane: string;
     branch: string;
     headSha: string;
@@ -54,6 +55,52 @@ export type GuardFailureReceipt = {
     maxRssBytes: number;
     durationMs: number;
 };
+
+export function cargoTestInvocationDigest(receipt: GuardFailureReceipt): string | undefined {
+    const original = receipt.original;
+    const [script, separator, flag, target, name] = receipt.args;
+    if (
+        receipt.reason !== 'memory' ||
+        original?.reason !== 'memory' ||
+        original.run === null ||
+        original.phase !== 'running' ||
+        original.process !== 'exited' ||
+        original.storage !== 'removed' ||
+        receipt.command !== 'pnpm' ||
+        receipt.cwd === undefined ||
+        receipt.args.length !== 5 ||
+        script !== 'test:run' ||
+        separator !== '--' ||
+        flag !== '--test' ||
+        typeof target !== 'string' ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(target) ||
+        typeof name !== 'string' ||
+        name.length > 256 ||
+        !/^[a-zA-Z_][a-zA-Z0-9_]*(?:::[a-zA-Z_][a-zA-Z0-9_]*)*$/.test(name)
+    ) {
+        return undefined;
+    }
+    return createHash('sha256')
+        .update(
+            JSON.stringify({
+                lane: receipt.lane,
+                branch: receipt.branch,
+                headSha: receipt.headSha,
+                cwd: receipt.cwd,
+                command: receipt.command,
+                args: receipt.args,
+                failedAt: receipt.failedAt,
+                reason: receipt.reason,
+                profile: receipt.profile,
+                peakRssBytes: receipt.peakRssBytes,
+                maxRssBytes: receipt.maxRssBytes,
+                durationMs: receipt.durationMs,
+                census: receipt.census,
+                original,
+            })
+        )
+        .digest('hex');
+}
 
 const GUARD_FAILURE_REASONS = new Set<GuardFailureReason>(['leak', 'memory', 'monitor', 'pressure', 'timeout']);
 
@@ -245,6 +292,15 @@ export function parseGuardFailureReceipt(raw: string, label = 'guard-failure rec
         maxRssBytes: candidate.maxRssBytes,
         durationMs: candidate.durationMs,
     };
+    if (candidate.originalInvocationDigest !== undefined) {
+        if (
+            typeof candidate.originalInvocationDigest !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(candidate.originalInvocationDigest)
+        ) {
+            fail(`${label} originalInvocationDigest is invalid`);
+        }
+        receipt.originalInvocationDigest = candidate.originalInvocationDigest;
+    }
     if (candidate.original !== undefined) {
         receipt.original = parseGuardOriginalEvidence(candidate.original, label);
     }
@@ -279,6 +335,24 @@ export function writeGuardFailureReceipt(
     const rename = ports.renameSync ?? renameSync;
     write(candidatePath, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
     rename(candidatePath, receiptPath);
+}
+
+// A specialized first-write receipt must never replace another run's stop.
+export function writeInitialGuardFailureReceipt(primaryRoot: string, receipt: GuardFailureReceipt): boolean {
+    const dir = join(primaryRoot, GUARD_FAILURES_DIR);
+    mkdirSync(dir, { recursive: true });
+    const receiptPath = guardFailureReceiptPath(primaryRoot, receipt.lane);
+    const candidatePath = `${receiptPath}.candidate-${randomUUID()}`;
+    writeFileSync(candidatePath, `${JSON.stringify(receipt, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+    try {
+        linkSync(candidatePath, receiptPath);
+        return true;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        throw error;
+    } finally {
+        rmSync(candidatePath);
+    }
 }
 
 export function clearGuardFailureReceipt(primaryRoot: string, laneName: string): boolean {
@@ -385,6 +459,7 @@ function guardFailureReceiptsEqual(a: GuardFailureReceipt, b: GuardFailureReceip
         a.reason === b.reason &&
         a.census === b.census &&
         JSON.stringify(a.original) === JSON.stringify(b.original) &&
+        a.originalInvocationDigest === b.originalInvocationDigest &&
         a.command === b.command &&
         a.cwd === b.cwd &&
         a.profile === b.profile &&

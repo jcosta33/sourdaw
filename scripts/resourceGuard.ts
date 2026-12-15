@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
     existsSync,
     linkSync,
@@ -30,6 +30,8 @@ import {
 import { spawnCapture } from './githubAppIdentity.ts';
 import {
     GUARD_FAILURES_DIR,
+    cargoTestInvocationDigest,
+    writeInitialGuardFailureReceipt,
     guardFailureReceiptPath,
     isGuardFailureReason,
     sameReceiptSnapshot,
@@ -41,7 +43,7 @@ import {
     type GuardReceiptSnapshot,
     type ClearGuardFailureReceiptPorts,
 } from './guardFailureReceipt.ts';
-import { sameCheckoutRoot } from './guardRecoveryProof.ts';
+import { proveCargoIntegrationTest, resolveCommittedCargoTest, sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
@@ -195,6 +197,7 @@ type GuardedCommandInput = {
     storageFactory?: typeof createGuardStorage;
     // Test seam for the census host (file-use proof, identity probes).
     storageHost?: Partial<StorageRecoveryHost>;
+    beforeSpawn?: () => void;
 };
 
 const profiles: Record<ResourceProfile, { maxRssBytes: number; timeoutMs: number }> = {
@@ -2213,6 +2216,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         },
     };
     try {
+        input.beforeSpawn?.();
         storage.markSpawning();
     } catch (error) {
         if (!(await releaseBeforeSpawn())) {
@@ -2693,6 +2697,33 @@ export type DetectedLane = {
     worktreePath: string;
 };
 
+export function readBoundCargoRecoverySnapshot(lane: DetectedLane, cwd: string, digest: string): GuardReceiptSnapshot {
+    const root = realpathSync(lane.worktreePath);
+    if (realpathSync(cwd) !== root) throw new Error('Cargo recovery must run at the author lane root');
+    const snapshot = readReceiptSnapshot(guardFailureReceiptPath(lane.primaryRoot, lane.laneName), true);
+    if (snapshot === undefined) throw new Error('Cargo recovery requires an active canonical receipt');
+    const receipt = snapshot.receipt;
+    if (
+        createHash('sha256').update(snapshot.bytes).digest('hex') !== digest ||
+        receipt.originalInvocationDigest === undefined ||
+        receipt.originalInvocationDigest !== cargoTestInvocationDigest(receipt) ||
+        receipt.lane !== lane.laneName ||
+        receipt.branch !== lane.branch ||
+        receipt.headSha !== lane.headSha ||
+        receipt.cwd !== root
+    )
+        throw new Error('Cargo recovery receipt or lane identity does not match');
+    if (
+        spawnCapture('git', ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=all'], {
+            cwd: root,
+            trim: false,
+        }) !== ''
+    ) {
+        throw new Error('Cargo recovery requires a clean author lane');
+    }
+    return snapshot;
+}
+
 const defaultCapture = (command: string, args: string[], cwd?: string): string =>
     spawnCapture(command, args, { cwd, trim: false });
 
@@ -2853,6 +2884,7 @@ type CliInput = {
     requireTarget: boolean;
     showOutput: boolean;
     recover: boolean;
+    recoverCargoTest?: string;
     lintTargetReplacements: LintTargetReplacement[];
     originalCwd?: string;
     command: string;
@@ -3084,6 +3116,7 @@ export function parseCliArgs(args: string[]): CliInput {
     let requireTarget = false;
     let showOutput = false;
     let recover = false;
+    let recoverCargoTest: string | undefined;
     let originalCwd: string | undefined;
     const lintTargetReplacements: LintTargetReplacement[] = [];
     let index = 0;
@@ -3095,6 +3128,15 @@ export function parseCliArgs(args: string[]): CliInput {
         }
         if (argument === '--recover') {
             recover = true;
+            continue;
+        }
+        if (argument === '--recover-cargo-test') {
+            const value = args[index + 1];
+            if (recoverCargoTest !== undefined || value === undefined || !/^[a-f0-9]{64}$/.test(value)) {
+                throw new Error('--recover-cargo-test requires one lowercase SHA-256 digest');
+            }
+            recoverCargoTest = value;
+            index += 1;
             continue;
         }
         if (argument === '--replace-lint-target') {
@@ -3153,6 +3195,12 @@ export function parseCliArgs(args: string[]): CliInput {
         throw new Error(`unknown option: ${argument ?? ''}`);
     }
     const command = args[index];
+    if (
+        recoverCargoTest !== undefined &&
+        (!recover || command !== undefined || originalCwd !== undefined || lintTargetReplacements.length > 0)
+    ) {
+        throw new Error('--recover-cargo-test requires --recover and forbids a command, cwd override, or lint mapping');
+    }
     if (lintTargetReplacements.length > 0 && !recover) {
         throw new Error('--replace-lint-target requires --recover');
     }
@@ -3171,6 +3219,7 @@ export function parseCliArgs(args: string[]): CliInput {
                 command: '',
                 args: [],
                 recover,
+                ...(recoverCargoTest === undefined ? {} : { recoverCargoTest }),
                 lintTargetReplacements,
                 originalCwd,
             };
@@ -3188,6 +3237,7 @@ export function parseCliArgs(args: string[]): CliInput {
         command,
         args: commandArgs,
         recover,
+        ...(recoverCargoTest === undefined ? {} : { recoverCargoTest }),
         lintTargetReplacements,
         originalCwd,
     };
@@ -3224,6 +3274,76 @@ export async function main(
         // instead. The guard is the shared entry every local verification flows through, so this
         // one check covers the fleet; `trustedGithubWriteBootstrap.ts` stays out of it by design
         // (see scripts/pnpmModulesPreflight.ts).
+        if (input.recoverCargoTest !== undefined) {
+            const lane = detectLane(cwd);
+            if (lane === undefined) throw new Error('Cargo recovery requires an author lane');
+            const digest = input.recoverCargoTest;
+            const snapshot = readBoundCargoRecoverySnapshot(lane, cwd, digest);
+            const receipt = snapshot.receipt;
+            const target = receipt.args[3];
+            const caseName = receipt.args[4];
+            if (target === undefined || caseName === undefined) throw new Error('invalid Cargo recovery invocation');
+            const resolved = await resolveCommittedCargoTest(lane.worktreePath, lane.headSha, target);
+            assertModulesPreflight(lane.worktreePath);
+            const recheck = () => {
+                const currentLane = detectLane(cwd);
+                if (currentLane === undefined) throw new Error('Cargo recovery lane disappeared');
+                const current = readBoundCargoRecoverySnapshot(currentLane, cwd, digest);
+                if (!sameReceiptSnapshot(snapshot, current)) throw new Error('Cargo recovery receipt was replaced');
+            };
+            const result = await runCommand({
+                command: process.execPath,
+                args: [
+                    fileURLToPath(import.meta.url),
+                    '--internal-cargo-proof',
+                    JSON.stringify({
+                        laneRoot: lane.worktreePath,
+                        ...resolved,
+                        target,
+                        caseName,
+                    }),
+                ],
+                profile: input.explicitProfile ? input.profile : (receipt.profile as ResourceProfile),
+                maxRssBytes:
+                    input.maxRssBytes ??
+                    resolveDefaultMaxRssBytes({ profile: input.profile, command: 'pnpm', args: ['cargo:test'] }),
+                diskReserveBytes: input.diskReserveBytes,
+                showOutput: input.showOutput,
+                cwd: lane.worktreePath,
+                beforeSpawn: recheck,
+            });
+            if (
+                !isCleanExit(result) ||
+                result.signal !== null ||
+                result.cleanupUnproved === true ||
+                result.retainedStorage !== undefined ||
+                result.cleanupEvidence?.phase !== 'running' ||
+                result.cleanupEvidence.run === null ||
+                result.cleanupEvidence.run.token === receipt.original?.run?.token ||
+                result.cleanupEvidence.process !== 'exited' ||
+                result.cleanupEvidence.storage !== 'removed'
+            ) {
+                if (!isCleanExit(result) || result.signal !== null) {
+                    emitGuardedResult(process.execPath, result, input.showOutput);
+                }
+                throw new Error('Cargo recovery proof or cleanup failed; receipt remains stopped');
+            }
+            recheck();
+            const cleared = clearGuardFailureReceiptIfUnchanged(lane.primaryRoot, lane.laneName, receipt, {
+                ...options.clearReceiptPorts,
+                snapshot,
+            });
+            if (
+                cleared.status !== 'cleared' ||
+                readReceiptSnapshot(guardFailureReceiptPath(lane.primaryRoot, lane.laneName), true) !== undefined
+            ) {
+                throw new Error('Cargo recovery receipt changed or could not be cleared');
+            }
+            log(
+                `guard: Cargo recovery succeeded for package ${resolved.packageName}, target ${target}, case ${caseName}; guard-failure receipt cleared for lane ${lane.laneName}`
+            );
+            return 0;
+        }
         if (input.recover) {
             const lane = detectLane(cwd);
             if (lane === undefined) {
@@ -3403,8 +3523,9 @@ export async function main(
                 return 1;
             } else {
                 if (input.lintTargetReplacements.length === 0 && isGuardFailureReason(result.reason)) {
+                    const { originalInvocationDigest: _originalInvocationDigest, ...priorReceipt } = receipt;
                     writeGuardFailureReceipt(lane.primaryRoot, {
-                        ...receipt,
+                        ...priorReceipt,
                         cwd: recoveryCwd,
                         headSha: lane.headSha,
                         failedAt: new Date().toISOString(),
@@ -3516,7 +3637,17 @@ export async function main(
                 if (original !== undefined) {
                     receipt.original = original;
                 }
-                writeGuardFailureReceipt(lane.primaryRoot, receipt);
+                const digest = existingReceipt === undefined ? cargoTestInvocationDigest(receipt) : undefined;
+                if (digest !== undefined) {
+                    receipt.originalInvocationDigest = digest;
+                    if (!writeInitialGuardFailureReceipt(lane.primaryRoot, receipt)) {
+                        emitGuardedResult(input.command, result, input.showOutput);
+                        error(`guard: another receipt already exists for lane ${lane.laneName}; preserving it`);
+                        return 1;
+                    }
+                } else {
+                    writeGuardFailureReceipt(lane.primaryRoot, receipt);
+                }
                 error(
                     `guard: recorded guard-failure receipt in ${GUARD_FAILURES_DIR}/${lane.laneName}.json; lane is stopped`
                 );
@@ -3532,5 +3663,39 @@ export async function main(
 
 const invokedPath = process.argv[1] === undefined ? '' : resolve(process.argv[1]);
 if (invokedPath === fileURLToPath(import.meta.url)) {
-    process.exitCode = await main();
+    if (process.argv[2] === '--internal-cargo-proof') {
+        try {
+            if (
+                process.argv.length !== 4 ||
+                process.env[RESOURCE_SESSION_ENV] === undefined ||
+                process.env.TMPDIR === undefined
+            ) {
+                throw new Error('Cargo proof requires an admitted guard session');
+            }
+            const tempRoot = process.env.TMPDIR;
+            const token = process.env[PROCESS_SESSION_ENV];
+            if (token === undefined || basename(tempRoot) !== 'tmp' || realpathSync(tempRoot) !== tempRoot) {
+                throw new Error('Cargo proof requires Guard-owned temporary storage');
+            }
+            const owner = readStorageOwner(dirname(tempRoot), token);
+            if (
+                owner === undefined ||
+                owner.owner.pid !== process.ppid ||
+                !['spawning', 'running'].includes(owner.phase) ||
+                (owner.child !== undefined && owner.child.pid !== process.pid)
+            ) {
+                throw new Error('Cargo proof storage owner does not match this child');
+            }
+            const input = JSON.parse(process.argv[3] ?? '') as Omit<
+                Parameters<typeof proveCargoIntegrationTest>[0],
+                'tempRoot'
+            >;
+            proveCargoIntegrationTest({ ...input, tempRoot });
+        } catch (error) {
+            console.error(error instanceof Error ? error.message : String(error));
+            process.exitCode = 1;
+        }
+    } else {
+        process.exitCode = await main();
+    }
 }
