@@ -1692,24 +1692,10 @@ setInterval(() => {}, 1000);
                 const log = vi.spyOn(console, 'log');
                 try {
                     console.log(output);
-                    emittedReceipt = JSON.parse(String(log.mock.calls[0]?.[0]));
+                    emittedReceipt = log.mock.calls[0]?.[0];
                 } finally {
                     log.mockRestore();
                 }
-            }
-            if (scenario === 'supervisor crash' && program === 'single-line program') {
-                expect(emittedReceipt).toMatchObject({
-                    fixtureReadiness: {
-                        monotonicNs: {
-                            parentTimerEntry: expect.any(String),
-                            parentLaunchIntent: expect.any(String),
-                            parentLaunch: expect.anything(),
-                            markerRenameIntent: expect.any(String),
-                            markerRename: expect.anything(),
-                            traceWriteError: expect.any(Boolean),
-                        },
-                    },
-                });
             }
             const started: { pid: number; tmp: string } = JSON.parse(readFileSync(marker, 'utf8'));
             const rootPid = Number(readFileSync(rootMarker, 'utf8'));
@@ -1750,6 +1736,20 @@ setInterval(() => {}, 1000);
             const recovery = await runMarkedGuard(root, 'provedFileState');
             expect(isAlive(started.pid)).toBe(false);
             expectMarkedRecovery(root, prior, recovery);
+            if (scenario === 'supervisor crash' && program === 'single-line program') {
+                expect(JSON.parse(String(emittedReceipt))).toMatchObject({
+                    fixtureReadiness: {
+                        monotonicNs: {
+                            parentTimerEntry: expect.any(String),
+                            parentLaunchIntent: expect.any(String),
+                            parentLaunch: expect.anything(),
+                            markerRenameIntent: expect.any(String),
+                            markerRename: expect.anything(),
+                            traceWriteError: expect.any(Boolean),
+                        },
+                    },
+                });
+            }
         },
         15_000
     );
