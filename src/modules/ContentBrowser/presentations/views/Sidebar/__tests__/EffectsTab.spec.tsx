@@ -300,7 +300,7 @@ describe('EffectsTab', () => {
         renderWithTooltip(<EffectsTab {...defaultProps} plugins={plugins} searchQuery="yeast" />);
         expect(screen.getByText('2 results for "yeast"')).toBeInTheDocument();
         expect(screen.getByText('Yeast Echo')).toBeInTheDocument();
-        expect(screen.getAllByRole('button', { name: /^Yeast MIDI FX/i })).toHaveLength(1);
+        expect(screen.getAllByText('Yeast')).toHaveLength(1);
     });
 
     it('shows only the available rack without an empty message in MIDI FX', () => {
