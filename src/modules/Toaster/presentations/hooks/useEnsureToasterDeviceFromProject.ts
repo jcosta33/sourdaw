@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 
 import { type ToasterState } from '../../stores/toasterStore';
 import { ensureToasterDeviceFromProject } from '../../useCases/ensureToasterDeviceFromProject';
@@ -30,8 +30,9 @@ export function useEnsureToasterDeviceFromProject(
     const projectDevice = findDeviceInTracks(trackState?.tracks, deviceId);
     const hasProjectDevice = projectDevice !== undefined;
     const projectDeviceState = projectDevice?.deviceState;
+    const isEligible = resolveEligibleDeviceWriteTarget(deviceId).status === 'eligible';
 
     useEffect(() => {
         ensureToasterDeviceFromProject(deviceId);
-    }, [deviceId, hasInstance, hasProjectDevice, projectDeviceState]);
+    }, [deviceId, hasInstance, hasProjectDevice, projectDeviceState, isEligible]);
 }

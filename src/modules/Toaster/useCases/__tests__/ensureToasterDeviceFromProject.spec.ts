@@ -47,7 +47,7 @@ const DEVICE_ID = 'toaster-ensure-1';
 function makeTracks(options: {
     deviceId?: string;
     deviceType?: string;
-    trackKind?: Track['kind'];
+    trackKind?: Track['kind'] | 'vca';
     deviceState?: ReturnType<typeof toToasterKitState>;
 }): Track[] {
     const { deviceId = DEVICE_ID, deviceType = 'toaster', trackKind = 'midi', deviceState } = options;
@@ -62,17 +62,23 @@ function makeTracks(options: {
         device.deviceState = deviceState;
     }
 
-    return sanitizeTrackSnapshot({
+    const tracks = sanitizeTrackSnapshot({
         tracks: [
             {
                 id: 'track-1',
                 name: 'Drums',
-                kind: trackKind,
+                kind: trackKind === 'vca' ? 'midi' : trackKind,
                 devices: [device],
             },
         ],
         selectedTrackId: null,
     }).tracks;
+
+    if (trackKind === 'vca' && tracks[0]) {
+        Object.defineProperty(tracks[0], 'kind', { configurable: true, enumerable: true, value: 'vca' });
+    }
+
+    return tracks;
 }
 
 describe('ensureToasterDeviceFromProject', () => {
@@ -159,7 +165,7 @@ describe('ensureToasterDeviceFromProject', () => {
         expect(toasterStore.value?.[DEVICE_ID]?.kit.patterns[0]?.tracks[0]?.steps[4]?.active).toBe(false);
     });
 
-    it('refuses missing targets, ineligible track targets, and non-toaster device types', () => {
+    it('refuses missing targets, ineligible or duplicate track targets, and non-toaster device types', () => {
         expect(ensureToasterDeviceFromProject(DEVICE_ID)).toBe(false);
         expect(toasterStore.value).toEqual({});
 
@@ -168,6 +174,15 @@ describe('ensureToasterDeviceFromProject', () => {
         expect(toasterStore.value).toEqual({});
 
         trackStore.set({ ...defaultTrackState, tracks: makeTracks({ trackKind: 'vca' }) });
+        expect(ensureToasterDeviceFromProject(DEVICE_ID)).toBe(false);
+        expect(toasterStore.value).toEqual({});
+
+        const firstTrack = makeTracks({ deviceId: DEVICE_ID })[0];
+        const secondTrack = makeTracks({ deviceId: DEVICE_ID })[0];
+        if (!firstTrack || !secondTrack) {
+            throw new Error('Expected fixture tracks');
+        }
+        trackStore.set({ ...defaultTrackState, tracks: [firstTrack, { ...secondTrack, id: 'track-2' }] });
         expect(ensureToasterDeviceFromProject(DEVICE_ID)).toBe(false);
         expect(toasterStore.value).toEqual({});
     });

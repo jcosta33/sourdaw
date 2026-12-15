@@ -1,4 +1,4 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { getToasterLifecycleDeviceIds } from '../stores/toasterStore';
@@ -8,7 +8,7 @@ import { reconcileToasterKitFromProject } from './reconcileToasterKitFromProject
 
 /**
  * Reconcile every loaded Toaster on the project from project truth (#4764),
- * and dispose any Toaster whose device is no longer present in `trackStore`.
+ * and dispose any Toaster whose device is no longer present or eligible in `trackStore`.
  *
  * The per-device store is the session mirror and the per-device reconcile is
  * JSON-diff gated, so a device whose kit already matches the document costs one
@@ -25,6 +25,9 @@ export function reconcileToasterKitsFromProject(): void {
     for (const track of tracks) {
         for (const device of track.devices) {
             if (device.type !== DEVICE_TYPE_IDS.toaster) {
+                continue;
+            }
+            if (resolveEligibleDeviceWriteTarget(device.id).status !== 'eligible') {
                 continue;
             }
             activeToasterIds.add(device.id);
