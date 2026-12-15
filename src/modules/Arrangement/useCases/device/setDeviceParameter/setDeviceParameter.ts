@@ -3,6 +3,7 @@ import { type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { recordAutomationValue } from '#/modules/Automation/useCases';
 import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
 
+import { getDeviceAutomationUnavailableReason } from '../../getAutomationDeviceDescriptor';
 import { clampDeviceParameterValue, isInternalDeviceParameter } from '../../../models/DeviceParameterLaw';
 import { getTrackState } from '../../../repositories/track/getTrackState';
 import { updateTrack } from '../../../repositories/track/updateTrack';
@@ -114,7 +115,8 @@ export function setDeviceParameter(
         !options.projectOnly &&
         options.automationRecordingPolicy !== 'suppressed' &&
         transport?.isPlaying &&
-        RECORDING_MODES.has(track.automationMode)
+        RECORDING_MODES.has(track.automationMode) &&
+        !getDeviceAutomationUnavailableReason(`${target.deviceId}:${paramId}`, track.devices)
     ) {
         const recordingOwner: [] | [symbol] =
             options.automationRecordingOwner === undefined ? [] : [options.automationRecordingOwner];
