@@ -11,7 +11,7 @@ type Position = { positionX: number; positionY: number };
 function coordinates(event: PointerEvent<HTMLElement>): Position | undefined {
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
-        return;
+        return undefined;
     }
     return {
         positionX: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
@@ -20,18 +20,18 @@ function coordinates(event: PointerEvent<HTMLElement>): Position | undefined {
 }
 
 function useSpeakerDrag(deviceId: string, patch: GrinderPatch) {
-    const active = useRef<Drag | undefined>(undefined);
+    const activeRef = useRef<Drag | undefined>(undefined);
     const [preview, setPreview] = useState<{ mic: 1 | 2; position: Position }>();
     useEffect(
         () => () => {
-            active.current?.gesture.restore();
-            active.current = undefined;
+            activeRef.current?.gesture.restore();
+            activeRef.current = undefined;
         },
         []
     );
 
     function start(event: PointerEvent<HTMLElement>) {
-        if (active.current || event.button !== 0) {
+        if (activeRef.current || event.button !== 0) {
             return;
         }
         const second = patch.mic2.enabled && event.target instanceof Element && event.target.closest('[data-mic="2"]');
@@ -40,10 +40,10 @@ function useSpeakerDrag(deviceId: string, patch: GrinderPatch) {
             return;
         }
         event.currentTarget.setPointerCapture(event.pointerId);
-        active.current = { pointerId: event.pointerId, gesture };
+        activeRef.current = { pointerId: event.pointerId, gesture };
     }
     function move(event: PointerEvent<HTMLElement>) {
-        const drag = active.current;
+        const drag = activeRef.current;
         if (!drag || drag.pointerId !== event.pointerId) {
             return;
         }
@@ -55,11 +55,11 @@ function useSpeakerDrag(deviceId: string, patch: GrinderPatch) {
         setPreview({ mic: drag.gesture.mic, position });
     }
     function end(event: PointerEvent<HTMLElement>) {
-        const drag = active.current;
+        const drag = activeRef.current;
         if (!drag || drag.pointerId !== event.pointerId) {
             return;
         }
-        active.current = undefined;
+        activeRef.current = undefined;
         setPreview(undefined);
         const position = coordinates(event);
         if (event.type === 'pointerup' && position && (drag.gesture.mic === 1 || patch.mic2.enabled)) {

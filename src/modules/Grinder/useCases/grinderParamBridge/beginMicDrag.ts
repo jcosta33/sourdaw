@@ -14,23 +14,23 @@ function captureOwner(
 ) {
     const target = resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
-        return;
+        return undefined;
     }
     const { trackId } = target;
     const project = captureProjectIdentity();
     const owner = getAllTracks().find((track) => track.id === trackId);
     if (!owner || owner.frozen) {
-        return;
+        return undefined;
     }
     const expectedTrackFrozen = owner.frozen;
     const expectedDeviceIds = owner.devices.map((device) => device.id);
     function currentDevice() {
         if (captureProjectIdentity() !== project) {
-            return;
+            return undefined;
         }
         const live = resolveEligibleDeviceWriteTarget(deviceId);
         if (live.status !== 'eligible' || live.trackId !== trackId) {
-            return;
+            return undefined;
         }
         const track = getAllTracks().find((candidate) => candidate.id === trackId);
         if (
@@ -39,7 +39,7 @@ function captureOwner(
             track.devices.length !== expectedDeviceIds.length ||
             track.devices.some((candidate, index) => candidate.id !== expectedDeviceIds[index])
         ) {
-            return;
+            return undefined;
         }
         return track.devices.find((device) => device.id === deviceId && device.type === 'grinder');
     }
@@ -74,7 +74,7 @@ export const beginMicDrag = inject(grinderParamBridgeDependencies)((dependencies
     return function beginMicDrag(deviceId: string, mic: 1 | 2, initial: Position) {
         const owner = captureOwner(deviceId, dependencies);
         if (!owner) {
-            return;
+            return undefined;
         }
         const { trackId, expectedDeviceIds, expectedTrackFrozen, currentDevice } = owner;
         const axes = [
@@ -86,7 +86,7 @@ export const beginMicDrag = inject(grinderParamBridgeDependencies)((dependencies
         }
         const device = currentDevice();
         if (!device) {
-            return;
+            return undefined;
         }
         const baseline = device.parameterValues;
         function restore() {
