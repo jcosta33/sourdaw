@@ -58,6 +58,7 @@ function isPermissionDenial(error: unknown): boolean {
 function claimInitGeneration(): number {
     webMidiRuntime.initGeneration += 1;
     retireNativeMidiWork();
+    pendingWatcherSelectionGeneration = null;
     const unlisten = getNativeEventUnlisten();
     if (unlisten) {
         unlisten();
@@ -204,6 +205,7 @@ type PortsChangedTickInput = {
 };
 
 let latestPortsTickSequence = 0;
+let pendingWatcherSelectionGeneration: number | null = null;
 
 function isCurrentPortsTick(generation: number, tickSequence: number): boolean {
     return generation === webMidiRuntime.portsListenerGeneration && tickSequence === latestPortsTickSequence;
@@ -251,6 +253,7 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
                 onMidiMessage,
             });
             const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
+            pendingWatcherSelectionGeneration = expectedSelectionGeneration;
             try {
                 await selectPromise;
                 if (
@@ -271,21 +274,36 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
                     return;
                 }
                 logger.warn('[MIDI] Failed to restore replugged MIDI input:', error);
+            } finally {
+                if (pendingWatcherSelectionGeneration === expectedSelectionGeneration) {
+                    pendingWatcherSelectionGeneration = null;
+                }
             }
             return;
         }
     }
 
-    const selectedStillExists = ports.some((port) => port.id === state.selectedInputId);
-    if (selectedStillExists) {
+    const supersededWatcherOpen =
+        pendingWatcherSelectionGeneration !== null &&
+        pendingWatcherSelectionGeneration === webMidiRuntime.selectionGeneration;
+    const existingPort = ports.find((port) => port.id === state.selectedInputId);
+    if (existingPort && !supersededWatcherOpen) {
         setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
         return;
     }
 
     detachActiveInput();
 
-    const standIn = ports[0];
-    if (!standIn) {
+    const fallbackTarget = existingPort ?? ports[0];
+    if (!fallbackTarget) {
+        webMidiRuntime.selectionGeneration += 1;
+        webMidiRuntime.selectRequestGeneration += 1;
+        pendingWatcherSelectionGeneration = null;
+        const unlisten = getNativeEventUnlisten();
+        if (unlisten) {
+            unlisten();
+            setNativeEventUnlisten(null);
+        }
         // Native mode never sets an active input, so detaching reset nothing:
         // the lost device's wheel and pedals would stand for the on-screen keyboard.
         resetInputDeviceControllerState();
@@ -297,11 +315,12 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
     }
 
     const selectPromise = selectMidiInputNative({
-        portIndex: standIn.portIndex,
-        portName: standIn.name,
+        portIndex: fallbackTarget.portIndex,
+        portName: fallbackTarget.name,
         onMidiMessage,
     });
     const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
+    pendingWatcherSelectionGeneration = expectedSelectionGeneration;
     try {
         await selectPromise;
         if (
@@ -315,7 +334,7 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
         setState(
             {
                 inputs: toInputInfos(ports),
-                selectedInputId: standIn.id,
+                selectedInputId: fallbackTarget.id,
                 enumerationError: null,
                 enumerationCompleted: true,
             },
@@ -332,6 +351,10 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
         // the stand-in refused to open.
         setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
         logger.warn('[MIDI] Failed to open stand-in MIDI input:', error);
+    } finally {
+        if (pendingWatcherSelectionGeneration === expectedSelectionGeneration) {
+            pendingWatcherSelectionGeneration = null;
+        }
     }
 }
 
@@ -343,6 +366,7 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
 async function registerPortsChangedListener(onMidiMessage: WebMidiMessageCallback): Promise<void> {
     webMidiRuntime.portsChangedUnlisten?.();
     webMidiRuntime.portsChangedUnlisten = null;
+    pendingWatcherSelectionGeneration = null;
     webMidiRuntime.portsListenerGeneration += 1;
     const generation = webMidiRuntime.portsListenerGeneration;
 
