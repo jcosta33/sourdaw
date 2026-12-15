@@ -3267,4 +3267,48 @@ describe('createAutomergeStorage', () => {
         expect(doc.state).toEqual({ a: 1, b: 2 });
         expect(storage.get()).toEqual({ a: 1, b: 2 });
     });
+
+    it('advances supersession revision for a claimed unscoped pending matching hydrateMissing default during re-entrant absent-slot hydrate', () => {
+        const docs = new Map<string, TestDoc>([
+            ['other', { state: { count: 0 } }],
+            ['root', { state: { count: 9 } }],
+        ]);
+        let triggeredHydrate = false;
+        let storage: ReturnType<typeof createAutomergeStorage<{ count: number }>>;
+        const port: TestPort = {
+            getDoc: (docId) => docs.get(docId),
+            getSemanticMessage: () => undefined,
+            hasDoc: (docId) => docs.has(docId),
+            mutateDoc: ({ docId, changeFn }) => {
+                const doc = docs.get(docId);
+                if (!doc) {
+                    throw new Error(`Document not found: ${docId}`);
+                }
+                changeFn(doc);
+                if (docId === 'other' && !triggeredHydrate) {
+                    triggeredHydrate = true;
+                    delete docs.get('root')!.state;
+                    storage.hydrate?.();
+                }
+            },
+        };
+        configureAutomergeStoragePort(port);
+
+        const otherStorage = createAutomergeStorage<{ count: number }>('other', 'state');
+        storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(otherStorage.hydrate?.()).toBe(true);
+        expect(storage.hydrate?.()).toBe(true);
+
+        otherStorage.set({ count: 1 });
+        storage.set({ count: 0 });
+        flushAutomergeStorageWrites();
+
+        expect(triggeredHydrate).toBe(true);
+        expect(Object.hasOwn(docs.get('root')!, 'state')).toBe(false);
+        expect(storage.get()).toEqual({ count: 0 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
 });

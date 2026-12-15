@@ -2159,15 +2159,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const releaseSupersededUnscopedPendings = (revision: number): boolean => {
-        let released = false;
+        let sawSuperseded = false;
         for (const pending of Array.from(pendingWritesByOwner.values())) {
-            if (pending.claimedExecution === null && isSupersededUnscopedPending(pending, revision)) {
-                if (releasePendingWrite(pending)) {
-                    released = true;
+            if (isSupersededUnscopedPending(pending, revision)) {
+                sawSuperseded = true;
+                if (pending.claimedExecution === null) {
+                    releasePendingWrite(pending);
                 }
             }
         }
-        return released;
+        return sawSuperseded;
     };
 
     const abortPendingWrite = (pending: AdapterPendingWrite): void => {
