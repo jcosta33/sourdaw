@@ -11,16 +11,16 @@ const directories: string[] = [];
 const scripts = ['download-levain-samples.ts', 'download-levain-samples-direct.ts'];
 const names = ['Test_C4_v1_rr1.wav', 'Test_C4_v1_rr2.wav', 'Test_Eb4_v2_rr1.wav'];
 
-function fixture() {
+function fixture(listing = names) {
     const cwd = mkdtempSync(join(tmpdir(), 'levain-tooling-'));
     directories.push(cwd);
     const preload = join(cwd, 'preload.mjs');
     writeFileSync(
         preload,
         `
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 const revision = ${JSON.stringify(LEVAIN_SOURCE.revision)};
-const names = ${JSON.stringify(names)};
+const names = ${JSON.stringify(listing)};
 const api = 'https://api.github.com/repos/sgossner/VSCO-2-CE/contents/';
 const tree = 'https://github.com/sgossner/VSCO-2-CE/tree/' + revision + '/';
 globalThis.setTimeout = (callback) => { callback(); return 0; };
@@ -34,6 +34,9 @@ globalThis.fetch = async (url) => {
         const selected = url.includes('Strings/Solo%20Violin/spic');
         const html = selected ? names.map(name => '/sgossner/VSCO-2-CE/blob/' + revision + '/Strings/Solo%20Violin/spic/' + name).join('"') : '';
         return new Response(html);
+    }
+    if (url === 'https://raw.githubusercontent.com/sgossner/VSCO-2-CE/' + revision + '/Strings/Solo%20Violin/spic/' + names[2]) {
+        return existsSync('available') ? new Response('recovered') : new Response(null, {status: 503});
     }
     throw new Error('Unexpected fetch: ' + url);
 };
@@ -129,4 +132,75 @@ describe.each(scripts)('%s', (script) => {
             [63, 63, 103, 64, 127, 0, 1],
         ]);
     });
+});
+
+it.each(['fresh', 'legacy', 'interrupted'])(
+    'recovers %s partial direct downloads without duplicating zones',
+    (scenario) => {
+        const { cwd, preload } = fixture();
+        const script = 'download-levain-samples-direct.ts';
+        const output = join(cwd, 'public/samples/levain/violin-1');
+        mkdirSync(output, { recursive: true });
+        const path = join(output, 'manifest.json');
+        const cached = names.slice(0, 2);
+        for (const name of cached) {
+            writeFileSync(join(output, name), 'cached');
+        }
+        if (scenario === 'legacy') {
+            writeFileSync(
+                path,
+                JSON.stringify({
+                    articulations: [{ type: 'spiccato', id: 7, zones: cached.map((file) => ({ file })) }],
+                })
+            );
+        }
+        if (scenario === 'interrupted') {
+            writeFileSync(path, '{"articulations":[');
+            writeFileSync(join(output, `${names[2]}.part`), 'partial');
+        }
+        const failed = run(script, cwd, preload, '1');
+        expect(failed.stdout).toContain('Some articulations are incomplete');
+        expect(failed.stderr).toContain(names[2]);
+        writeFileSync(join(cwd, 'available'), 'yes');
+        const recovered = run(script, cwd, preload, '1');
+        expect(recovered.status, recovered.stderr).toBe(0);
+        const complete = readFileSync(path, 'utf8');
+        const manifest = JSON.parse(complete);
+        expect(manifest.articulations).toHaveLength(1);
+        expect(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file)).toEqual(names);
+        expect(readFileSync(join(output, names[2]!), 'utf8')).toBe('recovered');
+        expect(run(script, cwd, preload, '1').status).toBe(0);
+        expect(readFileSync(path, 'utf8')).toEqual(complete);
+        const transfers = readFileSync(join(cwd, 'fetch.log'), 'utf8')
+            .split('\n')
+            .filter((url) => url.includes('raw.githubusercontent.com'));
+        expect(transfers.map((url) => url.split('/').at(-1))).toEqual([names[2], names[2]]);
+    }
+);
+
+it.each([
+    ['p', 'loud'],
+    ['ppp', 'soft', 'p', 'mp', 'medium', 'mf', 'f', 'loud', 'fff', 'v1', 'v2', 'v10'],
+])('orders mixed dynamics starting at %s regardless of listing order', (...dynamics) => {
+    const files = dynamics.flatMap((dynamic) => [1, 2].map((rr) => `Test_A3_${dynamic}_rr${rr}.wav`));
+    for (const listing of [files, [...files].reverse()]) {
+        const { cwd, preload } = fixture(listing);
+        const output = join(cwd, 'public/samples/levain/violin-1');
+        mkdirSync(output, { recursive: true });
+        for (const name of listing) {
+            writeFileSync(join(output, name), 'cached');
+        }
+        const result = run('download-levain-samples-direct.ts', cwd, preload, '1');
+        expect(result.status, result.stderr).toBe(0);
+        const zones = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8')).articulations[0].zones;
+        expect(zones.map((zone: { file: string }) => zone.file)).toEqual(files);
+        let next = 0;
+        for (let i = 0; i < files.length; i += 2) {
+            expect(zones[i]).toMatchObject({ loVel: next, rrPos: 0, rrLen: 2 });
+            expect(zones[i].hiVel).toBeGreaterThanOrEqual(next);
+            expect(zones[i + 1]).toMatchObject({ loVel: next, hiVel: zones[i].hiVel, rrPos: 1, rrLen: 2 });
+            next = zones[i].hiVel + 1;
+        }
+        expect(next).toBe(128);
+    }
 });

@@ -14,9 +14,10 @@
  */
 
 import { existsSync } from 'node:fs';
-import { writeFile, mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { publishDownload, readExistingArticulations, recordedFiles } from './levainDownloadFiles.ts';
 import { LEVAIN_SOURCE } from './levainSource.ts';
 
 const VSCO_REVISION = LEVAIN_SOURCE.revision;
@@ -159,7 +160,7 @@ async function download(remotePath: string, localPath: string) {
         // Try with raw URL from download_url format
         throw new Error(`${res.status} ${url}`);
     }
-    await writeFile(localPath, Buffer.from(await res.arrayBuffer()));
+    await publishDownload(localPath, Buffer.from(await res.arrayBuffer()));
     return 'downloaded';
 }
 
@@ -179,10 +180,18 @@ function buildKeyRanges(sortedMidis: number[], [rangeMin, rangeMax]: [number, nu
 
 // ─── Velocity layer builder ─────────────────────────────────────────────
 
-const DYN_ORDER = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'];
+// Named layers sit beside their conventional piano, mezzo and forte equivalents.
+const DYN_ORDER = ['ppp', 'pp', 'soft', 'p', 'mp', 'medium', 'mf', 'f', 'loud', 'ff', 'fff'];
+
+function dynamicRank(dynamic: string): number {
+    return dynamic.startsWith('v') ? DYN_ORDER.length + Number(dynamic.slice(1)) : DYN_ORDER.indexOf(dynamic);
+}
 
 function velLayers(dynamics: string[]) {
-    const sorted = [...new Set(dynamics)].sort((a, b) => DYN_ORDER.indexOf(a) - DYN_ORDER.indexOf(b));
+    const sorted = [...new Set(dynamics)].sort((a, b) => dynamicRank(a) - dynamicRank(b) || a.localeCompare(b));
+    if (sorted.length > 128) {
+        throw new Error('More velocity layers than MIDI velocity values');
+    }
     const n = sorted.length;
     return sorted.map((d, i) => ({
         dynamic: d,
@@ -295,7 +304,7 @@ async function processArt({
     console.log(
         `    ✓ ${zones.length} zones — ${dl} downloaded, ${cached} cached${errors > 0 ? `, ${errors} errors` : ''}`
     );
-    if (zones.length === 0) {
+    if (errors || zones.length === 0) {
         return null;
     }
     return { type: artType, id: artId, zones };
@@ -476,31 +485,6 @@ const INSTRUMENTS: {
     },
 ];
 
-async function readExistingArticulations(manifestPath: string, id: string): Promise<{ type?: unknown }[]> {
-    if (!existsSync(manifestPath)) {
-        return [];
-    }
-    try {
-        const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
-        if (
-            !manifest ||
-            typeof manifest !== 'object' ||
-            !('articulations' in manifest) ||
-            !Array.isArray(manifest.articulations)
-        ) {
-            return [];
-        }
-        const entries: unknown[] = manifest.articulations;
-        if (entries.every((entry): entry is { type?: unknown } => entry !== null && typeof entry === 'object')) {
-            return entries;
-        }
-        return [];
-    } catch {
-        console.warn(`  ⚠️  Could not read manifest for ${id}; rebuilding`);
-        return [];
-    }
-}
-
 // ─── Main ────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -509,39 +493,46 @@ async function main() {
     }
 
     console.log('🎻 Levain Sample Downloader (direct — no API rate limit)\n');
-    let skippedDueToRateLimit = false;
+    let incomplete = false;
 
     for (const { id, keyRange, articulations } of INSTRUMENTS) {
         const outDir = join(OUT_DIR, id);
         await mkdir(outDir, { recursive: true });
 
-        // Check if manifest already complete
         const manifestPath = join(outDir, 'manifest.json');
         const resultArts = await readExistingArticulations(manifestPath, id);
-
-        const pending = articulations.filter((a) => !resultArts.some((existing) => existing.type === a.artType));
-        if (pending.length === 0) {
-            console.log(`✓ ${id} — already complete, skipping`);
-            continue;
-        }
-
-        console.log(`\n📂 ${id} (${pending.length} articulations to fetch)`);
-
-        for (const art of pending) {
-            console.log(`  🎵 ${art.artType} (${art.vscoPath})`);
-
-            // Fetch file list via GitHub API (gracefully skips on rate limit)
+        let changed = false;
+        for (const art of articulations) {
+            const index = resultArts.findIndex((entry) => entry.type === art.artType);
+            const existing = resultArts[index];
+            // Preserve opaque entries outside the direct downloader's zone format.
+            if (existing && !Array.isArray(existing.zones)) {
+                continue;
+            }
             const files = await fetchFileList(art.vscoPath);
             if (!files) {
                 console.warn(`    ⚠️  Rate limited, skipping`);
-                skippedDueToRateLimit = true;
+                incomplete = true;
                 continue;
             }
             if (files.length === 0) {
                 console.warn(`    ⚠️  No WAV files found`);
+                incomplete = true;
                 continue;
             }
 
+            const expected = new Set(files.filter((file) => parseFilename(file) !== null));
+            if (existing) {
+                const current = recordedFiles(existing);
+                if ([...current].some((file) => !expected.has(file))) {
+                    console.warn(`Incomplete listing for ${id} ${art.artType}, preserving existing zones`);
+                    incomplete = true;
+                    continue;
+                }
+                if (current.size === expected.size && [...current].every((file) => existsSync(join(outDir, file)))) {
+                    continue;
+                }
+            }
             const result = await processArt({
                 files,
                 outDir,
@@ -552,12 +543,19 @@ async function main() {
                 keyRange,
             });
 
-            if (result) {
+            if (!result) {
+                incomplete = true;
+                continue;
+            }
+            changed = true;
+            if (existing) {
+                resultArts[index] = { ...existing, ...result };
+            } else {
                 resultArts.push(result);
             }
         }
 
-        if (resultArts.length > 0) {
+        if (changed) {
             const manifest = {
                 version: 1,
                 instrumentId: id,
@@ -565,14 +563,14 @@ async function main() {
                 micPositions: ['close'],
                 articulations: resultArts,
             };
-            await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+            await publishDownload(manifestPath, JSON.stringify(manifest, null, 2));
             console.log(`  📋 manifest.json written (${resultArts.length} articulations)`);
         }
     }
 
-    if (skippedDueToRateLimit) {
-        console.log('\n⏳ Some instruments were skipped due to GitHub rate limiting.');
-        console.log('   Re-run this script after the rate limit resets to complete the download.');
+    if (incomplete) {
+        console.log('\n⏳ Some articulations are incomplete.');
+        console.log('   Re-run this script to complete the download.');
     } else {
         console.log('\n✅ All instruments complete!');
     }
