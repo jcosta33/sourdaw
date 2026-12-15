@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -158,7 +158,9 @@ it.each(['fresh', 'legacy', 'interrupted'])(
             writeFileSync(path, '{"articulations":[');
             writeFileSync(join(output, `${names[2]}.part`), 'partial');
         }
+        const prior = existsSync(path) ? readFileSync(path, 'utf8') : null;
         const failed = run(script, cwd, preload, '1');
+        expect(existsSync(path) ? readFileSync(path, 'utf8') : null).toBe(prior);
         expect(failed.stdout).toContain('Some articulations are incomplete');
         expect(failed.stderr).toContain(names[2]);
         writeFileSync(join(cwd, 'available'), 'yes');
