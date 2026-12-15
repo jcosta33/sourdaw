@@ -221,7 +221,6 @@ async function switchToNewProject({
                 return null;
             }
             replaced = reset;
-            retainedProjectTransition.commitAuthority();
             // Point of no return: the fresh project owns the document now, so
             // the old project's latched pedals can no longer be replayed.
             forgetProjectLatchedPedals();

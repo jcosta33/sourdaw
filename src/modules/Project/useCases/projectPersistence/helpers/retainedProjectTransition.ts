@@ -7,6 +7,7 @@ type ActiveClaim = {
     flags: RetainedTransientFlags;
     projectId: string | undefined;
     createdAt: number;
+    identityMigrationPending: boolean;
 };
 
 let activeClaim: ActiveClaim | null = null;
@@ -21,7 +22,8 @@ function matchesClaimedProject(claim: ActiveClaim, project: ProjectStoreState): 
     return (
         claim.projectId === undefined ||
         project.projectId === claim.projectId ||
-        (!isCanonicalProjectId(claim.projectId) && isCanonicalProjectId(project.projectId))
+        (!isCanonicalProjectId(claim.projectId) && isCanonicalProjectId(project.projectId)) ||
+        (claim.identityMigrationPending && !isCanonicalProjectId(project.projectId))
     );
 }
 
@@ -68,6 +70,7 @@ export const retainedProjectTransition = {
             flags,
             projectId: project.projectId,
             createdAt: project.createdAt,
+            identityMigrationPending: Boolean(project.identityMigrationPending),
         };
         activeOwner = owner ?? null;
         projectStore.set({

@@ -100,7 +100,6 @@ async function executeTemplateBuildAndPersist(
     transaction: ProjectLoadTransaction,
     replaced: ReplacedProject
 ): Promise<boolean> {
-    retainedProjectTransition.commitAuthority();
     // Point of no return: the template owns the document now, so the
     // previous project's latched pedals can no longer be replayed. Above
     // this line `restoreAudioGraph` still puts the old graph back.

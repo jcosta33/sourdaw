@@ -60,7 +60,7 @@ const mocks = vi.hoisted(() => ({
     importCachedAudioBuffers: vi.fn<
         (input?: {
             shouldContinue?: () => boolean;
-        }) => Promise<{ cancel: () => void; publish: () => number | void; persist?: () => Promise<boolean> }>
+        }) => Promise<{ cancel: () => void; publish: () => number | void; persist?: () => Promise<boolean> } | null>
     >(() => Promise.resolve({ cancel: vi.fn(), publish: vi.fn() })),
     clearRuntimeCachedAudioBuffers: vi.fn(() => Promise.resolve()),
     resetAudioGraph: vi.fn(),
@@ -458,6 +458,46 @@ describe('loadProject', () => {
         expect(mocks.projectStoreSet.mock.invocationCallOrder[loadingCall]!).toBeLessThan(
             mocks.resetModuleStores.mock.invocationCallOrder[0]!
         );
+    });
+
+    it('adopts retained transition ownership after yielding prepare so an abort restores loading before the paused load settles', async () => {
+        const firstEntered = Promise.withResolvers<void>();
+        const firstGate = Promise.withResolvers<{ status: 'transport-active' }>();
+        const firstDirectory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'First Directory',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(() => {
+                firstEntered.resolve();
+                return firstGate.promise;
+            }),
+        };
+        const first = loadProject({ directory: firstDirectory, explicit: true });
+        await firstEntered.promise;
+        expect(projectStore.value).toMatchObject({ loading: true, initialized: true });
+
+        mocks.importCachedAudioBuffers.mockResolvedValueOnce(null);
+        const secondDirectory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Second Directory',
+            createdAt: 2,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        };
+        const second = loadProject({ directory: secondDirectory, explicit: true });
+
+        try {
+            await expect(second).resolves.toBe(false);
+            expect(projectStore.value).toMatchObject({ loading: false, initialized: true });
+        } finally {
+            firstGate.resolve({ status: 'transport-active' });
+            await expect(first).resolves.toBe(false);
+        }
     });
 
     it('lands on the launch screen without creating a document when persistence is empty', async () => {
@@ -1622,5 +1662,58 @@ describe('loadProject', () => {
             loading: false,
             initialized: true,
         });
+    });
+
+    it('captures retained transient flags when an overlapping directory load enters while an active claim is already loading', async () => {
+        const firstEntered = Promise.withResolvers<void>();
+        const firstGate = Promise.withResolvers<{ status: 'transport-active' }>();
+        const firstDirectory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'First Directory',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(() => {
+                firstEntered.resolve();
+                return firstGate.promise;
+            }),
+        };
+        const first = loadProject({
+            directory: firstDirectory,
+            transaction: runProjectLoadTransaction(),
+            explicit: true,
+        });
+        await firstEntered.promise;
+        expect(projectStore.value).toMatchObject({ loading: true, initialized: true });
+
+        const secondDirectory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Second Directory',
+            createdAt: 2,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(async () => {
+                const successor = runProjectLoadTransaction();
+                await successor.prepare();
+                successor.activate();
+                return { status: 'transport-active' as const };
+            }),
+        };
+        const second = loadProject({
+            directory: secondDirectory,
+            transaction: runProjectLoadTransaction(),
+            explicit: true,
+        });
+        try {
+            await vi.waitFor(() => expect(mocks.importCachedAudioBuffers).toHaveBeenCalledTimes(2));
+        } finally {
+            firstGate.resolve({ status: 'transport-active' });
+        }
+        await expect(first).resolves.toBe(false);
+        await expect(second).resolves.toBe(false);
+
+        expect(projectStore.value?.loading).toBe(false);
     });
 });

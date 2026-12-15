@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
     pickFiles: vi.fn<() => Promise<File[] | null>>(),
     notifyUser: vi.fn(),
     clearRuntimeCachedAudioBuffers: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    forgetProjectLatchedPedals: vi.fn(),
     importCachedAudioBuffers: vi.fn<
         () => Promise<{ cancel: () => void; publish: () => number; persist: () => Promise<boolean> } | null>
     >(() => Promise.resolve({ cancel: vi.fn(), publish: () => 0, persist: () => Promise.resolve(true) })),
@@ -22,7 +23,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     cancelPendingAudioBufferImport: vi.fn(),
     clearRuntimeCachedAudioBuffers: mocks.clearRuntimeCachedAudioBuffers,
     ensureAudioEngineInitialized: vi.fn().mockResolvedValue(undefined),
-    forgetProjectLatchedPedals: vi.fn(),
+    forgetProjectLatchedPedals: mocks.forgetProjectLatchedPedals,
     getAudioContext: vi.fn(() => ({})),
     importCachedAudioBuffers: mocks.importCachedAudioBuffers,
     resetAudioGraph: vi.fn(),
@@ -105,6 +106,7 @@ describe('overlapping failed newProject dirty tracking', () => {
         vi.clearAllMocks();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         mocks.clearRuntimeCachedAudioBuffers.mockImplementation(() => Promise.resolve());
+        mocks.forgetProjectLatchedPedals.mockImplementation(() => {});
         mocks.importCachedAudioBuffers.mockImplementation(() =>
             Promise.resolve({ cancel: vi.fn(), publish: () => 0, persist: () => Promise.resolve(true) })
         );
@@ -498,6 +500,140 @@ describe('overlapping failed newProject dirty tracking', () => {
             name: 'Retained Project',
             loading: false,
             initialized: true,
+        });
+    });
+
+    it('does not restore retained outgoing flags or dirty state after newProject commits authority and aborts before metadata rewrite', async () => {
+        projectStore.set({
+            ...projectStore.value!,
+            projectId: undefined,
+            dirty: false,
+        });
+        mocks.stopPlayback.mockImplementationOnce(() => {
+            tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+            return Promise.resolve();
+        });
+        mocks.forgetProjectLatchedPedals.mockImplementationOnce(() => {
+            throw new Error('forget latched pedals failed');
+        });
+
+        await expect(newProject('Broken New')).resolves.toBe(false);
+
+        await expect(createFromTemplate('pop-song', { shouldProceed: () => false })).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            loading: true,
+            dirty: false,
+        });
+    });
+
+    it('does not restore retained outgoing flags or dirty state after createFromTemplate commits authority and aborts before metadata rewrite', async () => {
+        projectStore.set({
+            ...projectStore.value!,
+            projectId: undefined,
+            dirty: false,
+        });
+        const olderEntered = Promise.withResolvers<void>();
+        const olderShutdown = Promise.withResolvers<void>();
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => {
+                olderEntered.resolve();
+                return olderShutdown.promise;
+            },
+        });
+        const first = newProject('First New');
+        await olderEntered.promise;
+        expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+        tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+        expect(projectStore.value?.dirty).toBe(false);
+
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => Promise.resolve(),
+        });
+
+        await expect(createFromTemplate('pop-song')).resolves.toBe(false);
+
+        olderShutdown.resolve();
+        await expect(first).resolves.toBe(false);
+
+        await expect(createFromTemplate('pop-song', { shouldProceed: () => false })).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            loading: true,
+            dirty: false,
+        });
+    });
+
+    it('does not restore retained outgoing flags or dirty state after switchToDirectoryDocument commits authority and fails before metadata rewrite', async () => {
+        const finalize = vi.fn(() => Promise.resolve('finalized' as const));
+        let keepGoing = true;
+        const directory: PreparedProjectDirectoryRead = {
+            projectId: 'dir-project-commit-authority',
+            projectName: 'Directory Project',
+            createdAt: 3456,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map(),
+            commitDocument: vi.fn((input) => {
+                tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+        mocks.clearRuntimeCachedAudioBuffers.mockImplementationOnce(() => {
+            keepGoing = false;
+            return Promise.reject(new Error('clear buffers failed'));
+        });
+
+        await expect(
+            loadProject({
+                directory,
+                transaction: runProjectLoadTransaction(),
+                explicit: true,
+                shouldContinue: () => keepGoing,
+            })
+        ).resolves.toBe(false);
+
+        await expect(createFromTemplate('pop-song', { shouldProceed: () => false })).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            loading: true,
+            dirty: false,
+        });
+    });
+
+    it('does not restore retained outgoing flags or dirty state when commitDocument throws after calling onAuthorityReplaced', async () => {
+        let keepGoing = true;
+        const directory: PreparedProjectDirectoryRead = {
+            projectId: 'dir-project-post-authority-throw',
+            projectName: 'Directory Project',
+            createdAt: 4567,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map(),
+            commitDocument: vi.fn((input) => {
+                tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+                input?.onAuthorityReplaced?.();
+                keepGoing = false;
+                return Promise.reject(new Error('commitDocument failed after authority switch'));
+            }),
+        };
+
+        await expect(
+            loadProject({
+                directory,
+                transaction: runProjectLoadTransaction(),
+                explicit: true,
+                shouldContinue: () => keepGoing,
+            })
+        ).resolves.toBe(false);
+
+        await expect(createFromTemplate('pop-song', { shouldProceed: () => false })).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({
+            loading: true,
+            dirty: false,
         });
     });
 });

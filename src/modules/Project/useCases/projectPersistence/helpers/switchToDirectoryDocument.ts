@@ -286,7 +286,6 @@ export async function switchToDirectoryDocument({
             throw new Error(`[loadProject] Project directory replacement refused (${reset.reason})`);
         }
         state.replaced = reset;
-        retainedProjectTransition.commitAuthority();
         forgetProjectLatchedPedals();
         return { status: 'replaced', replaced: reset, loadingSetByThisLoad: state.loadingSetByThisLoad };
     } catch (error) {

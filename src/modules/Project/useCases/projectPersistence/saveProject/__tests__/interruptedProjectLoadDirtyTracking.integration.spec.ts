@@ -336,6 +336,7 @@ vi.mock('../../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: mockSetAutoS
 vi.mock('../../helpers/stopActiveAutoSave', () => ({ stopActiveAutoSave: mockStopActiveAutoSave }));
 
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { persistCrdtProject } from '#/modules/CrdtDocument/useCases';
 
 import { isCanonicalProjectId } from '../../../../models/ProjectData';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
@@ -1010,6 +1011,50 @@ describe('interrupted project load dirty tracking', () => {
             editTheArrangement();
 
             expect(projectStore.value?.dirty).toBe(true);
+        });
+
+        it('keeps an active claim matched when identity migration rolls back from a pending canonical projectId before abort', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            projectStore.set({
+                ...projectStore.value!,
+                projectId: 'not-a-uuid',
+                dirty: false,
+            });
+            const persistGate = Promise.withResolvers<void>();
+            vi.mocked(persistCrdtProject).mockImplementationOnce(() => persistGate.promise);
+
+            const migration = migrateActiveProjectIdentity();
+            await vi.waitFor(() => expect(persistCrdtProject).toHaveBeenCalledOnce());
+            expect(isCanonicalProjectId(projectStore.value?.projectId)).toBe(true);
+            expect(projectStore.value?.identityMigrationPending).toBe(true);
+
+            const resetGate = Promise.withResolvers<{ status: 'refused'; reason: 'not-ready' }>();
+            mockResetCrdtProject.mockImplementationOnce(() => resetGate.promise);
+            const replacement = replaceWithIncomingProject();
+            await vi.waitFor(() => expect(mockResetCrdtProject).toHaveBeenCalledOnce());
+
+            persistGate.reject(new Error('persist failed'));
+            await expect(migration).rejects.toThrow('persist failed');
+            expect(projectStore.value).toMatchObject({
+                projectId: 'not-a-uuid',
+                identityMigrationPending: false,
+                loading: true,
+            });
+
+            editTheArrangement();
+            expect(projectStore.value?.dirty).toBe(false);
+
+            resetGate.resolve({ status: 'refused', reason: 'not-ready' });
+            const aborted = await replacement;
+
+            expect(aborted.status).toBe('aborted');
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                projectId: 'not-a-uuid',
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
         });
 
         it('does not leave the incoming project dirty when the replacement completes', async () => {
