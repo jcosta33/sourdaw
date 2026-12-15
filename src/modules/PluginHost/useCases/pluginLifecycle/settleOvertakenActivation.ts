@@ -8,6 +8,7 @@ import {
     externalPluginActivationTasks,
     overtakenExternalPluginActivations,
     type ExternalPluginActivationResult,
+    type HostedAdoptionWitness,
     type OvertakenExternalPluginActivation,
 } from './externalPluginActivationTasks';
 import { releaseConsumedCarry } from './releaseConsumedCarry';
@@ -45,6 +46,7 @@ function settleAcceptedCarry(
 type OvertakenSettlement = Readonly<{
     /** The instance an overtaken load left unpublished, for this activation to go on with. */
     heldInstance: PluginInstance | null;
+    adoptedFor?: HostedAdoptionWitness;
     /** A published instance the overtaken activation applied no state to. */
     chunkUnapplied: boolean;
 }>;
@@ -69,5 +71,5 @@ export function settleOvertakenActivation(instanceId: string): OvertakenSettleme
     if (overtaken.instance === null) {
         dropUnpublishedLoad(instanceId);
     }
-    return { heldInstance: overtaken.instance, chunkUnapplied: false };
+    return { heldInstance: overtaken.instance, adoptedFor: overtaken.adoptedFor, chunkUnapplied: false };
 }

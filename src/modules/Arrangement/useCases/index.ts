@@ -5,6 +5,7 @@
 
 export { addTrack } from './addTrack';
 export { setArrangementEventBus } from './arrangementEventBus';
+export { hostedPluginProjectIdentity } from './hostedPluginProjectIdentity';
 export { createTrack } from './createTrack';
 export { normalizeTrack } from './normalizeTrack';
 export { nextDefaultTrackName } from './nextDefaultTrackName';

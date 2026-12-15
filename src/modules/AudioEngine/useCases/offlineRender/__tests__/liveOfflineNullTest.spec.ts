@@ -170,6 +170,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
+
 import faderParity from '../../../../../../crates/sourdaw-native/tests/fixtures/fader_parity.json';
 import {
     type AudioGraphCommand,
@@ -180,6 +182,7 @@ import { type Device } from '../../../models/TrackViewTypes';
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { type NativeGraphWireBatch } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
+import { createEngineDeviceCollaborators } from '../../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { engineDeviceCollaborators } from '../../engineDeviceCollaborators';
 
@@ -231,6 +234,12 @@ type TrackFixture = {
     muted: boolean;
     devices: Device[];
 };
+
+function makeEngineCollaborators() {
+    const slot = createEngineDeviceCollaborators(matchesFaustModule);
+    slot.setUseCaseCollaborators(engineDeviceCollaborators);
+    return slot.collaborators;
+}
 
 function device(input: {
     id: string;
@@ -376,7 +385,7 @@ async function renderLive(fixture: TrackFixture, options: RenderOptions = {}): P
         getSendsForTrack: () => [],
         pendingDevicePromises: new Set<Promise<unknown>>(),
         readinessDiagnostics: createDeviceReadinessDiagnostics(),
-        collaborators: engineDeviceCollaborators,
+        collaborators: makeEngineCollaborators(),
     });
 
     for (const entry of fixture.devices) {

@@ -216,9 +216,10 @@ describe('desktopBridge', () => {
         it('should order load_plugin as (plugin_id, instance_id) — the transposition nothing downstream rejects', async () => {
             const bridge = installBridge();
 
-            await desktopInvoke('load_plugin', { instanceId: 'inst-1', pluginId: 'plug-1' });
+            const reload = { projectId: 'project', deviceId: 'device', savedStateSha256: 'digest' };
+            await desktopInvoke('load_plugin', { instanceId: 'inst-1', reload, pluginId: 'plug-1' });
 
-            expect(bridge.invoke).toHaveBeenCalledWith('load_plugin', ['plug-1', 'inst-1']);
+            expect(bridge.invoke).toHaveBeenCalledWith('load_plugin', ['plug-1', 'inst-1', reload]);
         });
 
         it('should send a zero-argument command as an empty array', async () => {

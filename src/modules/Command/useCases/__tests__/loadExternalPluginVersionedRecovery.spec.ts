@@ -4,7 +4,13 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { createTrack, getArrangementHandlers, getTrackStoreState, setTrackState } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    getTrackStoreState,
+    hostedPluginProjectIdentity,
+    setTrackState,
+} from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     activateExternalPlugin,
@@ -85,6 +91,7 @@ describe('loadExternalPlugin versioned recovery', () => {
     });
 
     it('rebuilds a failed attachment from project truth with the stable persisted instance id', async () => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         const persistedDevice = {
             id: 'device-external-stable',
             name: 'External Compressor',

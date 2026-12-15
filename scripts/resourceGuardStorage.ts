@@ -306,6 +306,7 @@ export function reclaimGuardStorage(input: {
     sourceClaim?: StorageClaim;
     // Called once the payload sits under its claim, so a caller whose proof then fails knows where it is.
     onMoved?: (claim: StorageClaim) => void;
+    onRemoved?: () => void;
 }): boolean {
     const owner = parseOwner(input.owner, input.owner.token);
     if (!uuidPattern.test(input.owner.token) || owner === undefined || parseIdentity(input.reclaimer) === undefined) {
@@ -367,6 +368,7 @@ export function reclaimGuardStorage(input: {
     }
     // Keep claim.json outside the recursively deleted payload until deletion has completed.
     rmSync(payload, { recursive: true });
+    input.onRemoved?.();
     removeEmptyClaim(path, claim);
     return true;
 }
@@ -445,6 +447,7 @@ export function createGuardStorage(input: {
     release: (treeStopped: boolean) => Promise<boolean>;
     // Where the payload is now: its own path, or under the claim a partly failed release left it in.
     payloadPath: () => string;
+    evidence: () => { owner: StorageOwner; removed: boolean };
 } {
     if (!uuidPattern.test(input.token) || parseIdentity(input.owner) === undefined) {
         throw new Error('guard storage requires a valid token and supervisor identity');
@@ -464,19 +467,17 @@ export function createGuardStorage(input: {
         tracked: [],
     };
     writeStorageOwner(path, owner);
-    const localReleaseAllowed = (payload: string) => {
-        if (input.ports.localReleaseAllowed !== undefined) {
-            return input.ports.localReleaseAllowed(owner, tempDirectory, join(payload, 'tmp'));
-        }
-        return input.ports.sessionState(owner, tempDirectory, join(payload, 'tmp')) === 'dead';
-    };
+    let verifiedOwner: StorageOwner = owner;
     let claimed: StorageClaim | undefined;
+    let observedRemoval = false;
     return {
+        evidence: () => ({ owner: verifiedOwner, removed: observedRemoval }),
         tempDirectory,
         payloadPath: () => (claimed === undefined ? path : join(input.root, '.claims', claimed.token, input.token)),
         markSpawning: () => {
             owner = { ...owner, phase: 'spawning' };
             writeStorageOwner(path, owner);
+            verifiedOwner = owner;
         },
         recordProcesses: (child, tracked) => {
             const nextOwner: StorageOwner = {
@@ -489,6 +490,7 @@ export function createGuardStorage(input: {
             }
             owner = nextOwner;
             writeStorageOwner(path, owner);
+            verifiedOwner = owner;
         },
         release: (treeStopped) => {
             if (!treeStopped) {
@@ -496,19 +498,26 @@ export function createGuardStorage(input: {
             }
             // Callers `.catch()` the release, so a failed reclaim must reject rather than throw.
             return new Promise((resolve) => {
-                resolve(
-                    reclaimGuardStorage({
-                        root: input.root,
-                        owner,
-                        reclaimer: input.owner,
-                        // A retry resumes from the claim an earlier attempt moved the payload into.
-                        sourceClaim: claimed,
-                        onMoved: (claim) => {
-                            claimed = claim;
-                        },
-                        canRemove: (payload) => treeStopped && localReleaseAllowed(payload),
-                    })
-                );
+                const removed = reclaimGuardStorage({
+                    root: input.root,
+                    owner,
+                    reclaimer: input.owner,
+                    // A retry resumes from the claim an earlier attempt moved the payload into.
+                    sourceClaim: claimed,
+                    onRemoved: () => {
+                        observedRemoval = true;
+                    },
+                    onMoved: (claim) => {
+                        claimed = claim;
+                    },
+                    canRemove: (payload) => {
+                        if (input.ports.localReleaseAllowed !== undefined) {
+                            return input.ports.localReleaseAllowed(owner, tempDirectory, join(payload, 'tmp'));
+                        }
+                        return input.ports.sessionState(owner, tempDirectory, join(payload, 'tmp')) === 'dead';
+                    },
+                });
+                resolve(removed);
             });
         },
     };

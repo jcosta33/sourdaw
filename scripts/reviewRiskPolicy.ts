@@ -167,6 +167,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/findingLineage.ts',
     'scripts/gitAncestry.ts',
     'scripts/githubAppIdentity.ts',
+    'scripts/guardFailureReceipt.ts',
     'scripts/guardRecoveryProof.ts',
     'scripts/isolatedGitTransport.ts',
     'scripts/laneActivity.ts',

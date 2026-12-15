@@ -744,6 +744,40 @@ describe('check-dependency-boundaries', () => {
     });
 
     it.each([
+        [
+            'hosted controls',
+            'src/modules/AudioEngine/engine/hostedPluginControls.ts',
+            'src/modules/PluginHost/useCases/index.ts',
+            true,
+        ],
+        [
+            'registry',
+            'src/modules/AudioEngine/engine/wasmDeviceRegistry.ts',
+            'src/modules/PluginHost/useCases/index.ts',
+            true,
+        ],
+        [
+            'foreign contract',
+            'src/modules/AudioEngine/engine/TrackNode.ts',
+            'src/modules/Arrangement/events/index.ts',
+            false,
+        ],
+        [
+            'use-case assembly',
+            'src/modules/AudioEngine/useCases/engineDeviceCollaborators.ts',
+            'src/modules/PluginHost/useCases/index.ts',
+            false,
+        ],
+    ])('enforces the AudioEngine runtime PluginHost boundary for %s', (_name, from, to, forbidden) => {
+        for (const [config, dependencyTypes, ruleName] of [
+            [mainConfig, ALIASED_VALUE_EDGE, 'audio-engine-no-plugin-host-usecases'],
+            [typeConfig, ALIASED_TYPE_EDGE, 'audio-engine-no-plugin-host-usecases-type-only'],
+        ] as const) {
+            expect(rulesReportingEdge(config, { from, to, dependencyTypes }).includes(ruleName)).toBe(forbidden);
+        }
+    });
+
+    it.each([
         ['main', mainConfig],
         ['types', typeConfig],
         ['tests', testConfig],

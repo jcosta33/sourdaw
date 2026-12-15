@@ -2,10 +2,12 @@ import { logger } from '#/infra/logger/appLogger';
 import { hostsPadOutputs, nativeLiveGraphSessionSplice, reportLatency } from '#/modules/AudioEngine/useCases';
 import { activateExternalPlugin, findSupportedPlugin } from '#/modules/PluginHost/useCases';
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
-import { type Device } from '../../stores/trackStore';
+import { type Device, type Track } from '../../stores/trackStore';
 import { addTrack } from '../../useCases/addTrack';
+import { captureHostedPluginReloadIdentity } from '../../useCases/captureHostedPluginReloadIdentity';
 import { addExternalDevice } from '../../useCases/device/addExternalDevice';
 import { applyDeviceChainRuntimeDelta } from '../../useCases/device/applyDeviceChainRuntimeDelta';
 import {
@@ -13,6 +15,7 @@ import {
     type RuntimeDeviceDeltaPostCommitError,
 } from '../../useCases/device/runtimeDeviceDeltaPostCommit';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { hostedPluginProjectIdentity } from '../../useCases/hostedPluginProjectIdentity';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 function isCommittedExternalDeviceStillAuthoritative(trackId: string, committedDevice: Device): boolean {
@@ -42,6 +45,84 @@ function spliceIntoRollingNativeGraph(instanceId: string): void {
     void nativeLiveGraphSessionSplice({ instanceId }).catch((error: unknown) => {
         logger.warn(`[Arrangement] splicing ${instanceId} into the rolling native graph failed: ${String(error)}`);
     });
+}
+
+function createPluginRuntimeEffect(
+    committedBefore: Track,
+    committedDevice: Device,
+    projectId: string | undefined,
+    context?: HandlerValidationContext
+): () => Promise<void> {
+    const committedTrackId = committedBefore.id;
+    const after = { ...committedBefore, devices: [...committedBefore.devices, committedDevice] };
+    const externalPluginId = committedDevice.externalPluginId;
+    const externalInstanceId = committedDevice.externalInstanceId;
+    let postCommitFailure: RuntimeDeviceDeltaPostCommitError | undefined;
+    let runtimeDeltaApplied = false;
+    let pluginActivationSettled = false;
+    function admitRuntimeDeviceDelta(): boolean {
+        if (postCommitFailure) {
+            throw postCommitFailure;
+        }
+        if (runtimeDeltaApplied) {
+            return true;
+        }
+        const result = applyDeviceChainRuntimeDelta({
+            before: committedBefore,
+            after,
+            operation: 'add-device',
+            batchContext: context,
+        });
+        // A later action in this commit may have removed the host track.
+        // Its retired strip cannot receive a new native plugin instance.
+        if (result.acceptance === 'superseded' && result.application === 'not-applied') {
+            return false;
+        }
+        if (result.acceptance !== 'superseded') {
+            const runtimeFailure = getRuntimeDeviceDeltaPostCommitFailure(result);
+            if (runtimeFailure) {
+                postCommitFailure = runtimeFailure;
+                throw postCommitFailure;
+            }
+        }
+        runtimeDeltaApplied = true;
+        return true;
+    }
+
+    async function applyRuntimeEffect(): Promise<void> {
+        if (!admitRuntimeDeviceDelta() || pluginActivationSettled) {
+            return;
+        }
+        if (!externalPluginId || !externalInstanceId) {
+            throw new Error(
+                `External device ${committedDevice.id} is missing its plugin host identity after project commit`
+            );
+        }
+        if (
+            (projectId !== undefined && projectId !== hostedPluginProjectIdentity.read()) ||
+            !isCommittedExternalDeviceStillAuthoritative(committedTrackId, committedDevice)
+        ) {
+            pluginActivationSettled = true;
+            return;
+        }
+        const reloadIdentity = captureHostedPluginReloadIdentity(projectId, committedTrackId, committedDevice);
+        const activation = await activateExternalPlugin({
+            pluginId: externalPluginId,
+            instanceId: externalInstanceId,
+            reloadIdentity,
+            onLatencyMs: (latencyMs) => reportLatency(committedDevice.id, latencyMs),
+        });
+        if (activation.status === 'failed') {
+            throw new Error(activation.reason);
+        }
+        // The chain delta above ran before this instance existed, so a
+        // rolling native session built the strip with no body for this
+        // device. Only now can it be spliced in; parked, the next play's
+        // topology batch does it instead and this exits at once (#3575).
+        spliceIntoRollingNativeGraph(externalInstanceId);
+        pluginActivationSettled = true;
+    }
+    return applyRuntimeEffect;
 }
 
 export const handleLoadExternalPlugin = createHandler<'loadExternalPlugin'>({
@@ -79,69 +160,8 @@ export const handleLoadExternalPlugin = createHandler<'loadExternalPlugin'>({
             return toHandlerExecutionResult(didWrite);
         }
 
-        const committedBefore = before;
-        const committedDevice = device;
-        const after = { ...committedBefore, devices: [...committedBefore.devices, committedDevice] };
-        const externalPluginId = committedDevice.externalPluginId;
-        const externalInstanceId = committedDevice.externalInstanceId;
-        let postCommitFailure: RuntimeDeviceDeltaPostCommitError | undefined;
-        let runtimeDeltaApplied = false;
-        let pluginActivationSettled = false;
-        async function applyRuntimeEffect(): Promise<void> {
-            if (postCommitFailure) {
-                throw postCommitFailure;
-            }
-            if (!runtimeDeltaApplied) {
-                const result = applyDeviceChainRuntimeDelta({
-                    before: committedBefore,
-                    after,
-                    operation: 'add-device',
-                    batchContext: context,
-                });
-                // A later action in this same commit removed the host track.
-                // The chain delta is void, and so is the plugin activation
-                // below: activating a native instance onto a strip that is
-                // being torn down would leak the instance.
-                if (result.acceptance === 'superseded' && result.application === 'not-applied') {
-                    return;
-                }
-                if (result.acceptance !== 'superseded') {
-                    const runtimeFailure = getRuntimeDeviceDeltaPostCommitFailure(result);
-                    if (runtimeFailure) {
-                        postCommitFailure = runtimeFailure;
-                        throw postCommitFailure;
-                    }
-                }
-                runtimeDeltaApplied = true;
-            }
-            if (pluginActivationSettled) {
-                return;
-            }
-            if (!externalPluginId || !externalInstanceId) {
-                throw new Error(
-                    `External device ${committedDevice.id} is missing its plugin host identity after project commit`
-                );
-            }
-            if (!isCommittedExternalDeviceStillAuthoritative(committedTrackId, committedDevice)) {
-                pluginActivationSettled = true;
-                return;
-            }
-            const activation = await activateExternalPlugin({
-                pluginId: externalPluginId,
-                instanceId: externalInstanceId,
-                onLatencyMs: (latencyMs) => reportLatency(committedDevice.id, latencyMs),
-            });
-            if (activation.status === 'failed') {
-                throw new Error(activation.reason);
-            }
-            // The chain delta above ran before this instance existed, so a
-            // rolling native session built the strip with no body for this
-            // device. Only now can it be spliced in; parked, the next play's
-            // topology batch does it instead and this exits at once (#3575).
-            spliceIntoRollingNativeGraph(externalInstanceId);
-            pluginActivationSettled = true;
-        }
-
+        const projectId = hostedPluginProjectIdentity.read();
+        const applyRuntimeEffect = createPluginRuntimeEffect(before, device, projectId, context);
         return {
             status: 'written' as const,
             afterCommit: applyRuntimeEffect,

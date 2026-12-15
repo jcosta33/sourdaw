@@ -7,7 +7,6 @@ import {
 import { projectCommittedGroove, shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
 import { isBeatInEnabledClipLoopWindow, resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
-import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import { lowerBoundMidiNoteEnd, lowerBoundMidiNoteStart } from '../../services/midiNoteBounds';
 import {
@@ -19,6 +18,7 @@ import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
 import { processLiveYeastTrackBlock, type LiveYeastIteration, type LiveYeastNote } from './processLiveYeastTrackBlock';
 import { resolveRawClipYeastPasses } from './resolveRawClipYeastPasses';
+import { trackMidiFxWindow } from './trackMidiFxPassCache';
 import { addYeastLoopPhaseCandidates } from './yeastLoopPhaseIndex';
 
 import type { trackStore } from '#/modules/Arrangement/stores';
@@ -157,16 +157,24 @@ function prepareFrozenYeastPassNotes(
     track: SchedulerTrack,
     clip: ReturnType<typeof resolveMidiWindowClips>[number],
     midiState: MidiStoreState,
-    pass: { notes: readonly ScheduledMidiNote[]; absoluteOccurrenceIndex: number; startBeat: number }
+    pass: {
+        midiFxWindow: ReturnType<typeof trackMidiFxWindow>;
+        notes: readonly ScheduledMidiNote[];
+        absoluteOccurrenceIndex: number;
+        relativeOccurrenceIndex: number;
+        startBeat: number;
+    }
 ): ScheduledMidiNote[] {
-    return applyTrackMidiFx({
-        midiFx: track.midiFx,
-        notes: pass.notes,
-        clip,
-        projectProbabilitySeed: midiState.probabilitySeed,
-        absoluteOccurrenceIndex: pass.absoluteOccurrenceIndex,
-        selectProbability: shouldPlayMidiEvent,
-    }).map((note) => ({ ...note, startBeat: note.startBeat - pass.startBeat }));
+    return pass
+        .midiFxWindow({
+            track,
+            clip,
+            midiState,
+            notes: pass.notes,
+            absoluteOccurrenceIndex: pass.absoluteOccurrenceIndex,
+            relativeOccurrenceIndex: pass.relativeOccurrenceIndex,
+        })
+        .map((note) => ({ ...note, startBeat: note.startBeat - pass.startBeat }));
 }
 
 function prepareFrozenClipYeastIterations(
@@ -179,6 +187,7 @@ function prepareFrozenClipYeastIterations(
     isCurrent: () => boolean,
     liveYeastIterations: LiveYeastIteration[]
 ): string | null | undefined {
+    const midiFxWindow = trackMidiFxWindow(fromBeat, toBeat);
     const frozenSource = clip.midiTakeSource;
     if (!frozenSource) {
         return undefined;
@@ -214,19 +223,23 @@ function prepareFrozenClipYeastIterations(
         if (!window) {
             throw new Error('Invalid frozen MIDI take window');
         }
-        const passStart = repeat.startBeat;
         const passEnd = Math.min(repeat.endBeat, clip.endBeat);
-        const isActive = passStart < toBeat && passEnd > fromBeat;
+        const isActive = repeat.startBeat < toBeat && passEnd > fromBeat;
         if (!isActive && window.notes.length === 0) {
             continue;
         }
         const routeId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
-        const pass = { notes: window.notes, absoluteOccurrenceIndex, startBeat: passStart };
-        const sourceNotes = prepareFrozenYeastPassNotes(track, clip, midiState, pass);
+        const sourceNotes = prepareFrozenYeastPassNotes(track, clip, midiState, {
+            midiFxWindow,
+            notes: window.notes,
+            absoluteOccurrenceIndex,
+            relativeOccurrenceIndex: repeat.absoluteOccurrenceIndex,
+            startBeat: repeat.startBeat,
+        });
         const descriptor = {
             routeId,
             clipId: frozenSource.sourceClipId,
-            iterationStartBeat: passStart,
+            iterationStartBeat: repeat.startBeat,
             iterationEndBeat: passEnd,
             midiOffsetBeats: 0,
             loopEnabled: false,
@@ -257,6 +270,7 @@ function prepareRawClipYeastIterations(
     isCurrent: () => boolean,
     liveYeastIterations: LiveYeastIteration[]
 ): string | null | undefined {
+    const midiFxWindow = trackMidiFxWindow(fromBeat, toBeat);
     let activeYeastCarrierRouteId: string | undefined;
     const sourceNotes = selectMidiNotesForRecordingPass(
         midiState.notesByClipId[clip.id] ?? [],
@@ -279,13 +293,12 @@ function prepareRawClipYeastIterations(
         const routeId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
         // The chain runs over the whole pass, not the window's candidates, so a chord arpeggiates the same
         // whichever window reaches it.
-        const passNotes = applyTrackMidiFx({
-            midiFx: track.midiFx,
-            notes: sourceNotes,
+        const passNotes = midiFxWindow({
+            track,
             clip,
-            projectProbabilitySeed: midiState.probabilitySeed,
+            midiState,
+            notes: sourceNotes,
             absoluteOccurrenceIndex,
-            selectProbability: shouldPlayMidiEvent,
         });
         const candidateNotes = selectYeastNotesForSchedulerWindow({
             notes: passNotes,

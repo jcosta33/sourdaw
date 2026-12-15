@@ -109,6 +109,17 @@ For wasm-bindgen DSP, slice arguments allocate and copy in generated glue even w
 
 **Enforced by:** review only.
 
+### 11. Derived PCM needs an owner-scoped identity
+
+When publishing derived PCM to shared storage, bind its identity to the project owner, full source
+references, and effective edit inputs. Equivalent replay must derive the same identity. A different
+owner or edit must not overwrite an earlier render needed by Undo or a saved project. See the
+[bounce identity probe](../review-stances/asset-cache-publication.md) for executable evidence.
+
+**Why:** cache and durable storage outlive individual project and history transitions.
+
+**Enforced by:** review only.
+
 ## Out of scope
 
 Native plugin host isolation beyond the shared RT rules — see `plugin-hosting`.

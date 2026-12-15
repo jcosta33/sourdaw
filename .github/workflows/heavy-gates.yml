@@ -107,8 +107,10 @@ jobs:
           printf '### End-to-end shard %s failed\n\n' "$SHARD" >> "$GITHUB_STEP_SUMMARY"
           printf 'Inspect the `Run shard` step log for raw failure output.\n' >> "$GITHUB_STEP_SUMMARY"
 
+      # The uploader watchdog can leave an in-flight request running after five minutes.
       - name: Upload blob report
         if: ${{ !cancelled() }}
+        timeout-minutes: 7
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-blob-${{ matrix.id }}

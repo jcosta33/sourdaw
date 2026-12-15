@@ -23,6 +23,7 @@ import {
 import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { trackTemplateCache } from '../../../useCases/trackTemplate';
 import { handleLoadTrackTemplate } from '../handleLoadTrackTemplate';
 
@@ -183,6 +184,7 @@ describe('loadTrackTemplate undo/redo integration', () => {
     });
 
     function installHostedTemplate(): void {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         trackTemplateCache.templates = [
             {
                 id: 'tmpl-hosted',

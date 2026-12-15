@@ -49,6 +49,7 @@ import {
 import { APPLY_GRAPH_COMMANDS, EXPOSED_COMMANDS, RETIRE_NATIVE_ENGINE, SCAN_PLUGINS } from './commands.js';
 import { createScopedNativeAddon } from './createScopedNativeAddon.js';
 import { createCommandStream, createEventForwarder } from './events.js';
+import { createHostedPluginDocument } from './hostedPluginDocument.js';
 import {
     bindMainWindowOwnerTeardown,
     destroyCrashedMainWindow,
@@ -167,6 +168,14 @@ let destroyMainWindowAfterEditorsDetach: ((force?: boolean) => Promise<boolean>)
 let closeSessionQuiescedWindow: BrowserWindow | undefined;
 let rendererStartupComplete = false;
 const rendererSessionLifecycle = createRendererSessionLifecycle();
+const hostedPluginDocument = createHostedPluginDocument((windowId, documentId) => {
+    const host = nativeHost;
+    if (typeof host?.setHostedPluginDocument !== 'function') {
+        return false;
+    }
+    host.setHostedPluginDocument(windowId, documentId);
+    return true;
+});
 const rendererSessionQuiescer = createRendererSessionQuiescer(
     RENDERER_SESSION_QUIESCE_CHANNEL,
     RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL
@@ -182,7 +191,9 @@ const createAndActivateWindow = (): BrowserWindow => {
     closeSessionQuiescedWindow = undefined;
     const window = createWindow();
     mainWindow = window;
+    hostedPluginDocument.beginWindow(window);
     nativeMenuActionDispatcher.registerWindow(window);
+    void window.loadURL(entryUrl);
     return window;
 };
 
@@ -415,7 +426,10 @@ const createWindow = (): BrowserWindow => {
     const window = new BrowserWindow(windowOptions);
 
     window.once('ready-to-show', () => window.show());
-    window.once('closed', () => rendererSessionQuiescer.finalize(window));
+    window.once('closed', () => {
+        hostedPluginDocument.endWindow(window);
+        rendererSessionQuiescer.finalize(window);
+    });
     // The frameless chrome's maximize button mirrors the native state; each
     // window reports its own transitions so a recreated window is wired fresh.
     window.on('maximize', () => window.webContents.send(WINDOW_MAXIMIZED_CHANGED_CHANNEL, true));
@@ -471,10 +485,10 @@ const createWindow = (): BrowserWindow => {
     // `did-frame-navigate`, same-document ones through `did-navigate-in-page`.
     window.webContents.on('did-navigate', (_event, url, httpResponseCode, httpStatusText) => {
         if (isRendererReplacingNavigation({ url, httpResponseCode, httpStatusText })) {
+            hostedPluginDocument.commitDocument(window);
             nativeHost?.beginRendererSession();
         }
     });
-    void window.loadURL(entryUrl);
     destroyMainWindowAfterEditorsDetach = bindMainWindowOwnerTeardown(
         window,
         pluginWindowHost,
@@ -771,6 +785,7 @@ const startNativeSurface = (): void => {
         isTrustedFrameUrl: isAllowedFrameUrl,
         createStream: (streamId) => createCommandStream({ streamId, target: rendererTarget, channel: STREAM_CHANNEL }),
         acceptsCommand: pluginCommandAdmission.acceptsCommand,
+        captureHostedDocument: hostedPluginDocument.capture,
         // Power-save policy (#2165), by command name only. The engine has had
         // no dedicated start command since #1984: `apply_graph_commands` is its
         // lazy bootstrap, and a batch it fulfilled means a running engine with a

@@ -1126,7 +1126,7 @@ export class TrackNode {
         }
 
         const { context } = this.deps;
-        const descriptor = findReleasedWasmDescriptor(deviceType);
+        const descriptor = findReleasedWasmDescriptor(deviceType, this.deps.collaborators.isFaustModule);
         const readinessToken = this.deps.readinessDiagnostics.begin({
             deviceId,
             deviceType,
@@ -1179,7 +1179,7 @@ export class TrackNode {
                 this.failDeviceConstruction(readinessToken, error);
             }
             const hostedControls = externalInstanceId
-                ? createHostedPluginControls(externalInstanceId)
+                ? createHostedPluginControls(externalInstanceId, this.deps.collaborators)
                 : NO_HOSTED_PLUGIN_CONTROLS;
             // One report per name: a refused write arrives from the scheduler's
             // tick grid, so logging every occurrence would bury the session log

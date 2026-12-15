@@ -103,6 +103,21 @@ export function frozenMidiTakeRepeatAt(
 }
 
 /**
+ * The source beat read at `timelineBeat` on pass 0 of a frozen MIDI take:
+ * `timelineBeat - (source.phaseHeadBeat - source.sourceEntryBeat)`.
+ *
+ * Matches `projectFrozenMidiTakeWindow`'s `beatOffset` subtraction bit-for-bit
+ * so non-dyadic beats (e.g. triplets) never drift by ULPs across callers.
+ */
+export function frozenMidiTakeSourceBeat(
+    source: FrozenMidiTakeSource,
+    timelineBeat: number,
+    passHeadBeat: number = source.phaseHeadBeat
+): number {
+    return timelineBeat - (passHeadBeat - source.sourceEntryBeat);
+}
+
+/**
  * The beat a frozen take counts its loop occurrences from: the media origin
  * live comp playback counted it from when it was captured, carried with the
  * pass head through every split and Delete Time since. A source captured

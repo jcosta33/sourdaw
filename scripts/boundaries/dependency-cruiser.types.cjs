@@ -45,6 +45,7 @@ const TYPE_ONLY_RULE_NAMES = new Set([
     'module-runtime-no-worker-imports',
     'workers-no-app-helper-or-desktop-ipc',
     'engine-no-own-application-layers',
+    'audio-engine-no-plugin-host-usecases',
     'react-only-in-presentation',
     'react-dom-only-in-presentation',
     'desktop-ipc-only-in-repositories',

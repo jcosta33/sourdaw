@@ -297,7 +297,7 @@ function buildQualityPattern(): QualityPattern {
     );
     // The words of the move stand between "from" and the quality: "from getting muddy", "from losing the punch".
     const prevented = new RegExp(
-        String.raw`${PREVENTING_VERB}\s+${PREVENTED_QUALITY_OBJECT}\s+${FROM}(?:\s+${QUALITY_OBJECT_WORD}){1,2}?\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}`,
+        String.raw`${PREVENTING_VERB}\s+(?=\S)${PREVENTED_QUALITY_OBJECT}\s+${FROM}(?:\s+${QUALITY_OBJECT_WORD}){1,2}?\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}`,
         'dgiu'
     );
     const continuation = new RegExp(

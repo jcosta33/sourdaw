@@ -35,6 +35,9 @@ import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 export const OPEN_LANE_USAGE =
     'usage: pnpm lane:open [issue-number] [slug] --type <type> --model <model> [--stack-on <absolute-parent-lane>] [--path <absolute-checkout-path>]';
 
+export const FIRST_INSTALL_COMMAND =
+    'node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile';
+
 const DEFAULT_LANE_SLUG = 'work';
 
 export const AUTHOR_MODEL_PATTERN = /^(?=.*\d|.*-(?:flash|mini|pro|air|codex|thinking)$)[a-z0-9][a-z0-9.+-]{0,39}$/;
@@ -324,6 +327,7 @@ export function openLane(
     if (issue !== undefined) {
         port.log(`claim the issue before starting work: pnpm issue:claim ${issue}`);
     }
+    port.log(`install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`);
     port.log(lanePath);
     return lanePath;
 }
