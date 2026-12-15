@@ -11,4 +11,5 @@ export function retireNativeMidiWork(): void {
     webMidiRuntime.portsChangedUnlisten = null;
     webMidiRuntime.selectionGeneration += 1;
     webMidiRuntime.selectRequestGeneration += 1;
+    webMidiRuntime.pendingWatcherSelectionGeneration = null;
 }

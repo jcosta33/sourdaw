@@ -43,6 +43,7 @@ export const webMidiRuntime = {
     portsChangedUnlisten: null as (() => void) | null,
     selectionGeneration: 0,
     selectRequestGeneration: 0,
+    pendingWatcherSelectionGeneration: null as number | null,
 };
 
 export const webMidiState: { current: WebMidiState } = {
