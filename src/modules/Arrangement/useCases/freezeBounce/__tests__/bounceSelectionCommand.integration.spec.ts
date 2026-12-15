@@ -1589,6 +1589,70 @@ describe('identity-scoped selection bounce/consolidate Undo/Redo (#6308)', () =>
         }
     );
 
+    it.each(['bounceSelection', 'consolidateSelection'] as const)(
+        'refuses %s Redo on raw-only generated MIDI resurrection without store projection',
+        async (type) => {
+            const sourceSpan = ClipDummy.create({ id: 'source-span', type: 'midi', startBeat: 1, endBeat: 8 });
+            trackStore.set({
+                tracks: [
+                    {
+                        ...createTrack({ id: 'track-1', name: 'Source', kind: 'midi' }),
+                        clips: [sourceSpan],
+                    },
+                    createTrack({ id: 'peer', name: 'Peer', kind: 'audio' }),
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            setMidiStoreState({
+                notesByClipId: {
+                    'source-span': [
+                        { id: 'n-left', pitch: 60, startBeat: 0.25, duration: 0.5, velocity: 100 },
+                        { id: 'n-right', pitch: 64, startBeat: 5.5, duration: 0.5, velocity: 100 },
+                    ],
+                },
+                ccByClipId: { 'source-span': [{ id: 'cc-1', controller: 1, value: 64, beat: 0.5, channel: 0 }] },
+                pitchBendByClipId: { 'source-span': [{ id: 'pb-1', value: 128, beat: 0.5, channel: 0 }] },
+            });
+            flushAutomergeStorageWrites();
+
+            vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+            await executeAppAction({ type, payload: { trackId: 'track-1', startBeat: 2, endBeat: 6 } });
+            flushAutomergeStorageWrites();
+
+            const rightClipId = rawTracks()[0]!.clips.find((clip) => clip.id.startsWith('clip-bsel-'))!.id;
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+
+            mutateCrdtDoc<FullRawRoot>({
+                id: 'root',
+                changeFn: (doc) => {
+                    doc.midi!.notesByClipId[rightClipId] = [
+                        { id: 'n-raw-resurrected', pitch: 70, startBeat: 0, duration: 0.5, velocity: 100 },
+                    ];
+                },
+            });
+            expect(getMidiStoreState()?.notesByClipId[rightClipId]).toBeUndefined();
+
+            const expectedTracksRedo = rawTracks();
+            const expectedMidiRedo = rawRootMidi();
+            const pastBeforeRedo = undoStore.value?.past.slice() ?? [];
+            notifications.length = 0;
+
+            await redo();
+            flushAutomergeStorageWrites();
+
+            expect(rawTracks()).toEqual(expectedTracksRedo);
+            expect(rawRootMidi()).toEqual(expectedMidiRedo);
+            expect(undoStore.value?.past).toEqual(pastBeforeRedo);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(
+                notifications.some((n) => n.level === 'warning' && n.message.includes('project state has changed'))
+            ).toBe(true);
+        }
+    );
+
     it.each(['notesByClipId', 'ccByClipId', 'pitchBendByClipId'] as const)(
         'refuses Undo and Redo on same-value raw %s replacement under a new Automerge objectId',
         async (slot) => {
