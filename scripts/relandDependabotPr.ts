@@ -2,9 +2,8 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-import { checkReleaseInventory } from './checkReleaseInventory.ts';
 import {
     GITHUB_HTTPS_REMOTE,
     REQUIRED_BASE_BRANCH,
@@ -32,7 +31,7 @@ import {
     fail,
     laneBranchName,
 } from './prContract.ts';
-import { restampDependencyBump, type RestampResult } from './restampDependencyBump.ts';
+import type { RestampResult } from './restampDependencyBump.ts';
 import { createIsolatedGitDirectory, releaseIsolatedGitDirectory } from './tokenBearingChildPlacement.ts';
 
 export const RELAND_DEPENDABOT_TYPES = ['build', 'fix'] as const;
@@ -52,7 +51,7 @@ const COMMIT_MSG_CONVENTIONAL_PATTERN =
     /^(?:feat|fix|chore|docs|test|refactor|perf|build|ci)(?:\([a-z0-9,._/-]+\))?!?: .+/u;
 
 const ALLOWED_DEPENDENCY_FILE_PATTERNS = [
-    /(?:^|\/)package\.json$/,
+    /^(?:server\/)?package\.json$/,
     /^pnpm-lock\.yaml$/,
     /^server\/package-lock\.json$/,
     /(?:^|\/)Cargo\.toml$/,
@@ -376,9 +375,7 @@ export function isAllowedDependencyFile(path: string): boolean {
 }
 
 function hasRootNpmChanges(paths: readonly string[]): boolean {
-    return paths.some(
-        (path) => path === 'pnpm-lock.yaml' || (path !== 'server/package.json' && /(?:^|\/)package\.json$/.test(path))
-    );
+    return paths.some((path) => path === 'pnpm-lock.yaml' || path === 'package.json');
 }
 
 function hasServerNpmChanges(paths: readonly string[]): boolean {
@@ -677,9 +674,35 @@ export function shellPort(
         prepareCargo: (lanePath) => {
             run('cargo', ['fetch', '--locked'], { cwd: lanePath });
         },
-        restampDependencyBump: (lanePath) => restampDependencyBump(lanePath),
+        restampDependencyBump: (lanePath) => {
+            if (run === spawnRun) {
+                const result = spawnSync(
+                    trustedChildExecutable('node', process.env),
+                    ['scripts/restampDependencyBump.ts'],
+                    {
+                        cwd: lanePath,
+                        encoding: 'utf8',
+                        shell: false,
+                        maxBuffer: 64 * 1024 * 1024,
+                    }
+                );
+                if (result.error !== undefined) {
+                    throw result.error;
+                }
+                const output = [result.stdout, result.stderr]
+                    .filter((text) => text !== undefined && text.trim() !== '')
+                    .join('\n');
+                return { ok: result.status === 0, output };
+            }
+            try {
+                run('node', ['scripts/restampDependencyBump.ts'], { cwd: lanePath });
+                return { ok: true, output: '' };
+            } catch (error) {
+                return { ok: false, output: error instanceof Error ? error.message : String(error) };
+            }
+        },
         checkReleaseInventory: (lanePath) => {
-            checkReleaseInventory(lanePath);
+            run('node', ['scripts/checkReleaseInventory.ts'], { cwd: lanePath });
         },
         listChangedFiles: (lanePath) => {
             const raw = capture(

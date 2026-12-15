@@ -32,6 +32,7 @@ import { LICENCE_PROJECTED_SNAPSHOT_PATHS } from '../releaseInventoryLicenceSnap
 import {
     deriveDependabotCommitSubject,
     deriveDependabotLaneSlug,
+    isAllowedDependencyFile,
     parseRelandDependabotArgs,
     relandDependabotPr,
     runCli,
@@ -490,6 +491,28 @@ describe('relandDependabotPr precondition and failure handling', () => {
         ).toBe(false);
     });
 
+    it('rejects nested package.json manifests outside root and server', () => {
+        expect(isAllowedDependencyFile('package.json')).toBe(true);
+        expect(isAllowedDependencyFile('server/package.json')).toBe(true);
+        expect(isAllowedDependencyFile('.github/actions/setup-pnpm/bootstrap/package.json')).toBe(false);
+        expect(isAllowedDependencyFile('public/wasm/daw-dsp/package.json')).toBe(false);
+
+        const { port, calls } = fakePort({
+            listStagedFiles: () => [
+                'pnpm-lock.yaml',
+                '.github/actions/setup-pnpm/bootstrap/package.json',
+                'public/wasm/daw-dsp/package.json',
+            ],
+        });
+
+        expect(() => relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, port)).toThrow(
+            /unexpected non-dependency files.*\.github\/actions\/setup-pnpm\/bootstrap\/package\.json, public\/wasm\/daw-dsp\/package\.json/
+        );
+        expect(
+            calls.some((call) => call.startsWith('prep') || call.startsWith('restamp:') || call.startsWith('commit:'))
+        ).toBe(false);
+    });
+
     it('runs only the ecosystem prep commands matching changed files', () => {
         const rootOnly = fakePort({
             listStagedFiles: () => ['package.json', 'pnpm-lock.yaml'],
@@ -668,6 +691,40 @@ describe('shellPort contracts and repository hygiene', () => {
             },
         ]);
     });
+
+    it('runs restampDependencyBump and checkReleaseInventory in lanePath as child processes', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-reland-child-')));
+        scratchRoots.push(root);
+        execFileSync('git', ['init', '-b', 'main'], { cwd: root });
+
+        const runCalls: Array<{ command: string; args: string[]; cwd?: string }> = [];
+        let failRestamp = false;
+        const port = shellPort(
+            (command, args) => {
+                if (command === 'git' && args[0] === 'rev-parse' && args[1] === '--git-common-dir') {
+                    return join(root, '.git');
+                }
+                return '';
+            },
+            (command, args, options) => {
+                runCalls.push({ command, args, cwd: options?.cwd });
+                if (failRestamp) {
+                    throw new Error('unproven npm license');
+                }
+            },
+            root
+        );
+
+        expect(port.restampDependencyBump('/lane/path')).toEqual({ ok: true, output: '' });
+        port.checkReleaseInventory('/lane/path');
+        expect(runCalls).toEqual([
+            { command: 'node', args: ['scripts/restampDependencyBump.ts'], cwd: '/lane/path' },
+            { command: 'node', args: ['scripts/checkReleaseInventory.ts'], cwd: '/lane/path' },
+        ]);
+
+        failRestamp = true;
+        expect(port.restampDependencyBump('/lane/path')).toEqual({ ok: false, output: 'unproven npm license' });
+    });
 });
 
 describe('real local git repository integration', () => {
@@ -816,6 +873,11 @@ describe('real local git repository integration', () => {
         expect(readFileSync(primaryFetchHeadPath, 'utf8')).toBe('sentinel-fetch-head\n');
         const laneGitDir = gitAt(result.lanePath, ['rev-parse', '--absolute-git-dir']);
         expect(existsSync(join(laneGitDir, 'FETCH_HEAD'))).toBe(false);
+
+        // TOCTOU guard: mismatched expectedHeadSha fails closed.
+        expect(() => baseShellPort.fetchPullRequestHead(result.lanePath, 5432, 'f'.repeat(40))).toThrow(
+            new RegExp(`resolved to ${dependabotHeadSha}, expected ${'f'.repeat(40)}`)
+        );
 
         // Author identity and conventional subject stamped and used on commit.
         expect(gitAt(result.lanePath, ['log', '-1', '--format=%s'])).toBe(
