@@ -1176,7 +1176,7 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: measured 3 — `parameterValues:` in pure `midiFx` projections
         // (`projectAddedMidiFx` add/restore and `projectUpdatedMidiFxParam`) onto the
         // detached cloned `Track`; never publishes store or CRDT state.
-        'src/modules/Arrangement/handlers/projectTrackAction.ts': 3,
+        'src/modules/Arrangement/handlers/projectTrackMidiFxAction.ts': 3,
         // A local parameterValues map captures the projected numeric leaves for metadata-aware comparison.
         'src/modules/Arrangement/models/CapturedDevicePatchProjection.ts': 1,
         // Count provenance: measured 3 — the restore and write projectors and the
