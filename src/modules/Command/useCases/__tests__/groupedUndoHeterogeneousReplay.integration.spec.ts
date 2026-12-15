@@ -137,10 +137,10 @@ function seedProject(options: {
     readonly sourceClipType: 'audio' | 'midi';
     readonly routeSourceToRemoved: boolean;
 }): void {
-    const sourceTrack: Track = {
-        ...createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: options.sourceClipType }),
-        ...(options.routeSourceToRemoved ? { outputId: REMOVED_TRACK_ID } : {}),
-    };
+    const sourceTrack: Track = createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: options.sourceClipType });
+    if (options.routeSourceToRemoved) {
+        sourceTrack.outputId = REMOVED_TRACK_ID;
+    }
     // The re-homing move must stay a placement the timeline itself allows: a
     // clip of one kind cannot land on a track of the other kind.
     const removedTrack = createTrack({ id: REMOVED_TRACK_ID, name: 'Removed', kind: options.sourceClipType });
@@ -281,7 +281,8 @@ describe('grouped undo replays mixed re-homing and destruction (#3814)', () => {
         // before anything runs, so the re-homing inverse — whose track only a
         // prior sibling's restore re-establishes — must pass there through its
         // projection, exactly as the two grouped members do.
-        const replayInverses = [...(undoHistoryStore.value?.past ?? [])]
+        const pastEntries = undoHistoryStore.value?.past ?? [];
+        const replayInverses = [...pastEntries]
             .reverse()
             .flatMap((entry) => (entry.kind === 'action' && entry.inverseAction !== null ? [entry.inverseAction] : []));
         expect(replayInverses.map((action) => action.type)).toEqual([
@@ -1867,6 +1868,156 @@ describe('grouped undo saved session replay for #3814 clip-gain and removeTrack 
             expect(notifications).toEqual([]);
             expectRestoredTrackAndClipGraph({ expectedSourceOutputId: 'master' });
             expect(clipIdsOnTrack(SOURCE_TRACK_ID)).toEqual([]);
+        });
+
+        it('replays sequential removeClip -> removeTrack -> nudgeClip(clip with lane) sharing one groupId', async () => {
+            seedDefect2Project({ sourceOutputId: REMOVED_TRACK_ID });
+            const survivingClipId = 'clip-surviving';
+            if (addClip(clipSeed(SOURCE_TRACK_ID, survivingClipId, 0, 4, 'midi')) === null) {
+                throw new Error('Expected surviving clip to seed');
+            }
+            const survivingLane = {
+                id: 'lane-surviving-clip',
+                trackId: SOURCE_TRACK_ID,
+                clipId: survivingClipId,
+                parameterId: 'device:dev-s:mix',
+                parameterName: 'Mix',
+                points: [
+                    { id: 'surv-p1', beat: 1, value: 0.25, curve: 'linear' as const, tension: 0 },
+                    { id: 'surv-p2', beat: 3, value: 0.75, curve: 'linear' as const, tension: 0 },
+                ],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 1,
+            };
+            const existingLanes = automationStore.value?.lanes ?? [];
+            automationStore.set({
+                lanes: [...existingLanes, structuredClone(survivingLane)],
+            });
+            flushAutomergeStorageWrites();
+
+            const groupId = `remove-clip-track-nudge-lane-${crypto.randomUUID()}`;
+            await executeUserAppAction(
+                { type: 'removeClip', payload: { clipId: CLIP_A_ID, ripple: false } },
+                { groupId, groupLabel: 'Delete clip, track, and nudge clip with lane' }
+            );
+            await executeUserAppAction(
+                { type: 'removeTrack', payload: { trackId: REMOVED_TRACK_ID } },
+                { groupId, groupLabel: 'Delete clip, track, and nudge clip with lane' }
+            );
+            await executeUserAppAction(
+                { type: 'nudgeClip', payload: { clipId: survivingClipId, beats: 4 } },
+                { groupId, groupLabel: 'Delete clip, track, and nudge clip with lane' }
+            );
+            flushAutomergeStorageWrites();
+
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID]);
+            expect(
+                trackStore.value?.tracks
+                    .find((track) => track.id === SOURCE_TRACK_ID)
+                    ?.clips.find((clip) => clip.id === survivingClipId)
+            ).toMatchObject({ startBeat: 4, endBeat: 8 });
+            expect(automationStore.value?.lanes.find((lane) => lane.id === survivingLane.id)?.points).toEqual([
+                { id: 'surv-p1', beat: 5, value: 0.25, curve: 'linear', tension: 0 },
+                { id: 'surv-p2', beat: 7, value: 0.75, curve: 'linear', tension: 0 },
+            ]);
+
+            const expectAllRestoredWithSurvivingLane = () => {
+                const raw = rootDoc();
+                expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, REMOVED_TRACK_ID]);
+                expect(raw.tracks?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, REMOVED_TRACK_ID]);
+                expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe(
+                    REMOVED_TRACK_ID
+                );
+                expect(
+                    trackStore.value?.tracks
+                        .find((track) => track.id === SOURCE_TRACK_ID)
+                        ?.clips.find((clip) => clip.id === survivingClipId)
+                ).toMatchObject({ startBeat: 0, endBeat: 4 });
+                expect(
+                    raw.tracks?.tracks
+                        .find((track) => track.id === SOURCE_TRACK_ID)
+                        ?.clips.find((clip) => clip.id === survivingClipId)
+                ).toMatchObject({ startBeat: 0, endBeat: 4 });
+                expectClipAPresent({ trackId: REMOVED_TRACK_ID, expectedStartBeat: 0, expectedEndBeat: 4 });
+                expect(automationStore.value?.lanes.find((lane) => lane.id === survivingLane.id)).toEqual(
+                    survivingLane
+                );
+                expect(raw.automation?.lanes.find((lane) => lane.id === survivingLane.id)).toEqual(survivingLane);
+                expect(automationStore.value?.lanes.find((lane) => lane.id === CLIP_A_LANE.id)).toEqual(CLIP_A_LANE);
+                expect(raw.automation?.lanes.find((lane) => lane.id === CLIP_A_LANE.id)).toEqual(CLIP_A_LANE);
+            };
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectAllRestoredWithSurvivingLane();
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID]);
+            expect(
+                trackStore.value?.tracks
+                    .find((track) => track.id === SOURCE_TRACK_ID)
+                    ?.clips.find((clip) => clip.id === survivingClipId)
+            ).toMatchObject({ startBeat: 4, endBeat: 8 });
+            expect(automationStore.value?.lanes.find((lane) => lane.id === survivingLane.id)?.points).toEqual([
+                { id: 'surv-p1', beat: 5, value: 0.25, curve: 'linear', tension: 0 },
+                { id: 'surv-p2', beat: 7, value: 0.75, curve: 'linear', tension: 0 },
+            ]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectAllRestoredWithSurvivingLane();
+        });
+
+        it('replays sequential removeClip -> removeTrack(expectedClipIds) sharing one groupId', async () => {
+            seedDefect2Project();
+            const groupId = `remove-clip-guarded-track-${crypto.randomUUID()}`;
+
+            await executeUserAppAction(
+                { type: 'removeClip', payload: { clipId: CLIP_A_ID, ripple: false } },
+                { groupId, groupLabel: CLIP_AND_TRACK_GROUP_LABEL }
+            );
+            await executeUserAppAction(
+                { type: 'removeTrack', payload: { trackId: REMOVED_TRACK_ID, expectedClipIds: [CLIP_D_ID] } },
+                { groupId, groupLabel: CLIP_AND_TRACK_GROUP_LABEL }
+            );
+            flushAutomergeStorageWrites();
+
+            expectRemovedTrackAndClipGraph();
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph();
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expectRemovedTrackAndClipGraph();
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+            expectRestoredTrackAndClipGraph();
         });
     });
 });

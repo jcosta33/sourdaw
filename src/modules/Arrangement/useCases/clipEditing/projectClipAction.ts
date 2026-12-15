@@ -69,28 +69,44 @@ function projectTrackRouting(action: TrackRoutingAction, state: ShiftedOwnerStat
     };
 }
 
+function filterRemovedTrackRows(state: ShiftedOwnerState, trackId: string): Omit<ShiftedOwnerState, 'tracks'> {
+    return {
+        clips: state.clips.filter((owner) => owner.owningTrackId !== trackId),
+        lanes: state.lanes.filter((lane) => lane.trackId !== trackId),
+        takeLanes: state.takeLanes.filter((lane) => lane.trackId !== trackId),
+    };
+}
+
+function hasRowsForTrack(state: ShiftedOwnerState, trackId: string): boolean {
+    return (
+        state.clips.some((owner) => owner.owningTrackId === trackId) ||
+        state.lanes.some((lane) => lane.trackId === trackId) ||
+        state.takeLanes.some((lane) => lane.trackId === trackId)
+    );
+}
+
 function projectTrackRemoval(action: ActionOf<'removeTrack'>, state: ShiftedOwnerState): ShiftedOwnerState {
+    const trackId = action.payload.trackId;
     if (!state.tracks) {
-        return state;
+        if (!hasRowsForTrack(state, trackId)) {
+            return state;
+        }
+        return { ...state, ...filterRemovedTrackRows(state, trackId) };
     }
-    const removedTrack = state.tracks.find((track) => track.id === action.payload.trackId);
+    const removedTrack = state.tracks.find((track) => track.id === trackId);
     if (!removedTrack) {
         return state;
     }
-    const remainingTracks = state.tracks
-        .filter((track) => track.id !== action.payload.trackId)
-        .map((track) => structuredClone(track));
+    const remainingTracks = state.tracks.filter((track) => track.id !== trackId).map((track) => structuredClone(track));
     const reconciled = reconcileRoutingAfterRemoval({
-        removedTrackId: action.payload.trackId,
+        removedTrackId: trackId,
         removedOutputId: removedTrack.outputId,
         remainingTracks,
     });
     return {
         ...state,
         tracks: reconciled.tracks,
-        clips: state.clips.filter((owner) => owner.owningTrackId !== action.payload.trackId),
-        lanes: state.lanes.filter((lane) => lane.trackId !== action.payload.trackId),
-        takeLanes: state.takeLanes.filter((lane) => lane.trackId !== action.payload.trackId),
+        ...filterRemovedTrackRows(state, trackId),
     };
 }
 

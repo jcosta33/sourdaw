@@ -10,6 +10,7 @@ import { captureRestoreClipCommitValidation } from '../../useCases/clipEditing/c
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
 import { readClipSplitIdentityIds } from '../../useCases/clipEditing/readClipSplitIdentityIds';
 import { resolveClipRestoreInsertionIndex } from '../../useCases/clipEditing/resolveClipRestoreInsertionIndex';
+import { resolveTrackIdsThroughActions } from '../../useCases/clipEditing/resolveTrackIdsThroughActions';
 import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip';
 import { retiredTakeLaneOwnersMatchStore } from '../../useCases/comping/retiredTakeLaneOwnersMatchStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -190,11 +191,17 @@ function capturedMidiIdentitiesAreAvailable(
 function restoredTargetExistsAndPlacementMatches(
     action: RestoreClipAction,
     projected: NonNullable<ReturnType<typeof projectClipReplayPrefix>>,
-    liveTracks: readonly { readonly id: string }[]
+    liveTracks: readonly { readonly id: string }[],
+    projectedPriorActions: readonly AppAction[]
 ): boolean {
-    const resolvedTracks = projected.tracks ?? liveTracks;
+    let resolvedTrackIds: readonly string[];
+    if (projected.tracks) {
+        resolvedTrackIds = projected.tracks.map((track) => track.id);
+    } else {
+        resolvedTrackIds = resolveTrackIdsThroughActions(liveTracks, projectedPriorActions);
+    }
     return (
-        resolvedTracks.some((track) => track.id === action.payload.trackId) &&
+        resolvedTrackIds.includes(action.payload.trackId) &&
         !projected.clips.some((owner) => owner.clip.id === action.payload.clipId) &&
         resolveClipRestoreInsertionIndex(
             projected.clips
@@ -224,7 +231,7 @@ function restoreStateMatches(
     const projected = projectClipReplayPrefix(projectedPriorActions);
     if (
         !projected ||
-        !restoredTargetExistsAndPlacementMatches(action, projected, tracks) ||
+        !restoredTargetExistsAndPlacementMatches(action, projected, tracks, projectedPriorActions) ||
         !capturedMidiIdentitiesAreAvailable(action, priorActions, completedPrefix) ||
         !retiredTakeLaneOwnersMatchStore(action.payload.retiredTakeLanes ?? [], projectedPriorActions) ||
         !rippleDeleteShiftStateMatchesStore(

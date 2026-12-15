@@ -315,4 +315,128 @@ describe('projectClipAction', () => {
         expect(projected?.lanes.map((lane) => lane.id)).toEqual(['lane-survivor']);
         expect(projected?.takeLanes.map((lane) => lane.id)).toEqual(['take-survivor']);
     });
+
+    it('projects restoreTrack and removeTrack onto clips, lanes, and takeLanes when state.tracks is null', () => {
+        if (!start) {
+            throw new Error('the fixture prefix must project');
+        }
+        const nullTrackState = {
+            ...start,
+            tracks: null,
+            takeLanes: [{ id: 'take-track', trackId: 'track', takes: [], activeCompRegions: [] }],
+        };
+        const restoredClip = ClipDummy.create({ id: 'restored-clip', trackId: 'track-2', startBeat: 2, endBeat: 6 });
+        const restoredTrack = TrackDummy.create({ id: 'track-2', name: 'Track 2', clips: [restoredClip] });
+        const restoredLane: ClipAutomationLaneSnapshot = {
+            id: 'lane-2',
+            trackId: 'track-2',
+            clipId: restoredClip.id,
+            parameterId: 'gain',
+            parameterName: 'Gain',
+            points: [],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 1,
+        };
+        const restoredTakeLane = {
+            id: 'take-lane-2',
+            trackId: 'track-2',
+            takes: [
+                { id: 'take-2', clipId: restoredClip.id, name: 'Take 2', startBeat: 2, endBeat: 6, selected: true },
+            ],
+            activeCompRegions: [],
+        };
+        const restoreTrack: Extract<AppAction, { type: 'restoreTrack' }> = {
+            type: 'restoreTrack',
+            payload: {
+                trackId: restoredTrack.id,
+                trackSnapshot: restoredTrack,
+                trackName: restoredTrack.name,
+                trackKind: restoredTrack.kind,
+                trackGain: restoredTrack.gain,
+                trackParentId: restoredTrack.parentId,
+                trackIndex: 1,
+                wasSelected: false,
+                routingPatches: [
+                    {
+                        trackId: 'track',
+                        expected: { outputId: 'master', sends: [] },
+                        replacement: { outputId: 'track-2', sends: [] },
+                    },
+                ],
+                automationLaneSnapshots: [restoredLane],
+                clipSatellites: [],
+                midiNotesByClipId: {},
+                midiCcByClipId: {},
+                midiPitchBendByClipId: {},
+                takeLaneSnapshots: [restoredTakeLane],
+                sidechainRouteSnapshots: [],
+                ownedModulatorSnapshots: [],
+                incomingModulationMappingSnapshots: [],
+            },
+        };
+
+        const restored = projectClipAction(nullTrackState, restoreTrack, ['track']);
+        expect(restored?.tracks).toBeNull();
+        expect(restored?.clips.map((owner) => owner.clip.id)).toEqual(['a', 'b', 'restored-clip']);
+        expect(restored?.lanes).toEqual([restoredLane]);
+        expect(restored?.takeLanes.map((lane) => lane.id)).toEqual(['take-track', 'take-lane-2']);
+
+        const duplicateTrack = projectClipAction(
+            nullTrackState,
+            {
+                type: 'restoreTrack',
+                payload: {
+                    ...restoreTrack.payload,
+                    trackId: 'track',
+                    trackSnapshot: TrackDummy.create({ id: 'track' }),
+                    automationLaneSnapshots: [],
+                    takeLaneSnapshots: [],
+                },
+            },
+            ['track']
+        );
+        expect(duplicateTrack).toBeNull();
+
+        const collidingClipTrack = TrackDummy.create({
+            id: 'track-3',
+            clips: [ClipDummy.create({ id: 'a', trackId: 'track-3', startBeat: 0, endBeat: 4 })],
+        });
+        const collidingClip = projectClipAction(
+            nullTrackState,
+            {
+                type: 'restoreTrack',
+                payload: {
+                    ...restoreTrack.payload,
+                    trackId: 'track-3',
+                    trackSnapshot: collidingClipTrack,
+                    automationLaneSnapshots: [],
+                    takeLaneSnapshots: [],
+                },
+            },
+            ['track']
+        );
+        expect(collidingClip).toBeNull();
+
+        if (!restored) {
+            throw new Error('Expected null-tracks restoreTrack projection to succeed');
+        }
+        const removed = projectClipAction(restored, { type: 'removeTrack', payload: { trackId: 'track-2' } }, [
+            'track',
+            'track-2',
+        ]);
+        expect(removed?.tracks).toBeNull();
+        expect(removed?.clips.map((owner) => owner.clip.id)).toEqual(['a', 'b']);
+        expect(removed?.lanes).toEqual([]);
+        expect(removed?.takeLanes.map((lane) => lane.id)).toEqual(['take-track']);
+
+        const untouched = projectClipAction(restored, { type: 'removeTrack', payload: { trackId: 'missing' } }, [
+            'track',
+            'track-2',
+        ]);
+        expect(untouched).toEqual(restored);
+    });
 });

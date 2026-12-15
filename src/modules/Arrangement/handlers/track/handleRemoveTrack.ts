@@ -12,14 +12,22 @@ import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip'
 import { publishTrackRemoved } from '../../useCases/publishTrackRemoved';
 import { removeTrack } from '../../useCases/removeTrack';
 import { removeTrackModulationReferences } from '../../useCases/removeTrackModulationReferences';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPriorBatchActions';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
 
 type RemoveTrackAction = Extract<AppAction, { type: 'removeTrack' }>;
 
-function currentStateMatches(action: RemoveTrackAction): boolean {
-    const currentTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+function resolveCurrentTrack(trackId: string, context?: HandlerValidationContext) {
+    if (context) {
+        return getPlannedTrackState(context, trackId);
+    }
+    return getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
+}
+
+function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidationContext): boolean {
+    const currentTrack = resolveCurrentTrack(action.payload.trackId, context);
     const hasStateGuard =
         action.payload.expectedKind !== undefined ||
         action.payload.expectedMuted !== undefined ||
@@ -103,7 +111,7 @@ function withDisplayStateOfBatch(
 }
 
 export const handleRemoveTrack = createHandler<'removeTrack'>({
-    validate: (action) => currentStateMatches(action),
+    validate: (action, context) => currentStateMatches(action, context),
     execute: (action, context) => {
         if (!currentStateMatches(action)) {
             return { status: 'conflict' };

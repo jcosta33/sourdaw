@@ -777,4 +777,34 @@ describe('handleRemoveTrack', () => {
     it('is undoable', () => {
         expect(handleRemoveTrack.undoable).toBe(true);
     });
+
+    it('validates expectedClipIds against planned track state after a prior removeClip in the batch', () => {
+        const clip1 = ClipDummy.create({ id: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 });
+        const clip2 = ClipDummy.create({ id: 'c2', trackId: 't1', startBeat: 4, endBeat: 8 });
+        const track = TrackDummy.create({ id: 't1', name: 'Audio 1', kind: 'audio', clips: [clip1, clip2] });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
+
+        const removeClip = { type: 'removeClip' as const, payload: { clipId: 'c1', ripple: false } };
+        const removeWithPlannedClips = {
+            type: 'removeTrack' as const,
+            payload: { trackId: 't1', expectedClipIds: ['c2'] },
+        };
+        const removeWithStaleClips = {
+            type: 'removeTrack' as const,
+            payload: { trackId: 't1', expectedClipIds: ['c1', 'c2'] },
+        };
+
+        expect(
+            handleRemoveTrack.validate?.(removeWithPlannedClips, {
+                actions: [removeClip, removeWithPlannedClips],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+        expect(
+            handleRemoveTrack.validate?.(removeWithStaleClips, {
+                actions: [removeClip, removeWithStaleClips],
+                actionIndex: 1,
+            })
+        ).toBe(false);
+    });
 });
