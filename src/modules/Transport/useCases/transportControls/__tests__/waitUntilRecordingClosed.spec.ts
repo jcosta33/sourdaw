@@ -41,7 +41,6 @@ describe('waitUntilRecordingClosed', () => {
 
     async function observePendingUntilResolved(resolve: () => void): Promise<{
         wait: Promise<void> | undefined;
-        stateBeforeResolve: 'settled' | 'pending';
         settledBeforeResolve: boolean;
         settledAfterResolve: boolean;
         afterResolve: Promise<void> | undefined;
@@ -53,26 +52,18 @@ describe('waitUntilRecordingClosed', () => {
             return undefined;
         });
 
-        const stateBeforeResolve = await Promise.race([
-            (observed ?? Promise.resolve()).then(() => 'settled' as const),
-            Promise.resolve()
-                .then(() => undefined)
-                .then(() => undefined)
-                .then(() => undefined)
-                .then(() => undefined)
-                .then(() => undefined)
-                .then(() => 'pending' as const),
-        ]);
+        await vi.advanceTimersByTimeAsync(10);
         const settledBeforeResolve = settled;
 
         resolve();
         await observed;
         const settledAfterResolve = settled;
         const afterResolve = waitUntilRecordingClosed();
-        return { wait, stateBeforeResolve, settledBeforeResolve, settledAfterResolve, afterResolve };
+        return { wait, settledBeforeResolve, settledAfterResolve, afterResolve };
     }
 
     beforeEach(async () => {
+        vi.useFakeTimers();
         overdub.reset();
         await recordingLifecycle.waitUntilRecordingClosed();
         await recordingLifecycle.waitForCommits();
@@ -85,6 +76,7 @@ describe('waitUntilRecordingClosed', () => {
         await recordingLifecycle.waitUntilRecordingClosed();
         await recordingLifecycle.waitForCommits();
         overdub.reset();
+        vi.useRealTimers();
     });
 
     it('returns undefined synchronously when no recording is closing', () => {
@@ -98,7 +90,6 @@ describe('waitUntilRecordingClosed', () => {
 
         const observed = await observePendingUntilResolved(() => closing.resolve());
         expect(observed.wait).toBeInstanceOf(Promise);
-        expect(observed.stateBeforeResolve).toBe('pending');
         expect(observed.settledBeforeResolve).toBe(false);
         expect(observed.settledAfterResolve).toBe(true);
         expect(observed.afterResolve).toBeUndefined();
@@ -110,7 +101,6 @@ describe('waitUntilRecordingClosed', () => {
 
         const observed = await observePendingUntilResolved(() => commit.resolve());
         expect(observed.wait).toBeInstanceOf(Promise);
-        expect(observed.stateBeforeResolve).toBe('pending');
         expect(observed.settledBeforeResolve).toBe(false);
         expect(observed.settledAfterResolve).toBe(true);
         expect(observed.afterResolve).toBeUndefined();
@@ -122,7 +112,6 @@ describe('waitUntilRecordingClosed', () => {
 
         const observed = await observePendingUntilResolved(() => landing.resolve());
         expect(observed.wait).toBeInstanceOf(Promise);
-        expect(observed.stateBeforeResolve).toBe('pending');
         expect(observed.settledBeforeResolve).toBe(false);
         expect(observed.settledAfterResolve).toBe(true);
         expect(observed.afterResolve).toBeUndefined();
