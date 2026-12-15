@@ -1,10 +1,7 @@
 import { externalPluginParameterStore } from '#/modules/PluginHost/stores';
-import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 
 import { BUILTIN_PLUGINS } from '../models/DeviceParameter';
-import { type Device } from '../models/Track';
 import { type DeviceParameter } from '../models/DeviceParameterTypes';
-import { getTrackById } from './getTrackById';
 
 /**
  * What automation needs to know about a device: which parameters it addresses,
@@ -85,48 +82,4 @@ export function getAutomationDeviceDescriptor(
         return getExternalPluginAutomationDescriptor(deviceType, externalInstanceId);
     }
     return getBuiltinAutomationDescriptor(deviceType);
-}
-
-/** The owner-authored reason a curve or modulator cannot drive this parameter, when one is declared. */
-function getAutomationUnavailableReason(
-    deviceType: string,
-    paramId: string,
-    externalInstanceId?: string
-): string | undefined {
-    const parameter = getAutomationDeviceDescriptor(deviceType, externalInstanceId)?.parameters.find(
-        (candidate) => candidate.id === paramId
-    );
-    return parameter && !parameter.automatable ? parameter.automationUnavailableReason : undefined;
-}
-
-/** Resolve a stored target with the same canonical, legacy and ambiguity rules as automation admission. */
-export function getDeviceAutomationUnavailableReason(
-    parameterTargetId: string,
-    devices: readonly Pick<Device, 'id' | 'type' | 'externalInstanceId'>[]
-): string | undefined {
-    const paramId = getDeviceAutomationParameterId(parameterTargetId);
-    if (!paramId) {
-        return undefined;
-    }
-    const deviceIndex = resolveDeviceAutomationTargetIndex(parameterTargetId, devices, (device, candidateId) => {
-        return (
-            getAutomationDeviceDescriptor(device.type, device.externalInstanceId)?.parameters.some(
-                (parameter) => parameter.id === candidateId
-            ) ?? false
-        );
-    });
-    const device = devices[deviceIndex];
-    return device ? getAutomationUnavailableReason(device.type, paramId, device.externalInstanceId) : undefined;
-}
-
-/** Reason for an unavailable target on a live track, using the same owner lookup as range admission. */
-export function getAutomationParameterUnavailableReason({
-    trackId,
-    parameterTargetId,
-}: {
-    trackId: string;
-    parameterTargetId: string;
-}): string | null {
-    const track = getTrackById(trackId);
-    return track ? (getDeviceAutomationUnavailableReason(parameterTargetId, track.devices) ?? null) : null;
 }

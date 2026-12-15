@@ -7,9 +7,9 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { findRawAutomationLane } from '../../services/findRawAutomationLane';
+import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
 import { restoreAutomationLanePoints } from '../../useCases/automation/restoreAutomationLanePoints';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
-import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
 
 import {
     type InsertAutomationLanePoints,

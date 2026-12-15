@@ -3,12 +3,12 @@ import { type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { recordAutomationValue } from '#/modules/Automation/useCases';
 import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
 
-import { getDeviceAutomationUnavailableReason } from '../../getAutomationDeviceDescriptor';
 import { clampDeviceParameterValue, isInternalDeviceParameter } from '../../../models/DeviceParameterLaw';
 import { getTrackState } from '../../../repositories/track/getTrackState';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { resolveEligibleDeviceWriteTarget } from '../../../stores/resolveEligibleDeviceWriteTarget';
 import { type AutomationMode, type Track } from '../../../stores/trackStore';
+import { getDeviceAutomationUnavailableReason } from '../../getDeviceAutomationUnavailableReason';
 
 const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);
 
