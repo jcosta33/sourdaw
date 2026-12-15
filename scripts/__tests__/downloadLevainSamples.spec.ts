@@ -16,6 +16,10 @@ const directories: string[] = [];
 const scripts = ['download-levain-samples.ts', 'download-levain-samples-direct.ts'];
 const names = ['Test_C4_v1_rr1.wav', 'Test_C4_v1_rr2.wav', 'Test_Eb4_v2_rr1.wav'];
 
+const pinnedFile = 'LLVln_spic_E4_v2_rr1.wav';
+const pinnedPath = resolve('public/samples/levain/violin-1', pinnedFile);
+const recoveryFiles = ['Test_C4_v1_rr1.wav', 'Test_C4_v1_rr2.wav', pinnedFile];
+
 function fixture(listing = names, articulation = 'spic') {
     const cwd = mkdtempSync(join(tmpdir(), 'levain-tooling-'));
     directories.push(cwd);
@@ -23,7 +27,7 @@ function fixture(listing = names, articulation = 'spic') {
     writeFileSync(
         preload,
         `
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 const wav = ${JSON.stringify([...wav])};
 const revision = ${JSON.stringify(LEVAIN_SOURCE.revision)};
 const names = ${JSON.stringify(listing)};
@@ -44,7 +48,8 @@ globalThis.fetch = async (url) => {
     if (url === 'https://raw.githubusercontent.com/sgossner/VSCO-2-CE/' + revision + '/Strings/Solo%20Violin/spic/' + names[2]) {
         if (existsSync('truncated')) return new Response('RIFF');
         if (!existsSync('available')) return new Response(null, {status: 503});
-        return new Response(Buffer.from(wav));
+        if (existsSync('substituted')) return new Response(Buffer.from(wav));
+        return new Response(readFileSync(${JSON.stringify(pinnedPath)}));
     }
     throw new Error('Unexpected fetch: ' + url);
 };
@@ -160,54 +165,63 @@ describe.each(scripts)('%s', (script) => {
     });
 });
 
+it('rejects a complete WAV that does not match the pinned sample', () => {
+    const { cwd, preload } = fixture(recoveryFiles);
+    writeFileSync(join(cwd, 'available'), 'yes');
+    writeFileSync(join(cwd, 'substituted'), 'yes');
+    const failed = run('download-levain-samples-direct.ts', cwd, preload, '1');
+    expect(failed.stderr).toContain('Sample content differs from pinned upstream blob');
+    expect(existsSync(join(cwd, 'public/samples/levain/violin-1', pinnedFile))).toBe(false);
+});
+
 it('keeps an interrupted HTTP success out of the sample cache', () => {
-    const { cwd, preload } = fixture();
+    const { cwd, preload } = fixture(recoveryFiles);
     const output = join(cwd, 'public/samples/levain/violin-1');
     mkdirSync(output, { recursive: true });
-    for (const name of names.slice(0, 2)) {
+    for (const name of recoveryFiles.slice(0, 2)) {
         writeFileSync(join(output, name), wav);
     }
     writeFileSync(join(cwd, 'truncated'), 'yes');
     const failed = run('download-levain-samples-direct.ts', cwd, preload, '1');
-    expect(failed.stderr).toContain(names[2]);
-    expect(existsSync(join(output, names[2]!))).toBe(false);
+    expect(failed.stderr).toContain(pinnedFile);
+    expect(existsSync(join(output, pinnedFile))).toBe(false);
     expect(existsSync(join(output, 'manifest.json'))).toBe(false);
 });
 
 it.each([true, false])('repairs a truncated cache entry with complete manifest %s', (complete) => {
-    const { cwd, preload } = fixture();
+    const { cwd, preload } = fixture(recoveryFiles);
     const output = join(cwd, 'public/samples/levain/violin-1');
     mkdirSync(output, { recursive: true });
-    for (const name of names.slice(0, 2)) {
+    for (const name of recoveryFiles.slice(0, 2)) {
         writeFileSync(join(output, name), wav);
     }
-    const damaged = join(output, names[2]!);
+    const damaged = join(output, pinnedFile);
     writeFileSync(damaged, wav.subarray(0, 44));
     const path = join(output, 'manifest.json');
-    const recorded = complete ? names : names.slice(0, 2);
+    const recorded = complete ? recoveryFiles : recoveryFiles.slice(0, 2);
     const prior = JSON.stringify({
         articulations: [{ type: 'spiccato', id: 7, zones: recorded.map((file) => ({ file })) }],
     });
     writeFileSync(path, prior);
     const script = 'download-levain-samples-direct.ts';
-    expect(run(script, cwd, preload, '1').stderr).toContain(names[2]);
+    expect(run(script, cwd, preload, '1').stderr).toContain(pinnedFile);
     expect(readFileSync(path, 'utf8')).toBe(prior);
     writeFileSync(join(cwd, 'available'), 'yes');
     const result = run(script, cwd, preload, '1');
     expect(result.status, result.stderr).toBe(0);
-    expect(readFileSync(damaged)).toEqual(wav);
+    expect(readFileSync(damaged).equals(readFileSync(pinnedPath))).toBe(true);
     expect(JSON.parse(readFileSync(path, 'utf8')).articulations[0].zones).toHaveLength(3);
 });
 
 it.each(['fresh', 'legacy', 'interrupted'])(
     'recovers %s partial direct downloads without duplicating zones',
     (scenario) => {
-        const { cwd, preload } = fixture();
+        const { cwd, preload } = fixture(recoveryFiles);
         const script = 'download-levain-samples-direct.ts';
         const output = join(cwd, 'public/samples/levain/violin-1');
         mkdirSync(output, { recursive: true });
         const path = join(output, 'manifest.json');
-        const cached = names.slice(0, 2);
+        const cached = recoveryFiles.slice(0, 2);
         for (const name of cached) {
             writeFileSync(join(output, name), wav);
         }
@@ -221,27 +235,27 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         }
         if (scenario === 'interrupted') {
             writeFileSync(path, '{"articulations":[');
-            writeFileSync(join(output, `${names[2]}.part`), 'partial');
+            writeFileSync(join(output, `${pinnedFile}.part`), 'partial');
         }
         const prior = existsSync(path) ? readFileSync(path, 'utf8') : null;
         const failed = run(script, cwd, preload, '1');
         expect(existsSync(path) ? readFileSync(path, 'utf8') : null).toBe(prior);
         expect(failed.stdout).toContain('Some articulations are incomplete');
-        expect(failed.stderr).toContain(names[2]);
+        expect(failed.stderr).toContain(pinnedFile);
         writeFileSync(join(cwd, 'available'), 'yes');
         const recovered = run(script, cwd, preload, '1');
         expect(recovered.status, recovered.stderr).toBe(0);
         const complete = readFileSync(path, 'utf8');
         const manifest = JSON.parse(complete);
         expect(manifest.articulations).toHaveLength(1);
-        expect(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file)).toEqual(names);
-        expect(readFileSync(join(output, names[2]!)).readInt16LE(44)).toBe(1);
+        expect(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file)).toEqual(recoveryFiles);
+        expect(readFileSync(join(output, pinnedFile)).equals(readFileSync(pinnedPath))).toBe(true);
         expect(run(script, cwd, preload, '1').status).toBe(0);
         expect(readFileSync(path, 'utf8')).toEqual(complete);
         const transfers = readFileSync(join(cwd, 'fetch.log'), 'utf8')
             .split('\n')
             .filter((url) => url.length > 0 && new URL(url).origin === 'https://raw.githubusercontent.com');
-        expect(transfers.map((url) => url.split('/').at(-1))).toEqual([names[2], names[2]]);
+        expect(transfers.map((url) => url.split('/').at(-1))).toEqual([pinnedFile, pinnedFile]);
     }
 );
 

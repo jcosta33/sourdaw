@@ -14,8 +14,9 @@
  */
 
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
+import { checkLevainUpstreamProof, gitObjectSha } from './checkLevainUpstreamProof.ts';
 import {
     completeWave,
     hasCompleteSample,
@@ -164,12 +165,17 @@ async function allSamplesCached(directory: string, files: Set<string>): Promise<
     return true;
 }
 
-async function download(vscoPath: string, directory: string, filename: string) {
+async function download(vscoPath: string, directory: string, filename: string, blobs: ReadonlyMap<string, string>) {
     const localPath = join(directory, filename);
     if (await hasCompleteSample(localPath)) {
         return 'cached';
     }
-    const encoded = `${vscoPath}/${filename}`.split('/').map(encodeURIComponent).join('/');
+    const sourcePath = `${vscoPath}/${filename}`;
+    const expected = blobs.get(sourcePath);
+    if (!expected) {
+        throw new Error('Sample absent from pinned upstream tree');
+    }
+    const encoded = sourcePath.split('/').map(encodeURIComponent).join('/');
     const url = `${RAW_BASE}/${encoded}`;
     const res = await fetch(url);
     if (!res.ok) {
@@ -178,6 +184,9 @@ async function download(vscoPath: string, directory: string, filename: string) {
     const sample = Buffer.from(await res.arrayBuffer());
     if (!completeWave(sample, sample.length)) {
         throw new Error('Incomplete or invalid WAV response');
+    }
+    if (gitObjectSha('blob', sample) !== expected) {
+        throw new Error('Sample content differs from pinned upstream blob');
     }
     await publishDownload(directory, filename, sample);
     return 'downloaded';
@@ -222,6 +231,7 @@ function velLayers(dynamics: string[]) {
 // ─── Process one articulation from a hardcoded file list ────────────────
 
 async function processArt({
+    blobs,
     files,
     vscoPath,
     artType,
@@ -230,6 +240,7 @@ async function processArt({
     keyRange,
     outDir,
 }: {
+    blobs: ReadonlyMap<string, string>;
     files: string[];
     vscoPath: string;
     artType: string;
@@ -281,7 +292,7 @@ async function processArt({
             for (const sample of rrSamples) {
                 let result;
                 try {
-                    result = await download(vscoPath, outDir, sample.filename);
+                    result = await download(vscoPath, outDir, sample.filename, blobs);
                 } catch (error) {
                     console.warn(
                         `      ✗ ${sample.filename}: ${error instanceof Error ? error.message : String(error)}`
@@ -512,6 +523,10 @@ async function main() {
     }
 
     console.log('🎻 Levain Sample Downloader (direct — no API rate limit)\n');
+    const blobs = checkLevainUpstreamProof(resolve(import.meta.dirname, '..'), {
+        source: LEVAIN_SOURCE,
+        samples: [],
+    });
     let incomplete = false;
 
     for (const { id, keyRange, articulations } of INSTRUMENTS) {
@@ -553,6 +568,7 @@ async function main() {
                 }
             }
             const result = await processArt({
+                blobs,
                 files,
                 outDir,
                 vscoPath: art.vscoPath,
