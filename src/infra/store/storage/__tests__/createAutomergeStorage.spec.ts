@@ -3311,4 +3311,83 @@ describe('createAutomergeStorage', () => {
         expect(storage.get()).toEqual({ count: 0 });
         expect(countPendingAutomergeStorageWrites()).toBe(0);
     });
+
+    it('updates absent-slot baseline when a claimed scoped pending matches hydrateMissing default during re-entrant hydrate', () => {
+        const docs = new Map<string, TestDoc>([
+            ['other', { state: { count: 0 } }],
+            ['root', { state: { count: 9 } }],
+        ]);
+        let triggeredHydrate = false;
+        let storage: ReturnType<typeof createAutomergeStorage<{ count: number }>>;
+        const port: TestPort = {
+            getDoc: (docId) => docs.get(docId),
+            getSemanticMessage: () => undefined,
+            hasDoc: (docId) => docs.has(docId),
+            mutateDoc: ({ docId, changeFn }) => {
+                const doc = docs.get(docId);
+                if (!doc) {
+                    throw new Error(`Document not found: ${docId}`);
+                }
+                changeFn(doc);
+                if (docId === 'other' && !triggeredHydrate) {
+                    triggeredHydrate = true;
+                    delete docs.get('root')!.state;
+                    storage.hydrate?.();
+                }
+            },
+            mutateDocValidated: ({ docId, changeFn, validateDocument, onPublished }) => {
+                const doc = docs.get(docId);
+                if (!doc) {
+                    throw new Error(`Document not found: ${docId}`);
+                }
+                const candidate = structuredClone(doc);
+                changeFn(candidate);
+                validateDocument(candidate);
+                docs.set(docId, candidate);
+                onPublished?.();
+            },
+        };
+        configureAutomergeStoragePort(port);
+
+        const otherStorage = createAutomergeStorage<{ count: number }>('other', 'state');
+        storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(otherStorage.hydrate?.()).toBe(true);
+        expect(storage.hydrate?.()).toBe(true);
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            otherStorage.set({ count: 1 });
+            storage.set({ count: 0 });
+        });
+        transaction.validateDocument('root', () => 'rejected');
+
+        expect(() => transaction.commit()).toThrow(AutomergeStorageTransactionCommittedError);
+        transaction.abort();
+
+        expect(triggeredHydrate).toBe(true);
+        expect(Object.hasOwn(docs.get('root')!, 'state')).toBe(false);
+        expect(storage.get()).toEqual({ count: 0 });
+    });
+
+    it('clears lastHydratedJson on absent-slot early return so recreating the slot with the same JSON re-hydrates', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 0 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        delete doc.state;
+        expect(storage.hydrate?.()).toBe(false);
+
+        storage.set({ count: 5 });
+        doc.state = { count: 0 };
+
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ count: 5 });
+    });
 });

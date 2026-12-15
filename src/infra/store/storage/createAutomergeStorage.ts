@@ -3337,7 +3337,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 const activePendings = selectActivePendingWrites(pendingWritesByOwner.values(), authorityRevision);
                 const visibleUnchanged =
                     activePendings.length === 0 && JSON.stringify(cachedValue) === JSON.stringify(missingValue);
-                if (!releasedSuperseded && visibleUnchanged) {
+                if (pendingWritesByOwner.size === 0 && !releasedSuperseded && visibleUnchanged) {
+                    lastHydratedJson = null;
                     lastHydratedHeads = null;
                     return false;
                 }
