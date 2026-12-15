@@ -72,6 +72,15 @@ function toasterDevice(deviceState: unknown): FixtureDevice {
     return { id: DEVICE_ID, type: 'toaster', deviceState };
 }
 
+function resolveSiblingOnlyWriteTarget(siblingId: string) {
+    return (id: string) => {
+        if (id === siblingId) {
+            return { status: 'eligible', trackId: 'track-2', deviceId: siblingId };
+        }
+        return { status: 'ineligible' };
+    };
+}
+
 type SetDeviceStateAction = {
     type: 'setDeviceState';
     payload: { state: { data: { kit: { pads: Array<{ name?: string; muted?: boolean }> } } } };
@@ -341,11 +350,7 @@ describe('reconcileToasterKitsFromProject', () => {
         const siblingKit = createDefaultKit();
         siblingKit.masterGain = 0.77;
         registerToasterDevice(siblingId, siblingKit);
-        mocks.resolveWriteTarget.mockImplementation((id: string) =>
-            id === siblingId
-                ? { status: 'eligible', trackId: 'track-2', deviceId: siblingId }
-                : { status: 'ineligible' }
-        );
+        mocks.resolveWriteTarget.mockImplementation(resolveSiblingOnlyWriteTarget(siblingId));
 
         const vcaTrack = { id: TRACK_ID, kind: 'midi', devices: [toasterDevice(peerChunk())] };
         Object.defineProperty(vcaTrack, 'kind', { configurable: true, enumerable: true, value: 'vca' });
@@ -399,11 +404,7 @@ describe('reconcileToasterKitsFromProject', () => {
         const siblingKit = createDefaultKit();
         siblingKit.masterGain = 0.77;
         registerToasterDevice(siblingId, siblingKit);
-        mocks.resolveWriteTarget.mockImplementation((id: string) =>
-            id === siblingId
-                ? { status: 'eligible', trackId: 'track-2', deviceId: siblingId }
-                : { status: 'ineligible' }
-        );
+        mocks.resolveWriteTarget.mockImplementation(resolveSiblingOnlyWriteTarget(siblingId));
         mocks.trackStore.value = {
             tracks: [
                 { id: TRACK_ID, kind: 'midi', devices: [toasterDevice(peerChunk())] },
