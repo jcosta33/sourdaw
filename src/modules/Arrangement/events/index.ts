@@ -20,4 +20,3 @@ export type {
     TakeSnapshot,
 } from './arrangementClipStateSnapshots';
 export type { DeviceStateChunkSnapshot } from './arrangementDeviceStateSnapshots';
-export type { MidiFxSnapshot, MidiFxTypeSnapshot } from './arrangementDeviceAppActions';

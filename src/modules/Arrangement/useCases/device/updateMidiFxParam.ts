@@ -3,6 +3,7 @@ import { RuntimeLogger } from '#/infra/logger/runtimeLogger';
 import { updateMidiFxParam as engineUpdateMidiFxParam } from '#/modules/AudioEngine/useCases';
 import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
+import { type MidiFxDevice } from '../../models/Track';
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { updateTrack } from '../updateTrack';
@@ -33,14 +34,36 @@ function resolveFallback(fxType: string | undefined, paramId: string, fallback: 
     return fallback;
 }
 
-type UpdateMidiFxParamInput = {
+type PreviewMidiFxParamInput = {
     trackId: string;
     fxId: string;
     paramId: string;
     value: number;
+};
+
+type UpdateMidiFxParamInput = PreviewMidiFxParamInput & {
     transient?: boolean;
     deleteParameter?: boolean;
 };
+
+function findEligibleMidiFx(trackId: string, fxId: string): MidiFxDevice | undefined {
+    const track = getTrackById(trackId);
+    if (!track || !getTrackEligibility(track.kind).acceptsMidiFxUpdate || track.kind !== 'midi') {
+        return undefined;
+    }
+    return track.midiFx?.find((fx) => fx.id === fxId);
+}
+
+function pushEngineMidiFxParam(
+    logger: { warn: (message: string) => void },
+    { trackId, fxId, paramId, value }: PreviewMidiFxParamInput
+): void {
+    try {
+        engineUpdateMidiFxParam(trackId, fxId, paramId, value);
+    } catch (error) {
+        logger.warn(`Failed to update MIDI FX param in engine: ${error}`);
+    }
+}
 
 function writeMidiFxParamToTrack({
     trackId,
@@ -88,11 +111,7 @@ export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
             transient,
             deleteParameter,
         }: UpdateMidiFxParamInput): boolean {
-            const track = getTrackById(trackId);
-            if (!track || !getTrackEligibility(track.kind).acceptsMidiFxUpdate || track.kind !== 'midi') {
-                return false;
-            }
-            const targetFx = track.midiFx?.find((fx) => fx.id === fxId);
+            const targetFx = findEligibleMidiFx(trackId, fxId);
             if (!targetFx) {
                 return false;
             }
@@ -113,12 +132,7 @@ export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
             }
 
             const engineValue = deleteParameter ? resolveFallback(fxType, paramId, value) : value;
-
-            try {
-                engineUpdateMidiFxParam(trackId, fxId, paramId, engineValue);
-            } catch (error) {
-                logger.warn(`Failed to update MIDI FX param in engine: ${error}`);
-            }
+            pushEngineMidiFxParam(logger, { trackId, fxId, paramId, value: engineValue });
 
             return true;
         }

@@ -6,7 +6,7 @@ import { Row, Stack } from '#/components/layout';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { updateMidiFxParam } from '#/modules/Arrangement/useCases';
+import { previewMidiFxParam } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { cn } from '#/utils/Styles/cn';
@@ -66,7 +66,7 @@ function findLiveMidiFx(trackId: string, fxId: string): MidiFx | undefined {
 function restoreEngineMidiFxParam(trackId: string, fxId: string, paramId: string, targetFx: MidiFx): void {
     const committedValue = readTrackMidiFxCommittedValue(targetFx, paramId);
     if (committedValue !== undefined) {
-        updateMidiFxParam({ trackId, fxId, paramId, value: committedValue, transient: true });
+        previewMidiFxParam({ trackId, fxId, paramId, value: committedValue });
     }
 }
 
@@ -330,7 +330,7 @@ function dispatchMidiFxParamChange({
     if (isTransient) {
         const fallbackFx = fallbackMidiFx.find((candidate) => candidate.id === fxId);
         transientPreviewKeysRef.current[tokenKey] = { trackId, fxId, paramId, fallbackFx };
-        updateMidiFxParam({ trackId, fxId, paramId, value, transient: true });
+        previewMidiFxParam({ trackId, fxId, paramId, value });
         return;
     }
     const hadTransientPreview = Object.hasOwn(transientPreviewKeysRef.current, tokenKey);

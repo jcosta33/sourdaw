@@ -9,13 +9,13 @@ import { MidiFxSection } from '../MidiFxSection';
 import type { Track } from '../../../../models/TrackViewTypes';
 
 const mocks = vi.hoisted(() => ({
-    updateMidiFxParam: vi.fn(() => true),
+    previewMidiFxParam: vi.fn(() => true),
     executeUserAppAction: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
-    updateMidiFxParam: mocks.updateMidiFxParam,
+    previewMidiFxParam: mocks.previewMidiFxParam,
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
@@ -173,7 +173,7 @@ describe('MidiFxSection', () => {
                 value: 0.375,
             },
         });
-        expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
+        expect(mocks.previewMidiFxParam).not.toHaveBeenCalled();
 
         fireEvent.change(modeCombobox, { target: { value: '3' } });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
@@ -213,12 +213,11 @@ describe('MidiFxSection', () => {
         fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
         fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
 
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
             trackId: 'track-1',
             fxId: 'fx1',
             paramId: 'rate',
             value: 0.375,
-            transient: true,
         });
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(rateSlider).toHaveAttribute('aria-valuenow', '0.375');
@@ -449,26 +448,24 @@ describe('MidiFxSection', () => {
 
         fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
         fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
-        expect(mocks.updateMidiFxParam).toHaveBeenLastCalledWith({
+        expect(mocks.previewMidiFxParam).toHaveBeenLastCalledWith({
             trackId: 'track-1',
             fxId: 'fx1',
             paramId: 'rate',
             value: 0.375,
-            transient: true,
         });
 
-        mocks.updateMidiFxParam.mockClear();
+        mocks.previewMidiFxParam.mockClear();
         fireEvent.pointerUp(rateSlider, { pointerId: 1 });
         await act(async () => {
             await Promise.resolve();
         });
 
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
             trackId: 'track-1',
             fxId: 'fx1',
             paramId: 'rate',
             value: 0.25,
-            transient: true,
         });
         expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
     });
@@ -503,7 +500,7 @@ describe('MidiFxSection', () => {
 
             fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
             fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
-            mocks.updateMidiFxParam.mockClear();
+            mocks.previewMidiFxParam.mockClear();
 
             fireEvent.pointerUp(rateSlider, { pointerId: 1 });
             unmount();
@@ -516,12 +513,11 @@ describe('MidiFxSection', () => {
 
             expect(rejections).toEqual([]);
             expect(errorSpy).toHaveBeenCalled();
-            expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
                 trackId: 'track-1',
                 fxId: 'fx1',
                 paramId: 'rate',
                 value: 0.5,
-                transient: true,
             });
         } finally {
             process.off('unhandledRejection', onUnhandledRejection);
@@ -547,17 +543,16 @@ describe('MidiFxSection', () => {
 
         fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
         fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
-        mocks.updateMidiFxParam.mockClear();
+        mocks.previewMidiFxParam.mockClear();
 
         unmount();
 
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
             trackId: 'track-1',
             fxId: 'fx1',
             paramId: 'rate',
             value: 0.5,
-            transient: true,
         });
     });
 
@@ -581,17 +576,16 @@ describe('MidiFxSection', () => {
         fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
         fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
         expect(rateSlider).toHaveAttribute('aria-valuenow', '0.625');
-        mocks.updateMidiFxParam.mockClear();
+        mocks.previewMidiFxParam.mockClear();
 
         fireEvent.keyDown(rateSlider, { key: 'Escape' });
 
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
             trackId: 'track-1',
             fxId: 'fx1',
             paramId: 'rate',
             value: 0.5,
-            transient: true,
         });
 
         fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
@@ -617,17 +611,16 @@ describe('MidiFxSection', () => {
 
         fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
         fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
-        mocks.updateMidiFxParam.mockClear();
+        mocks.previewMidiFxParam.mockClear();
 
         rerender(<MidiFxSection track={makeTrack({ midiFx: [] })} />);
 
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
-        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
             trackId: 'track-1',
             fxId: 'fx1',
             paramId: 'rate',
             value: 0.5,
-            transient: true,
         });
     });
 });

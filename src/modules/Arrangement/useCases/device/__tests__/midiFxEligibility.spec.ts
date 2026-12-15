@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { addMidiFx } from '../addMidiFx';
 import { bypassMidiFx } from '../bypassMidiFx';
+import { previewMidiFxParam } from '../previewMidiFxParam';
 import { removeMidiFx } from '../removeMidiFx';
 import { updateMidiFxParam } from '../updateMidiFxParam';
 
@@ -270,5 +271,34 @@ describe('MIDI-track MIDI FX operations', () => {
         expect(afterParam?.midiFx[0]).toBe(sibling);
         expect(afterParam?.midiFx[0]?.parameterValues).toEqual({ existing: 1 });
         expect(afterParam?.midiFx[1]?.parameterValues).toEqual({ rate: 5 });
+    });
+
+    it('previewMidiFxParam updates the AudioEngine on eligible MIDI tracks without calling updateTrack', () => {
+        expect(previewMidiFxParam({ trackId: 'midi-1', fxId: 'fx-1', paramId: 'rate', value: 0.75 })).toBe(true);
+
+        expect(mocks.updateTrack).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith('midi-1', 'fx-1', 'rate', 0.75);
+    });
+
+    it('previewMidiFxParam rejects non-MIDI, missing track, or missing fx without calling updateTrack or engine', () => {
+        for (const kind of ['audio', 'bus', 'vca'] as const) {
+            vi.clearAllMocks();
+            mocks.getTrackById.mockReturnValue({ id: `${kind}-1`, kind, midiFx: [residue] });
+
+            expect(previewMidiFxParam({ trackId: `${kind}-1`, fxId: 'fx-1', paramId: 'rate', value: 0.5 })).toBe(false);
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+            expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
+        }
+
+        vi.clearAllMocks();
+        mocks.getTrackById.mockReturnValue(null);
+        expect(previewMidiFxParam({ trackId: 'missing', fxId: 'fx-1', paramId: 'rate', value: 0.5 })).toBe(false);
+        expect(mocks.updateTrack).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
+
+        mocks.getTrackById.mockReturnValue(midiTrack);
+        expect(previewMidiFxParam({ trackId: 'midi-1', fxId: 'missing-fx', paramId: 'rate', value: 0.5 })).toBe(false);
+        expect(mocks.updateTrack).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
     });
 });
