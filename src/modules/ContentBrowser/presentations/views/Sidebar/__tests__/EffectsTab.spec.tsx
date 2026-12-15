@@ -294,13 +294,13 @@ describe('EffectsTab', () => {
 
     it('counts audio and MIDI results without duplicating the rack supplied by the catalog', () => {
         const plugins = [
-            createPlugin({ id: 'chord-echo', name: 'Chord Echo', category: 'effect' }),
+            createPlugin({ id: 'yeast-echo', name: 'Yeast Echo', category: 'effect' }),
             createPlugin({ id: 'yeast', name: 'Yeast', category: 'effect' }),
         ];
-        renderWithTooltip(<EffectsTab {...defaultProps} plugins={plugins} searchQuery="chord" />);
-        expect(screen.getByText('2 results for "chord"')).toBeInTheDocument();
-        expect(screen.getByText('Chord Echo')).toBeInTheDocument();
-        expect(screen.getAllByRole('button', { name: /Yeast/i })).toHaveLength(1);
+        renderWithTooltip(<EffectsTab {...defaultProps} plugins={plugins} searchQuery="yeast" />);
+        expect(screen.getByText('2 results for "yeast"')).toBeInTheDocument();
+        expect(screen.getByText('Yeast Echo')).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: /^Yeast MIDI FX/i })).toHaveLength(1);
     });
 
     it('shows only the available rack without an empty message in MIDI FX', () => {
