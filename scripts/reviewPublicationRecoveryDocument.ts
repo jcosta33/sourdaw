@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { ORCHESTRATOR_USER_NODE_ID } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
 import { reviewBundlePath } from './prepareReview.ts';
@@ -11,8 +12,9 @@ import {
     reviewPublicationPayloadDigest,
     type ReviewDocument,
 } from './publishReview.ts';
-import { assertReviewCommentLinesInBundleDiff } from './reviewCommentDiffPreflight.ts';
 import { afterApprovalDocument, afterApprovalRoundPath } from './reviewAfterApproval.ts';
+import { assertReviewCommentLinesInBundleDiff } from './reviewCommentDiffPreflight.ts';
+
 import type { AttestedRecoveryOwner } from './recoverPublishReviewLock.ts';
 
 export function readRecoveryBundleDocument(

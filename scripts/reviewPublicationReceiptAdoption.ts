@@ -13,8 +13,8 @@ import {
     readPullRequestMutationLockReceipt,
     withPullRequestReviewPublicationMutationLock,
 } from './pullRequestMutationLock.ts';
-import { recordRecoveredPublicationBindings } from './reviewPublicationBinding.ts';
 import { afterApprovalRoundFor, excludePriorApproval } from './reviewAfterApproval.ts';
+import { recordRecoveredPublicationBindings } from './reviewPublicationBinding.ts';
 import { hasExactRecoveryReceipt, type RecoveryReceipt } from './reviewPublicationRecoveryReceipt.ts';
 import {
     exactOrDismissedCopy,

@@ -27,6 +27,15 @@ import {
 import { assertIndependentReviewerApproval, type ReviewState } from './pullRequestReviewState.ts';
 import { type PublicReview, type PublicReviewComment } from './reconstructReviewRounds.ts';
 import {
+    afterApprovalDocument,
+    coordinateAfterApproval,
+    afterApprovalRoundPath,
+    afterApprovalRoundFor,
+    assertPriorApproval,
+    assertFreshAfterApprovalSessions,
+    parsePublishReviewArgs,
+} from './reviewAfterApproval.ts';
+import {
     assertSameApprovalContext,
     publicationApprovalContext,
     prepareReviewerPolicyDossier,
@@ -43,7 +52,6 @@ import {
     type ReviewDocument,
     type ReviewEvent,
 } from './reviewDocumentParser.ts';
-import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import {
     REVIEW_RISK_PLAN_NAME,
     assertAcceptanceAuthorization,
@@ -53,19 +61,11 @@ import {
     recordedPublicationReplay,
     recordPublicationBindings,
 } from './reviewPublicationBinding.ts';
-import { type PublishedReviewComment, type RemotePublishedReview } from './reviewPublicationRemoteInspection.ts';
-import { assertPublicReviewTextSafe } from './reviewStructuralAdmission.ts';
-import {
-    afterApprovalDocument,
-    coordinateAfterApproval,
-    afterApprovalRoundPath,
-    afterApprovalRoundFor,
-    assertPriorApproval,
-    assertFreshAfterApprovalSessions,
-    parsePublishReviewArgs,
-} from './reviewAfterApproval.ts';
 import { warnReviewRoundPublicationEscalation } from './reviewPublicationEscalation.ts';
+import { type PublishedReviewComment, type RemotePublishedReview } from './reviewPublicationRemoteInspection.ts';
 import { shellPort } from './reviewPublicationShellPort.ts';
+import { assertPublicReviewTextSafe } from './reviewStructuralAdmission.ts';
+import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 
 export { shellPort } from './reviewPublicationShellPort.ts';
 export { parsePublishReviewArgs } from './reviewAfterApproval.ts';
@@ -199,14 +199,13 @@ export type PreparedReviewPublication = {
     afterApprovalId?: number;
 };
 
-function prepareReviewPublication(
+function readPublicationDocument(
     number: number,
+    head: string,
     port: PublishReviewPort,
-    actorNodeId = REVIEWER_BOT_NODE_ID,
+    actorNodeId: string,
     afterApprovalId?: number
-): PreparedReviewPublication {
-    const pullRequest = port.pullRequest(number);
-    const head = pullRequest.head;
+) {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
     const roundBundle = afterApprovalId === undefined ? undefined : afterApprovalRoundPath(bundle, afterApprovalId);
     if (roundBundle !== undefined && !port.bundleFileExists(join(bundle, REVIEW_RISK_PLAN_NAME))) {
@@ -224,6 +223,18 @@ function prepareReviewPublication(
     if (afterApprovalId !== undefined) {
         document = afterApprovalDocument(document, afterApprovalId);
     }
+    return { bundle, roundBundle, document };
+}
+
+function prepareReviewPublication(
+    number: number,
+    port: PublishReviewPort,
+    actorNodeId = REVIEWER_BOT_NODE_ID,
+    afterApprovalId?: number
+): PreparedReviewPublication {
+    const pullRequest = port.pullRequest(number);
+    const head = pullRequest.head;
+    const { bundle, roundBundle, document } = readPublicationDocument(number, head, port, actorNodeId, afterApprovalId);
     assertPublicationEvidence(document, head);
     // Reviewer diversity bounds a fresh post. The review-round escalation warning is advisory and
     // never blocks. A recorded replay posts nothing and skips the warning. The warning precedes

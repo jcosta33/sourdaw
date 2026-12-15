@@ -1,15 +1,15 @@
 import { join } from 'node:path';
 
 import { REVIEWER_BOT_NODE_ID, type GhSession } from './githubAppIdentity.ts';
-import { currentMutationOwnerFence } from './pullRequestMutationLock.ts';
-import { reviewPublicationPayload, reviewPublicationPayloadDigest } from './publishReview.ts';
 import { fail } from './prContract.ts';
 import { reviewBundlePath } from './prepareReview.ts';
+import { reviewPublicationPayload, reviewPublicationPayloadDigest } from './publishReview.ts';
+import { currentMutationOwnerFence } from './pullRequestMutationLock.ts';
+import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { parseReviewDocument, type ReviewDocument } from './reviewDocumentParser.ts';
 import { parseReviewDossier } from './reviewDossier.ts';
 import { deliveryAuthorization, publishedReviewId } from './reviewDossierViews.ts';
 import { recordedPublicationReplay } from './reviewPublicationBinding.ts';
-import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { recordedReviewStands, type RecoveryInspection } from './reviewPublicationRemoteInspection.ts';
 
 import type {

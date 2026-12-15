@@ -35,9 +35,8 @@ import {
     type PullRequestMutationLockOwner,
     type PullRequestMutationLockOwnerFence,
 } from './pullRequestMutationLock.ts';
-import { recordRecoveredPublicationBindings } from './reviewPublicationBinding.ts';
 import { afterApprovalRoundFor, excludePriorApproval } from './reviewAfterApproval.ts';
-import { readRecoveryBundleDocument, requireMatchingRecoveryDigest } from './reviewPublicationRecoveryDocument.ts';
+import { recordRecoveredPublicationBindings } from './reviewPublicationBinding.ts';
 import { legacyReviewPublicationIncidents } from './reviewPublicationLegacyIncidents.ts';
 import {
     adoptLandedRecoveryReceipt,
@@ -46,6 +45,7 @@ import {
     assertSingleExactLandedReview,
     recoveryPublicationPort,
 } from './reviewPublicationReceiptAdoption.ts';
+import { readRecoveryBundleDocument, requireMatchingRecoveryDigest } from './reviewPublicationRecoveryDocument.ts';
 import {
     OPERATOR_ABSENT_ATTESTATION,
     hasExactRecoveryReceipt,
@@ -502,6 +502,19 @@ function adoptedRecoveryOwner(
     };
 }
 
+function absentReleaseAuthorizedByOperator(outcome: 'landed' | 'absent', attestation: AttestedRecoveryOwner): boolean {
+    const absentReleaseAuthorizedByJournal =
+        attestation.journaledOwner?.mutation.phase === 'prepared' ||
+        attestation.legacyIncident?.definitiveNoMutationHttpStatus === 422 ||
+        attestation.journaledOwner?.mutation.definitiveNoMutationHttpStatus === 422;
+    if (outcome === 'absent' && !absentReleaseAuthorizedByJournal && !attestation.attestAbsent) {
+        fail(
+            'review-publication recovery cannot release an owner that attempted a remote mutation without landed evidence'
+        );
+    }
+    return outcome === 'absent' && attestation.attestAbsent && !absentReleaseAuthorizedByJournal;
+}
+
 function releaseAdoptedOwnerWithRecoveryReceipt(
     primaryRoot: string,
     number: number,
@@ -534,17 +547,7 @@ function releaseAdoptedOwnerWithRecoveryReceipt(
     assertNoUnauthorizedLandedEvidence(second, document, attestation.expectedHead, attestation.expectedActorNodeId);
     assertReconciliationStable(first, second, document, attestation.expectedHead, attestation.expectedActorNodeId);
     const outcome = second.reviews.length === 1 ? 'landed' : 'absent';
-    const absentReleaseAuthorizedByJournal =
-        attestation.journaledOwner?.mutation.phase === 'prepared' ||
-        attestation.legacyIncident?.definitiveNoMutationHttpStatus === 422 ||
-        attestation.journaledOwner?.mutation.definitiveNoMutationHttpStatus === 422;
-    const absentReleaseAuthorizedByOperator =
-        outcome === 'absent' && attestation.attestAbsent && !absentReleaseAuthorizedByJournal;
-    if (outcome === 'absent' && !absentReleaseAuthorizedByJournal && !attestation.attestAbsent) {
-        fail(
-            'review-publication recovery cannot release an owner that attempted a remote mutation without landed evidence'
-        );
-    }
+    const operatorAttested = absentReleaseAuthorizedByOperator(outcome, attestation);
     // The dossier binding precedes the receipt: a crash between them leaves the adopted owner, whose
     // own recovery finds the binding already recorded and goes on to the receipt.
     if (outcome === 'landed' && attestation.expectedActorNodeId === REVIEWER_BOT_NODE_ID) {
@@ -574,7 +577,7 @@ function releaseAdoptedOwnerWithRecoveryReceipt(
         attestation.expectedHead,
         expectedDigest,
         outcome,
-        absentReleaseAuthorizedByOperator ? OPERATOR_ABSENT_ATTESTATION : undefined
+        operatorAttested ? OPERATOR_ABSENT_ATTESTATION : undefined
     );
     recordReviewPublicationRecoveryReceipt(primaryRoot, number, ownerOid, receipt);
     if (!hasExactRecoveryReceipt(readPullRequestMutationLockReceipt(primaryRoot, number, ownerOid), receipt)) {
