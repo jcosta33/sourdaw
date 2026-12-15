@@ -100,13 +100,7 @@ export async function scanNativeDirectory(root: LibraryRoot): Promise<void> {
         await persistLibraryRoots();
         await persistSamples();
 
-        if (skippedDirs.length > 0) {
-            notifyUser(
-                `Scanned "${root.name}" but skipped ${skippedDirs.length} unreadable ` +
-                    `folder${skippedDirs.length === 1 ? '' : 's'}; some samples may be missing.`,
-                'warning'
-            );
-        }
+        reportSkippedDirectories(root.name, skippedDirs);
     } catch (error) {
         if (!connected()) {
             return;
@@ -120,5 +114,15 @@ export async function scanNativeDirectory(root: LibraryRoot): Promise<void> {
             setScanProgress(false, 1);
             setScanAbortController(null);
         }
+    }
+}
+
+function reportSkippedDirectories(rootName: string, skippedDirs: string[]): void {
+    if (skippedDirs.length > 0) {
+        notifyUser(
+            `Scanned "${rootName}" but skipped ${skippedDirs.length} unreadable ` +
+                `folder${skippedDirs.length === 1 ? '' : 's'}; some samples may be missing.`,
+            'warning'
+        );
     }
 }

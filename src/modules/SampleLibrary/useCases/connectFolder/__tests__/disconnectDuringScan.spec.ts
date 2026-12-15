@@ -67,9 +67,10 @@ it.each([
             .mockImplementationOnce(async () => {
                 paused.resolve();
                 await resume.promise;
-                return count === 101
-                    ? Array.from({ length: 100 }, (_, index) => ({ name: `extra-${index}.wav`, isDirectory: false }))
-                    : [];
+                if (count !== 101) {
+                    return [];
+                }
+                return Array.from({ length: 100 }, (_, index) => ({ name: `extra-${index}.wav`, isDirectory: false }));
             });
     } else {
         vi.mocked(traverseBrowserDirectory).mockImplementationOnce(async function* () {
