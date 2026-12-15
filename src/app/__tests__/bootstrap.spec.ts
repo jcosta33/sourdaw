@@ -15,7 +15,7 @@ import { bootstrapApplication } from '../bootstrap';
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 import { getAgentProtocolManifest } from '../getAgentProtocolManifest';
 
-import type { setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import type { hostedPluginProjectIdentity, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import type {
     configureOfflineMidiEventProjection,
     configureOfflinePpqEndpointProjection,
@@ -26,6 +26,7 @@ import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
 import type { subscribeToPublishedActionHistory } from '#/modules/CrdtDocument/useCases';
+import type { getSettledProjectId } from '#/modules/Project/stores';
 import type { setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import type { NotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
@@ -223,6 +224,8 @@ const {
     configureDurableAssetCommitProofMock,
     getAssetTransferMock,
     getDurableProjectOwnerIdMock,
+    getSettledProjectIdMock,
+    setHostedPluginProjectIdentityProviderMock,
     getVersionedCommandBatchCommitDispositionMock,
     prepareOfflineLevainMock,
     projectLevainDeviceStateToNativePatchMock,
@@ -304,6 +307,8 @@ const {
             resumeDurableOwnerRebindsAfterProjectLoad: vi.fn(() => Promise.resolve()),
         })),
         getDurableProjectOwnerIdMock: vi.fn(() => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa'),
+        getSettledProjectIdMock: vi.fn<typeof getSettledProjectId>(() => 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb'),
+        setHostedPluginProjectIdentityProviderMock: vi.fn<typeof hostedPluginProjectIdentity.setProvider>(),
         getVersionedCommandBatchCommitDispositionMock: vi.fn<DurableAssetCommitProofProvider['getDisposition']>(() =>
             Promise.resolve('committed')
         ),
@@ -460,6 +465,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    hostedPluginProjectIdentity: { setProvider: setHostedPluginProjectIdentityProviderMock },
     getDeviceManifestProtocolContract: noop,
     setClipAudioAssetStager: noop,
     setDeviceStateCopiers: callbackWiring.setDeviceStateCopiers,
@@ -801,7 +807,7 @@ vi.mock('#/modules/Project/useCases', () => ({
 }));
 
 vi.mock('#/modules/Project/stores', () => ({
-    getSettledProjectId: getDurableProjectOwnerIdMock,
+    getSettledProjectId: getSettledProjectIdMock,
     projectTransitionEpoch: { captureEditAuthority: () => ({ isCurrent: () => false }) },
 }));
 
@@ -988,6 +994,7 @@ vi.mock('../initLevainDeviceStateProjectAccess', () => ({
 const fillCallsBeforeEntry = {
     initBranchState: initBranchStateMock.mock.calls.length,
     registerDeviceEnginePorts: registerDeviceEnginePortsMock.mock.calls.length,
+    setHostedPluginProjectIdentityProvider: setHostedPluginProjectIdentityProviderMock.mock.calls.length,
     registerProductionCommandHandlers: registerProductionCommandHandlersMock.mock.calls.length,
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock.mock.calls.length,
 };
@@ -1014,6 +1021,7 @@ describe('bootstrap', () => {
         expect(fillCallsBeforeEntry).toEqual({
             initBranchState: 0,
             registerDeviceEnginePorts: 0,
+            setHostedPluginProjectIdentityProvider: 0,
             registerProductionCommandHandlers: 0,
             setProjectIdentityTransitionDependencies: 0,
         });
@@ -1021,6 +1029,13 @@ describe('bootstrap', () => {
         expect(registerDeviceEnginePortsMock).toHaveBeenCalledOnce();
         expect(registerProductionCommandHandlersMock).toHaveBeenCalledOnce();
         expect(setProjectIdentityTransitionDependenciesMock).toHaveBeenCalledOnce();
+    });
+
+    it('registers the settled Project reader for hosted activation before command handlers run', () => {
+        expect(setHostedPluginProjectIdentityProviderMock).toHaveBeenCalledExactlyOnceWith(getSettledProjectIdMock);
+        expect(setHostedPluginProjectIdentityProviderMock.mock.invocationCallOrder[0]!).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0]!
+        );
     });
 
     it('retires Loop Station audio on a new root epoch while ignoring duplicate installations', () => {

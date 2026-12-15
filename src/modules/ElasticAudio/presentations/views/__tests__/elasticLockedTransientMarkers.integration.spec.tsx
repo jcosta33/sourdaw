@@ -24,6 +24,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
+    addWarpMarker,
     clipSelectionStore,
     defaultClipSelectionState,
     getWarpState,
@@ -31,7 +32,13 @@ import {
     trackStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
-import { commitWarpMarkerBeatDrag, createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import {
+    addManualWarpMarker,
+    commitWarpMarkerBeatDrag,
+    createTrack,
+    getArrangementHandlers,
+    toggleWarpMarkerLock,
+} from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
@@ -75,14 +82,12 @@ import {
     type TransientOnsetWorkerResult,
 } from '../../../models/TransientOnsetWorker';
 import { defaultElasticAudioState, elasticAudioStore } from '../../../stores/elasticAudio';
-import { addManualMarker } from '../../../useCases/elasticAudio/addManualMarker';
 import { detectElasticEditorTransients } from '../../../useCases/elasticAudio/detectElasticEditorTransients';
 import { detectTransients } from '../../../useCases/elasticAudio/detectTransients';
 import { setElasticSensitivityRootIdentityCapture } from '../../../useCases/elasticAudio/elasticSensitivityDependencies';
 import { openElasticEditor } from '../../../useCases/elasticAudio/openElasticEditor';
 import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/setElasticRootIdentityProvider';
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
-import { toggleMarkerLock } from '../../../useCases/elasticAudio/toggleMarkerLock';
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
 
 beforeEach(() => {
@@ -155,6 +160,16 @@ class MaterializationWorker extends NativePreparationWorker {
 }
 
 type WarpState = Parameters<typeof setWarpState>[1];
+
+function toggleHeldMarker(clipId: string, markerId: string): void {
+    const state = getWarpState(clipId);
+    setWarpState(clipId, {
+        ...state,
+        markers: state.markers.map((marker) =>
+            marker.id === markerId ? { ...marker, locked: !marker.locked } : marker
+        ),
+    });
+}
 
 const CLIP_ID = 'locked-transient-clip';
 const BUFFER_ID = 'locked-transient-buffer';
@@ -1573,7 +1588,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 originalBeat: first.originalBeat + offset,
                 warpedBeat: 1.1,
             });
-            toggleMarkerLock(CLIP_ID, first.id);
+            await toggleWarpMarkerLock(CLIP_ID, first.id);
             const retained = structuredClone(getWarpState(CLIP_ID).markers[0]);
             expect(retained).toEqual({
                 ...first,
@@ -1591,7 +1606,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(rawWarpState().markers).toEqual([retained]);
             expect(getWarpState(CLIP_ID).markers).toEqual([retained]);
             expect(screen.getByTestId('elastic-detail-strip')).toHaveTextContent('1 transient, 0 user, 1 locked');
-            act(() => toggleMarkerLock(CLIP_ID, first.id));
+            await act(async () => toggleWarpMarkerLock(CLIP_ID, first.id));
             fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
             await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Detection complete'));
             flushAutomergeStorageWrites();
@@ -1620,8 +1635,9 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(original);
         expect(getWarpState(CLIP_ID)).toEqual(originalProjection);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
-        addManualMarker(CLIP_ID, 1.5);
-        toggleMarkerLock(CLIP_ID, lockedMarker.id);
+        // Simulate a concurrent edit while Detect holds its frame.
+        addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
+        toggleHeldMarker(CLIP_ID, lockedMarker.id);
         // A direct write on purpose: an action would queue behind the Detect that is holding its frame.
         const lockedState = getWarpState(CLIP_ID);
         setWarpState(CLIP_ID, {
@@ -1630,7 +1646,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 marker.id === lockedMarker.id ? { ...marker, warpedBeat: 1.3 } : marker
             ),
         });
-        toggleMarkerLock(CLIP_ID, lockedMarker.id);
+        toggleHeldMarker(CLIP_ID, lockedMarker.id);
         flushAutomergeStorageWrites();
         const before = structuredClone(rawWarpState());
         const latestLocked = before.markers.find((marker) => marker.id === lockedMarker.id);
@@ -1737,7 +1753,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(rawWarpState('other-clip')).toEqual(otherWarpState);
             expect(samples).toEqual(originalPcm);
 
-            toggleMarkerLock(CLIP_ID, legacyLockedMarker.id);
+            await toggleWarpMarkerLock(CLIP_ID, legacyLockedMarker.id);
             flushAutomergeStorageWrites();
             const beforeUnlockedDetection = structuredClone(rawWarpState());
             expect(beforeUnlockedDetection.markers.find((marker) => marker.id === legacyLockedMarker.id)?.locked).toBe(
@@ -1804,7 +1820,8 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(getWarpState(CLIP_ID)).toBe(projection);
             expect(storageRuntime.countPendingAutomergeStorageWrites()).toBe(pending);
             expect(undoHistoryStore.value?.past).toHaveLength(0);
-            addManualMarker(CLIP_ID, 1.5);
+            // Detect holds its materialization reply, so simulate a concurrent write.
+            addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
             flushAutomergeStorageWrites();
             const latest = structuredClone(rawWarpState());
             const priorHistoryLength = undoHistoryStore.value?.past.length ?? 0;
@@ -1878,7 +1895,8 @@ describe('locked transient markers through the real Elastic editor', () => {
             type: 'renameTrack',
             payload: { trackId: 'audio-track', name: 'Latest independent name' },
         });
-        addManualMarker(CLIP_ID, 1.5);
+        // Detect holds its admission frame, so simulate a concurrent write.
+        addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
         setWarpState('other-clip', { ...getWarpState('other-clip'), originalTempo: 99 });
         flushAutomergeStorageWrites();
         const latest = structuredClone(rawWarpState());
@@ -2089,7 +2107,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(rawWarpState()).toEqual(after);
         expect(getWarpState(CLIP_ID)).toEqual(after);
         await undo();
-        addManualMarker(CLIP_ID, 1.5);
+        await addManualWarpMarker({ clipId: CLIP_ID, beat: 1.5 });
         flushAutomergeStorageWrites();
         const diverged = JSON.stringify(getCrdtDoc('root'));
         const history = JSON.stringify(undoHistoryStore.value);
@@ -2330,7 +2348,7 @@ describe('locked transient markers through the real Elastic editor', () => {
     );
     it('retains the exact durable shape of markers produced by the real manual-marker owner', async () => {
         supplyBuffer(burstSamples());
-        addManualMarker(CLIP_ID, 1.5);
+        await addManualWarpMarker({ clipId: CLIP_ID, beat: 1.5 });
         flushAutomergeStorageWrites();
         const retained = structuredClone(getWarpState(CLIP_ID).markers);
         await executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID } });

@@ -1,4 +1,5 @@
 import {
+    type ClipLoopAnchorGeometry,
     isBeatInClipLoopWindow,
     resolveClipLoopAnchorGeometry,
     resolveClipLoopOriginAdvance,
@@ -160,9 +161,10 @@ function segmentLoopPass<Event extends ClipMidiEvent>(
     }: LoopPassInterval
 ): ProjectedSegment<Event>[] {
     const { iterationStartBeat } = source;
-    const wrappedStartBeat = preserveSubToleranceStart
-        ? startBeat
-        : loopPassProducedNoteStartBeat(startBeat, iterationStartBeat, loopLengthBeats);
+    let wrappedStartBeat = startBeat;
+    if (!preserveSubToleranceStart) {
+        wrappedStartBeat = loopPassProducedNoteStartBeat(startBeat, iterationStartBeat, loopLengthBeats);
+    }
     const firstEndBeat = loopPassNoteEndBeat(wrappedStartBeat, durationBeats, iterationStartBeat, loopLengthBeats);
     const firstSegments = createProjectedSegment(source, wrappedStartBeat, firstEndBeat, 0);
     const overflowBeats = loopPassNoteOverflowBeats(
@@ -181,6 +183,143 @@ function segmentLoopPass<Event extends ClipMidiEvent>(
         firstEndBeat - wrappedStartBeat
     );
     return [...wrappedSegments, ...firstSegments];
+}
+
+function resolveClipEventTimelineStartBeat({
+    eventStartBeat,
+    eventsAreAbsolute,
+    anchorGeometry,
+    iterationStartBeat,
+    clipStartBeat,
+    loopLengthBeats,
+    midiOffsetBeats,
+}: {
+    eventStartBeat: number;
+    eventsAreAbsolute: boolean;
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    iterationStartBeat: number;
+    clipStartBeat: number;
+    loopLengthBeats: number;
+    midiOffsetBeats: number;
+}): number {
+    if (eventsAreAbsolute) {
+        return eventStartBeat;
+    }
+    if (!anchorGeometry) {
+        return placeClipContentBeat(eventStartBeat, iterationStartBeat, midiOffsetBeats);
+    }
+    if (eventStartBeat >= anchorGeometry.entryOffsetBeat) {
+        const passIndex = Math.round((iterationStartBeat - anchorGeometry.firstPassStartBeat) / loopLengthBeats);
+        return placeClipContentBeat(
+            eventStartBeat,
+            clipStartBeat + passIndex * loopLengthBeats,
+            anchorGeometry.entryOffsetBeat
+        );
+    }
+    let wrappedStartBeat = iterationStartBeat;
+    if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
+        wrappedStartBeat = iterationStartBeat + (loopLengthBeats - anchorGeometry.remainderBeats);
+    }
+    return placeClipContentBeat(eventStartBeat, wrappedStartBeat, anchorGeometry.regionStartBeat);
+}
+
+function shouldPreserveSubToleranceStart(
+    anchorGeometry: ClipLoopAnchorGeometry | undefined,
+    eventStartBeat: number,
+    intervalStartBeat: number,
+    absoluteStartBeat: number
+): boolean {
+    if (!anchorGeometry?.headOnSeam || anchorGeometry.remainderBeats <= 0) {
+        return false;
+    }
+    return eventStartBeat < anchorGeometry.entryOffsetBeat && intervalStartBeat === absoluteStartBeat;
+}
+
+function projectSingleClipMidiEvent<Event extends ClipMidiEvent>({
+    event,
+    clipStartBeat,
+    clipEndBeat,
+    iterationStartBeat,
+    loopLengthBeats,
+    midiOffsetBeats,
+    loopEnabled,
+    loopOriginBeat,
+    eventsAreAbsolute,
+    anchorGeometry,
+    projectCommittedGroove,
+}: {
+    event: Event;
+    clipStartBeat: number;
+    clipEndBeat: number;
+    iterationStartBeat: number;
+    loopLengthBeats: number;
+    midiOffsetBeats: number;
+    loopEnabled: boolean;
+    loopOriginBeat: number | undefined;
+    eventsAreAbsolute: boolean;
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    projectCommittedGroove: GrooveProjection['projectCommittedGroove'];
+}): ProjectedSegment<Event>[] {
+    const relativeStartBeat = event.startBeat - midiOffsetBeats;
+    if (
+        !eventsAreAbsolute &&
+        !isBeatInClipLoopWindow({
+            relativeBeat: relativeStartBeat,
+            startBeat: clipStartBeat,
+            loopOriginBeat,
+            loopLengthBeats,
+            loopEnabled,
+        })
+    ) {
+        return [];
+    }
+    const absoluteStartBeat = resolveClipEventTimelineStartBeat({
+        eventStartBeat: event.startBeat,
+        eventsAreAbsolute,
+        anchorGeometry,
+        iterationStartBeat,
+        clipStartBeat,
+        loopLengthBeats,
+        midiOffsetBeats,
+    });
+    const placedEvent = { ...event, startBeat: absoluteStartBeat };
+    const [sequencerProjected = event] = event.sequencerGrooveApplied
+        ? [placedEvent]
+        : projectCommittedGroove({
+              events: [placedEvent],
+              consumerType: 'sequencer',
+              consumerId: 'project',
+          });
+    const segmentSource = {
+        event,
+        velocity: sequencerProjected.velocity,
+        iterationStartBeat,
+        clipStartBeat,
+        iterationEndBeat: Math.min(clipEndBeat, iterationStartBeat + loopLengthBeats),
+    };
+    const intervalStartBeat = sequencerProjected.startBeat;
+    const intervalDurationBeats = sequencerProjected.duration;
+    if (!loopEnabled || loopLengthBeats <= 0) {
+        return createProjectedSegment(segmentSource, intervalStartBeat, intervalStartBeat + intervalDurationBeats, 0);
+    }
+    if (
+        eventsAreAbsolute &&
+        isPushedPastPassEndAfterItsProducer(event.startBeat, intervalStartBeat, iterationStartBeat, loopLengthBeats)
+    ) {
+        return [];
+    }
+    return segmentLoopPass(segmentSource, {
+        startBeat: intervalStartBeat,
+        durationBeats: intervalDurationBeats,
+        loopLengthBeats,
+        eventsAreAbsolute,
+        preserveSubToleranceStart: shouldPreserveSubToleranceStart(
+            anchorGeometry,
+            event.startBeat,
+            intervalStartBeat,
+            absoluteStartBeat
+        ),
+    });
 }
 
 export function getGrooveProjection(state: GrooveTemplateState): GrooveProjection {
@@ -220,8 +359,6 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
         const clipProjected = clipGrooveAlreadyApplied
             ? events
             : projectCommittedGroove({ events, consumerType: 'clip', consumerId: clipId });
-        // A row's place in a grid pass is its offset-relative start plus the
-        // trim advance: its phase in the loop the anchor laid down.
         const loopAdvanceBeats = eventsAreAbsolute
             ? 0
             : resolveClipLoopOriginAdvance({ startBeat: clipStartBeat, loopOriginBeat, loopEnabled });
@@ -234,7 +371,6 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
                       loopAdvanceBeats,
                   })
                 : undefined;
-
         // Order law (#5198 review): the committed clip groove displaces a
         // stored start FIRST and the loop window below reads the GROOVED
         // content figure — `groovedStart - midiOffsetBeats`. Every admission
@@ -247,94 +383,21 @@ export function getGrooveProjection(state: GrooveTemplateState): GrooveProjectio
         // rack chains invert the order (they admit the stored row before
         // their own groove phase) and are internally consistent on the
         // stored figure.
-        return clipProjected.flatMap((event) => {
-            const relativeStartBeat = event.startBeat - midiOffsetBeats;
-            if (
-                !eventsAreAbsolute &&
-                !isBeatInClipLoopWindow({
-                    relativeBeat: relativeStartBeat,
-                    startBeat: clipStartBeat,
-                    loopOriginBeat,
-                    loopLengthBeats,
-                    loopEnabled,
-                })
-            ) {
-                return [];
-            }
-            let absoluteStartBeat: number;
-            if (eventsAreAbsolute) {
-                absoluteStartBeat = event.startBeat;
-            } else if (!anchorGeometry) {
-                absoluteStartBeat = placeClipContentBeat(event.startBeat, iterationStartBeat, midiOffsetBeats);
-            } else if (event.startBeat >= anchorGeometry.entryOffsetBeat) {
-                const passIndex = Math.round(
-                    (iterationStartBeat - anchorGeometry.firstPassStartBeat) / loopLengthBeats
-                );
-                absoluteStartBeat = placeClipContentBeat(
-                    event.startBeat,
-                    clipStartBeat + passIndex * loopLengthBeats,
-                    anchorGeometry.entryOffsetBeat
-                );
-            } else {
-                const wrappedStartBeat =
-                    anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0
-                        ? iterationStartBeat + (loopLengthBeats - anchorGeometry.remainderBeats)
-                        : iterationStartBeat;
-                absoluteStartBeat = placeClipContentBeat(
-                    event.startBeat,
-                    wrappedStartBeat,
-                    anchorGeometry.regionStartBeat
-                );
-            }
-            const placedEvent = { ...event, startBeat: absoluteStartBeat };
-            const [sequencerProjected = event] = event.sequencerGrooveApplied
-                ? [placedEvent]
-                : projectCommittedGroove({
-                      events: [placedEvent],
-                      consumerType: 'sequencer',
-                      consumerId: 'project',
-                  });
-            const segmentSource = {
+        return clipProjected.flatMap((event) =>
+            projectSingleClipMidiEvent({
                 event,
-                velocity: sequencerProjected.velocity,
-                iterationStartBeat,
                 clipStartBeat,
-                iterationEndBeat: Math.min(clipEndBeat, iterationStartBeat + loopLengthBeats),
-            };
-            const intervalStartBeat = sequencerProjected.startBeat;
-            const intervalDurationBeats = sequencerProjected.duration;
-            if (!loopEnabled || loopLengthBeats <= 0) {
-                return createProjectedSegment(
-                    segmentSource,
-                    intervalStartBeat,
-                    intervalStartBeat + intervalDurationBeats,
-                    0
-                );
-            }
-            if (
-                eventsAreAbsolute &&
-                isPushedPastPassEndAfterItsProducer(
-                    event.startBeat,
-                    intervalStartBeat,
-                    iterationStartBeat,
-                    loopLengthBeats
-                )
-            ) {
-                return [];
-            }
-            return segmentLoopPass(segmentSource, {
-                startBeat: intervalStartBeat,
-                durationBeats: intervalDurationBeats,
+                clipEndBeat,
+                iterationStartBeat,
                 loopLengthBeats,
+                midiOffsetBeats,
+                loopEnabled,
+                loopOriginBeat,
                 eventsAreAbsolute,
-                preserveSubToleranceStart: Boolean(
-                    anchorGeometry?.headOnSeam &&
-                    anchorGeometry.remainderBeats > 0 &&
-                    event.startBeat < anchorGeometry.entryOffsetBeat &&
-                    intervalStartBeat === absoluteStartBeat
-                ),
-            });
-        });
+                anchorGeometry,
+                projectCommittedGroove,
+            })
+        );
     }
     const created = { projectCommittedGroove, projectClipMidiEvents };
     projectionsByState.set(state, created);

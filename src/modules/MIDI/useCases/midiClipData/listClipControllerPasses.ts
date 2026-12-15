@@ -138,9 +138,10 @@ function appendIterationWindows(
     }
     passes.push(entryWindow);
     if (hasWrappedSegment) {
-        const wrappedStartBeat = headOnSeam
-            ? iterationStartBeat + headSegmentEndBeats
-            : firstPassStartBeat + (iteration + 1) * loopLengthBeats;
+        let wrappedStartBeat = firstPassStartBeat + (iteration + 1) * loopLengthBeats;
+        if (headOnSeam) {
+            wrappedStartBeat = iterationStartBeat + headSegmentEndBeats;
+        }
         const wrappedWindow: ClipControllerPass = {
             beatOffset: wrappedStartBeat - regionStartBeat,
             timelineStartBeat: wrappedStartBeat,
@@ -153,6 +154,34 @@ function appendIterationWindows(
         }
         passes.push(wrappedWindow);
     }
+}
+
+function resolvePassAnchorGeometry({
+    clipStartBeat,
+    midiOffsetBeats,
+    loopLengthBeats,
+    loopAdvanceBeats,
+}: {
+    clipStartBeat: number;
+    midiOffsetBeats: number;
+    loopLengthBeats: number;
+    loopAdvanceBeats: number;
+}) {
+    if (loopAdvanceBeats === 0) {
+        return {
+            remainderBeats: 0,
+            headOnSeam: true,
+            firstPassStartBeat: clipStartBeat,
+            regionStartBeat: midiOffsetBeats,
+            entryOffsetBeat: midiOffsetBeats,
+        };
+    }
+    return resolveClipLoopAnchorGeometry({
+        clipStartBeat,
+        midiOffsetBeats,
+        loopLengthBeats,
+        loopAdvanceBeats,
+    });
 }
 
 /**
@@ -192,20 +221,12 @@ export function listClipControllerPasses(
         firstPassStartBeat,
         regionStartBeat,
         entryOffsetBeat,
-    } = loopAdvanceBeats === 0
-        ? {
-              remainderBeats: 0,
-              headOnSeam: true,
-              firstPassStartBeat: clip.startBeat,
-              regionStartBeat: midiOffsetBeats,
-              entryOffsetBeat: midiOffsetBeats,
-          }
-        : resolveClipLoopAnchorGeometry({
-              clipStartBeat: clip.startBeat,
-              midiOffsetBeats,
-              loopLengthBeats: expansion.loopLengthBeats,
-              loopAdvanceBeats,
-          });
+    } = resolvePassAnchorGeometry({
+        clipStartBeat: clip.startBeat,
+        midiOffsetBeats,
+        loopLengthBeats: expansion.loopLengthBeats,
+        loopAdvanceBeats,
+    });
     // A head cut a whole loop or more past the anchor (a Delete Time over the
     // head, a split's right fragment, a deep start trim) opens on material the
     // loop already ran through, so the clip begins with what that pass left;
