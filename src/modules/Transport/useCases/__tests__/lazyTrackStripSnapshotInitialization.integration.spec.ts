@@ -243,6 +243,7 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         expect(hydratedSource?.outputId).toBe(bus.id);
         expect(hydratedSource?.deviceNodes.map((device) => device.deviceId)).toEqual(['source-eq']);
         expect(edges.get(hydratedSource!.carrierGate)?.has(busStrip!.gainNode)).toBe(true);
+        expect(edges.get(hydratedSource!.carrierGate)?.has(audioEngine.masterGainNode)).toBe(false);
     });
 
     it('hydrates a lazy strip for a Toaster pad child track and binds its pad route', () => {
@@ -314,9 +315,9 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         });
         track.devices = [
             {
-                id: 'delay-1',
-                type: 'builtin-delay',
-                name: 'Delay',
+                id: 'gain-1',
+                type: 'builtin-gain',
+                name: 'Gain',
                 bypassed: false,
                 parameterValues: {},
             },
@@ -334,8 +335,10 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         const lazyStrip = audioEngine.ensureTrackStrip(track.id);
         expect(lazyStrip.outputId).toBeUndefined();
 
+        let deviceIdsObservedBeforeFailure: string[] = [];
         Object.defineProperty(audioEngine.context, 'createBiquadFilter', {
             value: () => {
+                deviceIdsObservedBeforeFailure = lazyStrip.deviceNodes.map((device) => device.deviceId);
                 throw new Error('physical biquad construction failed');
             },
             configurable: true,
@@ -345,6 +348,7 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
             status: 'failed',
             reason: expect.stringContaining('physical biquad construction failed'),
         });
+        expect(deviceIdsObservedBeforeFailure).toEqual(['gain-1']);
         expect(emitDeviceRemoved).not.toHaveBeenCalled();
         expect(audioEngine.getTrackStrip(track.id)).toBe(lazyStrip);
         expect(lazyStrip.deviceNodes).toEqual([]);
@@ -353,7 +357,7 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         // Restoring the platform factory lets the preserved lazy strip hydrate cleanly.
         installWrappedAudioFactories();
         expect(ensureTrackStrips().status).toBe('ready');
-        expect(lazyStrip.deviceNodes.map((device) => device.deviceId)).toEqual(['delay-1', 'eq-2']);
+        expect(lazyStrip.deviceNodes.map((device) => device.deviceId)).toEqual(['gain-1', 'eq-2']);
         expect(lazyStrip.outputId).toBe('master');
     });
 
