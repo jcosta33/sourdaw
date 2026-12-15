@@ -433,10 +433,6 @@ function settleConflictedHead({
 }
 
 async function undoImpl(stepOverConflicts: boolean, onCommitted?: () => void): Promise<UndoResult> {
-    const settlement = undoRecordingSettlementPort.waitIfSettling();
-    if (settlement) {
-        await settlement;
-    }
     const stored = undoStore.value;
     if (!stored || stored.past.length === 0) {
         return { headConsumed: false };
@@ -548,6 +544,14 @@ export type UndoOptions = {
     readonly onCommitted?: () => void;
 };
 
+/** Waits for any in-flight recording settlement before starting `operation`, avoiding an extra microtask when idle. */
+function runAfterPendingRecordingSettlement<T>(operation: () => Promise<T>): Promise<T> {
+    const settlement = undoRecordingSettlementPort.waitIfSettling();
+    return settlement ? settlement.then(operation) : operation();
+}
+
 export function undo(options: UndoOptions = {}): Promise<UndoResult> {
-    return runUndoRedoExclusive(() => undoImpl(options.stepOverConflicts ?? true, options.onCommitted));
+    return runUndoRedoExclusive(() =>
+        runAfterPendingRecordingSettlement(() => undoImpl(options.stepOverConflicts ?? true, options.onCommitted))
+    );
 }
