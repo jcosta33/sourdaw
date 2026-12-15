@@ -1,6 +1,6 @@
 import { lstatSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 
 import { gitAuthenticatedArgs } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
