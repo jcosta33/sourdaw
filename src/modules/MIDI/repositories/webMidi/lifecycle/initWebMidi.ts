@@ -254,14 +254,16 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
             });
             const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
             pendingWatcherSelectionGeneration = expectedSelectionGeneration;
+            let openedSelection = false;
             try {
                 await selectPromise;
                 if (
-                    !isCurrentPortsTick(generation, tickSequence) ||
+                    generation !== webMidiRuntime.portsListenerGeneration ||
                     expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
                 ) {
                     return;
                 }
+                openedSelection = true;
                 setState(
                     { selectedInputId: preferredPort.id },
                     { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME }
@@ -275,7 +277,12 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
                 }
                 logger.warn('[MIDI] Failed to restore replugged MIDI input:', error);
             } finally {
-                if (pendingWatcherSelectionGeneration === expectedSelectionGeneration) {
+                if (
+                    pendingWatcherSelectionGeneration === expectedSelectionGeneration &&
+                    (openedSelection ||
+                        isCurrentPortsTick(generation, tickSequence) ||
+                        expectedSelectionGeneration !== webMidiRuntime.selectionGeneration)
+                ) {
                     pendingWatcherSelectionGeneration = null;
                 }
             }
@@ -321,25 +328,31 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
     });
     const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
     pendingWatcherSelectionGeneration = expectedSelectionGeneration;
+    let openedSelection = false;
     try {
         await selectPromise;
         if (
-            !isCurrentPortsTick(generation, tickSequence) ||
+            generation !== webMidiRuntime.portsListenerGeneration ||
             expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
         ) {
             return;
         }
+        openedSelection = true;
         // Session-only stand-in: the user still prefers the device that was
         // unplugged, so leave the persisted preference alone.
-        setState(
-            {
-                inputs: toInputInfos(ports),
-                selectedInputId: fallbackTarget.id,
-                enumerationError: null,
-                enumerationCompleted: true,
-            },
-            { persistSelection: false }
-        );
+        if (isCurrentPortsTick(generation, tickSequence)) {
+            setState(
+                {
+                    inputs: toInputInfos(ports),
+                    selectedInputId: fallbackTarget.id,
+                    enumerationError: null,
+                    enumerationCompleted: true,
+                },
+                { persistSelection: false }
+            );
+        } else {
+            setState({ selectedInputId: fallbackTarget.id }, { persistSelection: false });
+        }
     } catch (error) {
         if (
             !isCurrentPortsTick(generation, tickSequence) ||
@@ -352,7 +365,12 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
         setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
         logger.warn('[MIDI] Failed to open stand-in MIDI input:', error);
     } finally {
-        if (pendingWatcherSelectionGeneration === expectedSelectionGeneration) {
+        if (
+            pendingWatcherSelectionGeneration === expectedSelectionGeneration &&
+            (openedSelection ||
+                isCurrentPortsTick(generation, tickSequence) ||
+                expectedSelectionGeneration !== webMidiRuntime.selectionGeneration)
+        ) {
             pendingWatcherSelectionGeneration = null;
         }
     }
