@@ -14586,11 +14586,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/useCases/midiNoteTransforms/projectMidiNotesByClipIdThroughRestores.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/MIDI/useCases/midiNoteTransforms/projectShortMidiOverlapRemoval.ts": {
         "eslint/complexity": {
             "count": 1
@@ -14637,16 +14632,6 @@
     },
     "src/modules/MIDI/useCases/recordedControllerTake/__tests__/waitForOverdubLanding.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 1
-        }
-    },
-    "src/modules/MIDI/useCases/recordedControllerTake/beginRecordedControllerTake.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/MIDI/useCases/recordedControllerTake/prepareRecordedControllersCommit.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
