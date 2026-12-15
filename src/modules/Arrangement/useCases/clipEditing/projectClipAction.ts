@@ -1,5 +1,7 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { projectTrackRoutingAction, type TrackRoutingAction } from '../projectTrackRoutingAction';
+
 import { hasUnprojectedAudioSourceWrite } from './hasUnprojectedAudioSourceWrite';
 import { movesLiveCapturedClipState } from './movesLiveCapturedClipState';
 import { projectClipFieldEdit } from './projectClipFieldEdit';
@@ -47,6 +49,22 @@ function projectDiscard(
         ...state,
         clips: state.clips.filter((owner) => owner.clip.id !== clipId),
         lanes: state.lanes.filter((lane) => lane.clipId !== clipId),
+    };
+}
+
+function projectTrackRouting(action: TrackRoutingAction, state: ShiftedOwnerState): ShiftedOwnerState {
+    if (!state.tracks) {
+        return state;
+    }
+    const track = state.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    if (!track) {
+        return state;
+    }
+    const projected = structuredClone(track);
+    projectTrackRoutingAction(action, projected);
+    return {
+        ...state,
+        tracks: state.tracks.map((candidate) => (candidate.id === track.id ? projected : candidate)),
     };
 }
 
@@ -148,7 +166,7 @@ const projectClipActionByActionType: {
     setProofPatchSelection: keepState,
     createBus: keepState,
     createFolder: keepState,
-    setSend: keepState,
+    setSend: projectTrackRouting,
     setWorkspaceMode: keepState,
     openPreferencesDialog: keepState,
     openMixer: keepState,
@@ -252,9 +270,9 @@ const projectClipActionByActionType: {
     zoomTracksVertical: keepState,
     addTimeSignatureChange: keepState,
     removeTimeSignatureChange: keepState,
-    setTrackOutput: keepState,
-    addSend: keepState,
-    removeSend: keepState,
+    setTrackOutput: projectTrackRouting,
+    addSend: projectTrackRouting,
+    removeSend: projectTrackRouting,
     removeAutomationPoint: keepState,
     setAutomationMode: keepState,
     hideTrack: keepState,

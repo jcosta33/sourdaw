@@ -199,4 +199,61 @@ describe('projectClipAction', () => {
             )
         ).toBeNull();
     });
+
+    it('projects a preceding setTrackOutput so restoreTrack matches its surviving-track routingPatches', () => {
+        const survivingTrack = TrackDummy.create({ id: 'track', outputId: 'hw_out', clips: [] });
+        const restoredTrack = TrackDummy.create({ id: 'track-2', name: 'Track 2', clips: [] });
+        const prefixStart = projectClipReplayPrefix([], {
+            tracks: [survivingTrack],
+            takeLanes: [],
+            automationLanes: [],
+            clock: { tempo: 120, changes: [] },
+        });
+        if (!prefixStart) {
+            throw new Error('the fixture prefix must project');
+        }
+        const setOutput: AppAction = {
+            type: 'setTrackOutput',
+            payload: { trackId: 'track', outputId: 'master', expectedOutputId: 'hw_out' },
+        };
+        const restoreTrack: AppAction = {
+            type: 'restoreTrack',
+            payload: {
+                trackId: restoredTrack.id,
+                trackSnapshot: restoredTrack,
+                trackName: restoredTrack.name,
+                trackKind: restoredTrack.kind,
+                trackGain: restoredTrack.gain,
+                trackParentId: restoredTrack.parentId,
+                trackIndex: 1,
+                wasSelected: false,
+                routingPatches: [
+                    {
+                        trackId: 'track',
+                        expected: { outputId: 'master', sends: [] },
+                        replacement: { outputId: 'track-2', sends: [] },
+                    },
+                ],
+                automationLaneSnapshots: [],
+                clipSatellites: [],
+                midiNotesByClipId: {},
+                midiCcByClipId: {},
+                midiPitchBendByClipId: {},
+                takeLaneSnapshots: [],
+                sidechainRouteSnapshots: [],
+                ownedModulatorSnapshots: [],
+                incomingModulationMappingSnapshots: [],
+            },
+        };
+
+        const projected = projectClipReplayPrefix([setOutput, restoreTrack], {
+            tracks: [survivingTrack],
+            takeLanes: [],
+            automationLanes: [],
+            clock: { tempo: 120, changes: [] },
+        });
+
+        expect(projected?.tracks?.map((track) => track.id)).toEqual(['track', 'track-2']);
+        expect(projected?.tracks?.[0]?.outputId).toBe('track-2');
+    });
 });
