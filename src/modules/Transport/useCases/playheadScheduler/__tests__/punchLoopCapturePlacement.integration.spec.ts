@@ -940,12 +940,13 @@ describe('punch audio capture loop placement', () => {
         hardware.flushGate = gate.promise;
         let ticking: Promise<void> | undefined;
         try {
-            for (let count = 0; count < 128 && hardware.flushes === 0; count++) {
+            for (let count = 0; count < 128; count++) {
                 ticking = tick();
                 await new Promise<void>((resolve) => setImmediate(resolve));
-                if (hardware.flushes === 0) {
-                    await ticking;
+                if (hardware.flushes > 0) {
+                    break;
                 }
+                await ticking;
             }
             expect(hardware.flushes).toBe(1);
             expect(hardware.finalizedAtFlush).toEqual({ active: [], endBeat: 9 });
