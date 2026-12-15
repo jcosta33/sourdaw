@@ -24,16 +24,12 @@ export function readRecoveryBundleDocument(
 ): ReviewDocument {
     const bundle = reviewBundlePath(primaryRoot, number, attestation.expectedHead);
     const isAcceptance = attestation.expectedActorNodeId === ORCHESTRATOR_USER_NODE_ID;
+    let documentBundle = bundle;
+    if (attestation.journaledOwner?.afterApprovalId !== undefined) {
+        documentBundle = afterApprovalRoundPath(bundle, attestation.journaledOwner.afterApprovalId);
+    }
     const parsed = JSON.parse(
-        readFileSync(
-            join(
-                attestation.journaledOwner?.afterApprovalId === undefined
-                    ? bundle
-                    : afterApprovalRoundPath(bundle, attestation.journaledOwner.afterApprovalId),
-                isAcceptance ? 'acceptance.json' : 'review.json'
-            ),
-            'utf8'
-        )
+        readFileSync(join(documentBundle, isAcceptance ? 'acceptance.json' : 'review.json'), 'utf8')
     ) as unknown;
     let document = isAcceptance ? parseAcceptanceDocument(parsed) : parseReviewDocument(parsed);
     if (attestation.journaledOwner?.afterApprovalId !== undefined) {
@@ -62,18 +58,21 @@ export function requireMatchingRecoveryDigest(
             comments: document.comments,
         })
     );
-    const expectedDigest =
-        attestation.legacyIncident === undefined
-            ? (attestation.journaledOwner ?? fail(`PR #${number} recovery requires a review-publication lock owner`))
-                  .payloadDigest
-            : reviewPublicationPayloadDigest(
-                  reviewPublicationPayload({
-                      commitId: attestation.expectedHead,
-                      event: attestation.legacyIncident.preparedPayload.event,
-                      body: attestation.legacyIncident.preparedPayload.body,
-                      comments: attestation.legacyIncident.preparedPayload.comments,
-                  })
-              );
+    let expectedDigest: string;
+    if (attestation.legacyIncident === undefined) {
+        expectedDigest = (
+            attestation.journaledOwner ?? fail(`PR #${number} recovery requires a review-publication lock owner`)
+        ).payloadDigest;
+    } else {
+        expectedDigest = reviewPublicationPayloadDigest(
+            reviewPublicationPayload({
+                commitId: attestation.expectedHead,
+                event: attestation.legacyIncident.preparedPayload.event,
+                body: attestation.legacyIncident.preparedPayload.body,
+                comments: attestation.legacyIncident.preparedPayload.comments,
+            })
+        );
+    }
     if (payloadDigest !== expectedDigest) {
         fail('review-publication recovery payload does not match the retained lock');
     }
