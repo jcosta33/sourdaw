@@ -74,4 +74,22 @@ describe('restoreLoopRegion', () => {
 
         expect(updateTransportState).not.toHaveBeenCalled();
     });
+
+    it('returns no-write without writing when live transport state already matches both expected and replacement', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 4,
+            loopEnd: 12,
+            isLooping: true,
+        });
+
+        expect(
+            restoreLoopRegion({
+                expected: { loopStart: 4, loopEnd: 12, isLooping: true },
+                replacement: { loopStart: 4, loopEnd: 12, isLooping: true },
+            })
+        ).toEqual({ status: 'no-write' });
+
+        expect(updateTransportState).not.toHaveBeenCalled();
+    });
 });

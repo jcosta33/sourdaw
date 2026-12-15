@@ -106,6 +106,20 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                     extra: true,
                 },
             },
+            {
+                name: 'non-record expected',
+                payload: {
+                    expected: null,
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                },
+            },
+            {
+                name: 'expected missing isLooping',
+                payload: {
+                    expected: { loopStart: 0, loopEnd: 4 },
+                    replacement: { loopStart: 0, loopEnd: 0, isLooping: false },
+                },
+            },
         ])('rejects invalid payload: $name', ({ payload }) => {
             expect(validate?.(payload)).toBe(false);
         });
@@ -134,6 +148,13 @@ describe('loop and soloSafe session replay contracts and validation', () => {
     });
 
     describe('handler session entry validations', () => {
+        function validateMalformedEntry<TEntry>(
+            validate: ((entry: TEntry) => boolean) | undefined,
+            entry: unknown
+        ): boolean | undefined {
+            return validate?.(entry as TEntry);
+        }
+
         it('validates setLoopRegion session entries and real describe outputs', () => {
             const handlers = getTransportHandlers();
             transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 0, isLooping: false });
@@ -161,6 +182,21 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                 },
             };
             expect(handlers.setLoopRegion.validateSessionEntry?.(invalidEntry)).toBe(false);
+
+            const malformedEntries: readonly unknown[] = [
+                { ...entry, inverseAction: null },
+                {
+                    ...entry,
+                    inverseAction: { type: 'restoreLoopRegion', payload: { expected: null } },
+                },
+                { ...entry, action: { type: 'toggleLoop' } },
+                { ...entry, action: { type: 'setLoopRegion', payload: null } },
+                { ...entry, action: { type: 'setLoopRegion', payload: { startBeat: Number.NaN, endBeat: 12 } } },
+                { ...entry, action: { type: 'setLoopRegion', payload: { startBeat: '4', endBeat: 12 } } },
+            ];
+            for (const malformed of malformedEntries) {
+                expect(validateMalformedEntry(handlers.setLoopRegion.validateSessionEntry, malformed)).toBe(false);
+            }
         });
 
         it('validates setLoopEnabled session entries and real describe outputs', () => {
@@ -199,6 +235,20 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                 redoAction: described.redoAction,
             };
             expect(handlers.setLoopEnabled.validateSessionEntry?.(invalidEntry)).toBe(false);
+
+            const malformedEntries: readonly unknown[] = [
+                {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                    inverseAction: null,
+                    redoAction: undefined,
+                },
+                { ...entry, action: { type: 'toggleLoop' } },
+                { ...entry, action: { type: 'setLoopEnabled', payload: null } },
+                { ...entry, action: { type: 'setLoopEnabled', payload: { enabled: 'true' } } },
+            ];
+            for (const malformed of malformedEntries) {
+                expect(validateMalformedEntry(handlers.setLoopEnabled.validateSessionEntry, malformed)).toBe(false);
+            }
         });
 
         it('validates toggleLoop session entries and real describe outputs', () => {
@@ -213,6 +263,33 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                 redoAction: described.redoAction,
             };
             expect(handlers.toggleLoop.validateSessionEntry?.(entry)).toBe(true);
+
+            const nonTogglingLoopPair = {
+                action: { type: 'toggleLoop' as const, payload: undefined },
+                inverseAction: {
+                    type: 'restoreLoopRegion' as const,
+                    payload: {
+                        expected: { loopStart: 0, loopEnd: 8, isLooping: false },
+                        replacement: { loopStart: 0, loopEnd: 4, isLooping: false },
+                    },
+                },
+                redoAction: {
+                    type: 'restoreLoopRegion' as const,
+                    payload: {
+                        expected: { loopStart: 0, loopEnd: 4, isLooping: false },
+                        replacement: { loopStart: 0, loopEnd: 8, isLooping: false },
+                    },
+                },
+            };
+            expect(handlers.toggleLoop.validateSessionEntry?.(nonTogglingLoopPair)).toBe(false);
+
+            const malformedEntries: readonly unknown[] = [
+                { ...entry, action: { type: 'toggleLoop', payload: { extra: true } } },
+                { ...entry, action: { type: 'setLoopEnabled', payload: { enabled: true } } },
+            ];
+            for (const malformed of malformedEntries) {
+                expect(validateMalformedEntry(handlers.toggleLoop.validateSessionEntry, malformed)).toBe(false);
+            }
         });
 
         it('validates setSoloSafe session entries and real describe outputs', () => {
@@ -245,6 +322,37 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                 },
             };
             expect(arrangement.setSoloSafe.validateSessionEntry?.(invalidEntry)).toBe(false);
+
+            const malformedEntries: readonly unknown[] = [
+                {
+                    ...entry,
+                    inverseAction: {
+                        type: 'restoreSoloSafe',
+                        payload: { trackId: 'track-2', expected: true, replacement: false },
+                    },
+                },
+                {
+                    ...entry,
+                    redoAction: {
+                        type: 'restoreSoloSafe',
+                        payload: { trackId: 'track-2', expected: false, replacement: true },
+                    },
+                },
+                {
+                    ...entry,
+                    redoAction: {
+                        type: 'restoreSoloSafe',
+                        payload: { trackId: track.id, expected: true, replacement: false },
+                    },
+                },
+                { ...entry, action: { type: 'toggleSoloSafe', payload: { trackId: track.id } } },
+                { ...entry, action: { type: 'setSoloSafe', payload: null } },
+                { ...entry, action: { type: 'setSoloSafe', payload: { trackId: '', soloSafe: true } } },
+                { ...entry, action: { type: 'setSoloSafe', payload: { trackId: track.id, soloSafe: 'true' } } },
+            ];
+            for (const malformed of malformedEntries) {
+                expect(validateMalformedEntry(arrangement.setSoloSafe.validateSessionEntry, malformed)).toBe(false);
+            }
         });
 
         it('validates toggleSoloSafe session entries and real describe outputs', () => {
@@ -268,6 +376,16 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                 redoAction: described.redoAction,
             };
             expect(arrangement.toggleSoloSafe.validateSessionEntry?.(entry)).toBe(true);
+
+            const malformedEntries: readonly unknown[] = [
+                { ...entry, action: { type: 'setSoloSafe', payload: { trackId: track.id, soloSafe: true } } },
+                { ...entry, action: { type: 'toggleSoloSafe', payload: null } },
+                { ...entry, action: { type: 'toggleSoloSafe', payload: { trackId: '' } } },
+                { ...entry, action: { type: 'toggleSoloSafe', payload: { trackId: 123 } } },
+            ];
+            for (const malformed of malformedEntries) {
+                expect(validateMalformedEntry(arrangement.toggleSoloSafe.validateSessionEntry, malformed)).toBe(false);
+            }
         });
     });
 });
