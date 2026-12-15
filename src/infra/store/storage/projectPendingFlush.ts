@@ -48,11 +48,10 @@ export function projectPendingFlush<TData>(input: ProjectPendingFlushInput<TData
     if (!input.replayable) {
         return null;
     }
-    if (baseValue === null) {
-        if (!allowNullBase) {
-            return null;
-        }
-    } else if (typeof baseValue !== 'object') {
+    if (baseValue === null && !allowNullBase) {
+        return null;
+    }
+    if (baseValue !== null && typeof baseValue !== 'object') {
         return null;
     }
     const durableAuthority = toDurable(authorityValue);

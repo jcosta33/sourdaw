@@ -3232,6 +3232,7 @@ describe('createAutomergeStorage', () => {
         delete doc.state;
 
         storage.hydrate?.();
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
         flushAutomergeStorageWrites();
 
         expect(Object.hasOwn(doc, 'state')).toBe(false);
@@ -3389,5 +3390,277 @@ describe('createAutomergeStorage', () => {
 
         expect(storage.hydrate?.()).toBe(true);
         expect(storage.get()).toEqual({ count: 5 });
+    });
+
+    it('releases an unscoped clear pending write on absent-slot hydrate so flush does not delete a recreated slot (default hydrateMissing)', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 9 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        storage.clear();
+        expect(storage.get()).toBeNull();
+        delete doc.state;
+
+        expect(storage.hydrate?.()).toBe(true);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(storage.get()).toEqual({ count: 0 });
+
+        doc.state = { count: 9 };
+        flushAutomergeStorageWrites();
+
+        expect(doc.state).toEqual({ count: 9 });
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ count: 9 });
+    });
+
+    it('releases an unscoped clear pending write on absent-slot hydrate even when hydrateMissing returns null', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 9 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => null,
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        storage.clear();
+        expect(storage.get()).toBeNull();
+        delete doc.state;
+
+        storage.hydrate?.();
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(storage.get()).toBeNull();
+
+        doc.state = { count: 9 };
+        flushAutomergeStorageWrites();
+
+        expect(doc.state).toEqual({ count: 9 });
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ count: 9 });
+    });
+
+    it('updates absent-slot baseline and preserves local runtime state when a scoped clear is open during absent-slot hydrate', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 9 } },
+        });
+        configureAutomergeStoragePort(port);
+        type LocalState = { count: number; localTag: string };
+        const storage = createAutomergeStorage<LocalState>('root', 'state', {
+            toCrdt: ({ count }) => ({ count }),
+            fromCrdt: (value) => ({ ...value, localTag: 'from-crdt' }),
+            projectCommittedLocalState: ({ authorityValue, localValue }) => ({
+                ...authorityValue,
+                localTag: localValue.localTag,
+            }),
+            hydrateMissing: () => ({ count: 0, localTag: 'missing' }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        storage.set({ count: 9, localTag: 'user-local' });
+        flushAutomergeStorageWrites();
+        expect(storage.get()).toEqual({ count: 9, localTag: 'user-local' });
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.clear();
+        });
+        delete doc.state;
+
+        expect(storage.hydrate?.({ keepLocalRuntimeState: true })).toBe(true);
+        expect(storage.get()).toBeNull();
+
+        transaction.abort();
+        expect(storage.get()).toEqual({ count: 0, localTag: 'user-local' });
+
+        doc.state = { count: 9 };
+        expect(storage.hydrate?.({ keepLocalRuntimeState: true })).toBe(true);
+        expect(storage.get()).toEqual({ count: 9, localTag: 'user-local' });
+    });
+
+    it('keeps an unscoped writeMetadata pending write across absent-slot hydrate and flushes it with its metadata', () => {
+        type Metadata = { intent: string };
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 9 } },
+        });
+        configureAutomergeStoragePort(port);
+        const observed: Array<{ metadata: Metadata | null; value: { count: number } | null }> = [];
+        const storage = createAutomergeStorage<{ count: number }, Metadata>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+            writeMetadata: {
+                captureMode: 'operation',
+                capture: () => ({ intent: 'keep-unscoped' }),
+                reduce: ({ captured }) => captured,
+            },
+            mutateCrdtWithMetadata: ({ baseValue, metadata, reconcile, value }) => {
+                observed.push({ metadata: structuredClone(metadata), value: structuredClone(value) });
+                reconcile(value, baseValue);
+            },
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        storage.set({ count: 5 });
+        delete doc.state;
+
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ count: 5 });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        flushAutomergeStorageWrites();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(doc.state).toEqual({ count: 5 });
+        expect(storage.get()).toEqual({ count: 5 });
+        expect(observed).toEqual([{ metadata: { intent: 'keep-unscoped' }, value: { count: 5 } }]);
+    });
+
+    it('rebases an unscoped writeMetadata pending write over a higher-revision commit and flushes with metadata intact', () => {
+        type Metadata = { intent: string };
+        type State = { a: number; b: number };
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { a: 1, b: 1 } },
+        });
+        configureAutomergeStoragePort(port);
+        let currentIntent = 'tx';
+        const rebased: Array<{
+            baseValue: State | null;
+            pendingValue: State | null;
+            hydratedValue: State;
+            metadata: Metadata | null;
+        }> = [];
+        const mutated: Array<{
+            baseValue: Partial<State> | null;
+            value: State | null;
+            metadata: Metadata | null;
+        }> = [];
+        const storage = createAutomergeStorage<State, Metadata>('root', 'state', {
+            writeMetadata: {
+                captureMode: 'operation',
+                capture: () => ({ intent: currentIntent }),
+                reduce: ({ captured }) => captured,
+            },
+            rebasePending: ({ baseValue, hydratedValue, metadata, pendingValue }) => {
+                rebased.push({
+                    baseValue: structuredClone(baseValue),
+                    pendingValue: structuredClone(pendingValue),
+                    hydratedValue: structuredClone(hydratedValue),
+                    metadata: structuredClone(metadata),
+                });
+                return { a: pendingValue?.a ?? hydratedValue.a, b: hydratedValue.b };
+            },
+            mutateCrdtWithMetadata: ({ baseValue, metadata, reconcile, value }) => {
+                mutated.push({
+                    baseValue: structuredClone(baseValue),
+                    value: structuredClone(value),
+                    metadata: structuredClone(metadata),
+                });
+                reconcile(value, baseValue);
+            },
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        currentIntent = 'tx-open';
+        const tx = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 2 });
+        });
+        currentIntent = 'unscoped';
+        storage.set({ a: 10, b: 2 });
+        currentIntent = 'tx-update';
+        tx.scope(() => {
+            storage.set({ a: 1, b: 3 });
+        });
+        tx.commit();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+        expect(rebased).toEqual([
+            {
+                baseValue: { a: 1, b: 2 },
+                pendingValue: { a: 10, b: 2 },
+                hydratedValue: { a: 1, b: 3 },
+                metadata: { intent: 'unscoped' },
+            },
+        ]);
+        expect(doc.state).toEqual({ a: 1, b: 3 });
+        expect(storage.get()).toEqual({ a: 1, b: 3 });
+
+        flushAutomergeStorageWrites();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(doc.state).toEqual({ a: 10, b: 3 });
+        expect(storage.get()).toEqual({ a: 10, b: 3 });
+        expect(mutated).toEqual([
+            {
+                baseValue: { a: 1, b: 1 },
+                value: { a: 1, b: 3 },
+                metadata: { intent: 'tx-update' },
+            },
+            {
+                baseValue: { a: 1, b: 3 },
+                value: { a: 10, b: 3 },
+                metadata: { intent: 'unscoped' },
+            },
+        ]);
+    });
+
+    it('reanchors baseValue of a pending clear across an interleaved commit before a subsequent set in the same transaction', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { a: 1, b: 1 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ a: number; b: number }>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+        const tx = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.clear();
+        });
+        const peerTx = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 2 });
+        });
+        peerTx.commit();
+
+        expect(doc.state).toEqual({ a: 1, b: 2 });
+
+        tx.scope(() => {
+            storage.set({ a: 10, b: 1 });
+        });
+        tx.commit();
+
+        expect(doc.state).toEqual({ a: 10, b: 1 });
+        expect(storage.get()).toEqual({ a: 10, b: 1 });
+    });
+
+    it('reanchors baseValue of a pending clear across an interleaved hydrate when committing through mutateCrdtWithMetadata', () => {
+        type State = { a: number; b: number };
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { a: 1, b: 1 } },
+        });
+        configureAutomergeStoragePort(port);
+        const observed: Array<{ baseValue: Partial<State> | null; value: State | null }> = [];
+        const storage = createAutomergeStorage<State, { intent: string }>('root', 'state', {
+            writeMetadata: {
+                captureMode: 'operation',
+                capture: () => ({ intent: 'clear' }),
+                reduce: ({ captured }) => captured,
+            },
+            mutateCrdtWithMetadata: ({ baseValue, reconcile, value }) => {
+                observed.push({ baseValue: structuredClone(baseValue), value: structuredClone(value) });
+                reconcile(value, baseValue);
+            },
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        const tx = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.clear();
+        });
+        doc.state = { a: 1, b: 2 };
+        expect(storage.hydrate?.()).toBe(true);
+
+        tx.commit();
+
+        expect(observed).toEqual([{ baseValue: { a: 1, b: 2 }, value: null }]);
+        expect(Object.hasOwn(doc, 'state')).toBe(false);
     });
 });
