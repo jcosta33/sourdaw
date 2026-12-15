@@ -8,22 +8,15 @@ await vi.hoisted(async () => {
     });
 });
 
-import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultSoloModeState, soloModeStore } from '../../../../stores/soloModeStore';
-import { trackStore } from '../../../../stores/trackStore';
-import { ArrangementEventBus, setArrangementEventBus } from '../../../arrangementEventBus';
-import { getArrangementHandlers } from '../../../getArrangementHandlers';
-import { createTrack } from '../../../../models/Track';
-import { projectTrackToLiveStrip } from '../../../projectTrackToLiveStrip';
-import { restoreTrackSnapshot } from '../../../restoreTrackSnapshot';
 import {
     configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
@@ -41,6 +34,14 @@ import { createCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc } from '#/modu
 import { sidechainStore } from '#/modules/Routing/stores';
 import { setSend } from '#/modules/Routing/useCases';
 import { ensureTrackStrips } from '#/modules/Transport/useCases';
+
+import { createTrack } from '../../../../models/Track';
+import { defaultSoloModeState, soloModeStore } from '../../../../stores/soloModeStore';
+import { trackStore } from '../../../../stores/trackStore';
+import { ArrangementEventBus, setArrangementEventBus } from '../../../arrangementEventBus';
+import { getArrangementHandlers } from '../../../getArrangementHandlers';
+import { projectTrackToLiveStrip } from '../../../projectTrackToLiveStrip';
+import { restoreTrackSnapshot } from '../../../restoreTrackSnapshot';
 
 fillAudioEngineToken();
 const audioEngine = readAudioEngine();
@@ -396,18 +397,25 @@ describe('send bus master routing integration', () => {
             withoutDefaultDevice: true,
         });
 
-        restoreTrackSnapshot({ tracks: [master, fermenter, busA, busB], selectedTrackId: null });
+        restoreTrackSnapshot({ tracks: [master, fermenter], selectedTrackId: null });
         flushAutomergeStorageWrites();
 
         projectTrackToLiveStrip({ trackId: 'master' });
         projectTrackToLiveStrip({ trackId: 'fermenter' });
 
+        restoreTrackSnapshot({ tracks: [master, fermenter, busA, busB], selectedTrackId: null });
+        flushAutomergeStorageWrites();
+
         setSend('fermenter', 'bus-a', 0.5, true);
 
         const fermenterStrip = audioEngine.getTrackStrip('fermenter');
+        expect(fermenterStrip).toBeDefined();
+        if (!fermenterStrip) {
+            throw new Error('expected fermenterStrip');
+        }
         expect(audioEngine.getTrackStrip('bus-a')).toBeUndefined();
         expect(audioEngine.getTrackStrip('bus-b')).toBeUndefined();
-        expect(edges.get(fermenterStrip?.preFaderSendGate as object)?.size ?? 0).toBe(0);
+        expect(edges.get(fermenterStrip.preFaderSendGate)?.size ?? 0).toBe(0);
     });
 
     it('preserves the distinction between saved Master routing and explicit Hardware Out on a routed Toaster pad send before and after reopen', async () => {

@@ -444,6 +444,7 @@ describe('handleRestoreTrack', () => {
 
         const commitResult = await handleRestoreTrack.execute(action);
         await commitResult?.afterCommit?.();
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledTimes(1);
         expect(mocks.ensureBusStrip).not.toHaveBeenCalled();
         expect(mocks.setBusGain).not.toHaveBeenCalled();
 
@@ -458,6 +459,7 @@ describe('handleRestoreTrack', () => {
         });
 
         await ambiguousResult?.afterAmbiguousCommit?.();
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledTimes(1);
         expect(mocks.ensureBusStrip).not.toHaveBeenCalled();
         expect(mocks.setBusGain).not.toHaveBeenCalled();
     });

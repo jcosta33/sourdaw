@@ -35,7 +35,10 @@ export function ensureSendTargetLiveStrip(sourceTrackId: string, busId: string):
     }
 
     for (let index = chainToInitialize.length - 1; index >= 0; index--) {
-        const track = chainToInitialize[index]!;
+        const track = chainToInitialize[index];
+        if (!track) {
+            continue;
+        }
         projectTrackToLiveStrip({
             trackId: track.id,
             deferSidechainWiring: index > 0,

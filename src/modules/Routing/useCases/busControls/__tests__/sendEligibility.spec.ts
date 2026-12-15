@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { sendTargetStripProjection } from '../sendTargetStripProjection';
 import { removeSend } from '../removeSend';
+import { sendTargetStripProjection } from '../sendTargetStripProjection';
 import { setSend } from '../setSend';
 
 const mocks = vi.hoisted(() => ({
