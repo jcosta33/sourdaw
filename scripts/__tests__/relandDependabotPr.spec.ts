@@ -1525,6 +1525,7 @@ describe('real local git repository integration', () => {
         const mapRemoteArgs = (args: string[]) => args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
         const baseShellPort = shellPort(
             (command, args, options) => {
+                expect(command).toBe('git');
                 const output = execFileSync('git', mapRemoteArgs(args), {
                     cwd: options?.cwd ?? primary,
                     encoding: 'utf8',
@@ -1533,6 +1534,7 @@ describe('real local git repository integration', () => {
                 return options?.trim === false ? output : output.trim();
             },
             (command, args, options) => {
+                expect(command).toBe('git');
                 execFileSync('git', mapRemoteArgs(args), {
                     cwd: options?.cwd ?? primary,
                     encoding: 'utf8',
