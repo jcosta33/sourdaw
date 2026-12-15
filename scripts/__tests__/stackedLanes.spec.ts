@@ -107,6 +107,15 @@ describe('fixture pressure correlation', () => {
                 'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
             ],
         },
+        {
+            label: 'counter reset',
+            mode: 'reset',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=unavailable system_io_psi_us=unavailable own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        },
         { label: 'healthy window', mode: 'complete', duration: 500, expectedReads: 0, expected: [] },
     ])('$label', ({ mode, duration, expectedReads, expected }) => {
         let clock = 0;
@@ -128,7 +137,13 @@ describe('fixture pressure correlation', () => {
                 return '0::/test\n';
             }
             if (path.endsWith('cpu.stat')) {
+                if (closing && mode === 'reset') {
+                    return 'nr_throttled 1\nthrottled_usec 1\n';
+                }
                 return `nr_throttled ${closing ? 5 : 3}\nthrottled_usec ${closing ? 50 : 20}\n`;
+            }
+            if (closing && mode === 'reset') {
+                return 'some avg10=0.00 avg60=0.00 avg300=0.00 total=1\n';
             }
             let value = closing ? 40 : 20;
             if (path.endsWith('/cpu')) {
