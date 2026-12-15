@@ -247,6 +247,25 @@ type AuditionReference =
     | { status: 'refused'; reason: string; evidence: ReferenceEvidence }
     | { status: 'dated'; result: AuditionFit; evidence: ReferenceEvidence };
 
+function expectBoundaryFit(reference: AuditionReference | undefined, origin: number) {
+    if (reference?.status !== 'dated') {
+        throw new Error(`Boundary PCM date refused: ${JSON.stringify(reference)}`);
+    }
+    const { result, evidence } = reference;
+    expect(result.audioFrame).toBe(origin);
+    expect(result.bestShift).toBe(0);
+    expect(result.residual).toBeLessThan(0.00001);
+    expect(result.count).toBe(1024);
+    expect(evidence.fitted).toHaveLength(8);
+    const fit = evidence.fitted?.[0];
+    const searchEnd = evidence.search?.[1];
+    if (fit === undefined || searchEnd === undefined) {
+        throw new Error(`Boundary fit dates unavailable: ${JSON.stringify(evidence)}`);
+    }
+    expect(fit).toBeGreaterThanOrEqual(searchEnd);
+    return evidence;
+}
+
 type OnsetHistory = { rows: number[]; count: number; threshold: number };
 declare global {
     var __auditionStartLagFrames: number | undefined;
@@ -264,6 +283,11 @@ declare global {
               resumeCalls: () => { time: number; frame: number; calledAt: number; stack: string }[];
               failureReceipt: () => Promise<unknown>;
               residual: () => AuditionReference;
+              boundaryControls: (origin: number) => {
+                  upper: AuditionReference;
+                  earliest: AuditionReference;
+                  outside: AuditionReference;
+              };
           }
         | undefined;
 }
@@ -560,7 +584,6 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         let onsetNode: AudioWorkletNode | null = null;
         let onsetFrame: number | null = null;
         let onsetHistory: ((history: OnsetHistory) => void) | null = null;
-        let armCount = 0;
         let onsetPhase: 'scheduled' | 'unavailable' = 'unavailable';
         const disconnectOnset = () => {
             onsetNode?.disconnect();
@@ -581,7 +604,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             // sliver into a one-frame-early onset, while an integer start reproduces the sample exactly.
             const threshold = Math.abs(sideBuffer(side).getChannelData(0)[firstSoundingIndex(side)]) / 2;
             const phaseStart = futurePhaseStart();
-            const capture = armCount++ === 0;
+            const capture = side === 'baseline';
             const node = new AudioWorkletNode(context, 'measured-audition-onset', {
                 numberOfInputs: 1,
                 numberOfOutputs: 1,
@@ -930,7 +953,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             // currentTime bounds plausible origins around the native call and its next render quantum.
             // The whole independently dated search window must have exactly one complete match.
             const searchStart = before - QUANTUM;
-            const lastOrigin = Math.max(before + QUANTUM, after);
+            const lastOrigin = after + QUANTUM;
             const searchEnd = Math.ceil((lastOrigin + first + PREFIX) / QUANTUM) * QUANTUM;
             evidence.search = [searchStart, searchEnd];
             const expired =
@@ -965,9 +988,6 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             if (origin < before || origin > lastOrigin || origin % QUANTUM !== 0) {
                 return refused('the dated prefix conflicts with the immediate start');
             }
-            if (searchEnd > origin + FIT_DELAY) {
-                return refused('the prefix search overlaps the fit window');
-            }
             const sounded = window.filter(
                 ({ clock }) => clock.native < sound + PREFIX && clock.native + QUANTUM > sound
             );
@@ -978,7 +998,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 return refused('independently dated pre-gain input conflicts with the selected output');
             }
 
-            const fitStart = origin + FIT_DELAY;
+            const fitStart = Math.max(origin + FIT_DELAY, searchEnd);
             const fitEnd = fitStart + FIT_BLOCKS * QUANTUM;
             const fit = datedWindow(blocks, fitStart, fitEnd);
             if (fit === null) {
@@ -1434,6 +1454,28 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 return buildFailureReceipt(start, history);
             },
             residual: reference,
+            boundaryControls: (origin) => {
+                const admitted = invocation;
+                const side = armedSide;
+                if (admitted === null || side === null) {
+                    throw new Error('Boundary controls require an admitted source.');
+                }
+                const run = (before: number, after: number) =>
+                    dateAuditionPcm(
+                        blocks,
+                        { ...admitted, before, after },
+                        starts.length,
+                        side,
+                        sideBuffer(side),
+                        tapPhase === 'scheduled',
+                        onsetCrossing
+                    );
+                return {
+                    upper: run(origin - 2 * QUANTUM, origin - QUANTUM),
+                    earliest: run(origin, origin + QUANTUM),
+                    outside: run(origin + QUANTUM, origin + 2 * QUANTUM),
+                };
+            },
         };
     }, probeArguments);
 }
@@ -1947,13 +1989,37 @@ test('auditions one genuine retained measured request before Confirm without pro
                     expect(result.upstreamEnergy).toBeGreaterThan(0);
                     expect(result.residual).toBeLessThan(0.00001);
                     expect(result.bestShift).toBe(0);
+                    if (passIndex === 2) {
+                        await expect
+                            .poll(async () =>
+                                page.evaluate((origin) => {
+                                    const controls = window.measuredAuditionProbe?.boundaryControls(origin);
+                                    return (
+                                        controls !== undefined &&
+                                        Object.values(controls).every((item) => item.status !== 'pending')
+                                    );
+                                }, result.audioFrame)
+                            )
+                            .toBe(true);
+                        const controls = await page.evaluate(
+                            (origin) => window.measuredAuditionProbe?.boundaryControls(origin),
+                            result.audioFrame
+                        );
+                        const upper = expectBoundaryFit(controls?.upper, result.audioFrame);
+                        expectBoundaryFit(controls?.earliest, result.audioFrame);
+                        expect(upper.prefix).toEqual([result.audioFrame + 1, result.audioFrame + 257]);
+                        if (controls?.outside.status !== 'refused') {
+                            throw new Error(`Outside boundary was not refused: ${JSON.stringify(controls?.outside)}`);
+                        }
+                        expect(controls.outside.reason).toBe('the dated prefix conflicts with the immediate start');
+                    }
                     expect(
                         result.startLagFrames,
                         `the source sounded ${injectedLag} frames after the product's start call`
                     ).toBeGreaterThanOrEqual(injectedLag);
                     expect(await projectTruth(page)).toEqual(beforeAudition);
                 } catch (error) {
-                    if (passIndex === 0) {
+                    if (side === 'Baseline') {
                         failureState.baselineFailure = true;
                         await attachFailureReceipt(error);
                     }
