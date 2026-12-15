@@ -8,7 +8,7 @@ import { clampDeviceParameterValue, isInternalDeviceParameter } from '../../../m
 import { getTrackState } from '../../../repositories/track/getTrackState';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { resolveEligibleDeviceWriteTarget } from '../../../stores/resolveEligibleDeviceWriteTarget';
-import { type AutomationMode } from '../../../stores/trackStore';
+import { type AutomationMode, type Track } from '../../../stores/trackStore';
 
 const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);
 
@@ -27,6 +27,28 @@ type SetDeviceParameterOptions = {
     /** Identifies the recording producer that may release its latest Touch sample. */
     automationRecordingOwner?: symbol;
 };
+
+function shouldRecordAutomationGesture({
+    isPlaying,
+    options,
+    paramId,
+    target,
+    track,
+}: {
+    isPlaying: boolean | undefined;
+    options: SetDeviceParameterOptions;
+    paramId: string;
+    target: { deviceId: string };
+    track: { automationMode: AutomationMode; devices: Track['devices'] };
+}): boolean {
+    return (
+        !options.projectOnly &&
+        options.automationRecordingPolicy !== 'suppressed' &&
+        isPlaying === true &&
+        RECORDING_MODES.has(track.automationMode) &&
+        !getDeviceAutomationUnavailableReason(`${target.deviceId}:${paramId}`, track.devices)
+    );
+}
 
 export function setDeviceParameter(
     deviceId: string,
@@ -111,13 +133,7 @@ export function setDeviceParameter(
     // knob ride at the start beat (#3799). This call is synchronous from the
     // gesture, so the capture answers for the event's own instant.
     const transport = transportStore.value;
-    if (
-        !options.projectOnly &&
-        options.automationRecordingPolicy !== 'suppressed' &&
-        transport?.isPlaying &&
-        RECORDING_MODES.has(track.automationMode) &&
-        !getDeviceAutomationUnavailableReason(`${target.deviceId}:${paramId}`, track.devices)
-    ) {
+    if (shouldRecordAutomationGesture({ isPlaying: transport?.isPlaying, options, paramId, target, track })) {
         const recordingOwner: [] | [symbol] =
             options.automationRecordingOwner === undefined ? [] : [options.automationRecordingOwner];
         recordAutomationValue(

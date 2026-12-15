@@ -63,7 +63,7 @@ test('bootstrapped Grinder automation blocks retained latency targets and preser
         if (!(await saveProject({ requestFolderSelection: true }))) {
             throw new Error('Could not save the Grinder automation proof project');
         }
-        const recent = getRecentProjects()[0];
+        const recent = getRecentProjects().at(0);
         if (!recent) {
             throw new Error('The saved Grinder automation project is not in Recent');
         }
