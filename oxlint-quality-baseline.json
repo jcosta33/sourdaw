@@ -12943,11 +12943,6 @@
             "count": 1
         }
     },
-    "src/modules/DawInterchange/useCases/importDawProject.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/DawInterchange/useCases/mapToProjectData.ts": {
         "eslint/complexity": {
             "count": 1
@@ -12983,11 +12978,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 3
-        }
-    },
-    "src/modules/DawInterchange/useCases/pickAndImportDawProject.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/DawInterchange/useCases/serializeProjectXml.ts": {
