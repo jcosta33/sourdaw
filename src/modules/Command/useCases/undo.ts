@@ -545,7 +545,7 @@ export type UndoOptions = {
 };
 
 /** Waits for any in-flight recording settlement before starting `operation`, avoiding an extra microtask when idle. */
-function runAfterPendingRecordingSettlement<T>(operation: () => Promise<T>): Promise<T> {
+function runAfterPendingRecordingSettlement<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
     const settlement = undoRecordingSettlementPort.waitIfSettling();
     return settlement ? settlement.then(operation) : operation();
 }
