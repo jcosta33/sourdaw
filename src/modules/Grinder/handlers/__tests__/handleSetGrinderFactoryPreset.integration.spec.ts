@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -49,6 +50,7 @@ import {
 
 import { type GrinderFactoryPresetAction } from '../../events/grinderAppActions';
 import { grinderFactoryPresetRuntimePort } from '../../useCases/grinderFactoryPresetRuntimePort';
+import { beginMicDrag } from '../../useCases/grinderParamBridge/beginMicDrag';
 import { captureRectifierHeavyPreset } from '../../useCases/grinderParamBridge/captureRectifierHeavyPreset';
 import { selectRectifierHeavyPreset } from '../../useCases/selectRectifierHeavyPreset';
 import { invertGrinderFactoryPresetAction, isGrinderFactoryPresetSessionEntry } from '../grinderFactoryPresetCapture';
@@ -197,6 +199,30 @@ describe('Grinder Rectifier project command', () => {
         removeCrdtDoc('root');
         configureAutomergeStoragePort(null);
         sessionStorage.removeItem(sessionKey);
+    });
+
+    it('undoes both coordinates of a speaker-field drag in one history step', async () => {
+        registerDeviceEnginePorts();
+        mutateCrdtDoc<Root>({
+            id: 'root',
+            changeFn: (doc) => {
+                const amp = doc.tracks.tracks[0]!.devices[0]!;
+                Object.assign(amp.parameterValues, {
+                    mic2Enabled: 1,
+                    mic1PositionX: 0.2,
+                    mic2PositionX: 0.6,
+                    mic2PositionY: 0.7,
+                });
+            },
+        });
+        trackStore.hydrate();
+        const before = structuredClone(rawDevice().parameterValues);
+        const drag = beginMicDrag('amp', 2, { positionX: 0.6, positionY: 0.7 });
+        if (!drag) throw new Error('Expected an eligible microphone');
+        await drag.commit({ positionX: 0.9, positionY: 0.3 });
+        expect(rawDevice().parameterValues).toEqual({ ...before, mic2PositionX: 0.9, mic2PositionY: 0.3 });
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(rawDevice().parameterValues).toEqual(before);
     });
 
     it('writes one history entry and restores legacy presence exactly through undo and redo', async () => {
