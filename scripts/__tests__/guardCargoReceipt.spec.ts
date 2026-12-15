@@ -9,6 +9,7 @@ import {
     renameSync,
     realpathSync,
     rmSync,
+    statSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -190,6 +191,59 @@ describe('Cargo proof reservation ownership', () => {
     });
 });
 
+describe('Cargo proof mismatched live reservation', () => {
+    it('refuses a present reservation owned by a different supervisor', async () => {
+        const { runGuardedCommand } = await import('../resourceGuard');
+        const root = mkdtempSync(join(tmpdir(), 'guard-cargo-wrong-owner-'));
+        try {
+            const moduleUrl = pathToFileURL(join(process.cwd(), 'scripts/resourceGuard.ts')).href;
+            const script = `
+                import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+                import { join } from 'node:path';
+                const m = await import(${JSON.stringify(moduleUrl)});
+                m.assertCargoProofGuardOwnership();
+                const session = process.env.SOURDAW_RESOURCE_SESSION;
+                const dir = join(process.env.SOURDAW_RESOURCE_ROOT, 'sourdaw-validation.reservations');
+                const genuinePath = join(dir, session + '.json');
+                const original = readFileSync(genuinePath);
+                const fakeToken = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+                const fakePath = join(dir, fakeToken + '.json');
+                const fake = JSON.parse(original.toString('utf8'));
+                fake.token = fakeToken;
+                fake.pid = process.ppid + 1;
+                writeFileSync(fakePath, JSON.stringify(fake), { flag: 'wx' });
+                try {
+                    process.env.SOURDAW_RESOURCE_SESSION = fakeToken;
+                    try { m.assertCargoProofGuardOwnership(); process.exitCode = 2; }
+                    catch (error) {
+                        if (error.message !== 'Cargo proof reservation does not match its live Guard owner: supervisor pid') throw error;
+                        console.log('wrong-owner-refused');
+                    }
+                } finally {
+                    process.env.SOURDAW_RESOURCE_SESSION = session;
+                    rmSync(fakePath);
+                }
+                if (!readFileSync(genuinePath).equals(original)) throw new Error('genuine reservation changed');
+                m.assertCargoProofGuardOwnership();
+            `;
+            const result = await runGuardedCommand({
+                command: process.execPath,
+                args: ['--input-type=module', '-e', script],
+                profile: 'focused',
+                cwd: root,
+                admissionRoot: root,
+                storageRoot: join(root, 'storage'),
+                availableMemoryBytes: 128 * 1024 ** 3,
+                requireOwnedSession: true,
+            });
+            expect({ code: result.code, output: result.output }).toEqual({ code: 0, output: 'wrong-owner-refused' });
+            expect(result.cleanupEvidence?.storage).toBe('removed');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
 describe('Guard asynchronous no-PID disposal', () => {
     it('reports the matching disposed identity when spawn fails', async () => {
         const { runGuardedCommand } = await import('../resourceGuard');
@@ -233,6 +287,14 @@ describe('integrated Cargo recovery', () => {
             duplicate: false,
             success: true,
             admissionRefusal: false,
+        },
+        {
+            scenario: 'mismatched invocation binding',
+            target: 'example',
+            caseName: 'selected',
+            duplicate: false,
+            success: false,
+            admissionRefusal: true,
         },
         {
             scenario: 'zero exact match despite prefix decoy',
@@ -284,6 +346,14 @@ describe('integrated Cargo recovery', () => {
         },
         {
             scenario: 'identical replacement before postcheck',
+            target: 'example',
+            caseName: 'selected',
+            duplicate: false,
+            success: false,
+            admissionRefusal: false,
+        },
+        {
+            scenario: 'identical replacement at claim',
             target: 'example',
             caseName: 'selected',
             duplicate: false,
@@ -412,9 +482,20 @@ describe('integrated Cargo recovery', () => {
                 };
                 candidate.originalInvocationDigest = cargoTestInvocationDigest(candidate);
                 expect(candidate.originalInvocationDigest).toBeDefined();
+                if (scenario === 'mismatched invocation binding') {
+                    const wrongBinding = cargoTestInvocationDigest({
+                        ...candidate,
+                        args: ['test:run', '--', '--test', target, 'other'],
+                    });
+                    expect(wrongBinding).toBeDefined();
+                    expect(wrongBinding).not.toBe(candidate.originalInvocationDigest);
+                    candidate.originalInvocationDigest = wrongBinding;
+                }
                 expect(writeInitialGuardFailureReceipt(primaryRoot, candidate)).toBe(true);
                 const receiptPath = guardFailureReceiptPath(primaryRoot, lane.laneName);
                 const before = readFileSync(receiptPath);
+                const originalStat = statSync(receiptPath);
+                const originalIdentity = { dev: originalStat.dev, ino: originalStat.ino };
                 const digest = createHash('sha256').update(before).digest('hex');
                 if (scenario === 'orphaned attempt') {
                     writeFileSync(`${receiptPath}.cargo-proof-${digest}.release-orphan`, 'retained');
@@ -427,6 +508,7 @@ describe('integrated Cargo recovery', () => {
                     'stale head after spawn',
                     'identical replacement before postcheck',
                     'identical replacement after claim',
+                    'identical replacement at claim',
                     'missing cleanup evidence',
                     'held storage',
                     'mismatched cleanup identity',
@@ -471,6 +553,14 @@ describe('integrated Cargo recovery', () => {
                               }),
                     };
                 };
+                let replacementIdentity: { dev: number; ino: number } | undefined;
+                const replaceBeforeClaim: typeof renameSync = (oldPath, newPath) => {
+                    renameSync(oldPath, `${receiptPath}.prior-claim`);
+                    writeFileSync(receiptPath, before);
+                    const replacement = statSync(receiptPath);
+                    replacementIdentity = { dev: replacement.dev, ino: replacement.ino };
+                    renameSync(oldPath, newPath);
+                };
                 const replaceAfterClaim: typeof renameSync = (oldPath, newPath) => {
                     renameSync(oldPath, newPath);
                     writeFileSync(receiptPath, before);
@@ -487,7 +577,9 @@ describe('integrated Cargo recovery', () => {
                           },
                     ...(scenario === 'identical replacement after claim'
                         ? { clearReceiptPorts: { renameSync: replaceAfterClaim } }
-                        : {}),
+                        : scenario === 'identical replacement at claim'
+                          ? { clearReceiptPorts: { renameSync: replaceBeforeClaim } }
+                          : {}),
                     assertModulesPreflight: () => {},
                     ...(admissionRefusal
                         ? {
@@ -541,6 +633,16 @@ describe('integrated Cargo recovery', () => {
                     }
                     if (scenario === 'failing exact case') {
                         expect(observedOutput).toContain('Cargo test executable failed or produced unexpected stderr');
+                    }
+                    if (scenario === 'mismatched invocation binding') {
+                        expect(errors.join(' ')).toContain('receipt or lane identity does not match');
+                    }
+                    if (scenario === 'identical replacement at claim') {
+                        expect(errors.join(' ')).toContain('receipt changed or could not be cleared');
+                        expect(replacementIdentity).toBeDefined();
+                        expect(replacementIdentity).not.toEqual(originalIdentity);
+                        const preserved = statSync(receiptPath);
+                        expect({ dev: preserved.dev, ino: preserved.ino }).toEqual(replacementIdentity);
                     }
                     if (scenario === 'orphaned attempt') {
                         expect(errors.join(' ')).toContain('existing attempt or orphan');
