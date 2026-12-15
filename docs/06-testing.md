@@ -937,7 +937,9 @@ node /absolute/protected-primary/scripts/resourceGuard.ts --recover --recover-ca
 The guard requires the exact recorded lane, branch and head, a committed conventional workspace
 integration target, and supported Cargo configuration. It compiles into guard-owned temporary storage
 and directly runs the exact case. A failed, ignored, missing or ambiguous case, uncertain cleanup, or
-changed receipt retains the stop. Legacy receipts without the original binding are ineligible; this
+changed receipt retains the stop. An attempt with unproved cleanup leaves a receipt-bound hold,
+including a release orphan, and blocks another specialized proof before spawn. Only matching
+Guard-witnessed disposal releases the hold. Legacy receipts without the original binding are ineligible; this
 route does not infer their cleanup. Do not add a command after `--` or combine this option with a cwd
 or lint-target override.
 

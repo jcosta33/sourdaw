@@ -197,7 +197,8 @@ type GuardedCommandInput = {
     storageFactory?: typeof createGuardStorage;
     // Test seam for the census host (file-use proof, identity probes).
     storageHost?: Partial<StorageRecoveryHost>;
-    beforeSpawn?: () => void;
+    beforeSpawn?: (run: NonNullable<GuardOriginalEvidence['run']>) => void;
+    onPreSpawnDisposed?: (run: NonNullable<GuardOriginalEvidence['run']>) => void;
 };
 
 const profiles: Record<ResourceProfile, { maxRssBytes: number; timeoutMs: number }> = {
@@ -2215,15 +2216,20 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             }
         },
     };
+    const spawningOwner = () => {
+        const owner = storage.evidence().owner;
+        return { token: owner.token, supervisor: owner.owner, directoryIdentity: owner.directoryIdentity };
+    };
     try {
-        input.beforeSpawn?.();
         storage.markSpawning();
+        input.beforeSpawn?.(spawningOwner());
     } catch (error) {
         if (!(await releaseBeforeSpawn())) {
             throw new Error(`${error instanceof Error ? error.message : String(error)}${retainedStorageDiagnostic}`, {
                 cause: error,
             });
         }
+        input.onPreSpawnDisposed?.(spawningOwner());
         throw error;
     }
     let child: ReturnType<typeof spawn>;
@@ -2247,6 +2253,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
                 cause: error,
             });
         }
+        input.onPreSpawnDisposed?.(spawningOwner());
         throw error;
     }
     const childCompletion = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
@@ -2515,6 +2522,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
                 { cause: completion.error }
             );
         }
+        if (child.pid === undefined) input.onPreSpawnDisposed?.(spawningOwner());
         throw completion.error;
     }
     // A tree that exited with only the storage census unproved is a verdict about the census, not
@@ -2696,6 +2704,54 @@ export type DetectedLane = {
     headSha: string;
     worktreePath: string;
 };
+
+type CargoProofRun = NonNullable<GuardOriginalEvidence['run']>;
+type CargoProofClaim = { path: string; bytes: Buffer; dev: number; ino: number; run: CargoProofRun };
+
+function cargoProofClaimPath(lane: DetectedLane, digest: string): string {
+    return `${guardFailureReceiptPath(lane.primaryRoot, lane.laneName)}.cargo-proof-${digest}`;
+}
+
+function hasCargoProofOrphan(path: string): boolean {
+    return readdirSync(dirname(path)).some((name) => name.startsWith(`${basename(path)}.release-`));
+}
+
+function claimCargoProofAttempt(
+    lane: DetectedLane,
+    snapshot: GuardReceiptSnapshot,
+    digest: string,
+    run: CargoProofRun
+): CargoProofClaim {
+    const path = cargoProofClaimPath(lane, digest);
+    const bytes = Buffer.from(`${JSON.stringify({ version: 1, digest, dev: snapshot.dev, ino: snapshot.ino, run })}\n`);
+    try {
+        writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+        throw new Error('Cargo recovery has an existing or unclaimable attempt; receipt remains stopped', {
+            cause: error,
+        });
+    }
+    if (hasCargoProofOrphan(path)) throw new Error('Cargo recovery found a concurrent orphan; attempt remains held');
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.nlink !== 1) throw new Error('Cargo recovery attempt claim is ambiguous');
+    return { path, bytes, dev: stat.dev, ino: stat.ino, run };
+}
+
+function releaseCargoProofAttempt(claim: CargoProofClaim): void {
+    const claimedPath = `${claim.path}.release-${randomUUID()}`;
+    renameSync(claim.path, claimedPath);
+    const stat = lstatSync(claimedPath);
+    if (
+        !stat.isFile() ||
+        stat.nlink !== 1 ||
+        stat.dev !== claim.dev ||
+        stat.ino !== claim.ino ||
+        !readFileSync(claimedPath).equals(claim.bytes)
+    ) {
+        throw new Error('Cargo recovery attempt claim changed; preserving its orphan');
+    }
+    rmSync(claimedPath);
+}
 
 export function readBoundCargoRecoverySnapshot(lane: DetectedLane, cwd: string, digest: string): GuardReceiptSnapshot {
     const root = realpathSync(lane.worktreePath);
@@ -3291,53 +3347,71 @@ export async function main(
                 const current = readBoundCargoRecoverySnapshot(currentLane, cwd, digest);
                 if (!sameReceiptSnapshot(snapshot, current)) throw new Error('Cargo recovery receipt was replaced');
             };
-            const result = await runCommand({
-                command: process.execPath,
-                args: [
-                    fileURLToPath(import.meta.url),
-                    '--internal-cargo-proof',
-                    JSON.stringify({
-                        laneRoot: lane.worktreePath,
-                        ...resolved,
-                        target,
-                        caseName,
-                    }),
-                ],
-                profile: input.explicitProfile ? input.profile : (receipt.profile as ResourceProfile),
-                maxRssBytes:
-                    input.maxRssBytes ??
-                    resolveDefaultMaxRssBytes({ profile: input.profile, command: 'pnpm', args: ['cargo:test'] }),
-                diskReserveBytes: input.diskReserveBytes,
-                showOutput: input.showOutput,
-                cwd: lane.worktreePath,
-                beforeSpawn: recheck,
-            });
-            if (
-                !isCleanExit(result) ||
-                result.signal !== null ||
-                result.cleanupUnproved === true ||
-                result.retainedStorage !== undefined ||
-                result.cleanupEvidence?.phase !== 'running' ||
-                result.cleanupEvidence.run === null ||
-                result.cleanupEvidence.run.token === receipt.original?.run?.token ||
-                result.cleanupEvidence.process !== 'exited' ||
-                result.cleanupEvidence.storage !== 'removed'
-            ) {
-                if (!isCleanExit(result) || result.signal !== null) {
-                    emitGuardedResult(process.execPath, result, input.showOutput);
+            const claimPath = cargoProofClaimPath(lane, digest);
+            if (existsSync(claimPath) || hasCargoProofOrphan(claimPath))
+                throw new Error('Cargo recovery has an existing attempt or orphan; receipt remains stopped');
+            const attempt: { claim?: CargoProofClaim } = {};
+            let cleanupProved = false;
+            try {
+                const result = await runCommand({
+                    command: process.execPath,
+                    args: [
+                        fileURLToPath(import.meta.url),
+                        '--internal-cargo-proof',
+                        JSON.stringify({
+                            laneRoot: lane.worktreePath,
+                            ...resolved,
+                            target,
+                            caseName,
+                        }),
+                    ],
+                    profile: input.explicitProfile ? input.profile : (receipt.profile as ResourceProfile),
+                    maxRssBytes:
+                        input.maxRssBytes ??
+                        resolveDefaultMaxRssBytes({ profile: input.profile, command: 'pnpm', args: ['cargo:test'] }),
+                    diskReserveBytes: input.diskReserveBytes,
+                    showOutput: input.showOutput,
+                    cwd: lane.worktreePath,
+                    beforeSpawn: (run) => {
+                        recheck();
+                        attempt.claim = claimCargoProofAttempt(lane, snapshot, digest, run);
+                    },
+                    onPreSpawnDisposed: (run) => {
+                        if (attempt.claim !== undefined && JSON.stringify(attempt.claim.run) === JSON.stringify(run)) {
+                            releaseCargoProofAttempt(attempt.claim);
+                            delete attempt.claim;
+                        }
+                    },
+                });
+                cleanupProved =
+                    attempt.claim !== undefined &&
+                    result.cleanupUnproved !== true &&
+                    result.retainedStorage === undefined &&
+                    result.cleanupEvidence?.phase === 'running' &&
+                    result.cleanupEvidence.run !== null &&
+                    result.cleanupEvidence.run.token !== receipt.original?.run?.token &&
+                    JSON.stringify(result.cleanupEvidence.run) === JSON.stringify(attempt.claim.run) &&
+                    result.cleanupEvidence.process === 'exited' &&
+                    result.cleanupEvidence.storage === 'removed';
+                if (!isCleanExit(result) || result.signal !== null || !cleanupProved) {
+                    if (!isCleanExit(result) || result.signal !== null) {
+                        emitGuardedResult(process.execPath, result, input.showOutput);
+                    }
+                    throw new Error('Cargo recovery proof or cleanup failed; receipt remains stopped');
                 }
-                throw new Error('Cargo recovery proof or cleanup failed; receipt remains stopped');
-            }
-            recheck();
-            const cleared = clearGuardFailureReceiptIfUnchanged(lane.primaryRoot, lane.laneName, receipt, {
-                ...options.clearReceiptPorts,
-                snapshot,
-            });
-            if (
-                cleared.status !== 'cleared' ||
-                readReceiptSnapshot(guardFailureReceiptPath(lane.primaryRoot, lane.laneName), true) !== undefined
-            ) {
-                throw new Error('Cargo recovery receipt changed or could not be cleared');
+                recheck();
+                const cleared = clearGuardFailureReceiptIfUnchanged(lane.primaryRoot, lane.laneName, receipt, {
+                    ...options.clearReceiptPorts,
+                    snapshot,
+                });
+                if (
+                    cleared.status !== 'cleared' ||
+                    readReceiptSnapshot(guardFailureReceiptPath(lane.primaryRoot, lane.laneName), true) !== undefined
+                ) {
+                    throw new Error('Cargo recovery receipt changed or could not be cleared');
+                }
+            } finally {
+                if (cleanupProved && attempt.claim !== undefined) releaseCargoProofAttempt(attempt.claim);
             }
             log(
                 `guard: Cargo recovery succeeded for package ${resolved.packageName}, target ${target}, case ${caseName}; guard-failure receipt cleared for lane ${lane.laneName}`

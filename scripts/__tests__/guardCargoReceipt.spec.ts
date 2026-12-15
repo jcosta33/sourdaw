@@ -126,6 +126,8 @@ describe('Cargo recovery admission', () => {
         const { runGuardedCommand } = await import('../resourceGuard');
         const root = mkdtempSync(join(tmpdir(), 'guard-cargo-admission-'));
         const marker = join(root, 'spawned');
+        let offered: unknown;
+        let disposed: unknown;
         try {
             await expect(
                 runGuardedCommand({
@@ -136,12 +138,52 @@ describe('Cargo recovery admission', () => {
                     admissionRoot: root,
                     storageRoot: join(root, 'storage'),
                     availableMemoryBytes: 128 * 1024 ** 3,
-                    beforeSpawn: () => {
+                    beforeSpawn: (run) => {
+                        offered = run;
                         throw new Error('changed receipt');
+                    },
+                    onPreSpawnDisposed: (run) => {
+                        disposed = run;
                     },
                 })
             ).rejects.toThrow('changed receipt');
+            expect(offered).toBeDefined();
+            expect(disposed).toEqual(offered);
             expect(() => readFileSync(marker)).toThrow();
+            expect(readdirSync(join(root, 'storage'))).toEqual(['.claims']);
+            expect(readdirSync(join(root, 'storage', '.claims'))).toEqual([]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('Guard asynchronous no-PID disposal', () => {
+    it('reports the matching disposed identity when spawn fails', async () => {
+        const { runGuardedCommand } = await import('../resourceGuard');
+        const root = mkdtempSync(join(tmpdir(), 'guard-cargo-no-pid-'));
+        let offered: unknown;
+        let disposed: unknown;
+        try {
+            await expect(
+                runGuardedCommand({
+                    command: join(root, 'missing-executable'),
+                    args: [],
+                    profile: 'focused',
+                    cwd: root,
+                    admissionRoot: root,
+                    storageRoot: join(root, 'storage'),
+                    availableMemoryBytes: 128 * 1024 ** 3,
+                    beforeSpawn: (run) => {
+                        offered = run;
+                    },
+                    onPreSpawnDisposed: (run) => {
+                        disposed = run;
+                    },
+                })
+            ).rejects.toThrow();
+            expect(offered).toBeDefined();
+            expect(disposed).toEqual(offered);
             expect(readdirSync(join(root, 'storage'))).toEqual(['.claims']);
             expect(readdirSync(join(root, 'storage', '.claims'))).toEqual([]);
         } finally {
@@ -218,6 +260,22 @@ describe('integrated Cargo recovery', () => {
         },
         {
             scenario: 'missing cleanup evidence',
+            target: 'example',
+            caseName: 'selected',
+            duplicate: false,
+            success: false,
+            admissionRefusal: false,
+        },
+        {
+            scenario: 'orphaned attempt',
+            target: 'example',
+            caseName: 'selected',
+            duplicate: false,
+            success: false,
+            admissionRefusal: true,
+        },
+        {
+            scenario: 'mismatched cleanup identity',
             target: 'example',
             caseName: 'selected',
             duplicate: false,
@@ -313,6 +371,9 @@ describe('integrated Cargo recovery', () => {
                 const receiptPath = guardFailureReceiptPath(primaryRoot, lane.laneName);
                 const before = readFileSync(receiptPath);
                 const digest = createHash('sha256').update(before).digest('hex');
+                if (scenario === 'orphaned attempt') {
+                    writeFileSync(`${receiptPath}.cargo-proof-${digest}.release-orphan`, 'retained');
+                }
                 const errors: string[] = [];
                 const logs: string[] = [];
                 let currentLane = lane;
@@ -323,9 +384,15 @@ describe('integrated Cargo recovery', () => {
                     'identical replacement after claim',
                     'missing cleanup evidence',
                     'held storage',
+                    'mismatched cleanup identity',
                 ].includes(scenario);
                 const fakeRun = async (input: Parameters<typeof import('../resourceGuard').runGuardedCommand>[0]) => {
-                    input.beforeSpawn?.();
+                    const proofRun = {
+                        token: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+                        supervisor: { pid: 2, startedAt: 'now' },
+                        directoryIdentity: '2:2',
+                    };
+                    input.beforeSpawn?.(proofRun);
                     if (scenario === 'stale head after spawn') currentLane = { ...lane, headSha: 'b'.repeat(40) };
                     if (scenario === 'identical replacement before postcheck') {
                         renameSync(receiptPath, `${receiptPath}.old`);
@@ -345,9 +412,11 @@ describe('integrated Cargo recovery', () => {
                                   cleanupEvidence: {
                                       phase: 'running' as const,
                                       run: {
-                                          token: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-                                          supervisor: { pid: 2, startedAt: 'now' },
-                                          directoryIdentity: '2:2',
+                                          ...proofRun,
+                                          token:
+                                              scenario === 'mismatched cleanup identity'
+                                                  ? 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+                                                  : proofRun.token,
                                       },
                                       process: 'exited' as const,
                                       storage: scenario === 'held storage' ? ('held' as const) : ('removed' as const),
@@ -387,21 +456,56 @@ describe('integrated Cargo recovery', () => {
                     expect({ code, errors }).toEqual({ code: 0, errors: [] });
                     expect(logs.join(' ')).toContain('package first, target example, case selected');
                     expect(existsSync(receiptPath)).toBe(false);
+                    expect(
+                        readdirSync(join(primaryRoot, '.agents/guard-failures')).filter((name) =>
+                            name.includes('.cargo-proof-')
+                        )
+                    ).toEqual([]);
                 } else {
                     expect(code).toBe(1);
                     expect(errors.join(' ')).not.toContain('unexpected spawn');
                     expect(readFileSync(receiptPath)).toEqual(before);
+                    if (
+                        ['held storage', 'missing cleanup evidence', 'mismatched cleanup identity'].includes(scenario)
+                    ) {
+                        if (scenario === 'held storage') {
+                            renameSync(receiptPath, `${receiptPath}.prior-inode`);
+                            writeFileSync(receiptPath, before);
+                        }
+                        let secondSpawned = false;
+                        const secondErrors: string[] = [];
+                        const second = await main(['--recover', '--recover-cargo-test', digest], {
+                            cwd: laneRoot,
+                            detectLane: () => lane,
+                            assertModulesPreflight: () => {},
+                            runCommand: async () => {
+                                secondSpawned = true;
+                                throw new Error('unexpected second spawn');
+                            },
+                            error: (message) => secondErrors.push(message),
+                        });
+                        expect(second).toBe(1);
+                        expect(secondSpawned).toBe(false);
+                        expect(secondErrors.join(' ')).toContain('existing attempt');
+                        expect(readFileSync(receiptPath)).toEqual(before);
+                    }
                     if (scenario === 'zero exact match despite prefix decoy')
                         expect(observedOutput).toContain('Cargo test output did not prove the exact successful case');
                     if (scenario === 'failing exact case')
                         expect(observedOutput).toContain('Cargo test executable failed or produced unexpected stderr');
+                    if (scenario === 'orphaned attempt')
+                        expect(errors.join(' ')).toContain('existing attempt or orphan');
                     if (scenario === 'stale head after spawn')
                         expect(errors.join(' ')).toContain('receipt or lane identity does not match');
                     if (scenario === 'identical replacement before postcheck')
                         expect(errors.join(' ')).toContain('receipt was replaced');
                     if (scenario === 'identical replacement after claim')
                         expect(errors.join(' ')).toContain('receipt changed or could not be cleared');
-                    if (scenario === 'missing cleanup evidence' || scenario === 'held storage')
+                    if (
+                        scenario === 'missing cleanup evidence' ||
+                        scenario === 'held storage' ||
+                        scenario === 'mismatched cleanup identity'
+                    )
                         expect(errors.join(' ')).toContain('proof or cleanup failed');
                 }
             } finally {
