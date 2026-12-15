@@ -1458,6 +1458,7 @@ describe('handleWebMidiNoteOn', () => {
             try {
                 const pending = fn(3, 64, 90);
                 bendWheel(3, 0, 64);
+                apply_note_expression.mockClear();
                 finishNoteOff?.();
                 await pending;
 
