@@ -9,6 +9,7 @@ export { commandProjectDivergencePort } from './commandProjectDivergencePort';
 export { commandBatchPreflightPort } from './commandBatchPreflightPort';
 export { commandBatchPreviewPort } from './commandBatchPreviewPort';
 export { commandRuntimeRepairPort } from './commandRuntimeRepairPort';
+export { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
 export { undoReplayPreparationPort } from './undoReplayPreparationPort';
 export { configureCommandBatchIdempotency } from './configureCommandBatchIdempotency';
 export { canExecuteCommandBatchEffects } from './canExecuteCommandBatchEffects';

@@ -241,6 +241,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         getAutomationDeviceDescriptor: actual.getAutomationDeviceDescriptor,
         getEffectiveGain: vi.fn(),
         getGainAtBeat: vi.fn(),
+        getHeldClips: actual.getHeldClips,
         getLastClipEndBeat: vi.fn(() => 0),
         getMarkerState: vi.fn(),
         getSynthParamsForTrack: vi.fn(),

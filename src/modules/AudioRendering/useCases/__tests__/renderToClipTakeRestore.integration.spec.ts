@@ -7,7 +7,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, takeLaneStore, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { addClip, createTrack, hostedPluginProjectIdentity, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -92,6 +92,7 @@ function clipIdsNamedByLiveTakes(): string[] {
 
 describe('renderToClip take restore', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         mocks.activateExternalPlugin.mockReset();
         mocks.activateExternalPlugin.mockReturnValue(Promise.resolve({ status: 'active' }));
         mocks.unloadPluginCarryingLiveState.mockReset();
