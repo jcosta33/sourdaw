@@ -121,7 +121,7 @@ describe('EffectsTab', () => {
                 description: '',
                 trackKind: 'audio',
                 devices: [{ type: 'builtin-delay', name: 'Delay', parameterValues: { mix: 0.4 } }],
-                tags: [],
+                tags: ['Arpeggiator'],
                 author: 'test',
                 isFactory: true,
             },
@@ -290,6 +290,20 @@ describe('EffectsTab', () => {
         fireEvent.click(screen.getByRole('button', { name: /Yeast/i }));
         expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledWith('track-1', 'yeast');
         await waitFor(() => expect(panelActions.showYeast).toHaveBeenCalledWith('device-77'));
+    });
+
+    it('counts a preset found by name without unrelated MIDI results', () => {
+        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="Vocal" />);
+        expect(screen.getByText('1 result for "vocal"')).toBeInTheDocument();
+        expect(screen.getByText('Vocal Chain')).toBeInTheDocument();
+        expect(screen.queryByText('Yeast')).not.toBeInTheDocument();
+    });
+
+    it('counts a preset tag match alongside a MIDI processor match', () => {
+        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="arpeggiator" />);
+        expect(screen.getByText('2 results for "arpeggiator"')).toBeInTheDocument();
+        expect(screen.getByText('Vocal Chain')).toBeInTheDocument();
+        expect(screen.getByText('Yeast')).toBeInTheDocument();
     });
 
     it('counts audio and MIDI results without duplicating the rack supplied by the catalog', () => {
