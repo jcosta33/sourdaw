@@ -537,7 +537,7 @@ describe('restoring stored audio without pinning it', () => {
             expect(result.restored.size).toBe(0);
             expect(result.absent).toEqual([]);
             expect(result.readFailed).toBe(false);
-            expect((result as { superseded?: boolean }).superseded).toBe(true);
+            expect(result.superseded).toBe(true);
             expect(later.has('outgoing-history')).toBe(false);
         } finally {
             openSpy.mockRestore();
@@ -556,11 +556,30 @@ describe('restoring stored audio without pinning it', () => {
 
         const { release } = await later.restoreUnpinned({ bufferIds: ['freeze-history'] });
         release();
+        delete controls.committedMeta.get('freeze-history')?.freezeProjectId;
 
         await later.gcFreeze({ activeIds: new Set(), projectId: 200 });
         expect(later.has('freeze-history')).toBe(true);
 
         await later.gcFreeze({ activeIds: new Set(), projectId: 100 });
         expect(later.has('freeze-history')).toBe(false);
+    });
+
+    it('preserves freezeProjectId ownership metadata when restoring an unpersisted session freeze buffer', async () => {
+        const realm = await loadRealm();
+        controls.failRequestsFrom(BUFFER_STORE);
+        realm.setWithFreeze('freeze-session', runtimeBuffer(0.625), { freezeProjectId: 100 });
+        evictUnprotected(realm);
+        await settleQueuedWrites();
+        controls.allowRequests();
+
+        const { release } = await realm.restoreUnpinned({ bufferIds: ['freeze-session'] });
+        release();
+
+        await realm.gcFreeze({ activeIds: new Set(), projectId: 200 });
+        expect(realm.has('freeze-session')).toBe(true);
+
+        await realm.gcFreeze({ activeIds: new Set(), projectId: 100 });
+        expect(realm.has('freeze-session')).toBe(false);
     });
 });

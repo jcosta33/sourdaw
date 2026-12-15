@@ -866,4 +866,115 @@ describe('undo history audio buffer residency (#6003)', () => {
         expect(residentSample('cleared-history-take')).toBe(Math.fround(0.3125));
         expect(audioBufferCache.has('cleared-history-take')).toBe(true);
     });
+
+    it('refuses an in-flight uncached undo replay across clearRuntimeCachedAudioBuffers without leaking audio or missing-media warnings (#6067)', async () => {
+        sessionStorage.removeItem('sourdaw-undo-session');
+        registerProductionContracts();
+        await addRecordedClip('transition-uncached-take', 0.25);
+        await removeClip();
+        await simulateReloadThroughSessionMirror();
+        vi.mocked(notifyUser).mockClear();
+
+        let getStarted!: () => void;
+        const waitForGet = new Promise<void>((resolve) => {
+            getStarted = resolve;
+        });
+        let releaseGet!: () => void;
+        const getGate = new Promise<void>((resolve) => {
+            releaseGet = resolve;
+        });
+
+        const objectStore = FakeIDBTransaction.prototype.objectStore;
+        let intercepted = false;
+        const objectStoreSpy = vi.spyOn(FakeIDBTransaction.prototype, 'objectStore').mockImplementation(function (
+            this: InstanceType<typeof FakeIDBTransaction>,
+            name: string
+        ) {
+            const store = objectStore.call(this, name);
+            if (!intercepted && this.mode === 'readonly' && name === 'buffers') {
+                intercepted = true;
+                const realGet = store.get.bind(store);
+                let getIntercepted = false;
+                vi.spyOn(store, 'get').mockImplementation((key) => {
+                    const request = realGet(key);
+                    if (!getIntercepted) {
+                        getIntercepted = true;
+                        let successHandler: ((this: IDBRequest<unknown>, event: Event) => unknown) | null = null;
+                        Object.defineProperty(request, 'onsuccess', {
+                            configurable: true,
+                            get: () => (event: Event) => {
+                                void (async () => {
+                                    await getGate;
+                                    successHandler?.call(request, event);
+                                })();
+                            },
+                            set: (handler: ((this: IDBRequest<unknown>, event: Event) => unknown) | null) => {
+                                successHandler = handler;
+                            },
+                        });
+                        getStarted();
+                    }
+                    return request;
+                });
+            }
+            return store;
+        });
+
+        try {
+            const pendingUndo = undo();
+            await waitForGet;
+            await clearRuntimeCachedAudioBuffers();
+            releaseGet();
+
+            await expect(pendingUndo).resolves.toEqual({ headConsumed: false });
+        } finally {
+            objectStoreSpy.mockRestore();
+        }
+
+        expect(audioBufferCache.has('transition-uncached-take')).toBe(false);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('the project changed before the audio finished loading'),
+            'warning'
+        );
+
+        cacheAudioBuffer({ buffer: createAudioBuffer(0.5), bufferId: 'transition-uncached-take' });
+        await settleAudioPersistence();
+        fillCacheWithUnrelatedBuffers('evict-check');
+        expect(audioBufferCache.has('transition-uncached-take')).toBe(false);
+    });
+
+    it('refuses an in-flight cached undo replay when clearRuntimeCachedAudioBuffers runs before await resumes (#6067)', async () => {
+        await addRecordedClip('transition-cached-take', 0.375);
+        await removeClip();
+        expect(audioBufferCache.has('transition-cached-take')).toBe(true);
+        vi.mocked(notifyUser).mockClear();
+
+        const realRestoreUnpinned = audioBufferCache.restoreUnpinned.bind(audioBufferCache);
+        const restoreSpy = vi
+            .spyOn(audioBufferCache, 'restoreUnpinned')
+            .mockImplementationOnce(async (ids, isCurrent) => {
+                const result = await realRestoreUnpinned(ids, isCurrent);
+                await clearRuntimeCachedAudioBuffers();
+                return result;
+            });
+
+        try {
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+        } finally {
+            restoreSpy.mockRestore();
+        }
+
+        expect(audioBufferCache.has('transition-cached-take')).toBe(false);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('the project changed before the audio finished loading'),
+            'warning'
+        );
+
+        cacheAudioBuffer({ buffer: createAudioBuffer(0.5), bufferId: 'transition-cached-take' });
+        await settleAudioPersistence();
+        fillCacheWithUnrelatedBuffers('evict-check');
+        expect(audioBufferCache.has('transition-cached-take')).toBe(false);
+    });
 });

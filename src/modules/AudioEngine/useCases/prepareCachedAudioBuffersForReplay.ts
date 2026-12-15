@@ -54,8 +54,9 @@ export async function prepareCachedAudioBuffersForReplay(
     // Only a ready result hands the hold to the caller; every other exit releases it here.
     let handedOff = false;
     try {
+        const admittedTransitionRevision = audioBufferCache.readTransitionRevision();
         const { readFailed, superseded } = await audioBufferCache.restoreUnpinned(bufferIds);
-        if (superseded === true) {
+        if (superseded === true || audioBufferCache.readTransitionRevision() !== admittedTransitionRevision) {
             return { status: 'refused', reason: 'the project changed before the audio finished loading' };
         }
         const unloadedBufferIds = bufferIds.filter((id) => !audioBufferCache.has(id));

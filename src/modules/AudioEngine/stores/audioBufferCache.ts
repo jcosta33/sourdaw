@@ -1948,7 +1948,7 @@ async function restoreUnpinnedStoredBuffers(
             initiallyUncached,
             restored,
             readFailed: true,
-            superseded: globalAudioStorageIntentRevision !== admittedTransitionRevision,
+            superseded: globalAudioStorageIntentRevision !== admittedTransitionRevision || isCurrent?.() === false,
         };
     }
     const absent: string[] = [];
@@ -1960,7 +1960,7 @@ async function restoreUnpinnedStoredBuffers(
         }
         if (isCurrent?.() === false) {
             superseded = true;
-            continue;
+            break;
         }
         applyUnpinnedStoredPcmRead(read, absent, restored);
     }
@@ -2628,6 +2628,10 @@ export const audioBufferCache = {
         shouldContinue?: () => boolean;
     }): Promise<PreparedStoredAudioBuffers | null> {
         return prepareBuffersFromIdb({ context, ids, shouldContinue });
+    },
+
+    readTransitionRevision(): number {
+        return globalAudioStorageIntentRevision;
     },
 
     restoreUnpinned: restoreUnpinnedStoredBuffers,
