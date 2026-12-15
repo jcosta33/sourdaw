@@ -260,3 +260,32 @@ it.each(['c-major', 'silent', 'noise'])(
         }
     }
 );
+
+it('settles a pending analysis on abort and terminates once despite a late worker error', async () => {
+    const controller = new AbortController();
+    const terminate = vi.fn();
+    const postMessage = vi.fn();
+    class PendingWorker {
+        postMessage = postMessage;
+        terminate = terminate;
+        onerror = vi.fn();
+    }
+    const worker = new PendingWorker();
+    vi.stubGlobal(
+        'Worker',
+        vi.fn().mockImplementation(function () {
+            return worker;
+        })
+    );
+    try {
+        const result = detectKeyAsync('c-major', controller.signal);
+        expect(postMessage).toHaveBeenCalledOnce();
+        expect(terminate).not.toHaveBeenCalled();
+        controller.abort();
+        worker.onerror();
+        await expect(result).resolves.toBeNull();
+        expect(terminate).toHaveBeenCalledOnce();
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
