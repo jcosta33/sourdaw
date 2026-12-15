@@ -289,9 +289,6 @@ export const GlutenCurve = ({
         drag.current = null;
         draggedThreshold.current = null;
         event.currentTarget.style.cursor = 'grab';
-        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-        }
         if (settled === null || settled === active.threshold) {
             return;
         }
