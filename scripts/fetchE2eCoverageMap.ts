@@ -139,9 +139,11 @@ async function withRequestTimeout<Result>(
     run: (signal: AbortSignal) => Promise<Result>
 ): Promise<Result> {
     if (overallSignal.aborted) {
-        throw overallSignal.reason instanceof Error
-            ? overallSignal.reason
-            : new Error(`coverage map fetch aborted: ${String(overallSignal.reason)}`);
+        const reason: unknown = overallSignal.reason;
+        if (reason instanceof Error) {
+            throw reason;
+        }
+        throw new Error(`coverage map fetch aborted: ${String(reason)}`);
     }
     const requestController = new AbortController();
     const timeout = setTimeout(() => {
