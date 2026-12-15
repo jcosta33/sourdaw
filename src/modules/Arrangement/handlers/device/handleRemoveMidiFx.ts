@@ -2,6 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiFxSnapshot } from '../../events/arrangementDeviceAppActions';
+import { getTrackEligibility } from '../../stores/trackEligibility';
 import { removeMidiFx } from '../../useCases/device/removeMidiFx';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
@@ -100,7 +101,7 @@ export const handleRemoveMidiFx = createHandler<'removeMidiFx'>({
             return removeGuardsMatch(action, context);
         }
         const track = readMidiFxTargetTrack(action.payload.trackId, context);
-        return track !== null && (track.kind === 'midi' || track.kind === 'vca');
+        return track !== null && getTrackEligibility(track.kind).removesMidiFxProjectResidue;
     },
     validateSessionEntry: ({ action, inverseAction, redoAction }) => {
         if (

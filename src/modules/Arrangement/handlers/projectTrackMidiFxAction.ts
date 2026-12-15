@@ -44,11 +44,7 @@ export function projectAddedMidiFx(action: ActionOf<'addMidiFx'>, projected: Tra
 }
 
 export function projectRemovedMidiFx(action: ActionOf<'removeMidiFx'>, projected: Track): void {
-    if (
-        projected.id !== action.payload.trackId ||
-        !getTrackEligibility(projected.kind).removesMidiFxProjectResidue ||
-        (projected.kind !== 'midi' && projected.kind !== 'vca')
-    ) {
+    if (projected.id !== action.payload.trackId || !getTrackEligibility(projected.kind).removesMidiFxProjectResidue) {
         return;
     }
     projected.midiFx = projected.midiFx.filter((fx) => fx.id !== action.payload.fxId);
