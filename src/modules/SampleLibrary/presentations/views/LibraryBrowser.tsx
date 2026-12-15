@@ -504,30 +504,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
 
             {/* ── Empty state ── */}
             {roots.length === 0 ? (
-                <DawBlockedState
-                    eyebrow="Sample Library"
-                    icon={<FolderPlus className="size-8" />}
-                    title="No folders connected"
-                    description={
-                        folderAvailable
-                            ? 'Connect a folder from your computer to browse and search your samples.'
-                            : 'Open the desktop app to connect a sample folder.'
-                    }
-                    summary="Local folders only. No upload, no account, and your files stay on your machine."
-                    action={
-                        folderAvailable ? (
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                className="rounded-md bg-white/[0.08] px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-white/[0.12]"
-                                onClick={handleConnectFolder}
-                            >
-                                Connect Sample Folder
-                            </Button>
-                        ) : null
-                    }
-                />
+                <EmptyLibrary folderAvailable={folderAvailable} onConnectFolder={handleConnectFolder} />
             ) : null}
 
             {/* ── Connected roots ── */}
@@ -724,3 +701,35 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         </Stack>
     );
 };
+
+type EmptyLibraryProps = {
+    folderAvailable: boolean;
+    onConnectFolder: () => void;
+};
+
+const EmptyLibrary = ({ folderAvailable, onConnectFolder }: EmptyLibraryProps): ReactElement => (
+    <DawBlockedState
+        eyebrow="Sample Library"
+        icon={<FolderPlus className="size-8" />}
+        title="No folders connected"
+        description={
+            folderAvailable
+                ? 'Connect a folder from your computer to browse and search your samples.'
+                : 'Open the desktop app to connect a sample folder.'
+        }
+        summary="Local folders only. No upload, no account, and your files stay on your machine."
+        action={
+            folderAvailable ? (
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    className="rounded-md bg-white/[0.08] px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-white/[0.12]"
+                    onClick={onConnectFolder}
+                >
+                    Connect Sample Folder
+                </Button>
+            ) : null
+        }
+    />
+);
