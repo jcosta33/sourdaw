@@ -65,9 +65,8 @@ import {
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
 import { parseArgs as parseLintArgs } from '../runLint';
-import { snapshotComputedDynamicSpecifiers, snapshotImportSpecifiers } from '../trustedGithubWriteBootstrap';
 
-import { relativeImportClosure } from './fixtures/relativeImportClosure';
+import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
 import { readSignalAcknowledgement, startSignalFixture } from './fixtures/resourceGuardSignalHarness';
 
 function fixtureRoot(label: string): string {
@@ -6162,15 +6161,15 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
 describe('guard before node_modules exists', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
     it('imports only node builtins or relative paths in resourceGuard closure', () => {
         const repositoryRoot = join(import.meta.dirname, '..', '..');
-        const closure = relativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
+        const closure = collectRelativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
         expect(closure.length).toBeGreaterThan(1);
         for (const file of closure) {
             const content = readFileSync(join(repositoryRoot, file), 'utf8');
-            const specifiers = snapshotImportSpecifiers(content);
+            const { specifiers, computedDynamic } = inspectModuleSpecifiers(file, content);
+            expect(computedDynamic, file).toEqual([]);
             for (const spec of specifiers) {
                 expect(spec.startsWith('node:') || spec.startsWith('.')).toBe(true);
             }
-            expect(snapshotComputedDynamicSpecifiers(content), file).toEqual([]);
         }
     });
 
@@ -6200,7 +6199,7 @@ describe('guard before node_modules exists', { timeout: GUARDED_CASE_TIMEOUT_MS 
             mkdirSync(tempDir, { recursive: true });
 
             const repositoryRoot = join(import.meta.dirname, '..', '..');
-            const closure = relativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
+            const closure = collectRelativeImportClosure(repositoryRoot, 'scripts/resourceGuard.ts');
             for (const file of closure) {
                 const destination = join(primary, file);
                 mkdirSync(dirname(destination), { recursive: true });
