@@ -61,14 +61,14 @@ export function acquireFermenterTelemetry(deviceId: string): {
     const owner = {};
     owners.set(deviceId, owner);
     queue.delete(deviceId);
-    const clear = () => {
+    function clear(): void {
         const instances = store.value;
         if (instances === null || !Object.hasOwn(instances, deviceId)) {
             return;
         }
         const { [deviceId]: _removed, ...rest } = instances;
         store.set(rest);
-    };
+    }
     clear();
     return {
         publish: (telemetry) => {

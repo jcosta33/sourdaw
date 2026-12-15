@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { FERMENTER_AUTOMATION_PARAM_IDS } from '../../models/FermenterAutomationParams';
 import {
     createGrowableMemory,
     createTotalViewCounter,
@@ -62,9 +63,15 @@ class FermenterInstanceMock {
     note_on(): void {}
     note_off(): void {}
     set_param(name: string, value: number): void {
-        if (name === 'num_layers') activeVoices = value;
+        if (name === 'num_layers') {
+            activeVoices = value;
+        }
     }
-    set_param_by_id(): void {}
+    set_param_by_id(id: number, value: number): void {
+        if (id === FERMENTER_AUTOMATION_PARAM_IDS.numLayers) {
+            activeVoices = value;
+        }
+    }
     process(): number {
         return OUT_LEFT_PTR;
     }
@@ -236,6 +243,21 @@ describe('FermenterProcessor telemetry publish (audit RT-3)', () => {
         expect(view[ACTIVE_VOICES_IDX]).toBe(2);
         expect(Atomics.load(seqView, SEQ_IDX)).toBe(4);
         renderBlocks(proc, 16, TELEMETRY_PERIOD_FRAMES + FRAMES);
+        expect(Atomics.load(seqView, SEQ_IDX)).toBe(4);
+    });
+
+    it('refreshes sleeping voice count after numLayers automation', async () => {
+        const { proc, view, seqView } = await bootWithSlot();
+        lifecycleState = 3;
+        activeVoices = 2;
+        renderBlocks(proc, 1);
+        send(proc, {
+            type: 'paramAutomation',
+            paramId: FERMENTER_AUTOMATION_PARAM_IDS.numLayers,
+            segments: [{ startFrame: FRAMES, endFrame: FRAMES, startValue: 1, endValue: 1 }],
+        });
+        renderBlocks(proc, 16, FRAMES);
+        expect(view[ACTIVE_VOICES_IDX]).toBe(2);
         expect(Atomics.load(seqView, SEQ_IDX)).toBe(4);
     });
 

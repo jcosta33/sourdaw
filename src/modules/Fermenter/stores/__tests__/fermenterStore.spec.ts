@@ -1,6 +1,6 @@
-import { setFermenterTelemetry } from '../../__tests__/telemetryFixture';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setFermenterTelemetry } from '../../__tests__/telemetryFixture';
 import { DEFAULT_PATCH } from '../../models/FermenterPatch';
 import {
     fermenterStore,

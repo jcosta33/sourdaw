@@ -251,6 +251,9 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                 }
                 let releaseTelemetry = () => {};
                 let destroyed = false;
+                function isDestroyed(): boolean {
+                    return destroyed;
+                }
                 const destroy = () => {
                     destroyed = true;
                     releaseTelemetry();
@@ -287,13 +290,13 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                     },
                 };
                 const accepted = onLoaded(loadedNode);
-                if (accepted === false || destroyed) {
+                if (accepted === false || isDestroyed()) {
                     return;
                 }
                 publishedNode = loadedNode;
                 const telemetry = getAudioDeviceRuntimeSink().acquireFermenterTelemetry(deviceId);
                 releaseTelemetry = telemetry.release;
-                if (destroyed) {
+                if (isDestroyed()) {
                     releaseTelemetry();
                     return;
                 }

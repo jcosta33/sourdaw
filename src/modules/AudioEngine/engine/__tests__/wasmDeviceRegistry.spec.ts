@@ -370,7 +370,9 @@ describe('findWasmDescriptor', () => {
         fermenterNodeMocks.onTelemetry.mockClear();
         fermenterNodeMocks.createFermenterNode.mockResolvedValue(result);
         const desc = findWasmDescriptor('fermenter', matchesFaustModule);
-        if (!desc) throw new Error('Expected fermenter descriptor');
+        if (!desc) {
+            throw new Error('Expected fermenter descriptor');
+        }
         const input = {
             context: createRegistryAudioContext(),
             collaborators: engineDeviceCollaborators,
@@ -387,6 +389,35 @@ describe('findWasmDescriptor', () => {
         const loaded = onLoaded.mock.calls[0]![0];
         loaded.dispose?.();
         expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('releases the returned Fermenter owner if acquisition synchronously destroys the node', async () => {
+        let accepted: BuiltinDeviceNode | undefined;
+        const release = vi.fn();
+        const acquireFermenterTelemetry = vi.fn(() => {
+            accepted?.dispose?.();
+            return { publish: vi.fn(), release };
+        });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), acquireFermenterTelemetry });
+        const result = createFermenterNodeResult();
+        fermenterNodeMocks.onTelemetry.mockClear();
+        fermenterNodeMocks.createFermenterNode.mockResolvedValue(result);
+        const desc = findWasmDescriptor('fermenter', matchesFaustModule);
+        if (!desc) {
+            throw new Error('Expected fermenter descriptor');
+        }
+        await desc.create({
+            context: createRegistryAudioContext(),
+            collaborators: engineDeviceCollaborators,
+            deviceId: 'ferm-reentrant',
+            deviceType: 'fermenter',
+            onLoaded: (node) => {
+                accepted = node;
+            },
+        }).loadPromise;
+        expect(acquireFermenterTelemetry).toHaveBeenCalledOnce();
+        expect(release).toHaveBeenCalledOnce();
+        expect(result.onTelemetry).not.toHaveBeenCalled();
     });
 
     it('wires Grinder reset into the loaded controller', async () => {

@@ -1,7 +1,7 @@
-import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { setFermenterParam } from '../../../stores/fermenterStore';
 import { fermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
 import { useFermenterBuffer, useFermenterPeaks } from '../useFermenterTelemetry';

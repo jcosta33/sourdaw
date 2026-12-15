@@ -574,6 +574,7 @@ describe('createFermenterNode message surface & lifecycle', () => {
         }
         const floats = new Float32Array(init.sab, init.byteOffset);
         const seq = new Int32Array(init.sab, init.byteOffset);
+        floats[FERMENTER_IDX.lifecycle] = 3;
         floats[3] = 1; // A measured zero encoded distinctly from the untouched slot.
         Atomics.store(seq, TELEMETRY_SEQ_IDX, 2);
         const callback = vi.fn();
@@ -591,7 +592,9 @@ describe('createFermenterNode message surface & lifecycle', () => {
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
         const result = await makeNode();
         const init = (postMessage.mock.calls as unknown[][]).map(([message]) => message).find(isInitSabMessage);
-        if (!init) throw new Error('Expected Fermenter telemetry initialization');
+        if (!init) {
+            throw new Error('Expected Fermenter telemetry initialization');
+        }
         const floats = new Float32Array(init.sab, init.byteOffset);
         const seq = new Int32Array(init.sab, init.byteOffset);
         const callback = vi.fn();
