@@ -3314,7 +3314,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             // projection a second writer, recursed into itself through the
             // projection bridge, and bled the previous project's cache into a
             // fresh document.
-            if ((cachedValue !== null || committedCacheValue !== null) && hydrateMissing) {
+            if (
+                (cachedValue !== null || committedCacheValue !== null || pendingWritesByOwner.size > 0) &&
+                hydrateMissing
+            ) {
                 const authorityRevision = ++nextRevision;
                 const initialActivePendings = selectActivePendingWrites(
                     pendingWritesByOwner.values(),

@@ -3423,7 +3423,7 @@ describe('createAutomergeStorage', () => {
             initialDoc: { state: { count: 9 } },
         });
         configureAutomergeStoragePort(port);
-        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+        const storage = createAutomergeStorage<{ count: number } | null>('root', 'state', {
             hydrateMissing: () => null,
         });
 
@@ -3431,6 +3431,38 @@ describe('createAutomergeStorage', () => {
         storage.clear();
         expect(storage.get()).toBeNull();
         delete doc.state;
+
+        storage.hydrate?.();
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(storage.get()).toBeNull();
+
+        doc.state = { count: 9 };
+        flushAutomergeStorageWrites();
+
+        expect(doc.state).toEqual({ count: 9 });
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ count: 9 });
+    });
+
+    it('releases an unscoped clear queued over a committed null baseline on absent-slot hydrate so flush does not delete a recreated slot', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 9 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number } | null>('root', 'state', {
+            hydrateMissing: () => null,
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        const committedClear = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.clear();
+        });
+        committedClear.commit();
+        expect(Object.hasOwn(doc, 'state')).toBe(false);
+        expect(storage.get()).toBeNull();
+
+        storage.clear();
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
 
         storage.hydrate?.();
         expect(countPendingAutomergeStorageWrites()).toBe(0);
