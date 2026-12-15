@@ -60,7 +60,7 @@ import { setNotificationEventBus, type NotifyPayload } from '#/utils/Notificatio
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { handleBounceSelection } from '../../../handlers/clip/handleBounceSelection';
 import { handleConsolidateSelection } from '../../../handlers/clip/handleConsolidateSelection';
-import { type Clip, type Track } from '../../../models/Track';
+import { type Track } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';

@@ -413,7 +413,7 @@ export async function bounceSelection(
         const afterOwnedClipIds = new Set([...beforeOwnedClipIds, ...keptRightClipIds, bouncedClip.id]);
         const committedTargetTrack =
             trackStore.value?.tracks.find((candidate) => candidate.id === freshTarget.trackId) ??
-            tracksAfterBounce[targetTrackIndex]!;
+            tracksAfterBounce[targetTrackIndex];
         const afterOwnedClips = structuredClone(
             committedTargetTrack.clips.filter((clip) => afterOwnedClipIds.has(clip.id))
         );

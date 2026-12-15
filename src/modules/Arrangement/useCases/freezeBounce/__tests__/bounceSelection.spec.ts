@@ -1178,9 +1178,9 @@ describe('bounceSelection', () => {
                 ],
             });
             midiMocks.state.value = {
-                ...midiMocks.state.value!,
+                ...midiMocks.state.value,
                 notesByClipId: {
-                    ...midiMocks.state.value!.notesByClipId,
+                    ...midiMocks.state.value.notesByClipId,
                     'unrelated-midi': [{ id: 'n-unrel-2', pitch: 72, startBeat: 0.5, duration: 0.5, velocity: 110 }],
                 },
             };
