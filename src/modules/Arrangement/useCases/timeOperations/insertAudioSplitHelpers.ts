@@ -11,6 +11,7 @@ import {
     createClipSatelliteTransitionPlan,
 } from '../../stores/clipSatelliteState';
 import { type AutomationLaneValue } from '../clip/readClipScopedAutomationLanes';
+import { relocateAudioSourceTimeFields } from '../clip/relocateAudioSourceTimeFields';
 import { consumedStretchFactor } from '../clipEditing/consumedStretchFactor';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from '../clipEditing/splitClipSatellites';
@@ -68,11 +69,11 @@ type SatelliteEntryPair = {
 type AutomationPreparationInput = Parameters<TimeOperationDependencies['prepareAutomationTimeOperation']>[0];
 type AutomationPreparationResult = ReturnType<TimeOperationDependencies['prepareAutomationTimeOperation']>;
 
-export function isStraddlingAudioClip(clip: Clip, atBeat: number): boolean {
+function isStraddlingAudioClip(clip: Clip, atBeat: number): boolean {
     return clip.type === 'audio' && clip.startBeat < atBeat && clip.endBeat > atBeat;
 }
 
-export function sourceContentBeatAt(clip: Clip, beat: number): number {
+function sourceContentBeatAt(clip: Clip, beat: number): number {
     const tempo = liveTempoTimeline.tempoAtBeat(clip.startBeat);
     const startOffsetSeconds = resolveAudioSourceOffsetSeconds(clip, tempo);
     const elapsedSeconds = liveTempoTimeline.secondsAtBeat(beat) - liveTempoTimeline.secondsAtBeat(clip.startBeat);
@@ -84,7 +85,7 @@ export function sourceContentBeatAt(clip: Clip, beat: number): number {
     return (linearSourceSeconds * tempo) / 60;
 }
 
-export function hasValidStraddlingAudioInsert(clip: Clip, operation: InsertTimeOperation): boolean {
+function hasValidStraddlingAudioInsert(clip: Clip, operation: InsertTimeOperation): boolean {
     const shiftedEndBeat = clip.endBeat + operation.durationBeats;
     if (!Number.isFinite(shiftedEndBeat) || shiftedEndBeat < 0) {
         return false;
@@ -100,7 +101,7 @@ export function hasValidStraddlingAudioInsert(clip: Clip, operation: InsertTimeO
     );
 }
 
-export function collectInsertClipIdentityRequests(
+function collectInsertClipIdentityRequests(
     owners: readonly InsertTakeOwner[],
     operation: InsertTimeOperation
 ): readonly InsertClipIdentityRequest[] {
@@ -123,7 +124,7 @@ export function collectInsertClipIdentityRequests(
     return requests;
 }
 
-export function insertClipGeometry(clip: Clip, operation: InsertTimeOperation): Clip {
+function insertClipGeometry(clip: Clip, operation: InsertTimeOperation): Clip {
     if (clip.endBeat <= operation.atBeat) {
         return clip;
     }
@@ -138,6 +139,7 @@ export function insertClipGeometry(clip: Clip, operation: InsertTimeOperation): 
             // clips keep the key absent — the inverse plan's snapshot is
             // compared structurally against the normalized live state.
             ...shiftLoopOriginEntry(clip, operation.durationBeats),
+            ...relocateAudioSourceTimeFields(clip, operation.durationBeats),
         };
     }
     return {
@@ -235,7 +237,7 @@ function prepareInsertedOwnerClips(input: {
     return { changed: trackChanged, clips };
 }
 
-export function prepareInsertedTracks(input: {
+function prepareInsertedTracks(input: {
     state: TrackState;
     owners: readonly InsertTakeOwner[];
     operation: InsertTimeOperation;
@@ -318,6 +320,7 @@ function collectSplitSatelliteEntries(
         target.push({ expected: previousLeft, replacement: nextLeft });
     }
     const nextRight = satellites.next[1];
+    // Omit null-only right-fragment entries so clipSatellitePlan stays minimal when the source carried no satellites.
     if (nextRight && (nextRight.gainEnvelope !== null || nextRight.warpState !== null)) {
         target.push({
             expected: { clipId: fragmentClipId, gainEnvelope: null, warpState: null },
@@ -372,7 +375,7 @@ function mergeClipSatelliteRestorePlan(
     };
 }
 
-export function prepareOperationAutomationAndSatellites(input: {
+function prepareOperationAutomationAndSatellites(input: {
     operation: { type: 'insert'; atBeat: number; durationBeats: number } | { type: 'delete' | 'duplicate' };
     ownerOperation: AutomationPreparationInput['operation'];
     automationOwners: AutomationPreparationInput['owners'];
@@ -397,6 +400,9 @@ export function prepareOperationAutomationAndSatellites(input: {
         removedClipIds: input.clipIdentityTransition.removedClipIds,
         clipIdMigrations: input.clipIdentityTransition.migrations,
     };
+    if (input.operation.type === 'insert' && input.splitAudioClips.length > 0) {
+        automationInput.preservedClipIds = input.splitAudioClips.map((record) => record.sourceClip.id);
+    }
     if (laneCopies.length > 0) {
         automationInput.clipLaneCopies = laneCopies;
     }
@@ -462,7 +468,7 @@ function collectOwnerInsertWindows(
     return { windows, sourceClips };
 }
 
-export function captureInsertTakeReKeyTransitions(
+function captureInsertTakeReKeyTransitions(
     owners: readonly InsertTakeOwner[],
     splitAudioClips: readonly SplitAudioInsertRecord[],
     operation: InsertTimeOperation
@@ -493,3 +499,13 @@ export function captureInsertTakeReKeyTransitions(
         operationKind: 'clip-transform',
     });
 }
+
+export const insertAudioSplitHelpers = {
+    isStraddlingAudioClip,
+    hasValidStraddlingAudioInsert,
+    collectInsertClipIdentityRequests,
+    insertClipGeometry,
+    prepareInsertedTracks,
+    prepareOperationAutomationAndSatellites,
+    captureInsertTakeReKeyTransitions,
+};

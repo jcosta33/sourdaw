@@ -107,6 +107,10 @@ function createClip(input: {
     type?: 'audio' | 'midi';
     audioOffsetBeats?: number;
     audioOffsetSeconds?: number;
+    audioUnwrappedOffsetSeconds?: number;
+    audioLoopStartSeconds?: number;
+    audioLoopPassEntrySeconds?: number;
+    audioLoopPassOriginBeat?: number;
     midiOffsetBeats?: number;
     loopEnabled?: boolean;
     loopLength?: number;
@@ -133,6 +137,18 @@ function createClip(input: {
     }
     if (input.audioOffsetSeconds !== undefined) {
         clip.audioOffsetSeconds = input.audioOffsetSeconds;
+    }
+    if (input.audioUnwrappedOffsetSeconds !== undefined) {
+        clip.audioUnwrappedOffsetSeconds = input.audioUnwrappedOffsetSeconds;
+    }
+    if (input.audioLoopStartSeconds !== undefined) {
+        clip.audioLoopStartSeconds = input.audioLoopStartSeconds;
+    }
+    if (input.audioLoopPassEntrySeconds !== undefined) {
+        clip.audioLoopPassEntrySeconds = input.audioLoopPassEntrySeconds;
+    }
+    if (input.audioLoopPassOriginBeat !== undefined) {
+        clip.audioLoopPassOriginBeat = input.audioLoopPassOriginBeat;
     }
     if (input.midiOffsetBeats !== undefined) {
         clip.midiOffsetBeats = input.midiOffsetBeats;
@@ -881,6 +897,94 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
         const rightClip = next.tracks[0]!.clips[1]!;
         expect(rightClip.audioOffsetSeconds).toBe(3);
         expect(rightClip.audioOffsetBeats).toBe(6);
+    });
+
+    it('insert shifts audioLoopPassOriginBeat and preserves loop pass segments on a post-insert looped fragment', () => {
+        const fragment = createClip({
+            id: 'fragment',
+            startBeat: 6,
+            endBeat: 12,
+            type: 'audio',
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 0,
+            audioOffsetBeats: 2,
+            audioOffsetSeconds: 1,
+            audioUnwrappedOffsetSeconds: 3,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 1,
+            audioLoopPassOriginBeat: 4,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [fragment])] });
+        registerDependencies({
+            automation: createHandle('automation', false),
+            transport: createHandle('transport', false),
+            midi: createHandle('midi', false),
+        });
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 2, durationBeats: 3 } });
+        expect(result.status).toBe('applied');
+        if (result.status !== 'applied') {
+            throw new Error('Expected an applied insert');
+        }
+        const next = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        const shiftedClip = next.tracks[0]!.clips[0]!;
+        expect(shiftedClip).toEqual({
+            ...fragment,
+            startBeat: 9,
+            endBeat: 15,
+            loopOriginBeat: 3,
+            audioLoopPassOriginBeat: 7,
+        });
+
+        const secondsAtBeat = (beat: number) => beat * 0.5;
+        const preInsertSegments = projectAudioLoopPassSegments({
+            clip: fragment,
+            loopLengthBeats: 4,
+            iterationStartBeat: 6,
+            iterationEndBeat: 12,
+            stretchRatio: 1,
+            tempoAtClipStart: 120,
+            secondsAtBeat,
+        });
+        const postInsertSegments = projectAudioLoopPassSegments({
+            clip: shiftedClip,
+            loopLengthBeats: 4,
+            iterationStartBeat: 9,
+            iterationEndBeat: 15,
+            stretchRatio: 1,
+            tempoAtClipStart: 120,
+            secondsAtBeat,
+        });
+        expect(postInsertSegments).toEqual(preInsertSegments);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
+        transaction.undo();
+        const undone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        expect(undone.tracks[0]!.clips[0]!.audioLoopPassOriginBeat).toBe(4);
+        expect(undone.tracks[0]!.clips[0]).toEqual(fragment);
+
+        transaction.redo();
+        const redone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+        expect(redone.tracks[0]!.clips[0]!.audioLoopPassOriginBeat).toBe(7);
+    });
+
+    it('rejects insert cleanly when shifting a post-insert clip overflows audioLoopPassOriginBeat', () => {
+        const overflow = createClip({
+            id: 'overflow-pass-origin',
+            startBeat: 10,
+            endBeat: 12,
+            type: 'audio',
+            audioLoopPassOriginBeat: Number.MAX_VALUE,
+        });
+        setStates({ tracks: [createTrack('track-1', 'audio', [overflow])] });
+        const deps = registerDependencies();
+
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 0, durationBeats: Number.MAX_VALUE },
+        });
+        expect(result).toEqual(REJECTED);
+        expect(deps.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
     });
 });
 

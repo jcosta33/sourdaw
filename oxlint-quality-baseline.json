@@ -10349,12 +10349,9 @@
     },
     "src/modules/Automation/useCases/automation/prepareAutomationTimeOperation.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/max-params": {
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {

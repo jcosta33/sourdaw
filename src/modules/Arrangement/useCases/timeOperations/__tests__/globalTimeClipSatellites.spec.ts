@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     getAutomationLanes,
+    getAutomationValueAtBeat,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     restoreAutomationSnapshot,
@@ -433,6 +434,13 @@ describe('global time operations retire per-clip satellite data', () => {
         });
 
         const lanes = getAutomationLanes();
+        const leftLane = lanes.find((lane) => lane.clipId === 'straddler');
+        expect(leftLane?.points).toEqual(initialLane.points);
+        if (!leftLane) {
+            throw new Error('Expected left fragment automation lane');
+        }
+        expect(getAutomationValueAtBeat(leftLane.id, 4)).toBeCloseTo(0.35);
+
         const rightLane = lanes.find((lane) => lane.clipId === rightClipId);
         expect(rightLane).toBeDefined();
         expect(rightLane?.points.map((point) => point.beat)).toEqual([8, 14]);
@@ -458,6 +466,7 @@ describe('global time operations retire per-clip satellite data', () => {
             ...initialWarp,
             markers: [{ id: 'warp-after', originalBeat: 8, warpedBeat: 8.5, origin: 'user', locked: false }],
         });
+        expect(getAutomationLanes().find((lane) => lane.clipId === 'straddler')?.points).toEqual(initialLane.points);
         expect(
             getAutomationLanes()
                 .find((lane) => lane.clipId === rightClipId)
