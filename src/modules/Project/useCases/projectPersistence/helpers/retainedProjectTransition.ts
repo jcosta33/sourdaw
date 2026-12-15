@@ -1,3 +1,4 @@
+import { isCanonicalProjectId } from '../../../models/ProjectData';
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 
 type RetainedTransientFlags = Pick<ProjectStoreState, 'initialized' | 'loading'>;
@@ -17,7 +18,11 @@ function matchesClaimedProject(claim: ActiveClaim, project: ProjectStoreState): 
     if (!project.loading || project.createdAt !== claim.createdAt) {
         return false;
     }
-    return claim.projectId === undefined || project.projectId === claim.projectId;
+    return (
+        claim.projectId === undefined ||
+        project.projectId === claim.projectId ||
+        (!isCanonicalProjectId(claim.projectId) && isCanonicalProjectId(project.projectId))
+    );
 }
 
 /**

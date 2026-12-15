@@ -337,12 +337,15 @@ vi.mock('../../helpers/stopActiveAutoSave', () => ({ stopActiveAutoSave: mockSto
 
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 
+import { isCanonicalProjectId } from '../../../../models/ProjectData';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { replaceProjectData } from '../../helpers/replaceProjectData';
 import { unsavedClosedTakes } from '../../helpers/unsavedClosedTakes';
+import { migrateActiveProjectIdentity } from '../../migrateActiveProjectIdentity';
 import { projectLifecycleRegistry } from '../../projectLifecycleRegistry';
 import { initProjectDirtyTracking } from '../initProjectDirtyTracking';
+import { saveProject } from '../saveProject';
 
 import type { HydratableProjectData } from '../../helpers/isHydratableProjectData';
 import type { ProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
@@ -588,6 +591,7 @@ describe('interrupted project load dirty tracking', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(saveProject).mockReset();
         projectLifecycleRegistry.configure([moduleLifecycleParticipant]);
         documentIdentity.epoch = 0;
         stopDirtyTracking();
@@ -971,6 +975,41 @@ describe('interrupted project load dirty tracking', () => {
 
             expect(aborted.status).toBe('aborted');
             expect(projectStore.value?.dirty).toBe(false);
+        });
+
+        it('keeps a legacy non-canonical projectId matched across identity migration in settleClosedTakes before abort', async () => {
+            await openProject(OPEN_PROJECT_NAME, OPEN_TRACK_ID, OPEN_TRACK_NAME);
+            projectStore.set({
+                ...projectStore.value!,
+                projectId: 'not-a-uuid',
+                dirty: false,
+            });
+            settledTakes.count += 1;
+            vi.mocked(saveProject).mockImplementationOnce(async () => {
+                await migrateActiveProjectIdentity();
+                unsavedClosedTakes.markSavedThrough(settledTakes.count);
+                return true;
+            });
+            mockResetCrdtProject.mockImplementationOnce(() => {
+                editTheArrangement();
+                return Promise.resolve({ status: 'refused', reason: 'not-ready' });
+            });
+
+            const aborted = await replaceWithIncomingProject();
+
+            expect(aborted.status).toBe('aborted');
+            expect(isCanonicalProjectId(projectStore.value?.projectId)).toBe(true);
+            expect(projectStore.value).toMatchObject({
+                name: OPEN_PROJECT_NAME,
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+
+            projectStore.set({ ...projectStore.value!, dirty: false });
+            editTheArrangement();
+
+            expect(projectStore.value?.dirty).toBe(true);
         });
 
         it('does not leave the incoming project dirty when the replacement completes', async () => {
