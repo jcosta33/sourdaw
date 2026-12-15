@@ -443,6 +443,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
     return (
         <Stack className="h-full">
             <LibraryBrowserToolbar
+                folderAvailable={folderAvailable}
                 showSearch={showSearch}
                 showMap={showMap}
                 favoritesOnly={favoritesOnly}

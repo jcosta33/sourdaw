@@ -1,21 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
-
-import { isDesktopRuntime } from '#/utils/desktopRuntime';
+import { expect, it, vi } from 'vitest';
 
 import { LibraryBrowserToolbar } from '../LibraryBrowserToolbar';
 
-vi.mock('#/utils/desktopRuntime', () => ({ isDesktopRuntime: vi.fn() }));
-
-afterEach(() => {
-    vi.unstubAllGlobals();
-});
-
-function toolbar(desktop: boolean) {
-    vi.mocked(isDesktopRuntime).mockReturnValue(desktop);
+function toolbar(folderAvailable: boolean) {
     const connect = vi.fn();
     render(
         <LibraryBrowserToolbar
+            folderAvailable={folderAvailable}
             showMap={false}
             showSearch={false}
             favoritesOnly={false}
@@ -29,7 +21,6 @@ function toolbar(desktop: boolean) {
 }
 
 it('explains unavailable folder access visibly and to assistive technology', () => {
-    vi.stubGlobal('showDirectoryPicker', undefined);
     const { button, connect } = toolbar(false);
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(/browser.*folder access/i);
@@ -38,10 +29,8 @@ it('explains unavailable folder access visibly and to assistive technology', () 
     expect(connect).not.toHaveBeenCalled();
 });
 
-it.each([true, false])('keeps supported folder activation available (desktop %s)', (desktop) => {
-    const picker = vi.fn();
-    vi.stubGlobal('showDirectoryPicker', desktop ? undefined : picker);
-    const { button, connect } = toolbar(desktop);
+it('forwards a supported folder activation once', () => {
+    const { button, connect } = toolbar(true);
     fireEvent.click(button);
     expect(connect).toHaveBeenCalledOnce();
     expect(screen.queryByText(/browser.*folder access/i)).not.toBeInTheDocument();

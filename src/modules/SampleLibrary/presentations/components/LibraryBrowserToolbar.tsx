@@ -5,9 +5,8 @@ import { FolderPlus, Search, Star } from 'lucide-react';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
-import { canConnectFolder } from '../../useCases/connectFolder/canConnectFolder';
-
 type LibraryBrowserToolbarProps = {
+    folderAvailable: boolean;
     showSearch: boolean;
     showMap: boolean;
     favoritesOnly: boolean;
@@ -18,6 +17,7 @@ type LibraryBrowserToolbarProps = {
 };
 
 export const LibraryBrowserToolbar = ({
+    folderAvailable,
     showSearch,
     showMap,
     favoritesOnly,
@@ -26,7 +26,6 @@ export const LibraryBrowserToolbar = ({
     onToggleMap,
     onToggleFavorites,
 }: LibraryBrowserToolbarProps): ReactElement => {
-    const available = canConnectFolder();
     const reasonId = useId();
     return (
         <Row gap={1} shrink={false} className="px-2 pb-1">
@@ -35,14 +34,14 @@ export const LibraryBrowserToolbar = ({
                 size="bare"
                 type="button"
                 className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-foreground/70 hover:text-foreground hover:bg-white/[0.06] transition-colors"
-                disabled={!available}
-                aria-describedby={available ? undefined : reasonId}
+                disabled={!folderAvailable}
+                aria-describedby={folderAvailable ? undefined : reasonId}
                 onClick={onConnectFolder}
             >
                 <FolderPlus className="size-3" />
                 Connect Folder
             </Button>
-            {!available ? (
+            {!folderAvailable ? (
                 <span id={reasonId} className="text-[10px] text-muted-foreground">
                     This browser lacks folder access. Try the desktop app.
                 </span>
