@@ -273,3 +273,98 @@ describe.each(SEED_VARIANTS)(
         });
     }
 );
+
+describe('concurrent back-to-back MIDI splitClipWithUndo calls', () => {
+    let notifications: NotifyPayload[] = [];
+    let unsubscribeFromNotifications: () => void = () => undefined;
+
+    beforeEach(() => {
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('concurrent MIDI split undo');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        registerProjectSlotProjections();
+        sessionStorage.removeItem('sourdaw-undo-session');
+        hydrateProductionContracts();
+        const bus = createEventBus<NotificationEvents>();
+        notifications = [];
+        unsubscribeFromNotifications = bus.on('ui.notify', (payload) => {
+            notifications.push(payload);
+        });
+        setNotificationEventBus(bus);
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set(EMPTY_MIDI);
+        tempoMapStore.set({ changes: [] });
+        transportStore.set({ ...defaultTransportState, tempo: 120 });
+    });
+
+    afterEach(() => {
+        unsubscribeFromNotifications();
+        unsubscribeFromNotifications = () => undefined;
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set(EMPTY_MIDI);
+        tempoMapStore.set({ changes: [] });
+        transportStore.set(structuredClone(defaultTransportState));
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+        Container.clear();
+    });
+
+    it('conflicts the stale second split and preserves clean undo of the first [0, 8] -> [0, 4] + [4, 8] MIDI split', async () => {
+        const clip = ClipDummy.create({
+            id: 'midi-concurrent',
+            trackId: 'keys',
+            name: 'Lead',
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 8,
+            midiOffsetBeats: 0,
+        });
+        const originalNotes = [
+            { id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },
+            { id: 'n2', pitch: 64, startBeat: 5, duration: 1, velocity: 90 },
+        ];
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: 'keys', kind: 'midi', clips: [clip] })],
+            selectedTrackId: 'keys',
+            ghostClips: [],
+        });
+        midiStore.set({
+            ...EMPTY_MIDI,
+            notesByClipId: { 'midi-concurrent': originalNotes },
+        });
+        flushAutomergeStorageWrites();
+        const before = projectSnapshot();
+
+        splitClipWithUndo('midi-concurrent', 4);
+        splitClipWithUndo('midi-concurrent', 2);
+
+        await vi.waitFor(() => {
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(notifications).toHaveLength(1);
+        });
+
+        expect(notifications[0]?.level).toBe('warning');
+        expect(trackStore.value?.tracks[0]?.clips.map((c) => [c.startBeat, c.endBeat])).toEqual([
+            [0, 4],
+            [4, 8],
+        ]);
+        expectDocumentParity();
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(projectSnapshot()).toEqual(before);
+        expectDocumentParity();
+        expect(undoStore.value?.past).toEqual([]);
+        expect(undoStore.value?.future).toHaveLength(1);
+    });
+});

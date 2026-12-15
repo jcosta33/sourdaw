@@ -1,7 +1,7 @@
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { getHeldClips } from '../../models/TrackAlternativeClips';
-import { type TrackState } from '../../repositories/track/getTrackState';
+import { type TrackStoreState } from '../../stores/trackStore';
 import { timeOperationStateCodec } from '../../useCases/timeOperations/timeOperationStateCodec';
 
 type DecodedNodeResult = { ok: true; value: unknown } | { ok: false };
@@ -27,8 +27,8 @@ function hasUnchangedNonSelectedTracks(
 }
 
 function collectSelectedClipIds(
-    expectedTracks: TrackState['tracks'],
-    replacementTracks: TrackState['tracks'],
+    expectedTracks: TrackStoreState['tracks'],
+    replacementTracks: TrackStoreState['tracks'],
     selectedTrackIds: ReadonlySet<string>
 ): ReadonlySet<string> {
     const nonSelectedClipIds = new Set<string>();
@@ -279,6 +279,16 @@ function automationPlanTouchesOnlySelected(
     );
 }
 
+function mapClipIdByTakeId(takes: readonly unknown[]): Map<string, string> {
+    const clipIdByTakeId = new Map<string, string>();
+    for (const take of takes) {
+        if (isRecord(take) && typeof take.id === 'string' && typeof take.clipId === 'string') {
+            clipIdByTakeId.set(take.id, take.clipId);
+        }
+    }
+    return clipIdByTakeId;
+}
+
 function retiredTakeIdsTouchOnlySelected(
     retiredTakeIds: unknown,
     laneTakes: unknown,
@@ -290,12 +300,7 @@ function retiredTakeIdsTouchOnlySelected(
     if (!Array.isArray(retiredTakeIds) || !Array.isArray(laneTakes)) {
         return false;
     }
-    const clipIdByTakeId = new Map<string, string>();
-    for (const take of laneTakes) {
-        if (isRecord(take) && typeof take.id === 'string' && typeof take.clipId === 'string') {
-            clipIdByTakeId.set(take.id, take.clipId);
-        }
-    }
+    const clipIdByTakeId = mapClipIdByTakeId(laneTakes);
     return retiredTakeIds.every((takeId) => {
         if (typeof takeId !== 'string') {
             return false;
@@ -345,6 +350,28 @@ function unselectedClipRecordsMatch(before: unknown, after: unknown, selectedCli
     return valuesEqual(keepUnselected(before), keepUnselected(after));
 }
 
+function unselectedRegionsMatch(
+    regions: unknown,
+    otherRegions: unknown,
+    takes: unknown,
+    selectedClipIds: ReadonlySet<string>
+): boolean {
+    if (!Array.isArray(regions) || !Array.isArray(otherRegions) || !Array.isArray(takes)) {
+        return false;
+    }
+    const clipIdByTakeId = mapClipIdByTakeId(takes);
+    return regions.every((region) => {
+        if (!isRecord(region) || typeof region.takeId !== 'string') {
+            return false;
+        }
+        const clipId = clipIdByTakeId.get(region.takeId);
+        return (
+            (clipId !== undefined && selectedClipIds.has(clipId)) ||
+            otherRegions.some((other) => valuesEqual(region, other))
+        );
+    });
+}
+
 function reKeyedLaneTouchesOnlySelected(
     transition: unknown,
     selectedTrackIds: ReadonlySet<string>,
@@ -355,6 +382,18 @@ function reKeyedLaneTouchesOnlySelected(
     }
     return (
         unselectedClipRecordsMatch(transition.takesBefore, transition.takesAfter, selectedClipIds) &&
+        unselectedRegionsMatch(
+            transition.regionsBefore,
+            transition.regionsAfter,
+            transition.takesBefore,
+            selectedClipIds
+        ) &&
+        unselectedRegionsMatch(
+            transition.regionsAfter,
+            transition.regionsBefore,
+            transition.takesAfter,
+            selectedClipIds
+        ) &&
         unselectedClipRecordsMatch(
             transition.baseGapAudioSourcesBefore ?? [],
             transition.baseGapAudioSourcesAfter ?? [],

@@ -526,6 +526,18 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
      * (caret backspace in inputs etc.) is preserved — handleKeydown
      * already excludes input targets before reaching this branch.
      */
+    function marqueeSelectionsMatch(
+        left: { startBeat: number; endBeat: number; trackIds: readonly string[] },
+        right: { startBeat: number; endBeat: number; trackIds: readonly string[] }
+    ): boolean {
+        return (
+            left.startBeat === right.startBeat &&
+            left.endBeat === right.endBeat &&
+            left.trackIds.length === right.trackIds.length &&
+            left.trackIds.every((id, index) => id === right.trackIds[index])
+        );
+    }
+
     function deleteSelectionShortcut(): boolean {
         const ws = clipSelectionStore.value;
         if (!ws) {
@@ -534,9 +546,11 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
 
         if (ws.marqueeSelection) {
             const { startBeat, endBeat, trackIds } = ws.marqueeSelection;
+            const initiatingMarquee = { startBeat, endBeat, trackIds: [...trackIds] };
             void Promise.resolve(deleteTimeRange(startBeat, endBeat, trackIds))
                 .then((committed) => {
-                    if (committed) {
+                    const currentMarquee = clipSelectionStore.value?.marqueeSelection;
+                    if (committed && currentMarquee && marqueeSelectionsMatch(currentMarquee, initiatingMarquee)) {
                         setMarqueeSelection(null);
                     }
                     return undefined;

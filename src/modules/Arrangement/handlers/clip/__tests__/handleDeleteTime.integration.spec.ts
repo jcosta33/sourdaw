@@ -2167,6 +2167,54 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             expect(undoStore.value?.past).toEqual([]);
         }
 
+        // 3c. Tampered takeLanes.reKeyedLanes: trackId targeting 'peer-track' and mismatched unselected regions
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{ trackId: string }>;
+            };
+            expect(takeLanes.reKeyedLanes.length).toBeGreaterThan(0);
+            takeLanes.reKeyedLanes[0]!.trackId = 'peer-track';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                    regionsBefore: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                    regionsAfter: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                }>;
+            };
+            const peerTake = createTake('peer-clip', 'Peer take', 20, 22);
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerTake);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerTake));
+            takeLanes.reKeyedLanes[0]!.regionsBefore.push({ startBeat: 20, endBeat: 22, takeId: peerTake.id });
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                    regionsBefore: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                    regionsAfter: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                }>;
+            };
+            const peerTake = createTake('peer-clip', 'Peer take', 20, 22);
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerTake);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerTake));
+            takeLanes.reKeyedLanes[0]!.regionsAfter.push({ startBeat: 20, endBeat: 22, takeId: peerTake.id });
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
         // 4. Control: untampered entry with active midi, automation, and takeLanes.retiredLanes still hydrates
         sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
         projectCrdtToStores({ resetProjections: true });

@@ -88,10 +88,7 @@ export function splitClip(
     }
 
     const captured = options?.prepared;
-    const plan =
-        captured?.previous.leftClip.type === 'audio'
-            ? captured
-            : prepareClipSplit({ clipId, splitBeat, rightClipId, resolvedSplitBeat, targetNoteIds });
+    const plan = captured ?? prepareClipSplit({ clipId, splitBeat, rightClipId, resolvedSplitBeat, targetNoteIds });
     const state = getTrackState();
     if (!plan || !state || !plan.next.rightClip) {
         return null;
