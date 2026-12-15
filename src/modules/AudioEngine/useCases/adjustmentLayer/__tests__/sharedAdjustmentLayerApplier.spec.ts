@@ -19,10 +19,6 @@ const mocks = vi.hoisted(() => ({
     subscribers: [] as Array<() => void>,
 }));
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: mocks.engine,
-}));
-
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
@@ -71,7 +67,7 @@ const GAIN_6DB = 10 ** (6 / 20);
 
 describe('getSharedAdjustmentLayerApplier', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(mocks.engine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
         mocks.subscribers = [];
         setTracks([{ id: 't1', gain: 0.8, pan: 0 }]);

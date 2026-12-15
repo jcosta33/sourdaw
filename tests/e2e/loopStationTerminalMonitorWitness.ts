@@ -38,7 +38,8 @@ const row = {
     writes: 9,
     completedBefore: 10,
     completedAfter: 11,
-    size: 12,
+    writerStart: 12,
+    size: 13,
 };
 
 // The reader distinguishes a published reservation from the two short header updates.
@@ -51,7 +52,7 @@ const workletSource = `
             this.quantum = 0;
         }
 
-        begin(inputs, quantum, _frontier, nativeFirst = -1, nativeMiddle = -1, nativeLast = -1, writes = true, nativeMismatch = false) {
+        begin(inputs, quantum, _frontier, writerStart, rawLabel, nativeFirst = -1, nativeMiddle = -1, nativeLast = -1, writes = true, nativeMismatch = false) {
             const ledger = this.ledger;
             const ordinal = ++this.ordinal;
             const offset = ${header.size} + ((ordinal - 1) % ${CALLBACK_CAPACITY}) * ${row.size};
@@ -60,7 +61,8 @@ const workletSource = `
             Atomics.add(ledger, ${header.publication}, 1);
             Atomics.store(ledger, offset + ${row.entered}, 0);
             Atomics.store(ledger, offset + ${row.exited}, 0);
-            ledger[offset + ${row.label}] = currentFrame;
+            ledger[offset + ${row.label}] = rawLabel;
+            ledger[offset + ${row.writerStart}] = writerStart;
             ledger[offset + ${row.quantum}] = quantum;
             ledger[offset + ${row.leftLength}] = inputs[0]?.[0]?.length ?? 0;
             ledger[offset + ${row.rightLength}] = inputs[0]?.[1]?.length ?? 0;
@@ -69,8 +71,8 @@ const workletSource = `
             ledger[offset + ${row.nativeLast}] = nativeLast;
             ledger[offset + ${row.completedBefore}] = ledger[${header.completedThrough}];
             ledger[${header.entered}] = ordinal;
-            ledger[${header.reservedStart}] = writes ? currentFrame : 0;
-            ledger[${header.reservedEnd}] = writes ? currentFrame + quantum : 0;
+            ledger[${header.reservedStart}] = writes ? writerStart : 0;
+            ledger[${header.reservedEnd}] = writes ? writerStart + quantum : 0;
             ledger[${header.nativeReservedStart}] = nativeMismatch ? nativeFirst : 0;
             ledger[${header.nativeReservedEnd}] = nativeMismatch ? nativeFirst + quantum : 0;
             Atomics.store(ledger, offset + ${row.entered}, ordinal);
@@ -106,12 +108,15 @@ const workletSource = `
             this.stamps = stamps;
             this.callbacks = new LoopStationTerminalTapCallbacks(ledger);
             this.nativeAnchor = nativeAnchor;
+            this.clock = createWorkletFrameClock();
             this.mismatchPcm = mismatchPcm;
             this.mismatchOrdinals = mismatchOrdinals;
         }
 
         process(inputs, [[silence]], parameters) {
             const quantum = silence.length;
+            const rawLabel = currentFrame;
+            const writerStart = advanceWorkletFrameClock(this.clock, rawLabel, quantum);
             const left = inputs[0]?.[0];
             const right = inputs[0]?.[1];
             const phase = parameters.${FRAME_PARAM};
@@ -123,9 +128,10 @@ const workletSource = `
             const nativeMiddle = inRamp ? Math.round(phase[middle] * ${NATIVE_FRAME_SCALE}) + nativeStart : -1;
             const nativeLast = inRamp ? Math.round(phase[last] * ${NATIVE_FRAME_SCALE}) + nativeStart : -1;
             const writes = left?.length === quantum && right?.length === quantum;
-            const nativeMismatch = writes && nativeFirst >= 0 && nativeFirst !== currentFrame &&
+            const nativeMismatch = writes && nativeFirst >= 0 &&
+                (nativeFirst !== rawLabel || nativeFirst !== writerStart) &&
                 nativeMiddle === nativeFirst + middle && nativeLast === nativeFirst + last;
-            this.callbacks.begin(inputs, quantum, 0, nativeFirst, nativeMiddle, nativeLast, writes, nativeMismatch);
+            this.callbacks.begin(inputs, quantum, 0, writerStart, rawLabel, nativeFirst, nativeMiddle, nativeLast, writes, nativeMismatch);
             if (!writes) {
                 this.callbacks.complete(0, 0);
                 return true;
@@ -133,7 +139,7 @@ const workletSource = `
 
             const { pcm, stamps, mismatchPcm, mismatchOrdinals } = this;
             for (let i = 0; i < quantum; i++) {
-                const frame = currentFrame + i;
+                const frame = writerStart + i;
                 const slot = frame % stamps.length;
                 Atomics.store(stamps, slot, 0);
                 pcm[slot * 2] = left[i];
@@ -148,7 +154,7 @@ const workletSource = `
                     Atomics.store(mismatchOrdinals, slot, this.callbacks.ordinal);
                 }
             }
-            this.callbacks.complete(currentFrame + quantum);
+            this.callbacks.complete(writerStart + quantum);
             return true;
         }
     }
@@ -223,6 +229,7 @@ function readCallback(ledger: Int32Array, ordinal: number, bounds: WriterBounds)
         entryOrdinal: ordinal,
         exitOrdinal: completed ? ordinal : null,
         rawLabel,
+        writerStart: ledger[offset + row.writerStart],
         quantum,
         native: { first, middle, last, validated: nativeFrame(first, middle, last, quantum) >= 0 },
         inputLengths: { left: ledger[offset + row.leftLength], right: ledger[offset + row.rightLength] },
@@ -259,6 +266,7 @@ function noteNearby(nearest: NearbyOrdinal, frame: number, ordinal: number, star
 function callbackNeighborhood(ledger: Int32Array, frame: number, bounds: WriterBounds) {
     const firstRetained = Math.max(1, bounds.entered - CALLBACK_CAPACITY + 1);
     const label = emptyNearbyOrdinal();
+    const writer = emptyNearbyOrdinal();
     const native = emptyNearbyOrdinal();
     let lostRow = false;
     for (let ordinal = bounds.entered; ordinal >= firstRetained; ordinal--) {
@@ -268,6 +276,7 @@ function callbackNeighborhood(ledger: Int32Array, frame: number, bounds: WriterB
             continue;
         }
         const rawLabel = ledger[offset + row.label];
+        const writerStart = ledger[offset + row.writerStart];
         const quantum = ledger[offset + row.quantum];
         const decoded = nativeFrame(
             ledger[offset + row.nativeFirst],
@@ -280,9 +289,20 @@ function callbackNeighborhood(ledger: Int32Array, frame: number, bounds: WriterB
             continue;
         }
         noteNearby(label, frame, ordinal, rawLabel, quantum);
+        noteNearby(writer, frame, ordinal, writerStart, quantum);
         noteNearby(native, frame, ordinal, decoded, quantum);
     }
-    const anchors = [native.covering, native.before, native.after, label.covering, label.before, label.after];
+    const anchors = [
+        native.covering,
+        native.before,
+        native.after,
+        writer.covering,
+        writer.before,
+        writer.after,
+        label.covering,
+        label.before,
+        label.after,
+    ];
     const ordinals = new Set(anchors.filter((ordinal) => ordinal > 0));
     for (const ordinal of anchors) {
         if (ordinal === 0) {
@@ -303,7 +323,7 @@ function callbackNeighborhood(ledger: Int32Array, frame: number, bounds: WriterB
             lostRow = true;
         }
     }
-    const bracketed = label.covering > 0 || (label.before > 0 && label.after > 0);
+    const bracketed = writer.covering > 0 || (writer.before > 0 && writer.after > 0);
     let status: 'unstable' | 'lapped' | 'unavailable' | 'retained' = 'retained';
     if (bounds.status === 'unstable') {
         status = 'unstable';
@@ -317,6 +337,7 @@ function callbackNeighborhood(ledger: Int32Array, frame: number, bounds: WriterB
         firstRetained,
         latestEntered: bounds.entered,
         label: { before: label.before, covering: label.covering, after: label.after },
+        writer: { before: writer.before, covering: writer.covering, after: writer.after },
         native: { before: native.before, covering: native.covering, after: native.after },
         rows,
     };
@@ -389,11 +410,11 @@ function attributeSlots(samples: ReturnType<typeof readSlots>, capacity: number,
     });
 }
 
-function adjacentGap(neighborhood: CallbackNeighborhood, frame: number, useNative: boolean): boolean {
+function adjacentGap(neighborhood: CallbackNeighborhood, frame: number, coordinate: 'writer' | 'native'): boolean {
     if (neighborhood.status !== 'retained') {
         return false;
     }
-    const anchors = useNative ? neighborhood.native : neighborhood.label;
+    const anchors = neighborhood[coordinate];
     const previous = neighborhood.rows.find(({ entryOrdinal }) => entryOrdinal === anchors.before);
     const next = neighborhood.rows.find(({ entryOrdinal }) => entryOrdinal === anchors.after);
     if (
@@ -404,8 +425,8 @@ function adjacentGap(neighborhood: CallbackNeighborhood, frame: number, useNativ
     ) {
         return false;
     }
-    const previousStart = useNative ? previous.native.first : previous.rawLabel;
-    const nextStart = useNative ? next.native.first : next.rawLabel;
+    const previousStart = coordinate === 'native' ? previous.native.first : previous.writerStart;
+    const nextStart = coordinate === 'native' ? next.native.first : next.writerStart;
     return previousStart + previous.quantum <= frame && frame < nextStart;
 }
 
@@ -662,7 +683,7 @@ export function createTerminalMonitorWitness(capacity: number) {
                     before === after &&
                     owner?.exitOrdinal === before &&
                     owner.native.validated &&
-                    owner.native.first !== owner.rawLabel &&
+                    (owner.native.first !== owner.rawLabel || owner.native.first !== owner.writerStart) &&
                     owner.writtenFrames === owner.quantum &&
                     owner.native.first <= frame &&
                     frame <= owner.native.last;
@@ -679,19 +700,25 @@ export function createTerminalMonitorWitness(capacity: number) {
             } else if (dispositions.includes('transient-reservation')) {
                 diagnosis = 'transient-reservation';
             } else if (
+                primaryRows.status === 'retained' &&
                 independentRows.status === 'retained' &&
+                primaryRows.writer.covering === 0 &&
+                independentRows.writer.covering === 0 &&
                 covering?.exitOrdinal &&
                 covering.writtenFrames === covering.quantum &&
                 hasRepeatedLabel(independentRows, covering) &&
-                mismatch.some((sample) => sample.frame === frame && sample.pcm !== null)
+                mismatch.some(
+                    (sample) =>
+                        sample.frame === frame && sample.ordinalBefore === covering.exitOrdinal && sample.pcm !== null
+                )
             ) {
                 diagnosis = 'repeated-label-with-native-stereo';
             } else if (independentRows.status === 'retained' && covering?.exitOrdinal && covering.writtenFrames === 0) {
                 diagnosis = 'entered-with-malformed-stereo';
             } else if (
-                adjacentGap(primaryRows, frame, false) &&
-                adjacentGap(independentRows, frame, false) &&
-                adjacentGap(independentRows, frame, true)
+                adjacentGap(primaryRows, frame, 'writer') &&
+                adjacentGap(independentRows, frame, 'writer') &&
+                adjacentGap(independentRows, frame, 'native')
             ) {
                 diagnosis = 'missing-observer-callback';
             }

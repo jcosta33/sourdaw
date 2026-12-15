@@ -250,42 +250,69 @@ describe('StepSequencer — sound locks', () => {
         expect(badge).toHaveTextContent('kick');
     });
 
-    it('opens sound lock menu on contextmenu / right-click and calls onSetSoundLock when an engine is selected', () => {
-        const onSetSoundLock = vi.fn();
-        const onToggleStep = vi.fn();
-        const pads = [makePad(0)];
-        const pattern = makePattern(1, 4);
+    it.each(['hihat-closed', 'fm-kick'])(
+        'opens the sound lock menu on right-click and sets %s when selected',
+        (engine) => {
+            const onSetSoundLock = vi.fn();
+            const onToggleStep = vi.fn();
+            const pads = [makePad(0)];
+            const pattern = makePattern(1, 4);
 
+            render(
+                <StepSequencer
+                    pattern={pattern}
+                    pads={pads}
+                    currentStep={0}
+                    isPlaying={false}
+                    onToggleStep={onToggleStep}
+                    onSetVelocity={vi.fn()}
+                    onSetSoundLock={onSetSoundLock}
+                />
+            );
+
+            const cell = screen.getAllByRole('checkbox')[1]!;
+            fireEvent.pointerDown(cell, { button: 2 });
+            fireEvent.contextMenu(cell, { clientX: 120, clientY: 240 });
+
+            expect(onToggleStep).not.toHaveBeenCalled();
+            expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
+            const engineButton = screen.getByRole('menuitem', { name: engine });
+            fireEvent.click(engineButton);
+
+            expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, engine);
+            expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
+        }
+    );
+
+    it('offers all four modal locks when the kit opts into named modal voicing', () => {
+        const onSetSoundLock = vi.fn();
         render(
             <StepSequencer
-                pattern={pattern}
-                pads={pads}
+                pattern={makePattern(1, 4)}
+                pads={[makePad(0)]}
+                modalVoicing="named"
                 currentStep={0}
                 isPlaying={false}
-                onToggleStep={onToggleStep}
+                onToggleStep={vi.fn()}
                 onSetVelocity={vi.fn()}
                 onSetSoundLock={onSetSoundLock}
             />
         );
 
-        const cell = screen.getAllByRole('checkbox')[1]!;
-        fireEvent.pointerDown(cell, { button: 2 });
-        fireEvent.contextMenu(cell, { clientX: 120, clientY: 240 });
+        fireEvent.contextMenu(screen.getAllByRole('checkbox')[1]!);
+        for (const name of ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal']) {
+            expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+        }
+        fireEvent.click(screen.getByRole('menuitem', { name: 'modal-metal' }));
 
-        expect(onToggleStep).not.toHaveBeenCalled();
-        expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
-        const engineButton = screen.getByRole('menuitem', { name: 'hihat-closed' });
-        fireEvent.click(engineButton);
-
-        expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, 'hihat-closed');
-        expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
+        expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, 'modal-metal');
     });
 
-    it('calls onSetSoundLock(padIndex, stepIndex, null) when clearing an active sound lock', () => {
+    it('keeps legacy choices and can clear a saved modal lock', () => {
         const onSetSoundLock = vi.fn();
         const pads = [makePad(0)];
         const pattern = makePattern(1, 4);
-        pattern.tracks[0]!.steps[2] = { ...baseStep, active: true, soundLock: 'snare-808' };
+        pattern.tracks[0]!.steps[2] = { ...baseStep, active: true, soundLock: 'modal-metal' };
 
         render(
             <StepSequencer
@@ -302,6 +329,9 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[2]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
+        expect(cell).toHaveAccessibleName(/sound lock modal-metal/i);
+        expect(screen.queryByRole('menuitem', { name: /^modal-/ })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'snare-808' })).toBeInTheDocument();
         const clearButton = screen.getByRole('menuitem', { name: 'Clear Sound Lock' });
         fireEvent.click(clearButton);
 

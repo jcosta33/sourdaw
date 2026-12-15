@@ -12,10 +12,10 @@ import {
 import { type DeviceStateChunkSnapshot } from '#/modules/Arrangement/events';
 import {
     defaultTrackState,
-    persistDeviceParam,
     resolveEligibleDeviceWriteTarget,
     takeLaneStore,
     trackStore,
+    warpStateStore,
     type Track,
 } from '#/modules/Arrangement/stores';
 import {
@@ -45,6 +45,7 @@ import {
     registerCrdtStorageRuntime,
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
+import { elasticAudioStore } from '#/modules/ElasticAudio/stores';
 import { fermenterStore } from '#/modules/Fermenter/stores';
 import { hydrateFermenterFromProject, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { captureRectifierHeavyPreset } from '#/modules/Grinder/useCases';
@@ -287,6 +288,65 @@ function createDivergedMidiRowAction(kind: 'base' | 'take'): AppAction {
 type AudioSourceConflictActionType =
     'trimClipStart' | 'restoreAudioClipStartTrim' | 'slipClipContent' | 'restoreAudioClipSlip';
 
+function createElasticMarkerConflictFixture(
+    actionType: 'elasticAddMarker' | 'elasticRemoveMarker' | 'elasticToggleMarkerLock'
+): DivergedFixture {
+    let previousEditor: typeof elasticAudioStore.value = null;
+    let previousWarpStates: typeof warpStateStore.value = null;
+    let expectedWarpStates: typeof warpStateStore.value = null;
+    return {
+        title:
+            actionType === 'elasticAddMarker'
+                ? 'elasticAddMarker refuses an explicitly missing clip'
+                : `${actionType} refuses a MIDI editor target with a stored marker`,
+        actionType,
+        reason: 'Warp state requires an existing audio clip.',
+        createDivergedAction: () => {
+            previousEditor = structuredClone(elasticAudioStore.value);
+            previousWarpStates = structuredClone(warpStateStore.value);
+            if (!previousEditor || !previousWarpStates) {
+                throw new Error('Expected initialized editor and warp stores');
+            }
+            if (actionType === 'elasticAddMarker') {
+                expect(warpStateStore.value?.states['clip-missing']).toBeUndefined();
+                expectedWarpStates = structuredClone(warpStateStore.value);
+                return { type: actionType, payload: { clipId: 'clip-missing', localBeat: 1 } };
+            }
+            elasticAudioStore.set({ ...previousEditor, openClipId: 'clip-midi' });
+            warpStateStore.set({
+                states: {
+                    ...previousWarpStates.states,
+                    'clip-midi': {
+                        enabled: true,
+                        markers: [{ id: 'marker-conflict', originalBeat: 1, warpedBeat: 1, locked: false }],
+                        stretchMode: 'repitch',
+                        originalTempo: null,
+                    },
+                },
+            });
+            expectedWarpStates = structuredClone(warpStateStore.value);
+            return { type: actionType, payload: { markerId: 'marker-conflict' } };
+        },
+        verifyRefusalNonEffects: () => {
+            expect(warpStateStore.value).toEqual(expectedWarpStates);
+            if (actionType === 'elasticAddMarker') {
+                expect(warpStateStore.value?.states['clip-missing']).toBeUndefined();
+            }
+        },
+        cleanup: () => {
+            if (previousEditor) {
+                elasticAudioStore.set(previousEditor);
+            }
+            if (previousWarpStates) {
+                warpStateStore.set(previousWarpStates);
+            }
+            previousEditor = null;
+            previousWarpStates = null;
+            expectedWarpStates = null;
+        },
+    };
+}
+
 async function createDivergedAudioSourceAction(actionType: AudioSourceConflictActionType): Promise<AppAction> {
     flushAutomergeStorageWrites();
     configureAutomergeStoragePort(null);
@@ -372,7 +432,6 @@ function createFermenterConflictFixture(): DivergedFixture {
             const productionDependencies = {
                 clampDeviceParameterValue,
                 getAllTracks,
-                persistDeviceParam,
                 persistDevicePatch,
                 resolveEligibleDeviceWriteTarget,
                 updateDeviceParam,
@@ -1383,6 +1442,9 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
         reason: 'The clip warp state changed since this edit was captured.',
     },
+    createElasticMarkerConflictFixture('elasticAddMarker'),
+    createElasticMarkerConflictFixture('elasticRemoveMarker'),
+    createElasticMarkerConflictFixture('elasticToggleMarkerLock'),
     ...(['trimClipStart', 'restoreAudioClipStartTrim', 'restoreAudioClipSlip'] as const).map((actionType) => ({
         title: `${actionType} refuses a captured edit after its media owner diverges`,
         actionType,

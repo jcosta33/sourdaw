@@ -1,6 +1,6 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 
-import { Circle, Eraser, Link2, Lock, Play, Plus, Square, Undo2, Unlock, Unlink } from 'lucide-react';
+import { Circle, Eraser, Link2, Lock, Play, Plus, Redo2, Square, Undo2, Unlock, Unlink } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
@@ -32,8 +32,9 @@ import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { toggleArm } from '../../useCases/loopStation/toggleArm';
 import { toggleSync } from '../../useCases/loopStation/toggleSync';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
-import { undoLastLayer } from '../../useCases/loopStation/undoLastLayer';
-import { formatBarBeat, formatLoopProgress } from '../helpers/loopStationProgress';
+import { formatBarBeat } from '../helpers/loopStationProgress';
+
+import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 
 const emptyLoopState: LoopStationState = {
     slots: [],
@@ -98,6 +99,15 @@ function getSlotBackgroundClass(state: LoopSlotState): string {
     return 'bg-surface-inset';
 }
 
+function isUndoDisabled(slot: LoopSlot): boolean {
+    return (
+        slot.overdubHistory === 'pending' ||
+        slot.overdubHistory === 'redo' ||
+        slot.layers.length === 0 ||
+        (slot.layers.at(-1)?.mixedOverdub === true && slot.overdubHistory !== 'undo')
+    );
+}
+
 type TrackRef = { id: string; name: string; color: string | null; canStartCapture: boolean };
 
 function toTrackRef(track: {
@@ -118,70 +128,6 @@ function toTrackRef(track: {
 function getSlot(slots: LoopSlot[], trackId: string, row: number): LoopSlot | undefined {
     return slots.find((slot) => slot.trackId === trackId && slot.row === row);
 }
-
-type LoopSlotProgressReadoutProps = {
-    slot: LoopSlot;
-    numerator: number;
-    discretePlayheadPosition: number;
-};
-
-/**
- * Isolates the per-frame ticking progress readout from the rest of the cell
- * (F10). The grid can hold many occupied cells; previously the parent lifted
- * the ticking playhead position into React state and passed it down as
- * `positionBeats` on every cell, which made each cell's element depend on a
- * value that changes every animation frame — invalidating that reactive
- * scope and re-invoking the whole cell body (including its five `Button`s)
- * once per frame, for every occupied cell, active or not.
- *
- * This leaf instead reads the non-reactive `playheadPositionRef` directly via
- * its own rAF loop (mirroring `PlayheadDisplay`, the existing pattern in this
- * codebase for exactly this problem) and writes the formatted text straight
- * to its own DOM node, so ticking never touches React state or the parent
- * cell's props. `isActive` is derived from this slot's own state, not a
- * panel-wide flag — only a slot that is itself playing/recording/overdubbing
- * ticks every frame; every other occupied cell only recomputes when
- * `discretePlayheadPosition` changes (start/stop/seek), so per-frame work
- * scales with active slots, not with grid size.
- */
-const LoopSlotProgressReadout = ({
-    slot,
-    numerator,
-    discretePlayheadPosition,
-}: LoopSlotProgressReadoutProps): ReactElement => {
-    const progressRef = useRef<HTMLSpanElement>(null);
-    const isActive = slot.state === 'playing' || slot.state === 'recording' || slot.state === 'overdubbing';
-
-    useEffect(() => {
-        const updateOnce = (): void => {
-            const text = formatLoopProgress(slot, playheadPositionRef.current, numerator);
-            if (progressRef.current) {
-                progressRef.current.textContent = text;
-            }
-        };
-        updateOnce();
-        if (!isActive) {
-            return undefined;
-        }
-        let raf = 0;
-        const tick = (): void => {
-            updateOnce();
-            raf = window.requestAnimationFrame(tick);
-        };
-        raf = window.requestAnimationFrame(tick);
-        return () => window.cancelAnimationFrame(raf);
-    }, [slot, numerator, isActive, discretePlayheadPosition]);
-
-    return (
-        <span
-            ref={progressRef}
-            data-testid="loop-slot-progress"
-            className="ml-auto font-mono text-[9px] text-muted-foreground tabular-nums"
-        >
-            {formatLoopProgress(slot, discretePlayheadPosition, numerator)}
-        </span>
-    );
-};
 
 function OverdubFeedbackControl({
     feedback,
@@ -338,10 +284,34 @@ const LoopStationSlotCell = ({
                     size="icon-xs"
                     className="size-5"
                     aria-label={`Undo last layer on slot ${row + 1}`}
-                    disabled={slot.layers.length === 0 || slot.layers.at(-1)?.mixedOverdub}
-                    onClick={() => undoLastLayer(slot.id)}
+                    disabled={isUndoDisabled(slot)}
+                    onClick={() => {
+                        void executeUserAppAction(
+                            { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'undo' } },
+                            { skipMacroRecording: true }
+                        ).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station Undo failed', { cause: error }))
+                        );
+                    }}
                 >
-                    <Undo2 className="size-2.5" />
+                    <Undo2 aria-hidden="true" className="size-2.5" />
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="size-5"
+                    aria-label={`Redo last layer on slot ${row + 1}`}
+                    disabled={slot.overdubHistory !== 'redo'}
+                    onClick={() => {
+                        void executeUserAppAction(
+                            { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'redo' } },
+                            { skipMacroRecording: true }
+                        ).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station Redo failed', { cause: error }))
+                        );
+                    }}
+                >
+                    <Redo2 aria-hidden="true" className="size-2.5" />
                 </Button>
                 <Button
                     variant="ghost"
@@ -514,7 +484,7 @@ export const LoopStationPanel = (): ReactElement => {
                         </Stack>
 
                         {tracks.map((track) => (
-                            <Stack shrink={false} className="w-44" key={track.id}>
+                            <Stack shrink={false} className="w-52" key={track.id}>
                                 <Row
                                     className="h-6 border-b border-r border-border-hairline px-2 text-[10px] font-medium text-foreground"
                                     style={{

@@ -1,15 +1,18 @@
-import { deviceFactoryPresetSources } from '#/modules/Arrangement/useCases';
+import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
+    createAudioEngine,
     engineAttachmentTracking,
     nativeBodyVocabularyRegistry,
     neuralModelContent,
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
+import { bacteriaParameterPersistencePort } from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
+import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
 import {
     applyFermenterRuntimeParam,
     FERMENTER_PARAMS,
@@ -17,10 +20,19 @@ import {
     mapFermenterParamToDspParam,
     mapFermenterPatchToDspPatch,
 } from '#/modules/Fermenter/useCases';
+import { glutenParameterPersistencePort } from '#/modules/Gluten/useCases';
 import { applyVelocityCurve, createGrandBouleStore } from '#/modules/GrandBoule/stores';
 import { readGrinderNeuralModelContent } from '#/modules/Grinder/stores';
-import { applyRectifierHeavyRuntime, grinderFactoryPresetRuntimePort } from '#/modules/Grinder/useCases';
-import { createLevainTemplateDeviceState, getLevainArticulationId } from '#/modules/Levain/useCases';
+import {
+    applyRectifierHeavyRuntime,
+    grinderFactoryPresetRuntimePort,
+    grinderParameterPersistencePort,
+} from '#/modules/Grinder/useCases';
+import {
+    createLevainTemplateDeviceState,
+    getLevainArticulationId,
+    levainParameterPersistencePort,
+} from '#/modules/Levain/useCases';
 import { articulationIdResolvers, velocityCalibration } from '#/modules/MIDI/useCases';
 import {
     rackProcessorReader,
@@ -67,6 +79,7 @@ type DeviceEnginePorts = {
 };
 
 let productionPorts: DeviceEnginePorts | null = null;
+let productionEngine: ReturnType<typeof createAudioEngine> | null = null;
 
 async function setTemplateArpeggiatorParam(processorId: string, name: string, value: number): Promise<void> {
     await setYeastProcessorParam(processorId, name, value);
@@ -148,10 +161,12 @@ function buildProductionPorts(): DeviceEnginePorts {
  * through ports this composition root fills. Called by `bootstrapApplication`
  * and by `main.tsx` before it first renders `App`, because `main.tsx` loads
  * the two independently and the preset browser can render before bootstrap
- * has run; registering the same ports twice is a no-op.
+ * has run; registering the same ports twice is a no-op. It also builds the
+ * audio engine, once, and registers it on `AudioEngineToken`, the engine's only holder.
  */
 export function registerDeviceEnginePorts(): void {
-    registerAudioEngine();
+    productionEngine ??= createAudioEngine();
+    registerAudioEngine(productionEngine);
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
@@ -168,6 +183,11 @@ export function registerDeviceEnginePorts(): void {
     templateDeviceContent.configure(productionPorts.templateDeviceContent);
     storedDrumVoices.configure(productionPorts.storedDrumVoices);
     builtinSynthVoice.configure(productionPorts.builtinSynthVoice);
+    bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
+    crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
+    glutenParameterPersistencePort.configure(persistBridgedDeviceParameter);
+    grinderParameterPersistencePort.configure(persistBridgedDeviceParameter);
+    levainParameterPersistencePort.configure(persistBridgedDeviceParameter);
     grinderFactoryPresetRuntimePort.setEffect(syncGrinderPreset);
 }
 

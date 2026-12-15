@@ -91,6 +91,7 @@ function seedProject(options: { locked?: boolean; frozen?: boolean; tailClip?: b
         ClipDummy.create({
             id: 'clip-1',
             trackId: 'track-1',
+            name: 'Protected Clip',
             type: 'midi',
             startBeat: 0,
             endBeat: 32,
@@ -103,6 +104,7 @@ function seedProject(options: { locked?: boolean; frozen?: boolean; tailClip?: b
             ClipDummy.create({
                 id: 'clip-tail',
                 trackId: 'track-1',
+                name: 'Tail Clip',
                 type: 'midi',
                 startBeat: 40,
                 endBeat: 56,
@@ -113,7 +115,7 @@ function seedProject(options: { locked?: boolean; frozen?: boolean; tailClip?: b
     trackStore.set({
         tracks: [
             TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
-            TrackDummy.create({ id: 'track-1', kind: 'midi', frozen: options.frozen ?? false, clips }),
+            TrackDummy.create({ id: 'track-1', name: 'MIDI 1', kind: 'midi', frozen: options.frozen ?? false, clips }),
         ],
         selectedTrackId: null,
         ghostClips: [],
@@ -247,8 +249,12 @@ describe('global time edits through the action batch route', () => {
 
         const result = await executeAppActionBatch([structuredClone(action)]);
 
-        expect(result).toMatchObject({ status: 'conflicted' });
-        expect(JSON.stringify(result)).toContain('is locked');
+        expect(result).toMatchObject({
+            status: 'conflicted',
+            reason: expect.stringContaining(
+                'Clip "Protected Clip" on track "MIDI 1" is locked and this edit would move it; unlock the clip first'
+            ),
+        });
         expect(clipEnd('clip-1')).toBe(32);
     });
 
@@ -261,8 +267,12 @@ describe('global time edits through the action batch route', () => {
 
         const result = await executeAppActionBatch([structuredClone(action)]);
 
-        expect(result).toMatchObject({ status: 'conflicted' });
-        expect(JSON.stringify(result)).toContain('is frozen');
+        expect(result).toMatchObject({
+            status: 'conflicted',
+            reason: expect.stringContaining(
+                'Track "MIDI 1" is frozen and holds clip "Protected Clip", which this edit would move; unfreeze the track first'
+            ),
+        });
         expect(clipEnd('clip-1')).toBe(32);
     });
 

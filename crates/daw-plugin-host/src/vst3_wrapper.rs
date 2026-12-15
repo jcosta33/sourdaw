@@ -15,7 +15,7 @@
 //! per-bus storage the negotiated layout sizes — and refilled in place.
 //! `process` takes no lock, allocates nothing, and performs no I/O.
 
-use crate::output_notes::{OutputNoteQueue, OUTPUT_NOTE_CAPACITY};
+use crate::output_notes::{OutputNoteProducer, OutputNoteQueue, OUTPUT_NOTE_CAPACITY};
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
@@ -469,7 +469,6 @@ impl IEventListTrait for HostEventList {
 /// wait-free [`OutputNoteQueue`], together with the count of notes staging had
 /// no room for. Nothing here allocates.
 struct HostOutputEventList {
-    notes: Arc<OutputNoteQueue>,
     staged: Box<[Cell<HostMidiEvent>]>,
     staged_count: Cell<usize>,
     overflowed: Cell<u32>,
@@ -478,9 +477,8 @@ struct HostOutputEventList {
 }
 
 impl HostOutputEventList {
-    fn new(notes: Arc<OutputNoteQueue>) -> Self {
+    fn new() -> Self {
         Self {
-            notes,
             staged: (0..OUTPUT_NOTE_CAPACITY)
                 .map(|_| Cell::new(HostMidiEvent::default()))
                 .collect(),
@@ -501,11 +499,11 @@ impl HostOutputEventList {
     /// Hand this call's notes to the queue, in the order the plugin wrote
     /// them, and count the ones staging could not hold. **RT-safe.** A note
     /// the queue has no room for is counted there.
-    fn commit(&self) {
+    fn commit(&self, producer: &mut OutputNoteProducer) {
         for note in &self.staged[..self.staged_count.get()] {
-            self.notes.push(note.get());
+            producer.push(note.get());
         }
-        self.notes.count_dropped(self.overflowed.get());
+        producer.count_dropped(self.overflowed.get());
         self.begin(0);
     }
 }
@@ -1565,6 +1563,7 @@ pub struct Vst3Wrapper {
     /// The `outputParameterChanges` list: what the processor reports back.
     output_parameter_changes: ComWrapper<HostParameterChanges>,
     output_events: ComWrapper<HostOutputEventList>,
+    output_note_producer: OutputNoteProducer,
     /// The notes the plugin produced, for the control path to drain.
     output_notes: Arc<OutputNoteQueue>,
     /// The plugin's read-only parameters — meters and readouts — in ascending
@@ -1704,7 +1703,7 @@ impl Vst3Wrapper {
         sample_rate: f64,
         mode: ProcessMode,
     ) -> Result<Self, Vst3Error> {
-        let output_notes = Arc::new(OutputNoteQueue::default());
+        let (output_note_producer, output_notes) = OutputNoteQueue::default_channel();
         let read_only_parameters = instance
             .controller()
             .map(read_only_parameter_ids)
@@ -1732,7 +1731,8 @@ impl Vst3Wrapper {
             parameter_changes: ComWrapper::new(HostParameterChanges::new()),
             event_list: ComWrapper::new(HostEventList::new()),
             output_parameter_changes: ComWrapper::new(HostParameterChanges::new()),
-            output_events: ComWrapper::new(HostOutputEventList::new(Arc::clone(&output_notes))),
+            output_events: ComWrapper::new(HostOutputEventList::new()),
+            output_note_producer,
             output_notes,
             read_only_parameters,
             process_context: Box::new(empty_process_context(sample_rate)),
@@ -2611,7 +2611,7 @@ impl Vst3Wrapper {
 
         if flushed {
             self.forward_processor_output();
-            self.output_events.commit();
+            self.output_events.commit(&mut self.output_note_producer);
             self.instance
                 .host
                 .state
@@ -2632,7 +2632,7 @@ impl Vst3Wrapper {
     /// played. Any other value passes, including a correction of the one it was
     /// handed: unlike a CLAP event, the input list holds the value the host
     /// wrote, so an echo can be told from a clamp.
-    fn forward_processor_output(&self) {
+    fn forward_processor_output(&mut self) {
         for (param_id, value) in self.output_parameter_changes.settled() {
             if self.parameter_changes.carries(param_id, value) {
                 continue;
@@ -2640,7 +2640,6 @@ impl Vst3Wrapper {
             let observed = self.read_only_parameters.binary_search(&param_id).is_err();
             self.instance
                 .host
-                .state
                 .record_processor_output(param_id, value, observed);
         }
         self.output_parameter_changes.reset();
@@ -2921,7 +2920,7 @@ impl Vst3Wrapper {
 
         if !refused {
             self.forward_processor_output();
-            self.output_events.commit();
+            self.output_events.commit(&mut self.output_note_producer);
         }
 
         if refused {
@@ -3489,7 +3488,10 @@ pub fn read_parameters(controller: &ComPtr<IEditController>) -> Vec<PluginParame
                 unit: non_empty(read_string128(&info.units)),
                 is_automatable: info.flags & ParameterFlags_::kCanAutomate != 0
                     && info.flags & ParameterFlags_::kIsReadOnly == 0,
-                display_text: read_parameter_text(controller, info.id, value),
+                // Text is a controller callback per parameter; the caller asks
+                // for it through `read_parameter_text`, outside whatever gate
+                // holds this enumeration.
+                display_text: None,
                 step_count: info.stepCount.max(0) as u32,
                 is_list: info.flags & ParameterFlags_::kIsList != 0,
                 is_read_only: info.flags & ParameterFlags_::kIsReadOnly != 0,

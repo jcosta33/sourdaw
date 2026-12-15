@@ -1,6 +1,7 @@
 import { clone as cloneAutomergeDoc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
@@ -28,6 +29,7 @@ import { stopRecording } from '../stopRecording';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillAudioEngineToken();
 });
 
 /**

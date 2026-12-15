@@ -14,7 +14,7 @@ const REPOSITORY_ROOT = resolve(fileURLToPath(import.meta.url), '../../../..');
 /**
  * The evidence manifest is parsed with a local, minimal type rather than the generator's own
  * `parseEvidenceManifest`: nothing under `src/` may import from `scripts/`, since `scripts/`
- * already imports `src/` and `tsconfig.test.json` scopes its program to `src`.
+ * already imports `src/` and `tsconfig.json` scopes its program to `src`.
  */
 const EVIDENCE_MANIFEST_PATH = 'evidence/agent-campaign/manifest.json';
 

@@ -454,6 +454,56 @@ describe('serializeAudioGraphCommandBatch', () => {
     });
 
     /**
+     * A live channel message reaches `graph.rs` under its own kind, which
+     * routes it to the engine's live path at the block head, with the message
+     * nested exactly as `graph.rs` reads it.
+     */
+    it('flattens a send-midi-channel batch onto the graph.rs spelling, keeping the kind and the whole message', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'send-midi-channel',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    channel: 5,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+        });
+
+        const sent = wire.commands[0];
+        expect(sent).toEqual({
+            kind: 'send-midi-channel',
+            trackId: 'track-1',
+            deviceId: 'dev-plugin',
+            channel: 5,
+            message: { kind: 'control-change', controller: 64, value: 127 },
+        });
+        expect(Object.keys(sent ?? {})).toEqual(['kind', 'trackId', 'deviceId', 'channel', 'message']);
+    });
+
+    it('sends a release-live-holds batch with only the fields it names, so an absent one means all', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'release-live-holds' },
+                { kind: 'release-live-holds', channel: 3 },
+                { kind: 'release-live-holds', channel: 0, holds: ['sustain', 'wheel'] },
+                { kind: 'release-live-holds', holds: ['soft'] },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            { kind: 'release-live-holds' },
+            { kind: 'release-live-holds', channel: 3 },
+            { kind: 'release-live-holds', channel: 0, holds: ['sustain', 'wheel'] },
+            { kind: 'release-live-holds', holds: ['soft'] },
+        ]);
+        expect(Object.keys(wire.commands[0] ?? {})).toEqual(['kind']);
+        expect(Object.keys(wire.commands[2] ?? {})).toEqual(['kind', 'channel', 'holds']);
+    });
+
+    /**
      * The same flattening for a live controller, and the field the wire cannot
      * get wrong: the position travels as the raw 7-bit byte, because the
      * engine's Grand Boule body divides a damper position by full scale

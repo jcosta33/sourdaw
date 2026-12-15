@@ -99,8 +99,8 @@ export const ValueField = ({
     /** The one pointer that owns the in-flight drag, and the only id ever released. */
     const activePointerIdRef = useRef<number | null>(null);
     const pendingValueRef = useRef<number | null>(null);
-    const startY = useRef(0);
-    const startValue = useRef(value);
+    const startYRef = useRef(0);
+    const startValueRef = useRef(value);
     const rootRef = useRef<HTMLDivElement>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
 
@@ -201,7 +201,7 @@ export const ValueField = ({
          * formed around — the trigger here is an app-internal, transient
          * condition the app knows has cleared, not the OS taking the gesture away
          * — but resuming would mean re-seizing capture the browser no longer
-         * grants us, re-deriving `startY` from a pointer position we are no
+         * grants us, re-deriving `startYRef` from a pointer position we are no
          * longer tracking, and deciding whether the resumed drag is anchored to
          * the old value or the new one. Not worth the machinery for a control
          * whose lock lasts as long as the playhead is inside a ramp.
@@ -255,8 +255,8 @@ export const ValueField = ({
         activePointerIdRef.current = event.pointerId;
         draggingRef.current = true;
         setIsDragging(true);
-        startY.current = event.clientY;
-        startValue.current = value;
+        startYRef.current = event.clientY;
+        startValueRef.current = value;
     };
 
     const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -267,12 +267,12 @@ export const ValueField = ({
             return;
         }
 
-        const deltaY = startY.current - event.clientY;
+        const deltaY = startYRef.current - event.clientY;
         const currentStep = event.shiftKey ? fineStep : step;
 
         // Scalar sensitivity
         const sensitivity = event.shiftKey ? 0.05 : 0.5;
-        let newValue = startValue.current + deltaY * sensitivity * currentStep;
+        let newValue = startValueRef.current + deltaY * sensitivity * currentStep;
 
         // Clamp
         if (min !== undefined) {

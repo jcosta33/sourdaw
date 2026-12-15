@@ -145,16 +145,18 @@ function requestProjectFolderSelection(): Promise<FileSystemDirectoryHandle> | n
 }
 
 /** False when a loaded plugin's current state may be missing from the snapshot this save writes. */
-async function captureEveryPluginState(): Promise<boolean> {
+async function captureEveryPluginState(shouldNotify: () => boolean): Promise<boolean> {
     try {
         const capture = await captureExternalPluginStates();
         return capture.rejectedPlugins.length === 0;
     } catch (error) {
         logger.warn('[saveProject] Native plugin state capture failed:', error);
-        notifyUser(
-            'Plugin state could not be captured — the project still reports unsaved changes, so save again to retry.',
-            'warning'
-        );
+        if (shouldNotify()) {
+            notifyUser(
+                'Plugin state could not be captured — the project still reports unsaved changes, so save again to retry.',
+                'warning'
+            );
+        }
         return false;
     }
 }
@@ -300,6 +302,18 @@ async function runSaveAfter(
     return persistProjectSnapshot(selectedRoot, outgoing);
 }
 
+function shouldNotifyOutgoingSaveFailure(outgoing: OutgoingSave | undefined): boolean {
+    return !outgoing || outgoing.shouldContinue();
+}
+
+function handlePersistProjectFailure(error: unknown, outgoing: OutgoingSave | undefined): false {
+    logger.warn('[saveProject] Project persistence failed:', error);
+    if (shouldNotifyOutgoingSaveFailure(outgoing)) {
+        notifyUser('Save failed — your latest changes could not be persisted.', 'error');
+    }
+    return false;
+}
+
 function captureSaveOwnership(outgoing: OutgoingSave | undefined): () => boolean {
     const identity = captureProjectIdentity();
     return () => {
@@ -374,7 +388,7 @@ async function persistProjectSnapshot(
         // truth, so this save must not read as a clean success for it. Neither
         // may a plugin edit reported after its state was read (#5989).
         const pluginEditsAtCapture = pluginStateEditCount.read();
-        const everyPluginCaptured = await captureEveryPluginState();
+        const everyPluginCaptured = await captureEveryPluginState(() => shouldNotifyOutgoingSaveFailure(outgoing));
 
         const current = projectStore.value;
         if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
@@ -482,8 +496,6 @@ async function persistProjectSnapshot(
             preflightReceipt?.release();
         }
     } catch (error) {
-        logger.warn('[saveProject] Project persistence failed:', error);
-        notifyUser('Save failed — your latest changes could not be persisted.', 'error');
-        return false;
+        return handlePersistProjectFailure(error, outgoing);
     }
 }

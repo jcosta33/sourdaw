@@ -9,7 +9,7 @@ export {
     midiStore,
     sanitizeMidiStoreState,
 } from './midiStore';
-export type { MidiNote, MidiStoreState } from './midiStore';
+export type { MidiStoreState } from './midiStore';
 
 export {
     GROOVE_CONSUMER_TYPES,
@@ -35,6 +35,7 @@ export {
     frozenMidiTakeOccurrenceOriginBeat,
     frozenMidiTakeRepeatAt,
     frozenMidiTakeRepeats,
+    frozenMidiTakeSourceBeat,
 } from './frozenMidiTakeRepeats';
 export type { FrozenMidiTakeFragment, FrozenMidiTakeRepeat } from './frozenMidiTakeRepeats';
 export { projectFrozenMidiTakeWindow } from './projectFrozenMidiTakeWindow';

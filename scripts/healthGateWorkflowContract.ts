@@ -33,6 +33,7 @@ import { parseDocument } from 'yaml';
 
 import { DESKTOP_MEASURE_CONDITIONAL_STEPS, DESKTOP_MEASURE_STEPS } from './desktopMeasureWorkflowContract.ts';
 import { LEDGER_MEASUREMENT_STEPS } from './ledgerMeasurementWorkflowContract.ts';
+import { unitCoverageShardCount } from './unitCoveragePaths.ts';
 
 export const HEALTH_GATE_WORKFLOW_FILES = [
     'health-gates.yml',
@@ -40,9 +41,11 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'validation.yml',
     'nightly.yml',
     'nightly-evidence-report.yml',
+    'project-fields.yml',
     'quantum-measurements.yml',
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
+    'guest-kernel-cache.yml',
     'desktop-package-smoke.yml',
     'ledger-measurement.yml',
 ] as const;
@@ -51,14 +54,14 @@ export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-wo
 
 export const WORKFLOW_FILE_INVENTORY_KEY = 'workflowFileInventory';
 
-// The full nightly train and required unit suite retain their fixed shards.
 // The pull-request browser matrix is generated from a validated affected plan.
-export const UNIT_SHARDS = [1, 2, 3, 4, 5, 6] as const;
+const PR_UNIT_SHARDS = Array.from({ length: unitCoverageShardCount }, (_, index) => index + 1);
+const NIGHTLY_UNIT_SHARDS = [1, 2, 3, 4, 5, 6] as const;
 export const E2E_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export const SHARD_MATRIX_JOBS: ReadonlyArray<readonly [string, string, readonly number[]]> = [
-    ['validation.yml', 'unit', UNIT_SHARDS],
-    ['nightly.yml', 'unit', UNIT_SHARDS],
+    ['validation.yml', 'unit', PR_UNIT_SHARDS],
+    ['nightly.yml', 'unit', NIGHTLY_UNIT_SHARDS],
     ['nightly.yml', 'e2e', E2E_SHARDS],
     ['nightly.yml', 'e2e-coverage', E2E_SHARDS],
 ];
@@ -163,8 +166,10 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Install dependencies',
             'Install the real CLAP fixture',
             'Build the desktop packages',
+            'Verify default Windows NSIS install and uninstall',
             'Launch the macOS DMG or installed Windows package and scan the fixture',
             'Launch the extracted macOS ZIP and scan the fixture',
+            'Verify AppImage legal export under Xvfb',
             'Launch the AppImage payload under Xvfb and scan the fixture',
             'Upload package smoke receipts',
         ],
@@ -191,6 +196,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         'native-macos': NATIVE_MACOS_STEPS,
         'native-linux': NATIVE_LINUX_STEPS,
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
+    },
+    'guest-kernel-cache.yml': {
+        seed: ['Checkout', 'Refresh signed Ubuntu package metadata', 'Seed the generic guest kernel archive cache'],
+    },
+    'project-fields.yml': {
+        reconcile: ['Checkout trusted main', 'Check project reconciliation', 'Reconcile open issues'],
     },
     'quantum-measurements.yml': {
         measure: [
@@ -223,7 +234,13 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
     },
     'health-gates.yml': {
-        scope: [...SETUP_PNPM_NODE, 'Fetch coverage map', 'Plan affected checks', 'Upload scope manifest'],
+        scope: [
+            ...SETUP_PNPM_NODE,
+            'Check changed files early',
+            'Fetch coverage map',
+            'Plan affected checks',
+            'Upload scope manifest',
+        ],
         'e2e-build': [...SETUP_NODE, 'Build shared E2E app', 'Upload shared E2E build'],
         validation: null,
         affected: null,
@@ -231,7 +248,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         gate: ['Require selected checks to succeed'],
     },
     'validation.yml': {
-        decide: ['Filter changed paths', 'Retry changed-paths filter after a transient API failure', 'Resolve scope'],
+        decide: [
+            'Filter changed paths',
+            'Wait before retrying the changed-paths filter',
+            'Retry changed-paths filter after a transient API failure',
+            'Resolve scope',
+        ],
         static: [...SETUP_NODE, ...VALIDATION_STATIC_SUITE_STEPS],
         lint: [...SETUP_NODE, 'Lint'],
         boundaries: [...SETUP_NODE, 'Validate the dependency graph'],
@@ -272,7 +294,9 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'native-linux': [
             ...NATIVE_LINUX_STEPS,
+            'Install sequencer guest tools',
             'Fetch a generic kernel with the ALSA sequencer',
+            'Unpack the verified guest kernel',
             'Enable KVM for the sequencer guest',
             'Test the ALSA sequencer paths under the generic kernel',
         ],
@@ -385,10 +409,8 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
 
 // Every step condition in the registered workflows, keyed by file, job, and step
 // name. A step condition is legitimate only when it is one of these exact,
-// individually pinned exceptions — the shard-failure reporters, the blob
-// uploads that must outlive their shard, and the deploy legs already pinned
-// beside the job that owns them. An `if` anywhere else retires a proof by
-// flipping the condition while every other pin stays green.
+// individually pinned exceptions. An `if` anywhere else can retire a proof
+// by flipping the condition while every other pin stays green.
 export type ConditionalStepPin = Readonly<{
     workflow: string;
     job: string;
@@ -398,6 +420,7 @@ export type ConditionalStepPin = Readonly<{
 
 const SHARD_FAIL = "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}";
 const BLOB_UPLOAD = '${{ !cancelled() }}';
+const KOKORO_FIXTURE_CONSUMER = "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}";
 const ALWAYS_EXPRESSION = '${{ always() }}';
 const WASM_SELECT = "steps.plan.outputs.selected == 'true'";
 const DEPLOY_CRED = "env.DEPLOY_CREDENTIAL_PRESENT == 'true'";
@@ -411,10 +434,27 @@ function pin(workflow: string, job: string, step: string, condition: string): Co
 }
 
 export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
-    ...[
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
+        'Verify default Windows NSIS install and uninstall',
+        "runner.os == 'Windows' && matrix.format == 'nsis'"
+    ),
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
         'Install Linux audio and display prerequisites',
-        'Launch the AppImage payload under Xvfb and scan the fixture',
-    ].map((step) => pin('desktop-package-smoke.yml', 'packages', step, "runner.os == 'Linux'")),
+        "runner.os == 'Linux'"
+    ),
+    ...['Verify AppImage legal export under Xvfb', 'Launch the AppImage payload under Xvfb and scan the fixture'].map(
+        (step) =>
+            pin(
+                'desktop-package-smoke.yml',
+                'packages',
+                step,
+                "${{ !cancelled() && runner.os == 'Linux' && steps.build-packages.outcome == 'success' }}"
+            )
+    ),
     pin(
         'desktop-package-smoke.yml',
         'packages',
@@ -436,10 +476,16 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('validation.yml', 'native-macos', 'Upload native transport mutation evidence', ALWAYS_EXPRESSION),
     pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
-    pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', ALWAYS_EXPRESSION),
-    pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),
+    pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', '${{ !cancelled() }}'),
+    pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', '${{ !cancelled() }}'),
     ...['Install pinned generation toolchain', 'Build and qualify complete artifact', 'Upload qualified artifact'].map(
         (step) => pin('wasm-artifacts.yml', 'build-artifacts', step, WASM_SELECT)
+    ),
+    pin(
+        'validation.yml',
+        'decide',
+        'Wait before retrying the changed-paths filter',
+        "steps.filter.outcome == 'failure'"
     ),
     pin(
         'validation.yml',
@@ -464,6 +510,7 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'Barrel mock coverage',
         'Device write boundary census',
     ].map((step) => pin('validation.yml', 'static', step, PRODUCT_SCOPE)),
+    ...KOKORO_FIXTURE_STEPS.map((step) => pin('heavy-gates.yml', 'e2e', step, KOKORO_FIXTURE_CONSUMER)),
     pin('heavy-gates.yml', 'e2e', 'Report shard failure', SHARD_FAIL),
     pin('heavy-gates.yml', 'e2e', 'Upload blob report', BLOB_UPLOAD),
     pin('heavy-gates.yml', 'browser-ai-webgpu', 'Upload Browser AI WebGPU diagnostics', ALWAYS_EXPRESSION),

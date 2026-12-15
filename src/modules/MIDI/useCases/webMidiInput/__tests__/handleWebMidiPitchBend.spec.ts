@@ -33,18 +33,20 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     const engine_double = { context: audio_clock };
     return {
-        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
-        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
+        ...actual,
         builtinSynthVoice: { read: () => synthVoices },
         writeNativeBuiltinParameters: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: apply_note_expression,
         getDefaultBendRangeSemitones: () => 48,
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
     };
@@ -652,5 +654,54 @@ describe('handleWebMidiPitchBend', () => {
             expect(recorded_rows()).toHaveLength(1);
             expect(recorded_rows()[0]?.beat).toBeCloseTo(1.625, 9);
         });
+    });
+});
+
+describe('handleWebMidiPitchBend passing the wheel through to a hosted instrument (#7685)', () => {
+    const send_native_live_midi_channel = vi.fn(async () => true);
+
+    function handler(device: { id: string; type: string; externalInstanceId?: string }, carriesNotes = false) {
+        return handleWebMidiPitchBend._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [{ id: 'track-1', devices: [device] }],
+                    selectedTrackId: 'track-1',
+                }),
+                isDeviceCarriedByNativeSession: () => true,
+                takesCarriedNativeNotes: () => carriesNotes,
+                sendNativeLiveMidiChannel: send_native_live_midi_channel,
+            })
+        );
+    }
+
+    const hosted = { id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' };
+
+    beforeEach(() => {
+        activeNotes.clear();
+        channelToNote.clear();
+        resetChannelControllerState();
+        target_track_id.value = 'track-1';
+        send_native_live_midi_channel.mockClear();
+    });
+
+    it.each([true, false])('sends the raw 14-bit wheel position, whatever MPE does with it (MPE %s)', (mpe) => {
+        mpe_enabled.value = mpe;
+
+        // lsb 0x10, msb 0x60: (0x60 << 7) | 0x10.
+        handler(hosted)(3, 0x10, 0x60);
+
+        expect(send_native_live_midi_channel).toHaveBeenCalledTimes(1);
+        expect(send_native_live_midi_channel).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            deviceId: 'plugin-1',
+            channel: 3,
+            message: { kind: 'pitch-bend', value: (0x60 << 7) | 0x10 },
+        });
+    });
+
+    it('sends nothing to a built-in instrument sink', () => {
+        handler({ id: 'fermenter-1', type: 'fermenter' }, true)(0, 0, 64);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
 });

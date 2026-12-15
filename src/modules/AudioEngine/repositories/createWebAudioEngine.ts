@@ -1,3 +1,4 @@
+import { createDependencyToken } from '#/infra/di/DependencyToken';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { createAdjustmentLayerRuntime } from '../engine/AdjustmentLayerRuntime';
@@ -77,13 +78,16 @@ export type WebAudioEngineInternals = {
  * is read only after composition returns. The AudioContext opens inside the
  * lifecycle unit, before any other unit builds a node.
  */
-export function composeWebAudioEngine(providedContext?: AudioContext): {
+export function composeWebAudioEngine(
+    isFaustModule: (deviceType: string) => boolean,
+    providedContext?: AudioContext
+): {
     engine: AudioEngine;
     internals: WebAudioEngineInternals;
 } {
     const runtimeGraph = createRuntimeGraphRevision();
     const deviceReadinessDiagnostics = createDeviceReadinessDiagnostics();
-    const deviceCollaborators = createEngineDeviceCollaborators();
+    const deviceCollaborators = createEngineDeviceCollaborators(isFaustModule);
     const transportClock = createTransportClock({ readSampleRate: () => lifecycle.context().sampleRate });
     const lifecycle = createEngineLifecycle({
         providedContext,
@@ -522,8 +526,8 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
     return { engine, internals };
 }
 
-const importTimeEngine = composeWebAudioEngine();
-
-export const audioEngine = importTimeEngine.engine;
-/** The import-time engine's internals, for browser specs that drive it; never re-exported from a barrel. */
-export const audioEngineInternals = importTimeEngine.internals;
+/** Where the composition root parks the running engine's internals, for browser specs that drive it; never re-exported from a barrel. */
+export const AudioEngineInternalsToken = createDependencyToken<WebAudioEngineInternals>(
+    'AudioEngineInternals',
+    'createAudioEngine in src/modules/AudioEngine/useCases/engineAccess/createAudioEngine.ts'
+);

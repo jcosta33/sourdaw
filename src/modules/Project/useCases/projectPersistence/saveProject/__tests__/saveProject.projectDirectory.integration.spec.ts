@@ -454,7 +454,10 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
         restore: collaboration.restoreProjectOriginalMedia,
         activate: collaboration.activateProjectOriginalMedia,
     });
-    Object.assign(audio.audioEngine.context, {
+    const { registerDeviceEnginePorts: registerEngineBeforeContextStub } =
+        await import('#/app/registerDeviceEnginePorts');
+    registerEngineBeforeContextStub();
+    Object.assign(audio.readAudioEngine().context, {
         createBuffer: (channels: number, length: number, sampleRate: number) =>
             makePcm(
                 new Float32Array(length),
@@ -1468,7 +1471,10 @@ describe('project directory save and cold Recent open', () => {
             restore: collaboration.restoreProjectOriginalMedia,
             activate: collaboration.activateProjectOriginalMedia,
         });
-        Object.assign(audio.audioEngine.context, {
+        const { registerDeviceEnginePorts: registerEngineBeforeContextStub } =
+            await import('#/app/registerDeviceEnginePorts');
+        registerEngineBeforeContextStub();
+        Object.assign(audio.readAudioEngine().context, {
             createBuffer: (_channels: number, length: number) => makePcm(new Float32Array(length)),
             decodeAudioData: async (bytes: ArrayBuffer) => {
                 const view = new DataView(bytes);

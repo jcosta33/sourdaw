@@ -58,10 +58,9 @@ describe('handleReverseClip', () => {
         mocks.transportTempo = 60;
         mocks.tempoMapChanges = [];
         mocks.readTempoAtBeat.mockImplementation((_input: { beat: number }) => mocks.transportTempo);
-        mocks.getCachedAudioBuffer.mockReturnValue({
-            length: 32,
-            sampleRate: 8,
-        });
+        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+            bufferId === 'buffer-1' ? { length: 32, sampleRate: 8 } : null
+        );
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [
                 {
@@ -103,6 +102,61 @@ describe('handleReverseClip', () => {
         });
 
         expect(result).toEqual({ status: 'no-write' });
+    });
+
+    it.each(['', '   '])('refuses blank reversedBufferId %j on execute without calling reverseClip', (id) => {
+        const result = handleReverseClip.execute({
+            type: 'reverseClip',
+            payload: { clipId: 'c1', reversedBufferId: id },
+        });
+
+        expect(result).toEqual({ status: 'conflict', reason: 'The reversed buffer ID must not be blank' });
+        expect(mocks.reverseClip).not.toHaveBeenCalled();
+    });
+
+    it.each(['buffer-1', 'foreign-buffer'])(
+        'refuses a reversedBufferId %s already cached or held by another clip on execute without calling reverseClip',
+        (existingId) => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    {
+                        id: 't1',
+                        clips: [
+                            { id: 'c1', type: 'audio', name: 'Verse', audioBufferId: 'buffer-1' },
+                            { id: 'c2', type: 'audio', name: 'Other', audioBufferId: 'foreign-buffer' },
+                        ],
+                    },
+                ],
+            });
+
+            const result = handleReverseClip.execute({
+                type: 'reverseClip',
+                payload: { clipId: 'c1', reversedBufferId: existingId },
+            });
+
+            expect(result).toEqual({
+                status: 'conflict',
+                reason: `Audio buffer "${existingId}" already exists, so it cannot hold the reversed audio`,
+            });
+            expect(mocks.reverseClip).not.toHaveBeenCalled();
+        }
+    );
+
+    it('refuses a reversedBufferId already cached without calling reverseClip', () => {
+        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+            bufferId === 'buffer-1' || bufferId === 'foreign-buffer' ? { length: 32, sampleRate: 8 } : null
+        );
+
+        const result = handleReverseClip.execute({
+            type: 'reverseClip',
+            payload: { clipId: 'c1', reversedBufferId: 'foreign-buffer' },
+        });
+
+        expect(result).toEqual({
+            status: 'conflict',
+            reason: 'Audio buffer "foreign-buffer" already exists, so it cannot hold the reversed audio',
+        });
+        expect(mocks.reverseClip).not.toHaveBeenCalled();
     });
 
     it('describes a snapshot restore, not a second reverse', () => {
@@ -817,7 +871,16 @@ describe('handleReverseClip', () => {
 
         function seed(clip: Record<string, unknown> | null, track: Record<string, unknown> = {}): void {
             mocks.getTrackStoreState.mockReturnValue({
-                tracks: [{ id: 't1', clips: clip ? [{ ...baseClip, ...clip }] : [], ...track }],
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Audio 1',
+                        activeAlternativeId: 'active',
+                        alternatives: [{ id: 'active', name: 'Active', clips: [] }],
+                        clips: clip ? [{ ...baseClip, ...clip }] : [],
+                        ...track,
+                    },
+                ],
             });
         }
 
@@ -868,8 +931,8 @@ describe('handleReverseClip', () => {
                 {},
                 'Clip "c1" is not an audio clip with audio to reverse',
             ],
-            ['a locked clip', { locked: true }, {}, 'Clip "c1" is locked'],
-            ['a clip on a frozen track', {}, { frozen: true }, 'Track "t1" is frozen'],
+            ['a locked clip', { locked: true }, {}, 'Clip "Verse" on track "Audio 1" is locked'],
+            ['a clip on a frozen track', {}, { frozen: true }, 'Track "Audio 1" is frozen'],
             [
                 'a looping clip the source clock cannot mirror',
                 { loopEnabled: true, endBeat: 4, loopLength: 2, audioOffsetSeconds: 0.5 },
