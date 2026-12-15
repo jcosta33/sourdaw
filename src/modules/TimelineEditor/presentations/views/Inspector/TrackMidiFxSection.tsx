@@ -31,7 +31,15 @@ type TransientPreviewTarget = {
     trackId: string;
     fxId: string;
     paramId: string;
+    fallbackFx: MidiFx | undefined;
 };
+
+type DraftState = {
+    trackId: string;
+    values: Readonly<Record<string, number>>;
+};
+
+const EMPTY_DRAFTS: Readonly<Record<string, number>> = {};
 
 type ParamSettlementInput = {
     trackId: string;
@@ -45,7 +53,17 @@ type ParamSettlementInput = {
     fallbackMidiFx: readonly MidiFx[];
     commitTokensRef: { current: Record<string, number> };
     mountedRef: { current: boolean };
-    setDraftValues: (updater: (prev: Readonly<Record<string, number>>) => Readonly<Record<string, number>>) => void;
+    setDraftState: (updater: (prev: DraftState) => DraftState) => void;
+};
+
+type ParamCancelInput = {
+    trackId: string;
+    fxId: string;
+    paramId: string;
+    commitTokensRef: { current: Record<string, number> };
+    transientPreviewKeysRef: { current: Record<string, TransientPreviewTarget> };
+    mountedRef: { current: boolean };
+    setDraftState: (updater: (prev: DraftState) => DraftState) => void;
 };
 
 function findLiveMidiFx(trackId: string, fxId: string): MidiFx | undefined {
@@ -72,16 +90,17 @@ async function dispatchUserMidiFxAction(action: AppAction): Promise<void> {
 }
 
 function clearDraftKey(
-    setDraftValues: (updater: (prev: Readonly<Record<string, number>>) => Readonly<Record<string, number>>) => void,
+    setDraftState: (updater: (prev: DraftState) => DraftState) => void,
+    trackId: string,
     draftKey: string
 ): void {
-    setDraftValues((prev) => {
-        if (!Object.hasOwn(prev, draftKey)) {
+    setDraftState((prev) => {
+        if (prev.trackId !== trackId || !Object.hasOwn(prev.values, draftKey)) {
             return prev;
         }
-        const next: Record<string, number> = structuredClone(prev);
-        delete next[draftKey];
-        return next;
+        const nextValues: Record<string, number> = structuredClone(prev.values);
+        delete nextValues[draftKey];
+        return { trackId: prev.trackId, values: nextValues };
     });
 }
 
@@ -97,7 +116,7 @@ async function commitMidiFxParamChange({
     fallbackMidiFx,
     commitTokensRef,
     mountedRef,
-    setDraftValues,
+    setDraftState,
 }: ParamSettlementInput): Promise<void> {
     let dispatchThrew = false;
     try {
@@ -123,32 +142,49 @@ async function commitMidiFxParamChange({
                 }
             }
             if (mountedRef.current) {
-                clearDraftKey(setDraftValues, draftKey);
+                clearDraftKey(setDraftState, trackId, draftKey);
             }
         }
+    }
+}
+
+function cancelMidiFxParamGesture({
+    trackId,
+    fxId,
+    paramId,
+    commitTokensRef,
+    transientPreviewKeysRef,
+    mountedRef,
+    setDraftState,
+}: ParamCancelInput): void {
+    const draftKey = `${fxId}:${paramId}`;
+    const tokenKey = `${trackId}:${fxId}:${paramId}`;
+    if (Object.hasOwn(transientPreviewKeysRef.current, tokenKey)) {
+        const preview = transientPreviewKeysRef.current[tokenKey];
+        delete transientPreviewKeysRef.current[tokenKey];
+        commitTokensRef.current[tokenKey] = (commitTokensRef.current[tokenKey] ?? 0) + 1;
+        const targetFx = findLiveMidiFx(trackId, fxId) ?? preview?.fallbackFx;
+        if (targetFx) {
+            restoreEngineMidiFxParam(trackId, fxId, paramId, targetFx);
+        }
+    }
+    if (mountedRef.current) {
+        clearDraftKey(setDraftState, trackId, draftKey);
     }
 }
 
 function cleanupDanglingTransientPreviews({
     transientPreviewKeysRef,
     commitTokensRef,
-    latestTrackRef,
 }: {
     transientPreviewKeysRef: { current: Record<string, TransientPreviewTarget> };
     commitTokensRef: { current: Record<string, number> };
-    latestTrackRef: { current: Track };
 }): void {
     const dangling = Object.entries(transientPreviewKeysRef.current);
     transientPreviewKeysRef.current = {};
     for (const [tokenKey, preview] of dangling) {
         commitTokensRef.current[tokenKey] = (commitTokensRef.current[tokenKey] ?? 0) + 1;
-        const liveFx = findLiveMidiFx(preview.trackId, preview.fxId);
-        const fallbackTrack = latestTrackRef.current;
-        let fallbackFx: MidiFx | undefined;
-        if (fallbackTrack.kind === 'midi' && fallbackTrack.id === preview.trackId) {
-            fallbackFx = fallbackTrack.midiFx.find((candidate) => candidate.id === preview.fxId);
-        }
-        const targetFx = liveFx ?? fallbackFx;
+        const targetFx = findLiveMidiFx(preview.trackId, preview.fxId) ?? preview.fallbackFx;
         if (targetFx) {
             restoreEngineMidiFxParam(preview.trackId, preview.fxId, preview.paramId, targetFx);
         }
@@ -156,30 +192,30 @@ function cleanupDanglingTransientPreviews({
 }
 
 export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactElement | null => {
-    const [draftValues, setDraftValues] = useState<Readonly<Record<string, number>>>({});
+    const [draftState, setDraftState] = useState<DraftState>({ trackId: track.id, values: EMPTY_DRAFTS });
     const commitTokensRef = useRef<Record<string, number>>({});
     const transientPreviewKeysRef = useRef<Record<string, TransientPreviewTarget>>({});
     const mountedRef = useRef(false);
-    const latestTrackRef = useRef(track);
-    latestTrackRef.current = track;
 
     useEffect(() => {
         mountedRef.current = true;
         return () => {
             mountedRef.current = false;
-            cleanupDanglingTransientPreviews({
-                transientPreviewKeysRef,
-                commitTokensRef,
-                latestTrackRef,
-            });
         };
     }, []);
+
+    useEffect(() => {
+        return () => {
+            cleanupDanglingTransientPreviews({ transientPreviewKeysRef, commitTokensRef });
+        };
+    }, [track.id]);
 
     if (track.kind !== 'midi') {
         return null;
     }
 
     const midiFx = track.midiFx || [];
+    const draftValues = draftState.trackId === track.id ? draftState.values : EMPTY_DRAFTS;
 
     const handleAddArp = (): void => {
         void dispatchUserMidiFxAction({
@@ -215,13 +251,20 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
     };
 
     const handleParamChange = (fxId: string, paramId: string, value: number, isTransient = false): void => {
+        if (!mountedRef.current) {
+            return;
+        }
         const draftKey = `${fxId}:${paramId}`;
         const tokenKey = `${track.id}:${fxId}:${paramId}`;
         const token = (commitTokensRef.current[tokenKey] ?? 0) + 1;
         commitTokensRef.current[tokenKey] = token;
-        setDraftValues((prev) => ({ ...prev, [draftKey]: value }));
+        setDraftState((prev) => {
+            const baseValues = prev.trackId === track.id ? prev.values : EMPTY_DRAFTS;
+            return { trackId: track.id, values: { ...baseValues, [draftKey]: value } };
+        });
         if (isTransient) {
-            transientPreviewKeysRef.current[tokenKey] = { trackId: track.id, fxId, paramId };
+            const fallbackFx = midiFx.find((candidate) => candidate.id === fxId);
+            transientPreviewKeysRef.current[tokenKey] = { trackId: track.id, fxId, paramId, fallbackFx };
             updateMidiFxParam({ trackId: track.id, fxId, paramId, value, transient: true });
             return;
         }
@@ -239,7 +282,19 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
             fallbackMidiFx: midiFx,
             commitTokensRef,
             mountedRef,
-            setDraftValues,
+            setDraftState,
+        });
+    };
+
+    const handleParamCancel = (fxId: string, paramId: string): void => {
+        cancelMidiFxParamGesture({
+            trackId: track.id,
+            fxId,
+            paramId,
+            commitTokensRef,
+            transientPreviewKeysRef,
+            mountedRef,
+            setDraftState,
         });
     };
 
@@ -323,10 +378,14 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                     draftValues
                                                 )}
                                                 min={0.125}
-                                                max={1.0}
+                                                max={1}
+                                                step={0.125}
+                                                fineStep={0.025}
+                                                gestureOwner={`${track.id}:${fx.id}:rate`}
                                                 onChange={(value, isTransient) =>
                                                     handleParamChange(fx.id, 'rate', value, isTransient)
                                                 }
+                                                onGestureCancel={() => handleParamCancel(fx.id, 'rate')}
                                             />
                                             <MixerStripValue size="sm">Rate</MixerStripValue>
                                         </Stack>
@@ -367,10 +426,14 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                     draftValues
                                                 )}
                                                 min={0.1}
-                                                max={2.0}
+                                                max={2}
+                                                step={0.05}
+                                                fineStep={0.01}
+                                                gestureOwner={`${track.id}:${fx.id}:scale`}
                                                 onChange={(value, isTransient) =>
                                                     handleParamChange(fx.id, 'scale', value, isTransient)
                                                 }
+                                                onGestureCancel={() => handleParamCancel(fx.id, 'scale')}
                                             />
                                             <MixerStripValue size="sm">Scale</MixerStripValue>
                                         </Stack>
@@ -387,9 +450,14 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 )}
                                                 min={-64}
                                                 max={64}
+                                                step={1}
+                                                fineStep={1}
+                                                bipolar
+                                                gestureOwner={`${track.id}:${fx.id}:offset`}
                                                 onChange={(value, isTransient) =>
                                                     handleParamChange(fx.id, 'offset', value, isTransient)
                                                 }
+                                                onGestureCancel={() => handleParamCancel(fx.id, 'offset')}
                                             />
                                             <MixerStripValue size="sm">Offset</MixerStripValue>
                                         </Stack>
@@ -410,9 +478,13 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 )}
                                                 min={0}
                                                 max={100}
+                                                step={1}
+                                                fineStep={1}
+                                                gestureOwner={`${track.id}:${fx.id}:chance`}
                                                 onChange={(value, isTransient) =>
                                                     handleParamChange(fx.id, 'chance', value, isTransient)
                                                 }
+                                                onGestureCancel={() => handleParamCancel(fx.id, 'chance')}
                                             />
                                             <MixerStripValue size="sm">Chance</MixerStripValue>
                                         </Stack>
@@ -429,9 +501,13 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 )}
                                                 min={1}
                                                 max={65535}
+                                                step={1}
+                                                fineStep={1}
+                                                gestureOwner={`${track.id}:${fx.id}:seed`}
                                                 onChange={(value, isTransient) =>
                                                     handleParamChange(fx.id, 'seed', value, isTransient)
                                                 }
+                                                onGestureCancel={() => handleParamCancel(fx.id, 'seed')}
                                             />
                                             <MixerStripValue size="sm">Seed</MixerStripValue>
                                         </Stack>

@@ -551,6 +551,77 @@ describe('MidiFxSection', () => {
 
         unmount();
 
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.5,
+            transient: true,
+        });
+    });
+
+    it('cancels a transient drag and restores AudioEngine when the popover closes mid-drag', () => {
+        const track = makeTrack({
+            midiFx: [
+                {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: { rate: 0.5 },
+                },
+            ],
+        });
+
+        render(<MidiFxSection track={track} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+        const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.625');
+        mocks.updateMidiFxParam.mockClear();
+
+        fireEvent.keyDown(rateSlider, { key: 'Escape' });
+
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.5,
+            transient: true,
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+        expect(screen.getByRole('slider', { name: /Arpeggiator 1 rate/i })).toHaveAttribute('aria-valuenow', '0.5');
+    });
+
+    it('cancels a transient drag and restores AudioEngine when the FX is removed mid-drag', () => {
+        const track = makeTrack({
+            midiFx: [
+                {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: { rate: 0.5 },
+                },
+            ],
+        });
+
+        const { rerender } = render(<MidiFxSection track={track} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+        const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+        mocks.updateMidiFxParam.mockClear();
+
+        rerender(<MidiFxSection track={makeTrack({ midiFx: [] })} />);
+
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
             trackId: 'track-1',
             fxId: 'fx1',

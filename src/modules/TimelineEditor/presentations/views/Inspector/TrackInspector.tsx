@@ -45,7 +45,7 @@ export const TrackInspector = ({
             <TrackRoleSection track={track} />
             <TrackAlternativesSection track={track} />
             <TrackLevelSection track={track} />
-            <TrackMidiFxSection track={track} />
+            <TrackMidiFxSection key={track.id} track={track} />
             <TrackDevicesSection track={track} onSelectDevice={onSelectDevice} />
             <TrackAutomationSection track={track} />
             <SendsEditor track={track} />

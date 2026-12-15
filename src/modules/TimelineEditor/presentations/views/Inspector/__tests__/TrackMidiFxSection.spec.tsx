@@ -33,48 +33,14 @@ vi.mock('#/components/daw/DawHeaderBand', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/RotaryKnob', () => ({
-    RotaryKnob: ({
-        value,
-        defaultValue,
-        onChange,
-        'aria-label': ariaLabel,
-    }: {
-        value: number;
-        defaultValue?: number;
-        onChange: (v: number, isTransient?: boolean) => void;
-        'aria-label'?: string;
-    }) => (
-        <div data-testid="knob-wrapper">
-            <button
-                aria-label={ariaLabel}
-                data-testid="knob"
-                data-value={value}
-                data-default-value={defaultValue}
-                onClick={() => onChange(0.5)}
-                onDoubleClick={() => onChange(defaultValue ?? 50)}
-            >
-                knob
-            </button>
-            <button
-                aria-label={ariaLabel ? `${ariaLabel} transient` : 'transient'}
-                data-testid="knob-transient"
-                onClick={() => onChange(0.75, true)}
-            >
-                drag
-            </button>
-        </div>
-    ),
-}));
-
 vi.mock('lucide-react', () => ({
     Power: (props: { className?: string }) => <span data-testid="icon-power" className={props.className} />,
     Trash2: () => <span data-testid="icon-trash" />,
     Settings2: () => <span data-testid="icon-settings" />,
 }));
 
-const makeTrack = (midiFx: MidiFx[], kind: Track['kind'] = 'midi'): Track => ({
-    id: 'track-1',
+const makeTrack = (midiFx: MidiFx[], kind: Track['kind'] = 'midi', id = 'track-1'): Track => ({
+    id,
     name: 'Test Track',
     kind,
     muted: false,
@@ -190,7 +156,7 @@ describe('TrackMidiFxSection', () => {
             'Lead Velocity 2 offset',
             'Lead Probability 3 seed',
         ]) {
-            expect(screen.getByRole('button', { name })).toBeInTheDocument();
+            expect(screen.getByRole('slider', { name })).toBeInTheDocument();
         }
         expect(screen.getByRole('combobox', { name: 'Lead Arp 1 mode' })).toBeInTheDocument();
     });
@@ -198,8 +164,8 @@ describe('TrackMidiFxSection', () => {
     it('distinguishes repeated instances of the same MIDI effect', () => {
         render(<TrackMidiFxSection track={makeTrack([arpFx, { ...arpFx, id: 'fx-arp-second' }])} />);
 
-        expect(screen.getByRole('button', { name: 'Arpeggiator 1 rate' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Arpeggiator 2 rate' })).toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Arpeggiator 1 rate' })).toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Arpeggiator 2 rate' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Remove Arpeggiator 1' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 2' })).toBeInTheDocument();
@@ -245,24 +211,25 @@ describe('TrackMidiFxSection', () => {
 
     it('should default the arp rate knob, preview transiently, and dispatch on commit', async () => {
         render(<TrackMidiFxSection track={makeTrack([arpFx])} />);
-        const knob = screen.getByTestId('knob');
-        expect(knob.getAttribute('data-value')).toBe('0.25');
+        const rateSlider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
 
-        fireEvent.click(screen.getByTestId('knob-transient'));
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
         expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
             trackId: 'track-1',
             fxId: 'fx-arp',
             paramId: 'rate',
-            value: 0.75,
+            value: 0.375,
             transient: true,
         });
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
-        expect(knob.getAttribute('data-value')).toBe('0.75');
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.375');
 
-        fireEvent.click(knob);
+        fireEvent.pointerUp(rateSlider, { pointerId: 1 });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
-            payload: { trackId: 'track-1', fxId: 'fx-arp', paramId: 'rate', value: 0.5 },
+            payload: { trackId: 'track-1', fxId: 'fx-arp', paramId: 'rate', value: 0.375 },
         });
         await act(async () => {
             await Promise.resolve();
@@ -285,18 +252,47 @@ describe('TrackMidiFxSection', () => {
 
     it('should default and update the velocity scale and offset knobs', async () => {
         render(<TrackMidiFxSection track={makeTrack([velocityFx])} />);
-        const knobs = screen.getAllByTestId('knob');
-        expect(knobs[0]?.getAttribute('data-value')).toBe('1');
-        expect(knobs[1]?.getAttribute('data-value')).toBe('0');
-        fireEvent.click(knobs[0] as HTMLElement);
+        const scaleSlider = screen.getByRole('slider', { name: 'Velocity 1 scale' });
+        const offsetSlider = screen.getByRole('slider', { name: 'Velocity 1 offset' });
+        expect(scaleSlider).toHaveAttribute('aria-valuenow', '1');
+        expect(offsetSlider).toHaveAttribute('aria-valuenow', '0');
+
+        fireEvent.keyDown(scaleSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
-            payload: { trackId: 'track-1', fxId: 'fx-vel', paramId: 'scale', value: 0.5 },
+            payload: { trackId: 'track-1', fxId: 'fx-vel', paramId: 'scale', value: 1.05 },
         });
-        fireEvent.click(knobs[1] as HTMLElement);
+        fireEvent.keyDown(offsetSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
-            payload: { trackId: 'track-1', fxId: 'fx-vel', paramId: 'offset', value: 0.5 },
+            payload: { trackId: 'track-1', fxId: 'fx-vel', paramId: 'offset', value: 1 },
+        });
+        await act(async () => {
+            await Promise.resolve();
+        });
+    });
+
+    it('supports step and fineStep keyboard increments on arp rate and velocity offset', async () => {
+        render(<TrackMidiFxSection track={makeTrack([arpFx, velocityFx])} />);
+        const rateSlider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
+        const offsetSlider = screen.getByRole('slider', { name: 'Velocity 2 offset' });
+
+        fireEvent.keyDown(rateSlider, { key: 'ArrowRight' });
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'updateMidiFxParam',
+            payload: { trackId: 'track-1', fxId: 'fx-arp', paramId: 'rate', value: 0.375 },
+        });
+
+        fireEvent.keyDown(rateSlider, { key: 'ArrowRight', shiftKey: true });
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'updateMidiFxParam',
+            payload: { trackId: 'track-1', fxId: 'fx-arp', paramId: 'rate', value: 0.4 },
+        });
+
+        fireEvent.keyDown(offsetSlider, { key: 'ArrowRight' });
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'updateMidiFxParam',
+            payload: { trackId: 'track-1', fxId: 'fx-vel', paramId: 'offset', value: 1 },
         });
         await act(async () => {
             await Promise.resolve();
@@ -305,18 +301,20 @@ describe('TrackMidiFxSection', () => {
 
     it('should default and update the probability chance and seed knobs', async () => {
         render(<TrackMidiFxSection track={makeTrack([probabilityFx])} />);
-        const [chanceKnob, seedKnob] = screen.getAllByTestId('knob');
-        expect(chanceKnob?.getAttribute('data-value')).toBe('100');
-        expect(seedKnob?.getAttribute('data-value')).toBe('12345');
-        fireEvent.click(chanceKnob as HTMLElement);
+        const chanceSlider = screen.getByRole('slider', { name: 'Probability 1 chance' });
+        const seedSlider = screen.getByRole('slider', { name: 'Probability 1 seed' });
+        expect(chanceSlider).toHaveAttribute('aria-valuenow', '100');
+        expect(seedSlider).toHaveAttribute('aria-valuenow', '12345');
+
+        fireEvent.keyDown(chanceSlider, { key: 'ArrowLeft' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
-            payload: { trackId: 'track-1', fxId: 'fx-prob', paramId: 'chance', value: 0.5 },
+            payload: { trackId: 'track-1', fxId: 'fx-prob', paramId: 'chance', value: 99 },
         });
-        fireEvent.click(seedKnob as HTMLElement);
+        fireEvent.keyDown(seedSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
-            payload: { trackId: 'track-1', fxId: 'fx-prob', paramId: 'seed', value: 0.5 },
+            payload: { trackId: 'track-1', fxId: 'fx-prob', paramId: 'seed', value: 12346 },
         });
         await act(async () => {
             await Promise.resolve();
@@ -326,32 +324,45 @@ describe('TrackMidiFxSection', () => {
     it('should show the seed the engine plays for a stored zero, which it clamps to the minimum', () => {
         const zeroSeed: MidiFx = { ...probabilityFx, parameterValues: { seed: 0 } };
         render(<TrackMidiFxSection track={makeTrack([zeroSeed])} />);
-        expect(screen.getAllByTestId('knob')[1]?.getAttribute('data-value')).toBe('1');
+        expect(screen.getByRole('slider', { name: 'Probability 1 seed' })).toHaveAttribute('aria-valuenow', '1');
     });
 
     it('should show a stored chance of zero, not the default', () => {
         const never: MidiFx = { ...probabilityFx, parameterValues: { chance: 0 } };
         render(<TrackMidiFxSection track={makeTrack([never])} />);
-        expect(screen.getAllByTestId('knob')[0]?.getAttribute('data-value')).toBe('0');
+        expect(screen.getByRole('slider', { name: 'Probability 1 chance' })).toHaveAttribute('aria-valuenow', '0');
     });
 
     it('should honour existing arp parameter values over defaults', () => {
         const configured: MidiFx = { ...arpFx, parameterValues: { rate: 0.75, mode: 2 } };
         render(<TrackMidiFxSection track={makeTrack([configured])} />);
-        expect(screen.getByTestId('knob').getAttribute('data-value')).toBe('0.75');
+        expect(screen.getByRole('slider', { name: 'Arpeggiator 1 rate' })).toHaveAttribute('aria-valuenow', '0.75');
         expect(screen.getByRole('combobox')).toHaveValue('2');
     });
 
     it('passes TRACK_MIDI_FX_PARAMETERS fallback as defaultValue and resets to fallback on double-click', async () => {
-        render(
+        const { rerender } = render(
             <TrackMidiFxSection
                 track={makeTrack([
                     { ...arpFx, parameterValues: { rate: 0.9 } },
-                    { ...velocityFx, parameterValues: { scale: 1.8, offset: 24 } },
+                    { ...velocityFx, parameterValues: { scale: 1.8, offset: 0 } },
                     { ...probabilityFx, parameterValues: { chance: 40, seed: 999 } },
                 ])}
             />
         );
+
+        const offsetSlider = screen.getByRole('slider', { name: 'Velocity 2 offset' });
+        fireEvent.keyDown(offsetSlider, { key: 'ArrowRight' });
+        rerender(
+            <TrackMidiFxSection
+                track={makeTrack([
+                    { ...arpFx, parameterValues: { rate: 0.9 } },
+                    { ...velocityFx, parameterValues: { scale: 1.8, offset: 1 } },
+                    { ...probabilityFx, parameterValues: { chance: 40, seed: 999 } },
+                ])}
+            />
+        );
+        mocks.executeUserAppAction.mockClear();
 
         const expectedDefaults = [
             {
@@ -387,8 +398,7 @@ describe('TrackMidiFxSection', () => {
         ];
 
         for (const { label, fxId, paramId, fallback } of expectedDefaults) {
-            const knob = screen.getByRole('button', { name: label });
-            expect(knob.getAttribute('data-default-value')).toBe(String(fallback));
+            const knob = screen.getByRole('slider', { name: label });
             fireEvent.doubleClick(knob);
             expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
                 type: 'updateMidiFxParam',
@@ -406,14 +416,15 @@ describe('TrackMidiFxSection', () => {
         mocks.executeUserAppAction.mockResolvedValue(undefined);
 
         render(<TrackMidiFxSection track={track} />);
-        const knob = screen.getByTestId('knob');
-        expect(knob.getAttribute('data-value')).toBe('0.25');
+        const rateSlider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
 
-        fireEvent.click(screen.getByTestId('knob-transient'));
-        expect(knob.getAttribute('data-value')).toBe('0.75');
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.375');
 
         mocks.updateMidiFxParam.mockClear();
-        fireEvent.click(knob);
+        fireEvent.pointerUp(rateSlider, { pointerId: 1 });
         await act(async () => {
             await Promise.resolve();
         });
@@ -425,7 +436,7 @@ describe('TrackMidiFxSection', () => {
             value: 0.25,
             transient: true,
         });
-        expect(knob.getAttribute('data-value')).toBe('0.25');
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
     });
 
     it('catches non-conflict rejection after unmount without unhandled rejection and restores AudioEngine', async () => {
@@ -442,10 +453,12 @@ describe('TrackMidiFxSection', () => {
 
         try {
             const { unmount } = render(<TrackMidiFxSection track={track} />);
-            fireEvent.click(screen.getByTestId('knob-transient'));
+            const rateSlider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
+            fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
             mocks.updateMidiFxParam.mockClear();
 
-            fireEvent.click(screen.getByTestId('knob'));
+            fireEvent.pointerUp(rateSlider, { pointerId: 1 });
             unmount();
 
             await act(async () => {
@@ -471,17 +484,66 @@ describe('TrackMidiFxSection', () => {
     it('restores AudioEngine on unmount if a transient drag never released', () => {
         const track = makeTrack([{ ...arpFx, parameterValues: { rate: 0.375 } }]);
         const { unmount } = render(<TrackMidiFxSection track={track} />);
+        const rateSlider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
 
-        fireEvent.click(screen.getByTestId('knob-transient'));
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
         mocks.updateMidiFxParam.mockClear();
 
         unmount();
 
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
             trackId: 'track-1',
             fxId: 'fx-arp',
             paramId: 'rate',
             value: 0.375,
+            transient: true,
+        });
+    });
+
+    it('cancels a transient drag without committing and isolates drafts when switching tracks mid-drag', () => {
+        const track1 = makeTrack([{ ...arpFx, parameterValues: { rate: 0.5 } }], 'midi', 'track-1');
+        const track2 = makeTrack([{ ...arpFx, parameterValues: { rate: 0.875 } }], 'midi', 'track-2');
+        const audioTrack = makeTrack([], 'audio', 'track-3');
+
+        const { rerender } = render(<TrackMidiFxSection track={track1} />);
+        const track1Slider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
+
+        fireEvent.pointerDown(track1Slider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(track1Slider, { pointerId: 1, clientY: 75 });
+        expect(track1Slider).toHaveAttribute('aria-valuenow', '0.625');
+        mocks.updateMidiFxParam.mockClear();
+        mocks.executeUserAppAction.mockClear();
+
+        rerender(<TrackMidiFxSection track={track2} />);
+
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx-arp',
+            paramId: 'rate',
+            value: 0.5,
+            transient: true,
+        });
+
+        const track2Slider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
+        expect(track2Slider).toHaveAttribute('aria-valuenow', '0.875');
+
+        fireEvent.pointerDown(track2Slider, { button: 0, pointerId: 2, clientY: 100 });
+        fireEvent.pointerMove(track2Slider, { pointerId: 2, clientY: 125 });
+        expect(track2Slider).toHaveAttribute('aria-valuenow', '0.75');
+        mocks.updateMidiFxParam.mockClear();
+        mocks.executeUserAppAction.mockClear();
+
+        rerender(<TrackMidiFxSection track={audioTrack} />);
+
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-2',
+            fxId: 'fx-arp',
+            paramId: 'rate',
+            value: 0.875,
             transient: true,
         });
     });

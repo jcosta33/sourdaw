@@ -9,13 +9,22 @@ import { readMidiFxDisplayValue, TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackM
 import { type MidiFx } from '../../../models/TrackViewTypes';
 
 type MidiFxEditorContentProps = {
+    trackId: string;
     fx: MidiFx;
     index: number;
     draftValues: Readonly<Record<string, number>>;
     onParamChange: (paramId: string, value: number, isTransient?: boolean) => void;
+    onParamCancel: (paramId: string) => void;
 };
 
-const ArpMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditorContentProps): ReactElement => {
+const ArpMidiFxEditor = ({
+    trackId,
+    fx,
+    index,
+    draftValues,
+    onParamChange,
+    onParamCancel,
+}: MidiFxEditorContentProps): ReactElement => {
     const rate = readMidiFxDisplayValue(fx, 'rate', TRACK_MIDI_FX_PARAMETERS.arp.rate, draftValues);
     const mode = readMidiFxDisplayValue(fx, 'mode', TRACK_MIDI_FX_PARAMETERS.arp.mode, draftValues);
     return (
@@ -30,7 +39,9 @@ const ArpMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditor
                     step={0.125}
                     fineStep={0.025}
                     defaultValue={0.25}
+                    gestureOwner={`${trackId}:${fx.id}:rate`}
                     onChange={(value, isTransient) => onParamChange('rate', value, isTransient)}
+                    onGestureCancel={() => onParamCancel('rate')}
                 />
                 <MixerStripValue size="sm">Rate {rate}</MixerStripValue>
             </Stack>
@@ -52,7 +63,14 @@ const ArpMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditor
     );
 };
 
-const VelocityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditorContentProps): ReactElement => {
+const VelocityMidiFxEditor = ({
+    trackId,
+    fx,
+    index,
+    draftValues,
+    onParamChange,
+    onParamCancel,
+}: MidiFxEditorContentProps): ReactElement => {
     const scale = readMidiFxDisplayValue(fx, 'scale', TRACK_MIDI_FX_PARAMETERS.velocity.scale, draftValues);
     const offset = readMidiFxDisplayValue(fx, 'offset', TRACK_MIDI_FX_PARAMETERS.velocity.offset, draftValues);
     return (
@@ -67,7 +85,9 @@ const VelocityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxE
                     step={0.05}
                     fineStep={0.01}
                     defaultValue={1}
+                    gestureOwner={`${trackId}:${fx.id}:scale`}
                     onChange={(value, isTransient) => onParamChange('scale', value, isTransient)}
+                    onGestureCancel={() => onParamCancel('scale')}
                 />
                 <MixerStripValue size="sm">{scale.toFixed(2)}x</MixerStripValue>
             </Stack>
@@ -82,7 +102,9 @@ const VelocityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxE
                     fineStep={1}
                     defaultValue={0}
                     bipolar
+                    gestureOwner={`${trackId}:${fx.id}:offset`}
                     onChange={(value, isTransient) => onParamChange('offset', value, isTransient)}
+                    onGestureCancel={() => onParamCancel('offset')}
                 />
                 <MixerStripValue size="sm">{offset > 0 ? `+${offset}` : String(offset)}</MixerStripValue>
             </Stack>
@@ -90,7 +112,14 @@ const VelocityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxE
     );
 };
 
-const ProbabilityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditorContentProps): ReactElement => {
+const ProbabilityMidiFxEditor = ({
+    trackId,
+    fx,
+    index,
+    draftValues,
+    onParamChange,
+    onParamCancel,
+}: MidiFxEditorContentProps): ReactElement => {
     const chance = readMidiFxDisplayValue(fx, 'chance', TRACK_MIDI_FX_PARAMETERS.probability.chance, draftValues);
     const seed = readMidiFxDisplayValue(fx, 'seed', TRACK_MIDI_FX_PARAMETERS.probability.seed, draftValues);
     return (
@@ -105,7 +134,9 @@ const ProbabilityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: Midi
                     step={1}
                     fineStep={1}
                     defaultValue={100}
+                    gestureOwner={`${trackId}:${fx.id}:chance`}
                     onChange={(value, isTransient) => onParamChange('chance', value, isTransient)}
+                    onGestureCancel={() => onParamCancel('chance')}
                 />
                 <MixerStripValue size="sm">{Math.round(chance)}%</MixerStripValue>
             </Stack>
@@ -119,7 +150,9 @@ const ProbabilityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: Midi
                     step={1}
                     fineStep={1}
                     defaultValue={12345}
+                    gestureOwner={`${trackId}:${fx.id}:seed`}
                     onChange={(value, isTransient) => onParamChange('seed', value, isTransient)}
+                    onGestureCancel={() => onParamCancel('seed')}
                 />
                 <MixerStripValue size="sm">{Math.round(seed)}</MixerStripValue>
             </Stack>
@@ -128,16 +161,45 @@ const ProbabilityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: Midi
 };
 
 export const MidiFxEditorContent = ({
+    trackId,
     fx,
     index,
     draftValues,
     onParamChange,
+    onParamCancel,
 }: MidiFxEditorContentProps): ReactElement => {
     if (fx.type === 'arp') {
-        return <ArpMidiFxEditor fx={fx} index={index} draftValues={draftValues} onParamChange={onParamChange} />;
+        return (
+            <ArpMidiFxEditor
+                trackId={trackId}
+                fx={fx}
+                index={index}
+                draftValues={draftValues}
+                onParamChange={onParamChange}
+                onParamCancel={onParamCancel}
+            />
+        );
     }
     if (fx.type === 'velocity') {
-        return <VelocityMidiFxEditor fx={fx} index={index} draftValues={draftValues} onParamChange={onParamChange} />;
+        return (
+            <VelocityMidiFxEditor
+                trackId={trackId}
+                fx={fx}
+                index={index}
+                draftValues={draftValues}
+                onParamChange={onParamChange}
+                onParamCancel={onParamCancel}
+            />
+        );
     }
-    return <ProbabilityMidiFxEditor fx={fx} index={index} draftValues={draftValues} onParamChange={onParamChange} />;
+    return (
+        <ProbabilityMidiFxEditor
+            trackId={trackId}
+            fx={fx}
+            index={index}
+            draftValues={draftValues}
+            onParamChange={onParamChange}
+            onParamCancel={onParamCancel}
+        />
+    );
 };

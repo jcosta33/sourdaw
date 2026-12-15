@@ -27,7 +27,15 @@ type TransientPreviewTarget = {
     trackId: string;
     fxId: string;
     paramId: string;
+    fallbackFx: MidiFx | undefined;
 };
+
+type DraftState = {
+    trackId: string;
+    values: Readonly<Record<string, number>>;
+};
+
+const EMPTY_DRAFTS: Readonly<Record<string, number>> = {};
 
 const MIDI_FX_TYPES = [
     { label: 'Arpeggiator', type: 'arp' as const },
@@ -36,6 +44,7 @@ const MIDI_FX_TYPES = [
 ];
 
 type MidiFxRowProps = {
+    trackId: string;
     fx: MidiFx;
     index: number;
     labelPrefix: string;
@@ -43,6 +52,7 @@ type MidiFxRowProps = {
     onToggleBypass: (fxId: string, bypassed: boolean) => void;
     onRemove: (fxId: string) => void;
     onParamChange: (fxId: string, paramId: string, value: number, isTransient?: boolean) => void;
+    onParamCancel: (fxId: string, paramId: string) => void;
 };
 
 function findLiveMidiFx(trackId: string, fxId: string): MidiFx | undefined {
@@ -103,6 +113,7 @@ const MidiFxRowActions = ({
 );
 
 const MidiFxRow = ({
+    trackId,
     fx,
     index,
     labelPrefix,
@@ -110,6 +121,7 @@ const MidiFxRow = ({
     onToggleBypass,
     onRemove,
     onParamChange,
+    onParamCancel,
 }: MidiFxRowProps): ReactElement => (
     <Popover>
         <Row align="center" gap={0.5} onClick={(event) => event.stopPropagation()}>
@@ -138,10 +150,12 @@ const MidiFxRow = ({
             className="w-auto"
         >
             <MidiFxEditorContent
+                trackId={trackId}
                 fx={fx}
                 index={index}
                 draftValues={draftValues}
                 onParamChange={(paramId, value, isTransient) => onParamChange(fx.id, paramId, value, isTransient)}
+                onParamCancel={(paramId) => onParamCancel(fx.id, paramId)}
             />
         </PopoverContent>
     </Popover>
@@ -206,7 +220,7 @@ type MidiFxParamCommitInput = {
     commitTokensRef: { current: Record<string, number> };
     transientPreviewKeysRef: { current: Record<string, TransientPreviewTarget> };
     mountedRef: { current: boolean };
-    setDraftValues: (updater: (prev: Readonly<Record<string, number>>) => Readonly<Record<string, number>>) => void;
+    setDraftState: (updater: (prev: DraftState) => DraftState) => void;
 };
 
 type MidiFxParamSettlementInput = {
@@ -221,20 +235,31 @@ type MidiFxParamSettlementInput = {
     fallbackMidiFx: readonly MidiFx[];
     commitTokensRef: { current: Record<string, number> };
     mountedRef: { current: boolean };
-    setDraftValues: (updater: (prev: Readonly<Record<string, number>>) => Readonly<Record<string, number>>) => void;
+    setDraftState: (updater: (prev: DraftState) => DraftState) => void;
+};
+
+type MidiFxParamCancelInput = {
+    trackId: string;
+    fxId: string;
+    paramId: string;
+    commitTokensRef: { current: Record<string, number> };
+    transientPreviewKeysRef: { current: Record<string, TransientPreviewTarget> };
+    mountedRef: { current: boolean };
+    setDraftState: (updater: (prev: DraftState) => DraftState) => void;
 };
 
 function clearDraftKey(
-    setDraftValues: (updater: (prev: Readonly<Record<string, number>>) => Readonly<Record<string, number>>) => void,
+    setDraftState: (updater: (prev: DraftState) => DraftState) => void,
+    trackId: string,
     draftKey: string
 ): void {
-    setDraftValues((prev) => {
-        if (!Object.hasOwn(prev, draftKey)) {
+    setDraftState((prev) => {
+        if (prev.trackId !== trackId || !Object.hasOwn(prev.values, draftKey)) {
             return prev;
         }
-        const next: Record<string, number> = structuredClone(prev);
-        delete next[draftKey];
-        return next;
+        const nextValues: Record<string, number> = structuredClone(prev.values);
+        delete nextValues[draftKey];
+        return { trackId: prev.trackId, values: nextValues };
     });
 }
 
@@ -250,7 +275,7 @@ async function commitMidiFxParamChange({
     fallbackMidiFx,
     commitTokensRef,
     mountedRef,
-    setDraftValues,
+    setDraftState,
 }: MidiFxParamSettlementInput): Promise<void> {
     let dispatchThrew = false;
     try {
@@ -276,7 +301,7 @@ async function commitMidiFxParamChange({
                 }
             }
             if (mountedRef.current) {
-                clearDraftKey(setDraftValues, draftKey);
+                clearDraftKey(setDraftState, trackId, draftKey);
             }
         }
     }
@@ -292,15 +317,19 @@ function dispatchMidiFxParamChange({
     commitTokensRef,
     transientPreviewKeysRef,
     mountedRef,
-    setDraftValues,
+    setDraftState,
 }: MidiFxParamCommitInput): void {
     const draftKey = `${fxId}:${paramId}`;
     const tokenKey = `${trackId}:${fxId}:${paramId}`;
     const token = (commitTokensRef.current[tokenKey] ?? 0) + 1;
     commitTokensRef.current[tokenKey] = token;
-    setDraftValues((prev) => ({ ...prev, [draftKey]: value }));
+    setDraftState((prev) => {
+        const baseValues = prev.trackId === trackId ? prev.values : EMPTY_DRAFTS;
+        return { trackId, values: { ...baseValues, [draftKey]: value } };
+    });
     if (isTransient) {
-        transientPreviewKeysRef.current[tokenKey] = { trackId, fxId, paramId };
+        const fallbackFx = fallbackMidiFx.find((candidate) => candidate.id === fxId);
+        transientPreviewKeysRef.current[tokenKey] = { trackId, fxId, paramId, fallbackFx };
         updateMidiFxParam({ trackId, fxId, paramId, value, transient: true });
         return;
     }
@@ -318,62 +347,124 @@ function dispatchMidiFxParamChange({
         fallbackMidiFx,
         commitTokensRef,
         mountedRef,
-        setDraftValues,
+        setDraftState,
     });
+}
+
+function cancelMidiFxParamGesture({
+    trackId,
+    fxId,
+    paramId,
+    commitTokensRef,
+    transientPreviewKeysRef,
+    mountedRef,
+    setDraftState,
+}: MidiFxParamCancelInput): void {
+    const draftKey = `${fxId}:${paramId}`;
+    const tokenKey = `${trackId}:${fxId}:${paramId}`;
+    if (Object.hasOwn(transientPreviewKeysRef.current, tokenKey)) {
+        const preview = transientPreviewKeysRef.current[tokenKey];
+        delete transientPreviewKeysRef.current[tokenKey];
+        commitTokensRef.current[tokenKey] = (commitTokensRef.current[tokenKey] ?? 0) + 1;
+        const targetFx = findLiveMidiFx(trackId, fxId) ?? preview?.fallbackFx;
+        if (targetFx) {
+            restoreEngineMidiFxParam(trackId, fxId, paramId, targetFx);
+        }
+    }
+    if (mountedRef.current) {
+        clearDraftKey(setDraftState, trackId, draftKey);
+    }
 }
 
 function cleanupDanglingTransientPreviews({
     transientPreviewKeysRef,
     commitTokensRef,
-    latestTrackRef,
 }: {
     transientPreviewKeysRef: { current: Record<string, TransientPreviewTarget> };
     commitTokensRef: { current: Record<string, number> };
-    latestTrackRef: { current: Track };
 }): void {
     const dangling = Object.entries(transientPreviewKeysRef.current);
     transientPreviewKeysRef.current = {};
     for (const [tokenKey, preview] of dangling) {
         commitTokensRef.current[tokenKey] = (commitTokensRef.current[tokenKey] ?? 0) + 1;
-        const liveFx = findLiveMidiFx(preview.trackId, preview.fxId);
-        const fallbackTrack = latestTrackRef.current;
-        let fallbackFx: MidiFx | undefined;
-        if (fallbackTrack.kind === 'midi' && fallbackTrack.id === preview.trackId) {
-            fallbackFx = fallbackTrack.midiFx.find((candidate) => candidate.id === preview.fxId);
-        }
-        const targetFx = liveFx ?? fallbackFx;
+        const targetFx = findLiveMidiFx(preview.trackId, preview.fxId) ?? preview.fallbackFx;
         if (targetFx) {
             restoreEngineMidiFxParam(preview.trackId, preview.fxId, preview.paramId, targetFx);
         }
     }
 }
 
+type MidiFxRowListProps = {
+    trackId: string;
+    midiFx: readonly MidiFx[];
+    draftValues: Readonly<Record<string, number>>;
+    onToggleBypass: (fxId: string, bypassed: boolean) => void;
+    onRemove: (fxId: string) => void;
+    onParamChange: (fxId: string, paramId: string, value: number, isTransient?: boolean) => void;
+    onParamCancel: (fxId: string, paramId: string) => void;
+};
+
+const MidiFxRowList = ({
+    trackId,
+    midiFx,
+    draftValues,
+    onToggleBypass,
+    onRemove,
+    onParamChange,
+    onParamCancel,
+}: MidiFxRowListProps): ReactElement => (
+    <Stack gap={0.5} className="max-h-[80px] overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-white/10">
+        {midiFx.map((fx, index) => {
+            const hasDuplicateName = midiFx.filter((candidate) => candidate.name === fx.name).length > 1;
+            const labelPrefix = hasDuplicateName ? `${fx.name} ${index + 1}` : fx.name;
+            return (
+                <MidiFxRow
+                    key={fx.id}
+                    trackId={trackId}
+                    fx={fx}
+                    index={index}
+                    labelPrefix={labelPrefix}
+                    draftValues={draftValues}
+                    onToggleBypass={onToggleBypass}
+                    onRemove={onRemove}
+                    onParamChange={onParamChange}
+                    onParamCancel={onParamCancel}
+                />
+            );
+        })}
+    </Stack>
+);
+
 export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | null => {
     const [showAdd, setShowAdd] = useState(false);
-    const [draftValues, setDraftValues] = useState<Readonly<Record<string, number>>>({});
+    const [draftState, setDraftState] = useState<DraftState>({ trackId: track.id, values: EMPTY_DRAFTS });
     const commitTokensRef = useRef<Record<string, number>>({});
     const transientPreviewKeysRef = useRef<Record<string, TransientPreviewTarget>>({});
     const mountedRef = useRef(false);
-    const latestTrackRef = useRef(track);
-    latestTrackRef.current = track;
 
     useEffect(() => {
         mountedRef.current = true;
         return () => {
             mountedRef.current = false;
-            cleanupDanglingTransientPreviews({
-                transientPreviewKeysRef,
-                commitTokensRef,
-                latestTrackRef,
-            });
         };
     }, []);
+
+    useEffect(() => {
+        return () => {
+            cleanupDanglingTransientPreviews({ transientPreviewKeysRef, commitTokensRef });
+        };
+    }, [track.id]);
 
     if (track.kind !== 'midi') {
         return null;
     }
 
+    const draftValues = draftState.trackId === track.id ? draftState.values : EMPTY_DRAFTS;
+
     const handleParamChange = (fxId: string, paramId: string, value: number, isTransient = false): void => {
+        if (!mountedRef.current) {
+            return;
+        }
         dispatchMidiFxParamChange({
             trackId: track.id,
             fxId,
@@ -384,7 +475,19 @@ export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | nul
             commitTokensRef,
             transientPreviewKeysRef,
             mountedRef,
-            setDraftValues,
+            setDraftState,
+        });
+    };
+
+    const handleParamCancel = (fxId: string, paramId: string): void => {
+        cancelMidiFxParamGesture({
+            trackId: track.id,
+            fxId,
+            paramId,
+            commitTokensRef,
+            transientPreviewKeysRef,
+            mountedRef,
+            setDraftState,
         });
     };
 
@@ -404,27 +507,15 @@ export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | nul
 
     return (
         <MixerSection label="MIDI FX">
-            <Stack
-                gap={0.5}
-                className="max-h-[80px] overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-white/10"
-            >
-                {track.midiFx.map((fx, index) => {
-                    const hasDuplicateName = track.midiFx.filter((candidate) => candidate.name === fx.name).length > 1;
-                    const labelPrefix = hasDuplicateName ? `${fx.name} ${index + 1}` : fx.name;
-                    return (
-                        <MidiFxRow
-                            key={fx.id}
-                            fx={fx}
-                            index={index}
-                            labelPrefix={labelPrefix}
-                            draftValues={draftValues}
-                            onToggleBypass={handleToggleBypass}
-                            onRemove={handleRemove}
-                            onParamChange={handleParamChange}
-                        />
-                    );
-                })}
-            </Stack>
+            <MidiFxRowList
+                trackId={track.id}
+                midiFx={track.midiFx}
+                draftValues={draftValues}
+                onToggleBypass={handleToggleBypass}
+                onRemove={handleRemove}
+                onParamChange={handleParamChange}
+                onParamCancel={handleParamCancel}
+            />
             <AddMidiFxControls trackId={track.id} showAdd={showAdd} onShowAddChange={setShowAdd} />
         </MixerSection>
     );
