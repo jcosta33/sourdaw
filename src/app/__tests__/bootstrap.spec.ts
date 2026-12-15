@@ -1466,6 +1466,7 @@ describe('bootstrap', () => {
             getAutomationParameterRangeMock,
             getAutomationParameterUnavailableReasonMock
         );
+        expect(setAutomationParameterRangeResolverMock).toHaveBeenCalledBefore(registerProductionCommandHandlersMock);
     });
 
     /**

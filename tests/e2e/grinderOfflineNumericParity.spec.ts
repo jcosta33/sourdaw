@@ -1,5 +1,166 @@
 import { expect, test } from './e2eTest';
+import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+
+test('bootstrapped Grinder automation blocks retained latency targets and preserves safe Gain edits across Recent reopen', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    await chooseProjectDirectory(page);
+
+    const seeded = await page.evaluate(async () => {
+        const { executeAppAction } = await import('/src/modules/Command/useCases/index.ts');
+        const { restoreAutomationLanes } = await import('/src/modules/Automation/useCases/index.ts');
+        const { automationStore } = await import('/src/modules/Automation/stores/index.ts');
+        const { undoHistoryStore } = await import('/src/modules/Command/stores/index.ts');
+        const { saveProject, loadRecentProject, getRecentProjects } =
+            await import('/src/modules/Project/useCases/index.ts');
+        const trackId = crypto.randomUUID();
+        const deviceId = 'grinder-automation-proof';
+        await executeAppAction({ type: 'addTrack', payload: { id: trackId, name: 'Automation proof', kind: 'audio' } });
+        await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId, deviceId, deviceType: 'grinder' },
+        });
+        const laneCountBeforeRefusal = automationStore.value?.lanes.length ?? 0;
+        const historyBeforeRefusal = undoHistoryStore.value?.past.length ?? 0;
+        async function addLane(parameterId: string): Promise<string> {
+            try {
+                await executeAppAction({
+                    type: 'addAutomationLane',
+                    payload: { trackId, parameterId, parameterName: parameterId },
+                });
+                return 'committed';
+            } catch (error) {
+                return error instanceof Error ? error.message : String(error);
+            }
+        }
+        const channelAdmission = await addLane(`${deviceId}:channel`);
+        const engineModeAdmission = await addLane(`${deviceId}:engineMode`);
+        const laneCountAfterRefusal = automationStore.value?.lanes.length ?? 0;
+        const historyAfterRefusal = undoHistoryStore.value?.past.length ?? 0;
+        const points = [
+            { id: 'saved-channel-start', beat: 0, value: 0.25, curve: 'linear' as const, tension: 0 },
+            { id: 'saved-channel-end', beat: 8, value: 0.75, curve: 'linear' as const, tension: 0 },
+        ];
+        restoreAutomationLanes([
+            {
+                id: 'saved-grinder-channel-lane',
+                trackId,
+                parameterId: `${deviceId}:channel`,
+                parameterName: 'Channel',
+                points,
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 1,
+            },
+        ]);
+        if (!(await saveProject({ requestFolderSelection: true }))) {
+            throw new Error('Could not save the Grinder automation proof project');
+        }
+        const recent = getRecentProjects()[0];
+        if (!recent) {
+            throw new Error('The saved Grinder automation project is not in Recent');
+        }
+        const loaded = await loadRecentProject(recent.key, { outgoingProject: 'discard', requireDurable: true });
+        if (loaded !== 'committed') {
+            throw new Error(`Recent reopen did not commit: ${loaded}`);
+        }
+        return {
+            trackId,
+            deviceId,
+            points,
+            laneCountBeforeRefusal,
+            laneCountAfterRefusal,
+            historyBeforeRefusal,
+            historyAfterRefusal,
+            channelAdmission,
+            engineModeAdmission,
+        };
+    });
+    expect(seeded.laneCountAfterRefusal).toBe(seeded.laneCountBeforeRefusal);
+    expect(seeded.historyAfterRefusal).toBe(seeded.historyBeforeRefusal);
+    expect(seeded.channelAdmission).toContain('processing latency');
+    expect(seeded.engineModeAdmission).toContain('processing latency');
+
+    const refusal = await page.evaluate(async ({ trackId }) => {
+        const { insertAutomationLanePoints } = await import('/src/modules/Automation/useCases/index.ts');
+        const { automationStore } = await import('/src/modules/Automation/stores/index.ts');
+        const { undoHistoryStore } = await import('/src/modules/Command/stores/index.ts');
+        const lane = automationStore.value?.lanes.find((candidate) => candidate.trackId === trackId);
+        if (!lane) {
+            throw new Error('The saved Channel lane was not restored from Recent');
+        }
+        const before = structuredClone(lane.points);
+        const historyLength = undoHistoryStore.value?.past.length ?? 0;
+        await insertAutomationLanePoints(lane, {
+            kind: 'point',
+            point: { beat: 4, value: 0.5, curve: 'linear', tension: 0 },
+        });
+        await insertAutomationLanePoints(lane, {
+            kind: 'stroke',
+            points: [
+                { beat: 4, value: 0.4, curve: 'linear', tension: 0 },
+                { beat: 5, value: 0.6, curve: 'linear', tension: 0 },
+            ],
+        });
+        const restored = automationStore.value?.lanes.find((candidate) => candidate.id === lane.id);
+        return {
+            before,
+            after: restored?.points,
+            historyBefore: historyLength,
+            historyAfter: undoHistoryStore.value?.past.length ?? 0,
+            laneCount: automationStore.value?.lanes.length ?? 0,
+        };
+    }, seeded);
+    expect(refusal.before).toEqual(seeded.points);
+    expect(refusal.after).toEqual(refusal.before);
+    expect(refusal.historyAfter).toBe(refusal.historyBefore);
+    expect(refusal.laneCount).toBe(1);
+    await expect(
+        page.getByTestId('notification-toast').getByText(/Changing Grinder oversampling changes its processing latency/)
+    ).toBeVisible();
+
+    const safeGain = await page.evaluate(async ({ trackId, deviceId }) => {
+        const { insertAutomationLanePoints } = await import('/src/modules/Automation/useCases/index.ts');
+        const { automationStore } = await import('/src/modules/Automation/stores/index.ts');
+        const { executeAppAction, undo, redo } = await import('/src/modules/Command/useCases/index.ts');
+        await executeAppAction({
+            type: 'addAutomationLane',
+            payload: { trackId, parameterId: `${deviceId}:gain`, parameterName: 'Gain' },
+        });
+        const gain = automationStore.value?.lanes.find((candidate) => candidate.parameterId === `${deviceId}:gain`);
+        if (!gain) {
+            throw new Error('The safe Grinder Gain lane could not be created');
+        }
+        const gainStartingPoints = structuredClone(gain.points);
+        await insertAutomationLanePoints(gain, {
+            kind: 'stroke',
+            points: [
+                { beat: 4, value: 0.4, curve: 'linear', tension: 0 },
+                { beat: 5, value: 0.6, curve: 'linear', tension: 0 },
+            ],
+        });
+        const painted = structuredClone(
+            automationStore.value?.lanes.find((candidate) => candidate.id === gain.id)?.points
+        );
+        await undo({ stepOverConflicts: false });
+        const undone = structuredClone(
+            automationStore.value?.lanes.find((candidate) => candidate.id === gain.id)?.points
+        );
+        await redo({ stepOverConflicts: false });
+        const redone = automationStore.value?.lanes.find((candidate) => candidate.id === gain.id)?.points;
+        return { painted, undone, redone, gainStartingPoints };
+    }, seeded);
+    expect(safeGain.painted).toHaveLength(safeGain.gainStartingPoints.length + 2);
+    expect(safeGain.undone).toEqual(safeGain.gainStartingPoints);
+    expect(safeGain.redone).toEqual(safeGain.painted);
+});
 
 for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
     test(`public Web Audio ${route} renders persisted Grinder numeric capture controls`, async ({ page }, testInfo) => {
