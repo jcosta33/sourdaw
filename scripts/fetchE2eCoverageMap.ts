@@ -132,12 +132,12 @@ export function isTrustedNightlyRun(run: unknown, repository: string, artifact: 
     );
 }
 
-async function withRequestTimeout<T>(
+async function withRequestTimeout<Result>(
     overallSignal: AbortSignal,
     requestMs: number,
     label: string,
-    run: (signal: AbortSignal) => Promise<T>
-): Promise<T> {
+    run: (signal: AbortSignal) => Promise<Result>
+): Promise<Result> {
     if (overallSignal.aborted) {
         throw overallSignal.reason instanceof Error
             ? overallSignal.reason
