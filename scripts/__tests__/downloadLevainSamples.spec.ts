@@ -15,7 +15,7 @@ const directories: string[] = [];
 const scripts = ['download-levain-samples.ts', 'download-levain-samples-direct.ts'];
 const names = ['Test_C4_v1_rr1.wav', 'Test_C4_v1_rr2.wav', 'Test_Eb4_v2_rr1.wav'];
 
-function fixture(listing = names) {
+function fixture(listing = names, articulation = 'spic') {
     const cwd = mkdtempSync(join(tmpdir(), 'levain-tooling-'));
     directories.push(cwd);
     const preload = join(cwd, 'preload.mjs');
@@ -37,7 +37,7 @@ globalThis.fetch = async (url) => {
     }
     if (url.startsWith(tree)) {
         const selected = url.includes('Strings/Solo%20Violin/spic');
-        const html = selected ? names.map(name => '/sgossner/VSCO-2-CE/blob/' + revision + '/Strings/Solo%20Violin/spic/' + name).join('"') : '';
+        const html = selected ? names.map(name => '/sgossner/VSCO-2-CE/blob/' + revision + '/Strings/Solo%20Violin/' + ${JSON.stringify(articulation)} + '/' + name).join('"') : '';
         return new Response(html);
     }
     if (url === 'https://raw.githubusercontent.com/sgossner/VSCO-2-CE/' + revision + '/Strings/Solo%20Violin/spic/' + names[2]) {
@@ -65,6 +65,16 @@ afterEach(() => {
     for (const directory of directories.splice(0)) {
         rmSync(directory, { recursive: true, force: true });
     }
+});
+
+it('rejects pizzicato samples in the spiccato listing before publishing any files', () => {
+    const { cwd, preload } = fixture(names, 'Pizz');
+    const result = run('download-levain-samples-direct.ts', cwd, preload, '1');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Unexpected sample path in pinned directory listing');
+    const output = join(cwd, 'public/samples/levain/violin-1');
+    expect(existsSync(output) ? readdirSync(output) : []).toEqual([]);
+    expect(readFileSync(join(cwd, 'fetch.log'), 'utf8')).not.toContain('raw.githubusercontent.com');
 });
 
 describe.each(scripts)('%s', (script) => {
