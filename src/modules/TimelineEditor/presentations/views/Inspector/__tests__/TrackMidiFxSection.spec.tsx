@@ -1,6 +1,8 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { logger } from '#/infra/logger/appLogger';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import { TrackMidiFxSection } from '../TrackMidiFxSection';
@@ -119,6 +121,13 @@ const probabilityFx: MidiFx = {
 describe('TrackMidiFxSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.executeUserAppAction.mockImplementation(() => Promise.resolve());
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
     it('should render null for a non-midi track', () => {
@@ -388,6 +397,92 @@ describe('TrackMidiFxSection', () => {
         }
         await act(async () => {
             await Promise.resolve();
+        });
+    });
+
+    it('restores AudioEngine and display value when a transient drag commit is refused silently', async () => {
+        const track = makeTrack([arpFx]);
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+        mocks.executeUserAppAction.mockResolvedValue(undefined);
+
+        render(<TrackMidiFxSection track={track} />);
+        const knob = screen.getByTestId('knob');
+        expect(knob.getAttribute('data-value')).toBe('0.25');
+
+        fireEvent.click(screen.getByTestId('knob-transient'));
+        expect(knob.getAttribute('data-value')).toBe('0.75');
+
+        mocks.updateMidiFxParam.mockClear();
+        fireEvent.click(knob);
+        await act(async () => {
+            await Promise.resolve();
+        });
+
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx-arp',
+            paramId: 'rate',
+            value: 0.25,
+            transient: true,
+        });
+        expect(knob.getAttribute('data-value')).toBe('0.25');
+    });
+
+    it('catches non-conflict rejection after unmount without unhandled rejection and restores AudioEngine', async () => {
+        const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        const deferred = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValue(deferred.promise);
+
+        const track = makeTrack([{ ...arpFx, parameterValues: { rate: 0.375 } }]);
+        const rejections: unknown[] = [];
+        const onUnhandledRejection = (reason: unknown): void => {
+            rejections.push(reason);
+        };
+        process.on('unhandledRejection', onUnhandledRejection);
+
+        try {
+            const { unmount } = render(<TrackMidiFxSection track={track} />);
+            fireEvent.click(screen.getByTestId('knob-transient'));
+            mocks.updateMidiFxParam.mockClear();
+
+            fireEvent.click(screen.getByTestId('knob'));
+            unmount();
+
+            await act(async () => {
+                deferred.reject(new Error('AppActionNotDispatchedError'));
+                await Promise.resolve();
+                await Promise.resolve();
+            });
+
+            expect(rejections).toEqual([]);
+            expect(errorSpy).toHaveBeenCalled();
+            expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+                trackId: 'track-1',
+                fxId: 'fx-arp',
+                paramId: 'rate',
+                value: 0.375,
+                transient: true,
+            });
+        } finally {
+            process.off('unhandledRejection', onUnhandledRejection);
+        }
+    });
+
+    it('restores AudioEngine on unmount if a transient drag never released', () => {
+        const track = makeTrack([{ ...arpFx, parameterValues: { rate: 0.375 } }]);
+        const { unmount } = render(<TrackMidiFxSection track={track} />);
+
+        fireEvent.click(screen.getByTestId('knob-transient'));
+        mocks.updateMidiFxParam.mockClear();
+
+        unmount();
+
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx-arp',
+            paramId: 'rate',
+            value: 0.375,
+            transient: true,
         });
     });
 });

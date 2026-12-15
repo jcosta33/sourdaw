@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { Power, Trash2, Settings2 } from 'lucide-react';
 
@@ -8,10 +8,17 @@ import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { logger } from '#/infra/logger/appLogger';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { updateMidiFxParam } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 import { cn } from '#/utils/Styles/cn';
-import { readTrackMidiFxParameter, TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
+import {
+    readMidiFxDisplayValue,
+    readTrackMidiFxCommittedValue,
+    TRACK_MIDI_FX_PARAMETERS,
+} from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import { type MidiFx, type Track } from '../../../models/TrackViewTypes';
 import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
@@ -20,20 +27,153 @@ type TrackMidiFxSectionProps = {
     track: Track;
 };
 
-type ParameterRange = { min: number; max: number; fallback: number };
+type TransientPreviewTarget = {
+    trackId: string;
+    fxId: string;
+    paramId: string;
+};
 
-function readDisplayValue(
-    fx: MidiFx,
-    paramId: string,
-    range: ParameterRange,
-    draftValues: Readonly<Record<string, number>>
-): number {
-    return draftValues[`${fx.id}:${paramId}`] ?? readTrackMidiFxParameter(fx, paramId, range);
+type ParamSettlementInput = {
+    trackId: string;
+    fxId: string;
+    paramId: string;
+    value: number;
+    draftKey: string;
+    tokenKey: string;
+    token: number;
+    hadTransientPreview: boolean;
+    fallbackMidiFx: readonly MidiFx[];
+    commitTokensRef: { current: Record<string, number> };
+    mountedRef: { current: boolean };
+    setDraftValues: (updater: (prev: Readonly<Record<string, number>>) => Readonly<Record<string, number>>) => void;
+};
+
+function findLiveMidiFx(trackId: string, fxId: string): MidiFx | undefined {
+    const liveTrack = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+    if (liveTrack?.kind !== 'midi') {
+        return undefined;
+    }
+    return liveTrack.midiFx.find((candidate) => candidate.id === fxId);
+}
+
+function restoreEngineMidiFxParam(trackId: string, fxId: string, paramId: string, targetFx: MidiFx): void {
+    const committedValue = readTrackMidiFxCommittedValue(targetFx, paramId);
+    if (committedValue !== undefined) {
+        updateMidiFxParam({ trackId, fxId, paramId, value: committedValue, transient: true });
+    }
+}
+
+async function dispatchUserMidiFxAction(action: AppAction): Promise<void> {
+    try {
+        await executeUserAppAction(action);
+    } catch (error) {
+        logger.error(new Error(`Failed to execute MIDI FX action: ${action.type}`, { cause: error }));
+    }
+}
+
+function clearDraftKey(
+    setDraftValues: (updater: (prev: Readonly<Record<string, number>>) => Readonly<Record<string, number>>) => void,
+    draftKey: string
+): void {
+    setDraftValues((prev) => {
+        if (!Object.hasOwn(prev, draftKey)) {
+            return prev;
+        }
+        const next: Record<string, number> = structuredClone(prev);
+        delete next[draftKey];
+        return next;
+    });
+}
+
+async function commitMidiFxParamChange({
+    trackId,
+    fxId,
+    paramId,
+    value,
+    draftKey,
+    tokenKey,
+    token,
+    hadTransientPreview,
+    fallbackMidiFx,
+    commitTokensRef,
+    mountedRef,
+    setDraftValues,
+}: ParamSettlementInput): Promise<void> {
+    let dispatchThrew = false;
+    try {
+        await executeUserAppAction({
+            type: 'updateMidiFxParam',
+            payload: { trackId, fxId, paramId, value },
+        });
+    } catch (error) {
+        dispatchThrew = true;
+        logger.error(new Error('Failed to commit MIDI FX parameter change', { cause: error }));
+    } finally {
+        if (commitTokensRef.current[tokenKey] === token) {
+            if (hadTransientPreview) {
+                const liveFx = findLiveMidiFx(trackId, fxId);
+                let fallbackFx: MidiFx | undefined;
+                if (dispatchThrew) {
+                    fallbackFx = fallbackMidiFx.find((candidate) => candidate.id === fxId);
+                }
+                const targetFx = liveFx ?? fallbackFx;
+                const committedMatches = liveFx !== undefined && Object.is(liveFx.parameterValues[paramId], value);
+                if (targetFx && (dispatchThrew || !committedMatches)) {
+                    restoreEngineMidiFxParam(trackId, fxId, paramId, targetFx);
+                }
+            }
+            if (mountedRef.current) {
+                clearDraftKey(setDraftValues, draftKey);
+            }
+        }
+    }
+}
+
+function cleanupDanglingTransientPreviews({
+    transientPreviewKeysRef,
+    commitTokensRef,
+    latestTrackRef,
+}: {
+    transientPreviewKeysRef: { current: Record<string, TransientPreviewTarget> };
+    commitTokensRef: { current: Record<string, number> };
+    latestTrackRef: { current: Track };
+}): void {
+    const dangling = Object.entries(transientPreviewKeysRef.current);
+    transientPreviewKeysRef.current = {};
+    for (const [tokenKey, preview] of dangling) {
+        commitTokensRef.current[tokenKey] = (commitTokensRef.current[tokenKey] ?? 0) + 1;
+        const liveFx = findLiveMidiFx(preview.trackId, preview.fxId);
+        const fallbackTrack = latestTrackRef.current;
+        let fallbackFx: MidiFx | undefined;
+        if (fallbackTrack.kind === 'midi' && fallbackTrack.id === preview.trackId) {
+            fallbackFx = fallbackTrack.midiFx.find((candidate) => candidate.id === preview.fxId);
+        }
+        const targetFx = liveFx ?? fallbackFx;
+        if (targetFx) {
+            restoreEngineMidiFxParam(preview.trackId, preview.fxId, preview.paramId, targetFx);
+        }
+    }
 }
 
 export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactElement | null => {
     const [draftValues, setDraftValues] = useState<Readonly<Record<string, number>>>({});
     const commitTokensRef = useRef<Record<string, number>>({});
+    const transientPreviewKeysRef = useRef<Record<string, TransientPreviewTarget>>({});
+    const mountedRef = useRef(false);
+    const latestTrackRef = useRef(track);
+    latestTrackRef.current = track;
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            cleanupDanglingTransientPreviews({
+                transientPreviewKeysRef,
+                commitTokensRef,
+                latestTrackRef,
+            });
+        };
+    }, []);
 
     if (track.kind !== 'midi') {
         return null;
@@ -42,64 +182,64 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
     const midiFx = track.midiFx || [];
 
     const handleAddArp = (): void => {
-        void executeUserAppAction({
+        void dispatchUserMidiFxAction({
             type: 'addMidiFx',
             payload: { trackId: track.id, fxType: 'arp', name: 'Arpeggiator' },
         });
     };
     const handleAddVelocity = (): void => {
-        void executeUserAppAction({
+        void dispatchUserMidiFxAction({
             type: 'addMidiFx',
             payload: { trackId: track.id, fxType: 'velocity', name: 'Velocity' },
         });
     };
     const handleAddProbability = (): void => {
-        void executeUserAppAction({
+        void dispatchUserMidiFxAction({
             type: 'addMidiFx',
             payload: { trackId: track.id, fxType: 'probability', name: 'Probability' },
         });
     };
 
     const handleRemove = (fxId: string): void => {
-        void executeUserAppAction({
+        void dispatchUserMidiFxAction({
             type: 'removeMidiFx',
             payload: { trackId: track.id, fxId },
         });
     };
 
     const handleToggleBypass = (fxId: string, current: boolean): void => {
-        void executeUserAppAction({
+        void dispatchUserMidiFxAction({
             type: 'bypassMidiFx',
             payload: { trackId: track.id, fxId, bypassed: !current },
         });
     };
 
     const handleParamChange = (fxId: string, paramId: string, value: number, isTransient = false): void => {
-        const key = `${fxId}:${paramId}`;
+        const draftKey = `${fxId}:${paramId}`;
+        const tokenKey = `${track.id}:${fxId}:${paramId}`;
+        const token = (commitTokensRef.current[tokenKey] ?? 0) + 1;
+        commitTokensRef.current[tokenKey] = token;
+        setDraftValues((prev) => ({ ...prev, [draftKey]: value }));
         if (isTransient) {
-            commitTokensRef.current[key] = (commitTokensRef.current[key] ?? 0) + 1;
-            setDraftValues((prev) => ({ ...prev, [key]: value }));
+            transientPreviewKeysRef.current[tokenKey] = { trackId: track.id, fxId, paramId };
             updateMidiFxParam({ trackId: track.id, fxId, paramId, value, transient: true });
             return;
         }
-        const token = (commitTokensRef.current[key] ?? 0) + 1;
-        commitTokensRef.current[key] = token;
-        setDraftValues((prev) => ({ ...prev, [key]: value }));
-        void executeUserAppAction({
-            type: 'updateMidiFxParam',
-            payload: { trackId: track.id, fxId, paramId, value },
-        }).finally(() => {
-            if (commitTokensRef.current[key] !== token) {
-                return;
-            }
-            setDraftValues((prev) => {
-                if (!Object.hasOwn(prev, key)) {
-                    return prev;
-                }
-                const next: Record<string, number> = structuredClone(prev);
-                delete next[key];
-                return next;
-            });
+        const hadTransientPreview = Object.hasOwn(transientPreviewKeysRef.current, tokenKey);
+        delete transientPreviewKeysRef.current[tokenKey];
+        void commitMidiFxParamChange({
+            trackId: track.id,
+            fxId,
+            paramId,
+            value,
+            draftKey,
+            tokenKey,
+            token,
+            hadTransientPreview,
+            fallbackMidiFx: midiFx,
+            commitTokensRef,
+            mountedRef,
+            setDraftValues,
         });
     };
 
@@ -176,7 +316,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 aria-label={`${fx.name} ${index + 1} rate`}
                                                 size="sm"
                                                 defaultValue={TRACK_MIDI_FX_PARAMETERS.arp.rate.fallback}
-                                                value={readDisplayValue(
+                                                value={readMidiFxDisplayValue(
                                                     fx,
                                                     'rate',
                                                     TRACK_MIDI_FX_PARAMETERS.arp.rate,
@@ -194,7 +334,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                             <DawCompactSelect
                                                 aria-label={`${fx.name} ${index + 1} mode`}
                                                 className="bg-surface-base text-[10px] rounded border border-border/50 px-1 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
-                                                value={readDisplayValue(
+                                                value={readMidiFxDisplayValue(
                                                     fx,
                                                     'mode',
                                                     TRACK_MIDI_FX_PARAMETERS.arp.mode,
@@ -220,7 +360,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 aria-label={`${fx.name} ${index + 1} scale`}
                                                 size="sm"
                                                 defaultValue={TRACK_MIDI_FX_PARAMETERS.velocity.scale.fallback}
-                                                value={readDisplayValue(
+                                                value={readMidiFxDisplayValue(
                                                     fx,
                                                     'scale',
                                                     TRACK_MIDI_FX_PARAMETERS.velocity.scale,
@@ -239,7 +379,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 aria-label={`${fx.name} ${index + 1} offset`}
                                                 size="sm"
                                                 defaultValue={TRACK_MIDI_FX_PARAMETERS.velocity.offset.fallback}
-                                                value={readDisplayValue(
+                                                value={readMidiFxDisplayValue(
                                                     fx,
                                                     'offset',
                                                     TRACK_MIDI_FX_PARAMETERS.velocity.offset,
@@ -262,7 +402,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 aria-label={`${fx.name} ${index + 1} chance`}
                                                 size="sm"
                                                 defaultValue={TRACK_MIDI_FX_PARAMETERS.probability.chance.fallback}
-                                                value={readDisplayValue(
+                                                value={readMidiFxDisplayValue(
                                                     fx,
                                                     'chance',
                                                     TRACK_MIDI_FX_PARAMETERS.probability.chance,
@@ -281,7 +421,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                                 aria-label={`${fx.name} ${index + 1} seed`}
                                                 size="sm"
                                                 defaultValue={TRACK_MIDI_FX_PARAMETERS.probability.seed.fallback}
-                                                value={readDisplayValue(
+                                                value={readMidiFxDisplayValue(
                                                     fx,
                                                     'seed',
                                                     TRACK_MIDI_FX_PARAMETERS.probability.seed,

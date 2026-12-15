@@ -1,5 +1,8 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { logger } from '#/infra/logger/appLogger';
+import { trackStore } from '#/modules/Arrangement/stores';
 
 import { MidiFxSection } from '../MidiFxSection';
 
@@ -60,6 +63,13 @@ const makeTrack = (overrides: Partial<Track> = {}): Track => ({ ...baseTrack, ..
 describe('MidiFxSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.executeUserAppAction.mockImplementation(() => Promise.resolve());
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
     it('renders nothing for a non-midi track', () => {
@@ -416,5 +426,137 @@ describe('MidiFxSection', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator 2' }));
         expect(screen.getByRole('slider', { name: /Arpeggiator 2 rate/i })).toHaveAttribute('aria-valuenow', '0.5');
+    });
+
+    it('restores AudioEngine and display value when a transient drag commit is refused silently', async () => {
+        const track = makeTrack({
+            midiFx: [
+                {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+        mocks.executeUserAppAction.mockResolvedValue(undefined);
+
+        render(<MidiFxSection track={track} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+        const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+        expect(mocks.updateMidiFxParam).toHaveBeenLastCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.375,
+            transient: true,
+        });
+
+        mocks.updateMidiFxParam.mockClear();
+        fireEvent.pointerUp(rateSlider, { pointerId: 1 });
+        await act(async () => {
+            await Promise.resolve();
+        });
+
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.25,
+            transient: true,
+        });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
+    });
+
+    it('catches non-conflict rejection after unmount without unhandled rejection and restores AudioEngine', async () => {
+        const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        const deferred = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValue(deferred.promise);
+
+        const track = makeTrack({
+            midiFx: [
+                {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: { rate: 0.5 },
+                },
+            ],
+        });
+
+        const rejections: unknown[] = [];
+        const onUnhandledRejection = (reason: unknown): void => {
+            rejections.push(reason);
+        };
+        process.on('unhandledRejection', onUnhandledRejection);
+
+        try {
+            const { unmount } = render(<MidiFxSection track={track} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+            const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+
+            fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+            mocks.updateMidiFxParam.mockClear();
+
+            fireEvent.pointerUp(rateSlider, { pointerId: 1 });
+            unmount();
+
+            await act(async () => {
+                deferred.reject(new Error('AppActionNotDispatchedError'));
+                await Promise.resolve();
+                await Promise.resolve();
+            });
+
+            expect(rejections).toEqual([]);
+            expect(errorSpy).toHaveBeenCalled();
+            expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.5,
+                transient: true,
+            });
+        } finally {
+            process.off('unhandledRejection', onUnhandledRejection);
+        }
+    });
+
+    it('restores AudioEngine on unmount if a transient drag never released', () => {
+        const track = makeTrack({
+            midiFx: [
+                {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: { rate: 0.5 },
+                },
+            ],
+        });
+
+        const { unmount } = render(<MidiFxSection track={track} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+        const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+        mocks.updateMidiFxParam.mockClear();
+
+        unmount();
+
+        expect(mocks.updateMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.5,
+            transient: true,
+        });
     });
 });

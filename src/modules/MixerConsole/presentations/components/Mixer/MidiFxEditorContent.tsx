@@ -4,7 +4,7 @@ import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
-import { readTrackMidiFxParameter, TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
+import { readMidiFxDisplayValue, TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import { type MidiFx } from '../../../models/TrackViewTypes';
 
@@ -15,20 +15,9 @@ type MidiFxEditorContentProps = {
     onParamChange: (paramId: string, value: number, isTransient?: boolean) => void;
 };
 
-type ParameterRange = { min: number; max: number; fallback: number };
-
-function readDisplayValue(
-    fx: MidiFx,
-    paramId: string,
-    range: ParameterRange,
-    draftValues: Readonly<Record<string, number>>
-): number {
-    return draftValues[`${fx.id}:${paramId}`] ?? readTrackMidiFxParameter(fx, paramId, range);
-}
-
 const ArpMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditorContentProps): ReactElement => {
-    const rate = readDisplayValue(fx, 'rate', TRACK_MIDI_FX_PARAMETERS.arp.rate, draftValues);
-    const mode = readDisplayValue(fx, 'mode', TRACK_MIDI_FX_PARAMETERS.arp.mode, draftValues);
+    const rate = readMidiFxDisplayValue(fx, 'rate', TRACK_MIDI_FX_PARAMETERS.arp.rate, draftValues);
+    const mode = readMidiFxDisplayValue(fx, 'mode', TRACK_MIDI_FX_PARAMETERS.arp.mode, draftValues);
     return (
         <Row align="center" gap={3}>
             <Stack align="center" gap={0.5}>
@@ -64,8 +53,8 @@ const ArpMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditor
 };
 
 const VelocityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditorContentProps): ReactElement => {
-    const scale = readDisplayValue(fx, 'scale', TRACK_MIDI_FX_PARAMETERS.velocity.scale, draftValues);
-    const offset = readDisplayValue(fx, 'offset', TRACK_MIDI_FX_PARAMETERS.velocity.offset, draftValues);
+    const scale = readMidiFxDisplayValue(fx, 'scale', TRACK_MIDI_FX_PARAMETERS.velocity.scale, draftValues);
+    const offset = readMidiFxDisplayValue(fx, 'offset', TRACK_MIDI_FX_PARAMETERS.velocity.offset, draftValues);
     return (
         <Row align="center" gap={3}>
             <Stack align="center" gap={0.5}>
@@ -102,8 +91,8 @@ const VelocityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxE
 };
 
 const ProbabilityMidiFxEditor = ({ fx, index, draftValues, onParamChange }: MidiFxEditorContentProps): ReactElement => {
-    const chance = readDisplayValue(fx, 'chance', TRACK_MIDI_FX_PARAMETERS.probability.chance, draftValues);
-    const seed = readDisplayValue(fx, 'seed', TRACK_MIDI_FX_PARAMETERS.probability.seed, draftValues);
+    const chance = readMidiFxDisplayValue(fx, 'chance', TRACK_MIDI_FX_PARAMETERS.probability.chance, draftValues);
+    const seed = readMidiFxDisplayValue(fx, 'seed', TRACK_MIDI_FX_PARAMETERS.probability.seed, draftValues);
     return (
         <Row align="center" gap={3}>
             <Stack align="center" gap={0.5}>

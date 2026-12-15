@@ -29,6 +29,7 @@ import {
     stampSessionUndoWitness,
     undo,
 } from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     captureDurableDocumentWitness,
     createCrdtDoc,
@@ -100,6 +101,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         resetActionReplayAuthority();
         setArrangementEventBus(stubArrangementEventBus);
         setNotificationEventBus({ emit: async () => undefined, on: () => () => undefined });
+        agentProjectRepairStateStore.set(null);
         trackStore.set({
             tracks: [createTrack({ id: TRACK_ID, name: 'Synth Lead', kind: 'midi' })],
             selectedTrackId: TRACK_ID,
@@ -110,6 +112,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+        agentProjectRepairStateStore.set(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
@@ -218,22 +221,38 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         });
 
         // 9. Redo all 4 steps back to removed state
+        addMidiFxSpy.mockClear();
+        updateMidiFxParamSpy.mockClear();
+        updateMidiFxBypassSpy.mockClear();
+        removeMidiFxSpy.mockClear();
+
         await act(async () => {
             await redo();
         });
         expect(currentMidiFx()).toHaveLength(1);
+        expect(crdtMidiFx()).toEqual(currentMidiFx());
+        expect(addMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, added.id, 'arp');
+
         await act(async () => {
             await redo();
         });
         expect(currentMidiFx()[0]?.parameterValues).toEqual({ rate: 0.375 });
+        expect(crdtMidiFx()[0]?.parameterValues).toEqual({ rate: 0.375 });
+        expect(updateMidiFxParamSpy).toHaveBeenLastCalledWith(TRACK_ID, added.id, 'rate', 0.375);
+
         await act(async () => {
             await redo();
         });
         expect(currentMidiFx()[0]?.bypassed).toBe(true);
+        expect(crdtMidiFx()[0]?.bypassed).toBe(true);
+        expect(updateMidiFxBypassSpy).toHaveBeenLastCalledWith(TRACK_ID, added.id, true);
+
         await act(async () => {
             await redo();
         });
         expect(currentMidiFx()).toEqual([]);
+        expect(crdtMidiFx()).toEqual([]);
+        expect(removeMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, added.id);
     });
 
     it('restores MIDI FX undo history across a real Automerge save/reload and executes undo and redo cleanly', async () => {
@@ -253,9 +272,11 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
             type: 'bypassMidiFx',
             payload: { trackId: TRACK_ID, fxId: 'fx-reload', bypassed: true },
         });
-        expect(currentMidiFx()).toEqual([
-            { id: 'fx-reload', name: 'Arpeggiator', type: 'arp', bypassed: true, parameterValues: { rate: 0.5 } },
-        ]);
+        await executeAppAction({
+            type: 'removeMidiFx',
+            payload: { trackId: TRACK_ID, fxId: 'fx-reload' },
+        });
+        expect(currentMidiFx()).toEqual([]);
 
         flushAutomergeStorageWrites();
         stampSessionUndoWitness();
@@ -283,12 +304,25 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
             'Add Arpeggiator',
             'Set Arpeggiator rate',
             'Bypass MIDI FX',
+            'Remove Arpeggiator',
         ]);
+        expect(currentMidiFx()).toEqual([]);
+
+        // Undo all 4 restored steps
+        addMidiFxSpy.mockClear();
+        updateMidiFxBypassSpy.mockClear();
+        updateMidiFxParamSpy.mockClear();
+        removeMidiFxSpy.mockClear();
+
+        await undo();
         expect(currentMidiFx()).toEqual([
             { id: 'fx-reload', name: 'Arpeggiator', type: 'arp', bypassed: true, parameterValues: { rate: 0.5 } },
         ]);
+        expect(crdtMidiFx()).toEqual(currentMidiFx());
+        expect(addMidiFxSpy).toHaveBeenLastCalledWith(TRACK_ID, 'fx-reload', 'arp');
+        expect(updateMidiFxBypassSpy).toHaveBeenLastCalledWith(TRACK_ID, 'fx-reload', true);
+        expect(updateMidiFxParamSpy).toHaveBeenLastCalledWith(TRACK_ID, 'fx-reload', 'rate', 0.5);
 
-        // Undo all 3 restored steps
         await undo();
         expect(currentMidiFx()[0]?.bypassed).toBe(false);
         expect(crdtMidiFx()[0]?.bypassed).toBe(false);
@@ -304,18 +338,97 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         expect(crdtMidiFx()).toEqual([]);
         expect(removeMidiFxSpy).toHaveBeenLastCalledWith(TRACK_ID, 'fx-reload');
 
-        // Redo all 3 restored steps
+        // Redo all 4 restored steps
+        addMidiFxSpy.mockClear();
+        updateMidiFxParamSpy.mockClear();
+        updateMidiFxBypassSpy.mockClear();
+        removeMidiFxSpy.mockClear();
+
         await redo();
         expect(currentMidiFx()).toHaveLength(1);
+        expect(crdtMidiFx()).toEqual(currentMidiFx());
         expect(addMidiFxSpy).toHaveBeenLastCalledWith(TRACK_ID, 'fx-reload', 'arp');
 
         await redo();
         expect(currentMidiFx()[0]?.parameterValues).toEqual({ rate: 0.5 });
+        expect(crdtMidiFx()[0]?.parameterValues).toEqual({ rate: 0.5 });
         expect(updateMidiFxParamSpy).toHaveBeenLastCalledWith(TRACK_ID, 'fx-reload', 'rate', 0.5);
 
         await redo();
         expect(currentMidiFx()[0]?.bypassed).toBe(true);
+        expect(crdtMidiFx()[0]?.bypassed).toBe(true);
         expect(updateMidiFxBypassSpy).toHaveBeenLastCalledWith(TRACK_ID, 'fx-reload', true);
+
+        await redo();
+        expect(currentMidiFx()).toEqual([]);
+        expect(crdtMidiFx()).toEqual([]);
+        expect(removeMidiFxSpy).toHaveBeenLastCalledWith(TRACK_ID, 'fx-reload');
+    });
+
+    it('executes addMidiFx with restore and omitted fxId through executeAppAction without minting a random id', async () => {
+        const restoredFx = {
+            id: 'fx-restored-no-id',
+            name: 'Velocity Restored',
+            type: 'velocity' as const,
+            bypassed: true,
+            parameterValues: { scale: 1.25 },
+        };
+        await executeAppAction({
+            type: 'addMidiFx',
+            payload: {
+                trackId: TRACK_ID,
+                fxType: 'velocity',
+                restore: { fx: restoredFx, atIndex: 0 },
+            },
+        });
+
+        expect(currentMidiFx()).toEqual([restoredFx]);
+        expect(crdtMidiFx()).toEqual([restoredFx]);
+        expect(addMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, 'fx-restored-no-id', 'velocity');
+        expect(updateMidiFxBypassSpy).toHaveBeenCalledWith(TRACK_ID, 'fx-restored-no-id', true);
+        expect(updateMidiFxParamSpy).toHaveBeenCalledWith(TRACK_ID, 'fx-restored-no-id', 'scale', 1.25);
+
+        await undo();
+        expect(currentMidiFx()).toEqual([]);
+        expect(crdtMidiFx()).toEqual([]);
+        expect(removeMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, 'fx-restored-no-id');
+    });
+
+    it('restores AudioEngine when a transient knob drag commit in MidiFxSection is refused by admission', async () => {
+        render(<MidiFxHarness />);
+        fireEvent.click(screen.getByText('+ add fx'));
+        fireEvent.click(screen.getByText('+ Arpeggiator'));
+        await vi.waitFor(() => {
+            expect(currentMidiFx()).toHaveLength(1);
+        });
+        const added = currentMidiFx()[0]!;
+
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+        const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+
+        agentProjectRepairStateStore.set({
+            audioGraphValid: false,
+            detectedRevision: 'rev-1',
+            inspectionAvailable: false,
+            projectInvariantsValid: false,
+            rawProjectRetained: true,
+            repairCandidates: [{ kind: 'repair-project-invariants', targetIds: [TRACK_ID] }],
+            status: 'repair-required',
+        });
+
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+        expect(updateMidiFxParamSpy).toHaveBeenLastCalledWith(TRACK_ID, added.id, 'rate', 0.375);
+
+        updateMidiFxParamSpy.mockClear();
+        fireEvent.pointerUp(rateSlider, { pointerId: 1 });
+
+        await vi.waitFor(() => {
+            expect(updateMidiFxParamSpy).toHaveBeenCalledWith(TRACK_ID, added.id, 'rate', 0.25);
+        });
+        expect(currentMidiFx()[0]?.parameterValues).toEqual({});
+        expect(crdtMidiFx()[0]?.parameterValues).toEqual({});
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
     });
 
     it('refuses guarded undo and guarded executeAppAction on peer divergence without overwriting live state', async () => {
@@ -359,7 +472,14 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         trackStore.hydrate();
         updateMidiFxParamSpy.mockClear();
 
+        const paramUndo = await undo();
+        expect(paramUndo).toEqual({ headConsumed: false });
+        expect(currentMidiFx()[0]?.parameterValues.rate).toBe(0.99);
+        expect(crdtMidiFx()[0]?.parameterValues.rate).toBe(0.99);
+        expect(updateMidiFxParamSpy).not.toHaveBeenCalled();
+
         // Direct guarded actions against diverged state throw AppActionConflictError and write nothing
+        removeMidiFxSpy.mockClear();
         let caughtRemove: unknown;
         try {
             await executeAppAction({
@@ -383,8 +503,9 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         expect(isAppActionConflictError(caughtRemove)).toBe(true);
         expect(currentMidiFx()[0]?.parameterValues.rate).toBe(0.99);
         expect(crdtMidiFx()[0]?.parameterValues.rate).toBe(0.99);
-        expect(updateMidiFxParamSpy).not.toHaveBeenCalled();
+        expect(removeMidiFxSpy).not.toHaveBeenCalled();
 
+        addMidiFxSpy.mockClear();
         let caughtAdd: unknown;
         try {
             await executeAppAction({
@@ -401,6 +522,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         }
         expect(isAppActionConflictError(caughtAdd)).toBe(true);
         expect(currentMidiFx()).toHaveLength(1);
+        expect(addMidiFxSpy).not.toHaveBeenCalled();
     });
 
     it('commits multi-step MIDI FX batches with requireCompensation and rolls back on failure', async () => {
@@ -439,7 +561,12 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         ]);
         expect(crdtMidiFx()).toEqual(currentMidiFx());
 
-        // Now verify abort compensation when a subsequent action fails inside a compensated batch
+        // Now verify mid-execution abort compensation after steps 0 and 1 execute inside a compensated batch
+        addMidiFxSpy.mockClear();
+        updateMidiFxParamSpy.mockClear();
+        updateMidiFxBypassSpy.mockClear();
+        removeMidiFxSpy.mockClear();
+
         const aborted = await executeAppActionBatch(
             [
                 {
@@ -451,13 +578,8 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
                     payload: { trackId: TRACK_ID, fxId: 'fx-abort', paramId: 'chance', value: 60 },
                 },
                 {
-                    type: 'updateMidiFxParam',
-                    payload: {
-                        trackId: TRACK_ID,
-                        fxId: 'missing-fx',
-                        paramId: 'chance',
-                        value: 10,
-                    },
+                    type: 'bypassMidiFx',
+                    payload: { trackId: TRACK_ID, fxId: 'fx-abort', bypassed: true },
                 },
             ],
             {
@@ -465,12 +587,19 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
                 groupLabel: 'Aborted batch',
                 source: 'manual',
                 requireCompensation: true,
+                shouldExecute: () =>
+                    !currentMidiFx().some((fx) => fx.id === 'fx-abort' && fx.parameterValues.chance === 60),
             }
         );
 
-        expect(aborted.status).toBe('conflicted');
+        expect(aborted.status).toBe('cancelled');
         expect(currentMidiFx()).toHaveLength(1);
         expect(currentMidiFx()[0]?.id).toBe('fx-batch');
         expect(crdtMidiFx()).toEqual(currentMidiFx());
+        expect(addMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, 'fx-abort', 'probability');
+        expect(updateMidiFxParamSpy).toHaveBeenNthCalledWith(1, TRACK_ID, 'fx-abort', 'chance', 60);
+        expect(updateMidiFxParamSpy).toHaveBeenNthCalledWith(2, TRACK_ID, 'fx-abort', 'chance', 100);
+        expect(removeMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, 'fx-abort');
+        expect(updateMidiFxBypassSpy).not.toHaveBeenCalled();
     });
 });
