@@ -944,6 +944,7 @@ describe('punch audio capture loop placement', () => {
                     if (hardware.flushes === 0) await ticking;
                 }
                 expect(hardware.flushes).toBe(1);
+                expect(hardware.finalizedAtFlush).toEqual({ active: [], endBeat: 9 });
                 let closed = false;
                 const waiting = recordingLifecycle.waitUntilRecordingClosed().then(() => {
                     closed = true;
