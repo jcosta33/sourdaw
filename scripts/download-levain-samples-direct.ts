@@ -156,7 +156,9 @@ function parseFilename(filename: string) {
 
 async function allSamplesCached(directory: string, files: Set<string>): Promise<boolean> {
     for (const file of files) {
-        if (!(await hasCompleteSample(join(directory, file)))) return false;
+        if (!(await hasCompleteSample(join(directory, file)))) {
+            return false;
+        }
     }
     return true;
 }

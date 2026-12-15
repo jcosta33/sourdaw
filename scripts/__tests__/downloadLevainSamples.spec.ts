@@ -145,7 +145,9 @@ it('keeps an interrupted HTTP success out of the sample cache', () => {
     const { cwd, preload } = fixture();
     const output = join(cwd, 'public/samples/levain/violin-1');
     mkdirSync(output, { recursive: true });
-    for (const name of names.slice(0, 2)) writeFileSync(join(output, name), wav);
+    for (const name of names.slice(0, 2)) {
+        writeFileSync(join(output, name), wav);
+    }
     writeFileSync(join(cwd, 'truncated'), 'yes');
     const failed = run('download-levain-samples-direct.ts', cwd, preload, '1');
     expect(failed.stderr).toContain(names[2]);
@@ -157,7 +159,9 @@ it.each([true, false])('repairs a truncated cache entry with complete manifest %
     const { cwd, preload } = fixture();
     const output = join(cwd, 'public/samples/levain/violin-1');
     mkdirSync(output, { recursive: true });
-    for (const name of names.slice(0, 2)) writeFileSync(join(output, name), wav);
+    for (const name of names.slice(0, 2)) {
+        writeFileSync(join(output, name), wav);
+    }
     const damaged = join(output, names[2]!);
     writeFileSync(damaged, wav.subarray(0, 44));
     const path = join(output, 'manifest.json');
