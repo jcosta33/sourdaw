@@ -145,17 +145,23 @@ fn new_crumbs_rings() -> (CrumbsInstanceEnds, CrumbsSlotEnds) {
     )
 }
 
+pub struct PendingSampleMirror {
+    pub id: SampleId,
+    pub data: Arc<SampleData>,
+    pub target_pad: Option<u8>,
+}
+
 pub struct CrumbsInstanceData {
     pub samples: HashMap<SampleId, Arc<SampleData>>,
     pub metering: Arc<CrumbsMetering>,
     pub engine_slot: CrumbsEngineSlot,
     pub next_sample_id: SampleId,
-    /// Engine-mirror entries (AddSample + SetActiveSample) a full command
-    /// ring refused; retried at the top of every drain (PR #579 review). An
-    /// entry leaves only once both halves land, so a selection the ring
-    /// refuses is retried rather than lost. Retries are idempotent:
-    /// AddSample uses set() with the same id and data.
-    pub pending_mirror: Vec<(SampleId, Arc<SampleData>)>,
+    /// Engine-mirror entries (AddSample + AssignRecordedSample/SetActiveSample)
+    /// a full command ring refused; retried at the top of every drain
+    /// (PR #579 review). An entry leaves only once both halves land, so a
+    /// selection/pad assignment the ring refuses is retried rather than lost.
+    /// Retries are idempotent: AddSample uses set() with the same id and data.
+    pub pending_mirror: Vec<PendingSampleMirror>,
 }
 
 struct CrumbsRecordingState {
@@ -241,15 +247,36 @@ impl DormantCrumbsWrites {
             // instance holds and already carries the data; the engine's pool
             // is filled from it at attach.
             CrumbsCommand::AddSample { .. } => Ok(()),
+            CrumbsCommand::AssignRecordedSample { .. } => Err(CrumbsRefusal::EngineNotRunning),
             _ => Err(CrumbsRefusal::EngineNotRunning),
         }
     }
 }
 
+fn push_mirror_entry(command_tx: &mut CrumbsCommandSender, entry: &PendingSampleMirror) -> bool {
+    if command_tx
+        .push(CrumbsCommand::AddSample {
+            id: entry.id,
+            data: Arc::clone(&entry.data),
+        })
+        .is_err()
+    {
+        return false;
+    }
+    let selection = match entry.target_pad {
+        Some(pad_index) => CrumbsCommand::AssignRecordedSample {
+            pad_index,
+            sample_id: entry.id,
+        },
+        None => CrumbsCommand::SetActiveSample(entry.id),
+    };
+    command_tx.push(selection).is_ok()
+}
+
 /// Complete any recording commits the audio thread handed off (ledger
 /// #568): clone the take into a SampleData HERE (off the RT thread), mirror
 /// it into the engine pool through the command ring (AddSample +
-/// SetActiveSample, same ownership pattern as load_sample), register it in
+/// AssignRecordedSample), register it in
 /// the command-side sample map, and recycle the emptied buffers. Called
 /// from the recording and polling command handlers; a pending commit at
 /// destroy time is simply dropped with the instance.
@@ -279,23 +306,8 @@ pub fn drain_pending_recording_commits(instance: &mut CrumbsInstanceData) {
     // Retry mirror pushes that previously hit a full command ring (oldest
     // first). Stop at the first still-full ring; later entries retry on the
     // next drain call.
-    while let Some((id, sample)) = pending_mirror.first() {
-        let pushed = ends.command_tx.push(CrumbsCommand::AddSample {
-            id: *id,
-            data: Arc::clone(sample),
-        });
-        if pushed.is_err() {
-            return;
-        }
-        // Both halves or neither. The selection is the half the session ends
-        // on, so an entry whose AddSample landed but whose SetActiveSample
-        // the ring refused stays parked; the next drain re-pushes the pair,
-        // and the repeated AddSample costs a ring slot and nothing else.
-        if ends
-            .command_tx
-            .push(CrumbsCommand::SetActiveSample(*id))
-            .is_err()
-        {
+    while let Some(entry) = pending_mirror.first() {
+        if !push_mirror_entry(&mut ends.command_tx, entry) {
             return;
         }
         pending_mirror.remove(0);
@@ -306,6 +318,7 @@ pub fn drain_pending_recording_commits(instance: &mut CrumbsInstanceData) {
             mut left,
             mut right,
             sample_rate,
+            target_pad,
         } = commit;
         let sample = Arc::new(SampleData::from_stereo(
             left.clone(),
@@ -318,26 +331,13 @@ pub fn drain_pending_recording_commits(instance: &mut CrumbsInstanceData) {
         // Mirror into the engine. A full command ring must not lose the
         // mirror (the sample map above already holds the take): queue it in
         // pending_mirror, retried at the top of this drain.
-        let pushed = ends.command_tx.push(CrumbsCommand::AddSample {
+        let entry = PendingSampleMirror {
             id,
-            data: Arc::clone(&sample),
-        });
-        match pushed {
-            Ok(()) => {
-                // A landed AddSample whose selection the ring refused parks
-                // too, on the same both-halves-or-neither rule as the retry
-                // above.
-                if ends
-                    .command_tx
-                    .push(CrumbsCommand::SetActiveSample(id))
-                    .is_err()
-                {
-                    pending_mirror.push((id, sample));
-                }
-            }
-            Err(_) => {
-                pending_mirror.push((id, sample));
-            }
+            data: sample,
+            target_pad: Some(target_pad),
+        };
+        if !push_mirror_entry(&mut ends.command_tx, &entry) {
+            pending_mirror.push(entry);
         }
         left.clear();
         right.clear();
@@ -564,7 +564,11 @@ fn replay_parked_writes(instance: &mut CrumbsInstanceData, parked: DormantCrumbs
             })
             .is_err()
         {
-            instance.pending_mirror.push((id, data));
+            instance.pending_mirror.push(PendingSampleMirror {
+                id,
+                data,
+                target_pad: None,
+            });
             mirror_deferred = true;
         }
     }
@@ -581,7 +585,11 @@ fn replay_parked_writes(instance: &mut CrumbsInstanceData, parked: DormantCrumbs
     // entry. AddSample is idempotent, as pending_mirror's own contract states.
     if mirror_deferred || selection_refused {
         if let Some(data) = instance.samples.get(&active).map(Arc::clone) {
-            instance.pending_mirror.push((active, data));
+            instance.pending_mirror.push(PendingSampleMirror {
+                id: active,
+                data,
+                target_pad: None,
+            });
         }
     }
 }
@@ -737,7 +745,7 @@ pub(crate) struct DrainedCrumbsWork {
     incarnation: u64,
     ends: CrumbsInstanceEnds,
     take: Option<Arc<NativeTakeSession>>,
-    _mirrors: Vec<(SampleId, Arc<SampleData>)>,
+    _mirrors: Vec<PendingSampleMirror>,
     _recycle: Option<RecordBufferPair>,
 }
 
@@ -1803,13 +1811,18 @@ pub async fn stop_recording(
         .map_err(|_| "Command queue full".to_string())
 }
 
+struct PreparedSample {
+    sample: Arc<SampleData>,
+    target_pad: u8,
+}
+
 struct NativeTakeCompletion {
     instances: Weak<Mutex<HashMap<String, CrumbsInstanceData>>>,
     engine: Weak<Mutex<Option<EngineHandle>>>,
     plugin_id: usize,
     take: Arc<NativeTakeSession>,
     retired_reference: Option<Arc<NativeTakeSession>>,
-    prepared: Option<Arc<SampleData>>,
+    prepared: Option<PreparedSample>,
     recycle: Option<RecordBufferPair>,
     last_emitted: u64,
 }
@@ -1818,19 +1831,8 @@ fn retry_one_mirror(instance: &mut CrumbsInstanceData) {
     let CrumbsEngineSlot::Attached { ends, .. } = &mut instance.engine_slot else {
         return;
     };
-    if let Some((id, sample)) = instance.pending_mirror.first() {
-        if ends
-            .command_tx
-            .push(CrumbsCommand::AddSample {
-                id: *id,
-                data: Arc::clone(sample),
-            })
-            .is_ok()
-            && ends
-                .command_tx
-                .push(CrumbsCommand::SetActiveSample(*id))
-                .is_ok()
-        {
+    if let Some(entry) = instance.pending_mirror.first() {
+        if push_mirror_entry(&mut ends.command_tx, entry) {
             instance.pending_mirror.remove(0);
         }
     }
@@ -1909,11 +1911,14 @@ impl CaptureCompletionService for NativeTakeCompletion {
                         observer();
                     }
                 }
-                self.prepared = Some(Arc::new(SampleData::from_stereo(
-                    commit.left.clone(),
-                    commit.right.clone(),
-                    commit.sample_rate,
-                )));
+                self.prepared = Some(PreparedSample {
+                    sample: Arc::new(SampleData::from_stereo(
+                        commit.left.clone(),
+                        commit.right.clone(),
+                        commit.sample_rate,
+                    )),
+                    target_pad: commit.target_pad,
+                });
             }
         }
         drop(original);
@@ -1937,10 +1942,14 @@ impl CaptureCompletionService for NativeTakeCompletion {
             if self.take.cancel_revision.load(Ordering::Acquire) != 0 {
                 return CaptureServiceProgress::Complete;
             }
-            if let Some(sample) = self.prepared.take() {
+            if let Some(prepared) = self.prepared.take() {
                 let id = self.take.sample_id.load(Ordering::Acquire);
-                instance.samples.insert(id, Arc::clone(&sample));
-                instance.pending_mirror.push((id, sample));
+                instance.samples.insert(id, Arc::clone(&prepared.sample));
+                instance.pending_mirror.push(PendingSampleMirror {
+                    id,
+                    data: prepared.sample,
+                    target_pad: Some(prepared.target_pad),
+                });
                 self.take.sample_safe.store(true, Ordering::Release);
             }
             retry_one_mirror(instance);
@@ -2228,10 +2237,13 @@ pub(crate) mod tests {
             self.driver.render(128).unwrap();
         }
         fn arm(&self, id: &str, threshold: f32, duration: f32) -> String {
+            self.arm_pad(id, threshold, 0, duration)
+        }
+        fn arm_pad(&self, id: &str, threshold: f32, target_pad: u8, duration: f32) -> String {
             crate::block_on_test(arm_recording(
                 id.into(),
                 threshold,
-                0,
+                target_pad,
                 duration,
                 &self.state,
                 &self.app,
@@ -2586,8 +2598,12 @@ pub(crate) mod tests {
     #[test]
     fn committed_take_survives_mirror_and_release_backpressure() {
         let mut f = NativeFixture::new(false);
-        let token = f.arm("sampler", 0.1, 1.0);
+        splice_sampler_strip(&mut f, "sampler");
+        let token = f.arm_pad("sampler", 0.1, 4, 1.0);
         f.feed(0.5);
+        for _ in 0..4 {
+            f.driver.render(128).unwrap();
+        }
         f.events.wait(&token, "recording");
         crate::block_on_test(stop_recording("sampler".into(), token.clone(), &f.state)).unwrap();
         {
@@ -2596,7 +2612,7 @@ pub(crate) mod tests {
             fill_command_ring(instances.get_mut("sampler").unwrap());
             let mut engine = f.app.engine.lock().unwrap();
             let engine = engine.as_mut().unwrap();
-            while engine.set_track_mute(1, true).is_ok() {}
+            while engine.set_track_mute(1, false).is_ok() {}
         }
         f.events.wait(&token, "finishing");
         assert!(!f.period("sampler").snapshot().closed);
@@ -2631,6 +2647,18 @@ pub(crate) mod tests {
         assert_eq!(
             f.state.instances.lock().unwrap()["sampler"].samples.len(),
             1
+        );
+        crate::block_on_test(set_crumbs_mode("sampler".into(), "drum".into(), &f.state)).unwrap();
+        f.driver.render(128).unwrap();
+        let pad4_peak = audition_pad_left_peak(&mut f, "sampler", 4);
+        assert!(
+            pad4_peak > 0.25,
+            "retried take must play from armed pad 4 in Drum mode (peak={pad4_peak})"
+        );
+        assert_eq!(
+            audition_pad_left_peak(&mut f, "sampler", 0),
+            0.0,
+            "unassigned pad 0 must stay silent after retried commit to pad 4"
         );
     }
 
@@ -2841,6 +2869,7 @@ pub(crate) mod tests {
                 left: vec![0.75; 8],
                 right: vec![0.25; 8],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .unwrap();
         let graph = app.graph.lock().unwrap();
@@ -2877,6 +2906,7 @@ pub(crate) mod tests {
                 left: vec![0.5; 8],
                 right: vec![0.25; 8],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .unwrap();
         let work = detach_from_retired_engine(&state);
@@ -3831,6 +3861,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; frames],
                 right: vec![0.25f32; frames],
                 sample_rate: 48_000,
+                target_pad: 3,
             })
             .unwrap();
 
@@ -3844,7 +3875,7 @@ pub(crate) mod tests {
         assert_eq!(instance.next_sample_id, 2);
 
         // Engine mirror commands were queued (AddSample then
-        // SetActiveSample); the engine consumes these on the audio thread.
+        // AssignRecordedSample); the engine consumes these on the audio thread.
         let mut mirrored = Vec::new();
         while let Ok(cmd) = cmd_rx.pop() {
             mirrored.push(cmd);
@@ -3854,7 +3885,13 @@ pub(crate) mod tests {
             mirrored[0],
             CrumbsCommand::AddSample { id: 1, .. }
         ));
-        assert!(matches!(mirrored[1], CrumbsCommand::SetActiveSample(1)));
+        assert!(matches!(
+            mirrored[1],
+            CrumbsCommand::AssignRecordedSample {
+                pad_index: 3,
+                sample_id: 1
+            }
+        ));
         assert!(instance.pending_mirror.is_empty());
 
         // Emptied buffers with their capacity intact came back for reuse.
@@ -3878,6 +3915,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; 64],
                 right: vec![0.5f32; 64],
                 sample_rate: 48_000,
+                target_pad: 3,
             })
             .unwrap();
 
@@ -3909,7 +3947,10 @@ pub(crate) mod tests {
         while let Ok(cmd) = cmd_rx.pop() {
             match cmd {
                 CrumbsCommand::AddSample { id: 1, .. } => saw_add = true,
-                CrumbsCommand::SetActiveSample(1) => saw_active = true,
+                CrumbsCommand::AssignRecordedSample {
+                    pad_index: 3,
+                    sample_id: 1,
+                } => saw_active = true,
                 _ => {}
             }
         }
@@ -3934,6 +3975,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; 256],
                 right: vec![0.25f32; 256],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .expect("the commit ring takes the handoff");
 
@@ -3979,6 +4021,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; 256],
                 right: vec![0.25f32; 256],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .expect("the commit ring takes the handoff");
         state
@@ -4022,7 +4065,11 @@ pub(crate) mod tests {
             vec![0.25f32; 32],
             48_000,
         ));
-        instance.pending_mirror.push((7, Arc::clone(&sample)));
+        instance.pending_mirror.push(PendingSampleMirror {
+            id: 7,
+            data: Arc::clone(&sample),
+            target_pad: None,
+        });
 
         // One free slot: the AddSample lands and the selection is refused.
         fill_command_ring(&mut instance);
@@ -4074,6 +4121,7 @@ pub(crate) mod tests {
                 left: vec![0.5f32; 128],
                 right: vec![0.5f32; 128],
                 sample_rate: 48_000,
+                target_pad: 0,
             })
             .unwrap();
 
@@ -4823,5 +4871,248 @@ pub(crate) mod tests {
             left.iter().chain(right.iter()).all(|sample| *sample == 0.0),
             "an instance no chain carries must not reach the mix"
         );
+    }
+
+    fn splice_sampler_strip(f: &mut NativeFixture, id: &str) {
+        crate::block_on_test(crate::commands::graph::apply_graph_commands(
+            serde_json::json!({
+                "schemaVersion": 1,
+                "commands": [{
+                    "kind": "create-track-strip",
+                    "trackId": "pads",
+                    "name": "Pads",
+                    "state": { "gain": 1.0, "pan": 0, "muted": false,
+                               "soloGated": false, "vcaMultiplier": 1 },
+                    "devices": [
+                        { "id": id, "name": "Crumbs", "type": "builtin-crumbs",
+                          "bypassed": false, "parameterValues": {} }
+                    ],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                }]
+            }),
+            &f.app,
+            &f.state,
+        ))
+        .expect("strip splice succeeds");
+        f.driver.render(128).unwrap();
+    }
+
+    fn audition_pad_left_peak(f: &mut NativeFixture, id: &str, pad: u8) -> f32 {
+        let audition_id =
+            crate::block_on_test(crumbs_pad_audition_on(id.into(), 36 + pad, 100, &f.state))
+                .unwrap();
+        let _block1 = f.driver.render_pcm(128).unwrap();
+        let block2 = f.driver.render_pcm(128).unwrap();
+        let peak = block2
+            .chunks_exact(2)
+            .fold(0.0f32, |acc, frame| acc.max(frame[0].abs()));
+        crate::block_on_test(crumbs_pad_audition_off(id.into(), audition_id, &f.state)).unwrap();
+        for _ in 0..8 {
+            f.driver.render(128).unwrap();
+        }
+        peak
+    }
+
+    #[test]
+    fn native_handoff_manual_stop_assigns_take_to_armed_pad_and_preserves_other_pads() {
+        let mut f = NativeFixture::new(false);
+        splice_sampler_strip(&mut f, "sampler");
+        {
+            let mut instances = f.state.instances.lock().unwrap();
+            let instance = instances.get_mut("sampler").unwrap();
+            let loaded = Arc::new(SampleData::from_mono(vec![0.15; 48_000], 48_000));
+            instance.samples.insert(1, Arc::clone(&loaded));
+            instance.next_sample_id = 2;
+            instance
+                .send(CrumbsCommand::AddSample {
+                    id: 1,
+                    data: loaded,
+                })
+                .unwrap();
+            instance.send(CrumbsCommand::SetActiveSample(1)).unwrap();
+        }
+        f.driver.render(128).unwrap();
+
+        let token = f.arm_pad("sampler", 0.1, 3, 1.0);
+        f.feed(0.75);
+        for _ in 0..4 {
+            f.driver.render(128).unwrap();
+        }
+        f.events.wait(&token, "recording");
+        f.stop("sampler", &token);
+        f.events.wait(&token, "completed");
+
+        crate::block_on_test(set_crumbs_mode("sampler".into(), "drum".into(), &f.state)).unwrap();
+        f.driver.render(128).unwrap();
+
+        let pad3_peak = audition_pad_left_peak(&mut f, "sampler", 3);
+        assert!(
+            pad3_peak > 0.35,
+            "committed take must play from armed pad 3 in Drum mode (peak={pad3_peak})"
+        );
+
+        let pad0_peak = audition_pad_left_peak(&mut f, "sampler", 0);
+        assert!(
+            pad0_peak > 0.04 && pad0_peak < 0.14,
+            "pad 0 default sample must not be clobbered by commit to pad 3 (peak={pad0_peak})"
+        );
+
+        let pad2_peak = audition_pad_left_peak(&mut f, "sampler", 2);
+        assert_eq!(
+            pad2_peak, 0.0,
+            "unassigned pad 2 must remain silent after commit to pad 3"
+        );
+    }
+
+    #[test]
+    fn native_handoff_auto_completion_assigns_take_to_armed_pad() {
+        let mut f = NativeFixture::new(false);
+        splice_sampler_strip(&mut f, "sampler");
+        {
+            let mut instances = f.state.instances.lock().unwrap();
+            let instance = instances.get_mut("sampler").unwrap();
+            let loaded = Arc::new(SampleData::from_mono(vec![0.15; 48_000], 48_000));
+            instance.samples.insert(1, Arc::clone(&loaded));
+            instance.next_sample_id = 2;
+            instance
+                .send(CrumbsCommand::AddSample {
+                    id: 1,
+                    data: loaded,
+                })
+                .unwrap();
+            instance.send(CrumbsCommand::SetActiveSample(1)).unwrap();
+        }
+        f.driver.render(128).unwrap();
+
+        let token = f.arm_pad("sampler", 0.1, 2, 0.02);
+        f.feed(0.8);
+        for _ in 0..8 {
+            f.driver.render(128).unwrap();
+        }
+        f.events.wait(&token, "completed");
+
+        crate::block_on_test(set_crumbs_mode("sampler".into(), "drum".into(), &f.state)).unwrap();
+        f.driver.render(128).unwrap();
+
+        let pad2_peak = audition_pad_left_peak(&mut f, "sampler", 2);
+        assert!(
+            pad2_peak > 0.35,
+            "auto-completed take must play from armed pad 2 in Drum mode (peak={pad2_peak})"
+        );
+
+        let pad0_peak = audition_pad_left_peak(&mut f, "sampler", 0);
+        assert!(
+            pad0_peak > 0.04 && pad0_peak < 0.14,
+            "pad 0 default sample must not be clobbered by auto-commit to pad 2 (peak={pad0_peak})"
+        );
+    }
+
+    #[test]
+    fn native_handoff_empty_stop_preserves_prior_pad_assignment() {
+        let mut f = NativeFixture::new(false);
+        splice_sampler_strip(&mut f, "sampler");
+
+        let first = f.arm_pad("sampler", 0.1, 3, 1.0);
+        f.feed(0.35);
+        for _ in 0..4 {
+            f.driver.render(128).unwrap();
+        }
+        f.events.wait(&first, "recording");
+        f.stop("sampler", &first);
+        f.events.wait(&first, "completed");
+
+        let second = f.arm_pad("sampler", 0.9, 3, 1.0);
+        f.feed(0.1);
+        f.events.wait(&second, "waiting");
+        f.stop("sampler", &second);
+        f.events.wait(&second, "cancelled");
+
+        crate::block_on_test(set_crumbs_mode("sampler".into(), "drum".into(), &f.state)).unwrap();
+        f.driver.render(128).unwrap();
+
+        let pad3_peak = audition_pad_left_peak(&mut f, "sampler", 3);
+        assert!(
+            pad3_peak > 0.12 && pad3_peak < 0.28,
+            "empty stop must preserve pad 3's prior committed take (peak={pad3_peak})"
+        );
+    }
+
+    #[test]
+    fn deferred_pad_mirror_retains_target_pad_across_partial_ring_retries() {
+        let sample = Arc::new(SampleData::from_stereo(
+            vec![0.25f32; 32],
+            vec![0.25f32; 32],
+            48_000,
+        ));
+
+        // 1. Drain path with 1 free slot (AddSample lands, AssignRecordedSample fails)
+        let (mut instance, mut commit_tx, _recycle_rx, mut cmd_rx) = instance_with_rings();
+        fill_command_ring(&mut instance);
+        cmd_rx.pop().expect("free one slot");
+        commit_tx
+            .push(PendingRecordingCommit {
+                left: vec![0.4f32; 32],
+                right: vec![0.4f32; 32],
+                sample_rate: 48_000,
+                target_pad: 5,
+            })
+            .unwrap();
+        drain_pending_recording_commits(&mut instance);
+        assert_eq!(instance.pending_mirror.len(), 1);
+        assert_eq!(instance.pending_mirror[0].target_pad, Some(5));
+
+        while cmd_rx.pop().is_ok() {}
+        drain_pending_recording_commits(&mut instance);
+        assert!(instance.pending_mirror.is_empty());
+        let mut drain_cmds = Vec::new();
+        while let Ok(cmd) = cmd_rx.pop() {
+            drain_cmds.push(cmd);
+        }
+        assert!(matches!(
+            drain_cmds.last(),
+            Some(CrumbsCommand::AssignRecordedSample {
+                pad_index: 5,
+                sample_id: 1
+            })
+        ));
+
+        // 2. NativeTakeCompletion's retry_one_mirror path with full ring, then 1 free slot, then empty ring
+        let (mut instance, _commit_tx, _recycle_rx, mut cmd_rx) = instance_with_rings();
+        fill_command_ring(&mut instance);
+        instance.pending_mirror.push(PendingSampleMirror {
+            id: 9,
+            data: Arc::clone(&sample),
+            target_pad: Some(6),
+        });
+        retry_one_mirror(&mut instance);
+        assert_eq!(instance.pending_mirror.len(), 1);
+
+        cmd_rx.pop().expect("free one slot");
+        retry_one_mirror(&mut instance);
+        assert_eq!(
+            instance.pending_mirror.len(),
+            1,
+            "retry_one_mirror must retain entry when AddSample fits but AssignRecordedSample fails"
+        );
+        assert_eq!(instance.pending_mirror[0].target_pad, Some(6));
+
+        while cmd_rx.pop().is_ok() {}
+        retry_one_mirror(&mut instance);
+        assert!(instance.pending_mirror.is_empty());
+        let mut retry_cmds = Vec::new();
+        while let Ok(cmd) = cmd_rx.pop() {
+            retry_cmds.push(cmd);
+        }
+        assert!(matches!(
+            retry_cmds.as_slice(),
+            [
+                CrumbsCommand::AddSample { id: 9, .. },
+                CrumbsCommand::AssignRecordedSample {
+                    pad_index: 6,
+                    sample_id: 9
+                }
+            ]
+        ));
     }
 }
