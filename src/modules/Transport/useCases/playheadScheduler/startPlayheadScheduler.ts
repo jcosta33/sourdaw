@@ -55,9 +55,9 @@ import { panicYeastRuntime } from '../transportControls/panicYeastRuntime';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
-import { closeAutomaticPunch } from './closeAutomaticPunch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
+import { closeAutomaticPunch } from './closeAutomaticPunch';
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
 import { createNativeRecordingPassClock } from './createNativeRecordingPassClock';
 import { disposePlayheadScheduler } from './disposePlayheadScheduler';

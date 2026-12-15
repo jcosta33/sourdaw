@@ -914,111 +914,124 @@ describe('punch audio capture loop placement', () => {
         expectProjectProjection();
     });
 
-    it.each(['completed', 'rejected', 'successor'] as const)(
-        'keeps automatic punch closure pending through %s audio settlement',
-        async (outcome) => {
-            transportStore.set({
-                ...transportStore.value!,
-                isLooping: false,
-                isPlaying: true,
-                punchInEnabled: true,
-                punchInBeat: 8,
-                punchOutBeat: 9,
-            });
-            startPlayheadScheduler();
-            await advanceUntil(() => hardware.starts === 1);
-            const gate = Promise.withResolvers<void>();
-            const release = () => {
-                if (outcome === 'rejected' && hardware.flushes > 0) {
-                    gate.reject(new Error('capture flush failed'));
-                    return;
+    async function withHeldAutomaticPunch(
+        run: (
+            gate: PromiseWithResolvers<void>,
+            waiting: Promise<{
+                clips: ReturnType<typeof recordedClips>;
+                takes: ReturnType<typeof lane>['takes'];
+                buffer: AudioBuffer | null;
+                cached: AudioBuffer | undefined;
+                history: string[] | undefined;
+            }>
+        ) => Promise<void>
+    ): Promise<void> {
+        transportStore.set({
+            ...transportStore.value!,
+            isLooping: false,
+            isPlaying: true,
+            punchInEnabled: true,
+            punchInBeat: 8,
+            punchOutBeat: 9,
+        });
+        startPlayheadScheduler();
+        await advanceUntil(() => hardware.starts === 1);
+        const gate = Promise.withResolvers<void>();
+        hardware.flushGate = gate.promise;
+        let ticking: Promise<void> | undefined;
+        try {
+            for (let count = 0; count < 128 && hardware.flushes === 0; count++) {
+                ticking = tick();
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                if (hardware.flushes === 0) {
+                    await ticking;
                 }
-                gate.resolve();
-            };
-            hardware.flushGate = gate.promise;
-            let ticking: Promise<void> | undefined;
-            try {
-                for (let count = 0; count < 128 && hardware.flushes === 0; count++) {
-                    ticking = tick();
-                    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-                    if (hardware.flushes === 0) await ticking;
-                }
-                expect(hardware.flushes).toBe(1);
-                expect(hardware.finalizedAtFlush).toEqual({ active: [], endBeat: 9 });
-                let closed = false;
-                const waiting = recordingLifecycle.waitUntilRecordingClosed().then(() => {
-                    closed = true;
-                    const clips = structuredClone(recordedClips());
-                    return {
-                        clips,
-                        takes: structuredClone(lane().takes),
-                        buffer: hardware.buffer,
-                        cached: clips[0]?.audioBufferId ? audioBufferCache.get(clips[0].audioBufferId) : undefined,
-                        history: undoHistoryStore.value?.past.map((entry) =>
-                            entry.kind === 'action' ? entry.action.type : entry.kind
-                        ),
-                    };
-                });
-                await new Promise<void>((resolve) => setTimeout(resolve, 0));
-                expect(hardware.buffer).toBeNull();
-                expect(closed).toBe(false);
-                let successorPunch = schedulerSession.automaticPunch;
-                let successorWorker = schedulerSession.worker;
-                if (outcome === 'successor') {
-                    disposePlayheadScheduler();
-                    transportStore.set({
-                        ...transportStore.value!,
-                        playheadPosition: 8,
-                        isPlaying: true,
-                        isRecording: false,
-                    });
-                    playheadPositionRef.current = 8;
-                    startPlayheadScheduler();
-                    await advanceUntil(() => hardware.starts === 2);
-                    successorPunch = schedulerSession.automaticPunch;
-                    successorWorker = schedulerSession.worker;
-                    expect(successorPunch).not.toBeNull();
-                    expect(schedulerSession.punchRecordingActive).toBe(true);
-                }
-                release();
-                await ticking;
-                const atWake = await waiting;
-                if (outcome === 'completed') {
-                    expect(atWake.clips).toHaveLength(1);
-                    expect(atWake.clips[0]!.endBeat).toBeCloseTo(9, 6);
-                    expect(atWake.takes).toHaveLength(1);
-                    expect(atWake.takes[0]!.clipId).toBe(atWake.clips[0]!.id);
-                    expect(atWake.buffer).not.toBeNull();
-                    expect(atWake.cached).toBe(atWake.buffer);
-                    expect(atWake.history).toEqual(['commitRecording']);
-                    expect(recordedClips()).toHaveLength(1);
-                    expect(recordedClips()[0]!.endBeat).toBeCloseTo(9, 6);
-                    expect(lane().takes).toHaveLength(1);
-                    expect(lane().takes[0]!.clipId).toBe(recordedClips()[0]!.id);
-                    expect(
-                        undoHistoryStore.value?.past.map((entry) =>
-                            entry.kind === 'action' ? entry.action.type : entry.kind
-                        )
-                    ).toEqual(['commitRecording']);
-                } else if (outcome === 'rejected') {
-                    expect(atWake.buffer).toBeNull();
-                    expect(atWake.history).toHaveLength(0);
-                    expect(hardware.buffer).toBeNull();
-                    expect(undoHistoryStore.value?.past).toHaveLength(0);
-                } else {
-                    expect(schedulerSession.automaticPunch).toBe(successorPunch);
-                    expect(schedulerSession.worker).toBe(successorWorker);
-                    expect(schedulerSession.punchRecordingActive).toBe(true);
-                }
-                expect(transportStore.value?.isRecording).toBe(outcome === 'successor');
-                expect(recordingLifecycle.isClosingRecording()).toBe(false);
-                expect(transportStore.value?.isPlaying).toBe(true);
-            } finally {
-                release();
-                await ticking;
             }
+            expect(hardware.flushes).toBe(1);
+            expect(hardware.finalizedAtFlush).toEqual({ active: [], endBeat: 9 });
+            let closed = false;
+            const waiting = recordingLifecycle.waitUntilRecordingClosed().then(() => {
+                closed = true;
+                const clips = structuredClone(recordedClips());
+                return {
+                    clips,
+                    takes: structuredClone(lane().takes),
+                    buffer: hardware.buffer,
+                    cached: clips[0]?.audioBufferId ? audioBufferCache.get(clips[0].audioBufferId) : undefined,
+                    history: undoHistoryStore.value?.past.map((entry) =>
+                        entry.kind === 'action' ? entry.action.type : entry.kind
+                    ),
+                };
+            });
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            expect(hardware.buffer).toBeNull();
+            expect(closed).toBe(false);
+            await run(gate, waiting);
+        } finally {
+            gate.resolve();
+            await ticking;
         }
-    );
+    }
+
+    it('keeps automatic punch closure pending through completed audio settlement', async () => {
+        await withHeldAutomaticPunch(async (gate, waiting) => {
+            gate.resolve();
+            const atWake = await waiting;
+            expect(atWake.clips).toHaveLength(1);
+            expect(atWake.clips[0]!.endBeat).toBeCloseTo(9, 6);
+            expect(atWake.takes).toHaveLength(1);
+            expect(atWake.takes[0]!.clipId).toBe(atWake.clips[0]!.id);
+            expect(atWake.buffer).not.toBeNull();
+            expect(atWake.cached).toBe(atWake.buffer);
+            expect(atWake.history).toEqual(['commitRecording']);
+            expect(recordedClips()).toHaveLength(1);
+            expect(recordedClips()[0]!.endBeat).toBeCloseTo(9, 6);
+            expect(lane().takes).toHaveLength(1);
+            expect(lane().takes[0]!.clipId).toBe(recordedClips()[0]!.id);
+            expect(
+                undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+            ).toEqual(['commitRecording']);
+            expect(transportStore.value?.isRecording).toBe(false);
+            expect(recordingLifecycle.isClosingRecording()).toBe(false);
+            expect(transportStore.value?.isPlaying).toBe(true);
+        });
+    });
+
+    it('releases automatic punch closure after a rejected audio flush', async () => {
+        await withHeldAutomaticPunch(async (gate, waiting) => {
+            gate.reject(new Error('capture flush failed'));
+            const atWake = await waiting;
+            expect(atWake.buffer).toBeNull();
+            expect(atWake.history).toHaveLength(0);
+            expect(hardware.buffer).toBeNull();
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+            expect(transportStore.value?.isRecording).toBe(false);
+            expect(recordingLifecycle.isClosingRecording()).toBe(false);
+            expect(transportStore.value?.isPlaying).toBe(true);
+        });
+    });
+
+    it('does not let a retired punch close its successor after audio settlement', async () => {
+        await withHeldAutomaticPunch(async (gate, waiting) => {
+            disposePlayheadScheduler();
+            transportStore.set({ ...transportStore.value!, playheadPosition: 8, isPlaying: true, isRecording: false });
+            playheadPositionRef.current = 8;
+            startPlayheadScheduler();
+            await advanceUntil(() => hardware.starts === 2);
+            const successorPunch = schedulerSession.automaticPunch;
+            const successorWorker = schedulerSession.worker;
+            expect(successorPunch).not.toBeNull();
+            expect(schedulerSession.punchRecordingActive).toBe(true);
+            gate.resolve();
+            await waiting;
+            expect(schedulerSession.automaticPunch).toBe(successorPunch);
+            expect(schedulerSession.worker).toBe(successorWorker);
+            expect(schedulerSession.punchRecordingActive).toBe(true);
+            expect(transportStore.value?.isRecording).toBe(true);
+            expect(recordingLifecycle.isClosingRecording()).toBe(false);
+            expect(transportStore.value?.isPlaying).toBe(true);
+        });
+    });
 
     it('places automatic punch first media on its sounded traversal and retains completed-pass PCM', async () => {
         hardware.deferFirstFrame = true;
