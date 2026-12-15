@@ -1,7 +1,6 @@
 import {
     captureAutomergeStorageTransactionScope,
     flushAutomergeStorageWrites,
-    runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { cacheAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
@@ -23,6 +22,7 @@ import { captureSelectionBounceRawAuthority } from './captureSelectionBounceRawA
 import { captureSelectionBounceSource } from './captureSelectionBounceSource';
 import { detectSilentBake } from './detectSilentBake';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
+import { runBounceAutomergeTransaction } from './runBounceAutomergeTransaction';
 import { type MidiClipDataSnapshot, pushSelectionBounceUndo } from './selectionBounceUndo';
 
 type SelectionBounceSplitOp = {
@@ -93,20 +93,6 @@ function bouncedRightContentEntry(clip: Clip, endBeat: number, timeline: TempoTi
     return source ? { ...source, midiOffsetBeats: 0 } : null;
 }
 
-function runBounceWritesTransaction(write: () => void): void {
-    const transaction = runWithAutomergeStorageTransaction(undefined, write);
-    if (transaction.status === 'threw') {
-        transaction.abort();
-        throw transaction.error;
-    }
-    try {
-        transaction.commit();
-    } catch (error) {
-        transaction.abort();
-        throw error;
-    }
-}
-
 function commitBounceSelectionWrites(input: CommitBounceSelectionWritesInput): void {
     if (!input.deferUndoEntry) {
         flushAutomergeStorageWrites();
@@ -142,7 +128,7 @@ function commitBounceSelectionWrites(input: CommitBounceSelectionWritesInput): v
     if (input.deferUndoEntry) {
         applyStoreWrites();
     } else {
-        runBounceWritesTransaction(applyStoreWrites);
+        runBounceAutomergeTransaction(applyStoreWrites);
     }
 
     const midiSnapshotsAfter = new Map<string, MidiClipDataSnapshot>();

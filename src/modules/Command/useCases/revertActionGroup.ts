@@ -7,6 +7,7 @@ import { executeAppAction, type ExecuteAppActionOptions } from './executeAppActi
 import { getLegacyInverseReplayFailure } from './getLegacyInverseReplayFailure';
 import { isAppActionCommittedError } from './isAppActionCommittedError';
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
+import { runCallbackTransition } from './runCallbackTransition';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
 import { UNDO_CONFLICT } from './undoResult';
@@ -29,7 +30,7 @@ function revertEntry(entry: UndoEntry, authorizeFirstHandler?: () => string | nu
 
 async function replayEntryInverse(entry: UndoEntry, authorizeFirstHandler?: () => string | null): Promise<boolean> {
     if (entry.kind === 'callback') {
-        if (entry.undo() === UNDO_CONFLICT) {
+        if (!runCallbackTransition(entry.undo, UNDO_CONFLICT)) {
             throw new AppActionConflictError('callbackUndo', 'Project state has changed');
         }
         return true;

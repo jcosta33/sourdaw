@@ -69,6 +69,7 @@ import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { BOUNCE_SOURCE_CHANGED_MESSAGE } from '../bounceAuthorityConstants';
 import { bounceSelection } from '../bounceSelection';
+import { bounceTrack } from '../bounceTrack';
 import { renderTrackOffline } from '../renderOffline';
 
 beforeEach(() => {
@@ -2053,6 +2054,56 @@ describe('identity-scoped selection bounce/consolidate Undo/Redo (#6308)', () =>
             expect(
                 notifications.some((n) => n.level === 'warning' && n.message.includes('project state has changed'))
             ).toBe(true);
+        }
+    );
+
+    it.each(['bounceSelection', 'consolidateSelection'] as const)(
+        'replays %s -> bounceTrack(replace) -> Undo -> Undo -> Redo -> Redo with synchronous callback transaction commit',
+        async (type) => {
+            const initialTracks = rawTracks();
+            vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+            await executeAppAction({ type, payload: { trackId: 'track-1', startBeat: 2, endBeat: 6 } });
+            flushAutomergeStorageWrites();
+            const afterSelectionBounce = rawTracks();
+
+            const secondPcm = pcmBuffer();
+            secondPcm.getChannelData(0).fill(0.25);
+            vi.mocked(renderTrackOffline).mockResolvedValueOnce(secondPcm);
+            expect(
+                await bounceTrack('track-1', {
+                    includeInserts: false,
+                    includeSends: false,
+                    includeAutomation: false,
+                    normalization: 'off',
+                    tailHandling: 'off',
+                    destination: 'replace',
+                })
+            ).toBe(true);
+            flushAutomergeStorageWrites();
+            const afterTrackBounce = rawTracks();
+            expect(afterTrackBounce[0]!.clips[0]!.id).not.toBe(afterSelectionBounce[0]!.clips[0]!.id);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterSelectionBounce);
+            expect(trackStore.value?.tracks).toEqual(afterSelectionBounce);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(initialTracks);
+            expect(trackStore.value?.tracks).toEqual(initialTracks);
+
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterSelectionBounce);
+            expect(trackStore.value?.tracks).toEqual(afterSelectionBounce);
+
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterTrackBounce);
+            expect(trackStore.value?.tracks).toEqual(afterTrackBounce);
+            expect(undoStore.value?.past).toHaveLength(2);
+            expect(undoStore.value?.future).toHaveLength(0);
         }
     );
 });

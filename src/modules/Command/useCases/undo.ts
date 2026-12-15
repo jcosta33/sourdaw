@@ -16,6 +16,7 @@ import { getLegacyInverseReplayFailure } from './getLegacyInverseReplayFailure';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
+import { runCallbackTransition } from './runCallbackTransition';
 import { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
@@ -96,7 +97,7 @@ async function executeUndo(input: ExecuteUndoInput): Promise<AppliedUndoOutcome>
 
 async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
     if (entry.kind === 'callback') {
-        if (entry.undo() === UNDO_CONFLICT) {
+        if (!runCallbackTransition(entry.undo, UNDO_CONFLICT)) {
             return { status: 'conflict' };
         }
         return { status: 'undone', applied: true };

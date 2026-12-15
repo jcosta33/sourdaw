@@ -1,4 +1,3 @@
-import { runWithAutomergeStorageTransaction } from '#/infra/store/storage/createAutomergeStorage';
 import { pushUndoEntry, REDO_NOT_APPLIED, UNDO_CONFLICT } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity, hasForeignPendingProjectWrites } from '#/modules/CrdtDocument/useCases';
 import { removeMidiClipData, restoreMidiClipData } from '#/modules/MIDI/useCases';
@@ -17,6 +16,7 @@ import {
     type MidiClipObjectIds,
     type SelectionBounceRawAuthority,
 } from './captureSelectionBounceRawAuthority';
+import { runBounceAutomergeTransaction } from './runBounceAutomergeTransaction';
 
 export type { MidiClipDataSnapshot };
 
@@ -119,20 +119,6 @@ function replaceOwnedClips({
     return clips;
 }
 
-function applyTransitionTransaction(write: () => void): void {
-    const transaction = runWithAutomergeStorageTransaction(undefined, write);
-    if (transaction.status === 'threw') {
-        transaction.abort();
-        throw transaction.error;
-    }
-    try {
-        transaction.commit();
-    } catch (error) {
-        transaction.abort();
-        throw error;
-    }
-}
-
 function applySelectionBounceTrackUpdate({
     trackId,
     removeClipIds,
@@ -207,7 +193,7 @@ function commitSelectionBounceReplay({
     removeMidiClipIds: readonly string[];
     hasMidiChanges: boolean;
 }): ReplayAuthority {
-    applyTransitionTransaction(() => {
+    runBounceAutomergeTransaction(() => {
         applySelectionBounceTrackUpdate({ trackId, removeClipIds, insertClips, clipOrder });
         for (const [clipId, snapshot] of midiSnapshots) {
             applyMidiClipDataSnapshot(clipId, snapshot);
