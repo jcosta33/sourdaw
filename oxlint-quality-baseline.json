@@ -11702,11 +11702,6 @@
             "count": 2
         }
     },
-    "src/modules/Command/useCases/createCallbackUndoEntry.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Command/useCases/createExecutionCommandEnvelope.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1

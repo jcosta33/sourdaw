@@ -7,6 +7,8 @@ type CreateCallbackUndoEntryInput = {
     source?: UndoSource;
     /** Audio buffer ids the closures can restore. See `CallbackUndoEntry`. */
     restoresBufferIds?: readonly string[];
+    /** Optional sibling-replay observer hook. See `CallbackUndoEntry`. */
+    prepareSiblingReplay?: () => (() => void) | undefined;
 };
 
 export function createCallbackUndoEntry({
@@ -15,8 +17,9 @@ export function createCallbackUndoEntry({
     redo,
     source = 'manual',
     restoresBufferIds,
+    prepareSiblingReplay,
 }: CreateCallbackUndoEntryInput): CallbackUndoEntry {
-    return {
+    const entry: CallbackUndoEntry = {
         id: `undo-${crypto.randomUUID().slice(0, 8)}`,
         kind: 'callback',
         label,
@@ -24,6 +27,12 @@ export function createCallbackUndoEntry({
         redo,
         timestamp: Date.now(),
         source,
-        ...(restoresBufferIds ? { restoresBufferIds } : {}),
     };
+    if (restoresBufferIds) {
+        entry.restoresBufferIds = restoresBufferIds;
+    }
+    if (prepareSiblingReplay) {
+        entry.prepareSiblingReplay = prepareSiblingReplay;
+    }
+    return entry;
 }

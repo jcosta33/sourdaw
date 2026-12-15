@@ -1847,4 +1847,216 @@ describe('identity-scoped selection bounce/consolidate Undo/Redo (#6308)', () =>
             }
         }
     );
+
+    it.each(['bounceSelection', 'consolidateSelection'] as const)(
+        'replays overlapping %s Bounce1 -> Bounce2 -> Undo -> Undo -> Redo -> Redo cleanly',
+        async (type) => {
+            const initialTracks = rawTracks();
+            vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+            await executeAppAction({ type, payload: { trackId: 'track-1', startBeat: 2, endBeat: 6 } });
+            flushAutomergeStorageWrites();
+            const afterBounce1 = rawTracks();
+            const bounced1Id = afterBounce1[0]!.clips[0]!.id;
+
+            const secondPcm = pcmBuffer();
+            secondPcm.getChannelData(0).fill(0.5);
+            vi.mocked(renderTrackOffline).mockResolvedValueOnce(secondPcm);
+            await executeAppAction({ type, payload: { trackId: 'track-1', startBeat: 2, endBeat: 6 } });
+            flushAutomergeStorageWrites();
+            const afterBounce2 = rawTracks();
+            expect(afterBounce2[0]!.clips[0]!.id).not.toBe(bounced1Id);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterBounce1);
+            expect(trackStore.value?.tracks).toEqual(afterBounce1);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(initialTracks);
+            expect(trackStore.value?.tracks).toEqual(initialTracks);
+
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterBounce1);
+            expect(trackStore.value?.tracks).toEqual(afterBounce1);
+
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterBounce2);
+            expect(trackStore.value?.tracks).toEqual(afterBounce2);
+            expect(undoStore.value?.past).toHaveLength(2);
+            expect(undoStore.value?.future).toHaveLength(0);
+        }
+    );
+
+    it.each(['bounceSelection', 'consolidateSelection'] as const)(
+        'replays %s -> removeClip(bouncedClip) -> Undo -> Undo cleanly',
+        async (type) => {
+            const initialTracks = rawTracks();
+            vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+            await executeAppAction({ type, payload: { trackId: 'track-1', startBeat: 2, endBeat: 6 } });
+            flushAutomergeStorageWrites();
+
+            const afterBounce = rawTracks();
+            const bouncedClipId = afterBounce[0]!.clips[0]!.id;
+
+            await executeAppAction({ type: 'removeClip', payload: { clipId: bouncedClipId } });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()[0]!.clips).toHaveLength(0);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterBounce);
+            expect(trackStore.value?.tracks).toEqual(afterBounce);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(initialTracks);
+            expect(trackStore.value?.tracks).toEqual(initialTracks);
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(2);
+        }
+    );
+
+    it.each(['bounceSelection', 'consolidateSelection'] as const)(
+        'replays spanning MIDI %s -> removeClip(rightClip) -> Undo -> Undo and restores MIDI clip data',
+        async (type) => {
+            const sourceSpan = ClipDummy.create({ id: 'source-span', type: 'midi', startBeat: 1, endBeat: 8 });
+            trackStore.set({
+                tracks: [
+                    {
+                        ...createTrack({ id: 'track-1', name: 'Source', kind: 'midi' }),
+                        clips: [sourceSpan],
+                    },
+                    createTrack({ id: 'peer', name: 'Peer', kind: 'audio' }),
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            setMidiStoreState({
+                notesByClipId: {
+                    'source-span': [
+                        { id: 'n-left', pitch: 60, startBeat: 0.25, duration: 0.5, velocity: 100 },
+                        { id: 'n-right', pitch: 64, startBeat: 5.5, duration: 0.5, velocity: 100 },
+                    ],
+                },
+                ccByClipId: {
+                    'source-span': [
+                        { id: 'cc-left', controller: 1, value: 64, beat: 0.5, channel: 0 },
+                        { id: 'cc-right', controller: 1, value: 96, beat: 5.5, channel: 0 },
+                    ],
+                },
+                pitchBendByClipId: {
+                    'source-span': [
+                        { id: 'pb-left', value: 128, beat: 0.5, channel: 0 },
+                        { id: 'pb-right', value: 256, beat: 5.5, channel: 0 },
+                    ],
+                },
+            });
+            flushAutomergeStorageWrites();
+
+            const beforeTracks = rawTracks();
+            const beforeMidi = rawRootMidi();
+
+            vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+            await executeAppAction({ type, payload: { trackId: 'track-1', startBeat: 2, endBeat: 6 } });
+            flushAutomergeStorageWrites();
+
+            const afterBounceTracks = rawTracks();
+            const afterBounceMidi = rawRootMidi();
+            const rightClipId = afterBounceTracks[0]!.clips.find((clip) => clip.id.startsWith('clip-bsel-'))!.id;
+            expect(afterBounceMidi?.notesByClipId[rightClipId]).toHaveLength(1);
+            expect(afterBounceMidi?.ccByClipId[rightClipId]?.length).toBeGreaterThanOrEqual(1);
+            expect(afterBounceMidi?.pitchBendByClipId[rightClipId]?.length).toBeGreaterThanOrEqual(1);
+
+            await executeAppAction({ type: 'removeClip', payload: { clipId: rightClipId } });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()[0]!.clips.some((clip) => clip.id === rightClipId)).toBe(false);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterBounceTracks);
+            expect(rawRootMidi()).toEqual(afterBounceMidi);
+            expect(trackStore.value?.tracks).toEqual(afterBounceTracks);
+            expect(getMidiStoreState()).toEqual(afterBounceMidi);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(beforeTracks);
+            expect(rawRootMidi()).toEqual(beforeMidi);
+            expect(trackStore.value?.tracks).toEqual(beforeTracks);
+            expect(getMidiStoreState()).toEqual(beforeMidi);
+
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(rawTracks()).toEqual(afterBounceTracks);
+            expect(rawRootMidi()).toEqual(afterBounceMidi);
+        }
+    );
+
+    it.each(['bounceSelection', 'consolidateSelection'] as const)(
+        'still refuses %s Undo on peer same-ID replacement even after an unrelated removeClip -> Undo',
+        async (type) => {
+            const unrelated = ClipDummy.create({
+                id: 'unrelated',
+                trackId: 'peer',
+                startBeat: 10,
+                endBeat: 12,
+                audioOffsetSeconds: 0,
+            });
+            trackStore.set({
+                tracks: [
+                    {
+                        ...createTrack({ id: 'track-1', name: 'Source', kind: 'audio' }),
+                        clips: [ClipDummy.create({ id: 'source', startBeat: 2, endBeat: 6, audioOffsetSeconds: 1 })],
+                    },
+                    {
+                        ...createTrack({ id: 'peer', name: 'Peer', kind: 'audio' }),
+                        clips: [unrelated],
+                    },
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+
+            vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+            await executeAppAction({ type, payload: { trackId: 'track-1', startBeat: 2, endBeat: 6 } });
+            flushAutomergeStorageWrites();
+
+            const bouncedCopy = structuredClone(rawTracks()[0]!.clips[0]!);
+            const originalBouncedObjectId = getObjectId(getCrdtDoc<FullRawRoot>('root')!.tracks!.tracks[0]!.clips[0]!);
+            mutateCrdtDoc<FullRawRoot>({
+                id: 'root',
+                changeFn: (doc) => {
+                    doc.tracks!.tracks[0]!.clips[0] = bouncedCopy;
+                },
+            });
+            const replacedObjectId = getObjectId(getCrdtDoc<FullRawRoot>('root')!.tracks!.tracks[0]!.clips[0]!);
+            expect(replacedObjectId).not.toBe(originalBouncedObjectId);
+
+            await executeAppAction({ type: 'removeClip', payload: { clipId: 'unrelated' } });
+            flushAutomergeStorageWrites();
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+
+            const pastBefore = undoStore.value?.past.slice() ?? [];
+            const expectedTracks = rawTracks();
+            const expectedStore = structuredClone(trackStore.value?.tracks);
+
+            const undoResult = await undo();
+            flushAutomergeStorageWrites();
+
+            expect(undoResult).toEqual({ headConsumed: false });
+            expect(undoStore.value?.past).toEqual(pastBefore);
+            expect(undoStore.value?.future).toHaveLength(1);
+            expect(rawTracks()).toEqual(expectedTracks);
+            expect(trackStore.value?.tracks).toEqual(expectedStore);
+            expect(getObjectId(getCrdtDoc<FullRawRoot>('root')!.tracks!.tracks[0]!.clips[0]!)).toBe(replacedObjectId);
+            expect(
+                notifications.some((n) => n.level === 'warning' && n.message.includes('project state has changed'))
+            ).toBe(true);
+        }
+    );
 });

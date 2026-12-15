@@ -28,6 +28,9 @@ export type CallbackUndoEntry = UndoEntryBase & {
      * queries read this declaration instead of interpreting the closures; an
      * entry without it is treated as restoring no audio. */
     restoresBufferIds?: readonly string[];
+    /** Optional hook invoked around a sibling undo/redo replay so entries that
+     * track raw document identity can observe restorations made by other entries. */
+    prepareSiblingReplay?: () => (() => void) | undefined;
 };
 
 export type UndoEntry = ActionUndoEntry | CallbackUndoEntry;

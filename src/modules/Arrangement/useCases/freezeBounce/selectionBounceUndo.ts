@@ -1,5 +1,6 @@
 import { runWithAutomergeStorageTransaction } from '#/infra/store/storage/createAutomergeStorage';
 import { pushUndoEntry, REDO_NOT_APPLIED, UNDO_CONFLICT } from '#/modules/Command/useCases';
+import { captureProjectRootIdentity, hasForeignPendingProjectWrites } from '#/modules/CrdtDocument/useCases';
 import { removeMidiClipData, restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -13,6 +14,7 @@ import {
 } from './canReplaySelectionBounceTransition';
 import {
     captureSelectionBounceRawAuthority,
+    type MidiClipObjectIds,
     type SelectionBounceRawAuthority,
 } from './captureSelectionBounceRawAuthority';
 
@@ -313,6 +315,147 @@ function createRedoCallback(context: SelectionBounceReplayContext): () => unknow
     };
 }
 
+const MIDI_SLOT_MAPPINGS = [
+    ['notes', 'notes'],
+    ['cc', 'controlChanges'],
+    ['pitchBend', 'pitchBends'],
+] as const;
+
+function shouldRebindObjectId(beforeId: string | null, expectedId: string | null, afterId: string | null): boolean {
+    return (
+        expectedId !== null &&
+        (beforeId === null || beforeId === expectedId) &&
+        afterId !== null &&
+        afterId !== beforeId
+    );
+}
+
+function rebindClipAuthority(
+    authority: ReplayAuthority,
+    expectedClips: readonly Clip[],
+    before: SelectionBounceRawAuthority,
+    after: SelectionBounceRawAuthority
+): void {
+    for (const clip of expectedClips) {
+        const expectedId = authority.clipObjectIds.get(clip.id) ?? null;
+        const beforeId = before.clipObjectIds.get(clip.id) ?? null;
+        const afterId = after.clipObjectIds.get(clip.id) ?? null;
+        if (afterId !== null && shouldRebindObjectId(beforeId, expectedId, afterId)) {
+            authority.clipObjectIds.set(clip.id, afterId);
+        }
+    }
+}
+
+function rebindMidiClipSlots(
+    expectedMidi: MidiClipObjectIds,
+    expectedSnapshot: MidiClipDataSnapshot,
+    beforeMidi: MidiClipObjectIds | undefined,
+    afterMidi: MidiClipObjectIds | undefined
+): void {
+    for (const [slotKey, snapshotKey] of MIDI_SLOT_MAPPINGS) {
+        if (expectedSnapshot[snapshotKey] === null) {
+            continue;
+        }
+        const afterSlotId = afterMidi?.[slotKey] ?? null;
+        if (
+            afterSlotId !== null &&
+            shouldRebindObjectId(beforeMidi?.[slotKey] ?? null, expectedMidi[slotKey], afterSlotId)
+        ) {
+            expectedMidi[slotKey] = afterSlotId;
+        }
+    }
+}
+
+function rebindMidiAuthority(
+    authority: ReplayAuthority,
+    expectedMidiSnapshots: ReadonlyMap<string, MidiClipDataSnapshot>,
+    before: SelectionBounceRawAuthority,
+    after: SelectionBounceRawAuthority
+): void {
+    for (const [clipId, expectedSnapshot] of expectedMidiSnapshots) {
+        const expectedMidi = authority.midiObjectIds.get(clipId);
+        if (!expectedMidi) {
+            continue;
+        }
+        rebindMidiClipSlots(
+            expectedMidi,
+            expectedSnapshot,
+            before.midiObjectIds.get(clipId),
+            after.midiObjectIds.get(clipId)
+        );
+    }
+}
+
+function rebindAuthority({
+    authority,
+    expectedClips,
+    expectedMidiSnapshots,
+    before,
+    after,
+}: {
+    authority: ReplayAuthority;
+    expectedClips: readonly Clip[];
+    expectedMidiSnapshots: ReadonlyMap<string, MidiClipDataSnapshot>;
+    before: SelectionBounceRawAuthority;
+    after: SelectionBounceRawAuthority;
+}): void {
+    rebindClipAuthority(authority, expectedClips, before, after);
+    rebindMidiAuthority(authority, expectedMidiSnapshots, before, after);
+}
+
+function createSiblingReplayObserver(context: SelectionBounceReplayContext): () => (() => void) | undefined {
+    const ownedClips = [...context.beforeOwnedClips, ...context.afterOwnedClips];
+    const midiClipIds: string[] = [];
+    if (context.hasMidiChanges) {
+        midiClipIds.push(...new Set([...context.midiSnapshotsBefore.keys(), ...context.midiSnapshotsAfter.keys()]));
+    }
+    function capture(): SelectionBounceRawAuthority {
+        return captureSelectionBounceRawAuthority({
+            trackId: context.trackId,
+            clips: ownedClips,
+            midiClipIds,
+        });
+    }
+
+    return () => {
+        if (context.trackObjectId === null || captureProjectRootIdentity() !== context.rootIdentity) {
+            return undefined;
+        }
+        const before = capture();
+        return () => {
+            if (captureProjectRootIdentity() !== context.rootIdentity || hasForeignPendingProjectWrites()) {
+                return;
+            }
+            const after = capture();
+            if (after.trackObjectId === null) {
+                return;
+            }
+            if (after.trackObjectId !== before.trackObjectId) {
+                if (before.trackObjectId !== null && before.trackObjectId !== context.trackObjectId) {
+                    return;
+                }
+                context.trackObjectId = after.trackObjectId;
+            } else if (after.trackObjectId !== context.trackObjectId) {
+                return;
+            }
+            rebindAuthority({
+                authority: context.beforeAuthority,
+                expectedClips: context.beforeOwnedClips,
+                expectedMidiSnapshots: context.midiSnapshotsBefore,
+                before,
+                after,
+            });
+            rebindAuthority({
+                authority: context.afterAuthority,
+                expectedClips: context.afterOwnedClips,
+                expectedMidiSnapshots: context.midiSnapshotsAfter,
+                before,
+                after,
+            });
+        };
+    };
+}
+
 export function pushSelectionBounceUndo({
     trackId,
     targetTrackKind,
@@ -364,5 +507,8 @@ export function pushSelectionBounceUndo({
         }),
     };
 
-    pushUndoEntry(UNDO_LABEL, createUndoCallback(context), createRedoCallback(context), { restoresBufferIds });
+    pushUndoEntry(UNDO_LABEL, createUndoCallback(context), createRedoCallback(context), {
+        restoresBufferIds,
+        prepareSiblingReplay: createSiblingReplayObserver(context),
+    });
 }
