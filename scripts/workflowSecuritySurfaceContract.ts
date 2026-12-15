@@ -38,6 +38,7 @@ export const JOB_PERMISSION_PINS: JobPins<Readonly<Record<string, string>>> = {
 // condition, or `secrets: inherit` into a reusable workflow — hands a credential
 // to code that never needed one, and on a pull-request trigger to the head's code.
 export const SECRET_REFERENCE_PINS: JobPins<readonly string[]> = {
+    'project-fields.yml': { reconcile: ['SOURDAW_PROJECTS_TOKEN'] },
     'nightly-evidence-report.yml': { validate: ['GITHUB_TOKEN'], publish: ['GITHUB_TOKEN'] },
     'health-gates.yml': { scope: ['GITHUB_TOKEN'] },
     'nightly.yml': {
@@ -71,6 +72,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         'deploy-web': ['Checkout the validated revision'],
         'nightly-report': ['Checkout'],
     },
+    'project-fields.yml': { reconcile: ['Checkout trusted main'] },
     'quantum-measurements.yml': { measure: ['Checkout source head'] },
     'validation.yml': {
         unit: ['Checkout'],

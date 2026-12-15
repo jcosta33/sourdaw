@@ -73,6 +73,8 @@ Use the [author brief](#author-brief) and satisfy the native PR requirements in 
 
 ### d. Publish
 
+For an advisory queue snapshot before publishing, see [publication pacing](references/delivery-checks.md#publication-pacing).
+
 From the primary, run `pnpm lane:publish <issue | --lane <absolute-path>>`. A new PR requires
 `--summary "<what changed and why>"` and `--test "<how to verify and what to expect>"`.
 Use `--lane` to disambiguate lanes for an issue. Use `--relates` for a slice that leaves its issue
@@ -186,7 +188,9 @@ that part and the concrete limitation, and continue with the feasible checks. A 
 or a written test plan alone does not establish a manual result.
 
 If a check reveals a defect in the change, hold delivery and return to review and repair.
-Repeat manual validation after the revised head passes review.
+For a blocker on the approved head, use the same-head follow-up in
+[review records](references/review-records.md#review-bundles-and-publication). Repeat manual
+validation after the revised head passes review.
 
 #### Deliver the approved head
 

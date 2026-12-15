@@ -57,8 +57,6 @@ function statedLinearGain(payload: { gain?: number }): number {
     return payload.gain;
 }
 
-type CrdtStoresModule = typeof import('#/modules/CrdtDocument/stores');
-type SetSemanticContextInput = Parameters<CrdtStoresModule['setSemanticContext']>[0];
 type CommitUndoEntryModule = typeof import('../commitUndoEntry');
 type CommitUndoEntryInput = Parameters<CommitUndoEntryModule['commitUndoEntry']>[0];
 type SetEditingToolAction = Extract<AppAction, { type: 'setEditingTool' }>;
@@ -142,8 +140,6 @@ const mocks = vi.hoisted(() => ({
         debug: vi.fn<Logger['debug']>(),
         setWriters: vi.fn<Logger['setWriters']>(),
     } satisfies Logger,
-    setSemanticContext: vi.fn<(ctx: SetSemanticContextInput) => void>(),
-    clearSemanticContext: vi.fn<() => void>(),
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(),
     markActionHistoryMetadataReverted:
         vi.fn<(input: { entryId: string; expectedFingerprint: string }) => { status: 'marked' | 'unavailable' }>(),
@@ -154,12 +150,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({ logger: mocks.logger }));
-
-vi.mock('#/modules/CrdtDocument/stores', async (importOriginal) => ({
-    ...(await importOriginal<CrdtStoresModule>()),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
-}));
 
 vi.mock('../actionHistoryMetadataPort', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../actionHistoryMetadataPort')>()),
@@ -646,7 +636,6 @@ describe('executeAppAction', () => {
             signal: undefined,
             onDeferredEffectAttempt: undefined,
         });
-        expect(mocks.setSemanticContext).toHaveBeenCalledWith(expect.objectContaining({ message: 'Mock Label' }));
         expect(mocks.commitUndoEntry).toHaveBeenCalled();
         expect(mocks.recordActionHistoryMetadata).toHaveBeenCalled();
     });
@@ -734,8 +723,6 @@ describe('executeAppAction', () => {
             onDeferredEffectAttempt: undefined,
         });
         expect(handler.describe).not.toHaveBeenCalled();
-        expect(mocks.setSemanticContext).not.toHaveBeenCalled();
-        expect(mocks.clearSemanticContext).not.toHaveBeenCalled();
         expect(mocks.recordAction).not.toHaveBeenCalled();
         expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
         expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
@@ -887,7 +874,6 @@ describe('executeAppAction', () => {
 
         expect(handler.describe).not.toHaveBeenCalled();
         expect(handler.execute).not.toHaveBeenCalled();
-        expect(mocks.setSemanticContext).not.toHaveBeenCalled();
         expect(mocks.recordAction).not.toHaveBeenCalled();
         expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
         expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
@@ -904,7 +890,6 @@ describe('executeAppAction', () => {
 
         expect(handler.describe).toHaveBeenCalledOnce();
         expect(handler.execute).toHaveBeenCalledOnce();
-        expect(mocks.clearSemanticContext).toHaveBeenCalledOnce();
         expect(mocks.recordAction).not.toHaveBeenCalled();
         expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
         expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
@@ -1384,7 +1369,6 @@ describe('executeAppAction', () => {
         }
         expect(reported_error.message).toContain(action.type);
         expect(reported_error.cause).toBe(cause);
-        expect(mocks.clearSemanticContext).toHaveBeenCalledOnce();
         expect(mocks.recordAction).not.toHaveBeenCalled();
         expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
         expect(mocks.commitUndoEntry).not.toHaveBeenCalled();

@@ -83,6 +83,12 @@ locally at other lanes' expense.
   checks locally; inspect the pull request's CI results as their verification evidence.
 - Run repository commands sequentially within your lane. Other lanes may validate concurrently only
   when the guard admits them.
+- Before `node_modules` exists in a fresh or pruned lane, `pnpm guard` fails `verifyDepsBeforeRun`
+  with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` before the guard can start. Run the guard directly with
+  Node: `node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile`
+  (drop `--offline` if the local pnpm store lacks a package, keeping `--frozen-lockfile`). If an
+  install leaves a guard-failure receipt while `node_modules` is still absent, recover with
+  `node scripts/resourceGuard.ts --recover`.
 - `package.json` scripts are plain, standard commands. In agent sessions, wrap compute-heavy runs
   (tests, builds, Cargo, Playwright, WASM, measurements) with
   `pnpm guard --profile <focused|broad|extended> [--max-rss-mib <estimate>] [--require-target] --
@@ -103,20 +109,21 @@ locally at other lanes' expense.
 
 ## Checks
 
-| Need                                                                                     | Command or evidence                                                          |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Focused tests                                                                            | `pnpm guard --profile focused -- pnpm test:run <changed-spec>`               |
-| Focused E2E diagnostic                                                                   | `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         |
-| Focused format                                                                           | `pnpm format <changed-files>`                                                |
-| Focused Rust tests                                                                       | `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` |
-| Focused Rust format                                                                      | `pnpm cargo:fmt --package <crate>`                                           |
-| Broad unit/Rust suites, lint, types, builds, boundaries, barrel mocks, release inventory | Pull request CI                                                              |
-| Generate one affected WASM package                                                       | `pnpm guard --profile broad -- pnpm <that package's wasm:* script>`          |
-| Rewrite WASM manifest after generation                                                   | `pnpm wasm:manifest`                                                         |
-| Verify generated WASM surface                                                            | `pnpm wasm:verify` after generation                                          |
-| Restamp the wasm surface                                                                 | `pnpm release:restamp:wasm`                                                  |
-| Restamp a tracked set                                                                    | `pnpm release:restamp:tracked-set`                                           |
-| Restamp a dependency bump                                                                | `pnpm release:restamp`                                                       |
+| Need                                                                                     | Command or evidence                                                                           |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| First lane install (before `node_modules` exists)                                        | `node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile` |
+| Focused tests                                                                            | `pnpm guard --profile focused -- pnpm test:run <changed-spec>`                                |
+| Focused E2E diagnostic                                                                   | `pnpm guard --profile broad -- pnpm test:e2e <spec>`                                          |
+| Focused format                                                                           | `pnpm format <changed-files>`                                                                 |
+| Focused Rust tests                                                                       | `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>`                  |
+| Focused Rust format                                                                      | `pnpm cargo:fmt --package <crate>`                                                            |
+| Broad unit/Rust suites, lint, types, builds, boundaries, barrel mocks, release inventory | Pull request CI                                                                               |
+| Generate one affected WASM package                                                       | `pnpm guard --profile broad -- pnpm <that package's wasm:* script>`                           |
+| Rewrite WASM manifest after generation                                                   | `pnpm wasm:manifest`                                                                          |
+| Verify generated WASM surface                                                            | `pnpm wasm:verify` after generation                                                           |
+| Restamp the wasm surface                                                                 | `pnpm release:restamp:wasm`                                                                   |
+| Restamp a tracked set                                                                    | `pnpm release:restamp:tracked-set`                                                            |
+| Restamp a dependency bump                                                                | `pnpm release:restamp`                                                                        |
 
 `pnpm release:restamp:tracked-set` rewrites only the content-pinned Grand Boule boundaries: the admitted DSP source and ADR 0036.
 
@@ -276,8 +283,12 @@ narration, inventories, check-status links, role announcements, hash footers, an
 provenance. Disclose material failed, skipped, or incomplete verification in approvals,
 delivery summaries, and closing comments. Skip closing comments that only repeat merged state.
 
-When the review freeze refuses fresh publication, respin the change as one consolidated PR and use
-`pr:supersede` after its replacement merges. Repairs and confirmations remain available. For an owner-released obsolete
+Reaching the review-round escalation threshold (`REVIEW_ROUND_FREEZE_THRESHOLD`, ten reviewer
+`REQUEST_CHANGES` rounds) emits an advisory warning in `review:prepare`, `review:repair`, and
+`review:publish` without blocking further reviews. Do not silently respin or open a replacement PR
+to bypass the threshold. Explain what is going wrong on the pull request to the user and ask the
+user to decide whether further review rounds are allowed, or whether to respin the change as one
+consolidated PR and use `pr:supersede` after its replacement merges. Repairs and confirmations remain available. For an owner-released obsolete
 PR without a truthful merged replacement, use `pr:retire` with its required retirement record.
 For defects reaching `main`, fix or hand off under [Ownership](#ownership), trace the introducing
 PR and missing, mis-tiered, or mis-prompted stance, and record the escape in every standing stance

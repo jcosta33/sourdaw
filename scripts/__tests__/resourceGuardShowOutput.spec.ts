@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 
@@ -18,7 +18,7 @@ function fixtureRoot(label: string): string {
 }
 
 const abundantMemoryBytes = 128 * 1024 ** 3;
-const enforcementAdmissionRoot = fixtureRoot('enforcement');
+const enforcementAdmissionRoot = realpathSync(fixtureRoot('enforcement'));
 
 afterAll(() => rmSync(enforcementAdmissionRoot, { recursive: true, force: true }));
 
@@ -179,12 +179,17 @@ describe('resource guard --show-output', () => {
             profile: cli.profile,
             showOutput: cli.showOutput,
             availableMemoryBytes: abundantMemoryBytes,
+            storageRoot: join(enforcementAdmissionRoot, 'storage'),
+            storageHost: { fileState: () => 'dead' },
         });
 
         expect(result.code).toBe(0);
         expect(result.omittedBytes).toBe(0);
-        expect(result.output.startsWith('LINE 1\n')).toBe(true);
-        expect(result.output).toContain(`LINE ${oversizedStdoutLineCount}`);
+        const expectedOutput = Array.from(
+            { length: oversizedStdoutLineCount },
+            (_, index) => `LINE ${index + 1}\n`
+        ).join('');
+        expect(result.output).toBe(expectedOutput);
     });
 
     it('emits the full child stdout on success when showOutput is set', () => {

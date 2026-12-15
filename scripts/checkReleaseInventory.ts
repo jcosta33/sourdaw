@@ -32,6 +32,7 @@ import { checkElectronRuntimeProvenance, electronReleaseInventoryContract } from
 import { checkLevainProvenance } from './checkLevainProvenance.ts';
 import { checkLgplRuntimeProvenance } from './checkLgplRuntimeProvenance.ts';
 import { checkProjectLicense } from './checkProjectLicense.ts';
+import { checkPublicAudioWorklets } from './checkPublicAudioWorklets.ts';
 import { licenceInputDigest, type LicenceInputProjection } from './dependencyLicenseInputProjection.ts';
 import { DEPENDENCY_LICENSE_REPORT_PATH } from './dependencyLicenseReport.ts';
 import {
@@ -798,8 +799,6 @@ function trackedSetSha256(
     return trackedFilesSha256(root, files, readFile, budget);
 }
 
-export const AUDIO_WORKLET_SOURCES = ['public/audio/worklets/sidechain-compressor-processor.js'] as const;
-
 const PUBLIC_WASM_ROOT = 'public/wasm';
 const WASM_MANIFEST_PATH = `${PUBLIC_WASM_ROOT}/manifest.json`;
 const AUDIO_ENGINE_WASM_MIRROR_ROOT = 'src/modules/AudioEngine/wasm';
@@ -1476,12 +1475,13 @@ export function assertWholeEngineQuantumCapability(root: string): void {
 }
 
 export function audioWorkletReleaseInventoryContract(root: string): SurfaceContract {
+    const sources = checkPublicAudioWorklets(root);
     return {
         kind: 'project-source',
-        paths: [...AUDIO_WORKLET_SOURCES],
-        sources: [...AUDIO_WORKLET_SOURCES],
+        paths: [...sources],
+        sources: [...sources],
         revisions: ['not-applicable:direct-project-source'],
-        digests: AUDIO_WORKLET_SOURCES.map((path) => `sha256:${fileSha256(resolve(root, path))}:${path}`),
+        digests: sources.map((path) => `sha256:${fileSha256(resolve(root, path))}:${path}`),
         licenses: ['Apache-2.0'],
     };
 }

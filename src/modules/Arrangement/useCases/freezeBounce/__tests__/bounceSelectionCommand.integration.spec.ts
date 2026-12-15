@@ -29,7 +29,7 @@ import {
     undo,
     redo,
 } from '#/modules/Command/useCases';
-import { actionHistoryStore, getSemanticContext } from '#/modules/CrdtDocument/stores';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -82,7 +82,7 @@ registerSupportingServicePorts();
 const notifications: NotifyPayload[] = [];
 let publicationFault: 'none' | 'before' | 'after' | 'late-source' = 'none';
 let publicationFaultCalls = 0;
-let offlineAllocations = 0;
+let audioBufferAllocations = 0;
 
 type RawRoot = { tracks?: { tracks: Track[] } };
 function updateFixtureTrack(tracks: Track[], id: string, update: (track: Track) => Track): Track[] {
@@ -137,18 +137,11 @@ beforeEach(() => {
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     publicationFault = 'none';
     publicationFaultCalls = 0;
-    offlineAllocations = 0;
-    vi.stubGlobal(
-        'OfflineAudioContext',
-        class {
-            constructor() {
-                offlineAllocations++;
-            }
-            createBuffer(_channels: number, length: number, rate: number) {
-                return pcmBuffer(length, rate, false);
-            }
-        }
-    );
+    audioBufferAllocations = 0;
+    vi.stubGlobal('AudioBuffer', function ({ length, sampleRate }: AudioBufferOptions) {
+        audioBufferAllocations++;
+        return pcmBuffer(length, sampleRate, false);
+    });
     notifications.length = 0;
     setNotificationEventBus({
         emit: async (event, payload) => {
@@ -170,7 +163,6 @@ beforeEach(() => {
             return doc ? getHeads(doc) : undefined;
         },
         hasDoc: (id) => getCrdtDoc(id) !== undefined,
-        getSemanticMessage: () => getSemanticContext()?.message,
         mutateDoc: ({ docId, changeFn, beforeChange, changedKeys, message, snapshotTransaction }) => {
             if (publicationFault !== 'none') {
                 publicationFaultCalls++;
@@ -499,7 +491,7 @@ describe('selection render admission through typed commands', () => {
         ]);
         expect(rawTracks()).toEqual(before);
         expect(captureClipPitchAnalysis('source')).toEqual(analysis);
-        expect(offlineAllocations).toBe(0);
+        expect(audioBufferAllocations).toBe(0);
         expect(cache).not.toHaveBeenCalled();
         expect(undoStore.value?.past).toHaveLength(0);
     });
