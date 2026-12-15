@@ -2005,12 +2005,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const projectCommitLocalState = (authorityValue: TData | null, localValue: TData | null): TData | null => {
-        if (
-            !preserveLocalRuntimeStateOnRecompute ||
-            !projectCommittedLocalState ||
-            authorityValue === null ||
-            localValue === null
-        ) {
+        if (!projectCommittedLocalState || authorityValue === null || localValue === null) {
             return authorityValue;
         }
         return projectCommittedLocalState({ authorityValue, localValue });

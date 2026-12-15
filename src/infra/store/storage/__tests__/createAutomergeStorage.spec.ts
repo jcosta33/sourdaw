@@ -1003,7 +1003,7 @@ describe('createAutomergeStorage', () => {
         tx2.commit();
 
         expect(doc.state).toEqual({ count: 1, other: 10 });
-        expect(storage.get()).toEqual({ count: 2, other: 10, localTag: 'from-crdt' });
+        expect(storage.get()).toEqual({ count: 2, other: 10, localTag: 'tx1-local' });
 
         tx1.abort();
         expect(storage.get()).toEqual({ count: 1, other: 10, localTag: 'tx1-local' });
