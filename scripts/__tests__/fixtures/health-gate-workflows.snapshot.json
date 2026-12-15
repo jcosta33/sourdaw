@@ -39,7 +39,7 @@
         "name": "Plan required checks",
         "if": "github.event.pull_request.draft == false",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 10,
+        "timeout-minutes": 32,
         "permissions": {
           "contents": "read",
           "pull-requests": "read",
@@ -56,7 +56,12 @@
         "steps": [
           {
             "name": "Checkout",
+            "timeout-minutes": 5,
             "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "env": {
+              "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+              "GIT_HTTP_LOW_SPEED_TIME": "60"
+            },
             "with": {
               "fetch-depth": 0,
               "persist-credentials": false
@@ -64,10 +69,12 @@
           },
           {
             "name": "Enable Corepack",
+            "timeout-minutes": 1,
             "run": "corepack enable"
           },
           {
             "name": "Set up pnpm",
+            "timeout-minutes": 5,
             "uses": "./.github/actions/setup-pnpm",
             "with": {
               "package_json_file": "package.json"
@@ -85,11 +92,22 @@
           },
           {
             "name": "Install dependencies",
+            "timeout-minutes": 5,
             "run": "pnpm install --frozen-lockfile --ignore-scripts"
+          },
+          {
+            "name": "Check changed files early",
+            "timeout-minutes": 2,
+            "env": {
+              "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+              "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
+            },
+            "run": "node scripts/prChangedFilePreflight.ts"
           },
           {
             "name": "Fetch coverage map",
             "id": "coverage_map",
+            "timeout-minutes": 2,
             "env": {
               "GH_TOKEN": "${{ github.token }}",
               "E2E_COVERAGE_MAP": "${{ runner.temp }}/e2e-coverage-map.json"
@@ -99,6 +117,7 @@
           {
             "name": "Plan affected checks",
             "id": "plan",
+            "timeout-minutes": 3,
             "env": {
               "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
               "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
@@ -110,6 +129,7 @@
           {
             "name": "Upload scope manifest",
             "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "timeout-minutes": 2,
             "with": {
               "name": "pr-validation-scope",
               "path": "pr-validation-scope.json",
@@ -389,6 +409,7 @@
           {
             "name": "Upload blob report",
             "if": "${{ !cancelled() }}",
+            "timeout-minutes": 7,
             "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
             "with": {
               "name": "e2e-blob-${{ matrix.id }}",
@@ -618,7 +639,7 @@
       "decide": {
         "name": "Decide scope",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 5,
+        "timeout-minutes": 10,
         "outputs": {
           "heavy": "${{ steps.scope.outputs.heavy }}",
           "rust": "${{ steps.scope.outputs.rust }}",
@@ -632,6 +653,7 @@
           {
             "name": "Filter changed paths",
             "id": "filter",
+            "timeout-minutes": 2,
             "continue-on-error": true,
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
@@ -641,12 +663,14 @@
           },
           {
             "name": "Wait before retrying the changed-paths filter",
+            "timeout-minutes": 2,
             "if": "steps.filter.outcome == 'failure'",
             "run": "sleep 60"
           },
           {
             "name": "Retry changed-paths filter after a transient API failure",
             "id": "filter-retry",
+            "timeout-minutes": 2,
             "if": "steps.filter.outcome == 'failure'",
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
@@ -657,6 +681,7 @@
           {
             "name": "Resolve scope",
             "id": "scope",
+            "timeout-minutes": 1,
             "env": {
               "EVENT": "${{ github.event_name }}",
               "BROWSER": "${{ inputs.browser }}",
@@ -3869,6 +3894,7 @@
           "scripts/electronRuntimeContract.ts",
           "scripts/flipElectronFuses.ts",
           "scripts/installHarnessPlugin.ts",
+          "scripts/nsisDefaultLifecycle.ts",
           "scripts/packagedAppSession.ts",
           "scripts/packagedLegalPayload.ts",
           "scripts/packagedRuntimeObservation.ts",
@@ -3966,6 +3992,15 @@
               "CSC_FOR_PULL_REQUEST": "${{ runner.os == 'macOS' && 'true' || 'false' }}"
             },
             "run": "pnpm desktop:build"
+          },
+          {
+            "name": "Verify default Windows NSIS install and uninstall",
+            "if": "runner.os == 'Windows' && matrix.format == 'nsis'",
+            "env": {
+              "SOURDAW_NSIS_DEFAULT_LIFECYCLE": "hosted-package-smoke"
+            },
+            "shell": "bash",
+            "run": "node --input-type=module - \"$RUNNER_TEMP/desktop-package-smoke\" <<'NODE'\nimport assert from 'node:assert/strict';\nimport { spawnSync } from 'node:child_process';\nimport { runDefaultNsisSmoke } from './scripts/nsisDefaultLifecycle.ts';\nconst run = (binary, args) => {\n  const result = spawnSync(binary, args, { stdio: 'inherit', timeout: 300000, shell: false });\n  if (result.error) throw result.error;\n  assert.equal(result.status, 0, 'NSIS process failed');\n};\nawait runDefaultNsisSmoke(process.argv[2], {\n  install: (candidate) => run(candidate, ['/S']),\n  uninstall: (uninstaller) => run(uninstaller, ['/currentuser', '/S']),\n});\nNODE\n"
           },
           {
             "name": "Launch the macOS DMG or installed Windows package and scan the fixture",
