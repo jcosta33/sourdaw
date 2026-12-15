@@ -162,20 +162,26 @@ async function getJson(
     overallSignal: AbortSignal,
     requestMs: number
 ): Promise<unknown> {
-    return await withRequestTimeout(overallSignal, requestMs, `GET ${new URL(url).pathname}`, async (signal) => {
-        const response = await dependencies.fetch(url, {
-            headers: {
-                Accept: 'application/vnd.github+json',
-                Authorization: `Bearer ${token}`,
-                'X-GitHub-Api-Version': API_VERSION,
-            },
-            signal,
-        });
-        if (!response.ok) {
-            throw new Error(`GET ${new URL(url).pathname} answered ${response.status}`);
+    return await withRequestTimeout(
+        overallSignal,
+        requestMs,
+        `GET ${new URL(url).pathname}`,
+        async (signal): Promise<unknown> => {
+            const response = await dependencies.fetch(url, {
+                headers: {
+                    Accept: 'application/vnd.github+json',
+                    Authorization: `Bearer ${token}`,
+                    'X-GitHub-Api-Version': API_VERSION,
+                },
+                signal,
+            });
+            if (!response.ok) {
+                throw new Error(`GET ${new URL(url).pathname} answered ${response.status}`);
+            }
+            const payload: unknown = await response.json();
+            return payload;
         }
-        return response.json();
-    });
+    );
 }
 
 async function download(

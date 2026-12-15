@@ -93,13 +93,17 @@ function harness(
     };
 }
 
+function abortReasonError(signal: AbortSignal): Error {
+    return signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? 'aborted'));
+}
+
 function stallUntilAborted(signal: AbortSignal): Promise<Response> {
     return new Promise((_resolve, reject) => {
         if (signal.aborted) {
-            reject(signal.reason);
+            reject(abortReasonError(signal));
             return;
         }
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        signal.addEventListener('abort', () => reject(abortReasonError(signal)), { once: true });
     });
 }
 
@@ -288,10 +292,12 @@ describe('nightly coverage map retrieval', () => {
                     new ReadableStream({
                         start(controller) {
                             if (signal.aborted) {
-                                controller.error(signal.reason);
+                                controller.error(abortReasonError(signal));
                                 return;
                             }
-                            signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+                            signal.addEventListener('abort', () => controller.error(abortReasonError(signal)), {
+                                once: true,
+                            });
                         },
                     })
                 ),
