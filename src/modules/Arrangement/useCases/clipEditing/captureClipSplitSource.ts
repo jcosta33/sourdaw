@@ -97,6 +97,16 @@ function readAuthoritativeSplitPrefix(root: Root, priorActions: readonly AppActi
     });
 }
 
+function prefixTakeLanesMatchPlan(prefixTakeLanes: readonly unknown[], plan: PreparedClipSplit): boolean {
+    if (plan.sourceTakeLanes === undefined) {
+        return true;
+    }
+    return valuesEqual(
+        prefixTakeLanes.filter((lane) => isRecord(lane) && lane.trackId === plan.previous.trackId),
+        plan.sourceTakeLanes
+    );
+}
+
 function matchesAuthoritativeSplitPrefix(
     root: Root,
     plan: PreparedClipSplit,
@@ -115,7 +125,8 @@ function matchesAuthoritativeSplitPrefix(
         valuesEqual(clipSplitSource.fields(current.clip), clipSplitSource.fields(plan.previous.leftClip)) &&
         !prefix.clips.some((row) => row.clip.id === plan.rightClipId) &&
         valuesEqual(prefix.clock, clock) &&
-        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes)
+        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes) &&
+        prefixTakeLanesMatchPlan(prefix.takeLanes, plan)
     );
 }
 

@@ -279,6 +279,27 @@ function automationPlanTouchesOnlySelected(
     );
 }
 
+function clipSatellitesTouchesOnlySelected(clipSatellitesPlan: unknown, selectedClipIds: ReadonlySet<string>): boolean {
+    if (clipSatellitesPlan === null) {
+        return true;
+    }
+    const plan = unwrapOwnerPlan(clipSatellitesPlan);
+    if (
+        !plan ||
+        !isRecord(plan.expected) ||
+        !isRecord(plan.replacement) ||
+        !Array.isArray(plan.expected.entries) ||
+        !Array.isArray(plan.replacement.entries)
+    ) {
+        return false;
+    }
+    const entriesTouchOnlySelected = (entries: readonly unknown[]) =>
+        entries.every(
+            (entry) => isRecord(entry) && typeof entry.clipId === 'string' && selectedClipIds.has(entry.clipId)
+        );
+    return entriesTouchOnlySelected(plan.expected.entries) && entriesTouchOnlySelected(plan.replacement.entries);
+}
+
 function mapClipIdByTakeId(takes: readonly unknown[]): Map<string, string> {
     const clipIdByTakeId = new Map<string, string>();
     for (const take of takes) {
@@ -464,6 +485,7 @@ export function selectedRangeTouchesOnlyTrackIds(
     return (
         midiPlanTouchesOnlySelected(inversePlan.midi, selectedClipIds) &&
         automationPlanTouchesOnlySelected(inversePlan.automation, selectedTrackIds, selectedClipIds) &&
+        clipSatellitesTouchesOnlySelected(inversePlan.clipSatellites, selectedClipIds) &&
         takeLanesTouchesOnlySelected(inversePlan.takeLanes, selectedTrackIds, selectedClipIds)
     );
 }

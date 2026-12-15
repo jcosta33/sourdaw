@@ -2215,10 +2215,120 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             expect(undoStore.value?.past).toEqual([]);
         }
 
+        // 3d. Tampered clipSatellites: entry targeting unselected 'peer-clip'
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const satPlan = unwrapNodePlan(inversePlan.clipSatellites);
+            type SatEntry = { clipId: string; gainEnvelope: { clipId: string } | null };
+            const expectedState = satPlan.expected as { entries: SatEntry[] };
+            const replacementState = satPlan.replacement as { entries: SatEntry[] };
+            for (const entry of [expectedState.entries[0]!, replacementState.entries[0]!]) {
+                entry.clipId = 'peer-clip';
+                if (entry.gainEnvelope) {
+                    entry.gainEnvelope.clipId = 'peer-clip';
+                }
+            }
+            inversePlan.clipSatellites = rewrapNodePlan(inversePlan.clipSatellites, satPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
         // 4. Control: untampered entry with active midi, automation, and takeLanes.retiredLanes still hydrates
         sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
         projectCrdtToStores({ resetProjections: true });
         hydrateProductionContracts();
         expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('persists selected-track deleteTimeRange over a spanning clip carrying gainEnvelope and warpState across CRDT save/load and reload', async () => {
+        hydrateProductionContracts();
+        const spanning = ClipDummy.create({
+            id: 'span-sat',
+            trackId: 'track-1',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 10,
+            audioBufferId: 'span-buffer',
+        });
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [spanning] }),
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({
+            envelopes: {
+                'span-sat': {
+                    clipId: 'span-sat',
+                    enabled: true,
+                    points: [
+                        { id: 'p0', beatOffset: 0, gainDb: 0 },
+                        { id: 'p1', beatOffset: 8, gainDb: -6 },
+                    ],
+                },
+            },
+        });
+        setWarpState('span-sat', {
+            enabled: true,
+            markers: [
+                { id: 'w1', originalBeat: 1, warpedBeat: 1.5 },
+                { id: 'w2', originalBeat: 7, warpedBeat: 7.5 },
+            ],
+            stretchMode: 'phase-vocoder',
+            originalTempo: 120,
+        });
+        flushAutomergeStorageWrites();
+
+        const original = durableOwners();
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+
+        const deleted = durableOwners();
+        const deletedDoc = structuredClone(getCrdtDoc<Project>('root'));
+        const rightFragment = deleted.tracks.find((t) => t.id === 'track-1')?.clips.find((c) => c.id !== 'span-sat');
+        if (!rightFragment) {
+            throw new Error('Expected spanning right fragment');
+        }
+        expect(deleted.gainEnvelopes.envelopes[rightFragment.id]).toBeDefined();
+        expect(deleted.warpStates.states[rightFragment.id]).toBeDefined();
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+
+        await vi.waitFor(() => expect(undoStore.value?.future).toHaveLength(1));
+        reload();
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        flushAutomergeStorageWrites();
+        expectDurableOwners(deleted);
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
     });
 });

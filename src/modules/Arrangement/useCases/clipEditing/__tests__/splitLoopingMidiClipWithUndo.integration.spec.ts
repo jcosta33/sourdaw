@@ -54,6 +54,7 @@ import {
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { loopPhaseControllers, loopPhaseNotes, scoreMidiClips } from '../../../__tests__/midiClipScore';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { createTake, createTakeLane } from '../../../models/TakeLane';
 import { __resetGainEnvelopesForTest, getEnvelope } from '../../../stores/gainEnvelopeStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
@@ -480,6 +481,72 @@ describe('concurrent back-to-back MIDI splitClipWithUndo calls', () => {
             expect(getAutomationLanes().filter((lane) => lane.clipId === 'midi-concurrent')).toHaveLength(
                 owner === 'clipAutomationLanes' ? 1 : 0
             );
+            expect(undoStore.value?.past).toEqual([]);
+            expect(savedUndo().past).toEqual([]);
+        }
+    );
+
+    it.each(['existing-take-mutated', 'late-take-added-to-empty-store'] as const)(
+        'conflicts a pending MIDI splitClip when %s lands across waitForAutomergeSnapshotTransaction',
+        async (mode) => {
+            const clip = ClipDummy.create({
+                id: 'midi-concurrent',
+                trackId: 'keys',
+                name: 'Lead',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 8,
+                midiOffsetBeats: 0,
+            });
+            trackStore.set({
+                tracks: [TrackDummy.create({ id: 'keys', kind: 'midi', clips: [clip] })],
+                selectedTrackId: 'keys',
+                ghostClips: [],
+            });
+            if (mode === 'existing-take-mutated') {
+                const initialTake = createTake('midi-concurrent', 'Initial take', 0, 8);
+                takeLaneStore.set({
+                    lanes: [
+                        {
+                            ...createTakeLane('keys'),
+                            takes: [initialTake],
+                            activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: initialTake.id }],
+                        },
+                    ],
+                });
+            }
+            flushAutomergeStorageWrites();
+
+            const lateTake = createTake('midi-concurrent', 'Concurrent take', 2, 6);
+            const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+            vi.spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction').mockImplementationOnce((transaction) => {
+                if (mode === 'existing-take-mutated') {
+                    const existingLane = takeLaneStore.value!.lanes[0]!;
+                    takeLaneStore.set({
+                        lanes: [{ ...existingLane, takes: [...existingLane.takes, lateTake] }],
+                    });
+                } else {
+                    takeLaneStore.set({
+                        lanes: [
+                            {
+                                ...createTakeLane('keys'),
+                                takes: [lateTake],
+                                activeCompRegions: [{ startBeat: 2, endBeat: 6, takeId: lateTake.id }],
+                            },
+                        ],
+                    });
+                }
+                return originalWait(transaction);
+            });
+
+            splitClipWithUndo('midi-concurrent', 4);
+
+            await vi.waitFor(() => {
+                expect(notifications).toHaveLength(1);
+            });
+            expect(notifications[0]?.level).toBe('warning');
+            expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+            expect(takeLaneStore.value?.lanes[0]?.takes.map((take) => take.id)).toContain(lateTake.id);
             expect(undoStore.value?.past).toEqual([]);
             expect(savedUndo().past).toEqual([]);
         }

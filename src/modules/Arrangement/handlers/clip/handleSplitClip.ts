@@ -131,7 +131,12 @@ function isPreparedSplitValid(action: SplitClipAction, context: HandlerValidatio
         owner?.owningTrackId === plan.previous.trackId &&
         valuesEqual(owner.clip, plan.previous.leftClip) &&
         !prefix.clips.some((candidate) => candidate.clip.id === plan.rightClipId) &&
-        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes)
+        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes) &&
+        (plan.sourceTakeLanes === undefined ||
+            valuesEqual(
+                prefix.takeLanes.filter((lane) => lane.trackId === plan.previous.trackId),
+                plan.sourceTakeLanes
+            ))
     );
 }
 

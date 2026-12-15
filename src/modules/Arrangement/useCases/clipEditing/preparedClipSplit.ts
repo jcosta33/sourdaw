@@ -3,6 +3,7 @@ import {
     type ClipAutomationLaneSnapshot,
     type ClipSplitActionSnapshot,
 } from '../../events/arrangementClipStateSnapshots';
+import { type TakeLane } from '../../models/TakeLane';
 
 export type PreparedClipSplit = {
     readonly adjustedMediaSplit: number;
@@ -11,6 +12,7 @@ export type PreparedClipSplit = {
     readonly rightClipId: string;
     readonly targetNoteIds: readonly string[];
     readonly sourceAutomationLanes?: readonly ClipAutomationLaneSnapshot[];
+    readonly sourceTakeLanes?: readonly TakeLane[];
     readonly takeReKeyTransitions?: readonly TakeReKeyLaneTransitionSnapshot[];
 };
 

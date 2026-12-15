@@ -18,6 +18,7 @@ import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumen
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
+import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
 import {
     configureAutomergeStoragePort,
     AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY,
@@ -1461,5 +1462,49 @@ describe('handleSplitClip atomic integration', () => {
             gainEnvelope: null,
             warpState: null,
         });
+    });
+
+    it('conflicts an audio split when a late take is added to an initially empty takeLaneStore across waitForAutomergeSnapshotTransaction', async () => {
+        const clip = ClipDummy.create({
+            id: 'clip-1',
+            name: 'Audio Intro',
+            trackId: 'track-1',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 8,
+            audioBufferId: 'audio-buffer-1',
+        });
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: 'track-1', name: 'Audio', kind: 'audio', clips: [clip] })],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [] });
+        flushAutomergeStorageWrites();
+
+        const lateTake = createTake('clip-1', 'Late audio take', 0, 8);
+        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        vi.spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction').mockImplementationOnce((transaction) => {
+            takeLaneStore.set({
+                lanes: [
+                    {
+                        ...createTakeLane('track-1'),
+                        takes: [lateTake],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: lateTake.id }],
+                    },
+                ],
+            });
+            return originalWait(transaction);
+        });
+
+        const result = await executeAppActionBatch([{ type: 'splitClip', payload: { clipId: 'clip-1', beat: 4 } }], {
+            source: 'manual',
+            requireCompensation: true,
+        });
+
+        expect(result.status).toBe('conflicted');
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+        expect(takeLaneStore.value?.lanes[0]?.takes).toEqual([lateTake]);
+        expect(undoStore.value?.past).toEqual([]);
     });
 });

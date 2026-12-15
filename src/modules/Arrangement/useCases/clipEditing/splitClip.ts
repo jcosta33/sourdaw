@@ -7,6 +7,7 @@ import { type ClipStateSnapshot } from '../../events/arrangementClipStateSnapsho
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { readClipSatelliteEntry, writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip } from '../../stores/trackStore';
 import { readClipScopedAutomationLanes } from '../clip/readClipScopedAutomationLanes';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
@@ -66,6 +67,14 @@ function liveMidiSnapshot(midiState: ReturnType<typeof getMidiStoreState>, clipI
     return snapshotMidiClipData(midiState, clipId);
 }
 
+function takeLanesMatchStore(plan: PreparedClipSplit): boolean {
+    if (plan.sourceTakeLanes === undefined) {
+        return true;
+    }
+    const liveLanes = (takeLaneStore.value?.lanes ?? []).filter((lane) => lane.trackId === plan.previous.trackId);
+    return valuesEqual(liveLanes, plan.sourceTakeLanes);
+}
+
 function preparedOwnersMatchStore(plan: PreparedClipSplit, clipId: string): boolean {
     const midiState = getMidiStoreState();
     if (
@@ -89,7 +98,10 @@ function preparedOwnersMatchStore(plan: PreparedClipSplit, clipId: string): bool
     ) {
         return false;
     }
-    return valuesEqual(readClipScopedAutomationLanes([plan.rightClipId]), plan.previous.clipAutomationLanes ?? []);
+    return (
+        valuesEqual(readClipScopedAutomationLanes([plan.rightClipId]), plan.previous.clipAutomationLanes ?? []) &&
+        takeLanesMatchStore(plan)
+    );
 }
 
 function splitStillOwned(
@@ -100,11 +112,12 @@ function splitStillOwned(
 ): boolean {
     const track = state.tracks.find((candidate) => candidate.id === plan.previous.trackId);
     const current = track?.clips.find((candidate) => candidate.id === clipId);
-    if (
-        !current ||
-        !valuesEqual(current, plan.previous.leftClip) ||
-        state.tracks.some((candidate) => candidate.clips.some((clip) => clip.id === plan.rightClipId))
-    ) {
+    const rightClipUsed = state.tracks.some(
+        (candidate) =>
+            candidate.clips.some((clip) => clip.id === plan.rightClipId) ||
+            candidate.alternatives.some((alt) => alt.clips.some((clip) => clip.id === plan.rightClipId))
+    );
+    if (!current || !valuesEqual(current, plan.previous.leftClip) || rightClipUsed) {
         return false;
     }
     if (plan.takeReKeyTransitions && !reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions, 'apply')) {

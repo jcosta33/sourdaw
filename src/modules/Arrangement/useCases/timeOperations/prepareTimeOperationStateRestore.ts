@@ -1,4 +1,5 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
+import { midiFragmentWindowEntry, shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
@@ -9,6 +10,7 @@ import { setTrackState } from '../../repositories/track/setTrackState';
 import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
 import { takeLaneStore } from '../../stores/takeLaneStore';
+import { consumedStretchFactor } from '../clipEditing/consumedStretchFactor';
 import { planTakeRetirement } from '../comping/planTakeRetirement';
 import { reconcileTransitionBaseGaps } from '../comping/reconcileTakeReKeySources';
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
@@ -293,10 +295,160 @@ function rightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): 
     return timeOperationStateCodec.valuesEqual(ownerFacets(candidate), ownerFacets(expectedOwner));
 }
 
+function selectedRangeRightContentEntry(clip: Clip, endBeat: number, timelineDelta: number, contentDelta: number) {
+    if (clip.type === 'midi') {
+        return midiFragmentWindowEntry(clip, endBeat, endBeat);
+    }
+    if (clip.audioOffsetSeconds !== undefined) {
+        return { midiOffsetBeats: 0 };
+    }
+    return { midiOffsetBeats: 0, ...shiftLoopOriginEntry(clip, timelineDelta - contentDelta) };
+}
+
+function selectedRangeRightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): boolean {
+    if (!hasExactAudioSourceFields(original) || !hasExactAudioSourceFields(candidate)) {
+        return false;
+    }
+    if (original.type !== 'audio') {
+        return timeOperationStateCodec.valuesEqual(candidate, expected);
+    }
+    if (!Object.hasOwn(candidate, 'audioOffsetSeconds')) {
+        return (
+            !Object.hasOwn(original, 'audioOffsetSeconds') && timeOperationStateCodec.valuesEqual(candidate, expected)
+        );
+    }
+    const sourceFields = new Set([
+        'audioOffsetSeconds',
+        'audioUnwrappedOffsetSeconds',
+        'audioLoopStartSeconds',
+        'audioLoopPassEntrySeconds',
+        'audioLoopPassOriginBeat',
+    ]);
+    const ownerFacets = (clip: Clip) =>
+        Object.fromEntries(Object.entries(clip).filter(([key]) => !sourceFields.has(key)));
+    return timeOperationStateCodec.valuesEqual(ownerFacets(candidate), ownerFacets(expected));
+}
+
+type SatelliteOwnerTrackContext = {
+    beforeIds: ReadonlySet<string>;
+    afterIds: ReadonlySet<string>;
+    afterIdCounts: ReadonlyMap<string, number>;
+    range: { startBeat: number; endBeat: number };
+};
+
+function findSelectedRangeSpanningSurvivorId(input: {
+    clip: Clip;
+    nextTrack: TrackState['tracks'][number];
+    beforeIds: ReadonlySet<string>;
+    afterIdCounts: ReadonlyMap<string, number>;
+    range: { startBeat: number; endBeat: number };
+}): string | null {
+    const { clip, nextTrack, beforeIds, afterIdCounts, range } = input;
+    const hasLeftHalf = nextTrack.clips.some(
+        (candidate) =>
+            candidate.id === clip.id && candidate.startBeat === clip.startBeat && candidate.endBeat === range.startBeat
+    );
+    if (!hasLeftHalf) {
+        return null;
+    }
+    const timelineDelta = range.endBeat - clip.startBeat;
+    const contentDelta = timelineDelta * consumedStretchFactor(clip);
+    const contentEntry = selectedRangeRightContentEntry(clip, range.endBeat, timelineDelta, contentDelta);
+    const survivors = nextTrack.clips.filter(
+        (candidate) =>
+            !beforeIds.has(candidate.id) &&
+            afterIdCounts.get(candidate.id) === 1 &&
+            selectedRangeRightSurvivorMatches(candidate, clip, {
+                ...clip,
+                id: candidate.id,
+                startBeat: range.endBeat,
+                endBeat: clip.endBeat,
+                name: `${clip.name} (R)`,
+                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + contentDelta,
+                ...contentEntry,
+            })
+    );
+    const survivor = survivors[0];
+    return survivors.length === 1 && survivor ? survivor.id : null;
+}
+
+function collectSelectedRangeTrackSatelliteOwners(
+    track: TrackState['tracks'][number],
+    nextTrack: TrackState['tracks'][number],
+    context: SatelliteOwnerTrackContext,
+    owners: Set<string>
+): void {
+    const { beforeIds, afterIds, afterIdCounts, range } = context;
+    for (const clip of track.clips) {
+        if (!hasExactAudioSourceFields(clip)) {
+            continue;
+        }
+        if (!afterIds.has(clip.id) && clip.startBeat >= range.startBeat && clip.endBeat <= range.endBeat) {
+            owners.add(clip.id);
+            continue;
+        }
+        if (clip.startBeat < range.startBeat && clip.endBeat > range.endBeat) {
+            const survivorId = findSelectedRangeSpanningSurvivorId({
+                clip,
+                nextTrack,
+                beforeIds,
+                afterIdCounts,
+                range,
+            });
+            if (survivorId !== null) {
+                owners.add(survivorId);
+            }
+        }
+    }
+}
+
+function collectGlobalTrackSatelliteOwners(
+    track: TrackState['tracks'][number],
+    nextTrack: TrackState['tracks'][number],
+    context: SatelliteOwnerTrackContext,
+    owners: Set<string>
+): void {
+    const { beforeIds, afterIds, afterIdCounts, range } = context;
+    const duration = range.endBeat - range.startBeat;
+    for (const clip of track.clips) {
+        if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
+            continue;
+        }
+        if (!hasExactAudioSourceFields(clip)) {
+            continue;
+        }
+        if (clip.endBeat <= range.endBeat) {
+            owners.add(clip.id);
+            continue;
+        }
+        // Only the exact right survivor produced by Delete Time owns the
+        // source's satellites. A changed local id alone is no authority.
+        const survivors = nextTrack.clips.filter(
+            (candidate) =>
+                !beforeIds.has(candidate.id) &&
+                afterIdCounts.get(candidate.id) === 1 &&
+                rightSurvivorMatches(candidate, clip, {
+                    ...clip,
+                    id: candidate.id,
+                    startBeat: range.startBeat,
+                    endBeat: clip.endBeat - duration,
+                    audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (range.endBeat - clip.startBeat),
+                    ...deletedRightContentEntry(clip, range),
+                })
+        );
+        const survivor = survivors[0];
+        if (survivors.length === 1 && survivor) {
+            owners.add(clip.id);
+            owners.add(survivor.id);
+        }
+    }
+}
+
 function deletedSatelliteOwners(
     before: TrackState,
     after: TrackState,
-    range: { startBeat: number; endBeat: number }
+    range: { startBeat: number; endBeat: number },
+    scope: CombinedStateRestorePlan['scope']
 ): ReadonlySet<string> {
     const owners = new Set<string>();
     const beforeIds = collectLiveClipIds(before.tracks);
@@ -307,42 +459,16 @@ function deletedSatelliteOwners(
             afterIdCounts.set(clip.id, (afterIdCounts.get(clip.id) ?? 0) + 1);
         }
     }
-    const duration = range.endBeat - range.startBeat;
+    const context = { beforeIds, afterIds, afterIdCounts, range };
     for (const track of before.tracks) {
         const nextTrack = after.tracks.find((candidate) => candidate.id === track.id);
         if (!nextTrack) {
             continue;
         }
-        for (const clip of track.clips) {
-            if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
-                continue;
-            }
-            if (!hasExactAudioSourceFields(clip)) {
-                continue;
-            }
-            if (clip.endBeat <= range.endBeat) {
-                owners.add(clip.id);
-                continue;
-            }
-            // Only the exact right survivor produced by Delete Time owns the
-            // source's satellites. A changed local id alone is no authority.
-            const survivors = nextTrack.clips.filter(
-                (candidate) =>
-                    !beforeIds.has(candidate.id) &&
-                    afterIdCounts.get(candidate.id) === 1 &&
-                    rightSurvivorMatches(candidate, clip, {
-                        ...clip,
-                        id: candidate.id,
-                        startBeat: range.startBeat,
-                        endBeat: clip.endBeat - duration,
-                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (range.endBeat - clip.startBeat),
-                        ...deletedRightContentEntry(clip, range),
-                    })
-            );
-            if (survivors.length === 1) {
-                owners.add(clip.id);
-                owners.add(survivors[0]!.id);
-            }
+        if (scope === 'selected-range') {
+            collectSelectedRangeTrackSatelliteOwners(track, nextTrack, context, owners);
+        } else {
+            collectGlobalTrackSatelliteOwners(track, nextTrack, context, owners);
         }
     }
     return owners;
@@ -368,8 +494,8 @@ function satelliteWritesMatchDeletedRange(
     // justified by one complete captured deletion, rather than unioning ids
     // from contradictory interpretations of the two snapshots.
     return [
-        deletedSatelliteOwners(expected, replacement, range),
-        deletedSatelliteOwners(replacement, expected, range),
+        deletedSatelliteOwners(expected, replacement, range, plan.scope),
+        deletedSatelliteOwners(replacement, expected, range, plan.scope),
     ].some((owners) => writes.every((entry) => owners.has(entry.clipId)));
 }
 
