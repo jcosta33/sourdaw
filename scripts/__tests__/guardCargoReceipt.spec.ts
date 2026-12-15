@@ -565,6 +565,9 @@ describe('integrated Cargo recovery', () => {
                     renameSync(oldPath, newPath);
                     writeFileSync(receiptPath, before);
                 };
+                const replacesAtClaim = scenario === 'identical replacement at claim';
+                const replacesAfterClaim = scenario === 'identical replacement after claim';
+                const claimRename = replacesAtClaim ? replaceBeforeClaim : replaceAfterClaim;
                 const code = await main(['--recover', '--recover-cargo-test', digest, '--max-rss-mib', '1536'], {
                     cwd: laneRoot,
                     detectLane: () => currentLane,
@@ -575,11 +578,9 @@ describe('integrated Cargo recovery', () => {
                               observedOutput = result.output;
                               return result;
                           },
-                    ...(scenario === 'identical replacement after claim'
-                        ? { clearReceiptPorts: { renameSync: replaceAfterClaim } }
-                        : scenario === 'identical replacement at claim'
-                          ? { clearReceiptPorts: { renameSync: replaceBeforeClaim } }
-                          : {}),
+                    ...(replacesAtClaim || replacesAfterClaim
+                        ? { clearReceiptPorts: { renameSync: claimRename } }
+                        : {}),
                     assertModulesPreflight: () => {},
                     ...(admissionRefusal
                         ? {
