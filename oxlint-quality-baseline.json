@@ -6708,9 +6708,6 @@
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/captureClipSplitSource.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
