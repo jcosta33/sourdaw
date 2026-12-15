@@ -236,6 +236,23 @@ export type ScheduleTrackClipsInput = {
 
 type OfflineRoutedClipEntry = { clip: ResolvedClip; padIndex: number; sourceTrack: Track };
 
+function isRoutedMidiSourceForTarget(input: {
+    candidate: Track;
+    targetTrackId: string;
+    allTracks: readonly Track[];
+    excludedSourceIds?: ReadonlySet<string>;
+    honorMuted: boolean;
+}): boolean {
+    const { candidate, targetTrackId, allTracks, excludedSourceIds, honorMuted } = input;
+    if (candidate.id === targetTrackId || candidate.kind !== 'midi' || candidate.disabled) {
+        return false;
+    }
+    if ((honorMuted && candidate.muted) || !candidate.midiOutputTrackId || excludedSourceIds?.has(candidate.id)) {
+        return false;
+    }
+    return resolveMidiOutputDestinationTrack(allTracks, candidate)?.id === targetTrackId;
+}
+
 function collectRoutedMidiClipsIntoTarget(input: {
     targetTrackId: string;
     padIndex: number;
@@ -257,17 +274,7 @@ function collectRoutedMidiClipsIntoTarget(input: {
         clipsToProcess,
     } = input;
     for (const candidate of allTracks) {
-        if (
-            candidate.id === targetTrackId ||
-            candidate.kind !== 'midi' ||
-            candidate.disabled ||
-            (honorMuted && candidate.muted) ||
-            !candidate.midiOutputTrackId ||
-            excludedSourceIds?.has(candidate.id)
-        ) {
-            continue;
-        }
-        if (resolveMidiOutputDestinationTrack(allTracks, candidate)?.id !== targetTrackId) {
+        if (!isRoutedMidiSourceForTarget({ candidate, targetTrackId, allTracks, excludedSourceIds, honorMuted })) {
             continue;
         }
         const routedClips = resolveTrackClipsWithComping(
