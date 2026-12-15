@@ -5308,7 +5308,7 @@
     },
     "src/modules/Arrangement/handlers/clip/validateClipEditSessionEntries.ts": {
         "eslint/complexity": {
-            "count": 10
+            "count": 9
         },
         "eslint/max-params": {
             "count": 1
@@ -7002,14 +7002,6 @@
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/clipEditing/splitClipWithUndo.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/trimClipStart.ts": {

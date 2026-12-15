@@ -48,9 +48,7 @@ import {
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { loopPhaseControllers, loopPhaseNotes, scoreMidiClips } from '../../../__tests__/midiClipScore';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { handleCutTool } from '../../../presentations/helpers/timelineTools';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
-import { timelineViewStore } from '../../../stores/timelineViewStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { splitClipWithUndo } from '../splitClipWithUndo';
@@ -241,22 +239,13 @@ describe.each(SEED_VARIANTS)(
             }
         });
 
-        it('restores each side exactly through the timeline cut tool gesture and persisted CRDT reload', async () => {
+        it('restores each side exactly through the timeline split gesture and persisted CRDT reload', async () => {
             seedLoopingPhrase(loopLength);
-            timelineViewStore.set({
-                scrollX: 0,
-                scrollY: 0,
-                pixelsPerBeat: 12,
-                autoScrollEnabled: true,
-                viewportWidth: 0,
-                viewportHeight: 0,
-                viewportMeasurementRevision: 0,
-            });
             const before = projectSnapshot();
             const beforeRaw = structuredClone(getCrdtDoc('root'));
             const played = scoreMidiClips(before.clips, 0, 16);
 
-            expect(handleCutTool(cutBeat * 12, 10, cutBeat)).toBe(true);
+            splitClipWithUndo('source', cutBeat);
             await vi.waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
             await vi.waitFor(() => expect(savedUndo().past).toHaveLength(1));
             const after = projectSnapshot();

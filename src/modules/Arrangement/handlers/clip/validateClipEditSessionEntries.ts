@@ -523,20 +523,40 @@ export function isDuplicateTimeRangeSessionEntry(entry: HandlerSessionActionEntr
 }
 
 function isValidSelectedTrackIds(trackIds: unknown): trackIds is readonly string[] {
-    if (!Array.isArray(trackIds) || trackIds.length === 0) {
+    return (
+        Array.isArray(trackIds) &&
+        trackIds.length > 0 &&
+        trackIds.every((id) => typeof id === 'string' && id.trim().length > 0 && id.trim() === id) &&
+        new Set(trackIds).size === trackIds.length
+    );
+}
+
+function hasUnchangedNonSelectedTracks(
+    expectedTracks: ReadonlyArray<{ id: string }>,
+    replacementTracks: ReadonlyArray<{ id: string }>,
+    selectedTrackIds: ReadonlySet<string>
+): boolean {
+    if (expectedTracks.length !== replacementTracks.length) {
         return false;
     }
-    const seen = new Set<string>();
-    for (const trackId of trackIds) {
-        if (typeof trackId !== 'string' || trackId.trim().length === 0 || trackId.trim() !== trackId) {
-            return false;
-        }
-        if (seen.has(trackId)) {
-            return false;
-        }
-        seen.add(trackId);
+    return expectedTracks.every((expectedTrack, index) => {
+        const replacementTrack = replacementTracks[index];
+        return (
+            replacementTrack !== undefined &&
+            expectedTrack.id === replacementTrack.id &&
+            (selectedTrackIds.has(expectedTrack.id) || valuesEqual(expectedTrack, replacementTrack))
+        );
+    });
+}
+
+function reKeyedLanesTouchOnlyTrackIds(takeLanes: unknown, selectedTrackIds: ReadonlySet<string>): boolean {
+    if (!isRecord(takeLanes) || !Array.isArray(takeLanes.reKeyedLanes)) {
+        return true;
     }
-    return true;
+    return takeLanes.reKeyedLanes.every(
+        (transition) =>
+            isRecord(transition) && typeof transition.trackId === 'string' && selectedTrackIds.has(transition.trackId)
+    );
 }
 
 function selectedRangeTouchesOnlyTrackIds(inversePlan: Record<string, unknown>, trackIds: readonly string[]): boolean {
@@ -552,36 +572,50 @@ function selectedRangeTouchesOnlyTrackIds(inversePlan: Record<string, unknown>, 
     if (!expectedState || !replacementState) {
         return false;
     }
+    const selectedTrackIds = new Set(trackIds);
+    return (
+        expectedState.selectedTrackId === replacementState.selectedTrackId &&
+        valuesEqual(expectedState.ghostClips, replacementState.ghostClips) &&
+        hasUnchangedNonSelectedTracks(expectedState.tracks, replacementState.tracks, selectedTrackIds) &&
+        reKeyedLanesTouchOnlyTrackIds(inversePlan.takeLanes, selectedTrackIds)
+    );
+}
+
+function hasMatchingDeleteTimeScope(
+    action: { trackIds?: readonly string[] },
+    inversePlan: Record<string, unknown>,
+    redoPlan: Record<string, unknown>
+): boolean {
+    if (action.trackIds === undefined) {
+        return inversePlan.scope === 'global' && redoPlan.scope === 'global';
+    }
+    return (
+        isValidSelectedTrackIds(action.trackIds) &&
+        inversePlan.scope === 'selected-range' &&
+        redoPlan.scope === 'selected-range' &&
+        selectedRangeTouchesOnlyTrackIds(inversePlan, action.trackIds)
+    );
+}
+
+function hasValidDeleteTimePlans(
+    action: { startBeat: number; endBeat: number; trackIds?: readonly string[] },
+    inversePlan: unknown,
+    redoPlan: unknown
+): boolean {
     if (
-        expectedState.selectedTrackId !== replacementState.selectedTrackId ||
-        !valuesEqual(expectedState.ghostClips, replacementState.ghostClips) ||
-        expectedState.tracks.length !== replacementState.tracks.length
+        !timeOperationRestorePlan.isValid(inversePlan, action) ||
+        !timeOperationRestorePlan.isValid(redoPlan, action) ||
+        !isRecord(inversePlan) ||
+        !isRecord(redoPlan) ||
+        !hasMatchingDeleteTimeScope(action, inversePlan, redoPlan)
     ) {
         return false;
     }
-    const selectedTrackIds = new Set(trackIds);
-    for (let index = 0; index < expectedState.tracks.length; index += 1) {
-        const expectedTrack = expectedState.tracks[index];
-        const replacementTrack = replacementState.tracks[index];
-        if (!expectedTrack || !replacementTrack || expectedTrack.id !== replacementTrack.id) {
-            return false;
-        }
-        if (!selectedTrackIds.has(expectedTrack.id) && !valuesEqual(expectedTrack, replacementTrack)) {
-            return false;
-        }
+    try {
+        return valuesEqual(reverseRestorePlan(inversePlan), redoPlan);
+    } catch {
+        return false;
     }
-    if (isRecord(inversePlan.takeLanes) && Array.isArray(inversePlan.takeLanes.reKeyedLanes)) {
-        for (const transition of inversePlan.takeLanes.reKeyedLanes) {
-            if (
-                !isRecord(transition) ||
-                typeof transition.trackId !== 'string' ||
-                !selectedTrackIds.has(transition.trackId)
-            ) {
-                return false;
-            }
-        }
-    }
-    return true;
 }
 
 export function isDeleteTimeSessionEntry(entry: HandlerSessionActionEntry): boolean {
@@ -593,37 +627,13 @@ export function isDeleteTimeSessionEntry(entry: HandlerSessionActionEntry): bool
         return false;
     }
     const action = entry.action.payload;
-    const inverse = entry.inverseAction.payload;
-    const redo = entry.redoAction.payload;
-    const inversePlan: unknown = inverse.plan;
-    const redoPlan: unknown = redo.plan;
     if (
         !Number.isFinite(action.startBeat) ||
         !Number.isFinite(action.endBeat) ||
         action.startBeat < 0 ||
-        action.endBeat <= action.startBeat ||
-        !timeOperationRestorePlan.isValid(inversePlan, action) ||
-        !timeOperationRestorePlan.isValid(redoPlan, action) ||
-        !isRecord(inversePlan) ||
-        !isRecord(redoPlan)
+        action.endBeat <= action.startBeat
     ) {
         return false;
     }
-    if (action.trackIds === undefined) {
-        if (inversePlan.scope !== 'global' || redoPlan.scope !== 'global') {
-            return false;
-        }
-    } else if (
-        !isValidSelectedTrackIds(action.trackIds) ||
-        inversePlan.scope !== 'selected-range' ||
-        redoPlan.scope !== 'selected-range' ||
-        !selectedRangeTouchesOnlyTrackIds(inversePlan, action.trackIds)
-    ) {
-        return false;
-    }
-    try {
-        return valuesEqual(reverseRestorePlan(inversePlan), redoPlan);
-    } catch {
-        return false;
-    }
+    return hasValidDeleteTimePlans(action, entry.inverseAction.payload.plan, entry.redoAction.payload.plan);
 }

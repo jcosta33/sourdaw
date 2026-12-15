@@ -1776,12 +1776,16 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
         flushAutomergeStorageWrites();
 
-        const saved = JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!) as {
-            past: Array<{ action: { type: string; payload: { trackIds?: string[] } } }>;
-        };
-        expect(saved.past[0]?.action).toEqual({
-            type: 'deleteTime',
-            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        const saved: unknown = JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!);
+        expect(saved).toMatchObject({
+            past: [
+                {
+                    action: {
+                        type: 'deleteTime',
+                        payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+                    },
+                },
+            ],
         });
 
         const deleted = durableOwners();
@@ -1849,28 +1853,50 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
         const baselineRaw = sessionStorage.getItem('sourdaw-undo-session')!;
 
+        const requireObjectProp = (target: unknown, key: string): object => {
+            if (typeof target !== 'object' || target === null) {
+                throw new Error(`Expected object while reading ${key}`);
+            }
+            const value: unknown = Reflect.get(target, key);
+            if (typeof value !== 'object' || value === null) {
+                throw new Error(`Expected object property ${key}`);
+            }
+            return value;
+        };
+        const getFirstPastEntry = (raw: string): { root: unknown; entry: object } => {
+            const root: unknown = JSON.parse(raw);
+            const past = typeof root === 'object' && root !== null ? Reflect.get(root, 'past') : undefined;
+            if (!Array.isArray(past) || typeof past[0] !== 'object' || past[0] === null) {
+                throw new Error('Expected non-empty undo session past array');
+            }
+            const entry: object = past[0];
+            return { root, entry };
+        };
+
         // 1. Tampered trackIds: empty, duplicate, untrimmed, or narrowed so an unselected track changed
         for (const badTrackIds of [[], ['track-1', 'track-1'], [' track-1 '], ['other-only']]) {
-            const tampered = JSON.parse(baselineRaw) as {
-                past: Array<{ action: { payload: { trackIds?: string[] } } }>;
-            };
-            tampered.past[0]!.action.payload.trackIds = badTrackIds;
-            sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(tampered));
+            const { root, entry } = getFirstPastEntry(baselineRaw);
+            const payload = requireObjectProp(requireObjectProp(entry, 'action'), 'payload');
+            Reflect.set(payload, 'trackIds', badTrackIds);
+            sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(root));
             projectCrdtToStores({ resetProjections: true });
             hydrateProductionContracts();
             expect(undoStore.value?.past).toEqual([]);
         }
 
         // 2. Tampered scope: global plan attached to selected-track deleteTime
-        const tamperedScope = JSON.parse(baselineRaw) as {
-            past: Array<{
-                inverseAction: { payload: { plan: { scope: string } } };
-                redoAction: { payload: { plan: { scope: string } } };
-            }>;
-        };
-        tamperedScope.past[0]!.inverseAction.payload.plan.scope = 'global';
-        tamperedScope.past[0]!.redoAction.payload.plan.scope = 'global';
-        sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(tamperedScope));
+        const tamperedScope = getFirstPastEntry(baselineRaw);
+        const inversePlan = requireObjectProp(
+            requireObjectProp(requireObjectProp(tamperedScope.entry, 'inverseAction'), 'payload'),
+            'plan'
+        );
+        const redoPlan = requireObjectProp(
+            requireObjectProp(requireObjectProp(tamperedScope.entry, 'redoAction'), 'payload'),
+            'plan'
+        );
+        Reflect.set(inversePlan, 'scope', 'global');
+        Reflect.set(redoPlan, 'scope', 'global');
+        sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(tamperedScope.root));
         projectCrdtToStores({ resetProjections: true });
         hydrateProductionContracts();
         expect(undoStore.value?.past).toEqual([]);

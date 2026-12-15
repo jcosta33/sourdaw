@@ -23,6 +23,7 @@ import { resolveZeroCrossingPosition } from '../../useCases/timelineInteractions
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isSplitClipSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets } from './writeProtection';
 
 type SplitClipAction = Extract<AppAction, { type: 'splitClip' }>;
 
@@ -120,6 +121,7 @@ function capturePreparedSplitSource(
 }
 
 export const handleSplitClip = createHandler<'splitClip'>({
+    admitForwardDispatch: admitWriteTargets((action: SplitClipAction) => ({ clipIds: [action.payload.clipId] })),
     validateSessionEntry: (entry) => {
         if (!isSplitClipSessionEntry(entry)) {
             return false;

@@ -113,10 +113,12 @@ export const handleDeleteTime = createHandler<'deleteTime'>({
         (Array.isArray(action.payload.trackIds) && action.payload.trackIds.length === 0),
     execute: (action) => {
         const { startBeat, endBeat, trackIds } = action.payload;
-        const result =
-            trackIds !== undefined
-                ? executeSelectedTimeRangeDeletion({ startBeat, endBeat, trackIds })
-                : deleteTime(startBeat, endBeat);
+        let result;
+        if (trackIds !== undefined) {
+            result = executeSelectedTimeRangeDeletion({ startBeat, endBeat, trackIds });
+        } else {
+            result = deleteTime(startBeat, endBeat);
+        }
         const pending = pendingDescriptions.get(action);
         if (result.status !== 'applied') {
             // Nothing moved: recording an undo entry here would let a user "undo" a

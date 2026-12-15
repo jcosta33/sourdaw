@@ -401,8 +401,9 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
 
             await vi.waitFor(() => {
                 const raw = sessionStorage.getItem('sourdaw-undo-session');
-                const parsed = raw ? (JSON.parse(raw) as { past?: unknown[] }) : null;
-                expect(parsed?.past).toHaveLength(1);
+                const parsed: unknown = raw ? JSON.parse(raw) : null;
+                const past = typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'past') : undefined;
+                expect(Array.isArray(past) ? past : []).toHaveLength(1);
             });
             flushAutomergeStorageWrites();
 
