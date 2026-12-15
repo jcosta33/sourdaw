@@ -18,6 +18,7 @@ import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInv
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
+import { UNDO_CONFLICT } from './undoResult';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
 
 /** What one `undo()` call did to the entry that headed `past` when it began. */
@@ -94,7 +95,9 @@ async function executeUndo(input: ExecuteUndoInput): Promise<AppliedUndoOutcome>
 
 async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
     if (entry.kind === 'callback') {
-        entry.undo();
+        if (entry.undo() === UNDO_CONFLICT) {
+            return { status: 'conflict' };
+        }
         return { status: 'undone', applied: true };
     }
     if (!entry.inverseAction) {

@@ -21,7 +21,7 @@ export type ActionUndoEntry = UndoEntryBase & {
 
 export type CallbackUndoEntry = UndoEntryBase & {
     kind: 'callback';
-    undo: () => void;
+    undo: () => unknown;
     redo: () => unknown;
     /** Audio buffer ids the undo/redo closures can restore, declared by the
      * producing module at push time while its state is in hand. Buffer-ownership

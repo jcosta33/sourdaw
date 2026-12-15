@@ -2,7 +2,7 @@ import { type CallbackUndoEntry, type UndoSource } from '../models/UndoEntry';
 
 type CreateCallbackUndoEntryInput = {
     label: string;
-    undo: () => void;
+    undo: () => unknown;
     redo: () => unknown;
     source?: UndoSource;
     /** Audio buffer ids the closures can restore. See `CallbackUndoEntry`. */

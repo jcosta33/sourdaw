@@ -13,7 +13,7 @@ type PushUndoEntryOptions = {
 
 export function pushUndoEntry(
     label: string,
-    undoFn: () => void,
+    undoFn: () => unknown,
     redoFn: () => unknown,
     options?: PushUndoEntryOptions
 ): void {

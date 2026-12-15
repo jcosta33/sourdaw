@@ -207,6 +207,7 @@ vi.mock('#/modules/Command/useCases', async () => {
         isAppActionCommittedError: vi.fn(),
         pushUndoEntry: vi.fn(),
         REDO_NOT_APPLIED: vi.fn(),
+        UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
         syncActionReplayMetadata: vi.fn(),
     };
 });

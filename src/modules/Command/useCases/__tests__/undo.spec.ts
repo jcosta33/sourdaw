@@ -6,6 +6,7 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undo } from '../undo';
+import { UNDO_CONFLICT } from '../undoResult';
 
 import type { ActionUndoEntry, CallbackUndoEntry, UndoEntry } from '../../models/UndoEntry';
 
@@ -141,6 +142,26 @@ describe('undo', () => {
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({
             past: [],
             future: [entry],
+        });
+    });
+
+    it('keeps a callback entry on past and notifies once when its undo returns UNDO_CONFLICT', async () => {
+        const emit = vi.fn(() => Promise.resolve());
+        setNotificationEventBus({ emit, on: () => () => undefined });
+        const undoFn = vi.fn(() => UNDO_CONFLICT);
+        const entry = callbackEntry({ label: 'Bounce Selection', undo: undoFn });
+        mocks.undoStoreValue.value = { past: [entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+        expect(undoFn).toHaveBeenCalledOnce();
+        expect(mocks.undoStoreValue.value).toEqual({ past: [entry], future: [] });
+        expect(mocks.undoTreeMoveTo).not.toHaveBeenCalled();
+        expect(emit).toHaveBeenCalledTimes(1);
+        expect(emit).toHaveBeenCalledWith('ui.notify', {
+            message: 'Cannot undo "Bounce Selection": project state has changed',
+            level: 'warning',
+            action: undefined,
         });
     });
 

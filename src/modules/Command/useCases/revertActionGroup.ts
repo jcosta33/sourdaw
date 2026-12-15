@@ -9,6 +9,7 @@ import { isAppActionCommittedError } from './isAppActionCommittedError';
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
+import { UNDO_CONFLICT } from './undoResult';
 
 /**
  * Undo a single undo entry, returning whether anything was actually undone. An
@@ -28,7 +29,9 @@ function revertEntry(entry: UndoEntry, authorizeFirstHandler?: () => string | nu
 
 async function replayEntryInverse(entry: UndoEntry, authorizeFirstHandler?: () => string | null): Promise<boolean> {
     if (entry.kind === 'callback') {
-        entry.undo();
+        if (entry.undo() === UNDO_CONFLICT) {
+            throw new AppActionConflictError('callbackUndo', 'Project state has changed');
+        }
         return true;
     }
     if (entry.inverseAction) {
