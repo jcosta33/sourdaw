@@ -1,6 +1,4 @@
-export function canPickBrowserSampleFolder(): boolean {
-    return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
-}
+import { canPickBrowserSampleFolder } from './canPickBrowserSampleFolder';
 
 export async function pickBrowserSampleFolder(): Promise<FileSystemDirectoryHandle | null> {
     if (!canPickBrowserSampleFolder()) {

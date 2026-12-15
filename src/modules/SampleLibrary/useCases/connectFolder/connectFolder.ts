@@ -3,16 +3,12 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { basename_from_path } from '#/utils/path-basename';
 
 import { type LibraryRoot } from '../../models/LibraryTypes';
-import { canPickBrowserSampleFolder, pickBrowserSampleFolder } from '../../repositories/pickBrowserSampleFolder';
+import { pickBrowserSampleFolder } from '../../repositories/pickBrowserSampleFolder';
 import { pickNativeSampleFolder } from '../../repositories/pickNativeSampleFolder';
 import { addLibraryRoot } from '../../stores/libraryStore';
 
 import { scanBrowserDirectory } from './scanBrowserDirectory';
 import { scanNativeDirectory } from './scanNativeDirectory';
-
-export function canConnectFolder(): boolean {
-    return isDesktopRuntime() || canPickBrowserSampleFolder();
-}
 
 async function connectFolderBrowser(): Promise<string | null> {
     try {

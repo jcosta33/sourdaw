@@ -5,7 +5,7 @@ import { FolderPlus, Search, Star } from 'lucide-react';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
-import { canConnectFolder } from '../../useCases/connectFolder/connectFolder';
+import { canConnectFolder } from '../../useCases/connectFolder/canConnectFolder';
 
 type LibraryBrowserToolbarProps = {
     showSearch: boolean;

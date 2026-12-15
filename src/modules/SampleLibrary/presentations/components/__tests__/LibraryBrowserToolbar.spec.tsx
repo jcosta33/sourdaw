@@ -39,7 +39,8 @@ it('explains unavailable folder access visibly and to assistive technology', () 
 });
 
 it.each([true, false])('keeps supported folder activation available (desktop %s)', (desktop) => {
-    vi.stubGlobal('showDirectoryPicker', desktop ? undefined : vi.fn());
+    const picker = vi.fn();
+    vi.stubGlobal('showDirectoryPicker', desktop ? undefined : picker);
     const { button, connect } = toolbar(desktop);
     fireEvent.click(button);
     expect(connect).toHaveBeenCalledOnce();
