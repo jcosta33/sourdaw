@@ -211,116 +211,139 @@ function isCurrentPortsTick(generation: number, tickSequence: number): boolean {
     return generation === webMidiRuntime.portsListenerGeneration && tickSequence === latestPortsTickSequence;
 }
 
-/**
- * One `midi-ports-changed` tick. The event carries no payload — it is a tick,
- * so this re-enumerates rather than trusting anything pushed with it.
- */
-async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTickInput): Promise<void> {
-    latestPortsTickSequence += 1;
-    const tickSequence = latestPortsTickSequence;
+type WatcherTickContext = {
+    generation: number;
+    tickSequence: number;
+};
 
-    let ports: NativeMidiPort[];
-    try {
-        ports = await listNativeMidiInputs();
-    } catch (error) {
-        if (!isCurrentPortsTick(generation, tickSequence)) {
-            return;
-        }
-        logger.warn('[MIDI] Failed to enumerate MIDI inputs on port change:', error);
+type ClearPendingWatcherInput = WatcherTickContext & {
+    expectedSelectionGeneration: number;
+    openedSelection: boolean;
+};
+
+function clearPendingWatcherSelection({
+    generation,
+    tickSequence,
+    expectedSelectionGeneration,
+    openedSelection,
+}: ClearPendingWatcherInput): void {
+    if (pendingWatcherSelectionGeneration !== expectedSelectionGeneration) {
         return;
     }
-    if (!isCurrentPortsTick(generation, tickSequence)) {
-        // A newer init, teardown, or newer tick retired this port surface.
-        return;
-    }
-
-    const state = getState();
-    const preferredId = readPersistedInputId(NATIVE_IDENTITY_SCHEME);
-
-    // The saved device came back (replug, hub power cycle). Re-open it through
-    // the same sequence an explicit selection takes, rather than leaving the
-    // session stuck on whatever stood in for it.
-    if (preferredId !== null && preferredId !== state.selectedInputId) {
-        const preferredPort = resolveNativeMidiPort(ports, preferredId);
-        if (preferredPort) {
-            setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
-            if (!isCurrentPortsTick(generation, tickSequence)) {
-                return;
-            }
-            const selectPromise = selectMidiInputNative({
-                portIndex: preferredPort.portIndex,
-                portName: preferredPort.name,
-                onMidiMessage,
-            });
-            const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
-            pendingWatcherSelectionGeneration = expectedSelectionGeneration;
-            let openedSelection = false;
-            try {
-                await selectPromise;
-                if (
-                    generation !== webMidiRuntime.portsListenerGeneration ||
-                    expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
-                ) {
-                    return;
-                }
-                openedSelection = true;
-                setState(
-                    { selectedInputId: preferredPort.id },
-                    { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME }
-                );
-            } catch (error) {
-                if (
-                    !isCurrentPortsTick(generation, tickSequence) ||
-                    expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
-                ) {
-                    return;
-                }
-                logger.warn('[MIDI] Failed to restore replugged MIDI input:', error);
-            } finally {
-                if (
-                    pendingWatcherSelectionGeneration === expectedSelectionGeneration &&
-                    (openedSelection ||
-                        isCurrentPortsTick(generation, tickSequence) ||
-                        expectedSelectionGeneration !== webMidiRuntime.selectionGeneration)
-                ) {
-                    pendingWatcherSelectionGeneration = null;
-                }
-            }
-            return;
-        }
-    }
-
-    const supersededWatcherOpen =
-        pendingWatcherSelectionGeneration !== null &&
-        pendingWatcherSelectionGeneration === webMidiRuntime.selectionGeneration;
-    const existingPort = ports.find((port) => port.id === state.selectedInputId);
-    if (existingPort && !supersededWatcherOpen) {
-        setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
-        return;
-    }
-
-    detachActiveInput();
-
-    const fallbackTarget = existingPort ?? ports[0];
-    if (!fallbackTarget) {
-        webMidiRuntime.selectionGeneration += 1;
-        webMidiRuntime.selectRequestGeneration += 1;
+    if (
+        openedSelection ||
+        isCurrentPortsTick(generation, tickSequence) ||
+        expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+    ) {
         pendingWatcherSelectionGeneration = null;
-        const unlisten = getNativeEventUnlisten();
-        if (unlisten) {
-            unlisten();
-            setNativeEventUnlisten(null);
+    }
+}
+
+async function enumerateWatcherPorts({
+    generation,
+    tickSequence,
+}: WatcherTickContext): Promise<NativeMidiPort[] | null> {
+    try {
+        const ports = await listNativeMidiInputs();
+        if (!isCurrentPortsTick(generation, tickSequence)) {
+            return null;
         }
-        // Native mode never sets an active input, so detaching reset nothing:
-        // the lost device's wheel and pedals would stand for the on-screen keyboard.
-        resetInputDeviceControllerState();
-        setState(
-            { inputs: [], selectedInputId: null, enumerationError: null, enumerationCompleted: true },
-            { persistSelection: false }
-        );
+        return ports;
+    } catch (error) {
+        if (isCurrentPortsTick(generation, tickSequence)) {
+            logger.warn('[MIDI] Failed to enumerate MIDI inputs on port change:', error);
+        }
+        return null;
+    }
+}
+
+type RestorePreferredNativePortInput = WatcherTickContext & {
+    ports: readonly NativeMidiPort[];
+    preferredPort: NativeMidiPort;
+    onMidiMessage: WebMidiMessageCallback;
+};
+
+async function restorePreferredNativePort({
+    generation,
+    tickSequence,
+    ports,
+    preferredPort,
+    onMidiMessage,
+}: RestorePreferredNativePortInput): Promise<void> {
+    setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
+    if (!isCurrentPortsTick(generation, tickSequence)) {
         return;
     }
+    const selectPromise = selectMidiInputNative({
+        portIndex: preferredPort.portIndex,
+        portName: preferredPort.name,
+        onMidiMessage,
+    });
+    const expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
+    pendingWatcherSelectionGeneration = expectedSelectionGeneration;
+    let openedSelection = false;
+    try {
+        await selectPromise;
+        if (
+            generation !== webMidiRuntime.portsListenerGeneration ||
+            expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+        ) {
+            return;
+        }
+        openedSelection = true;
+        setState(
+            { selectedInputId: preferredPort.id },
+            { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME }
+        );
+    } catch (error) {
+        if (
+            !isCurrentPortsTick(generation, tickSequence) ||
+            expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+        ) {
+            return;
+        }
+        logger.warn('[MIDI] Failed to restore replugged MIDI input:', error);
+    } finally {
+        clearPendingWatcherSelection({
+            generation,
+            tickSequence,
+            expectedSelectionGeneration,
+            openedSelection,
+        });
+    }
+}
 
+function retireAllNativePorts(): void {
+    webMidiRuntime.selectionGeneration += 1;
+    webMidiRuntime.selectRequestGeneration += 1;
+    pendingWatcherSelectionGeneration = null;
+    const unlisten = getNativeEventUnlisten();
+    if (unlisten) {
+        unlisten();
+        setNativeEventUnlisten(null);
+    }
+    // Native mode never sets an active input, so detaching reset nothing:
+    // the lost device's wheel and pedals would stand for the on-screen keyboard.
+    resetInputDeviceControllerState();
+    setState(
+        { inputs: [], selectedInputId: null, enumerationError: null, enumerationCompleted: true },
+        { persistSelection: false }
+    );
+}
+
+type OpenFallbackNativePortInput = WatcherTickContext & {
+    ports: readonly NativeMidiPort[];
+    fallbackTarget: NativeMidiPort;
+    onMidiMessage: WebMidiMessageCallback;
+};
+
+async function openFallbackNativePort({
+    generation,
+    tickSequence,
+    ports,
+    fallbackTarget,
+    onMidiMessage,
+}: OpenFallbackNativePortInput): Promise<void> {
     const selectPromise = selectMidiInputNative({
         portIndex: fallbackTarget.portIndex,
         portName: fallbackTarget.name,
@@ -350,9 +373,9 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
                 },
                 { persistSelection: false }
             );
-        } else {
-            setState({ selectedInputId: fallbackTarget.id }, { persistSelection: false });
+            return;
         }
+        setState({ selectedInputId: fallbackTarget.id }, { persistSelection: false });
     } catch (error) {
         if (
             !isCurrentPortsTick(generation, tickSequence) ||
@@ -365,15 +388,60 @@ async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTic
         setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
         logger.warn('[MIDI] Failed to open stand-in MIDI input:', error);
     } finally {
-        if (
-            pendingWatcherSelectionGeneration === expectedSelectionGeneration &&
-            (openedSelection ||
-                isCurrentPortsTick(generation, tickSequence) ||
-                expectedSelectionGeneration !== webMidiRuntime.selectionGeneration)
-        ) {
-            pendingWatcherSelectionGeneration = null;
+        clearPendingWatcherSelection({
+            generation,
+            tickSequence,
+            expectedSelectionGeneration,
+            openedSelection,
+        });
+    }
+}
+
+/**
+ * One `midi-ports-changed` tick. The event carries no payload — it is a tick,
+ * so this re-enumerates rather than trusting anything pushed with it.
+ */
+async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTickInput): Promise<void> {
+    latestPortsTickSequence += 1;
+    const tickSequence = latestPortsTickSequence;
+
+    const ports = await enumerateWatcherPorts({ generation, tickSequence });
+    if (!ports) {
+        return;
+    }
+
+    const state = getState();
+    const preferredId = readPersistedInputId(NATIVE_IDENTITY_SCHEME);
+
+    // The saved device came back (replug, hub power cycle). Re-open it through
+    // the same sequence an explicit selection takes, rather than leaving the
+    // session stuck on whatever stood in for it.
+    if (preferredId !== null && preferredId !== state.selectedInputId) {
+        const preferredPort = resolveNativeMidiPort(ports, preferredId);
+        if (preferredPort) {
+            await restorePreferredNativePort({ generation, tickSequence, ports, preferredPort, onMidiMessage });
+            return;
         }
     }
+
+    const supersededWatcherOpen =
+        pendingWatcherSelectionGeneration !== null &&
+        pendingWatcherSelectionGeneration === webMidiRuntime.selectionGeneration;
+    const existingPort = ports.find((port) => port.id === state.selectedInputId);
+    if (existingPort && !supersededWatcherOpen) {
+        setState({ inputs: toInputInfos(ports), enumerationError: null, enumerationCompleted: true });
+        return;
+    }
+
+    detachActiveInput();
+
+    const fallbackTarget = existingPort ?? ports[0];
+    if (!fallbackTarget) {
+        retireAllNativePorts();
+        return;
+    }
+
+    await openFallbackNativePort({ generation, tickSequence, ports, fallbackTarget, onMidiMessage });
 }
 
 /**
