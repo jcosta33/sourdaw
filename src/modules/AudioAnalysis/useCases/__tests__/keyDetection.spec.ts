@@ -233,6 +233,43 @@ describe('detectKey', () => {
     });
 });
 
+it('avoids worker startup for missing audio or an already cancelled request', async () => {
+    const worker = vi.fn();
+    vi.stubGlobal('Worker', worker);
+    try {
+        await expect(detectKeyAsync('missing', new AbortController().signal)).resolves.toBeNull();
+        await expect(detectKeyAsync('c-major', AbortSignal.abort())).resolves.toBeNull();
+        expect(worker).not.toHaveBeenCalled();
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
+it('processes dedicated worker messages and rejects a different origin', async () => {
+    const scope: {
+        location: { origin: string };
+        postMessage: (result: number[] | null) => void;
+        onmessage?: (event: MessageEvent<ChromaFromSamplesInput>) => void;
+    } = { location: { origin: 'https://example.test' }, postMessage: vi.fn() };
+    vi.stubGlobal('self', scope);
+    try {
+        await import('../../workers/chromaWorker');
+        const buffer = BUFFERS['c-major'];
+        if (!buffer || !scope.onmessage) {
+            throw new Error('Missing tonal fixture or worker handler');
+        }
+        const data = { samples: buffer.getChannelData(), sampleRate: buffer.sampleRate };
+        scope.onmessage(new MessageEvent('message', { data, origin: 'https://other.test' }));
+        expect(scope.postMessage).not.toHaveBeenCalled();
+        scope.onmessage(new MessageEvent('message', { data }));
+        const expected = chromaFromSamples(data);
+        expect(expected).toHaveLength(12);
+        expect(scope.postMessage).toHaveBeenCalledExactlyOnceWith(expected);
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
 it.each(['c-major', 'silent', 'noise'])(
     'compares worker analysis with the synchronous classifier for %s',
     async (id) => {
