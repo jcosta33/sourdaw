@@ -18,7 +18,9 @@ export async function scanNativeDirectory(root: LibraryRoot): Promise<void> {
     const controller = new AbortController();
     setScanAbortController(controller);
     const { signal } = controller;
-    const connected = () => libraryStore.value?.roots.some((candidate) => candidate.id === root.id);
+    function connected(): boolean {
+        return libraryStore.value?.roots.some((candidate) => candidate.id === root.id) ?? false;
+    }
     setScanProgress(true, 0);
 
     try {
