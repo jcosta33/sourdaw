@@ -79,7 +79,17 @@ type LoopWitness = Omit<LoopReplayWitness, 'captures'> & {
     }[];
 };
 
-type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
+type LatencyReceipt = { frame: number; input: number; base: number; output: number; track: number };
+type OnsetReceipt = {
+    buffers: AudioBuffer[];
+    expectedFrames: number | null;
+    starts: { requestedSeconds: number; beforeFrame: number; afterFrame: number; buffer: AudioBuffer }[];
+    setup: LatencyReceipt;
+    beforeRecord: LatencyReceipt | null;
+    recorderStart: LatencyReceipt | null;
+    readLatency: () => LatencyReceipt;
+};
+type WitnessWindow = Window & { __firstPassWitness?: LoopWitness; __onsetReceipt?: OnsetReceipt };
 
 async function attachAudioWitness(
     page: Page,
@@ -234,6 +244,40 @@ async function attachAudioWitness(
                 output: context.outputLatency,
                 track: getCompensationDelay(id),
             };
+            const readLatency = (): LatencyReceipt => ({
+                frame: Math.round(context.currentTime * rate),
+                input: inputLatency,
+                base: context.baseLatency,
+                output: context.outputLatency,
+                track: getCompensationDelay(id),
+            });
+            const onset: OnsetReceipt | undefined =
+                useSharedTap === 'three-beat-evidence'
+                    ? {
+                          buffers: [],
+                          expectedFrames: null,
+                          starts: [],
+                          setup: { frame: Math.round(context.currentTime * rate), ...latencySeconds },
+                          beforeRecord: null,
+                          recorderStart: null,
+                          readLatency,
+                      }
+                    : undefined;
+            (window as WitnessWindow).__onsetReceipt = onset;
+            if (onset) {
+                const createBuffer = context.createBuffer.bind(context);
+                context.createBuffer = (...args) => {
+                    const buffer = createBuffer(...args);
+                    if (
+                        buffer.numberOfChannels === 2 &&
+                        buffer.sampleRate === rate &&
+                        buffer.length === onset.expectedFrames
+                    ) {
+                        onset.buffers.push(buffer);
+                    }
+                    return buffer;
+                };
+            }
             let frontier = 0;
             const witness: LoopWitness = {
                 shared,
@@ -334,6 +378,7 @@ async function attachAudioWitness(
                                 }
                             }
                             if (probe.ringReceipt && message?.type === 'start') {
+                                if (onset) onset.recorderStart = readLatency();
                                 probe.ringReceipt.start = message;
                             }
                             if (probe.ringReceipt && message?.type === 'stop') {
@@ -446,6 +491,18 @@ async function attachAudioWitness(
                         frames: this.buffer.length,
                         channels: this.buffer.numberOfChannels,
                     });
+                    if (onset) {
+                        const buffer = this.buffer;
+                        const beforeFrame = Math.round(context.currentTime * rate);
+                        Reflect.apply(realStart, this, args);
+                        onset.starts.push({
+                            requestedSeconds: when,
+                            beforeFrame,
+                            afterFrame: Math.round(context.currentTime * rate),
+                            buffer,
+                        });
+                        return;
+                    }
                 }
                 Reflect.apply(realStart, this, args);
             };
@@ -657,9 +714,13 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             { frame: end + Math.round(0.25 * rate), left: -0.39, right: -0.25 },
         ];
         fixture.schedule(markers);
+        const onset = (window as WitnessWindow).__onsetReceipt;
+        if (onset) {
+            onset.expectedFrames = period;
+            onset.beforeRecord = onset.readLatency();
+        }
         return { start, end, startBeat, period, rate, markers };
     });
-
     try {
         await record.click();
         await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
@@ -782,17 +843,93 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             return spans;
         }
 
+        function onsetEvidence() {
+            try {
+                const onset = (window as WitnessWindow).__onsetReceipt;
+                if (!onset) return { status: 'missing' as const };
+                const started = onset.starts[0];
+                const candidates = onset.buffers.filter((buffer) => buffer !== started?.buffer);
+                function spans(buffer: AudioBuffer) {
+                    if (buffer.numberOfChannels !== 2 || buffer.length !== period || buffer.sampleRate !== rate) {
+                        return {
+                            status: 'unexpected-shape' as const,
+                            channels: buffer.numberOfChannels,
+                            frames: buffer.length,
+                            rate: buffer.sampleRate,
+                        };
+                    }
+                    const left = buffer.getChannelData(0);
+                    const right = buffer.getChannelData(1);
+                    const found: { from: number; until: number; left: number; right: number }[] = [];
+                    let span: (typeof found)[number] | undefined;
+                    for (let frame = 0; frame < period; frame++) {
+                        const l = left[frame] ?? 0;
+                        const r = right[frame] ?? 0;
+                        if (Math.abs(l) < 0.001 && Math.abs(r) < 0.001) {
+                            span = undefined;
+                            continue;
+                        }
+                        if (!span) {
+                            span = { from: frame, until: frame, left: l, right: r };
+                            found.push(span);
+                        }
+                        span.until = frame + 1;
+                    }
+                    return { status: 'available' as const, spans: found };
+                }
+                return {
+                    status: 'available' as const,
+                    setup: onset.setup,
+                    beforeRecord: onset.beforeRecord,
+                    recorderStart: onset.recorderStart,
+                    source: started
+                        ? {
+                              requestedSeconds: started.requestedSeconds,
+                              beforeFrame: started.beforeFrame,
+                              afterFrame: started.afterFrame,
+                              pcm: spans(started.buffer),
+                          }
+                        : null,
+                    rawReadCandidate:
+                        started && candidates.length === 1
+                            ? { status: 'unique-shape-candidate' as const, pcm: spans(candidates[0]!) }
+                            : {
+                                  status: !started
+                                      ? ('source-missing' as const)
+                                      : candidates.length
+                                        ? ('ambiguous' as const)
+                                        : ('missing' as const),
+                                  count: candidates.length,
+                              },
+                };
+            } catch (error) {
+                return { status: 'unavailable' as const, reason: String(error) };
+            }
+        }
+        const onset = onsetEvidence();
         try {
+            const reference = scan(4, start - rate, end + rate);
+            const input = scan(2, start - rate, end);
+            const output = scan(0, launch.frame, launch.frame + 2 * period);
+            let nativeFrameClock = null;
+            try {
+                const first = output[0];
+                if (first) nativeFrameClock = snapshot(first.from).nativeFrameClock;
+            } catch {
+                /* Optional evidence must not hide the measured outcome. */
+            }
             return {
                 measured: {
+                    onset,
+                    nativeFrameClock,
                     launch,
                     finalized: witness.finalized,
                     actual: capture.readFrames(),
                     stoppedSamples: capture.stoppedSamples,
                     offset: witness.offsetFrames,
-                    reference: scan(4, start - rate, end + rate),
-                    input: scan(2, start - rate, end),
-                    output: scan(0, launch.frame, launch.frame + 2 * period),
+                    reference,
+                    input,
+                    output,
                 },
             };
         } catch (error) {
@@ -807,6 +944,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             return {
                 gap: {
                     message,
+                    onset,
                     scan: { path: path[channel], channelOffset: channel, from, until, frontier, capacity },
                     frame,
                     expectedStamp: frame + 1,
