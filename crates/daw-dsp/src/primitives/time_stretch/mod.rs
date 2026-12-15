@@ -15,3 +15,7 @@ pub use contract::{
     TimeStretchPreparer, TimeStretchTiming,
 };
 pub use ratio::{OutputDurationRatio, PlaybackRateRatio, RatioError};
+
+mod wsola;
+
+pub use wsola::{WsolaPreparer, WsolaProcessor};
