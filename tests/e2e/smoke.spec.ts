@@ -888,12 +888,11 @@ test.describe('Offline project smoke', () => {
     test('saves and reopens an edited project', async ({ baseURL }, testInfo) => {
         const started = performance.now();
         const stage = (name: string) => {
+            const receipt = `SOURDAW_REOPEN_STAGE ${JSON.stringify({ stage: name, elapsedMs: Math.round(performance.now() - started) })}\n`;
             try {
-                process.stderr.write(
-                    `SOURDAW_REOPEN_STAGE ${JSON.stringify({ stage: name, elapsedMs: Math.round(performance.now() - started) })}\n`
-                );
+                process.stderr.write(receipt);
             } catch {
-                // Diagnostics must not change the test result.
+                void Promise.allSettled([Promise.resolve().then(() => process.stdout.write(receipt))]);
             }
         };
         await withExternalProjectPage(testInfo, baseURL, { stage }, async (page, folderPath) => {
