@@ -898,7 +898,7 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
+            "count": 5
         }
     },
     "scripts/releaseProof.ts": {
