@@ -63,6 +63,7 @@ export function prepareReviewerPolicyDossier(input: {
     actorNodeId: string;
     approvalContext?: ReviewBundleContext;
     replaysRecordedPublication: boolean;
+    roundBundle?: string;
 }): string | undefined {
     const {
         number,
@@ -102,7 +103,16 @@ export function prepareReviewerPolicyDossier(input: {
             });
         };
     }
-    prepareReviewDossierPublication({ number, head, createdAt, bundle, document, port, freshAdmission });
+    prepareReviewDossierPublication({
+        number,
+        head,
+        createdAt,
+        bundle,
+        document,
+        port,
+        freshAdmission,
+        roundBundle: input.roundBundle,
+    });
     return blindSessionBase;
 }
 

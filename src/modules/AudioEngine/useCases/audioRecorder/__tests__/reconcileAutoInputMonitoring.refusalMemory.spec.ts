@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { reconcileAutoInputMonitoring } from '../reconcileAutoInputMonitoring';
 import { stopInputMonitoring } from '../stopInputMonitoring';
@@ -41,12 +44,10 @@ vi.mock('../startInputMonitoring', async (importOriginal) => {
         },
     };
 });
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        context: { createMediaStreamSource: harness.createMediaStreamSource },
-        ensureTrackStrip: harness.ensureTrackStrip,
-    },
-}));
+const audioEngine = {
+    context: { createMediaStreamSource: harness.createMediaStreamSource },
+    ensureTrackStrip: harness.ensureTrackStrip,
+} as unknown as AudioEngine;
 
 const stores = vi.hoisted(() => ({
     trackStore: null as unknown as Store<{ tracks: TestTrack[] }>,
@@ -109,6 +110,7 @@ describe('reconcileAutoInputMonitoring refusal memory', () => {
     let unsubscribe: () => void;
 
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine);
         // Committed project truth holds none of the harness tracks.
         setInputMonitoringProjectAccess({
             captureRootIdentity: () => 'root',

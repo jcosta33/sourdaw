@@ -1,6 +1,7 @@
 import { toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -52,6 +53,7 @@ import { isRecordingRestoreSessionPayload } from '../recordingSessionEntry';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillAudioEngineToken();
 });
 
 const PROJECT_ID = 'recording-session-project';

@@ -13,10 +13,9 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, posix, resolve, win32 } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 export function cdylibFileName(platform: NodeJS.Platform): string {
     if (platform === 'darwin') {
@@ -82,10 +81,6 @@ function main(): number {
     return 0;
 }
 
-// `realpathSync`, because the ESM loader realpaths `import.meta.url` while
-// `argv[1]` keeps any symlink; a plain `resolve` comparison would silently
-// skip `main()` — and exit 0 — from a symlinked checkout.
-const invokedPath = process.argv[1] === undefined ? '' : realpathSync(resolve(process.argv[1]));
-if (invokedPath === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
     process.exit(main());
 }

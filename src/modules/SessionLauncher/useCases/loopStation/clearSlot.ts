@@ -11,11 +11,11 @@ export function clearSlot(slotId: string): void {
         return;
     }
 
-    const { audioBufferId, ...metadata } = target;
+    const { audioBufferId, overdubHistory: _history, ...metadata } = target;
     const cleared = { ...metadata, state: 'empty' as const, layers: [], lengthBeats: 0, loopCount: 0 };
     let restored = target;
     if (audioBufferId) {
-        restored = { ...target, state: 'stopped' };
+        restored = { ...metadata, audioBufferId, state: 'stopped' };
     } else if (target.layers.length === 0) {
         restored = cleared;
     }

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import {
     getAudioContext,
@@ -86,6 +87,7 @@ function masterAccumulator(): Float32Array {
 describe('real master peak fanout into mixer displays', () => {
     beforeAll(async () => {
         vi.stubGlobal('ResizeObserver', MeterResizeObserver);
+        fillAudioEngineToken();
         await initializeAudioEngine();
     });
     afterAll(async () => {

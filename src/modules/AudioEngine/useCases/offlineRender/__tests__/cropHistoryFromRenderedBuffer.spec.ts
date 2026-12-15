@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import {
     projectPpqEndpoints,
     restoreTimelineMapSnapshot,
@@ -86,6 +87,7 @@ function regionStartFrame({ startBeat, sampleRate }: RegionRequest) {
 
 describe('cropHistoryFromRenderedBuffer', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.stubGlobal('AudioBuffer', FrameIndexBuffer);
         restoreTransportSnapshot({ tempo: 76 });
         restoreTimelineMapSnapshot({ tempoMap: { changes: NEBULA_DRIFT_TEMPO_MAP } });

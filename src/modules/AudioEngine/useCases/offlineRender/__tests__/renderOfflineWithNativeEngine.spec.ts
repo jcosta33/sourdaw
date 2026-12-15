@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { takeLaneStore, type Clip, type Device, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
@@ -33,6 +34,7 @@ import { type NativeGraphWireCommand } from '../../../repositories/nativeGraph/s
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { type NativeOfflineHostedRuntime } from '../nativeOfflineHostedDevice';
@@ -129,6 +131,10 @@ function capturingTransport(frames: number): {
     };
     return { transport: withNativeTimelineMaterialTransport(transport), commands };
 }
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('renderOfflineWithNativeEngine — routing', () => {
     beforeEach(() => {

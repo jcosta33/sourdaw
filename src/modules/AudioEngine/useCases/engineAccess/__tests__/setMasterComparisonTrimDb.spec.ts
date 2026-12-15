@@ -10,8 +10,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { clampFaderGain, dbToGain, FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
     type AudioGraphApplyResult,
     type AudioGraphBackend,
@@ -22,14 +24,11 @@ import { masterGainState } from '../masterGainState';
 import { setMasterComparisonTrimDb } from '../setMasterComparisonTrimDb';
 import { setMasterGainValue } from '../setMasterGainValue';
 
-const mocks = vi.hoisted(() => ({
+const mocks = {
     setMasterGain: vi.fn<(value: number) => void>(),
-}));
+};
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { setMasterGain: mocks.setMasterGain },
-    ensureEngine: vi.fn(),
-}));
+const audioEngine = { setMasterGain: mocks.setMasterGain } satisfies Partial<AudioEngine>;
 
 const APPLIED: AudioGraphApplyResult = {
     acceptance: 'accepted',
@@ -53,6 +52,7 @@ function engineLevel(): number {
 }
 
 beforeEach(() => {
+    fillAudioEngineToken(audioEngine as unknown as AudioEngine);
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);

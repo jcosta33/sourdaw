@@ -4,6 +4,8 @@ import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
 } from '../../../stores/externalPluginActivationStore';
+import { externalPluginParameterStore } from '../../../stores/externalPluginParameterStore';
+import { externalPluginTailStore } from '../../../stores/externalPluginTailStore';
 import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearExternalPluginRestoreFailure } from '../clearExternalPluginRestoreFailure';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
@@ -13,7 +15,7 @@ import { hasUnresolvedExternalPluginRestoreFailure } from '../hasUnresolvedExter
 import { loadedExternalInstances } from '../loadedExternalInstances';
 import { readPluginState } from '../readPluginState';
 import { resetExternalPluginRuntimeForGraphRebuild } from '../resetExternalPluginRuntimeForGraphRebuild';
-import { LIFECYCLE_SETTLEMENT_DEADLINE_MS } from '../serializePluginLifecycle';
+import { LIFECYCLE_SETTLEMENT_DEADLINE_MS, pluginLifecycleScheduler } from '../serializePluginLifecycle';
 import { unloadPlugin } from '../unloadPlugin';
 
 import type { PluginLatencyChange } from '../../../repositories/pluginBridge/types';
@@ -106,6 +108,157 @@ describe('activateExternalPlugin', () => {
         expect(mocks.setPluginStateRepo).toHaveBeenCalledTimes(1);
         expect(mocks.setPluginStateRepo).toHaveBeenCalledWith('inst-1', SAVED_BYTES);
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({ status: 'active' });
+    });
+
+    it('publishes the adopted runtime without restoring the saved chunk over its live state', async () => {
+        mocks.loadPluginRepo.mockResolvedValueOnce({
+            instance_id: 'inst-1',
+            disposition: 'adopted',
+            engine_plugin_id: 19,
+            parameters: [
+                {
+                    id: 31,
+                    name: 'Drive',
+                    value: -7.5,
+                    default_value: -12,
+                    min_value: -30,
+                    max_value: 12,
+                    unit: 'dB',
+                    is_automatable: true,
+                    display_text: '-7.5 dB',
+                    step_count: 0,
+                    is_list: false,
+                    is_read_only: false,
+                },
+            ],
+            latency_ms: 7,
+            tail_samples: 120,
+            tail_sequence: 2,
+        });
+        const onLatencyMs = vi.fn();
+        await expect(
+            activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-1', stateChunk: SAVED_CHUNK, onLatencyMs })
+        ).resolves.toEqual({ status: 'active' });
+        expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({ status: 'active' });
+        expect(externalPluginParameterStore.value?.byInstanceId['inst-1']).toEqual({
+            engineAttached: true,
+            parameters: [
+                {
+                    id: 31,
+                    name: 'Drive',
+                    value: -7.5,
+                    defaultValue: -12,
+                    minValue: -30,
+                    maxValue: 12,
+                    unit: 'dB',
+                    isAutomatable: true,
+                    displayText: '-7.5 dB',
+                    stepCount: 0,
+                    isList: false,
+                    isReadOnly: false,
+                },
+            ],
+        });
+        expect(externalPluginTailStore.value?.tailSamplesByInstanceId['inst-1']).toBe(120);
+        expect(onLatencyMs).toHaveBeenCalledWith(7);
+        expect(mocks.setPluginStateRepo).not.toHaveBeenCalled();
+    });
+
+    it('refuses to dispatch an activation whose project or device changed while the rebuild held it', async () => {
+        const rebuild = pluginLifecycleScheduler.beginRebuild();
+        onTestFinished(() => rebuild.end());
+        let current = true;
+        const reloadIdentity = { projectId: 'project', deviceId: 'device', isCurrent: () => current };
+        const activation = activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-1', reloadIdentity });
+        current = false;
+        rebuild.end();
+
+        await expect(activation).resolves.toMatchObject({ status: 'failed', stage: 'attach' });
+        expect(mocks.loadPluginRepo).not.toHaveBeenCalled();
+        expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toBeUndefined();
+    });
+
+    it('refuses a held adoption after a rebuild leaves it behind and the saved chunk changes', async () => {
+        const nativeLoad = Promise.withResolvers<unknown>();
+        onTestFinished(() => nativeLoad.resolve({}));
+        mocks.loadPluginRepo.mockReturnValueOnce(nativeLoad.promise);
+        const outgoingLatencyMs = vi.fn<(latencyMs: number) => void>();
+        const reloadIdentity = { projectId: 'project', deviceId: 'device', isCurrent: () => true };
+        const activation = activateExternalPlugin({
+            pluginId: 'p',
+            instanceId: 'inst-1',
+            reloadIdentity,
+            stateChunk: SAVED_CHUNK,
+            onLatencyMs: outgoingLatencyMs,
+        });
+        await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledOnce());
+
+        mocks.unloadPluginRepo.mockRejectedValueOnce(new Error('rebuild unload refused'));
+        const rebuild = expect(resetExternalPluginRuntimeForGraphRebuild()).rejects.toThrow(/rebuild unload refused/u);
+        const publishedStores: string[] = [];
+        onTestFinished(
+            externalPluginActivationStore.subscribe((state) => {
+                if (state?.byInstanceId['inst-1']?.status === 'active') {
+                    publishedStores.push('active slot');
+                }
+            })
+        );
+        onTestFinished(
+            externalPluginParameterStore.subscribe((state) => {
+                if (state?.byInstanceId['inst-1'] !== undefined) {
+                    publishedStores.push('parameter snapshot');
+                }
+            })
+        );
+        onTestFinished(
+            externalPluginTailStore.subscribe((state) => {
+                if (state?.tailSamplesByInstanceId['inst-1'] !== undefined) {
+                    publishedStores.push('tail snapshot');
+                }
+            })
+        );
+        nativeLoad.resolve({
+            instance_id: 'inst-1',
+            plugin_id: 'p',
+            disposition: 'adopted',
+            engine_plugin_id: 19,
+            parameters: [
+                {
+                    id: 57,
+                    name: 'Resonance',
+                    value: 0.82,
+                    default_value: 0.25,
+                    min_value: 0,
+                    max_value: 1,
+                    unit: null,
+                    is_automatable: true,
+                    display_text: '82%',
+                    step_count: 0,
+                    is_list: false,
+                    is_read_only: false,
+                },
+            ],
+            tail_samples: 2400,
+            tail_sequence: 17,
+            latency_ms: 19.75,
+        });
+        await expect(activation).resolves.toMatchObject({ status: 'failed', stage: 'attach' });
+        await rebuild;
+
+        await expect(
+            activateExternalPlugin({
+                pluginId: 'p',
+                instanceId: 'inst-1',
+                reloadIdentity,
+                stateChunk: 'bmV3',
+            })
+        ).resolves.toMatchObject({ status: 'failed', stage: 'load' });
+        expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toMatchObject({ status: 'error' });
+        expect({ publishedStores, latencyReports: outgoingLatencyMs.mock.calls }).toEqual({
+            publishedStores: [],
+            latencyReports: [],
+        });
+        expect(mocks.setPluginStateRepo).not.toHaveBeenCalled();
     });
 
     it('keeps an out-of-service message the host published while the load was in flight', async () => {

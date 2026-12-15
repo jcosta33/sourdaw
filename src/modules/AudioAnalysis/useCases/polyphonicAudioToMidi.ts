@@ -176,10 +176,13 @@ export async function polyphonicAudioToMidi(
 
         const source = offlineCtx.createBufferSource();
         source.buffer = buffer;
-        source.connect(offlineCtx.destination);
-        source.start();
-
-        evaluationBuffer = await offlineCtx.startRendering();
+        try {
+            source.connect(offlineCtx.destination);
+            source.start();
+            evaluationBuffer = await offlineCtx.startRendering();
+        } finally {
+            source.disconnect();
+        }
         if (!sourceIsCurrent()) {
             return null;
         }

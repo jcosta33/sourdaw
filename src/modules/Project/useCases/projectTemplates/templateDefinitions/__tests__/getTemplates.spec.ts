@@ -18,5 +18,7 @@ describe('getTemplates', () => {
         expect(ids).toContain('pop-song');
         expect(ids).toContain('string-orchestra');
         expect(ids).toContain('demo-nebula-drift');
+        expect(ids).toContain('demo-glass-canopy');
+        expect(ids).toContain('demo-amber-crumb');
     });
 });

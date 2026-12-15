@@ -29,7 +29,7 @@ import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { takeLaneStore, trackStore, type Clip } from '#/modules/Arrangement/stores';
 import { CANVAS_EDITOR_COMMAND_EVENT, isCanvasEditorCommandRequest } from '#/modules/CommandInterface/useCases';
-import { midiStore, stepRecordStore, type MidiNote, type MidiStoreState } from '#/modules/MIDI/stores';
+import { midiStore, stepRecordStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import {
     setNoteVelocity,
     setNotePressure,
@@ -72,6 +72,7 @@ import { PianoRollContextMenu } from './PianoRollContextMenu';
 import { PianoRollNoteNavigator } from './PianoRollNoteNavigator';
 import { PianoRollToolbar } from './PianoRollToolbar';
 
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
 /**

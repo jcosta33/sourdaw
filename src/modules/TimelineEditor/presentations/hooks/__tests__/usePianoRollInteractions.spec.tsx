@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => {
     let idCounter = 0;
     return {
         nextId: (): string => `gen-${++idCounter}`,
-        previewEngine: null as typeof import('#/modules/AudioEngine/useCases').audioEngine | null,
+        previewEngine: null as ReturnType<typeof import('#/modules/AudioEngine/useCases').createAudioEngine> | null,
         playAuditionNote: vi.fn(),
         auditionStop: vi.fn(),
         pushUndoEntry: vi.fn(),
@@ -70,7 +70,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
-    mocks.previewEngine = actual.audioEngine;
+    actual.registerAudioEngine(actual.createAudioEngine());
+    mocks.previewEngine = actual.readAudioEngine();
     return {
         beginAudioPreviewIntent: () => {
             if (mocks.previewEngine === null) {

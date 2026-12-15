@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -110,6 +110,18 @@ const expectSelectedOnceBy = (name: string, trackId: string): void => {
 describe('TrackListView row selection through the track header', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it('exposes exactly one outer selectable row per rendered track header', () => {
+        renderList([audioTrack, folderTrack]);
+
+        const rows = within(screen.getByRole('grid', { name: 'Track list' })).getAllByRole('row');
+        expect(rows).toHaveLength(3);
+        expect(rows.map((row) => row.getAttribute('data-track-id'))).toEqual(['selected', 'audio1', 'folder1']);
+        expect(rows.map((row) => row.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+        for (const row of rows) {
+            expect(within(row).queryByRole('row')).not.toBeInTheDocument();
+        }
     });
 
     it.each([

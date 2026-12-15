@@ -8,6 +8,7 @@ import { sidechainStore } from '#/modules/Routing/stores';
 
 import { createExportError } from '../errors/ExportError';
 import { isFaustDeviceExportError } from '../errors/FaustDeviceExportError';
+import { isOfflineCompensatedDeviceDroppedError } from '../errors/OfflineCompensatedDeviceDroppedError';
 import { isOfflineDeviceLatencyMismatchError } from '../errors/OfflineDeviceLatencyMismatchError';
 import { isOfflineGrinderSetupError } from '../errors/OfflineGrinderSetupError';
 import { clampRenderFrameCount } from '../repositories/clampRenderFrameCount';
@@ -97,7 +98,8 @@ function isDeviceRefusal(error: unknown): boolean {
     return (
         isFaustDeviceExportError(error) ||
         isOfflineGrinderSetupError(error) ||
-        isOfflineDeviceLatencyMismatchError(error)
+        isOfflineDeviceLatencyMismatchError(error) ||
+        isOfflineCompensatedDeviceDroppedError(error)
     );
 }
 

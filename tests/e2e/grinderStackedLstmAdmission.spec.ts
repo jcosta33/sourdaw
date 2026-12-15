@@ -41,9 +41,11 @@ test('Import NAM reports the unsupported topology and retains the selected captu
     await page.getByLabel('Add device', { exact: true }).click();
     await page.getByRole('menuitem', { name: /Grinder/i }).click();
     await expect(page.getByRole('button', { name: 'Bypass Grinder' })).toBeVisible();
-    await page.getByText('Grinder', { exact: true }).dblclick();
+    await page
+        .getByRole('complementary', { name: 'Inspector panel', exact: true })
+        .getByText('Grinder', { exact: true })
+        .click();
     await expect(page.getByRole('button', { name: 'Close Grinder' })).toBeVisible();
-    await page.getByRole('group', { name: 'Effect control detail' }).getByRole('button', { name: 'route' }).click();
     await page.getByRole('group', { name: 'Grinder sections' }).getByRole('button', { name: 'Neural' }).click();
 
     await import_nam(page, 'single-layer.nam', single_layer);

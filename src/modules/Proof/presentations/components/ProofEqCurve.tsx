@@ -688,10 +688,10 @@ export const ProofEqCurve = ({
     };
 
     return (
-        <div style={{ position: 'relative', width, height }}>
+        <div style={{ position: 'relative', width, maxWidth: '100%', height }}>
             <canvas
                 ref={canvasRef}
-                style={{ width, height, cursor: 'crosshair' }}
+                style={{ width: '100%', height, cursor: 'crosshair' }}
                 className="rounded border border-border/20"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -728,7 +728,12 @@ export const ProofEqCurve = ({
                             aria-valuenow={roundedFreq}
                             aria-valuetext={valueText}
                             className="pointer-events-none absolute rounded-full focus:outline focus:outline-1 focus:outline-white/80"
-                            style={{ left: left - 7, top: top - 7, width: 14, height: 14 }}
+                            style={{
+                                left: `calc(${(left / width) * 100}% - 7px)`,
+                                top: top - 7,
+                                width: 14,
+                                height: 14,
+                            }}
                             onKeyDown={(e) => handleBandKeyDown(b, e)}
                         />
                     );

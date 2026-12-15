@@ -563,6 +563,55 @@ describe('createFermenterNode message surface & lifecycle', () => {
         expect(postMessage).not.toHaveBeenCalled();
     });
 
+    it('delivers an already settled sleeping voice count after telemetry registration', async () => {
+        const requestAnimationFrameMock = vi.fn((_cb: FrameRequestCallback) => 91);
+        vi.stubGlobal('requestAnimationFrame', requestAnimationFrameMock);
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const result = await makeNode();
+        const init = (postMessage.mock.calls as unknown[][]).map(([message]) => message).find(isInitSabMessage);
+        if (init === undefined) {
+            throw new Error('Expected Fermenter telemetry initialization');
+        }
+        const floats = new Float32Array(init.sab, init.byteOffset);
+        const seq = new Int32Array(init.sab, init.byteOffset);
+        floats[FERMENTER_IDX.lifecycle] = 3;
+        floats[3] = 1; // A measured zero encoded distinctly from the untouched slot.
+        Atomics.store(seq, TELEMETRY_SEQ_IDX, 2);
+        const callback = vi.fn();
+        result.onTelemetry(callback);
+        const poll = requestAnimationFrameMock.mock.calls.at(-1)?.[0];
+        expect(poll).toBeTypeOf('function');
+        poll?.(16);
+        expect(callback).toHaveBeenCalledWith(expect.objectContaining({ activeVoices: 0 }));
+        result.destroy();
+    });
+
+    it('skips an unwritten slot and reads a settled generation after counter wrap', async () => {
+        const requestAnimationFrameMock = vi.fn((_cb: FrameRequestCallback) => 91);
+        vi.stubGlobal('requestAnimationFrame', requestAnimationFrameMock);
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const result = await makeNode();
+        const init = (postMessage.mock.calls as unknown[][]).map(([message]) => message).find(isInitSabMessage);
+        if (!init) {
+            throw new Error('Expected Fermenter telemetry initialization');
+        }
+        const floats = new Float32Array(init.sab, init.byteOffset);
+        const seq = new Int32Array(init.sab, init.byteOffset);
+        const callback = vi.fn();
+        result.onTelemetry(callback);
+        requestAnimationFrameMock.mock.calls.at(-1)?.[0](16);
+        expect(callback).not.toHaveBeenCalled();
+        floats[3] = 3;
+        Atomics.store(seq, TELEMETRY_SEQ_IDX, -2);
+        requestAnimationFrameMock.mock.calls.at(-1)?.[0](32);
+        expect(callback).toHaveBeenLastCalledWith(expect.objectContaining({ activeVoices: 2 }));
+        floats[3] = 1;
+        Atomics.store(seq, TELEMETRY_SEQ_IDX, 0);
+        requestAnimationFrameMock.mock.calls.at(-1)?.[0](48);
+        expect(callback).toHaveBeenLastCalledWith(expect.objectContaining({ activeVoices: 0 }));
+        result.destroy();
+    });
+
     it('exits an already-queued telemetry poll without reading or rescheduling after destroy or fault', async () => {
         const requestAnimationFrameMock = vi.fn((_cb: FrameRequestCallback) => 91);
         const cancelAnimationFrameMock = vi.fn();
@@ -636,6 +685,7 @@ describe('createFermenterNode message surface & lifecycle', () => {
         result.onTelemetry(onTelemetryData);
         requestAnimationFrameMock.mockClear();
 
+        new Float32Array(initMessage.sab, initMessage.byteOffset)[3] = 1;
         Atomics.store(seqView, TELEMETRY_SEQ_IDX, 2);
         scheduledPoll.current?.(16);
 

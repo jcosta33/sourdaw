@@ -9,7 +9,7 @@ export type FermenterDependencies = {
     /**
      * The declared range, resolved on the key the descriptor actually declares.
      *
-     * Injected rather than imported for the same reason the two write functions
+     * Injected rather than imported for the same reason the write functions
      * are: the law lives behind `Arrangement/useCases`, and importing that
      * barrel here would close the value-graph cycle this port exists to break.
      *
@@ -21,7 +21,6 @@ export type FermenterDependencies = {
      * while the store side was held to it.
      */
     clampDeviceParameterValue: (input: { deviceType: string; paramId: string; value: number }) => number;
-    persistDeviceParam: (deviceId: string, paramId: string, value: number) => void;
     persistDevicePatch?: (deviceId: string, patch: Record<string, unknown>) => void;
     updateDeviceParam: (trackId: string, deviceId: string, paramId: string, value: number) => void;
     updateDevicePatch?: (trackId: string, deviceId: string, patch: Record<string, unknown>) => void;

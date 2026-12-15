@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 export function resumeEngine(): Promise<void> {
-    return audioEngine.resume();
+    return readAudioEngine().resume();
 }

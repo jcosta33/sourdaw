@@ -14,7 +14,7 @@ import { MODEL_RELEASE_ADMISSION } from '#/infra/release/modelReleaseAdmission';
 
 import { type DdspInstrument, type KokoroModel, type ModelDownloadStatus } from '../models/BrowserModel';
 import { DDSP_INSTRUMENT_CATALOG } from '../models/DdspInstrumentCatalog';
-import { KOKORO_MODEL_ARTIFACT, KOKORO_VOICE_ARTIFACTS } from '../models/KokoroArtifactManifest';
+import { KOKORO_MODEL_ARTIFACT } from '../models/KokoroArtifactManifest';
 import { detectCapabilities as detectCapabilitiesRepo } from '../repositories/capabilityDetector';
 import { checkDdspInstrumentReady } from '../repositories/checkDdspInstrumentReady';
 import { checkVerifiedModel } from '../repositories/checkVerifiedModel';
@@ -217,6 +217,3 @@ export const initBrowserAi = inject({
             });
         }
 );
-
-/** Re-export catalogs and shared types for components that render instrument / voice selectors */
-export { KOKORO_VOICE_ARTIFACTS as KOKORO_VOICE_CATALOG, DDSP_INSTRUMENT_CATALOG };

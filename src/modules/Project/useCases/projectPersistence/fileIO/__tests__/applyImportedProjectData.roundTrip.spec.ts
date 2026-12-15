@@ -6,10 +6,18 @@ import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { clipSelectionStore, defaultClipSelectionState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { clearUndoHistory } from '#/modules/Command/useCases';
 import { midiStore, selectMidiNotesForRecordingPass } from '#/modules/MIDI/stores';
+import {
+    clapAuxReturnWitnessStore,
+    readClapAuxReturn,
+    readClapAuxReturnWitness,
+    readPersistedClapAuxReturn,
+} from '#/modules/Routing/stores';
+import { rememberClapAuxReturnWitness } from '#/modules/Routing/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import {
     CURRENT_PROJECT_VERSION,
+    PAIRED_CLAP_RETURNS_PROJECT_VERSION,
     deriveDeterministicProjectId,
     type ProjectData,
     type ProjectTrack,
@@ -217,23 +225,27 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     subscribeToCrdtChanges: vi.fn(),
     waitForCrdtDocumentTransition: vi.fn(),
 }));
-vi.mock('#/modules/Routing/useCases', () => ({
-    resetClapAuxReturnWitnesses: vi.fn(),
-    restoreClapAuxReturnFromProject: vi.fn(),
-    addSidechainRoute: vi.fn(),
-    addSidechainRouteSnapshot: vi.fn(),
-    ensureBusStrip: vi.fn(),
-    getAllSidechainRoutes: vi.fn(),
-    getSidechainRoutesForTrack: vi.fn(),
-    removeSend: vi.fn(),
-    removeSidechainRoute: vi.fn(),
-    removeSidechainRouteSnapshot: vi.fn(),
-    restoreSidechainRoutes: vi.fn(),
-    setBusGain: vi.fn(),
-    setSend: vi.fn(),
-    setSidechainRoutes,
-    wireSidechainRoutes: vi.fn(),
-}));
+vi.mock('#/modules/Routing/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Routing/useCases')>();
+    return {
+        rememberClapAuxReturnWitness: actual.rememberClapAuxReturnWitness,
+        resetClapAuxReturnWitnesses: actual.resetClapAuxReturnWitnesses,
+        restoreClapAuxReturnFromProject: actual.restoreClapAuxReturnFromProject,
+        addSidechainRoute: vi.fn(),
+        addSidechainRouteSnapshot: vi.fn(),
+        ensureBusStrip: vi.fn(),
+        getAllSidechainRoutes: vi.fn(),
+        getSidechainRoutesForTrack: vi.fn(),
+        removeSend: vi.fn(),
+        removeSidechainRoute: vi.fn(),
+        removeSidechainRouteSnapshot: vi.fn(),
+        restoreSidechainRoutes: vi.fn(),
+        setBusGain: vi.fn(),
+        setSend: vi.fn(),
+        setSidechainRoutes,
+        wireSidechainRoutes: vi.fn(),
+    };
+});
 vi.mock('#/modules/Transport/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Transport/useCases')>();
     return {
@@ -476,6 +488,34 @@ describe('applyImportedProjectData round-trip hydration', () => {
         arrangementStore.set(structuredClone(defaultArrangementStoreState));
         takeLaneStore.set({ lanes: [] });
         clipSelectionStore.set(structuredClone(defaultClipSelectionState));
+    });
+
+    it('hydrates both stable CLAP returns from imported project data without a loaded output witness', async () => {
+        const first = {
+            busId: 'return-a',
+            sourceTrackId: 'keys',
+            deviceId: 'harness',
+            pluginId: 'clap-harness',
+            direction: 'output',
+            portId: 42,
+        } as const;
+        const second = { ...first, busId: 'return-b', portId: 81 };
+        const clapAuxReturn = [first, second] as const;
+        rememberClapAuxReturnWitness(first, { instanceId: 'old-instance', layoutWitness: '57', name: 'Old return' });
+        expect(clapAuxReturnWitnessStore.value?.size).toBe(1);
+
+        await expect(
+            applyImportedProjectData({
+                data: { ...makeProject(), version: PAIRED_CLAP_RETURNS_PROJECT_VERSION, clapAuxReturn },
+            })
+        ).resolves.toBe(true);
+
+        expect(readClapAuxReturn('return-a')).toEqual(first);
+        expect(readClapAuxReturn('return-b')).toEqual(second);
+        expect(readPersistedClapAuxReturn()).toEqual(clapAuxReturn);
+        expect(readClapAuxReturnWitness(first)).toBeUndefined();
+        expect(readClapAuxReturnWitness(second)).toBeUndefined();
+        expect(clapAuxReturnWitnessStore.value?.size).toBe(0);
     });
 
     it('resolves clip bufferIds and stages them before project publication', async () => {

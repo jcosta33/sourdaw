@@ -66,6 +66,14 @@ impl DynamicCrossfader {
         self.cc1.set_target(normalized);
     }
 
+    pub(super) fn cc1_target(&self) -> f32 {
+        self.cc1.target
+    }
+
+    pub(super) fn reset_cc1_step(&mut self, current: f32) {
+        self.cc1.current = current;
+    }
+
     /// Get the gain for each dynamic layer (call once per block).
     /// Returns gains for layers 0..num_layers using equal-power crossfade.
     pub fn get_layer_gains(&mut self, gains: &mut [f32]) {
@@ -186,8 +194,15 @@ impl ExpressionState {
     #[inline]
     pub fn expression_gain(&mut self) -> f32 {
         let cc11 = self.cc11_gain.tick();
-        let cc7 = self.cc7 as f32 / 127.0;
-        cc11 * cc7
+        cc11 * self.volume_gain()
+    }
+
+    pub(super) fn current_expression_gain(&self) -> f32 {
+        self.cc11_gain.current * self.volume_gain()
+    }
+
+    fn volume_gain(&self) -> f32 {
+        self.cc7 as f32 / 127.0
     }
 }
 

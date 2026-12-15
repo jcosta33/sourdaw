@@ -69,6 +69,7 @@ const retiredClipIdsByActionType: {
     setLoopEnabled: retiresNoClip,
     setMetronomeEnabled: retiresNoClip,
     restoreLoopRegion: retiresNoClip,
+    restoreTimeSignatureChanges: retiresNoClip,
     addClip: retiresNoClip,
     moveClip: retiresNoClip,
     restoreClipPlacement: retiresNoClip,

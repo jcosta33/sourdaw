@@ -1,0 +1,254 @@
+import { applyChanges, clone, free, getChanges, load, save, toJS } from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { createEventBus } from '#/infra/events/createEventBus';
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { getStoredWarpState, getWarpState, setWarpState, trackStore } from '#/modules/Arrangement/stores';
+import { addManualWarpMarker, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { macroStore, undoHistoryStore } from '#/modules/Command/stores';
+import {
+    executeAppAction,
+    redo,
+    setActionHistoryMetadataPort,
+    syncActionReplayMetadata,
+    undo,
+} from '#/modules/Command/useCases';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
+import {
+    clearActionHistory,
+    getCrdtDoc,
+    markActionHistoryEntryReverted,
+    recordActionHistoryEntries,
+    recordActionHistoryEntry,
+} from '#/modules/CrdtDocument/useCases';
+import { defaultElasticAudioState, elasticAudioStore } from '#/modules/ElasticAudio/stores';
+import { type ConfirmPayload, type NotifyPayload, type PromptPayload } from '#/utils/Notification/notificationEventBus';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import {
+    closeWarpActionProject,
+    openWarpActionProject,
+    WARP_AUDIO_CLIP_ID,
+} from '../../../__tests__/warpActionProject';
+
+const clipId = WARP_AUDIO_CLIP_ID;
+type Root = { warpStates?: { states: Record<string, unknown> }; actionHistory?: { entries: unknown[] } };
+let unsubscribe: () => void;
+
+beforeEach(() => {
+    openWarpActionProject();
+    registerProjectSlotProjections();
+    setActionHistoryMetadataPort({
+        record: recordActionHistoryEntry,
+        recordBatch: recordActionHistoryEntries,
+        markReverted: markActionHistoryEntryReverted,
+        clear: clearActionHistory,
+    });
+    clearActionHistory();
+    unsubscribe = actionHistoryStore.subscribe((state) => syncActionReplayMetadata(state?.entries ?? []));
+    injectDependencies(notifyUser, {
+        eventBus: createEventBus<{
+            'ui.notify': NotifyPayload;
+            'ui.confirm': ConfirmPayload;
+            'ui.prompt': PromptPayload;
+        }>(),
+    });
+    elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: clipId });
+});
+afterEach(() => {
+    unsubscribe();
+    elasticAudioStore.set(defaultElasticAudioState);
+    closeWarpActionProject();
+});
+
+describe('registered elastic marker operations', () => {
+    it('adds one marker with one durable history entry and restores its identity through undo and redo', async () => {
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1.5 } });
+        flushAutomergeStorageWrites();
+        const state = structuredClone(getWarpState(clipId));
+        expect(state.markers).toEqual([
+            { id: expect.any(String), originalBeat: 1.5, warpedBeat: 1.5, origin: 'user', locked: false },
+        ]);
+        expect(getCrdtDoc<Root>('root')?.warpStates?.states[clipId]).toEqual(state);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(getCrdtDoc<Root>('root')?.actionHistory?.entries).toHaveLength(1);
+        await undo();
+        expect(getStoredWarpState(clipId)).toBeUndefined();
+        await redo();
+        expect(getWarpState(clipId)).toEqual(state);
+    });
+    it.each([
+        {
+            route: 'registered action',
+            add: () => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } }),
+        },
+        {
+            route: 'editor owner operation',
+            add: () => addManualWarpMarker({ clipId, beat: 1 }),
+        },
+    ])('preserves bent markers and warp metadata through the $route', async ({ add }) => {
+        const bent = {
+            id: 'existing-bent-marker',
+            originalBeat: 2,
+            warpedBeat: 2.5,
+            origin: 'transient-auto' as const,
+            confidence: 0.83,
+            locked: true,
+        };
+        const before = { enabled: true, markers: [bent], stretchMode: 'phase-vocoder' as const, originalTempo: 117 };
+        setWarpState(clipId, before);
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc<Root>('root')?.warpStates?.states[clipId]).toEqual(before);
+
+        await add();
+        flushAutomergeStorageWrites();
+        const actual = getWarpState(clipId);
+        const added = actual.markers[0];
+        expect(added).toEqual({
+            id: expect.any(String),
+            originalBeat: 1,
+            warpedBeat: 1,
+            origin: 'user',
+            locked: false,
+        });
+        expect(added?.id).not.toBe(bent.id);
+        const expected = { ...before, markers: [added, bent] };
+        expect(actual).toEqual(expected);
+        expect(getCrdtDoc<Root>('root')?.warpStates?.states[clipId]).toEqual(expected);
+    });
+    it('keeps legacy forward macro input while undo and redo carry the created identity', async () => {
+        macroStore.set({ macros: [], recording: true, currentRecording: [] });
+        const action = { type: 'elasticAddMarker' as const, payload: { clipId, localBeat: 2 } };
+        await executeAppAction(action);
+        const first = getWarpState(clipId).markers[0];
+        expect(macroStore.value?.currentRecording).toEqual([action]);
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        await undo();
+        await redo();
+        expect(getWarpState(clipId).markers[0]).toEqual(first);
+        await executeAppAction(action);
+        expect(getWarpState(clipId).markers[1]?.id).not.toBe(first?.id);
+    });
+    it('round trips the edited raw document through save and load', async () => {
+        const initial = getCrdtDoc<Root>('root');
+        if (!initial) {
+            throw new Error('Missing project document');
+        }
+        const peer = clone(initial, { actor: 'bbbbbbbbbbbbbbbb' });
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 2 } });
+        flushAutomergeStorageWrites();
+        const root = getCrdtDoc<Root>('root');
+        if (!root) {
+            throw new Error('Missing project document');
+        }
+        const changes = getChanges(initial, root);
+        const [merged] = applyChanges(peer, changes);
+        expect(toJS(merged)).toEqual(toJS(root));
+        const copy = clone(root);
+        const reopened = load<Root>(save(copy));
+        try {
+            expect(toJS(reopened)).toEqual(toJS(root));
+            expect(reopened.warpStates?.states[clipId]).toEqual(getWarpState(clipId));
+        } finally {
+            free(reopened);
+            free(copy);
+            free(merged);
+        }
+    });
+    it('retains singleton admission and replays two edits one at a time', async () => {
+        expect(getArrangementHandlers().elasticAddMarker.batchExecution).toBe('singleton');
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } });
+        const first = structuredClone(getWarpState(clipId));
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 2 } });
+        const second = structuredClone(getWarpState(clipId));
+        await undo();
+        expect(getWarpState(clipId)).toEqual(first);
+        await undo();
+        expect(getStoredWarpState(clipId)).toBeUndefined();
+        await redo();
+        expect(getWarpState(clipId)).toEqual(first);
+        await redo();
+        expect(getWarpState(clipId)).toEqual(second);
+    });
+    it('keeps descriptions separate when the same action object is dispatched twice', async () => {
+        const action = { type: 'elasticAddMarker' as const, payload: { clipId, localBeat: 1 } };
+        await Promise.all([executeAppAction(action), executeAppAction(action)]);
+        const after = structuredClone(getWarpState(clipId));
+        expect(after.markers).toHaveLength(2);
+        expect(new Set(after.markers.map((marker) => marker.id)).size).toBe(2);
+        await undo();
+        expect(getWarpState(clipId).markers).toHaveLength(1);
+        await undo();
+        expect(getStoredWarpState(clipId)).toBeUndefined();
+        await redo();
+        await redo();
+        expect(getWarpState(clipId)).toEqual(after);
+    });
+    it('keeps a divergent fixture warp edit when undo is attempted', async () => {
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } });
+        const divergent = { ...getWarpState(clipId), originalTempo: 120 };
+        setWarpState(clipId, divergent);
+        await undo();
+        expect(getWarpState(clipId)).toEqual(divergent);
+    });
+    it('isolates same-ID markers and restores exact state across lock and removal', async () => {
+        const trackState = trackStore.value;
+        if (!trackState) {
+            throw new Error('Missing track state');
+        }
+        const otherClip = ClipDummy.create({ id: 'other-clip', startBeat: 0, endBeat: 8 });
+        trackStore.set({
+            ...trackState,
+            tracks: trackState.tracks.map((track) => ({ ...track, clips: [...track.clips, otherClip] })),
+        });
+        const marker = { id: 'shared', originalBeat: 1, warpedBeat: 1, origin: 'user' as const, locked: false };
+        const second = { id: 'second', originalBeat: 2, warpedBeat: 2.5, origin: 'user' as const, locked: true };
+        const before = { ...getWarpState(clipId), enabled: true, originalTempo: 120, markers: [marker, second] };
+        const other = { ...before, markers: [marker] };
+        setWarpState(clipId, before);
+        setWarpState('other-clip', other);
+        await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: 'shared' } });
+        const locked = { ...before, markers: [{ ...marker, locked: true }, second] };
+        expect(getWarpState(clipId)).toEqual(locked);
+        expect(getWarpState('other-clip')).toEqual(other);
+        await undo();
+        expect(getWarpState(clipId)).toEqual(before);
+        await redo();
+        expect(getWarpState(clipId)).toEqual(locked);
+        await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: 'second' } });
+        expect(getWarpState(clipId)).toEqual({ ...locked, markers: [locked.markers[0], { ...second, locked: false }] });
+        await undo();
+        expect(getWarpState(clipId)).toEqual(locked);
+        await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: 'shared' } });
+        expect(getWarpState(clipId)).toEqual({ ...locked, markers: [second] });
+        expect(getWarpState('other-clip')).toEqual(other);
+        await undo();
+        expect(getWarpState(clipId)).toEqual(locked);
+        expect(getWarpState('other-clip')).toEqual(other);
+    });
+    it('does nothing for missing markers or an editor without an open clip', async () => {
+        await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: 'missing' } });
+        await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: 'missing' } });
+        expect(getStoredWarpState(clipId)).toBeUndefined();
+        const existing = {
+            ...getWarpState(clipId),
+            markers: [{ id: 'present', originalBeat: 1, warpedBeat: 1, locked: false }],
+        };
+        setWarpState(clipId, existing);
+        elasticAudioStore.set(defaultElasticAudioState);
+        await executeAppAction({ type: 'elasticRemoveMarker', payload: { markerId: 'present' } });
+        await executeAppAction({ type: 'elasticToggleMarkerLock', payload: { markerId: 'present' } });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(getWarpState(clipId)).toEqual(existing);
+    });
+    it('refuses an add after the clip is deleted', async () => {
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        await expect(
+            executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } })
+        ).rejects.toThrow();
+        expect(getStoredWarpState(clipId)).toBeUndefined();
+    });
+});

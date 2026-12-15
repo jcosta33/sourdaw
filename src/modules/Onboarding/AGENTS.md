@@ -14,7 +14,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Invariants & Traps
 
-- **Completion Persistence**: Tour completion is stored in `localStorage` (`sourdaw_onboarding_completed`) to avoid re-triggering on subsequent visits unless explicitly restarted.
+- **Completion Persistence**: Tour completion is stored in the owner repository as raw `localStorage` key `wd:onboarding-completed` (`1` means completed) to avoid re-triggering on subsequent visits unless explicitly restarted. Read denial is treated as completed; refused writes must not interrupt tour events.
 - **Non-Blocking Interaction**: Tour dismissal and navigation must never interrupt audio playback, track editing, or project loading.
 - **Target Selector Stability**: Spotlight targets rely on DOM data-attributes or element selectors; verify selectors remain synchronized with UI component updates.
 

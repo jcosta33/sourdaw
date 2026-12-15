@@ -1844,6 +1844,15 @@ export class LevainInstance {
         return ret !== 0;
     }
     /**
+     * Start a bounded render quantum before writing its first nonempty span.
+     * @param {number} frames
+     * @returns {boolean}
+     */
+    begin_render_quantum(frames) {
+        const ret = wasm.levaininstance_begin_render_quantum(this.__wbg_ptr, frames);
+        return ret !== 0;
+    }
+    /**
      * Start uploading a sample into the staged bank, reserving storage for
      * all of its PCM. Returns the id the sample will have once sealed, or
      * `None` when the engine refuses (no staged bank, a sample already open,
@@ -2065,6 +2074,16 @@ export class LevainInstance {
      */
     process(block_size) {
         const ret = wasm.levaininstance_process(this.__wbg_ptr, block_size);
+        return ret >>> 0;
+    }
+    /**
+     * Render the next span to the stereo buffer prefixes. A null return
+     * means there is no active quantum or the span exceeds its remainder.
+     * @param {number} frames
+     * @returns {number}
+     */
+    process_render_span(frames) {
+        const ret = wasm.levaininstance_process_render_span(this.__wbg_ptr, frames);
         return ret >>> 0;
     }
     /**

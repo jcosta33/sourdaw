@@ -96,6 +96,12 @@ does not guard this boundary.
     `scripts/__tests__/runLint.spec.ts` "hands a full run directories, because a shell-less spawn leaves
     globs unexpanded" and "lists the tracked files of the same directories it hands the plugin pass".
 
+11. **A worker capability check can widen unrelated feature PRs (#7364, #7969).** The audio durability reader
+    checked `typeof Worker` before constructing a worker from a literal URL. The selection review covered
+    shadowed constructors but missed the platform check. Pair the capability check with the literal constructor
+    in `e2eAffectedGraph.spec.ts`. Require the worker entry and edge to survive, and a Tuner-only edit to
+    select its owner suites. A locally declared constructor or dynamic URL must still select the full suite.
+
 ## Retired lessons
 
 - Tooling paths missing from the browser selector or validation path filter (#4854, #4902, #4484, #4932, #4933) →

@@ -1,10 +1,11 @@
 import { type EditMidiNotesPayload } from '#/modules/MIDI/events';
-import { midiStore, type MidiNote } from '#/modules/MIDI/stores';
+import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { findEditableBaseMidiClip, readPianoRollSelection } from '#/modules/MIDI/useCases';
 import { MIDI_NOTE_EDIT_MAX_OPERATIONS } from '#/utils/midiNoteBatchLimits';
 
 import { type checkMidiNoteEditAuthority } from '../checkMidiNoteEditAuthority';
 
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 type Authority = NonNullable<ReturnType<typeof checkMidiNoteEditAuthority>>;
 
 function readSelectedBaseMidiNotes({ clipId, proof }: Authority) {

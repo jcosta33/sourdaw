@@ -1,8 +1,8 @@
 import { inject } from '#/infra/di/inject';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 
-export const setTrackOutput = inject({ audioEngine })(
+export const setTrackOutput = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function setTrackOutput(
             trackId: string,

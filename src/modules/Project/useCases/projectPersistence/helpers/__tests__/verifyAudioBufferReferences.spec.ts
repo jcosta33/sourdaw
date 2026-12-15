@@ -2,16 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const notifyUser = vi.fn();
 
-const trackStoreMock = vi.hoisted(() => {
-    const value: unknown = null;
-    return { value };
-});
+const trackStoreMock = vi.hoisted(() => ({
+    subscribe: () => () => undefined,
+    value: null as unknown,
+}));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: trackStoreMock,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCachedAudioBuffer: vi.fn(),
 }));
 
@@ -195,6 +197,104 @@ describe('verifyAudioBufferReferences', () => {
                     trackName: 'Guitars',
                 },
             ]);
+        });
+
+        it('records and announces missing audio held by an inactive alternative', () => {
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
+            trackStoreMock.value = makeTrackState([
+                makeTrack({
+                    id: 'track-vocals',
+                    name: 'Vocals',
+                    activeAlternativeId: 'take-active',
+                    clips: [],
+                    alternatives: [
+                        { id: 'take-active', name: 'Take 1', clips: [] },
+                        {
+                            id: 'take-inactive',
+                            name: 'Take 2',
+                            clips: [
+                                makeClip({
+                                    id: 'clip-inactive',
+                                    name: 'Lost second take',
+                                    audioBufferId: 'inactive-gone',
+                                }),
+                            ],
+                        },
+                    ],
+                }),
+            ]);
+
+            verifyAudioBufferReferences();
+
+            expect(missingMediaStore.value?.items).toEqual([
+                {
+                    bufferId: 'inactive-gone',
+                    clipId: 'clip-inactive',
+                    kind: 'clip',
+                    label: 'Lost second take',
+                    trackId: 'track-vocals',
+                    trackName: 'Vocals',
+                },
+            ]);
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/Lost second take/), 'warning');
+        });
+
+        it('keeps one row per held reference without reading the stale active snapshot', () => {
+            const cachedBuffer: AudioBuffer = {
+                copyFromChannel: vi.fn(),
+                copyToChannel: vi.fn(),
+                duration: 1,
+                getChannelData: vi.fn(() => new Float32Array(1)),
+                length: 1,
+                numberOfChannels: 1,
+                sampleRate: 48_000,
+            };
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'present' ? cachedBuffer : null
+            );
+            trackStoreMock.value = makeTrackState([
+                makeTrack({
+                    activeAlternativeId: 'take-active',
+                    clips: [makeClip({ id: 'clip-active', name: 'Current take', audioBufferId: 'shared' })],
+                    alternatives: [
+                        {
+                            id: 'take-active',
+                            name: 'Take 1',
+                            clips: [
+                                makeClip({
+                                    id: 'clip-deleted',
+                                    name: 'Deleted stale take',
+                                    audioBufferId: 'stale-gone',
+                                }),
+                            ],
+                        },
+                        {
+                            id: 'take-inactive',
+                            name: 'Take 2',
+                            clips: [
+                                makeClip({ id: 'clip-inactive', name: 'Other take', audioBufferId: 'shared' }),
+                                makeClip({ id: 'clip-present', name: 'Present take', audioBufferId: 'present' }),
+                                makeClip({
+                                    id: 'clip-midi',
+                                    name: 'MIDI take',
+                                    type: 'midi',
+                                    audioBufferId: 'midi-gone',
+                                }),
+                                makeClip({ id: 'clip-without-buffer', name: 'No buffer', audioBufferId: undefined }),
+                            ],
+                        },
+                    ],
+                }),
+            ]);
+
+            verifyAudioBufferReferences();
+
+            expect(missingMediaStore.value?.items).toEqual([
+                expect.objectContaining({ bufferId: 'shared', clipId: 'clip-active', label: 'Current take' }),
+                expect.objectContaining({ bufferId: 'shared', clipId: 'clip-inactive', label: 'Other take' }),
+            ]);
+            expect(getCachedAudioBuffer).not.toHaveBeenCalledWith({ bufferId: 'stale-gone' });
+            expect(getCachedAudioBuffer).not.toHaveBeenCalledWith({ bufferId: 'midi-gone' });
         });
 
         it('marks a frozen track with no clip id, because it has no relink target', () => {

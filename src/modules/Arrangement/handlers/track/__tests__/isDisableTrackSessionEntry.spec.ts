@@ -8,8 +8,11 @@ import { isDisableTrackSessionEntry } from '../isDisableTrackSessionEntry';
 type DisableAction = Extract<AppAction, { type: 'disableTrack' }>;
 
 const mocks = vi.hoisted(() => ({
-    getTrackStoreState: vi.fn<() => { tracks: { id: string; disabled: boolean }[] } | null>(() => ({
-        tracks: [{ id: 't1', disabled: false }],
+    getTrackStoreState: vi.fn<() => { tracks: { id: string; disabled: boolean; kind?: string }[] } | null>(() => ({
+        tracks: [
+            { id: 't1', disabled: false },
+            { id: 'master', kind: 'master', disabled: false },
+        ],
     })),
 }));
 
@@ -36,6 +39,26 @@ describe('isDisableTrackSessionEntry', () => {
         expect(inverse).toMatchObject({ type: 'restoreTrackDisabled' });
         expect(redo).toMatchObject({ type: 'restoreTrackDisabled' });
         expect(isDisableTrackSessionEntry({ action: forward, inverseAction: inverse, redoAction: redo })).toBe(true);
+    });
+
+    it('refuses a saved disable of the master track', () => {
+        expect(
+            isDisableTrackSessionEntry({
+                action: { type: 'disableTrack', payload: { trackId: 'master', disabled: true } },
+                inverseAction: restoreDisabled('master', true, false),
+                redoAction: restoreDisabled('master', false, true),
+            })
+        ).toBe(false);
+    });
+
+    it('accepts a saved enable of the master track', () => {
+        expect(
+            isDisableTrackSessionEntry({
+                action: { type: 'disableTrack', payload: { trackId: 'master', disabled: false } },
+                inverseAction: restoreDisabled('master', false, true),
+                redoAction: restoreDisabled('master', true, false),
+            })
+        ).toBe(true);
     });
 
     it.each<[string, AppAction, AppAction | undefined]>([

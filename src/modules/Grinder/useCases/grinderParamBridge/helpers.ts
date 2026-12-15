@@ -1,11 +1,12 @@
-import { type persistDeviceParam, type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { type updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { createRafBatcher } from '#/utils/DOM/createRafBatcher';
 
 import { type GrinderNeuralProfile, type GrinderSupportedChainPedalType } from '../../models/GrinderPatch';
+import { type grinderParameterPersistencePort } from '../grinderParameterPersistencePort';
 
 export type UpdateDeviceParamFn = typeof updateDeviceParam;
-export type PersistDeviceParamFn = typeof persistDeviceParam;
+export type PersistDeviceParamFn = typeof grinderParameterPersistencePort.write;
 export type ResolveEligibleDeviceWriteTargetFn = typeof resolveEligibleDeviceWriteTarget;
 
 export type GrinderBatchEntry = { deviceId: string; key: string; value: number };

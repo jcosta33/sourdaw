@@ -16,9 +16,11 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
     type AudioGraphApplyResult,
     type AudioGraphBackend,
@@ -27,14 +29,11 @@ import {
 import { nativeLiveGraphSession } from '../../livePlayback/nativeLiveGraphSessionState';
 import { masterGainState } from '../masterGainState';
 
-const mocks = vi.hoisted(() => ({
+const mocks = {
     setMasterGain: vi.fn<(value: number) => void>(),
-}));
+};
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { setMasterGain: mocks.setMasterGain },
-    ensureEngine: vi.fn(),
-}));
+const audioEngine = { setMasterGain: mocks.setMasterGain } satisfies Partial<AudioEngine>;
 
 const APPLIED: AudioGraphApplyResult = {
     acceptance: 'accepted',
@@ -55,6 +54,7 @@ const MOVED_TO_PERCENT = 65;
 const UNDONE_TO_PERCENT = 80;
 
 beforeEach(() => {
+    fillAudioEngineToken(audioEngine as unknown as AudioEngine);
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);

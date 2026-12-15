@@ -6,6 +6,7 @@ import {
     readLatchedLiveMidiControls,
 } from '../../../services/liveMidiControlLatch';
 import { forgetProjectLatchedPedals } from '../forgetProjectLatchedPedals';
+import { pendingLiveHoldMasks } from '../pendingLiveHoldReleaseState';
 
 describe('forgetProjectLatchedPedals', () => {
     beforeEach(() => {
@@ -32,5 +33,13 @@ describe('forgetProjectLatchedPedals', () => {
         forgetProjectLatchedPedals();
 
         expect(readLatchedLiveMidiControls()).toEqual([]);
+    });
+
+    it('forgets the live-hold releases owed to the left project, so none is resent into the next', () => {
+        pendingLiveHoldMasks[2] = 5;
+
+        forgetProjectLatchedPedals();
+
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(Array.from({ length: 16 }, () => 0));
     });
 });

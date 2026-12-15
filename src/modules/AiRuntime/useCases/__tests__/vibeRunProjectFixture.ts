@@ -4,7 +4,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { type markerStore, type trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     initEngineDeviceCollaborators,
     removeTrackStrip,
     type renderTrackSubgraphOffline,
@@ -303,6 +303,6 @@ export function releaseVibeRunEngine(tracks: readonly VibeTrackSpec[]): void {
     for (const track of tracks) {
         removeTrackStrip(track.id);
     }
-    audioEngine.setUseCaseDeviceCollaborators(null);
+    readAudioEngine().setUseCaseDeviceCollaborators(null);
     clearAiHistory();
 }

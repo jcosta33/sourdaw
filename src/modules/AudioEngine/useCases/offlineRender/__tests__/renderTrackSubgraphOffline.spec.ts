@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     adjustmentLayerStore,
     trackStore,
@@ -422,6 +423,7 @@ function createCompressorStrategy(): AudioDeviceStrategy {
 
 describe('renderTrackSubgraphOffline', () => {
     beforeEach(async () => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.clearAllMocks();
         contributions.length = 0;
         createdGains.length = 0;
@@ -764,6 +766,56 @@ describe('renderTrackSubgraphOffline', () => {
 
         // 4096 of 8192 over a 12-semitone range.
         expect(bends).toEqual([6]);
+    });
+
+    it('cancels pending instrument setup and can render again', async () => {
+        const controller = new AbortController();
+        const track = TrackDummy.create({ id: 'track-1', kind: 'audio' });
+        let enterSetup: () => void = () => {};
+        const entered = new Promise<void>((resolve) => {
+            enterSetup = resolve;
+        });
+        mocks.buildDeviceChain.mockImplementationOnce(
+            (
+                _ctx: unknown,
+                _devices: unknown,
+                _input: unknown,
+                _output: unknown,
+                options: { cancellationSignal?: AbortSignal }
+            ) => {
+                const signal = options.cancellationSignal;
+                if (!signal) {
+                    return Promise.reject(new Error('setup received no cancellation signal'));
+                }
+                enterSetup();
+                return new Promise((_resolve, reject) => {
+                    signal.addEventListener('abort', () => reject(new Error('Export cancelled')), { once: true });
+                });
+            }
+        );
+        const rendering = renderTrackSubgraphOffline({
+            targetTrackId: track.id,
+            renderTracks: [track],
+            startBeat: 0,
+            endBeat: 4,
+            abortSignal: controller.signal,
+        });
+        const settled = rendering.then(
+            () => 'resolved',
+            (error: Error) => error.message
+        );
+        expect(await Promise.race([entered.then(() => 'entered'), settled])).toBe('entered');
+        controller.abort();
+        expect(await settled).toBe('Render aborted');
+        mocks.buildDeviceChain.mockResolvedValueOnce([]);
+        await expect(
+            renderTrackSubgraphOffline({
+                targetTrackId: track.id,
+                renderTracks: [track],
+                startBeat: 0,
+                endBeat: 4,
+            })
+        ).resolves.not.toBeNull();
     });
 
     it('rejects an already-aborted render instead of returning a buffer', async () => {
@@ -2417,7 +2469,7 @@ describe('renderTrackSubgraphOffline', () => {
         }
 
         afterEach(() => {
-            setAudioDeviceRuntimeSink({});
+            setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         });
 
         it.each([
@@ -2698,7 +2750,7 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('sets each device up from the supplied document’s own record, with no live instance behind it', async () => {
             const captureOfflineInstrument = vi.fn(() => () => Promise.resolve());
-            setAudioDeviceRuntimeSink({ captureOfflineInstrument });
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), captureOfflineInstrument });
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
             const track = TrackDummy.create({ id: 'track-1', kind: 'midi', clips: [midiClip()], devices: [FERMENTER] });
 
@@ -2732,7 +2784,11 @@ describe('renderTrackSubgraphOffline', () => {
                 projectOnly === true ? freshCalibration : liveCalibration
             );
             const captureOfflineInstrument = vi.fn(() => () => Promise.resolve());
-            setAudioDeviceRuntimeSink({ captureOfflineInstrument, projectNativeDeviceState });
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                captureOfflineInstrument,
+                projectNativeDeviceState,
+            });
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('grand-boule-new', 'grand-boule')]);
             const track = TrackDummy.create({
                 id: 'track-1',

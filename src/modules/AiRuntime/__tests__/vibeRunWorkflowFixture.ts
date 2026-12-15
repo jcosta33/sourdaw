@@ -4,7 +4,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     initEngineDeviceCollaborators,
     removeTrackStrip,
     type renderTrackSubgraphOffline,
@@ -276,7 +276,7 @@ export function tearDownVibeRunFixture(): void {
     for (const trackId of [DRUMS_ID, VOCAL_ID, BASS_ID]) {
         removeTrackStrip(trackId);
     }
-    audioEngine.setUseCaseDeviceCollaborators(null);
+    readAudioEngine().setUseCaseDeviceCollaborators(null);
     agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
     clearAiHistory();
     resetMetricGoalProject();

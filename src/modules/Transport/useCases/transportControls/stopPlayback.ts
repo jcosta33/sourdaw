@@ -1,7 +1,12 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
-import { audioEngine, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
+import {
+    AudioEngineToken,
+    type readAudioEngine,
+    stopAllScheduled,
+    stopNativeLiveGraphSession,
+} from '#/modules/AudioEngine/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
 
 import { getTempoAtBeat } from '../../models/TempoMap';
@@ -13,6 +18,7 @@ import { tempoMapStore } from '../../stores/tempoMapStore';
 import { stopPlayheadScheduler } from '../playheadScheduler/stopPlayheadScheduler';
 import { secondsBetweenBeats } from '../secondsBetweenBeats';
 
+import { captureManualRecordingEnd, type ManualRecordingGesture } from './captureManualRecordingEnd';
 import { panicYeastRuntime } from './panicYeastRuntime';
 import { stopActiveRecording } from './stopActiveRecording';
 
@@ -25,10 +31,13 @@ function captureTeardown(teardown: () => void | Promise<void>): Promise<void> {
     }
 }
 
-function haltTransport(engine: Pick<typeof audioEngine, 'setTransportInfo'>): Promise<void> {
+function haltTransport(
+    engine: Pick<ReturnType<typeof readAudioEngine>, 'setTransportInfo'>,
+    recordingEnd: ManualRecordingGesture
+): Promise<void> {
     // Runtime recording can still be flushing after transport state turns false,
     // and this also cancels a pending count-in.
-    const recordingFlush = captureTeardown(stopActiveRecording);
+    const recordingFlush = captureTeardown(() => stopActiveRecording(undefined, recordingEnd));
     const state = getTransportState();
     if (!state) {
         return recordingFlush;
@@ -94,10 +103,11 @@ function haltTransport(engine: Pick<typeof audioEngine, 'setTransportInfo'>): Pr
  * close and reopen its monitor edge. Notifications are held to the end of the
  * synchronous teardown and each store notifies once with its final value.
  */
-export const stopPlayback = inject({ audioEngine })(
+export const stopPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function stopPlayback(): Promise<void> {
+            const recordingEnd = getTransportState()?.isRecording ? captureManualRecordingEnd() : undefined;
             audioEngine.beginAudioPreviewIntent().release();
-            return batchStoreUpdates(() => haltTransport(audioEngine));
+            return batchStoreUpdates(() => haltTransport(audioEngine, recordingEnd));
         }
 );

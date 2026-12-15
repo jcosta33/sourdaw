@@ -213,6 +213,7 @@ const plannedSendByActionType: {
     setLoopEnabled: unchangedSend,
     setMetronomeEnabled: unchangedSend,
     restoreLoopRegion: unchangedSend,
+    restoreTimeSignatureChanges: unchangedSend,
     addClip: unchangedSend,
     moveClip: unchangedSend,
     restoreClipPlacement: unchangedSend,

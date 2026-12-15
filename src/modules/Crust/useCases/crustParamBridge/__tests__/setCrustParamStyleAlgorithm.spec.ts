@@ -4,6 +4,7 @@ import { type DeviceWriteTargetResolution } from '#/modules/Arrangement/stores';
 
 import { type CrustPatch } from '../../../models/CrustPatch';
 import { crustMeterStore, crustStore, getCrustState, setCrustParam } from '../../../stores/crustStore';
+import { crustParameterPersistencePort } from '../../crustParameterPersistencePort';
 import { paramBatcher } from '../helpers';
 import { setCrustParamWithAudio } from '../setCrustParamWithAudio';
 
@@ -30,7 +31,6 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: mocks.trackStore,
-    persistDeviceParam: mocks.persistDeviceParam,
     resolveEligibleDeviceWriteTarget: mocks.resolveEligibleDeviceWriteTarget,
 }));
 
@@ -38,6 +38,7 @@ describe('setCrustParamWithAudio style → algorithm store sync', () => {
     let rafQueue: Array<FrameRequestCallback>;
 
     beforeEach(() => {
+        crustParameterPersistencePort.configure(mocks.persistDeviceParam);
         vi.clearAllMocks();
         mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({
             status: 'eligible',

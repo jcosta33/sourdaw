@@ -507,7 +507,9 @@ test('actual TrackNode factory and shipping offline strategy render the same gai
             ['sustainGain', sustain],
         ] as const) {
             for (const point of points) {
-                audio.scheduleDeviceParam(trackId, deviceId, name, point.value, (start + point.frame) / rate);
+                audio
+                    .readAudioEngine()
+                    .scheduleDeviceParam(trackId, deviceId, name, point.value, (start + point.frame) / rate);
             }
         }
         source.start(start / rate);

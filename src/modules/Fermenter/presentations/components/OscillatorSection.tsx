@@ -1,11 +1,9 @@
 /**
- * Oscillator section — visualization-first.
- * Large waveform display as hero, controls alongside.
+ * Oscillator engine and waveform controls with a waveform preview.
  */
 import { type ReactElement } from 'react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { OscillatorWaveform } from '#/components/daw/visualizers/OscillatorWaveform';
 import { Row, Stack } from '#/components/layout';
@@ -58,8 +56,7 @@ export const OscillatorSection = ({
 
     return (
         <Stack gap={2} className="w-full min-w-0 max-w-[300px]">
-            <DawPluginSectionHeader title="Oscillator" titleClassName="text-muted-foreground" />
-            <Row align="stretch" wrap gap={0.5}>
+            <Row role="group" aria-label="Oscillator engine" align="stretch" wrap gap={0.5}>
                 {ENGINE_NAMES.map((name, i) => (
                     <DawPluginChip
                         key={name}
@@ -73,20 +70,8 @@ export const OscillatorSection = ({
                 ))}
             </Row>
 
-            {/* HERO: Large waveform visualization */}
-            <div className="overflow-hidden rounded-md border border-border/20 bg-black/20 [&>canvas]:max-w-full">
-                <OscillatorWaveform
-                    waveform={wfKey}
-                    osc2Waveform={wfKey}
-                    osc2Mix={0}
-                    detune={0}
-                    width={290}
-                    height={80}
-                />
-            </div>
-
             {/* Waveform selector */}
-            <Row align="stretch" wrap gap={0.5}>
+            <Row role="group" aria-label="Oscillator waveform" align="stretch" wrap gap={0.5}>
                 {WAVEFORM_NAMES.map((name, i) => (
                     <DawPluginChip
                         key={name}
@@ -100,6 +85,17 @@ export const OscillatorSection = ({
                     </DawPluginChip>
                 ))}
             </Row>
+
+            <div className="overflow-clip rounded-md border border-border/20 bg-black/20 [&>canvas]:max-w-full">
+                <OscillatorWaveform
+                    waveform={wfKey}
+                    osc2Waveform={wfKey}
+                    osc2Mix={0}
+                    detune={0}
+                    width={290}
+                    height={52}
+                />
+            </div>
 
             {/* Knob row: Level + Coarse + Fine + (PW) */}
             <Row align="end" wrap gap={2}>

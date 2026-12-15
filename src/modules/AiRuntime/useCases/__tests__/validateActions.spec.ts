@@ -163,7 +163,6 @@ describe('validateActions', () => {
     });
 
     it.each([
-        { type: 'freezeTrack', payload: { trackId: 'track-1', freezeId: 'freeze-supplied-by-the-model' } },
         { type: 'reverseClip', payload: { clipId: 'clip-1', reversedBufferId: 'buffer-supplied-by-the-model' } },
     ] as const)('should reject an application-owned id smuggled into $type', (action) => {
         // `materializeCommandApplicationIds` mints one of these only when the incoming
@@ -175,7 +174,7 @@ describe('validateActions', () => {
     });
 
     it.each([
-        { type: 'freezeTrack', payload: { trackId: 'track-1' } },
+        { type: 'unfreezeTrack', payload: { trackId: 'track-1' } },
         { type: 'reverseClip', payload: { clipId: 'clip-1' } },
     ] as const)('should keep the initiating $type payload the tool declaration exposes', (action) => {
         expect(validateActions([action])).toEqual([action]);
@@ -213,12 +212,6 @@ describe('validateActions', () => {
             field: 'expectedMidiInputOwnerId',
             basePayload: { trackId: 'track-1', armed: true },
             value: 'owner-1',
-        },
-        {
-            type: 'freezeTrack',
-            field: 'freezeId',
-            basePayload: { trackId: 'track-1' },
-            value: 'freeze-supplied-by-the-model',
         },
         { type: 'setTempo', field: 'tempoChangeId', basePayload: { bpm: 120 }, value: 'tempo-change-1' },
         { type: 'setTempo', field: 'expectedBpm', basePayload: { bpm: 120 }, value: 110 },

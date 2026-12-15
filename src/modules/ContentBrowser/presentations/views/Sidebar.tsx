@@ -9,7 +9,7 @@ import { Button } from '#/components/ui/button';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
-import { LibraryBrowser } from '#/modules/SampleLibrary/presentations/views';
+import { LibraryBrowser, LibrarySourceBpmDraftsProvider } from '#/modules/SampleLibrary/presentations/views';
 import { AUDIO_ACCEPT_ATTRIBUTE, isAudioFile } from '#/utils/audioFileExtensions';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -70,7 +70,7 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find', icon: Search },
 ] as const;
 
-export const Sidebar = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
+const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
     const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
         'instruments'
     );
@@ -335,3 +335,9 @@ export const Sidebar = ({ style, onClose, panelActions }: SidebarProps): ReactEl
         </Stack>
     );
 };
+
+export const Sidebar = (props: SidebarProps): ReactElement => (
+    <LibrarySourceBpmDraftsProvider>
+        <SidebarContent {...props} />
+    </LibrarySourceBpmDraftsProvider>
+);

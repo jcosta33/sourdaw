@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createMockAudioContext, createMockAudioNode, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 
 import { playLoopStationBuffer } from '../playLoopStationBuffer';
@@ -7,16 +8,14 @@ import { playLoopStationBuffer } from '../playLoopStationBuffer';
 const getTrackStrip = vi.hoisted(() => vi.fn());
 const isAudioAvailable = vi.hoisted(() => vi.fn());
 
-vi.mock('../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        get context() {
-            return context;
-        },
-        getTrackStrip,
-        isAudioAvailable,
-        resume: () => context.resume(),
+const audioEngine = {
+    get context() {
+        return context;
     },
-}));
+    getTrackStrip,
+    isAudioAvailable,
+    resume: () => context.resume(),
+};
 
 const SAMPLE_RATE = 48_000;
 const TRACK_ID = 'loop-track';
@@ -32,6 +31,7 @@ const input = { trackId: TRACK_ID, buffer, volume: VOLUME };
 describe('playLoopStationBuffer', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         context = createMockAudioContext();
         context.currentTime = 1_000.25 / SAMPLE_RATE;
         source = createMockAudioNode('buffer-source');

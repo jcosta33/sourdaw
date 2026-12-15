@@ -3,13 +3,12 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { type CrumbsPersistedParamId } from '../../../models/CrumbsParameterMap';
 import { type CrumbsMode, type VoiceStackParams } from '../../../models/CrumbsTypes';
-import { CrumbsControls } from '../CrumbsControls';
+import { CrumbsControls, CrumbsModeStrip } from '../CrumbsControls';
 
 type Props = React.ComponentProps<typeof CrumbsControls>;
 
 function defaultProps(overrides: Partial<Props> = {}): Props {
     return {
-        mode: 'quick',
         envelope: { attack: 0.01, hold: 0, decay: 0.3, sustain: 1, release: 0.1 },
         filterCutoff: 8000,
         filterResonance: 1,
@@ -17,7 +16,6 @@ function defaultProps(overrides: Partial<Props> = {}): Props {
         masterGain: 1,
         tune: 0,
         pan: 0,
-        onModeChange: vi.fn(),
         onParamChange: vi.fn(),
         ...overrides,
     };
@@ -88,26 +86,19 @@ const PARAMETER_INTERACTIONS = [
     { label: 'Pan', paramId: 'pan', value: 0.2, nextValue: 0.21, overrides: { pan: 0.2 } },
 ] as const satisfies ReadonlyArray<ParameterInteraction>;
 
-describe('CrumbsControls — mode switcher', () => {
-    it('renders all five mode chips with capitalized labels', () => {
-        render(<CrumbsControls {...defaultProps()} />);
-        for (const label of ['Quick', 'Drum', 'Slice', 'Warp', 'Record']) {
-            expect(screen.getByText(label)).toBeInTheDocument();
-        }
-    });
+describe('CrumbsModeStrip', () => {
+    it('exposes all five mode buttons and marks only the selected mode as pressed', () => {
+        render(<CrumbsModeStrip mode="drum" onModeChange={vi.fn()} />);
 
-    it('applies the active accent class to the selected mode and not to others', () => {
-        render(<CrumbsControls {...defaultProps({ mode: 'drum' })} />);
-        const drumChip = screen.getByText('Drum').closest('button')!;
-        const quickChip = screen.getByText('Quick').closest('button')!;
-        // Active chip gets the lavender accent class; inactive gets the muted default.
-        expect(drumChip.className).toContain('accent-lavender');
-        expect(quickChip.className).not.toContain('accent-lavender');
+        expect(screen.getByRole('group', { name: 'Sampler mode' })).toBeInTheDocument();
+        for (const { label, mode } of MODE_INTERACTIONS) {
+            expect(screen.getByRole('button', { name: label, pressed: mode === 'drum' })).toBeInTheDocument();
+        }
     });
 
     it.each(MODE_INTERACTIONS)('reports a $label mode selection', ({ label, mode }) => {
         const onModeChange = vi.fn();
-        render(<CrumbsControls {...defaultProps({ onModeChange })} />);
+        render(<CrumbsModeStrip mode="quick" onModeChange={onModeChange} />);
 
         fireEvent.click(screen.getByRole('button', { name: label }));
 

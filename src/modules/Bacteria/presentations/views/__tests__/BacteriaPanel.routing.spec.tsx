@@ -110,6 +110,7 @@ describe('BacteriaPanel K-knob write routing', () => {
         bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 2, activeBand: 0, activeModule: 'distortion' }) });
         render(<BacteriaPanel deviceId="dev-1" />);
 
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         clickKnobByLabel('Drive');
 
         expect(setBacteriaBandParamWithAudio).toHaveBeenCalledWith('dev-1', 0, 'drive', SENTINEL_VALUE);
@@ -120,6 +121,7 @@ describe('BacteriaPanel K-knob write routing', () => {
         bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 2, activeBand: 2, activeModule: 'distortion' }) });
         render(<BacteriaPanel deviceId="dev-1" />);
 
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         clickKnobByLabel('Drive');
 
         expect(setBacteriaBandParamWithAudio).toHaveBeenCalledWith('dev-1', 2, 'drive', SENTINEL_VALUE);

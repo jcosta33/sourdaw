@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
-import { type TrackMidiFxDevice, type TrackMidiFxPass } from '#/utils/trackMidiFx/trackMidiFxDevice';
+import { type TrackMidiFxDevice } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import { shouldPlayMidiEvent } from '../shouldPlayMidiEvent';
 
 type MidiNote = { id: string; pitch: number; startBeat: number; duration: number; velocity: number };
-
-const PASS: TrackMidiFxPass = { projectProbabilitySeed: 7, clipId: 'clip-1', absoluteOccurrenceIndex: 0 };
 
 const NOTES: MidiNote[] = Array.from({ length: 200 }, (_, index) => ({
     id: `n${index}`,
@@ -25,7 +23,9 @@ function keptIds(seed: number): string[] {
     return applyTrackMidiFx({
         midiFx: [probabilityDevice(seed)],
         notes: NOTES,
-        pass: PASS,
+        clip: { id: 'clip-1' },
+        projectProbabilitySeed: 7,
+        absoluteOccurrenceIndex: 0,
         selectProbability: shouldPlayMidiEvent,
     }).map((note) => note.id);
 }

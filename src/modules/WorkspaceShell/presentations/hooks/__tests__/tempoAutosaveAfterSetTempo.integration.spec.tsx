@@ -28,7 +28,7 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/SampleLibrary/useCases')>()),
-    restoreLibrary: vi.fn().mockResolvedValue(undefined),
+    restoreLibrary: vi.fn().mockResolvedValue('restored'),
     seedFactoryLibrary: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('#/modules/Synth/useCases', async (importOriginal) => ({
@@ -42,6 +42,7 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { Container } from '#/infra/di/Container';
@@ -74,6 +75,7 @@ describe('tempo edit autosave integration', () => {
         saveProjectSpy.mockReset();
         saveProjectSpy.mockResolvedValue(true);
         Container.clear();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('tempo edit autosave integration');
         removeCrdtDoc('root');

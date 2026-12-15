@@ -1,3 +1,5 @@
+import { pendingNativeDeviceInserts } from '../livePlayback/pendingNativeDeviceInserts';
+
 import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
 import { writeNativeBuiltinParameters } from './writeNativeBuiltinParameters';
 import { writeWebDeviceParam } from './writeWebDeviceParam';
@@ -21,11 +23,13 @@ import { writeWebDeviceParam } from './writeWebDeviceParam';
  * carrier, silent only for as long as the session holds the gate closed on it,
  * and it has to already hold the current value for the moment that gate
  * reopens at Stop. The native send in {@link nativeBuiltinWriteTarget} is
- * additive on top of that, in the engine's own name for the parameter, for
- * whichever built-in the native session is carrying right now. It leaves
+ * additive on top of that, in the engine's own name for the parameter. A
+ * rolling insert uses the same session queue and must report the new body
+ * before the write can reach it. The acknowledged path leaves
  * through {@link writeNativeBuiltinParameters}, so this door and the
  * engine-named door of a built-in whose controls are not `parameterValues`
- * entries share one send path.
+ * entries share one send path. Scalar Gain also reaches a realized hosted
+ * rack when its plugin joined after the carrier sets were projected.
  */
 export function updateDeviceParam(
     trackId: string,
@@ -35,8 +39,13 @@ export function updateDeviceParam(
     runtimeOwner?: symbol
 ): void {
     const clamped = writeWebDeviceParam({ trackId, deviceId, paramId, value }, runtimeOwner);
+    if (pendingNativeDeviceInserts.writeParameter(trackId, deviceId, paramId, clamped)) {
+        return;
+    }
     const body = nativeBuiltinWriteTarget(trackId, deviceId);
     if (body) {
         writeNativeBuiltinParameters(trackId, deviceId, { [body.parameterName(paramId)]: clamped });
+        return;
     }
+    pendingNativeDeviceInserts.writeAcknowledgedLateHostedGain(trackId, deviceId, paramId, clamped);
 }

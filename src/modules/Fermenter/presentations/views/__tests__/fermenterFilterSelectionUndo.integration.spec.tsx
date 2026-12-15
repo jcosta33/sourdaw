@@ -10,12 +10,7 @@ import {
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    persistDeviceParam,
-    resolveEligibleDeviceWriteTarget,
-    type Track,
-    trackStore,
-} from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { clampDeviceParameterValue, createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
@@ -220,7 +215,6 @@ describe('Fermenter Filter selection through Command', () => {
         fermenterStore.set({});
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             updateDeviceParam: audio.updateDeviceParam,
             updateDevicePatch: audio.updateDevicePatch,
             resolveEligibleDeviceWriteTarget,

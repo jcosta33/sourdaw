@@ -1,8 +1,7 @@
-import { updateClipInStore } from '#/modules/Arrangement/stores';
-
 import { type KneadPitchBlobSnapshot, type PitchContourSnapshot } from '../events/kneadAppActions';
 import { kneadStore, type NoteBlob } from '../stores/kneadStore';
 
+import { kneadClipOperations } from './kneadClipOperations';
 import { projectClipKneadState } from './projectClipKneadState';
 
 type RestoreClipPitchAnalysisInput = {
@@ -75,6 +74,8 @@ export function restoreClipPitchAnalysis(clipId: string, { blobs, contour }: Res
     // store-shaped state is projected onto the declared clip shape (#2571), same as
     // every persisting Knead write.
     if (restoredClipState) {
-        updateClipInStore(clipId, (clip) => ({ ...clip, kneadState: projectClipKneadState(restoredClipState) }));
+        kneadClipOperations
+            .read('restoreClipPitchAnalysis')
+            .updateState(clipId, projectClipKneadState(restoredClipState));
     }
 }

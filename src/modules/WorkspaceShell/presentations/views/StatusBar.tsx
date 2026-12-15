@@ -22,8 +22,8 @@ import { useStore } from '#/infra/store/useStore';
 import { llmStatusStore, type LlmEngineStatus } from '#/modules/AiRuntime/stores';
 import { renderQueueStore } from '#/modules/BrowserAi/stores';
 
+import { PROJECT_LINKS } from '../helpers/projectLinks';
 import { useStatusBarMetrics } from '../hooks/useStatusBarMetrics';
-import { PROJECT_LINKS } from '../projectLinks';
 
 import { CvOutputStatusBadge } from './CvOutputStatusBadge';
 import { MidiStatusBadge } from './MidiStatusBadge';

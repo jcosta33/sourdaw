@@ -133,6 +133,7 @@ const midiSnapshotByActionType: {
     setLoopEnabled: unchangedSnapshot,
     setMetronomeEnabled: unchangedSnapshot,
     restoreLoopRegion: unchangedSnapshot,
+    restoreTimeSignatureChanges: unchangedSnapshot,
     addClip: unchangedSnapshot,
     moveClip: unchangedSnapshot,
     restoreClipPlacement: unchangedSnapshot,

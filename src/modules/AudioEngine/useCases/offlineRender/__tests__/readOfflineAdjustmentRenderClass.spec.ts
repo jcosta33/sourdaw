@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { adjustmentLayerStore, type AdjustmentLayer } from '#/modules/Arrangement/stores';
 import {
     beatAtSecondsFromAnchor,
@@ -88,6 +89,7 @@ describe('the adjustment render class of a render end', () => {
     const TIMELINE = { tempo: 97, changes: [{ id: 'slower', beat: 6, tempo: 71, curve: 'instant' as const }] };
 
     beforeEach(() => {
+        fillAudioEngineToken();
         restoreTransportSnapshot({ tempo: TIMELINE.tempo });
         restoreTimelineMapSnapshot({ tempoMap: { changes: TIMELINE.changes } });
         configureOfflinePpqEndpointProjection({

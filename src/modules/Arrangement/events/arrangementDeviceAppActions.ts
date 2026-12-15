@@ -24,6 +24,8 @@ export type ArrangementDeviceAppAction =
               expectedDeviceIds?: readonly string[];
               /** Internal AI replay guard. Provider payloads cannot set this field. */
               expectedFrozen?: boolean;
+              /** Application-owned creation state, captured so redo does not revoice the device. */
+              initialDeviceState?: DeviceStateChunkSnapshot;
           };
       }
     | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean } }

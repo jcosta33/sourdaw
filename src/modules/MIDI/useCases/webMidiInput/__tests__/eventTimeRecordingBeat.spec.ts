@@ -28,6 +28,7 @@ const apply_note_expression = vi.hoisted(() => vi.fn());
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = { context: audio_clock, ensureTrackStrip: ensure_track_strip };
     return {
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
@@ -39,13 +40,17 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
-        audioEngine: { context: audio_clock, ensureTrackStrip: ensure_track_strip },
+        AudioEngineToken: engine_double,
+        readAudioEngine: () => engine_double,
         applyNoteExpression: apply_note_expression,
         builtinSynthVoice: { read: () => synthVoices },
         getDefaultBendRangeSemitones: () => 48,
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
         takesCarriedNativeNotes: () => false,

@@ -13,3 +13,5 @@ export { updateTransientClipKneadState } from './updateTransientClipKneadState';
 // types stay private).
 export { getPitchHandlers } from './getPitchHandlers';
 export { resetKneadForProject } from './resetKneadForProject';
+
+export { kneadClipOperations } from './kneadClipOperations';

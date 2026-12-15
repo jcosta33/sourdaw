@@ -33,8 +33,7 @@ export type EvidenceManifest = {
     schemaVersion: number;
     campaign: string;
     thresholds: EvidenceDigestedPath;
-    capabilityInventory: { source: string; digest: string };
-    census: { digest: string };
+    capabilityInventory: { source: string; path: string };
     environment: readonly string[];
     tasks: readonly EvidenceTask[];
     suites: readonly EvidenceSuite[];
@@ -63,18 +62,19 @@ export type EvidenceRecord = {
     outcome: EvidenceOutcome;
 };
 
-export const EVIDENCE_SCHEMA_VERSION = 1;
+export const EVIDENCE_SCHEMA_VERSION = 2;
 
 /** What a gate run observed of the tree it ran against. */
 export type EvidenceRunObservation = {
     head: string;
+    /** Digest of the committed capability inventory file's bytes. */
+    capabilityInventory: string;
     environment: readonly EvidenceDigestedPath[];
     closure: EvidenceClosure | null;
 };
 
 /** The record one gate run of `suite` writes. */
 export function newEvidenceRecord(
-    manifest: EvidenceManifest,
     suite: EvidenceSuite,
     observed: EvidenceRunObservation,
     run: { startedAt: string; durationMs: number; exitCode: number; outcome: EvidenceOutcome }
@@ -85,7 +85,7 @@ export function newEvidenceRecord(
         task: suite.task,
         command: suite.command,
         integratedCommit: observed.head,
-        capabilityInventoryDigest: manifest.capabilityInventory.digest,
+        capabilityInventoryDigest: observed.capabilityInventory,
         fixtures: suite.fixtures,
         environment: observed.environment,
         closure: observed.closure,
@@ -100,6 +100,13 @@ export const EVIDENCE_MANIFEST_PATH = 'evidence/agent-campaign/manifest.json';
 export const EVIDENCE_RECORDS_DIRECTORY = 'evidence/agent-campaign/records';
 export const EVIDENCE_THRESHOLDS_PATH = 'docs/architecture/agent-release-gates.md';
 export const EVIDENCE_CAPABILITY_INVENTORY_SOURCE = 'src/app/getAgentProtocolManifest.ts';
+
+/**
+ * The capability inventory the application publishes, one sorted line per entry, so two changes to
+ * different entries edit different lines. `src/app/__tests__/agentCampaignBaseline.spec.ts` freezes
+ * it against the live application and regenerates it; nothing here can evaluate the application.
+ */
+export const EVIDENCE_CAPABILITY_INVENTORY_PATH = 'evidence/agent-campaign/capability-inventory.txt';
 
 /**
  * Resolution inputs a gate run observes. The manifest carries their paths only: their bytes move
@@ -261,16 +268,14 @@ function parseCollision(value: unknown, label: string): EvidenceCollision {
 export function parseEvidenceManifest(text: string): EvidenceManifest {
     const root = asRecord(JSON.parse(text), EVIDENCE_MANIFEST_PATH);
     const capability = asRecord(root.capabilityInventory, 'capabilityInventory');
-    const census = asRecord(root.census, 'census');
     return {
         schemaVersion: asNumber(root.schemaVersion, 'schemaVersion'),
         campaign: asString(root.campaign, 'campaign'),
         thresholds: parseDigestedPath(root.thresholds, 'thresholds'),
         capabilityInventory: {
             source: asString(capability.source, 'capabilityInventory.source'),
-            digest: asString(capability.digest, 'capabilityInventory.digest'),
+            path: asString(capability.path, 'capabilityInventory.path'),
         },
-        census: { digest: asString(census.digest, 'census.digest') },
         environment: asArray(root.environment, 'environment').map((entry, index) =>
             asString(entry, `environment[${index}]`)
         ),
@@ -355,15 +360,11 @@ function validateSchema(manifest: EvidenceManifest): readonly string[] {
     if (manifest.campaign.length === 0) {
         problems.push('campaign is empty');
     }
-    const digests = [
-        ['thresholds.digest', manifest.thresholds.digest],
-        ['capabilityInventory.digest', manifest.capabilityInventory.digest],
-        ['census.digest', manifest.census.digest],
-    ] as const;
-    for (const [label, digest] of digests) {
-        if (!SHA256_HEX.test(digest)) {
-            problems.push(`${label} is not a sha-256 digest`);
-        }
+    if (!SHA256_HEX.test(manifest.thresholds.digest)) {
+        problems.push('thresholds.digest is not a sha-256 digest');
+    }
+    if (manifest.capabilityInventory.path.length === 0) {
+        problems.push('capabilityInventory.path is empty');
     }
     return problems;
 }

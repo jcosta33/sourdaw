@@ -21,8 +21,8 @@ vi.mock('../../useCases/subscribeYeastPreview', () => ({
     ),
 }));
 
-vi.mock('../createYeastPreviewCanvasRenderer', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../createYeastPreviewCanvasRenderer')>();
+vi.mock('../renderers/createYeastPreviewCanvasRenderer', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../renderers/createYeastPreviewCanvasRenderer')>();
     return {
         ...actual,
         createYeastPreviewCanvasRenderer: () => ({

@@ -1,7 +1,7 @@
 import { type Device } from '#/modules/Arrangement/stores';
 import {
-    type audioEngine,
     isBypassedNoteReceiver,
+    type readAudioEngine,
     resolveDrumKitBy,
     resolveDrumKitOutputGain,
     resolveLiveNoteControls,
@@ -21,7 +21,7 @@ const FALLBACK_GENERATED_NOTE_SECONDS = 0.5;
 /** Releases one captured voice at a sample frame, or at once when none is given. */
 type CapturedVoiceRelease = (sampleFrame?: number, releaseVelocity?: number) => void;
 
-type YeastVoicingStrip = ReturnType<typeof audioEngine.getTrackStrip>;
+type YeastVoicingStrip = ReturnType<ReturnType<typeof readAudioEngine>['getTrackStrip']>;
 
 /** The note surface Fermenter, Levain and Crumbs share: velocity in MIDI units, release by pitch and channel. */
 type KeyboardVoice = Readonly<{
@@ -57,7 +57,7 @@ type VoiceYeastNoteOnInput = Readonly<{
     toasterChildPad: number | null;
     strip: YeastVoicingStrip;
     /** Keys a Faust instrument's voice on and off at a time, as `startFaustNote` does. */
-    engine: Pick<typeof audioEngine, 'scheduleDeviceKeyOn' | 'scheduleDeviceKeyOff'>;
+    engine: Pick<ReturnType<typeof readAudioEngine>, 'scheduleDeviceKeyOn' | 'scheduleDeviceKeyOff'>;
     context: BaseAudioContext;
     /** The strip input a kit or built-in synth voice connects to. */
     resolveDestination: () => AudioNode;

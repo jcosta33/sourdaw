@@ -2,13 +2,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -45,6 +47,7 @@ import {
     updateCrustMeters,
 } from '../../../stores/crustStore';
 import { paramBatcher } from '../../../useCases/crustParamBridge/helpers';
+import { crustParameterPersistencePort } from '../../../useCases/crustParameterPersistencePort';
 import { setCrustPanelUiLevel } from '../../../useCases/setCrustPanelUiLevel';
 import { CrustPanel } from '../CrustPanel';
 
@@ -118,6 +121,8 @@ async function expectCrustParameter(deviceId: string, parameter: string, value: 
 
 describe('Crust rendered project controls', () => {
     beforeEach(async () => {
+        crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setNotificationEventBus(
             createEventBus<{
                 'ui.notify': NotifyPayload;

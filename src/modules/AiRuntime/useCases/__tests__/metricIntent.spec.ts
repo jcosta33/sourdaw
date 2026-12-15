@@ -40,6 +40,7 @@ import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
 import { prepareWorkflowMetricScopes } from '../prepareWorkflowMetricScopes';
 import { projectPlanningProviderToolSchemas } from '../projectPlanningProviderToolSchemas';
 import { projectWorkflowMetricToolSchemas } from '../projectWorkflowMetricToolSchemas';
+import * as perceptualTermReader from '../readFirstPerceptualTerm';
 import { readUnaccountedQualityWord } from '../readUnaccountedQualityWord';
 
 import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
@@ -267,6 +268,29 @@ describe('positive whole-request metric intent', () => {
             }
             return readUnaccountedQualityWord(prompt, context);
         }
+
+        it('keeps the first genuine quality after repeated masked and stated clauses', () => {
+            const prefix = `Mute Warm Pad. Say "Darken". Raise gain by 3 dB. ${'Thanks. '.repeat(20)}`;
+            expect(readQualityWord('Thanks. '.repeat(20))).toBeNull();
+            expect(readQualityWord(`${prefix}brighten. Darken`, 'Warm Pad')).toBe('brighten');
+            expect(readQualityWord(`${prefix}Darken. brighten`, 'Warm Pad')).toBe('Darken');
+        });
+
+        it('scans each repeated exact masked clause only once', () => {
+            const spy = vi.spyOn(perceptualTermReader, 'readFirstPerceptualTerm');
+            try {
+                expect(readQualityWord('Thanks. Thanks. THANKS. brighten')).toBe('brighten');
+                const control = spy.mock.calls.map(([clause]) => clause);
+                expect(control).toEqual(['Thanks', ' Thanks', ' THANKS', ' brighten']);
+                spy.mockClear();
+                expect(readQualityWord(`Thanks. Thanks. THANKS. ${'Thanks. THANKS. '.repeat(20)}brighten`)).toBe(
+                    'brighten'
+                );
+                expect(spy.mock.calls.map(([clause]) => clause)).toEqual(control);
+            } finally {
+                spy.mockRestore();
+            }
+        });
 
         it('admits the descriptor words of a real recipe id with its role removed, spaced or hyphenated, before "recipe"', () => {
             const recipe = getMixRecipeCatalog().recipes.find((candidate) =>

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    coalesceInitialAudioPassSegments,
     getAudioSourcePositionSeconds,
     getAudioTimelineElapsedSeconds,
     resolveAudioSourceOffsetSeconds,
     projectAudioLoopPassSegments,
+    projectAudioPlaybackPassSegments,
     resolveAudioLoopStartSeconds,
     captureAudioSourceState,
     resolveAudioTakeSource,
@@ -352,5 +354,62 @@ describe('canonical loop source boundary', () => {
                 secondsAtBeat: (beat) => beat,
             })
         ).toEqual([{ startOffsetBeats: 0, endOffsetBeats: 4, sourceStartSeconds: -1 }]);
+    });
+});
+
+describe('initial audio pass continuity', () => {
+    it('joins the first pass only for an explicit attack', () => {
+        const input = {
+            clip: {
+                startBeat: 3.75,
+                loopEnabled: true,
+                loopOriginBeat: 4,
+                audioOffsetSeconds: 0,
+                audioLoopStartSeconds: 0.25,
+                audioLoopPassEntrySeconds: 0.25,
+                audioLoopPassOriginBeat: 4,
+            },
+            loopLengthBeats: 4,
+            iterationStartBeat: 3.75,
+            iterationEndBeat: 7.75,
+            stretchRatio: 2,
+            tempoAtClipStart: 120,
+            secondsAtBeat: (beat: number) => beat / 2,
+        };
+        const original = projectAudioLoopPassSegments(input);
+        expect(original).toHaveLength(2);
+        expect(projectAudioPlaybackPassSegments({ ...input, isFirstIteration: true, fadeInBeats: 0.75 })).toEqual([
+            { startOffsetBeats: 0, endOffsetBeats: 4, sourceStartSeconds: 0 },
+        ]);
+        expect(projectAudioPlaybackPassSegments({ ...input, isFirstIteration: false, fadeInBeats: 0.75 })).toEqual(
+            original
+        );
+        expect(projectAudioPlaybackPassSegments({ ...input, isFirstIteration: true, fadeInBeats: 0 })).toEqual(
+            original
+        );
+    });
+
+    it('joins only a source-contiguous head using integrated timeline seconds', () => {
+        const segments = [
+            { startOffsetBeats: 0, endOffsetBeats: 0.25, sourceStartSeconds: 0 },
+            { startOffsetBeats: 0.25, endOffsetBeats: 1, sourceStartSeconds: 0.25 },
+            { startOffsetBeats: 1, endOffsetBeats: 2, sourceStartSeconds: 0.1 },
+        ];
+        const seconds = (beat: number) => (beat <= 4 ? beat * 0.5 : 2 + beat - 4);
+        expect(coalesceInitialAudioPassSegments(segments, 3.75, 2, seconds)).toEqual([
+            { startOffsetBeats: 0, endOffsetBeats: 1, sourceStartSeconds: 0 },
+            { startOffsetBeats: 1, endOffsetBeats: 2, sourceStartSeconds: 0.1 },
+        ]);
+        expect(
+            coalesceInitialAudioPassSegments(
+                [
+                    { startOffsetBeats: 0, endOffsetBeats: 0.25, sourceStartSeconds: 0 },
+                    { startOffsetBeats: 0.25, endOffsetBeats: 1, sourceStartSeconds: 0.2 },
+                ],
+                3.75,
+                2,
+                seconds
+            )
+        ).toHaveLength(2);
     });
 });

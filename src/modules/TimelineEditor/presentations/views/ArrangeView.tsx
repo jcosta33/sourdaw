@@ -90,6 +90,10 @@ export const ArrangeView = (): ReactElement => {
         setLocalTrackListWidth(trackListWidth);
     }
 
+    useLayoutEffect(() => {
+        trackListWidthRef.current = trackListWidth;
+    }, [trackListWidth]);
+
     const [localSessionWidth, setLocalSessionWidth] = useState(sessionViewWidth);
     const sessionWidthRef = useRef(localSessionWidth);
     const prevSessionViewWidth = useRef(sessionViewWidth);
@@ -105,11 +109,9 @@ export const ArrangeView = (): ReactElement => {
     const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
 
     const handleTrackListResize = (delta: number): void => {
-        setLocalTrackListWidth((prev) => {
-            const next = clamp(prev + delta, TRACK_LIST_WIDTH_BOUNDS.min, TRACK_LIST_WIDTH_BOUNDS.max);
-            trackListWidthRef.current = next;
-            return next;
-        });
+        const next = clamp(trackListWidthRef.current + delta, TRACK_LIST_WIDTH_BOUNDS.min, TRACK_LIST_WIDTH_BOUNDS.max);
+        trackListWidthRef.current = next;
+        setLocalTrackListWidth(next);
     };
 
     const handleTrackListSetSize = (size: number): void => {

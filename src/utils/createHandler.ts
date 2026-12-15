@@ -26,6 +26,8 @@ type HandlerConfig<ActionType extends AppAction['type']> = {
         action: Extract<AppAction, { type: ActionType }>,
         context: HandlerValidationContext
     ) => string | null;
+    /** See `ActionHandlerCommon.admitForwardDispatch`. */
+    admitForwardDispatch?: (action: Extract<AppAction, { type: ActionType }>) => string | null;
     canReapplyAfterDivergence?: (
         action: Extract<AppAction, { type: ActionType }>,
         context?: HandlerValidationContext
@@ -97,6 +99,7 @@ export function createHandler<ActionType extends AppAction['type']>(
         describe: config.describe,
         validate: config.validate ?? (() => true),
         validationRefusalReason: config.validationRefusalReason,
+        admitForwardDispatch: config.admitForwardDispatch,
         canReapplyAfterDivergence: config.canReapplyAfterDivergence,
         canReportConflict: config.canReportConflict ?? false,
         materializeCommandArguments: config.materializeCommandArguments,

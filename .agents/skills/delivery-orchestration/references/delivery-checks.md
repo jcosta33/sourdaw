@@ -2,9 +2,9 @@
 
 ## Watching Health gates
 
-- Wait for the entire `Health gates` workflow on the exact head to conclude `SUCCESS`; a green
-  `Plan required checks` job alone is not the workflow result. A draft fails `Gate` without running
-  the heavy jobs.
+- Observe CI while review runs. Before approval and delivery, require the entire `Health gates`
+  workflow on the exact head to conclude `SUCCESS`. A green `Plan required checks` job alone is
+  not the workflow result. A draft fails `Gate` without running the heavy jobs.
 - Use one observer per PR; back off on read failures or use a connected reader that returns complete
   checks. Job pages can omit results: establish completion from the whole exact-head workflow or a
   complete check rollup, never a green subset, and do not rerun CI because a status read failed.
@@ -13,6 +13,26 @@
   conflicted head, read `gh pr view <pr> --json mergeable` and resolve the reported paths with a push
   before waiting; an `UNKNOWN` answer is GitHub still computing, so check it again rather than
   treating it as a conflict.
+
+## Publication pacing
+
+Run `node scripts/ciPublicationQueue.ts` for a one-shot, read-only snapshot of one recent page of
+pull-request Health gates runs and one page of open pull requests. To inspect reported jobs for a
+run in that sample, use `node scripts/ciPublicationQueue.ts --jobs <run-id>`. The optional job
+sample is for that run's recorded attempt only. Workflow statuses and job statuses are separate:
+a queued or pending workflow does not establish a queued runner job. Check job evidence before
+attributing pending workflow pressure to runners. Jobs report only what GitHub
+has exposed; neither sample measures all runner capacity or proves the repository is idle.
+
+The snapshot compares each run's repository and branch to open PR heads. A matching SHA is current;
+a uniquely associated older SHA is superseded. Missing, ambiguous or incomplete association is
+unknown. Partial pages, unknown statuses, and unavailable data limit the observation. A missing job
+sample differs from a complete empty page. Do not treat this snapshot as a delivery gate or poll it.
+
+When the observed sample shows headroom, publish ready work as usual. When queued jobs show pressure,
+prioritize changes that unblock merges, batch ready fixes for the same head, and consider deferring
+optional churn. If data is unreadable or ambiguous, avoid inferring capacity and use lead judgment.
+These are advisory choices, not author limits, automatic delays, or changes to delivery requirements.
 
 ## Workflow separation
 
@@ -182,7 +202,7 @@ transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
 
 A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
 base and that a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds. The
-ledgers include the six dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
+ledgers include the contract re-export baseline and historical dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
 which bind the `from` file of each row. A side touches a file by editing it or by changing what a
 ledger records for it, so a ledger-only edit counts; when `main` changed the reachability baseline,
 every pull-request file the reachability gate cruises crosses. A ledger that does not parse as JSON,

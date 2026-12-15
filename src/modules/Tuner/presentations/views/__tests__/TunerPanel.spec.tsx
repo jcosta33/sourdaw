@@ -1,4 +1,4 @@
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, createEvent, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
@@ -99,49 +99,6 @@ vi.mock('../../../useCases/importTuningScale', () => ({
     importTuningScale: vi.fn(),
 }));
 
-// Mock UI components
-vi.mock('#/components/daw/DawPluginLed', () => ({
-    DawPluginLed: ({ children }: { children: React.ReactNode }) => <span data-testid="daw-plugin-led">{children}</span>,
-}));
-
-vi.mock('#/components/daw/DawPluginMetricTile', () => ({
-    DawPluginMetricTile: ({
-        label,
-        value,
-        detail,
-    }: {
-        label: React.ReactNode;
-        value: React.ReactNode;
-        detail?: React.ReactNode;
-    }) => (
-        <div data-testid="metric-tile">
-            <span>{label}</span>
-            <span>{value}</span>
-            <span>{detail}</span>
-        </div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawPluginSectionCard', () => ({
-    DawPluginSectionCard: ({
-        title,
-        children,
-        detail,
-        className,
-    }: {
-        title: React.ReactNode;
-        children?: React.ReactNode;
-        detail?: React.ReactNode;
-        className?: string;
-    }) => (
-        <section data-testid="section-card" className={className}>
-            <h3>{title}</h3>
-            <div>{detail}</div>
-            {children}
-        </section>
-    ),
-}));
-
 // Models the real `RotaryKnob` contract, which is a *two*-argument callback:
 // every pointer-move that crosses a step calls `onChange(value, true)` and
 // release calls it once more with `false` (`RotaryKnob.tsx:307` and `:189`). A
@@ -199,16 +156,68 @@ describe('TunerPanel', () => {
         fixtureState.cents = 0;
     });
 
+    function renderPagingViewport(scrollHeight = 400) {
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        const viewport = screen.getByRole('region', { name: 'Tuner display and settings' });
+        const scrollBy = vi.fn<(options: ScrollToOptions) => void>();
+        Object.defineProperties(viewport, {
+            clientHeight: { value: 100 },
+            scrollHeight: { value: scrollHeight },
+            scrollBy: { value: scrollBy },
+        });
+        viewport.focus();
+        return { viewport, scrollBy };
+    }
+
     it('should render without crashing', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText(/Scoring/i)).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Scoring tuner panel' })).toBeInTheDocument();
     });
 
-    it('offers a keyboard-focusable tuner panel', () => {
+    it('offers a keyboard-focusable display and settings region', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        const panel = screen.getByRole('region', { name: 'Scoring tuner panel' });
+        const panel = screen.getByRole('region', { name: 'Tuner display and settings' });
         panel.focus();
         expect(panel).toHaveFocus();
+    });
+
+    it.each([
+        { key: 'PageDown', offset: 100 },
+        { key: 'PageUp', offset: -100 },
+    ])('scrolls one visible page immediately on $key', ({ key, offset }) => {
+        const { viewport, scrollBy } = renderPagingViewport();
+        const keydown = createEvent.keyDown(viewport, { key, cancelable: true });
+
+        fireEvent(viewport, keydown);
+
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: offset, behavior: 'instant' });
+        expect(keydown.defaultPrevented).toBe(true);
+    });
+
+    it.each([
+        { label: 'paging without overflow', scrollHeight: 100, key: 'PageDown', shiftKey: false },
+        { label: 'modified paging', scrollHeight: 400, key: 'PageDown', shiftKey: true },
+        { label: 'line scrolling', scrollHeight: 400, key: 'ArrowDown', shiftKey: false },
+    ])('leaves $label to the browser', ({ scrollHeight, key, shiftKey }) => {
+        const { viewport, scrollBy } = renderPagingViewport(scrollHeight);
+        const keydown = createEvent.keyDown(viewport, { key, shiftKey, cancelable: true });
+
+        fireEvent(viewport, keydown);
+
+        expect(scrollBy).not.toHaveBeenCalled();
+        expect(keydown.defaultPrevented).toBe(false);
+    });
+
+    it('leaves paging alone when the import button has focus', () => {
+        const { scrollBy } = renderPagingViewport();
+        const importButton = screen.getByRole('button', { name: 'Import Scale (.scl, .tun)' });
+        importButton.focus();
+        const keydown = createEvent.keyDown(importButton, { key: 'PageDown', cancelable: true });
+
+        fireEvent(importButton, keydown);
+
+        expect(scrollBy).not.toHaveBeenCalled();
+        expect(keydown.defaultPrevented).toBe(false);
     });
 
     it('should render display mode buttons', () => {
@@ -218,19 +227,9 @@ describe('TunerPanel', () => {
         expect(screen.getByText('Poly')).toBeInTheDocument();
     });
 
-    it('keeps sidebar cards from shrinking their controls into the next card hit area', () => {
-        render(<TunerPanel deviceId={mockDeviceId} />);
-
-        expect(screen.getAllByTestId('section-card')).toHaveLength(5);
-        for (const card of screen.getAllByTestId('section-card')) {
-            expect(card).toHaveClass('shrink-0');
-        }
-    });
-
     it('should render reference section with knob', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        // Get all "Reference" texts and check that at least one exists
-        expect(screen.getAllByText(/Reference/i).length).toBeGreaterThan(0);
+        expect(screen.getByText('Concert A')).toBeInTheDocument();
         expect(screen.getByRole('spinbutton', { name: 'Concert A reference' })).toBeInTheDocument();
     });
 
@@ -294,7 +293,7 @@ describe('TunerPanel', () => {
         expect(calls.filter((call) => call[2] === false)).toHaveLength(1);
     });
 
-    // The three "Hz" readouts follow the drag. The transient half of
+    // The reference readout follows the drag. The transient half of
     // `setA4Reference` writes the engine and not the project, so the device row
     // sits at 432 for the whole gesture — without the local preview the panel
     // would claim 432 while the engine is already tuning to 415.
@@ -337,15 +336,15 @@ describe('TunerPanel', () => {
 
     it('should display current note when active', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('A')).toBeInTheDocument();
-        expect(screen.getByText('4')).toBeInTheDocument();
+        expect(screen.getByText('A4')).toBeInTheDocument();
     });
 
-    it('should render metric tiles', () => {
+    it('shows frequency and confidence in the pitch readout', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
         expect(screen.getAllByText('Cents').length).toBeGreaterThan(0);
         expect(screen.getByText('Pitch')).toBeInTheDocument();
-        expect(screen.getByText('Conf')).toBeInTheDocument();
+        expect(screen.getByText('440.0 Hz')).toBeInTheDocument();
+        expect(screen.getByText('Confidence')).toBeInTheDocument();
     });
 
     it('should display cents value', () => {
@@ -360,7 +359,7 @@ describe('TunerPanel', () => {
             active: false,
             cents: 0,
             toneClass: 'text-text-secondary',
-            note: '—',
+            note: 'Waiting for pitch',
             centsText: '—',
         },
         {
@@ -368,7 +367,7 @@ describe('TunerPanel', () => {
             active: true,
             cents: 0,
             toneClass: 'text-[var(--color-accent-mint)]',
-            note: 'A',
+            note: 'A4',
             centsText: '+0.0',
         },
         {
@@ -376,7 +375,7 @@ describe('TunerPanel', () => {
             active: true,
             cents: 6,
             toneClass: 'text-[var(--color-state-warning)]',
-            note: 'A',
+            note: 'A4',
             centsText: '+6.0',
         },
         {
@@ -384,21 +383,18 @@ describe('TunerPanel', () => {
             active: true,
             cents: -18,
             toneClass: 'text-[var(--color-state-danger)]',
-            note: 'A',
+            note: 'A4',
             centsText: '-18.0',
         },
     ])('routes both main readouts to the $state tone color', ({ active, cents, toneClass, note, centsText }) => {
         fixtureState.active = active;
         fixtureState.cents = cents;
-        const { container } = render(<TunerPanel deviceId={mockDeviceId} />);
+        render(<TunerPanel deviceId={mockDeviceId} />);
 
-        const noteReadout = container.querySelector<HTMLElement>('.text-6xl');
-        const centsReadout = container.querySelector<HTMLElement>('.text-3xl');
-        expect(noteReadout).not.toBeNull();
-        expect(centsReadout).not.toBeNull();
-        expect(noteReadout).toHaveTextContent(note);
+        const noteReadout = screen.getByText(note, { selector: 'dd, dd span' });
+        const centsReadout = screen.getByText('Cents').nextElementSibling;
         expect(centsReadout).toHaveTextContent(centsText);
-        expect(noteReadout).toHaveClass(toneClass);
+        expect(noteReadout.closest('dd')).toHaveClass(toneClass);
         expect(centsReadout).toHaveClass(toneClass);
     });
 
@@ -408,8 +404,8 @@ describe('TunerPanel', () => {
     });
 
     // Fix: clamp confidence to [0,1] before display so an out-of-range worklet value
-    // cannot render the Conf tile above 100% (or below 0%).
-    it('clamps an above-range confidence to 100% on the Conf tile', () => {
+    // cannot render the confidence readout above 100% (or below 0%).
+    it('clamps an above-range confidence to 100% on the confidence readout', () => {
         fixtureState.confidence = 1.2;
         try {
             render(<TunerPanel deviceId={mockDeviceId} />);
@@ -420,7 +416,7 @@ describe('TunerPanel', () => {
         }
     });
 
-    it('clamps a below-range confidence to 0% on the Conf tile', () => {
+    it('clamps a below-range confidence to 0% on the confidence readout', () => {
         fixtureState.confidence = -0.5;
         try {
             render(<TunerPanel deviceId={mockDeviceId} />);
@@ -431,22 +427,11 @@ describe('TunerPanel', () => {
         }
     });
 
-    it('should render section cards', () => {
-        render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('Display')).toBeInTheDocument();
-        expect(screen.getAllByText(/Reference/i).length).toBeGreaterThan(0);
-    });
-
     it('should render guide section', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
         expect(screen.getByText('Guide')).toBeInTheDocument();
         expect(screen.getByText('Tight zone')).toBeInTheDocument();
         expect(screen.getByText('Usable zone')).toBeInTheDocument();
-    });
-
-    it('should render quick read section', () => {
-        render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getByText('Quick read')).toBeInTheDocument();
     });
 
     // Fix 1: subscribe to this device's instance only, not the whole record.
@@ -552,10 +537,9 @@ describe('TunerPanel', () => {
         }
     });
 
-    it('displays default active temperament 12-TET (Standard) and 12-TET in quick read', () => {
+    it('displays the default temperament as 12-TET (Standard)', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
         expect(screen.getByText('12-TET (Standard)')).toBeInTheDocument();
-        expect(screen.getByText('12-TET')).toBeInTheDocument();
         expect(screen.getByText('Standard')).toBeInTheDocument();
     });
 
@@ -563,7 +547,7 @@ describe('TunerPanel', () => {
         fixtureState.scaleName = 'Werckmeister III';
         try {
             render(<TunerPanel deviceId={mockDeviceId} />);
-            expect(screen.getAllByText('Werckmeister III')).toHaveLength(2);
+            expect(screen.getByText('Werckmeister III')).toBeInTheDocument();
             expect(screen.getByText('Microtonal')).toBeInTheDocument();
         } finally {
             delete fixtureState.scaleName;

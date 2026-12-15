@@ -348,7 +348,15 @@ export type AgentRuntimeActionAccountingRecord =
           actionTypes: readonly string[];
       };
 
-const RUNTIME_ACTION_PACKET = '#6473';
+/**
+ * The tracker packet that grounds the values and time phrases a request states before registering the
+ * edits that read them.
+ */
+const VALUE_GROUNDING_PACKET = '#7980';
+
+/** Why an edit that places nothing in time stays unregistered until its time phrases are grounded. */
+const TIME_PHRASE_REASON =
+    'but the agent cannot yet refuse a time phrase the request states that the command does not consume, such as a section, a run of bars or a clock time in a clause before the command, so the packet registers them once that time guard holds.';
 
 /**
  * The accounting for every AI runtime action type (`RUNTIME_ACTION_TYPES`) that no executable
@@ -359,57 +367,57 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
     {
         kind: 'interim-unsupported',
         category: 'project-timeline',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Undoable transport settings with no executable descriptor yet. setCountInBars and setPreRollBars describe their inverse, but toggleCountIn and togglePreRoll do not, and none of the four has an executable descriptor yet, so the packet registers the bar setters and gives the toggles an inverse or retires them.',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: 'Undoable transport settings whose handlers take only a stated state or a whole bar count from 1 to 8 and undo exactly, but the agent cannot yet ground the count-in or pre-roll state and length a request states, so the packet registers them once that grounding holds.',
         actionTypes: ['toggleCountIn', 'setCountInBars', 'togglePreRoll', 'setPreRollBars'],
     },
     {
         kind: 'interim-unsupported',
+        category: 'midi',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the chord root, quality and length or the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
+        actionTypes: ['addChordEvent', 'humanizeNotes', 'scaleVelocities'],
+    },
+    {
+        kind: 'interim-unsupported',
+        category: 'project-timeline',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Global time edits and meter changes whose handlers refuse what they cannot apply and undo exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: [
+            'deleteTime',
+            'insertTime',
+            'duplicateTimeRange',
+            'addTimeSignatureChange',
+            'removeTimeSignatureChange',
+        ],
+    },
+    {
+        kind: 'interim-unsupported',
         category: 'render-freeze-export',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Freeze edits replace live tracks with rendered audio through asynchronous jobs; none publishes a preview capability or an inverse a saved history can replay.',
-        actionTypes: ['freezeTrack', 'unfreezeTrack', 'flattenTrack'],
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Unfreezing a track, whose handler refuses a track that is not frozen and undoes exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['unfreezeTrack'],
     },
     {
         kind: 'interim-unsupported',
         category: 'clip',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Clip edits that create comp and pattern structures, which no target capability grounds yet.',
-        actionTypes: ['createCompGroup', 'createPatternInstance', 'detachPatternInstance'],
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Pattern instance edits whose handlers refuse a frozen track and undo exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['createPatternInstance', 'detachPatternInstance'],
     },
     {
         kind: 'interim-unsupported',
         category: 'audio-editing',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Audio clip edits with no executable descriptor or typed provider payload yet; their handlers accept unchecked runtime payloads.',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Reversing an audio clip, whose handler refuses a reversed buffer already in use and undoes exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['reverseClip'],
     },
     {
         kind: 'interim-unsupported',
         category: 'midi',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'MIDI edits with no executable descriptor yet.',
-        actionTypes: [
-            'humanizeNotes',
-            'scaleVelocities',
-            'addChordEvent',
-            'removeChordEvent',
-            'clearChordTrack',
-            'toggleChordTrack',
-        ],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'project-timeline',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Timeline edits that move or rewrite content across every track; none is registered with a preview capability or a project-wide effect declaration yet.',
-        actionTypes: [
-            'addTimeSignatureChange',
-            'removeTimeSignatureChange',
-            'deleteTime',
-            'insertTime',
-            'duplicateTimeRange',
-        ],
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Chord-track edits whose handlers refuse arguments they cannot apply and undo exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['clearChordTrack', 'toggleChordTrack'],
     },
     {
         kind: 'outside-agent-scope',

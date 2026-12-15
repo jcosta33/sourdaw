@@ -47,7 +47,6 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
-import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import { BEAT_EPSILON, beatToSamples, samplesToBeat } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
@@ -89,6 +88,7 @@ import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
 import { selectMidiNotesForLoopWindow } from './selectMidiNotesForLoopWindow';
 import { takeHeldNoteExpression } from './takeHeldNoteExpression';
+import { trackMidiFxWindow } from './trackMidiFxPassCache';
 
 import type { PreparedInitialMidiWindow } from './prepareInitialMidiWindow';
 import type { LiveYeastNote } from './processLiveYeastTrackBlock';
@@ -483,6 +483,7 @@ export async function scheduleMidiNotes(
     eventSchedulingAnchor = initialSchedulingAnchor,
     onTrackComplete?: (trackId: string) => void
 ): Promise<void> {
+    const midiFxWindow = trackMidiFxWindow(fromBeat, toBeat);
     const isCurrent = () => (cancellation?.isCurrent() ?? true) && (preparedInitialWindow?.isCurrent() ?? true);
     if (preparedInitialWindow && !isCurrent()) {
         return;
@@ -1032,15 +1033,13 @@ export async function scheduleMidiNotes(
                     : loopPassGrid.firstPassStartBeat + iter * loopLen;
                 const yeastRouteId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
                 const applyPassMidiFx = (passNotes: readonly ScheduledMidiNote[]) =>
-                    applyTrackMidiFx({
-                        midiFx: track.midiFx,
+                    midiFxWindow({
+                        track,
+                        clip,
+                        midiState,
                         notes: passNotes,
-                        pass: {
-                            projectProbabilitySeed: midiState.probabilitySeed,
-                            clipId: frozenSource?.sourceClipId ?? clip.id,
-                            absoluteOccurrenceIndex,
-                        },
-                        selectProbability: shouldPlayMidiEvent,
+                        absoluteOccurrenceIndex,
+                        relativeOccurrenceIndex: frozenSource ? iter : undefined,
                     });
                 let iterNotes: readonly (LiveYeastNote &
                     Pick<ScheduledMidiNote, 'expression'> & { recordedOwnBendBeat?: number })[];

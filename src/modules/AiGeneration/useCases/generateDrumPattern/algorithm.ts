@@ -9,8 +9,6 @@ import { createSeededRandom, generateSeed } from '#/utils/SeededRandom/SeededRan
 // AiGeneration style unions.
 import type { DrumPatternStyle } from '../../models/GenerationStyles';
 
-export type { DrumPatternStyle };
-
 /**
  * Runtime roster of every {@link DrumPatternStyle} the algorithm handles —
  * the single source the handler layer derives `VALID_DRUM_STYLES` from, so a

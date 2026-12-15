@@ -3,6 +3,7 @@ import { desktopListen } from '#/utils/desktopBridge';
 import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 
 import { type MidiInputInfo, type WebMidiInputMessage } from '../../../models/WebMidiTypes';
+import { connectStoreProjection } from '../connectStoreProjection';
 import { getMidiAccess } from '../getMidiAccess';
 import { getState } from '../getState';
 import { persistInputId } from '../persistInputId';
@@ -12,8 +13,6 @@ import { NATIVE_IDENTITY_SCHEME, WEB_MIDI_IDENTITY_SCHEME } from '../selectedInp
 import { setMidiAccess } from '../setMidiAccess';
 import { setNativeMode } from '../setNativeMode';
 import { setState } from '../setState';
-// Side-effect: registers the store sync subscription before any setState below.
-import '../store';
 import { webMidiRuntime } from '../state';
 
 import { detachActiveInput } from './detachActiveInput';
@@ -60,6 +59,18 @@ function claimInitGeneration(): number {
 
 function isCurrentInit(generation: number): boolean {
     return webMidiRuntime.initGeneration === generation;
+}
+
+function readSupportedInitState(generation: number): ReturnType<typeof getState> | null {
+    if (!isCurrentInit(generation)) {
+        return null;
+    }
+    const state = getState();
+    if (!state.isSupported) {
+        logger.warn('[MIDI] MIDI not supported');
+        return null;
+    }
+    return state;
 }
 
 function enumerateInputs(): MidiInputInfo[] {
@@ -309,15 +320,14 @@ type InitWebMidiInput = {
 };
 
 export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<boolean> {
-    const capabilities = getPlatformCapabilities();
-    const state = getState();
-
-    if (!state.isSupported) {
-        logger.warn('[MIDI] MIDI not supported');
+    const initGeneration = claimInitGeneration();
+    connectStoreProjection();
+    const state = readSupportedInitState(initGeneration);
+    if (state === null) {
         return false;
     }
+    const capabilities = getPlatformCapabilities();
 
-    const initGeneration = claimInitGeneration();
     let webMidiFailure: string | null = null;
     let webMidiDenied = false;
 

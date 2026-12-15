@@ -500,7 +500,16 @@ describe('ProofChamberProcessor param automation', () => {
         proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);
         expect(paramByIdCalls).toEqual([{ id: 1, value: 0 }]);
 
-        // Second process at frame 0 again (static currentFrame): value 0 == lastValue ⇒ deduped.
+        // The stub repeats frame 0; the frame clock dates the next blocks 128 and 256.
+        paramByIdCalls.length = 0;
+        proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);
+        proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);
+        expect(paramByIdCalls).toEqual([
+            { id: 1, value: 5 },
+            { id: 1, value: 10 },
+        ]);
+
+        // Block 384 holds the segment's end value ⇒ deduped.
         paramByIdCalls.length = 0;
         proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);
         expect(paramByIdCalls).toEqual([]);
@@ -703,7 +712,9 @@ describe('ProofChamberProcessor process paths', () => {
             expectedRight.set(input[1]!.subarray(0, outputFrames));
             expect(output[0]).toEqual(expectedLeft);
             expect(output[1]).toEqual(expectedRight);
-            expect(proc.port.postMessage.mock.calls.filter((call) => call[0]?.type === 'error')).toHaveLength(1);
+            expect(proc.port.postMessage.mock.calls.filter((call) => call[0]?.type === 'error')).toEqual([
+                [expect.objectContaining({ code: 'invalid-span', message: 'Audio processor failed' })],
+            ]);
 
             proc.process([stereo(FRAMES, 0.5)], [stereo(FRAMES, 0)]);
             expect(processCalls).toEqual([]);

@@ -44,6 +44,9 @@ export const APPLY_GRAPH_COMMANDS = 'apply_graph_commands';
 export const RETIRE_NATIVE_ENGINE = 'retire_native_engine';
 export const SCAN_PLUGINS = 'scan_plugins';
 
+/** Commands whose addon arguments begin with the shell's window and document witness. */
+export const HOSTED_DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['load_plugin', 'set_plugin_state_bytes']);
+
 /**
  * Commands the renderer may invoke.
  *
@@ -267,6 +270,7 @@ export const DENIED_COMMANDS = [
     'load_whisper_model',
     'read_audio_file',
     'send_plugin_midi',
+    'set_hosted_plugin_document',
     'set_link_tempo',
     'show_all_plugin_guis',
     'start_dictation',

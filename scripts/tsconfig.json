@@ -8,10 +8,8 @@
     // generator emitted a wall of spurious `no-unsafe-*` errors — output
     // dominated by false positives, which teaches readers to ignore it.
     //
-    // It deliberately does NOT narrow strictness, and it covers every TypeScript
-    // script, including ones that still carry type debt, so that lint resolves
-    // types everywhere it is asked to run. The gate that must stay green is
-    // `tsconfig.scripts.json`.
+    // It does not narrow strictness and covers every TypeScript script. Both
+    // the script typecheck gate and type-aware lint use this project.
     //
     // Two compiler differences from the root project, both describing how these
     // files actually execute: they run under Node rather than Vite, so they need

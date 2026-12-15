@@ -150,10 +150,10 @@ describe('saveProject audio durability integration', () => {
         });
         const [
             {
-                audioEngine,
                 clearRuntimeCachedAudioBuffers,
                 configureDurableAudioBufferOwnership,
                 getCachedAudioBuffer,
+                readAudioEngine,
                 restoreCachedAudioBuffersFromIdb,
             },
             { audioBufferCache },
@@ -193,7 +193,8 @@ describe('saveProject audio durability integration', () => {
             import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
             import('#/app/__tests__/fillTransportRegisteredPorts'),
         ]);
-        const context = audioEngine.context as AudioContext & {
+        registerDeviceEnginePorts();
+        const context = readAudioEngine().context as AudioContext & {
             createBuffer: typeof createAudioBuffer;
             decodeAudioData: (bytes: ArrayBuffer) => Promise<AudioBuffer>;
         };
@@ -211,7 +212,6 @@ describe('saveProject audio durability integration', () => {
         project.setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         resetCrdtProjectAuthority('Durability');
         registerProjectLifecycle();
-        registerDeviceEnginePorts();
         registerSupportingServicePorts();
         configureProjectOriginalMediaPort();
         fillCommandRegisteredPorts();

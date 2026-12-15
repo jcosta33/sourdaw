@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
+import { lstat, open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { FileHandle } from 'node:fs/promises';
@@ -81,4 +81,29 @@ export async function hashChunks(chunks: AsyncIterable<Buffer>): Promise<{ size:
         hash.update(chunk);
     }
     return { size, sha256: hash.digest('hex') };
+}
+
+export async function checkCandidateFiles(
+    root: string,
+    names: readonly string[],
+    allowedNames: readonly string[] = names
+): Promise<void> {
+    if (new Set(names.map((name) => name.toLowerCase())).size !== names.length) {
+        fail('candidate filenames must be unique ignoring case');
+    }
+    const expected = new Set(names);
+    const allowed = new Set(allowedNames);
+    const entries = await readdir(root, { withFileTypes: true });
+    for (const entry of entries) {
+        if (!allowed.delete(entry.name)) {
+            fail(`unexpected entry ${entry.name}`);
+        }
+        expected.delete(entry.name);
+        if (!entry.isFile()) {
+            fail(`${entry.name}: expected a regular file`);
+        }
+    }
+    if (expected.size > 0) {
+        fail(`missing candidate file ${Array.from(expected).sort().join(', ')}`);
+    }
 }

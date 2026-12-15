@@ -27,20 +27,23 @@ function defaultProps(overrides: Partial<Parameters<typeof MorphPanel>[0]> = {})
 describe('MorphPanel — enable toggle', () => {
     it('renders OFF when morph is disabled', () => {
         render(<MorphPanel {...defaultProps({ morph: morph({ enabled: false }) })} />);
-        const toggle = screen.getByRole('button', { name: 'OFF' });
-        expect(toggle.getAttribute('aria-pressed')).toBe('false');
+        const toggle = screen.getByRole('button', { name: 'Enable morph' });
+        expect(toggle).toHaveAccessibleName('Enable morph');
+        expect(toggle).toHaveTextContent('OFF');
+        expect(toggle).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('renders ON when morph is enabled', () => {
         render(<MorphPanel {...defaultProps({ morph: morph({ enabled: true }) })} />);
-        const toggle = screen.getByRole('button', { name: 'ON' });
-        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+        const toggle = screen.getByRole('button', { name: 'Enable morph' });
+        expect(toggle).toHaveTextContent('ON');
+        expect(toggle).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('calls onEnabledChange when the toggle is clicked', () => {
         const onEnabledChange = vi.fn();
         render(<MorphPanel {...defaultProps({ morph: morph({ enabled: false }), onEnabledChange })} />);
-        fireEvent.click(screen.getByRole('button', { name: 'OFF' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Enable morph' }));
         expect(onEnabledChange).toHaveBeenCalledWith(true);
     });
 });

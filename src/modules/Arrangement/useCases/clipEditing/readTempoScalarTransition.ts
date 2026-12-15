@@ -70,6 +70,7 @@ const tempoScalarTransitionByActionType: {
     setLoopEnabled: notATempoAction,
     setMetronomeEnabled: notATempoAction,
     restoreLoopRegion: notATempoAction,
+    restoreTimeSignatureChanges: notATempoAction,
     addClip: notATempoAction,
     moveClip: notATempoAction,
     restoreClipPlacement: notATempoAction,

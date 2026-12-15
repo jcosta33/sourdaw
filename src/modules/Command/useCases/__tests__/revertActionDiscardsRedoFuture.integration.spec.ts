@@ -183,7 +183,7 @@ describe('revertAction discards the redo future once its inverse lands', () => {
                 revertPreparing();
                 await revertHeld;
             }
-            return () => undefined;
+            return { status: 'ready', release: () => undefined };
         });
 
         const revert = revertAction(firstMoveId);

@@ -38,6 +38,7 @@ export const webMidiRuntime = {
      */
     nativeMidiTimeAnchorMs: null as number | null,
     initGeneration: 0,
+    storeProjectionDispose: null as (() => void) | null,
 };
 
 export const webMidiState: { current: WebMidiState } = {

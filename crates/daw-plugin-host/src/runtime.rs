@@ -14,7 +14,7 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutput, ClapAuxOutputBinding,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
     ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
     HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
     PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
@@ -52,6 +52,14 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// True when a CLAP runtime has its own state restore callback.
+    pub fn supports_clap_state_restore(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.supports_state_restore(),
+            Self::Vst3(_) => false,
+        }
+    }
+
     pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
         match self {
             Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
@@ -310,17 +318,17 @@ impl HostedPluginRuntime for HostedRuntime {
         }
     }
 
-    fn process_with_clap_aux_output(
+    fn process_with_clap_aux_outputs(
         &mut self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        auxiliary: ClapAuxOutput<'_>,
+        auxiliary: ClapAuxOutputs<'_>,
     ) {
         match self {
-            Self::Clap(plugin) => plugin.process_with_aux_output(
+            Self::Clap(plugin) => plugin.process_with_aux_outputs(
                 inputs,
                 outputs,
                 num_samples,

@@ -1,5 +1,5 @@
 /**
- * Signal Flow View — Level 4 (Route) visualization.
+ * Signal Flow View — interactive audio path visualization.
  * Shows the complete audio path from generators through effects to output.
  * Each node is interactive — clicking opens its controls in the inspector.
  */
@@ -9,23 +9,15 @@ import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
 
 import { ENGINE_NAMES, FILTER_MODEL_NAMES, WARP_MODE_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
 
+import type { FermenterSection } from './SectionNav';
+
+type SignalFlowDestination = Extract<FermenterSection, 'osc' | 'filter' | 'fx'>;
+
 type SignalFlowViewProps = {
     patch: FermenterPatch;
     numLayers: number;
     activeLayer: number;
-    onSelectSection: (section: string) => void;
-};
-
-type FlowNode = {
-    label: string;
-    subtitle?: string;
-    active: boolean;
-    color: string;
-    section: string;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
+    onSelectSection: (section: SignalFlowDestination) => void;
 };
 
 const NODE_W = 90;
@@ -34,7 +26,7 @@ const GAP_X = 16;
 const GAP_Y = 8;
 
 /** Map signal flow node sections to the actual SectionNav section IDs */
-const SECTION_MAP: Record<string, string> = {
+const SECTION_MAP = {
     osc: 'osc',
     warp: 'osc',
     filter: 'filter',
@@ -48,6 +40,20 @@ const SECTION_MAP: Record<string, string> = {
     phaser: 'fx',
     width: 'fx',
     master: 'fx',
+} as const satisfies Record<string, SignalFlowDestination>;
+
+type SignalFlowNodeSection = keyof typeof SECTION_MAP;
+
+type FlowNode = {
+    label: string;
+    subtitle?: string;
+    active: boolean;
+    color: string;
+    section: SignalFlowNodeSection;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
 };
 
 export const SignalFlowView = ({
@@ -377,12 +383,12 @@ export const SignalFlowView = ({
                     style={{ width: canvasW, height: canvasH }}
                     className="cursor-pointer"
                     onClick={(e) => {
-                        const rect = (e.target as HTMLCanvasElement).getBoundingClientRect();
+                        const rect = e.currentTarget.getBoundingClientRect();
                         const mx = e.clientX - rect.left;
                         const my = e.clientY - rect.top;
                         for (const node of nodes) {
                             if (mx >= node.x && mx <= node.x + node.w && my >= node.y && my <= node.y + node.h) {
-                                onSelectSection(SECTION_MAP[node.section] ?? node.section);
+                                onSelectSection(SECTION_MAP[node.section]);
                                 break;
                             }
                         }

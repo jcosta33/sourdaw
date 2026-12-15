@@ -675,6 +675,22 @@ describe('project directory reopen PCM', () => {
             expect([...reopened.pcm.decoded.keys()]).toEqual(['take']);
             const samples = reopened.pcm.decoded.get('take')!.getChannelData(0);
             expect(await hash(new Uint8Array(samples.buffer))).toBe(first.pcm[0]!.channels[0]!.sha256);
+            const durableBytes = new Uint8Array(previousSamples.byteLength);
+            const partLengths: number[] = [];
+            let offset = 0;
+            await reopened.pcm.durabilitySources.get('take')!.readChannel(
+                0,
+                () => true,
+                async (part) => {
+                    partLengths.push(part.byteLength);
+                    durableBytes.set(part, offset);
+                    offset += part.byteLength;
+                }
+            );
+            expect(partLengths).toEqual([WINDOW_BYTES, WINDOW_BYTES, previousSamples.byteLength - WINDOW_BYTES * 2]);
+            expect(offset).toBe(previousSamples.byteLength);
+            expect(durableBytes).toEqual(new Uint8Array(previousSamples.buffer));
+            expect(await hash(durableBytes)).toBe(first.pcm[0]!.channels[0]!.sha256);
             const expectedReads: [number, number][] = [];
             if (failure !== 'short file') {
                 expectedReads.push(
@@ -729,6 +745,13 @@ describe('project directory reopen PCM', () => {
         const frames = reopened.pcm.decoded.get('take')!.getChannelData(0);
         expect(snapshots).toBe(1);
         expect(await hash(new Uint8Array(frames.buffer))).toBe(channel.sha256);
+        await expect(
+            reopened.pcm.durabilitySources.get('take')!.readChannel(
+                0,
+                () => true,
+                async () => {}
+            )
+        ).rejects.toThrow('Project file failed integrity verification');
         await expect(projectDirectory.readForReopen(directory, projectId, () => true, createPcm)).rejects.toThrow(
             'No valid project manifest generation is available'
         );

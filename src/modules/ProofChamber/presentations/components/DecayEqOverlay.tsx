@@ -10,9 +10,9 @@ import { type ReactElement, useRef, useEffect, type PointerEvent } from 'react';
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
 const BAND_FREQS = [100, 400, 1200, 3500, 8000, 12000];
-const BAND_LABELS = ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air'];
-const MIN_MULT = 0.25;
-const MAX_MULT = 4.0;
+export const DECAY_EQ_BAND_LABELS = ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air'] as const;
+export const MIN_MULT = 0.25;
+export const MAX_MULT = 4.0;
 
 type DecayEqOverlayProps = {
     multipliers: number[];
@@ -167,7 +167,7 @@ export const DecayEqOverlay = ({
             ctx.fillStyle = 'rgba(255,255,255,0.55)';
             ctx.font = '8px sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText(BAND_LABELS[b]!, x, y - 10);
+            ctx.fillText(DECAY_EQ_BAND_LABELS[b]!, x, y - 10);
 
             // Value
             ctx.fillStyle = 'rgba(140,200,220,0.6)';
@@ -232,7 +232,11 @@ export const DecayEqOverlay = ({
             ref={canvasRef}
             width={width}
             height={height}
-            className={disabled ? 'absolute inset-0 cursor-not-allowed' : 'absolute inset-0 cursor-crosshair'}
+            className={
+                disabled
+                    ? 'absolute inset-0 size-full touch-none rounded-b-[inherit] cursor-not-allowed'
+                    : 'absolute inset-0 size-full touch-none rounded-b-[inherit] cursor-crosshair'
+            }
             aria-disabled={disabled || undefined}
             style={{ pointerEvents: 'auto' }}
             onPointerDown={handlePointerDown}

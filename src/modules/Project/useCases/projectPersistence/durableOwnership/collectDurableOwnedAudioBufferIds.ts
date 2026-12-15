@@ -1,7 +1,7 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 
-import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
+import { CANONICAL_PROJECT_ID_VERSION } from '../../../models/ProjectData';
 import { listNamedProjectJsonRecords } from '../../../repositories/project/listNamedProjectJsonRecords';
 import { arrangementStore } from '../../../stores/arrangementStore';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
@@ -44,7 +44,7 @@ function parseCurrentProjectSnapshot(key: string, json: string): HydratableProje
     } catch (error) {
         throw new Error(`Named project record ${key} does not contain valid JSON.`, { cause: error });
     }
-    if (!isHydratableProjectData(snapshot) || snapshot.version !== CURRENT_PROJECT_VERSION) {
+    if (!isHydratableProjectData(snapshot) || snapshot.version < CANONICAL_PROJECT_ID_VERSION) {
         throw new Error(`Named project record ${key} is not a valid current-format project snapshot.`);
     }
     return snapshot;

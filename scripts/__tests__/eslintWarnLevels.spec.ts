@@ -4,10 +4,11 @@ import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { sizeBaselineFiles } from '../../eslint.size-baseline.mjs';
+import { readNativeSizeBaseline } from '../lintSizeCeilings';
 
-const SIZE_BASELINE =
-    'scoped to eslint.size-baseline.mjs files that already exceed the size limits; the list only shrinks';
+const sizeBaselineFiles = readNativeSizeBaseline(process.cwd());
+
+const SIZE_BASELINE = 'scoped to .oxlint-plugins.json files that already exceed the size limits; the list only shrinks';
 
 const SIZE_RULES = ['max-lines', 'max-lines-per-function', 'max-depth', 'complexity'];
 

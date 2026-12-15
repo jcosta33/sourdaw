@@ -5662,13 +5662,13 @@ describe('pull-request supersession', () => {
                 }
                 const { port, calls, state } = fakePort(input);
                 const originalInspect = port.inspect;
-                let competingCheck: Promise<void> | undefined;
+                let competingResult: Promise<PromiseSettledResult<string>[]> | undefined;
                 port.inspect = (number) => {
-                    if (number === parentNumber && competingCheck === undefined) {
+                    if (number === parentNumber && competingResult === undefined) {
                         const beforeCompeting = [...calls];
-                        competingCheck = expect(
-                            runSerialized(root, port, repairedLineage, serializeFixture, parentNumber)
-                        ).rejects.toThrow(/already being delivered/i);
+                        competingResult = Promise.allSettled([
+                            runSerialized(root, port, repairedLineage, serializeFixture, parentNumber),
+                        ]);
                         expect(calls).toEqual(beforeCompeting);
                     }
                     return originalInspect(number);
@@ -5677,8 +5677,13 @@ describe('pull-request supersession', () => {
                 await expect(runSerialized(root, port, repairedLineage, serializeFixture, parentNumber)).resolves.toBe(
                     'pull-request-superseded:2244:2246'
                 );
-                expect(competingCheck).toBeDefined();
-                await competingCheck;
+                expect(competingResult).toBeDefined();
+                expect(await competingResult).toEqual([
+                    {
+                        status: 'rejected',
+                        reason: expect.objectContaining({ message: expect.stringMatching(/already being delivered/i) }),
+                    },
+                ]);
                 expect(calls.filter((call) => call === `inspect:${parentNumber}`)).toHaveLength(
                     mode === 'fresh' ? 7 : 2
                 );
@@ -5781,26 +5786,31 @@ describe('pull-request supersession', () => {
             };
             const originalInspect = port.inspect;
             let oldInspections = 0;
-            let competingCheck: Promise<void> | undefined;
+            let competingResult: Promise<PromiseSettledResult<string>[]> | undefined;
             port.inspect = (number) => {
                 const snapshot = originalInspect(number);
                 if (number === oldNumber && oldInspections++ === 2) {
                     expect(snapshot.state).toBe('OPEN');
                     const beforeCompeting = [...calls];
-                    competingCheck = expect(
-                        runSerialized(root, port, repairedLineage, serializeObserved)
-                    ).rejects.toThrow(/already being delivered/i);
+                    competingResult = Promise.allSettled([
+                        runSerialized(root, port, repairedLineage, serializeObserved),
+                    ]);
                     expect(calls).toEqual(beforeCompeting);
                 }
                 return snapshot;
             };
 
             await expect(runSerialized(root, port, repairedLineage, serializeObserved)).rejects.toThrow(/head moved/i);
-            expect(competingCheck).toBeDefined();
-            if (competingCheck === undefined) {
+            expect(competingResult).toBeDefined();
+            if (competingResult === undefined) {
                 throw new Error('the competitor never attempted the compensation window');
             }
-            await competingCheck;
+            expect(await competingResult).toEqual([
+                {
+                    status: 'rejected',
+                    reason: expect.objectContaining({ message: expect.stringMatching(/already being delivered/i) }),
+                },
+            ]);
             expect(state()).toMatchObject({ state: 'OPEN', comments: [oldComment] });
             expect(calls.filter((call) => call.startsWith('log:'))).toEqual([]);
             expect(

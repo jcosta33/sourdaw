@@ -69,6 +69,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     setLoopEnabled: anyArguments,
     setMetronomeEnabled: anyArguments,
     restoreLoopRegion: anyArguments,
+    restoreTimeSignatureChanges: anyArguments,
     addClip: anyArguments,
     moveClip: anyArguments,
     restoreClipPlacement: anyArguments,

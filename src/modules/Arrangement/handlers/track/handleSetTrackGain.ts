@@ -1,7 +1,14 @@
 import { captureAutomationRecordingRollback } from '#/modules/Automation/useCases';
-import { type LevelResolution, resolveLevelFields, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import {
+    assessLevelResolution,
+    type LevelAssessment,
+    type LevelResolution,
+    REFUSED_BY_GUARD,
+    resolveLevelFields,
+    TRACK_FADER_LAW,
+} from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { clampTrackGain } from '../../useCases/setTrackGainPan/clampTrackGain';
@@ -50,19 +57,25 @@ function writtenGain(action: SetTrackGainAction, currentGain: number): number | 
     return requested.ok ? clampTrackGain(requested.linear) : null;
 }
 
+function assessRequest(action: SetTrackGainAction, context: HandlerValidationContext): LevelAssessment {
+    const currentGain = getPlannedTrackState(context, action.payload.trackId)?.gain;
+    if (currentGain === undefined || currentGain !== action.payload.expectedGain) {
+        return REFUSED_BY_GUARD;
+    }
+    // A request the fader law refuses must never reach a write.
+    return assessLevelResolution(requestedGain(action, currentGain));
+}
+
 export const handleSetTrackGain = createHandler<'setTrackGain'>({
     canReapplyAfterDivergence: () => true,
     // Conflicts when `expectedGain` no longer matches the live track gain.
     // Proven by the `canReportConflict` registry honesty spec; undo step-over
     // (#2881) relies on it.
     canReportConflict: true,
-    validate: (action, context) => {
-        const currentGain = getPlannedTrackState(context, action.payload.trackId)?.gain;
-        if (currentGain === undefined || currentGain !== action.payload.expectedGain) {
-            return false;
-        }
-        // A request the fader law refuses must never reach a write.
-        return requestedGain(action, currentGain).ok;
+    validate: (action, context) => assessRequest(action, context).admitted,
+    validationRefusalReason: (action, context) => {
+        const assessment = assessRequest(action, context);
+        return assessment.admitted ? null : assessment.reason;
     },
     // A suppressed edit cannot reach the recording maps, so snapshotting and
     // restoring them on abort would only be able to discard a pass some other

@@ -53,11 +53,9 @@ type ExecuteCommandBatchInput = Parameters<typeof executeVersionedCommandBatchEn
 type ProjectCommitFinalized = NonNullable<NonNullable<ExecuteCommandBatchInput['options']>['onProjectCommitFinalized']>;
 
 const mocks = vi.hoisted(() => ({
-    clearSemanticContext: vi.fn(),
     commitUndoEntry: vi.fn(),
     recordAction: vi.fn(),
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(() => []),
-    setSemanticContext: vi.fn(),
 }));
 
 const REVISION_PROVIDER_UNAVAILABLE = 'revision provider unavailable';
@@ -71,8 +69,6 @@ const EXACT_CHECKPOINT_REVISION_RECOVERY_REASON =
 
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
-    clearSemanticContext: mocks.clearSemanticContext,
-    setSemanticContext: mocks.setSemanticContext,
 }));
 vi.mock('../actionHistoryMetadataPort', () => ({
     actionHistoryMetadataPort: {

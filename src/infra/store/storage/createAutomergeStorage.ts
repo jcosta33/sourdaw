@@ -97,7 +97,7 @@ type PreparedStorageSet = {
 };
 
 type AutomergeStoragePort = {
-    getSemanticMessage(): string | undefined;
+    getSemanticMessage?(): string | undefined;
     hasDoc(docId: AutomergeStorageDocId): boolean;
     getDoc(docId: AutomergeStorageDocId): AutomergeStorageReadableDoc | undefined;
     /**
@@ -334,6 +334,7 @@ export type AutomergeStorageAdapter<TData> = StorageAdapter<TData> & {
 
 type AutomergeStorageWriteContext = {
     readonly commitOwner: object;
+    readonly messageOptions: { readonly message: string | undefined } | undefined;
     readonly scoped: boolean;
     readonly snapshotTransaction: object | undefined;
 };
@@ -392,6 +393,7 @@ type AutomergeStorageTransactionLifecycle = 'open' | 'committing' | 'committed' 
 
 type ActiveAutomergeStorageTransaction = {
     readonly commitOwner: object;
+    readonly messageOptions: { readonly message: string | undefined } | undefined;
     readonly snapshotTransaction: object | undefined;
     lifecycle: AutomergeStorageTransactionLifecycle;
     readonly publicationMetadata: Map<string, unknown[]>;
@@ -415,6 +417,12 @@ const preparationScopes = new WeakMap<
     }
 >();
 
+function resolveAutomergeStorageMessage(
+    options: { readonly message: string | undefined } | undefined
+): string | undefined {
+    return options === undefined ? getAutomergeStoragePort()?.getSemanticMessage?.() : options.message;
+}
+
 /** Capture exact owner and semantic intent before the handler's first await, without staging a write. */
 export function captureAutomergeStoragePreparationScope(): object | undefined {
     const transaction = activeAutomergeStorageTransaction;
@@ -423,7 +431,10 @@ export function captureAutomergeStoragePreparationScope(): object | undefined {
     }
     assertAutomergeStorageTransactionOpen(transaction);
     const token = Object.freeze({});
-    preparationScopes.set(token, { transaction, message: getAutomergeStoragePort()?.getSemanticMessage() });
+    preparationScopes.set(token, {
+        transaction,
+        message: resolveAutomergeStorageMessage(transaction.messageOptions),
+    });
     return token;
 }
 
@@ -1141,11 +1152,13 @@ export function captureAutomergeStorageTransactionScope(): AutomergeStorageTrans
  */
 export function runWithAutomergeStorageTransaction<Result>(
     snapshotTransaction: object | undefined,
-    callback: (scope: AutomergeStorageTransactionScope) => Result
+    callback: (scope: AutomergeStorageTransactionScope) => Result,
+    options?: { readonly message: string | undefined }
 ): AutomergeStorageTransactionResult<Result> {
     const previousTransaction = activeAutomergeStorageTransaction;
     const transaction: ActiveAutomergeStorageTransaction = {
         commitOwner: Object.freeze({}),
+        messageOptions: options === undefined ? undefined : Object.freeze({ message: options.message }),
         lifecycle: 'open',
         snapshotTransaction,
         publicationMetadata: new Map(),
@@ -2063,10 +2076,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         );
     };
 
-    const getSemanticMessage = (): string | undefined => {
-        return getAutomergeStoragePort()?.getSemanticMessage();
-    };
-
     const getWriteContext = (): AutomergeStorageWriteContext => {
         if (activeAutomergeStorageTransaction) {
             assertAutomergeStorageTransactionOpen(activeAutomergeStorageTransaction);
@@ -2080,6 +2089,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         unscopedCommitOwner ??= Object.freeze({});
         return {
             commitOwner: unscopedCommitOwner,
+            messageOptions: undefined,
             scoped: false,
             snapshotTransaction: undefined,
         };
@@ -2515,8 +2525,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         context: AutomergeStorageWriteContext,
         initialMetadata: TWriteMetadata | null
     ): AdapterPendingWrite => {
-        // Capture the semantic context while the action is still active. The
-        // first write in this adapter/action group owns its coalesced message.
+        // The first write in this adapter/transaction group owns its coalesced message.
         let pending: AdapterPendingWrite | undefined;
         const getPending = (): AdapterPendingWrite => {
             if (!pending) {
@@ -2597,7 +2606,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             // document (#4109, #5268).
             flushBaseUnknown: committedCacheIsDeferred,
             metadata: initialMetadata,
-            message: getSemanticMessage(),
+            message: resolveAutomergeStorageMessage(context.messageOptions),
             rafId: null,
             revision: cachedRevision,
             scoped: context.scoped,

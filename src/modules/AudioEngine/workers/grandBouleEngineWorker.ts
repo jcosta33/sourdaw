@@ -489,7 +489,7 @@ type GrandBouleWorkerMsg =
  *
  * The ring's write head plus the consumer offset is this transport's answer to
  * "which context frames does the block I am about to produce cover"; the offline
- * worklet answers the same question with `currentFrame` and `currentFrame + 128`.
+ * worklet answers the same question with its worklet frame clock's next quantum and the 128 frames after it.
  * Everything after that — the placement in the frame queue, then the drain's
  * sample offset and engine call — is one implementation shared by both, so the
  * two hosts cannot disagree about a message. The drain runs once per render,

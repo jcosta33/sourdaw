@@ -60,6 +60,7 @@ describe('BacteriaPanel Body picker', () => {
     it('offers None and every built-in body, and marks the band’s current one', () => {
         bacteriaStore.set({ 'dev-1': shapeStateWithBody(0, 'wood') });
         render(<BacteriaPanel deviceId="dev-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
 
         const choices = within(bodyPicker()).getAllByRole('button');
         expect(choices.map((choice) => choice.textContent)).toEqual(['None', 'Ceramic', 'Wood', 'Metal', 'Spring']);
@@ -71,6 +72,7 @@ describe('BacteriaPanel Body picker', () => {
     it('shows None for a band that has never had a body chosen', () => {
         bacteriaStore.set({ 'dev-1': shapeStateWithBody(0, '') });
         render(<BacteriaPanel deviceId="dev-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
 
         expect(within(bodyPicker()).getByRole('button', { name: 'None' })).toHaveAttribute('aria-pressed', 'true');
     });
@@ -78,6 +80,7 @@ describe('BacteriaPanel Body picker', () => {
     it('commits a choice for the active band through the body use case', () => {
         bacteriaStore.set({ 'dev-1': shapeStateWithBody(2, '') });
         render(<BacteriaPanel deviceId="dev-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
 
         fireEvent.click(within(bodyPicker()).getByRole('button', { name: 'Metal' }));
         fireEvent.click(within(bodyPicker()).getByRole('button', { name: 'None' }));

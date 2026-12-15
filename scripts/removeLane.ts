@@ -5,7 +5,13 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { customLaneStillBound, hasNestedWorktree, readCustomLaneId, type CustomLaneBinding } from './customLanePath.ts';
+import {
+    canonicalDestination,
+    customLaneStillBound,
+    hasNestedWorktree,
+    readCustomLaneId,
+    type CustomLaneBinding,
+} from './customLanePath.ts';
 import {
     AUTHOR_LOCK_REASON,
     assertRequiredRepository,
@@ -17,6 +23,7 @@ import {
     resolvePrimaryRoot,
 } from './githubAppIdentity.ts';
 import { laneIsActive } from './laneActivity.ts';
+import { folderIsAbsent, runningOperation } from './laneOperationProbe.ts';
 import { fetchOrAcceptCompletedFetch } from './laneRemovalFetch.ts';
 import { PR_STATE, supersessionReplacement } from './prContract.ts';
 import { clearGuardFailureReceipt } from './resourceGuard.ts';
@@ -772,7 +779,8 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
 }
 
 export function resolveLaneTarget(arg: string, primaryRoot: string): string {
-    return realpathSync(isAbsolute(arg) ? arg : resolve(primaryRoot, arg));
+    const absolute = isAbsolute(arg) ? arg : resolve(primaryRoot, arg);
+    return folderIsAbsent(absolute) ? canonicalDestination(absolute) : realpathSync(absolute);
 }
 
 export const STRAND_USAGE = 'usage: pnpm lane:strand <worktree-path> --reason "<why this lane is being abandoned>"';
@@ -1085,27 +1093,11 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
                 return error instanceof Error && 'code' in error && error.code !== 'ESRCH';
             }
         },
-        dirty: (path) => shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '',
-        ignored: (path) => listIgnored(path, shell),
-        operation: (path) => {
-            const candidates = [
-                ['index update', 'index.lock'],
-                ['merge', 'MERGE_HEAD'],
-                ['rebase', 'rebase-merge'],
-                ['rebase', 'rebase-apply'],
-                ['cherry-pick', 'CHERRY_PICK_HEAD'],
-                ['revert', 'REVERT_HEAD'],
-                ['bisect', 'BISECT_LOG'],
-            ] as const;
-            for (const [name, marker] of candidates) {
-                const markerPath = shell.capture('git', ['-C', path, 'rev-parse', '--git-path', marker]);
-                const absoluteMarker = isAbsolute(markerPath) ? markerPath : resolve(path, markerPath);
-                if (existsSync(absoluteMarker)) {
-                    return name;
-                }
-            }
-            return undefined;
-        },
+        dirty: (path) =>
+            !folderIsAbsent(path) &&
+            shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '',
+        ignored: (path) => (folderIsAbsent(path) ? [] : listIgnored(path, shell)),
+        operation: (path) => runningOperation(path, shell, primaryRoot),
         remoteHead: (branch) => {
             const head = shell.capture('git', [
                 'for-each-ref',

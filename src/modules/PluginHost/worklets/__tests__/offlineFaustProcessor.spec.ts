@@ -265,6 +265,25 @@ describe('offline Faust worklet registration and note admission', () => {
         expect(processor.calls).toEqual([['render', 0, [], [], {}]]);
     });
 
+    it('applies the next quantum notes when currentFrame repeats the previous quantum', async () => {
+        const processor = await createProcessor('stale-current-frame');
+        processor.port.receive({ type: 'admit-offline-faust-notes', renderFrames: 512, notes: [strike, release] });
+        await expect(processor.port.reply.promise).resolves.toEqual({ type: 'ready' });
+
+        for (const frame of [0, 0, 256]) {
+            vi.stubGlobal('currentFrame', frame);
+            expect(processor.process([], [], {})).toBe(true);
+        }
+
+        expect(processor.calls).toEqual([
+            ['on', 0, 5, 69, 127],
+            ['render', 0, [], [], {}],
+            ['off', 0, 5, 69, 0],
+            ['render', 0, [], [], {}],
+            ['render', 256, [], [], {}],
+        ]);
+    });
+
     it('throws before rendering if the worklet skipped a planned quantum', async () => {
         const processor = await createProcessor('missed-quantum');
         processor.port.receive({ type: 'admit-offline-faust-notes', renderFrames: 512, notes: [strike] });

@@ -92,6 +92,7 @@ const seedMaterializerByActionType: {
     setLoopEnabled: leaveSeedUnminted,
     setMetronomeEnabled: leaveSeedUnminted,
     restoreLoopRegion: leaveSeedUnminted,
+    restoreTimeSignatureChanges: leaveSeedUnminted,
     addClip: leaveSeedUnminted,
     moveClip: leaveSeedUnminted,
     restoreClipPlacement: leaveSeedUnminted,

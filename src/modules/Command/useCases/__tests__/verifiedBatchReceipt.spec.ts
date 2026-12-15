@@ -57,16 +57,12 @@ const JOURNALED_RECEIPT_HEADS_WARNING =
     'Resulting project heads are omitted because the verified receipt is itself journaled in project truth.';
 
 const mocks = vi.hoisted(() => ({
-    clearSemanticContext: vi.fn(),
     recordAction: vi.fn(),
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(() => []),
-    setSemanticContext: vi.fn(),
 }));
 
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
-    clearSemanticContext: mocks.clearSemanticContext,
-    setSemanticContext: mocks.setSemanticContext,
 }));
 vi.mock('../actionHistoryMetadataPort', () => ({
     actionHistoryMetadataPort: {

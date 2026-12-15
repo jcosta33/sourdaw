@@ -61,7 +61,8 @@ import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
 import { readInnerAsides } from './readInnerAsides';
-import { describeSkippedMembers, UNMEASURED_MEMBER_TAIL } from './readSkippedTerms';
+import { describeUnmeasuredTerms, UNMEASURED_MEMBER_TAIL } from './readSkippedTerms';
+import { readUnmeasuredTerms } from './readUnmeasuredTerms';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
 import { HYPHEN_OR_SPACE, words } from './words';
@@ -173,7 +174,7 @@ function pushUnsupported({ unsupported }: RequestReader, clause: ReadClause, rea
     unsupported.push({ entry: { constraintId: 'unsupported', clause: clause.text, reason }, span: clause.span });
 }
 
-function pushMeasuredHolds(reader: RequestReader, clause: ReadClause, hold: HoldPart) {
+function pushMeasuredHolds(reader: RequestReader, clause: ReadClause, hold: Omit<HoldPart, 'unmeasured'>) {
     const { masked, context, constraints } = reader;
     const { object, constraintIds } = hold;
     if (constraintIds.length === 0) {
@@ -296,7 +297,7 @@ function buildQualityPattern(): QualityPattern {
     );
     // The words of the move stand between "from" and the quality: "from getting muddy", "from losing the punch".
     const prevented = new RegExp(
-        String.raw`${PREVENTING_VERB}\s+${PREVENTED_QUALITY_OBJECT}\s+${FROM}(?:\s+${QUALITY_OBJECT_WORD}){1,2}?\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}`,
+        String.raw`${PREVENTING_VERB}\s+(?=\S)${PREVENTED_QUALITY_OBJECT}\s+${FROM}(?:\s+${QUALITY_OBJECT_WORD}){1,2}?\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}`,
         'dgiu'
     );
     const continuation = new RegExp(
@@ -394,7 +395,7 @@ function readMovePart(match: RegExpExecArray, prompt: string, before: KeepPart |
     const object = moveObjectOf(match, prompt, before);
     const constraintIds = directionConstraintIds(match.groups?.direction ?? '');
     const tail = match.groups?.skipped;
-    const skipped = tail === undefined ? null : describeSkippedMembers(tail);
+    const skipped = tail === undefined ? null : describeUnmeasuredTerms(readUnmeasuredTerms(tail));
     return { kind: 'move', part: { start: match.index, object, constraintIds, skipped } };
 }
 

@@ -11,6 +11,7 @@ TypeScript tests use **Vitest** and live under **`__tests__/`** folders (see §3
 - **Unit-first.** Playwright E2E lives under `tests/e2e/`. Run only affected specs with `pnpm guard --profile broad -- pnpm test:e2e <spec>`. Prefer Vitest for behavior observable below the browser; use an environment that actually renders audio, uses hardware, or hosts the full UI when that is the claim.
 - **E2E files take `test` and `expect` from `tests/e2e/e2eTest.ts`.** That module is the one place a per-test fixture reaches every test, so importing them from `@playwright/test` bypasses it; `scripts/__tests__/e2eSharedTestFixture.spec.ts` enforces the import. Type-only names still come from `@playwright/test`.
 - **Ad-hoc live-UI probes.** Keep one-off scripts and screenshots in the artifact workspace outside the checkout. Follow the lane setup and guarded execution steps in the [Playwright UI bridge skill](../.agents/skills/playwright-ui-bridge/SKILL.md).
+- **Production browser lint admission remains open.** `tests/production-e2e/` is covered by `tests/tsconfig.json` and its Playwright config, but the full Oxlint and ESLint targets and the ESLint browser override admit only `tests/e2e/`. Bring the production suite into both lint paths in a separate change.
 - **CI browser shards serve a production-mode build.** The dev server's cold module transform is about half of all browser runner time, so a CI shard serves `vite build --mode e2e` through `vite preview` with one Playwright worker. A build serves no `/src/...` module URLs, so any file that loads one at runtime (itself, through a helper, or through an HTML probe) is listed in `tests/e2e/devServerOnlySpecs.ts` and runs against a dev server started in the same shard. Local runs, the offline smoke job, and nightly use the dev server throughout. A built shard runs a production React build, so a browser spec asserting zero console errors there cannot see React's development-only warnings; the dev-server runs still can. `scripts/__tests__/e2eDevServerOnlySpecs.spec.ts` fails when a file loads a `/src/...` URL without being listed, or stays listed after it stops.
 - **Browser performance gates observe the product, not the runner.** Main-thread work the product can split, defer or move off-thread keeps an absolute ceiling, such as the 50 ms long-task line: exceeding it is a product defect to fix by splitting the work. A single third-party operation the product cannot split is bounded against the same operation measured in the same page and run (a robust figure from several standalone samples, plus a stated margin, derived from measured shares and written beside the constant, for the work that has to share its task). Never gate a task with a bare wall-clock ceiling that it reaches only on a slower runner. That gate measures runner speed, and its failure points at no product change. Record every figure in the spec's attachment, and say in a comment which gates block and why.
 - **Browser specs run with reduced motion.** `playwright.config.ts` emulates `prefers-reduced-motion: reduce`, so decorative transitions do not add a fixed wait to every boot. The product must honour that preference wherever motion delays interaction, such as the launch overlay's exit. A spec that asserts a full-motion path opts back in with `test.use({ reducedMotion: 'no-preference' })`, as `tests/e2e/launchFlows.spec.ts` does for the launch fade.
@@ -884,8 +885,7 @@ file-use proof: unrelated concurrent process transitions can make a later cleanu
 Each command must finish successfully before the next starts. Failed or unavailable guard verification
 blocks the remaining commands and parallel shard with the original failure status. After success,
 the shard excludes exactly those three already-run files and keeps its normal worker setting.
-All other selected specs still run once across the four shards. The global shard exclusions stay
-unchanged.
+Each other selected specification runs in exactly one shard.
 
 No hosted Linux route runs those three files as the runner account. That account holds same-UID
 processes the guard cannot fully inspect, so the guard correctly retains the storage it creates
@@ -965,7 +965,7 @@ recorded cwd and receipt ownership still come from the stopped lane.
 
 Vitest config is in `vite.config.ts` (`test` and `test.coverage` blocks). Global setup is `src/setupTests.ts`, which loads `@testing-library/jest-dom`. Coverage uses `@vitest/coverage-istanbul`.
 
-CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.test.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
+CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
 
 ---
 
@@ -1014,21 +1014,63 @@ a file without a recording weighs as the median file.
 CodeQL runs for JavaScript/TypeScript and relevant workflow or security configuration changes;
 the PR secret scan and dependency review remain in required validation even when CodeQL is skipped.
 
+### Required PR lint
+
+The lint job reads the plan for the tested GitHub merge commit and checks it against its own
+checkout. For deltas confined to regular Rust files under crate source or test directories, the
+job records that it can skip the JavaScript and TypeScript lint engines. The job runs all lint engines
+on the exact changed files when up to 20 existing regular files each qualify. In a
+`src/**/__tests__/**/*.spec.ts` unit spec, only eligible test callback bodies can change. For
+ordinary `.ts` modules under `src/{app,components,helpers,infra,modules,routes,utils}`, only
+bodies of top-level named function declarations with explicit return types and typed identifier
+parameters without defaults can change. Type queries and computed property names in a signature
+can resolve body-local values, so those functions' bodies are ineligible. Declaration,
+generated, vendor and other test or mock paths are outside the product scope. The proof preserves
+imports, exports, signatures, and all other source outside the edited bodies byte for byte. Body
+eligibility excludes syntax for loading modules, declaring ambient names, or publishing CommonJS
+exports. A change can combine qualifying test and product edits.
+
+Structural edits, unrecognized file paths, lint configuration and ledger changes, and unavailable
+or unrecognized lint plans take the full lint route. Nightly always runs full lint.
+
 ### Required PR unit coverage
 
-The four isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
+The isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
 instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job checks all four reports belong to the
-current run attempt and tested revision, merges them into one production report and contributes
-its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
+run without coverage instrumentation. The coverage job requires exactly one report from each shard
+for the current run attempt and tested revision, merges them into one production report and
+contributes its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
 wall-clock durations.
 
-The isolated PR coverage child computes all file assignments using Vitest's default sharder, then
-assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to shard four to spread the
-work of the Agent acceptance corpus. It requires exactly one collected copy of that file and the
-four-shard matrix. Every other file keeps its default assignment, and Vitest still orders the selected
-files for dispatch. Nightly and local runs use Vitest's default sequencer.
+The isolated PR coverage child computes shard assignments from the collected Vitest specs. It
+requires exactly one copy of `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` and
+reserves its measured cost on the final shard. It places the other measured expensive specs from longest
+to shortest on the lightest shard. The remaining specs start in equal path-hash ranges. Each shard
+keeps the portion of its range that fits its estimated capacity, and the excess fills the other
+shards. Every collected project occurrence keeps its own specification. Vitest still orders the
+selected files for dispatch. Nightly and local runs use Vitest's default sequencer.
+
+The isolated PR coverage runner checks the copied integration commit against its first parent.
+A clean delta consisting entirely of existing collected unit specs with only eligible test
+callback body edits uses the same body proof as focused lint. The coverage sequencer moves those
+files ahead within their assigned shard, retaining Vitest's order within each group. It enables
+Vitest's native bail in that shard so a test failure stops queued work and returns a failing
+status. The other worker may complete ordinary files while an affected file is running.
+Ambiguous provenance, mixed changes, uncollected targets, and shards without affected specs
+take the normal full dispatch. A passing shard runs every assigned specification once and
+produces its full Istanbul report. Static import edges alone cannot justify dropping green-run
+specs that read files, expand globs, or invoke tools. Narrowing successful runs would require
+proven dependency evidence for those inputs and an independent full coverage check.
+
+Refresh `scripts/prUnitTestDurations.ts` from successful full PR coverage runs on the hosted
+Linux runners. Use per-file Vitest durations from the parallel coverage invocation in each
+`Run shard` log. Take the median across runs and retain specs present in every source run with
+at least 15 seconds of median test time, rounded to the nearest second. The sequencer also budgets
+1.8 seconds of equivalent work per file for transforms, imports, environment and setup. This
+estimate comes from the non-test share of the parallel Vitest duration per file, converted using
+the ratio of test wall time to reported test time. Keep the isolated serial preflight outside
+these estimates and compare any refresh against separate full runs.
 
 Coverage applies to production TypeScript and TSX under `src/`. It excludes declarations, test
 specs and test helpers, the test setup and the app bootstrap entry point. The coverage configuration

@@ -56,7 +56,7 @@ vi.mock('../../runCrdtPersistenceOperation', () => ({
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    audioEngine: {
+    AudioEngineToken: {
         beginAudioPreviewIntent: () => ({
             signal: new AbortController().signal,
             isCurrent: () => true,

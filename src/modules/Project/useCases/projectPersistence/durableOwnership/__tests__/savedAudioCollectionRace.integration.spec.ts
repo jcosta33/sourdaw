@@ -253,7 +253,8 @@ describe('saved audio collection race', () => {
             import('#/app/__tests__/fillTransportRegisteredPorts'),
         ]);
         reportStage('imports:done');
-        const context = audio.audioEngine.context as AudioContext & {
+        registerDeviceEnginePorts();
+        const context = audio.readAudioEngine().context as AudioContext & {
             createBuffer: typeof createAudioBuffer;
             decodeAudioData: (bytes: ArrayBuffer) => Promise<AudioBuffer>;
         };

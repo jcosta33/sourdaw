@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -65,6 +66,7 @@ describe('coalesceWithPrevious after a no-op settle', () => {
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {

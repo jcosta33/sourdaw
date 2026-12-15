@@ -16,7 +16,12 @@ export function configureCollaborationAssetOwner(nextProvider: CollaborationAsse
 export const collaborationAssetOwnership = {
     /** Capture the active project's opaque durable-asset owner identity. */
     getOwnerId(): string {
-        const ownerId = provider?.captureOwnerId();
+        if (provider === null) {
+            throw new Error(
+                'collaborationAssetOwnership.getOwnerId: no asset owner provider is registered; call configureCollaborationAssetOwner() from registerCorePorts() in src/app/bootstrap.ts'
+            );
+        }
+        const ownerId = provider.captureOwnerId();
         if (!ownerId) {
             throw new Error('The active project has no durable asset owner identity');
         }

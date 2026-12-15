@@ -15,7 +15,7 @@ import {
 } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, runtimeGraphTopology, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     scheduleAdjustmentLayers,
@@ -722,8 +722,8 @@ describe('bass-processing section copy workflow', () => {
     beforeEach(async () => {
         configureAiWorkflowCommandPreflightFixture();
         vi.clearAllMocks();
-        vi.spyOn(audioEngine, 'applyAdjustmentLayerTick').mockImplementation(() => undefined);
-        vi.spyOn(audioEngine, 'resetAdjustmentLayers').mockImplementation(() => undefined);
+        vi.spyOn(readAudioEngine(), 'applyAdjustmentLayerTick').mockImplementation(() => undefined);
+        vi.spyOn(readAudioEngine(), 'resetAdjustmentLayers').mockImplementation(() => undefined);
         runtimeMocks.backend.value = 'webllm';
         runtimeMocks.transformPlan.value = (plan) => plan;
         runtimeMocks.providerPlanFactory.value = createProviderPlanFromUserMessage;

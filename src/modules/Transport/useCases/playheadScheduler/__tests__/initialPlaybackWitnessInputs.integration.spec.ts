@@ -37,7 +37,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore, type MidiNote } from '#/modules/MIDI/stores';
+import { defaultMidiStoreState, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import {
     defaultTransportState,
     tempoMapStore,
@@ -55,6 +55,8 @@ import { executePlayheadSeek } from '../../transportControls/executePlayheadSeek
 import { pausePlayback } from '../../transportControls/pausePlayback';
 import { recordingLifecycle } from '../../transportControls/recordingLifecycle';
 import { startPlayback } from '../../transportControls/startPlayback';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 beforeEach(() => {
     fillCrdtDocumentRegisteredPorts();
@@ -159,7 +161,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     readNativeEnginePlayheadSeconds: () => null,
-    audioEngine: {
+    AudioEngineToken: {
         context: mocks.audioClock,
         beginAudioPreviewIntent: () => ({
             signal: new AbortController().signal,

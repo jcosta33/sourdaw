@@ -10,7 +10,7 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
 }
 
 // ProofChamber (Dutch Oven) parameter matrix: Size (#1641), Decay, and Mix are
-// covered. The Width knob — the stereo spread control in the Motion section —
+// covered. The Width knob — the stereo spread control in the Core rack —
 // is not. Same open path: add Dutch Oven via inspector, panel mounts with the
 // control deck knobs.
 test.describe('ProofChamber Width knob — keyboard response', () => {
@@ -28,11 +28,6 @@ test.describe('ProofChamber Width knob — keyboard response', () => {
         // Open the panel by clicking the device card text.
         await inspector.getByText('Dutch Oven', { exact: false }).first().click();
         await expect(page.getByRole('slider', { name: 'Size' })).toBeVisible({ timeout: 15_000 });
-        await page
-            .getByRole('group', { name: 'Effect control detail' })
-            .getByRole('button', { name: 'build', exact: true })
-            .click();
-        await expect(page.getByRole('button', { name: 'build', exact: true })).toHaveAttribute('aria-pressed', 'true');
     });
 
     test('Width knob responds to keyboard', async ({ page }) => {

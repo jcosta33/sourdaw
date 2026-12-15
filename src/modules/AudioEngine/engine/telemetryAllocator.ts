@@ -174,6 +174,7 @@ export const FERMENTER_IDX = Object.freeze({
     peakL: 0,
     peakR: 1,
     lifecycle: 2,
+    activeVoices: 3,
     /** First waveform sample — immediately past the seqlock counter. */
     scopeBase: FLOATS_PER_SLOT,
 });

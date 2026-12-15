@@ -63,6 +63,7 @@ export const rangeOverlapByActionType: {
     setLoopEnabled: rangeOverlapRules.none,
     setMetronomeEnabled: rangeOverlapRules.none,
     restoreLoopRegion: rangeOverlapRules.none,
+    restoreTimeSignatureChanges: rangeOverlapRules.none,
     addClip: rangeOverlapRules.none,
     moveClip: rangeOverlapRules.movedClip,
     restoreClipPlacement: rangeOverlapRules.none,

@@ -10,6 +10,8 @@
 import { shouldCreateLiveTrackStrip, trackStore } from '#/modules/Arrangement/stores';
 import { applySoloLogic, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
+import { pluginScanStore } from '#/modules/PluginHost/stores';
+import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 import { ensureBusStrip, wireSidechainRoutes } from '#/modules/Routing/useCases';
 
 function hasAmbiguousBusOwner(tracks: NonNullable<typeof trackStore.value>['tracks']): boolean {
@@ -19,13 +21,23 @@ function hasAmbiguousBusOwner(tracks: NonNullable<typeof trackStore.value>['trac
 }
 
 type StripProjectionInput = Parameters<typeof projectTrackToLiveStrip>[0];
+type StripTrack = NonNullable<typeof trackStore.value>['tracks'][number];
+type EnsureTrackStripsInput = {
+    collectExternalPluginActivations?: boolean;
+    collectHostedEffectActivations?: boolean;
+};
 // Rebuild consumers share only status/reason; native failure stages stay internal.
 type ExternalPluginActivation = Promise<{ status: 'active' } | { status: 'failed'; reason: string }>;
+type HostedEffectActivation = {
+    instanceId: string;
+    activation: Parameters<NonNullable<StripProjectionInput['onExternalPluginActivation']>>[0];
+};
 
 export type EnsureTrackStripsResult =
     | {
           status: 'ready';
           externalPluginActivations: ExternalPluginActivation[];
+          hostedEffectActivations?: HostedEffectActivation[];
       }
     | { status: 'failed'; reason: string };
 
@@ -61,7 +73,43 @@ function orderLiveTracksForInitialization<TTrack extends { id: string; outputId:
     return ordered;
 }
 
-export function ensureTrackStrips(input?: { collectExternalPluginActivations?: boolean }): EnsureTrackStripsResult {
+function buildStripProjection(
+    track: StripTrack,
+    input: EnsureTrackStripsInput | undefined,
+    externalPluginActivations: ExternalPluginActivation[],
+    hostedEffectActivations: HostedEffectActivation[]
+): StripProjectionInput {
+    const projection: StripProjectionInput = {
+        trackId: track.id,
+        deferSidechainWiring: true,
+        deferSends: true,
+        activateDormantExternalPlugins: true,
+    };
+    if (input?.collectExternalPluginActivations || input?.collectHostedEffectActivations) {
+        projection.onExternalPluginActivation = (activation, instanceId) => {
+            if (input.collectExternalPluginActivations) {
+                externalPluginActivations.push(activation);
+            }
+            if (!input.collectHostedEffectActivations) {
+                return;
+            }
+            const device = track.devices.find((candidate) => candidate.externalInstanceId === instanceId);
+            const reference = device?.externalPluginId;
+            if (reference === undefined) {
+                return;
+            }
+            const plugin = pluginScanStore.value?.scannedPlugins.find(
+                (candidate) => candidate.id === reference || candidate.descriptor_id === reference
+            );
+            if (plugin && isSupportedPluginFormat(plugin.format) && plugin.category !== 'instrument') {
+                hostedEffectActivations.push({ instanceId, activation });
+            }
+        };
+    }
+    return projection;
+}
+
+export function ensureTrackStrips(input?: EnsureTrackStripsInput): EnsureTrackStripsResult {
     applySoloLogic({ resetSavedGains: true, applyActions: false });
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -74,18 +122,9 @@ export function ensureTrackStrips(input?: { collectExternalPluginActivations?: b
     const liveTracks = tracks.filter((track) => shouldCreateLiveTrackStrip(track, hostsPadOutputs));
 
     const externalPluginActivations: ExternalPluginActivation[] = [];
+    const hostedEffectActivations: HostedEffectActivation[] = [];
     for (const track of orderLiveTracksForInitialization(liveTracks)) {
-        const projection: StripProjectionInput = {
-            trackId: track.id,
-            deferSidechainWiring: true,
-            deferSends: true,
-            activateDormantExternalPlugins: true,
-        };
-        if (input?.collectExternalPluginActivations) {
-            projection.onExternalPluginActivation = (activation) => {
-                externalPluginActivations.push(activation);
-            };
-        }
+        const projection = buildStripProjection(track, input, externalPluginActivations, hostedEffectActivations);
         const outcome = projectTrackToLiveStrip(projection);
         if (outcome?.acceptance !== 'accepted' || outcome.application !== 'applied') {
             return {
@@ -115,5 +154,8 @@ export function ensureTrackStrips(input?: { collectExternalPluginActivations?: b
     // so the compression is silently absent. The engine ignores routes whose
     // target strip/device is missing, so this must run after the loop above.
     wireSidechainRoutes();
+    if (input?.collectHostedEffectActivations) {
+        return { status: 'ready', externalPluginActivations, hostedEffectActivations };
+    }
     return { status: 'ready', externalPluginActivations };
 }

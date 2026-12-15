@@ -21,16 +21,25 @@ on:
       - public/samples/**
       - rust-toolchain.toml
       - scripts/aptWithoutMicrosoftFeed.sh
+      - scripts/assembleDesktopLegalNotices.ts
       - scripts/buildElectronPreload.ts
       - scripts/buildNativeAddon.ts
       - scripts/desktopLatencyDiagnostics.ts
       - scripts/desktopLatencyLaunch.ts
+      - scripts/desktopReleaseFile.ts
       - scripts/electronRuntimeContract.ts
       - scripts/flipElectronFuses.ts
       - scripts/installHarnessPlugin.ts
+      - scripts/nsisDefaultLifecycle.ts
       - scripts/packagedAppSession.ts
+      - scripts/packagedLegalPayload.ts
+      - scripts/packagedRuntimeObservation.ts
+      - scripts/releaseVersion.ts
       - scripts/setupPnpm.ts
       - scripts/smokeDesktopPackage.ts
+      - scripts/strictJson.ts
+      - scripts/verifyDesktopPackageLegalSmoke.ts
+      - scripts/verifyDesktopReleaseAssets.ts
       - scripts/verifyPackagedNativeArtifacts.ts
       - vite.config.ts
   workflow_dispatch:
@@ -113,19 +122,44 @@ jobs:
           CSC_FOR_PULL_REQUEST: ${{ runner.os == 'macOS' && 'true' || 'false' }}
         run: pnpm desktop:build
 
+      - name: Verify default Windows NSIS install and uninstall
+        if: runner.os == 'Windows' && matrix.format == 'nsis'
+        env:
+          SOURDAW_NSIS_DEFAULT_LIFECYCLE: hosted-package-smoke
+        shell: bash
+        run: |
+          node --input-type=module - "$RUNNER_TEMP/desktop-package-smoke" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
+          import { runDefaultNsisSmoke } from './scripts/nsisDefaultLifecycle.ts';
+          const run = (binary, args) => {
+            const result = spawnSync(binary, args, { stdio: 'inherit', timeout: 300000, shell: false });
+            if (result.error) throw result.error;
+            assert.equal(result.status, 0, 'NSIS process failed');
+          };
+          await runDefaultNsisSmoke(process.argv[2], {
+            install: (candidate) => run(candidate, ['/S']),
+            uninstall: (uninstaller) => run(uninstaller, ['/currentuser', '/S']),
+          });
+          NODE
+
       - name: Launch the macOS DMG or installed Windows package and scan the fixture
         if: runner.os != 'Linux'
         env:
           PACKAGE_FORMAT: ${{ matrix.format }}
         shell: bash
-        run: node scripts/smokeDesktopPackage.ts "$PACKAGE_FORMAT" "$RUNNER_TEMP/desktop-package-smoke"
+        run: node scripts/verifyDesktopPackageLegalSmoke.ts "$PACKAGE_FORMAT" "$RUNNER_TEMP/desktop-package-smoke"
 
       - name: Launch the extracted macOS ZIP and scan the fixture
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.build-packages.outcome == 'success' }}
-        run: node scripts/smokeDesktopPackage.ts zip "$RUNNER_TEMP/desktop-package-smoke"
+        run: node scripts/verifyDesktopPackageLegalSmoke.ts zip "$RUNNER_TEMP/desktop-package-smoke"
+
+      - name: Verify AppImage legal export under Xvfb
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.build-packages.outcome == 'success' }}
+        run: xvfb-run --auto-servernum node scripts/verifyDesktopPackageLegalSmoke.ts appimage "$RUNNER_TEMP/desktop-package-smoke"
 
       - name: Launch the AppImage payload under Xvfb and scan the fixture
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.build-packages.outcome == 'success' }}
         run: xvfb-run --auto-servernum node scripts/smokeDesktopPackage.ts appimage "$RUNNER_TEMP/desktop-package-smoke" --direct-fuse
 
       - name: Upload package smoke receipts

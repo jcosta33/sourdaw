@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { resolveEligibleDeviceWriteTarget as resolveRealTarget, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { applyFermenterRuntimeParam } from '../applyFermenterRuntimeParam';
 import { setFermenterDependencies, type FermenterDependencies } from '../fermenterDependencies';
@@ -10,13 +12,30 @@ vi.mock('#/infra/logger/appLogger', () => ({
 }));
 
 const clampDeviceParameterValue = vi.fn<FermenterDependencies['clampDeviceParameterValue']>();
-const persistDeviceParam = vi.fn<FermenterDependencies['persistDeviceParam']>();
 const updateDeviceParam = vi.fn<FermenterDependencies['updateDeviceParam']>();
 const resolveEligibleDeviceWriteTarget = vi.fn<FermenterDependencies['resolveEligibleDeviceWriteTarget']>();
 
 describe('applyFermenterRuntimeParam', () => {
+    const previousTracks = trackStore.value;
     beforeEach(() => {
         vi.clearAllMocks();
+        trackStore.set({
+            tracks: [
+                {
+                    ...createTrack({ id: 'track-1', name: 'Track', kind: 'midi', withoutDefaultDevice: true }),
+                    devices: [
+                        {
+                            id: 'fermenter-1',
+                            type: 'fermenter',
+                            name: 'Fermenter',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track-1',
+        });
         clampDeviceParameterValue.mockReturnValue(20_000);
         resolveEligibleDeviceWriteTarget.mockReturnValue({
             status: 'eligible',
@@ -25,14 +44,20 @@ describe('applyFermenterRuntimeParam', () => {
         });
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             updateDeviceParam,
             getAllTracks: () => [],
             resolveEligibleDeviceWriteTarget,
         });
     });
 
+    afterEach(() => {
+        vi.restoreAllMocks();
+        trackStore.set(previousTracks);
+    });
+
     it('maps and clamps a known parameter before updating only the engine runtime', () => {
+        expect(resolveRealTarget('fermenter-1').status).toBe('eligible');
+        const publish = vi.spyOn(trackStore, 'set');
         applyFermenterRuntimeParam({
             deviceId: 'fermenter-1',
             paramId: 'filterCutoff',
@@ -45,7 +70,7 @@ describe('applyFermenterRuntimeParam', () => {
             value: 99_999,
         });
         expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'fermenter-1', 'cutoff', 20_000);
-        expect(persistDeviceParam).not.toHaveBeenCalled();
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it('warns and skips an unknown parameter', () => {
@@ -57,12 +82,13 @@ describe('applyFermenterRuntimeParam', () => {
     });
 
     it('skips a device that is not an eligible runtime target', () => {
+        const publish = vi.spyOn(trackStore, 'set');
         resolveEligibleDeviceWriteTarget.mockReturnValue({ status: 'ineligible' });
 
         applyFermenterRuntimeParam({ deviceId: 'fermenter-1', paramId: 'filterCutoff', value: 440 });
 
         expect(clampDeviceParameterValue).not.toHaveBeenCalled();
         expect(updateDeviceParam).not.toHaveBeenCalled();
-        expect(persistDeviceParam).not.toHaveBeenCalled();
+        expect(publish).not.toHaveBeenCalled();
     });
 });

@@ -451,3 +451,44 @@ describe('projectOfflineAudioClipPlaybacks split continuity on a stretched loope
         expect(fragment[0]).toMatchObject({ startSec: 2.5, bufferOffsetSec: 0.5, playDuration: 1.5 });
     });
 });
+
+describe('first attack source continuity', () => {
+    it.each([
+        { entry: 0.25, firstDuration: 2, secondOffset: 4, secondStart: 3.875 },
+        { entry: 1, firstDuration: 0.125, secondOffset: 1, secondStart: 2 },
+    ])(
+        'preserves a discontinuous reset while joining a continuous boundary: $entry',
+        ({ entry, firstDuration, secondOffset, secondStart }) => {
+            const playbacks = projectOfflineAudioClipPlaybacks({
+                clip: {
+                    ...CLIP_BASE,
+                    startBeat: 3.75,
+                    endBeat: 12,
+                    loopLength: 4,
+                    loopOriginBeat: 4,
+                    stretchMode: 'repitch',
+                    stretchRatio: 2,
+                    audioOffsetSeconds: 0,
+                    audioLoopStartSeconds: 0.25,
+                    audioLoopPassEntrySeconds: entry,
+                    audioLoopPassOriginBeat: 4,
+                    fadeInBeats: 0.75,
+                },
+                bufferDurationSeconds: 10,
+                regionStartBeat: 0,
+                regionStartSec: 0,
+                durationSeconds: 20,
+                compensationDelay: 0,
+                projectBeatToSeconds: (beat) => beat * 0.5,
+                resolveTempoAtBeat: () => 120,
+            });
+            expect(playbacks[0]).toMatchObject({
+                startSec: 1.875,
+                bufferOffsetSec: 0,
+                playDuration: firstDuration,
+                fadeIn: { userEndSec: 2.25 },
+            });
+            expect(playbacks[1]).toMatchObject({ startSec: secondStart, bufferOffsetSec: secondOffset });
+        }
+    );
+});

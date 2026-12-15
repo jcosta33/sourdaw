@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { stopAllScheduled } from '#/modules/AudioEngine/useCases';
 import { panicCrumbs } from '#/modules/Crumbs/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
@@ -66,6 +67,7 @@ vi.mock('#/infra/logger/appLogger', () => ({ logger: loggerMock }));
 
 describe('seekPlayhead', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.mocked(stopPlayheadScheduler).mockClear();
         vi.mocked(startPlayheadScheduler).mockClear();
         vi.mocked(stopAllScheduled).mockClear();

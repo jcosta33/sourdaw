@@ -60,8 +60,9 @@ cuts the other.
 
 **Plain Bread** pad names, left to right, top to bottom: **Kick**, **Snare**, **Closed HH**,
 **Open HH**, **Clap**, **Rim**, **Low Tom**, **Mid Tom**, **Hi Tom**, **Crash**, **Ride**,
-**Cowbell**, **Clave**, **Shaker**, **Perc 1**, **Perc 2**. Kick is MIDI note 36; each next pad is
-one semitone up.
+**Cowbell**, **Clave**, **Shaker**, **FM Block**, **FM Bell**. Kick is MIDI note 36, and each
+next pad is one semitone up. Older Toaster instances that use the original layout can still
+show **Perc 1** and **Perc 2**.
 
 A muted pad shows **Mute** over the button.
 

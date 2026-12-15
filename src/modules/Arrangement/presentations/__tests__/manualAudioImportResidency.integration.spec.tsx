@@ -5,6 +5,7 @@ import { type ReactElement } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
@@ -159,6 +160,7 @@ describe('manual timeline import residency through real placement', () => {
     beforeAll(() => {
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         installation = installTransactionalIndexedDb();
+        fillAudioEngineToken();
         context = getAudioContext();
         originalDecode = Object.getOwnPropertyDescriptor(context, 'decodeAudioData');
         Object.defineProperty(context, 'decodeAudioData', { configurable: true, value: decoding.decode });

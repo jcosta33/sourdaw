@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { AiActionHistoryPanel } from '#/modules/AiRuntime/presentations/views';
-import { aiActionHistoryStore } from '#/modules/AiRuntime/stores';
+import { aiActionHistoryStore, machineMemoryStore } from '#/modules/AiRuntime/stores';
 import { type Clip, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { hydrateTracksForProject, setTrackState } from '#/modules/Arrangement/useCases';
 import { UndoHistoryPanel } from '#/modules/Command/presentations/views';
@@ -106,6 +106,8 @@ describe('workspace chrome around one committed action', () => {
         Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1600 });
         clearUndoHistory();
         actionHistoryStore.set({ entries: [] });
+        // Settled, so the badge's unrelated mount-time memory read cannot update outside the measured action.
+        machineMemoryStore.set({ state: 'unavailable' });
         workspaceStore.set({ ...defaultWorkspaceState, mode: 'arrange', undoHistoryOpen: false });
         hydrateTracksForProject({ tracks: [makeTrack(false, 4)] });
         setPanelOpen(false);

@@ -58,7 +58,8 @@ type MasterGainEntry = {
 
 type MasterGainCopyObservation = {
     authority: ProjectTransitionAuthority;
-    predecessorsSettled: Promise<void>;
+    predecessorsSettled: Promise<void> | null;
+    percent: number;
 };
 
 function useMasterGainCommitQueue() {
@@ -90,7 +91,8 @@ function useMasterGainCommitQueue() {
         };
     };
     const captureCopyObservation = (): MasterGainCopyObservation | null => {
-        if (transportStore.value?.masterGain === undefined) {
+        const percent = transportStore.value?.masterGain;
+        if (percent === undefined) {
             return null;
         }
         const authority = captureProjectTransitionAuthority();
@@ -100,7 +102,8 @@ function useMasterGainCommitQueue() {
                 ...authority,
                 isCurrent: () => mounted.current && latestIntent.current === intent && authority.isCurrent(),
             },
-            predecessorsSettled: queue.current,
+            predecessorsSettled: pending.current.length > 0 ? queue.current : null,
+            percent,
         };
     };
     const enqueue = (value: number, commit: (record: PendingMasterGainCommit) => Promise<void>): void => {
@@ -186,10 +189,15 @@ async function dispatchCurrentMasterGainAction(
     return action;
 }
 
+type MasterGainSettlementOptions = {
+    wasGestureSettle: boolean;
+    allowPriorCoalesce: boolean;
+    entry?: MasterGainEntry;
+};
+
 function consumeRecordedGrooveWindow(
     stamp: { current: number | null },
-    wasGestureSettle: boolean,
-    allowPriorCoalesce: boolean
+    { wasGestureSettle, allowPriorCoalesce }: MasterGainSettlementOptions
 ): boolean {
     if (!allowPriorCoalesce) {
         stamp.current = null;
@@ -257,20 +265,14 @@ function createMasterGainCommitHandlers(state: MasterGainInteractionState) {
     const commitMasterGain = async (
         value: number,
         token: number,
-        wasGestureSettle: boolean,
-        allowPriorCoalesce: boolean,
         record: PendingMasterGainCommit,
-        entry?: MasterGainEntry
+        options: MasterGainSettlementOptions
     ): Promise<void> => {
-        const coalesceWithPrevious = consumeRecordedGrooveWindow(
-            lastGrooveSettleTime,
-            wasGestureSettle,
-            allowPriorCoalesce
-        );
+        const coalesceWithPrevious = consumeRecordedGrooveWindow(lastGrooveSettleTime, options);
         try {
-            const action = await dispatchCurrentMasterGainAction(value, coalesceWithPrevious, record, entry);
+            const action = await dispatchCurrentMasterGainAction(value, coalesceWithPrevious, record, options.entry);
             const stackTop = undoHistoryStore.value?.past.at(-1);
-            if (action && wasGestureSettle && stackTop?.kind === 'action' && stackTop.action === action) {
+            if (action && options.wasGestureSettle && stackTop?.kind === 'action' && stackTop.action === action) {
                 lastGrooveSettleTime.current = performance.now();
             }
         } catch (error) {
@@ -280,20 +282,13 @@ function createMasterGainCommitHandlers(state: MasterGainInteractionState) {
         }
     };
 
-    const settleMasterGain = (
-        value: number,
-        wasGestureSettle: boolean,
-        allowPriorCoalesce: boolean,
-        entry?: MasterGainEntry
-    ): void => {
+    const settleMasterGain = (value: number, options: MasterGainSettlementOptions): void => {
         gestureToken.current += 1;
         const token = gestureToken.current;
         displayedValue.current = value;
         setGestureGain(value);
         setMasterGain(value * 100, true);
-        commitQueue.enqueue(value, (record) =>
-            commitMasterGain(value, token, wasGestureSettle, allowPriorCoalesce, record, entry)
-        );
+        commitQueue.enqueue(value, (record) => commitMasterGain(value, token, record, options));
     };
 
     const commitPastedGain = (value: number, entry: MasterGainEntry): void => {
@@ -324,7 +319,7 @@ function createMasterGainControlHandlers(
         }
         const wasOpen = gestureOpen.current;
         gestureOpen.current = false;
-        settleMasterGain(value, wasOpen, true);
+        settleMasterGain(value, { wasGestureSettle: wasOpen, allowPriorCoalesce: true });
     };
     const enterGain = (value: number): void => {
         const entry = commitQueue.captureEntry();
@@ -333,13 +328,16 @@ function createMasterGainControlHandlers(
         }
         gestureOpen.current = false;
         lastGrooveSettleTime.current = null;
-        settleMasterGain(value, false, false, entry);
+        settleMasterGain(value, { wasGestureSettle: false, allowPriorCoalesce: false, entry });
     };
     const resetMasterGainFromMenu = (): void => {
         commitQueue.invalidateIntent();
         gestureOpen.current = false;
         lastGrooveSettleTime.current = null;
-        settleMasterGain(defaultTransportState.masterGain / 100, false, false);
+        settleMasterGain(defaultTransportState.masterGain / 100, {
+            wasGestureSettle: false,
+            allowPriorCoalesce: false,
+        });
     };
     const invalidatePendingMasterGain = (): void => commitQueue.invalidateIntent();
     return { handleFaderChange, enterGain, resetMasterGainFromMenu, invalidatePendingMasterGain };
@@ -351,30 +349,43 @@ function createMasterGainClipboardActions(
 ) {
     const copyMasterGain = (): void => {
         const observation = commitQueue.captureCopyObservation();
-        if (!observation) {
+        if (!observation || !observation.authority.isCurrent()) {
             return;
         }
-        void (async () => {
-            try {
-                if (!navigator.clipboard?.writeText) {
-                    throw new Error('Clipboard unavailable');
-                }
-                await observation.predecessorsSettled;
-                if (!observation.authority.isCurrent()) {
-                    return;
-                }
-                const masterGain = transportStore.value?.masterGain;
-                if (masterGain === undefined) {
-                    return;
-                }
-                const encoded = `gain:${String(masterGain / 100)}`;
-                await navigator.clipboard.writeText(encoded);
-            } catch {
-                if (observation.authority.isCurrent()) {
-                    notifyUser('Could not copy master gain to the clipboard.', 'error');
-                }
+        let failed = false;
+        const fail = (): void => {
+            if (!failed && observation.authority.isCurrent()) {
+                failed = true;
+                notifyUser('Could not copy master gain to the clipboard.', 'error');
             }
-        })();
+        };
+        try {
+            if (!observation.predecessorsSettled) {
+                if (!navigator.clipboard?.writeText) {
+                    fail();
+                    return;
+                }
+                void navigator.clipboard.writeText(`gain:${String(observation.percent / 100)}`).catch(fail);
+                return;
+            }
+            if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+                fail();
+                return;
+            }
+            const payload = observation.predecessorsSettled.then(() => {
+                const percent = transportStore.value?.masterGain;
+                if (!observation.authority.isCurrent() || percent === undefined) {
+                    throw new Error('Copy observation is stale');
+                }
+                return new Blob([`gain:${String(percent / 100)}`], { type: 'text/plain' });
+            });
+            // A platform rejection can occur before it consumes the promised data.
+            void payload.catch(fail);
+            const item = new ClipboardItem({ 'text/plain': payload });
+            void navigator.clipboard.write([item]).catch(fail);
+        } catch {
+            fail();
+        }
     };
     const pasteMasterGain = (): void => {
         const entry = commitQueue.captureEntry();

@@ -6,6 +6,7 @@ use crate::params::{DECAY, DRIVE, TONE, TUNE};
 use core::f32::consts::TAU;
 
 const DEFAULT_BASE_FREQ: f32 = 200.0;
+const MAX_MOD_AMOUNT: f32 = 8.0;
 
 pub struct FmPercEngine {
     // Carrier
@@ -136,6 +137,18 @@ impl FmPercEngine {
         self.feedback = 0.3;
     }
 
+    pub(super) fn set_authored_mod_amount(&mut self, amount: f32, tone: Option<f32>) {
+        let anchor = amount.clamp(0.0, MAX_MOD_AMOUNT);
+        self.mod_amount = match tone {
+            Some(tone) if tone < 0.5 => anchor * (tone.max(0.0) * 2.0),
+            Some(tone) if tone > 0.5 => {
+                let blend = tone.min(1.0) * 2.0 - 1.0;
+                anchor * (1.0 - blend) + MAX_MOD_AMOUNT * blend
+            }
+            _ => anchor,
+        };
+    }
+
     pub fn set_param(&mut self, name: &str, value: f32) {
         match name {
             DECAY => {
@@ -149,12 +162,12 @@ impl FmPercEngine {
             }
             TONE => {
                 // Map 0-1 to mod_amount (FM brightness)
-                self.mod_amount = value.clamp(0.0, 1.0) * 8.0;
+                self.mod_amount = value.clamp(0.0, 1.0) * MAX_MOD_AMOUNT;
             }
             DRIVE => self.drive = value.clamp(0.0, 10.0),
             "base_freq" | "freq" => self.base_freq = value.clamp(40.0, 4000.0),
             "mod_ratio" | "ratio" => self.mod_ratio = value.clamp(0.5, 16.0),
-            "mod_amount" | "amount" => self.mod_amount = value.clamp(0.0, 8.0),
+            "mod_amount" | "amount" => self.set_authored_mod_amount(value, None),
             "feedback" | "fb" => self.feedback = value.clamp(0.0, 1.0),
             _ => {}
         }

@@ -4,22 +4,14 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { disableTrack } from '../../useCases/toggleTrackState/disableTrack';
 
+import { findDisableTrackRefusal } from './disableTrackRefusal';
 import { isDisableTrackSessionEntry } from './isDisableTrackSessionEntry';
 import { describeMissingTrack, readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 type DisableTrackAction = Extract<AppAction, { type: 'disableTrack' }>;
 
 function findRefusal(action: DisableTrackAction, context: HandlerValidationContext): string | null {
-    const track = readPlannedDisplayTrack(action.payload.trackId, context);
-    if (track === null) {
-        return describeMissingTrack(action.payload.trackId);
-    }
-    // The master is the project's one output bus. Only a disable is refused: a master a saved project
-    // holds disabled can still be enabled.
-    if (track.kind === 'master' && action.payload.disabled) {
-        return 'The master track cannot be disabled';
-    }
-    return null;
+    return findDisableTrackRefusal(action, readPlannedDisplayTrack(action.payload.trackId, context));
 }
 
 export const handleDisableTrack = createHandler<'disableTrack'>({

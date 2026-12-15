@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     createReadyGrinderProcessor,
@@ -15,8 +15,33 @@ function stereo(frames: number, fill = 0): Float32Array[] {
 }
 
 describe('GrinderProcessor.process passthrough & guards', () => {
+    afterEach(() => vi.restoreAllMocks());
+
     beforeEach(() => {
         resetGrinderProcessorCalls();
+    });
+
+    it('reports a bounded fault once and falls back to dry audio', async () => {
+        const processor = await createReadyGrinderProcessor();
+        const instance = (processor as typeof processor & { _instance: { process_automated(frames: number): number } })
+            ._instance;
+        const process = vi.spyOn(instance, 'process_automated').mockImplementation(() => {
+            throw new Error('trap');
+        });
+        processor.port.postMessage.mockClear();
+        const input = stereo(128, 0.5);
+        const output = stereo(128);
+
+        processor.process([input], [output], {});
+        expect(output).toEqual(input);
+        processor.process([input], [output], {});
+        expect(process).toHaveBeenCalledOnce();
+        expect(processor.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
     });
 
     it('passthrough-copies input to output when not ready (no instance processing)', async () => {

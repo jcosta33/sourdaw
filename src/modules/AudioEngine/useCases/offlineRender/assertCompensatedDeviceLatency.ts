@@ -2,6 +2,8 @@ import { createOfflineDeviceLatencyMismatchError } from '../../errors/OfflineDev
 import { type Device } from '../../models/TrackViewTypes';
 import { type AudioDeviceStrategy } from '../../repositories/deviceStrategy/AudioDeviceStrategy';
 
+import { readCompensatedFrames } from './readCompensatedFrames';
+
 type CompensatedDeviceLatencyInput = {
     device: Pick<Device, 'id' | 'type' | 'name'>;
     strategy: Pick<AudioDeviceStrategy, 'offlineLatencySamples'>;
@@ -27,7 +29,7 @@ export function assertCompensatedDeviceLatency({
     if (reportedFrames === undefined || deviceLatencyMs === undefined) {
         return;
     }
-    const compensatedFrames = Math.round(((deviceLatencyMs.get(device.id) ?? 0) * sampleRate) / 1000);
+    const compensatedFrames = readCompensatedFrames(deviceLatencyMs, device.id, sampleRate);
     if (compensatedFrames === reportedFrames) {
         return;
     }

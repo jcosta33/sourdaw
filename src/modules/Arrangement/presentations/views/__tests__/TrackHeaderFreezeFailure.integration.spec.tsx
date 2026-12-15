@@ -237,7 +237,7 @@ describe('registered failed Freeze projected into the subscribed track header', 
         takeLaneStore.set(priorTakeLanes);
         flushAutomergeStorageWrites();
         render(<SubscribedTrackHeader />);
-        expect(screen.getByRole('row')).toBeInTheDocument();
+        expect(screen.getByText('Retained Freeze material')).toBeInTheDocument();
         expect(screen.queryByTestId('track-freeze-error-badge')).not.toBeInTheDocument();
     }
 

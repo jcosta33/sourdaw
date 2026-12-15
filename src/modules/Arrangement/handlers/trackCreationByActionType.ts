@@ -58,6 +58,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     setLoopEnabled: 'none',
     setMetronomeEnabled: 'none',
     restoreLoopRegion: 'none',
+    restoreTimeSignatureChanges: 'none',
     addClip: 'none',
     moveClip: 'none',
     restoreClipPlacement: 'none',

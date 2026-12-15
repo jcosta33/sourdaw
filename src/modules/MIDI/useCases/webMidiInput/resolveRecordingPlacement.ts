@@ -1,4 +1,4 @@
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import {
     readBeatAtSamples,
     readSecondsAtBeat,
@@ -137,7 +137,7 @@ export function resolveRecordingPlacement(
     }
 
     const trackLatencySec = deps.getCompensationDelay(trackId);
-    const context = audioEngine.context;
+    const context = readAudioEngine().context;
     const totalLatencySec = (context.baseLatency || 0) + (context.outputLatency || 0) + trackLatencySec;
 
     const tempoChanges = tempoMapStore.value?.changes ?? [];

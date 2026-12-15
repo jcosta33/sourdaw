@@ -1,8 +1,8 @@
 # Boundary Enforcement — Laundering Patterns and How We Close Them
 
 A green `pnpm deps:validate` run is **not** proof the architecture is intact. Dependency-cruiser
-enforces resolved import **edges**; it does not understand re-export provenance, layering
-_direction_, or write-surface breadth, and by default it never sees type-only edges. This doc is the
+enforces resolved import **edges**, including tagged type-only edges when configured. It does not
+fully understand symbol provenance or write-surface breadth. This doc is the
 durable checklist of the ways a real boundary violation can slip past the tooling, and the concrete
 mechanism this repo uses to close each one.
 
@@ -14,18 +14,32 @@ boundary rule, check it against every row below.
 
 `pnpm deps:validate` (`scripts/check-dependency-boundaries.mjs`) first runs its static source
 guards, then seven gates. Each compares its rows exactly against what it accepts, so repaired debt
-cannot stay silently authorized: six against their own known-violations baselines, and module tiers
-against the reasoned allowances in its manifest ([03 §7.5](./03-typescript-module.md#75-module-tiers)):
+cannot stay silently authorized: five gates require zero rows, the contract re-export gate compares
+its required ledger, and module tiers compare the reasoned allowances in its manifest ([03 §7.5](./03-typescript-module.md#75-module-tiers)):
 
-| Gate                    | Source                                 | Sees                                                    |
-| ----------------------- | -------------------------------------- | ------------------------------------------------------- |
-| main                    | `.dependency-cruiser.cjs`              | value + tagged type-only edges (`tsPreCompilationDeps`) |
-| contract re-export reg. | static `export … from` syntax reader   | re-exports of private folders from contract folders     |
-| module tiers            | `.dependency-cruiser.module-tiers.cjs` | module-pair edges against tiers; module-level cycles    |
-| worker spawns           | static AST reader                      | `new Worker(new URL(…))` and `?worker` targets          |
-| reachability            | `.dependency-cruiser.reachability.cjs` | transitive causal edges                                 |
-| types                   | `.dependency-cruiser.types.cjs`        | type-only-specific duplicate boundary rules             |
-| tests                   | `.dependency-cruiser.tests.cjs`        | test-inclusive barrel boundaries                        |
+| Gate                    | Source                                                   | Sees                                                    |
+| ----------------------- | -------------------------------------------------------- | ------------------------------------------------------- |
+| main                    | `.dependency-cruiser.cjs`                                | value + tagged type-only edges (`tsPreCompilationDeps`) |
+| contract re-export reg. | static `export … from` syntax reader                     | re-exports of private folders from contract folders     |
+| module tiers            | `scripts/boundaries/dependency-cruiser.module-tiers.cjs` | module-pair edges against tiers; module-level cycles    |
+| worker spawns           | static AST reader                                        | `new Worker(new URL(…))` and `?worker` targets          |
+| reachability            | `scripts/boundaries/dependency-cruiser.reachability.cjs` | transitive causal edges                                 |
+| types                   | `scripts/boundaries/dependency-cruiser.types.cjs`        | type-only-specific duplicate boundary rules             |
+| tests                   | `scripts/boundaries/dependency-cruiser.tests.cjs`        | test-inclusive barrel boundaries                        |
+
+## Module direction and runtime coupling
+
+Trace the invoking code, the imported export and the operation it reaches to establish where
+responsibility and runtime coupling live. The module tiers gate excludes edges with a
+presentation endpoint; views and hooks can read foreign store barrels and call owner operations,
+while shell use cases can compose core contracts. A core use case reading shell state reverses that
+direction and can also close a core module cycle. The main `business-no-presentations` rule checks
+the separate core-to-presentation direction that tiers exclude. Inspect presentation-inclusive
+cycles too; a green core graph does not prove they are absent.
+
+When sharing an Arrangement operation, expose a narrow Arrangement-owned operation through its
+contract path, preserve the allowed dependency direction, and keep shell callers out of its runtime
+dependencies. A reverse shell dependency can close a cycle.
 
 ## Worker spawns
 
@@ -38,16 +52,30 @@ code under `src/`, resolves the target,
 and reports a row unless it lies under `src/modules/<Module>/workers/` or `src/infra/<area>/workers/`. A target
 that is not a string literal is a row too, since nothing can check where it points. `?worker&url` is a worklet
 processor URL and is governed by `worklets/` instead. A specifier built at run time, such as `import(path)`, is
-invisible to any static reader and stays a review matter.
+invisible to static readers in general and stays a review matter outside the infra worker closure. For
+spawned infra workers, the gate resolves the entry and follows local imports, re-exports, type imports
+and literal dynamic imports through helpers. It rejects unresolved dependencies, nonliteral dynamic
+imports, paths into `src/app`, `src/modules`, `src/helpers` or desktop IPC, and checkout files outside
+the source inventory. Packages resolved by
+TypeScript are leaves. Browser bundle and runtime compatibility are established separately. Keep shared
+archive helpers independent of application code. Cycles are visited once. Public worklets and Electron
+are outside this closure check.
+
+The Electron shutdown watchdog is an inline Node eval worker, outside this browser spawn gate and
+running in its own Node realm. `electron/__tests__/shutdownWatchdog.spec.ts` checks the source passed
+to its constructor for the permitted literal `node:worker_threads` require and rejects representative
+other loader syntax. This small syntax check is not a sandbox or a general dependency-closure proof;
+review new loading forms and capabilities explicitly. `electron/__tests__/shutdown.spec.ts` exercises
+the real worker's synchronous-hang deadline in a subprocess and its cleanup through the timer seam.
 
 ## The six laundering patterns
 
-1. **Type-only imports are invisible.** With `tsPreCompilationDeps` unset, `import type` edges do
+1. **Type-only imports can be invisible.** With `tsPreCompilationDeps` unset, `import type` edges do
    not exist, so a module can import another module's private model/handler _types_ with zero
    value-edge violations.
-   → **Closed by** the dedicated **types cruise** (`.dependency-cruiser.types.cjs`,
+   → **Closed by** the dedicated **types cruise** (`scripts/boundaries/dependency-cruiser.types.cjs`,
    `tsPreCompilationDeps: 'specify'`), which re-runs the boundary rules against `type-only` edges as
-   `<rule>-type-only`, plus ESLint `sourdaw/no-type-only-private-module-import`. A deep type import
+   `<rule>-type-only`, plus scoped Oxlint `sourdaw/no-type-only-private-module-import`. A deep type import
    from `src/app`/`src/routes` trips `external-module-contracts-only-type-only`.
 
 2. **Re-export laundering through a barrel.** A legal contract barrel (or a use-case file) can
@@ -55,20 +83,19 @@ invisible to any static reader and stays a review matter.
    surface; dep-cruiser cannot read re-export provenance. The edge rules anchored to
    `<contract>/index.ts` see only the barrel's own hop, so a carrier file beside the barrel —
    re-exporting a private symbol and re-exported by the barrel in turn — used to pass clean.
-   → **Closed by** `contract-barrel-scope` (a `<contract>/index.ts` may re-export only from its own
+   → **Covered in supported forms by** `contract-barrel-scope` (a `<contract>/index.ts` may re-export only from its own
    folder), `no-models-repos-transformers-in-index`, `no-usecase-type-exports-on-index` (both
-   cruises), ESLint `sourdaw/no-usecase-repository-reexport`, and the **contract-folder re-export
-   register** in `scripts/check-dependency-boundaries.mjs`, which reads the `export … from` syntax
-   of every file in a contract folder (`useCases|events|stores|presentations/views`, barrel or not)
-   and fails `pnpm deps:validate` on any re-export reaching `models/`, `repositories/`, or
-   `transformers/` that is not an exact registered baseline row. The register is what makes the
-   closure honest: publishing deliberate model vocabulary through a carrier file stays a
-   reviewed, individually registered decision, while any unregistered hop fails by name.
+   cruises), Oxlint `sourdaw/no-usecase-repository-reexport`, and the **contract-folder re-export
+   register** in `scripts/check-dependency-boundaries.mjs`. The scanner checks direct and supported
+   bound re-exports from contract folders to `models/`, `repositories/`, and `transformers/`,
+   including export-side renames. Import-side aliases can escape its binding resolution. An exact
+   ledger row records an exception. Supported unregistered rows fail the gate. Review whether the
+   exception preserves ownership.
 
 3. **Adapter / bridge-file laundering.** A rule anchored only to a vendor package misses callers
    that reach the same capability _through_ a thin in-repo adapter.
    → **Closed by** widening the rule's `to` target to the adapter itself: `desktop-ipc-only-in-repositories`
-   (`.dependency-cruiser.shared.cjs`) matches `(/@tauri-apps/ | ^src/utils/desktopBridge.ts$)`, so only
+   (`scripts/boundaries/dependency-cruiser.shared.cjs`) matches `(/@tauri-apps/ | ^src/utils/desktopBridge.ts$)`, so only
    module-root `repositories/` and the exact bridge adapter may originate IPC; every other caller of
    the bridge is now an error. The `@tauri-apps` half of that pattern outlived the shell it named and
    stays as a reintroduction guard: the dependency is deleted, so any import of it anywhere is an error.
@@ -92,8 +119,8 @@ invisible to any static reader and stays a review matter.
    _path_ is a barrel — it says nothing about layering _direction_ or write-surface breadth. A
    `models/` file importing `useCases/`, a repository calling a use case, a `stores/` file that _is_
    a use case, or a cross-module `store.set()` all pass.
-   → **Closed by** direction/purity rules (`models-are-pure`, `events-are-pure`,
-   `repositories-no-business`, `usecases-only-write-boundary-to-repositories`) and ESLint
+   → **Partly covered by** direction/purity rules (`models-are-pure`, `events-are-pure`,
+   `repositories-no-business`, `usecases-only-write-boundary-to-repositories`) and scoped Oxlint
    (`sourdaw/no-repository-usecase-import` (error), `sourdaw/no-model-layer-upward-import`,
    `sourdaw/no-foreign-store-write`). A few structural variants (e.g. a `stores/` file that is
    really a use case) remain open decisions in the architecture open-decision docket, not silent
@@ -104,4 +131,16 @@ invisible to any static reader and stays a review matter.
 Before trusting a green run, ask of any new boundary: _would a type-only edge evade it? a re-export?
 a bridge file? an importer outside `src/modules/`? does it constrain direction, or only the import
 path?_ If any answer is "yes/only-path," the rule is value-edge-shaped and needs a types-cruise twin
-and/or an ESLint companion.
+and/or a scoped AST companion.
+
+## Coverage and ownership
+
+`scripts/runLint.ts` runs the Oxlint plugin configuration `.oxlint-plugins.json`, which loads
+`sourdaw` from `scripts/lint/sourdaw.mjs` and enables these rules at scoped error severity.
+The retained ESLint stage serves other rules. `.oxlintrc.json` does not own these local rules.
+A pure mapping belongs in a transformer. Repository I/O stays behind the owner operation. Review
+wrapper authority and runtime side effects.
+
+`no-foreign-store-write` detects named foreign store instances and local const aliases using `set`
+or `update`. It does not follow write-bearing owner exports, indirect callbacks, or wrappers. Review
+those paths for owner transaction and lifecycle guarantees. Do not turn an escape into an approved API.

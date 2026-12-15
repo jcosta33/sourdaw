@@ -204,6 +204,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     setLoopEnabled: unaffected,
     setMetronomeEnabled: unaffected,
     restoreLoopRegion: unaffected,
+    restoreTimeSignatureChanges: unaffected,
     addClip: unaffected,
     moveClip: unaffected,
     restoreClipPlacement: unaffected,

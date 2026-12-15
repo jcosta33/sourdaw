@@ -42,6 +42,15 @@ impl ReleaseTracker {
     /// Compute release trigger volume for a note-off.
     /// Returns (should_trigger, volume).
     pub fn note_off(&mut self, note: u8, cc1_normalized: f32) -> (bool, f32) {
+        self.note_off_with_lookahead(note, cc1_normalized, 0)
+    }
+
+    pub(super) fn note_off_with_lookahead(
+        &mut self,
+        note: u8,
+        cc1_normalized: f32,
+        lookahead: usize,
+    ) -> (bool, f32) {
         let idx = note as usize;
         if idx >= MAX_NOTE_TRACKING {
             return (false, 0.0);
@@ -52,7 +61,10 @@ impl ReleaseTracker {
             return (false, 0.0);
         }
 
-        let duration_samples = self.sample_counter.saturating_sub(start);
+        let duration_samples = self
+            .sample_counter
+            .saturating_add(lookahead as u64)
+            .saturating_sub(start);
         let duration_secs = duration_samples as f32 / self.sample_rate;
         self.note_start_times[idx] = 0;
 

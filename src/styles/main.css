@@ -5,6 +5,17 @@
 
 @source '../../index.html';
 
+/* The nested identity needs another 20px for its indent before the name and
+ * full-size inline controls fit. Both use the same stacked layout below that floor. */
+@custom-variant track-header-stacked {
+    @container track-header (width < 175px) {
+        @slot;
+    }
+    @container nested-track-header (width < 195px) {
+        @slot;
+    }
+}
+
 @layer base {
     * {
         @apply border-border;

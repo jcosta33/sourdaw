@@ -56,6 +56,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getTrackStrip: () => ({ deviceNodes: engineStub.nodes }),
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -81,7 +82,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine, builtinSynthVoice } from '#/modules/AudioEngine/useCases';
+import { builtinSynthVoice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -145,6 +146,7 @@ const noActionHistoryMetadataPort = {
  */
 describe('a recorded controller-only take, played by the window scheduler', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('controller take playback integration');
         removeCrdtDoc('root');
@@ -411,7 +413,7 @@ describe('a recorded controller-only take, played by the window scheduler', () =
         playheadWrapCountRef.current = 1;
         const sendBend = (beat: number, lsb: number, msb: number): void => {
             playheadClockRef.hold = { generation: 123, beat };
-            expect(captureEventPositionAt({ audioTime: audioEngine.context.currentTime })).toEqual({
+            expect(captureEventPositionAt({ audioTime: readAudioEngine().context.currentTime })).toEqual({
                 beat,
                 passIndex: 1,
             });

@@ -112,7 +112,7 @@ const payload = {
 process.stdout.write(JSON.stringify(payload));
 `;
 
-export function isValidUnitShard(shard: string | undefined): shard is string {
+export function isValidUnitShard(shard: string | undefined, expectedCount: number): shard is string {
     if (shard === undefined) {
         return false;
     }
@@ -122,7 +122,7 @@ export function isValidUnitShard(shard: string | undefined): shard is string {
     }
     const index = Number(match[1]);
     const count = Number(match[2]);
-    return count === unitCoverageShardCount && index >= 1 && index <= unitCoverageShardCount;
+    return count === expectedCount && index >= 1 && index <= expectedCount;
 }
 
 export function droppedIdentity(context: UnitIsolationContext): string[] {
@@ -375,7 +375,7 @@ export function exportUnitCoverage(
     const runId = ports.env.GITHUB_RUN_ID ?? '';
     const attempt = ports.env.GITHUB_RUN_ATTEMPT ?? '';
     if (
-        !isValidUnitShard(shard) ||
+        !isValidUnitShard(shard, unitCoverageShardCount) ||
         temp === undefined ||
         !isAbsolute(temp) ||
         ports.canonical(temp) !== temp ||

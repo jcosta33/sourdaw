@@ -1,11 +1,12 @@
-import { persistDeviceParam, resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { sendNativeLiveMidiControl, writeNativeBuiltinParameters } from '#/modules/AudioEngine/useCases';
 
 import { setLoadedMicPositions } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
+import { levainParameterPersistencePort } from '../levainParameterPersistencePort';
 
 export const levainBridgeDependencies = {
-    persistDeviceParam,
+    persistDeviceParam: levainParameterPersistencePort.write,
     autoLoadLevainSamples,
     setLoadedMicPositions,
     resolveEligibleDeviceWriteTarget,

@@ -75,7 +75,7 @@ async function executeGeneratedCreate(
     options: { groupId: string; groupLabel: string }
 ): Promise<GeneratedIds> {
     const materialized = materializeReplayedCreate(replayAction);
-    await executeAppAction(materialized, options);
+    await executeAppAction(materialized, { ...options, replaysRecordedAction: true });
     return lookupGeneratedId(materialized);
 }
 
@@ -163,7 +163,8 @@ async function executeMacroAction(
         return;
     }
     lookupRemap(replayAction, mappings);
-    await executeAppAction(replayAction, UNGROUPED_REPLAY_TYPES.has(replayAction.type) ? undefined : options);
+    const replayOptions = UNGROUPED_REPLAY_TYPES.has(replayAction.type) ? {} : options;
+    await executeAppAction(replayAction, { ...replayOptions, replaysRecordedAction: true });
 }
 
 /**

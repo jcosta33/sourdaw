@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { logger } from '#/infra/logger/appLogger';
 
-import { audioEngine } from '../../createWebAudioEngine';
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { startAudioRecording } from '../recording';
 import { stopAudioRecording } from '../stopAudioRecording';
 
@@ -14,20 +15,22 @@ vi.mock('#/infra/logger/appLogger', () => ({
     },
 }));
 
-vi.mock('#/modules/AudioEngine/repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        context: {
-            sampleRate: 48000,
-            createMediaStreamSource: vi.fn(() => ({
-                connect: vi.fn(),
-            })),
-            createBuffer: vi.fn(),
-        },
-        ensureTrackStrip: vi.fn(() => ({
-            gainNode: { connect: vi.fn() },
+const audioEngine = {
+    context: {
+        sampleRate: 48000,
+        createMediaStreamSource: vi.fn(() => ({
+            connect: vi.fn(),
         })),
+        createBuffer: vi.fn(),
     },
-}));
+    ensureTrackStrip: vi.fn(() => ({
+        gainNode: { connect: vi.fn() },
+    })),
+} as unknown as AudioEngine;
+
+beforeEach(() => {
+    fillAudioEngineToken(audioEngine);
+});
 
 function make_media_stream_source(disconnect: () => void = vi.fn()): MediaStreamAudioSourceNode {
     return {

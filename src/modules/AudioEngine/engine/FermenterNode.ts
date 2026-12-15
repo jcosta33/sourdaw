@@ -52,6 +52,7 @@ export type FermenterTelemetryData = {
     peakL: number;
     peakR: number;
     scopeBuffer: Float32Array;
+    activeVoices: number | undefined;
 };
 
 /**
@@ -66,10 +67,12 @@ function projectFermenterTelemetry(view: Float32Array): FermenterTelemetryData {
     for (let index = 0; index < FERMENTER_SCOPE_SAMPLES; index++) {
         scopeBuffer[index] = view[FERMENTER_IDX.scopeBase + index] ?? 0;
     }
+    const encodedVoices = view[FERMENTER_IDX.activeVoices] ?? 0;
     return {
         peakL: view[FERMENTER_IDX.peakL] ?? 0,
         peakR: view[FERMENTER_IDX.peakR] ?? 0,
         scopeBuffer,
+        activeVoices: encodedVoices === 0 ? undefined : encodedVoices - 1,
     };
 }
 
@@ -386,7 +389,7 @@ export async function createFermenterNode(
             // sample and again when the counter settles to the next even value.
             // Skipping odd samples costs nothing: the publish that is in flight
             // lands in the next frame, ~16 ms later.
-            let lastGeneration = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
+            let lastGeneration: number | null = null;
             const poll = () => {
                 if (isNodeStopped()) {
                     telemetryRafId = null;
@@ -395,8 +398,11 @@ export async function createFermenterNode(
                 const generation = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
                 const settled = (generation & 1) === 0;
                 if (settled && generation !== lastGeneration) {
-                    lastGeneration = generation;
-                    cb(readTelemetry());
+                    const snapshot = readTelemetry();
+                    if (snapshot.activeVoices !== undefined) {
+                        lastGeneration = generation;
+                        cb(snapshot);
+                    }
                 }
                 telemetryRafId = isNodeStopped() ? null : requestAnimationFrame(poll);
             };

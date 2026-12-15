@@ -5,12 +5,19 @@
  * the current playback position and the active clip's NoteBlobs.
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { createLatencyReport, REPORT_LATENCY_MESSAGE_TYPE } from '../models/OfflineLatencyReport';
 import { applyKneadParam } from '../models/OfflineParamReplay';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, KneadInstance } from '../wasm/daw_dsp.js';
 
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Runtime surface of the current daw-dsp crate's KneadInstance (knead/mod.rs).
@@ -97,7 +104,9 @@ class KneadProcessor extends AudioWorkletProcessor {
     _instance: KneadRuntimeInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _bypassed = false;
     /**
      * Where the bypass crossfade currently sits: 0 fully wet, 1 fully dry.
@@ -195,6 +204,7 @@ class KneadProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         const input = inputs[0];
         const output = outputs[0];
 
@@ -406,9 +416,9 @@ class KneadProcessor extends AudioWorkletProcessor {
                     out1[frame] = (wasmOutR[frame] ?? 0) * wetGain + dryRight * dryGain;
                 }
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

@@ -64,6 +64,7 @@ export const automationRecordingPolicyByActionType: {
     setLoopEnabled: noPolicy,
     setMetronomeEnabled: noPolicy,
     restoreLoopRegion: noPolicy,
+    restoreTimeSignatureChanges: noPolicy,
     addClip: noPolicy,
     moveClip: noPolicy,
     restoreClipPlacement: noPolicy,

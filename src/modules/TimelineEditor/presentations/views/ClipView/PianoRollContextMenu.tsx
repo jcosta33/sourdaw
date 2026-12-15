@@ -23,6 +23,7 @@ import {
     snapClipToScale,
     getGrooveSourceClipName,
     getGrooveTemplate,
+    getGrooveExtractionActionErrorCode,
     getStraightGrooveTemplateId,
     resolveGrooveExtractionTemplateId,
     type projectPianoRollTakeNotes,
@@ -110,7 +111,15 @@ export const PianoRollContextMenu = ({
 
     const handleExtractGroove = async (): Promise<void> => {
         const sourceName = getGrooveSourceClipName(clipId) ?? clipId;
-        await executeUserAppAction({ type: 'extractGroove', payload: { clipId, sourceName } });
+        try {
+            await executeUserAppAction({ type: 'extractGroove', payload: { clipId, sourceName } });
+        } catch (error) {
+            if (getGrooveExtractionActionErrorCode(error) !== 'empty-source') {
+                throw error;
+            }
+            notifyUser('This clip has no notes to extract a groove from.', 'warning');
+            return;
+        }
         const resolved = resolveGrooveExtractionTemplateId({ clipId, sourceName, subdivision: '1/16' });
         const extractedTemplate = resolved.status === 'extracted' ? getGrooveTemplate(resolved.templateId) : undefined;
         setGrooveTemplateId(extractedTemplate?.id ?? getStraightGrooveTemplateId());

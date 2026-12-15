@@ -16,6 +16,8 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `pres
 
 ## Invariants & Traps
 
+- The first-load shortcut hint uses the owner repository for the raw `wd:first-load-hint-shown` flag. Read denial suppresses the hint; write denial permits a later retry.
+
 - Spring-loaded tool swaps must pair every `startToolSwap` with a guaranteed `finishToolSwap` on key release to prevent persistent tool lockup.
 - Workspace layout and panel states are client UI session state — never serialize workspace layout directly into project CRDT documents.
 - The mutation-refusal banner is not a dialog: keep it out of `anyDialogOpen` and out of the shell's `inert` condition. Every route out of a refusal — the assistant panel, the production brief, undo, the launch screen — lives inside the workspace it sits above, so covering the workspace would trap the user in the state the banner is explaining.

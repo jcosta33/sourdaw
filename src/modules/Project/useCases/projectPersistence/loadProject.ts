@@ -45,8 +45,8 @@ import { unsavedClosedTakes } from './helpers/unsavedClosedTakes';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
-import { projectIdentityTransitionDependencies } from './projectIdentityTransitionDependencies';
 import { projectOriginalMediaPort } from './projectOriginalMediaPort';
+import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
 const { loadProjectDirectoryBinding, rememberProjectDirectoryRoot } = projectDirectoryBinding;
@@ -92,7 +92,8 @@ async function resolveBootDirectory(
 async function prepareDirectoryAudio(
     directory: PreparedProjectDirectoryRead,
     canProceedBeforeSwitch: () => boolean,
-    isTransactionCurrent: () => boolean
+    isTransactionCurrent: () => boolean,
+    signal: AbortSignal
 ): Promise<PreparedDirectoryAudio | null> {
     await projectOriginalMediaPort.restore(
         directory.projectId,
@@ -107,6 +108,8 @@ async function prepareDirectoryAudio(
         audioContext: getAudioContext(),
         buffers: directory.frozenAudioBuffers,
         decodedBuffers: directory.decodedAudioBuffers,
+        decodedDurabilitySources: directory.decodedDurabilitySources,
+        signal,
         cacheIds: [...Object.keys(directory.decodedAudioBuffers), ...Object.keys(directory.frozenAudioBuffers)],
         // Retained past the authority switch by `prepared.publish()`; must track
         // transaction ownership rather than pre-switch `shouldProceed` (e.g.
@@ -326,7 +329,8 @@ export async function loadProject({
             preparedDirectoryAudio = await prepareDirectoryAudio(
                 directory,
                 canProceedBeforeSwitch,
-                isTransactionCurrent
+                isTransactionCurrent,
+                transaction.signal
             );
             if (!preparedDirectoryAudio) {
                 return false;
@@ -445,7 +449,7 @@ export async function loadProject({
             return false;
         }
         if (durableOwnerId) {
-            await projectIdentityTransitionDependencies.resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
+            await readProjectIdentityTransitionDependencies().resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
                 ownerId: durableOwnerId,
                 isCurrent: () => isTransactionCurrent() && getDurableProjectOwnerId() === durableOwnerId,
                 signal: transaction.signal,

@@ -16,7 +16,106 @@
 //! α₀ = 1
 //! ```
 
-use crate::primitives::flush_denormal;
+use crate::primitives::{flush_denormal, flush_denormal_f64};
+
+/// Retunes the circuit while keeping the original coefficient and sample
+/// arithmetic for hits at zero offset.
+pub(super) struct TunableBridgedT {
+    capacitances: [f32; 2],
+    neutral: BridgedTFilter,
+    tuned: Option<TunedBridgedT>,
+}
+
+impl TunableBridgedT {
+    pub(super) fn new(c1: f32, c2: f32) -> Self {
+        Self {
+            capacitances: [c1, c2],
+            neutral: BridgedTFilter::new(),
+            tuned: None,
+        }
+    }
+
+    pub(super) fn set_tune(&mut self, semitones: f32) {
+        if !semitones.is_finite() || semitones == 0.0 {
+            self.tuned = None;
+            return;
+        }
+        // Scaling both capacitors changes the resonant frequency without
+        // changing the continuous-time filter's Q.
+        let scale = 2.0_f64.powf(-f64::from(semitones.clamp(-24.0, 24.0)) / 12.0);
+        self.tuned = Some(TunedBridgedT {
+            capacitances: self
+                .capacitances
+                .map(|capacitance| f64::from(capacitance) * scale),
+            ..TunedBridgedT::default()
+        });
+    }
+
+    pub(super) fn update_coefficients(&mut self, r_eff: f32, r_shunt: f32, sample_rate: f32) {
+        if let Some(tuned) = &mut self.tuned {
+            tuned.update_coefficients(f64::from(r_eff), f64::from(r_shunt), f64::from(sample_rate));
+        } else {
+            let [c1, c2] = self.capacitances;
+            self.neutral
+                .update_coefficients(r_eff, r_shunt, c1, c2, sample_rate);
+        }
+    }
+
+    #[inline]
+    pub(super) fn process(&mut self, input: f32) -> f32 {
+        if let Some(tuned) = &mut self.tuned {
+            tuned.process(input)
+        } else {
+            self.neutral.process(input)
+        }
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.neutral.reset();
+        if let Some(tuned) = &mut self.tuned {
+            tuned.s1 = 0.0;
+            tuned.s2 = 0.0;
+        }
+    }
+}
+
+/// H(s) = 1 + R_shunt*C1*s / (alpha2*s² + alpha1*s + 1).
+/// Evaluate the band-pass section separately and keep its state and poles in
+/// f64: at 96 kHz, rounding a1/a2 in f32 moved the two-octave-down kick by
+/// more than a semitone.
+#[derive(Default)]
+struct TunedBridgedT {
+    capacitances: [f64; 2],
+    bandpass_gain: f64,
+    a1: f64,
+    a2: f64,
+    s1: f64,
+    s2: f64,
+}
+
+impl TunedBridgedT {
+    fn update_coefficients(&mut self, r_eff: f64, r_shunt: f64, sample_rate: f64) {
+        let [c1, c2] = self.capacitances;
+        let bilinear = 2.0 * sample_rate;
+        let quadratic = r_eff * r_shunt * c1 * c2 * bilinear * bilinear;
+        let linear = r_eff * (c1 + c2) * bilinear;
+        let inv_d0 = 1.0 / (quadratic + linear + 1.0);
+        self.bandpass_gain = r_shunt * c1 * bilinear * inv_d0;
+        self.a1 = (-2.0 * quadratic + 2.0) * inv_d0;
+        self.a2 = (quadratic - linear + 1.0) * inv_d0;
+    }
+
+    #[inline]
+    fn process(&mut self, input: f32) -> f32 {
+        let input = f64::from(input);
+        let excitation = input * self.bandpass_gain;
+        let bandpass = excitation + self.s1;
+        // Recombine the dry circuit output after the recursive section.
+        self.s1 = flush_denormal_f64(self.s2 - self.a1 * bandpass);
+        self.s2 = flush_denormal_f64(-excitation - self.a2 * bandpass);
+        (input + bandpass) as f32
+    }
+}
 
 /// Time-varying biquad bridged-T filter in Transposed Direct Form II.
 pub struct BridgedTFilter {

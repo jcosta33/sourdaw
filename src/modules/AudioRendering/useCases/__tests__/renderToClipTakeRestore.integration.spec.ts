@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, takeLaneStore, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { addClip, createTrack, hostedPluginProjectIdentity, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -38,6 +39,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillAudioEngineToken();
 });
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -90,6 +92,7 @@ function clipIdsNamedByLiveTakes(): string[] {
 
 describe('renderToClip take restore', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         mocks.activateExternalPlugin.mockReset();
         mocks.activateExternalPlugin.mockReturnValue(Promise.resolve({ status: 'active' }));
         mocks.unloadPluginCarryingLiveState.mockReset();

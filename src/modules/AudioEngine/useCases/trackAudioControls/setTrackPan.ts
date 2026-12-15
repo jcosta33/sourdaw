@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function setTrackPan(trackId: string, pan: number): void {
-    audioEngine.setTrackPan(trackId, pan);
+    readAudioEngine().setTrackPan(trackId, pan);
 }

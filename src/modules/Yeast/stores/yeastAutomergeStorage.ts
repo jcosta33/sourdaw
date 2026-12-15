@@ -4,6 +4,8 @@ import { type StorageAdapter } from '#/infra/store/storage/types';
 import { PROCESSOR_TYPES } from '../models/ProcessorCatalog';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
+import { applyRackWriteIntents, type RackWriteIntent } from './yeastRackWriteIntents';
+
 // ── Wire format ───────────────────────────────────────────────────────────────
 //
 // The `yeast` slot is keyed by device instance: one rack per Yeast device, the
@@ -495,6 +497,11 @@ export type YeastAutomergeStorageView = {
     /** One device's decoded rack, independent of which device is active. */
     readRack(deviceId: string): YeastState;
     /**
+     * Run `write` (a store `set`) so the write it authors also puts `processors` under `deviceId`'s
+     * key, without moving the active device or the visible rack.
+     */
+    withRackWrittenForDevice(deviceId: string, processors: readonly YeastProcessorInfo[], write: () => void): void;
+    /**
      * Every device id the adapter holds a rack for — document-decoded and
      * locally written alike, including the parked legacy key. The union the
      * whole-project readers (groove-assignment reconcile) iterate; unlike a
@@ -506,6 +513,13 @@ export type YeastAutomergeStorageView = {
 
 export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): YeastAutomergeStorageView {
     const { getLocalState, getActiveDeviceId, resolveFirstYeastDeviceId } = input;
+    /** The device the view reflects: the one a write authored now is for. */
+    function authoringDeviceId(): string | null {
+        return projectedDeviceId === undefined ? getActiveDeviceId() : projectedDeviceId;
+    }
+
+    /** The device-addressed rack write being authored, read by the write-metadata capture. */
+    let deviceRackWriteInProgress: Extract<RackWriteIntent, { kind: 'device' }> | null = null;
     /** Rack states decoded from the last observed slot value, keyed by device id. */
     let decodedRacks = new Map<string, RackCrdtState>();
     /** Slot-level state collapsed from concurrent conflicts, until the next write. */
@@ -601,19 +615,26 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     }
 
     /**
-     * Write the active device's rack into the slot.
+     * Write one device's rack into the slot — the single slot writer, for a write
+     * addressed to the device it was authored for (an `active` intent resolved at
+     * authoring, or a `device` intent) and never to whatever device is projected
+     * at commit.
      *
      * A v2 slot is mutated IN PLACE so entities keep causal identity across
      * writes; a legacy slot (v1 flat rack or pre-v1 array) is restructured to
-     * v2 once, parking the shared rack for the first device to adopt. With no
-     * active device (no Yeast instance) the write is a no-op on the document —
-     * the value stays session-visible but nothing owns it in shared truth.
+     * v2 once, parking the shared rack for the first device to adopt.
      */
-    function mutateSlot({ doc, key, value }: { doc: MutableRecord; key: string; value: YeastState }): void {
-        const activeDeviceId = projectedDeviceId === undefined ? getActiveDeviceId() : projectedDeviceId;
-        if (activeDeviceId === null) {
-            return;
-        }
+    function mutateRackSlot({
+        doc,
+        key,
+        deviceId,
+        processors,
+    }: {
+        doc: MutableRecord;
+        key: string;
+        deviceId: string;
+        processors: readonly YeastProcessorInfo[];
+    }): void {
         const current = doc[key];
         assertSupportedSlotSchema(current);
 
@@ -638,7 +659,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         // locally must instead be completed BEFORE it is attached — mutating
         // it afterwards would write nothing to the document.
         let adoptedParkedRack = false;
-        const existingRack = isRackCrdtState(slot.racks[activeDeviceId]) ? slot.racks[activeDeviceId] : undefined;
+        const existingRack = isRackCrdtState(slot.racks[deviceId]) ? slot.racks[deviceId] : undefined;
         if (existingRack) {
             if (!isRecord(existingRack.processors)) {
                 existingRack.processors = {};
@@ -647,10 +668,10 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // had it, the first time it is locally mutated — no rack schema
             // bump needed, `order` is additive and every read path tolerates
             // its absence.
-            syncProcessorEntities(existingRack.processors, value.processors);
+            syncProcessorEntities(existingRack.processors, processors);
         } else {
             const parked = slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
-            if (isRackCrdtState(parked) && activeDeviceId === resolveFirstYeastDeviceId()) {
+            if (isRackCrdtState(parked) && deviceId === resolveFirstYeastDeviceId()) {
                 // Adopt the legacy shared rack: it becomes this (first)
                 // device's rack and the parked copy is removed, so no second
                 // device can ever read it. The parked value is re-encoded to
@@ -658,17 +679,17 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 // reference an object that already lives in the document, and
                 // re-encoding is also what keeps the attachment
                 // completed-before-attach (see the comment above).
-                slot.racks[activeDeviceId] = legacySlotToRack(parked);
+                slot.racks[deviceId] = legacySlotToRack(parked);
                 delete slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
-                const adopted = slot.racks[activeDeviceId];
+                const adopted = slot.racks[deviceId];
                 if (isRackCrdtState(adopted)) {
-                    syncProcessorEntities(adopted.processors, value.processors);
+                    syncProcessorEntities(adopted.processors, processors);
                 }
                 adoptedParkedRack = true;
             } else {
                 const fresh: RackCrdtState = { schemaVersion: YEAST_RACK_SCHEMA_VERSION, processors: {} };
-                syncProcessorEntities(fresh.processors, value.processors);
-                slot.racks[activeDeviceId] = fresh;
+                syncProcessorEntities(fresh.processors, processors);
+                slot.racks[deviceId] = fresh;
             }
         }
         if (!isMutableInPlace) {
@@ -683,7 +704,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         // have changed under this write (it touches only the active key), so
         // keeping their mirror entries is exact.
         decodedRacks = new Map(decodedRacks);
-        decodedRacks.set(activeDeviceId, encodeRack(value.processors));
+        decodedRacks.set(deviceId, encodeRack(processors));
         if (adoptedParkedRack) {
             decodedRacks.delete(LEGACY_SHARED_RACK_DEVICE_ID);
         }
@@ -691,7 +712,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
 
     // The slot stays a literal: the projection-completeness guard finds CRDT root slots by scanning
     // for literal keys, and it must equal `YEAST_SLOT_KEY`.
-    const storage = createAutomergeStorage<YeastState>('root', 'yeast', {
+    const storage = createAutomergeStorage<YeastState, readonly RackWriteIntent[]>('root', 'yeast', {
         // All three are replaced, never mutated, so a captured snapshot stays valid.
         decoderState: {
             capture: () => ({ decodedRacks, reconciledSlotState, projectedDeviceId }),
@@ -722,8 +743,29 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             projectedDeviceId = getActiveDeviceId();
             return decodeActiveRack();
         },
-        mutateCrdt: (mutation) => {
-            mutateSlot(mutation);
+        // Every write records the device it is for when it is authored, so the commit never asks which
+        // device is projected by then: a copied rack lands under the copy's id whatever is selected.
+        writeMetadata: {
+            captureMode: 'operation',
+            capture: ({ operation }) => {
+                if (operation === 'clear') {
+                    return null;
+                }
+                return [deviceRackWriteInProgress ?? { kind: 'active', deviceId: authoringDeviceId() }];
+            },
+            reduce: ({ current, captured }) => (current === null ? captured : [...current, ...captured]),
+        },
+        mutateCrdtWithMetadata: ({ doc, key, value, metadata }) => {
+            if (value === null) {
+                delete doc[key];
+                return;
+            }
+            // A value with no recorded intent is a write nothing authored through `set` (no capture ran):
+            // it keeps the previous behaviour of belonging to the device the view reflects.
+            const intents = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
+            applyRackWriteIntents(intents, value.processors, (deviceId, processors) => {
+                mutateRackSlot({ doc, key, deviceId, processors });
+            });
         },
         rebasePending: rebasePendingYeastState,
     });
@@ -757,6 +799,14 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
             }
             return buildViewState(resolveRackFor(deviceId));
+        },
+        withRackWrittenForDevice: (deviceId, processors, write) => {
+            deviceRackWriteInProgress = { kind: 'device', deviceId, processors };
+            try {
+                write();
+            } finally {
+                deviceRackWriteInProgress = null;
+            }
         },
         listRackDeviceIds: () => [...decodedRacks.keys()],
     };

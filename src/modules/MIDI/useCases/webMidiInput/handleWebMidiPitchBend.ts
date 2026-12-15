@@ -1,5 +1,5 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression, audioEngine } from '#/modules/AudioEngine/useCases';
+import { applyNoteExpression, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
@@ -9,6 +9,7 @@ import { setMemberExpression } from '../../repositories/webMidi/memberExpression
 import { pendingMemberAdmission } from '../../repositories/webMidi/pendingMemberAdmission';
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
+import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordChannelEvent } from './recordChannelEvent';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
@@ -31,8 +32,12 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
             // its own arrival frame keeps it landing where it was performed.
             const eventTime = resolveInputEventTime({ timeStamp });
             const dispatchFrame = resolveInputDispatchFrame({ eventTime });
-            const dispatchTime = dispatchFrame / audioEngine.context.sampleRate;
-            const bendValue = ((msb << 7) | lsb) - PITCH_BEND_CENTER;
+            const dispatchTime = dispatchFrame / readAudioEngine().context.sampleRate;
+            const rawBend = (msb << 7) | lsb;
+            const bendValue = rawBend - PITCH_BEND_CENTER;
+            // MIDI thru to a hosted instrument, the raw 14-bit wheel position,
+            // whether or not MPE then routes the bend to a note.
+            forwardLiveChannelMessageToHostedSink(deps, { channel, message: { kind: 'pitch-bend', value: rawBend } });
             const mpeEnabled = getMpeEnabled();
             // The range used to be two hard-coded constants here (±2 and ±48),
             // restated a third time in cents for the fallback oscillator. It is

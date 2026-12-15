@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
-    audioEngine,
+    configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
@@ -74,9 +77,14 @@ function importedTrack() {
     return track;
 }
 
+let audioEngine: ReturnType<typeof readAudioEngine>;
+
 beforeEach(async () => {
+    fillAudioEngineToken();
+    audioEngine = readAudioEngine();
     fillActionDispatchRegisteredPorts();
     vi.clearAllMocks();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     vi.stubGlobal('AudioContext', createMockAudioContext);
     vi.stubGlobal('AudioWorkletNode', MeterWorklet);
     configureAutomergeStoragePort(null);

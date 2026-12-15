@@ -378,7 +378,7 @@ describe('shipped LevainProcessor bank retirement', () => {
         expect(posted(processor)).not.toContainEqual(expect.objectContaining({ type: 'error' }));
     });
 
-    it('keeps the shipped seeded 64-note workload at 32 occupied voices', async () => {
+    it('keeps the shipped seeded 64-note workload on one continuous legato voice', async () => {
         const { registry } = installWorkletGlobals<LevainProcessorLike>();
         await import('../levainProcessor');
         const Processor = registry.get('levain-processor');
@@ -405,7 +405,7 @@ describe('shipped LevainProcessor bank retirement', () => {
             throw new TypeError('Expected an initialised engine');
         }
         expect(output[0]!.some((sample) => Math.abs(sample) > 1e-6)).toBe(true);
-        expect(processor._instance.active_voices()).toBe(32);
+        expect(processor._instance.active_voices()).toBe(1);
         expect(posted(processor)).not.toContainEqual(expect.objectContaining({ type: 'error' }));
     });
 

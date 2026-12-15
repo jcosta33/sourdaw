@@ -58,10 +58,9 @@ describe('handleReverseClip', () => {
         mocks.transportTempo = 60;
         mocks.tempoMapChanges = [];
         mocks.readTempoAtBeat.mockImplementation((_input: { beat: number }) => mocks.transportTempo);
-        mocks.getCachedAudioBuffer.mockReturnValue({
-            length: 32,
-            sampleRate: 8,
-        });
+        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+            bufferId === 'buffer-1' ? { length: 32, sampleRate: 8 } : null
+        );
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [
                 {
@@ -103,6 +102,61 @@ describe('handleReverseClip', () => {
         });
 
         expect(result).toEqual({ status: 'no-write' });
+    });
+
+    it.each(['', '   '])('refuses blank reversedBufferId %j on execute without calling reverseClip', (id) => {
+        const result = handleReverseClip.execute({
+            type: 'reverseClip',
+            payload: { clipId: 'c1', reversedBufferId: id },
+        });
+
+        expect(result).toEqual({ status: 'conflict', reason: 'The reversed buffer ID must not be blank' });
+        expect(mocks.reverseClip).not.toHaveBeenCalled();
+    });
+
+    it.each(['buffer-1', 'foreign-buffer'])(
+        'refuses a reversedBufferId %s already cached or held by another clip on execute without calling reverseClip',
+        (existingId) => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    {
+                        id: 't1',
+                        clips: [
+                            { id: 'c1', type: 'audio', name: 'Verse', audioBufferId: 'buffer-1' },
+                            { id: 'c2', type: 'audio', name: 'Other', audioBufferId: 'foreign-buffer' },
+                        ],
+                    },
+                ],
+            });
+
+            const result = handleReverseClip.execute({
+                type: 'reverseClip',
+                payload: { clipId: 'c1', reversedBufferId: existingId },
+            });
+
+            expect(result).toEqual({
+                status: 'conflict',
+                reason: `Audio buffer "${existingId}" already exists, so it cannot hold the reversed audio`,
+            });
+            expect(mocks.reverseClip).not.toHaveBeenCalled();
+        }
+    );
+
+    it('refuses a reversedBufferId already cached without calling reverseClip', () => {
+        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+            bufferId === 'buffer-1' || bufferId === 'foreign-buffer' ? { length: 32, sampleRate: 8 } : null
+        );
+
+        const result = handleReverseClip.execute({
+            type: 'reverseClip',
+            payload: { clipId: 'c1', reversedBufferId: 'foreign-buffer' },
+        });
+
+        expect(result).toEqual({
+            status: 'conflict',
+            reason: 'Audio buffer "foreign-buffer" already exists, so it cannot hold the reversed audio',
+        });
+        expect(mocks.reverseClip).not.toHaveBeenCalled();
     });
 
     it('describes a snapshot restore, not a second reverse', () => {
@@ -795,6 +849,116 @@ describe('handleReverseClip', () => {
 
             expect(description.inverseAction?.payload).not.toHaveProperty('audioSource');
             expect(description.redoAction?.payload).not.toHaveProperty('audioSource');
+        });
+    });
+
+    describe('validation', () => {
+        const action = {
+            type: 'reverseClip' as const,
+            payload: { clipId: 'c1', reversedBufferId: 'reversed-command-1' },
+        };
+        const context = { actions: [action], actionIndex: 0 };
+        const baseClip = {
+            id: 'c1',
+            type: 'audio',
+            name: 'Verse',
+            audioBufferId: 'buffer-1',
+            startBeat: 0,
+            endBeat: 1,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+        };
+
+        function seed(clip: Record<string, unknown> | null, track: Record<string, unknown> = {}): void {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Audio 1',
+                        activeAlternativeId: 'active',
+                        alternatives: [{ id: 'active', name: 'Active', clips: [] }],
+                        clips: clip ? [{ ...baseClip, ...clip }] : [],
+                        ...track,
+                    },
+                ],
+            });
+        }
+
+        beforeEach(() => {
+            // Only the clip's own buffer and another clip's are cached; the id this reverse mints is not.
+            mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+                bufferId === 'buffer-1' || bufferId === 'foreign-buffer' ? { length: 32, sampleRate: 8 } : null
+            );
+        });
+
+        it('admits an unlocked audio clip whose audio is loaded', () => {
+            seed({});
+
+            expect(handleReverseClip.validate?.(action, context)).toBe(true);
+            expect(handleReverseClip.validationRefusalReason?.(action, context)).toBeNull();
+        });
+
+        it.each(['', '   '])('refuses a blank supplied reversed buffer id %j', (id) => {
+            seed({});
+            const supplied = { ...action, payload: { clipId: 'c1', reversedBufferId: id } };
+            const batch = { actions: [supplied], actionIndex: 0 };
+
+            expect(handleReverseClip.validate?.(supplied, batch)).toBe(false);
+            expect(handleReverseClip.validationRefusalReason?.(supplied, batch)).toBe(
+                'The reversed buffer ID must not be blank'
+            );
+        });
+
+        it.each(['buffer-1', 'foreign-buffer'])(
+            'refuses a supplied reversed buffer id %s that is already cached',
+            (id) => {
+                seed({});
+                const supplied = { ...action, payload: { clipId: 'c1', reversedBufferId: id } };
+
+                expect(handleReverseClip.validate?.(supplied, { actions: [supplied], actionIndex: 0 })).toBe(false);
+                expect(
+                    handleReverseClip.validationRefusalReason?.(supplied, { actions: [supplied], actionIndex: 0 })
+                ).toBe(`Audio buffer "${id}" already exists, so it cannot hold the reversed audio`);
+            }
+        );
+
+        it.each([
+            ['a clip that does not exist', null, {}, 'Clip "c1" does not exist'],
+            ['a MIDI clip', { type: 'midi' }, {}, 'Clip "c1" is not an audio clip with audio to reverse'],
+            [
+                'an audio clip with no audio',
+                { audioBufferId: undefined },
+                {},
+                'Clip "c1" is not an audio clip with audio to reverse',
+            ],
+            ['a locked clip', { locked: true }, {}, 'Clip "Verse" on track "Audio 1" is locked'],
+            ['a clip on a frozen track', {}, { frozen: true }, 'Track "Audio 1" is frozen'],
+            [
+                'a looping clip the source clock cannot mirror',
+                { loopEnabled: true, endBeat: 4, loopLength: 2, audioOffsetSeconds: 0.5 },
+                {},
+                'Clip "c1" cannot be mirrored while it loops; bounce it to audio first',
+            ],
+        ])('refuses %s', (_name, clip, track, reason) => {
+            seed(clip, track);
+
+            expect(handleReverseClip.validate?.(action, context)).toBe(false);
+            expect(handleReverseClip.validationRefusalReason?.(action, context)).toBe(reason);
+        });
+
+        it('refuses a clip whose audio is not loaded', () => {
+            seed({});
+            mocks.getCachedAudioBuffer.mockReturnValue(undefined);
+
+            expect(handleReverseClip.validationRefusalReason?.(action, context)).toBe(
+                'The audio of clip "c1" is not loaded'
+            );
+        });
+
+        it('describes no inverse and no redo for a clip that does not exist', () => {
+            seed(null);
+
+            expect(handleReverseClip.describe(action, context)).toEqual({ label: 'Reverse clip', inverseAction: null });
         });
     });
 });

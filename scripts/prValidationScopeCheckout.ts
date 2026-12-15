@@ -50,7 +50,7 @@ export function parseChangedPaths(diff: string): string[] {
     return [...new Set(parseChangedRecords(diff).map((record) => record.path))].sort();
 }
 
-function git(root: string, args: string[]): string {
+export function git(root: string, args: string[]): string {
     return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 }
 

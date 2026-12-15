@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useState, useTransition } from 'react';
+import { type ReactElement, useEffect, useId, useRef, useState, useTransition } from 'react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
@@ -14,11 +14,9 @@ import { type BacteriaConvolutionIr, type BacteriaPatch } from '../../models/Bac
 import {
     bacteriaStore,
     type BacteriaState,
-    type BacteriaUiLevel,
     getBacteriaState,
     setBacteriaActiveBand,
     setBacteriaActiveModule,
-    setBacteriaUiLevel,
 } from '../../stores/bacteriaStore';
 import { applyBacteriaMorphWithAudio } from '../../useCases/bacteriaParamBridge/applyBacteriaMorph';
 import { captureBacteriaSnapshot } from '../../useCases/bacteriaParamBridge/captureBacteriaSnapshot';
@@ -43,13 +41,8 @@ import { XYMorphPad } from '../components/XYMorphPad';
 
 import { BacteriaInputGainKnob } from './BacteriaInputGainKnob';
 
-const LEVELS: Array<{ id: BacteriaUiLevel; label: string; eyebrow: string; description: string }> = [
-    { id: 1, label: 'Play', eyebrow: 'Morph floor', description: 'Macros, presets, and the petri pad.' },
-    { id: 2, label: 'Shape', eyebrow: 'Mutation deck', description: 'One band, one module, all the weirdness.' },
-    { id: 3, label: 'Build', eyebrow: 'Band broth', description: 'Split the signal and grow it sideways.' },
-    { id: 4, label: 'Route', eyebrow: 'Dish map', description: 'See how the organism is wired.' },
-    { id: 5, label: 'Lab', eyebrow: 'Bench', description: 'Curves, bins, and modulation plumbing.' },
-];
+const TASKS = ['Morph', 'Bands', 'Split', 'Route', 'Mod'] as const;
+type Task = (typeof TASKS)[number];
 
 const EFFECT_MODULES = [
     { id: 'distortion', label: 'Drive', hint: 'Clip, fold, or scrape the active band.' },
@@ -116,35 +109,9 @@ function formatValue(v: number, unit: string): string {
     return `${v.toFixed(2)}`;
 }
 
-function countEnabledEffects(band: BacteriaPatch['bands'][0]): number {
-    const flags = [
-        band.distortionEnabled,
-        band.filterEnabled,
-        band.granularEnabled,
-        band.spectralEnabled,
-        band.modulationEnabled,
-        band.convolutionEnabled,
-        band.freqShiftEnabled,
-        band.chorusEnabled,
-        band.phaserEnabled,
-        band.lofiEnabled,
-    ];
-
-    return flags.filter(Boolean).length;
-}
-
 function getPresetCategories(): string[] {
     const categories = ['All', ...new Set(BACTERIA_PRESETS.map((preset) => preset.category))];
     return categories;
-}
-
-function getActiveLevel(level: BacteriaUiLevel) {
-    const activeLevel = LEVELS.find((candidate) => candidate.id === level);
-    if (activeLevel) {
-        return activeLevel;
-    }
-
-    return LEVELS[0]!;
 }
 
 function getModuleMeta(moduleId: string) {
@@ -343,15 +310,19 @@ const PresetRail = ({
     state,
     query,
     category,
-    onQueryChange,
     onCategoryChange,
+    onSelect,
+    pickerId,
+    onDismiss,
 }: {
     deviceId: string;
     state: BacteriaState;
     query: string;
     category: string;
-    onQueryChange: (value: string) => void;
     onCategoryChange: (value: string) => void;
+    onSelect: () => void;
+    pickerId: string;
+    onDismiss: () => void;
 }): ReactElement => {
     const categories = getPresetCategories();
     const filteredPresets = BACTERIA_PRESETS.filter((preset) => {
@@ -365,31 +336,25 @@ const PresetRail = ({
 
         return matchesCategory && matchesQuery;
     });
-    const activeBand = state.patch.bands[state.activeBand] ?? state.patch.bands[0]!;
-
     return (
         <Stack
             as="aside"
+            id={pickerId}
             gap={2}
             aria-label="Bacteria presets"
-            tabIndex={0}
-            className="bacteria-window min-w-0 overflow-y-auto overscroll-contain p-2.5 [&>*]:shrink-0"
+            className="bacteria-window min-w-0 p-2.5"
+            onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    onDismiss();
+                }
+            }}
         >
             <SectionHeader
                 eyebrow="Presets"
                 title="Cultures"
                 description="Search the jars, filter the mess, and load a starting organism."
                 detail={`${filteredPresets.length} shown`}
-            />
-
-            <DawSearchInput
-                id="bacteria-preset-search"
-                value={query}
-                onChange={onQueryChange}
-                placeholder="Search cultures"
-                aria-label="Search Bacteria presets"
-                variant="ghost"
-                className="bacteria-window max-w-80 px-2"
             />
 
             <Row wrap gap={1}>
@@ -409,7 +374,7 @@ const PresetRail = ({
                     <span className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Preset drawer</span>
                     <span className="text-micro wrap-anywhere text-muted-foreground">{state.patch.name}</span>
                 </Row>
-                <Stack gap={1} className="px-2 py-2">
+                <Stack gap={1} className="max-h-48 overflow-y-auto overscroll-contain px-2 py-2">
                     {filteredPresets.length > 0 ? (
                         filteredPresets.map((preset) => {
                             const active = preset.patch.name === state.patch.name;
@@ -423,7 +388,10 @@ const PresetRail = ({
                                     className={`bacteria-window w-full px-3 py-2 text-left wrap-anywhere ${
                                         active ? 'border-[var(--color-accent-mint-bright)]/35' : ''
                                     }`}
-                                    onClick={() => selectBacteriaFactoryPreset(deviceId, preset.id)}
+                                    onClick={() => {
+                                        void selectBacteriaFactoryPreset(deviceId, preset.id);
+                                        onSelect();
+                                    }}
                                 >
                                     <span className="text-compact font-medium text-foreground">{preset.name}</span>
                                     <span className="text-micro uppercase tracking-[0.22em] text-muted-foreground">
@@ -443,13 +411,6 @@ const PresetRail = ({
                     )}
                 </Stack>
             </Stack>
-
-            <Grid cols={2} gap={2}>
-                <MetricCell label="Bands" value={`${state.patch.bandCount}`} />
-                <MetricCell label="Routing" value={state.patch.globalRouting.replace('-', '/')} />
-                <MetricCell label="Active FX" value={`${countEnabledEffects(activeBand)}`} />
-                <MetricCell label="Mix" value={formatValue(state.patch.mix * 100, '%')} />
-            </Grid>
         </Stack>
     );
 };
@@ -549,34 +510,6 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                         setGlobalParam(deviceId, `crossoverFreq${index + 1}` as NumericGlobalKey, freq)
                     }
                 />
-            </Stack>
-
-            <Stack gap={3} className="bacteria-window min-h-0 p-3">
-                <SectionHeader eyebrow="Input" title="Gain staging" description="Keep the organism fed, not flooded." />
-                <Row wrap gap={3}>
-                    <BacteriaInputGainKnob key={deviceId} deviceId={deviceId} committedValue={state.patch.inputGain} />
-                    <K
-                        deviceId={deviceId}
-                        v={state.patch.outputGain}
-                        k="outputGain"
-                        label="Output"
-                        min={GAIN_TRIM_DB.min}
-                        max={GAIN_TRIM_DB.max}
-                        step={0.5}
-                        def={0}
-                        unit="dB"
-                    />
-                    <K
-                        deviceId={deviceId}
-                        v={state.patch.mix}
-                        k="mix"
-                        label="Mix"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        def={1}
-                    />
-                </Row>
             </Stack>
         </Stack>
     </Grid>
@@ -1815,33 +1748,33 @@ const LabDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState }
     </Stack>
 );
 
-function renderHero(deviceId: string, state: BacteriaState): ReactElement {
-    if (state.uiLevel === 1) {
+function renderHero(deviceId: string, state: BacteriaState, task: Task): ReactElement {
+    if (task === 'Morph') {
         return <PlayHero deviceId={deviceId} state={state} />;
     }
-    if (state.uiLevel === 2) {
+    if (task === 'Bands') {
         return <ShapeHero deviceId={deviceId} state={state} />;
     }
-    if (state.uiLevel === 3) {
+    if (task === 'Split') {
         return <BuildHero deviceId={deviceId} state={state} />;
     }
-    if (state.uiLevel === 4) {
+    if (task === 'Route') {
         return <RouteHero state={state} />;
     }
     return <LabHero state={state} />;
 }
 
-function renderDeck(deviceId: string, state: BacteriaState): ReactElement {
-    if (state.uiLevel === 1) {
+function renderDeck(deviceId: string, state: BacteriaState, task: Task): ReactElement {
+    if (task === 'Morph') {
         return <PlayDeck deviceId={deviceId} state={state} />;
     }
-    if (state.uiLevel === 2) {
+    if (task === 'Bands') {
         return renderShapeControls(deviceId, state);
     }
-    if (state.uiLevel === 3) {
+    if (task === 'Split') {
         return <BuildDeck deviceId={deviceId} state={state} />;
     }
-    if (state.uiLevel === 4) {
+    if (task === 'Route') {
         return <RouteDeck deviceId={deviceId} state={state} />;
     }
     return <LabDeck deviceId={deviceId} state={state} />;
@@ -1869,113 +1802,150 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
     const [presetCategory, setPresetCategory] = useState('All');
     const [, startFilterTransition] = useTransition();
 
-    const activeLevel = getActiveLevel(state.uiLevel);
-    const activeBand = state.patch.bands[state.activeBand] ?? state.patch.bands[0]!;
+    const instanceId = useId();
+    const pickerId = `${instanceId}-picker`;
+    const [task, setTask] = useState<Task>('Morph');
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const searchRef = useRef<HTMLInputElement>(null);
     const moduleMeta = getModuleMeta(state.activeModule);
 
-    // Keep scrolled content within the faceplate so it cannot cover the Close hit target (#2311).
+    const closePicker = () => {
+        searchRef.current?.focus();
+        setPresetQuery('');
+        setPresetCategory('All');
+        setPickerOpen(false);
+    };
+
     const faceplate = (
-        <div
-            className="bacteria-faceplate isolate grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,2fr)] gap-2.5 p-2.5 @[36rem]/bacteria:grid-cols-[clamp(10rem,22%,15.5rem)_minmax(0,1fr)] @[36rem]/bacteria:grid-rows-1"
-            style={{ overflow: 'hidden' }}
+        <Stack
+            as="section"
+            aria-label="Bacteria controls"
+            tabIndex={0}
+            gap={2}
+            className="@container/bacteria-controls isolate h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0"
         >
-            <PresetRail
-                deviceId={deviceId}
-                state={state}
-                query={presetQuery}
-                category={presetCategory}
-                onQueryChange={(value) => {
-                    startFilterTransition(() => {
-                        setPresetQuery(value);
-                    });
-                }}
-                onCategoryChange={(value) => {
-                    startFilterTransition(() => {
-                        setPresetCategory(value);
-                    });
-                }}
-            />
-
-            <Stack
-                as="section"
-                aria-label="Bacteria controls"
-                tabIndex={0}
-                gap={2.5}
-                className="@container/bacteria-controls min-w-0 overflow-y-auto overscroll-contain [&>*]:shrink-0"
-            >
-                <Row as="header" gap={2.5} className="bacteria-window shrink-0 flex-wrap px-3 py-2">
-                    <Stack gap={1}>
-                        <div className="text-micro uppercase tracking-[0.28em] text-[var(--color-accent-mint)]">
-                            {activeLevel.eyebrow}
-                        </div>
-                        <div className="text-[13px] font-semibold text-foreground">Bacteria</div>
-                    </Stack>
-
-                    <Row wrap gap={1.5}>
-                        {LEVELS.map((level) => {
-                            const active = level.id === state.uiLevel;
-
-                            return (
-                                <BChip
-                                    key={level.id}
-                                    active={active}
-                                    title={level.description}
-                                    onClick={() => setBacteriaUiLevel(deviceId, level.id)}
-                                >
-                                    {level.label}
-                                </BChip>
-                            );
-                        })}
-                    </Row>
-
-                    {state.uiLevel >= 2 ? (
-                        <Row wrap gap={1}>
-                            {Array.from({ length: state.patch.bandCount }, (_, index) => (
-                                <BChip
-                                    key={index}
-                                    active={state.activeBand === index}
-                                    onClick={() => setBacteriaActiveBand(deviceId, index)}
-                                >
-                                    Band {index + 1}
-                                </BChip>
-                            ))}
-                        </Row>
-                    ) : null}
-
-                    <Row wrap gap={2} className="ml-auto">
-                        <DawPluginLed tone="mint">{moduleMeta.label}</DawPluginLed>
-                        <Stack align="end" className="text-right">
-                            <div className="text-micro uppercase tracking-[0.22em] text-muted-foreground">
-                                In {formatValue(state.inputDb, 'dB')} / Out {formatValue(state.outputDb, 'dB')}
-                            </div>
-                            <div className="text-dense text-muted-foreground">
-                                {countEnabledEffects(activeBand)} active effects in band {state.activeBand + 1}
-                            </div>
-                        </Stack>
-                        <BChip
-                            active={Boolean(state.patch.bypass)}
-                            onClick={() => setBacteriaParamWithAudio(deviceId, 'bypass', !state.patch.bypass)}
-                        >
-                            {state.patch.bypass ? 'Bypassed' : 'Live'}
-                        </BChip>
-                    </Row>
+            <header className="bacteria-window min-w-0 space-y-1 p-1.5">
+                <Row gap={1} className="min-w-0">
+                    <span className="shrink-0 text-compact font-semibold">Bacteria</span>
+                    <DawSearchInput
+                        ref={searchRef}
+                        id={`${instanceId}-search`}
+                        value={presetQuery}
+                        onChange={(value) => {
+                            setPickerOpen(true);
+                            setPresetQuery(value);
+                        }}
+                        onFocus={() => setPickerOpen(true)}
+                        onClick={() => setPickerOpen(true)}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Escape' && pickerOpen) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                setPresetQuery('');
+                                setPresetCategory('All');
+                                setPickerOpen(false);
+                            }
+                        }}
+                        placeholder="Search cultures"
+                        aria-label="Search Bacteria presets"
+                        aria-controls={pickerOpen ? pickerId : undefined}
+                        size="micro"
+                    />
+                    <BChip
+                        active={Boolean(state.patch.bypass)}
+                        onClick={() => setBacteriaParamWithAudio(deviceId, 'bypass', !state.patch.bypass)}
+                    >
+                        {state.patch.bypass ? 'Bypassed' : 'Live'}
+                    </BChip>
                 </Row>
-
-                <Grid gap={2.5} className="@[52rem]/bacteria-controls:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                    <section className="bacteria-window min-w-0">{renderHero(deviceId, state)}</section>
-                    <section className="bacteria-window min-w-0">{renderDeck(deviceId, state)}</section>
-                </Grid>
-
-                <Grid gap={2.5} className="grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))]">
-                    <MetricCell label="Input" value={formatValue(state.inputDb, 'dB')} />
-                    <MetricCell label="Output" value={formatValue(state.outputDb, 'dB')} />
-                    <MetricCell label="Latency" value={state.latency > 0 ? `${state.latency} smp` : '0 smp'} />
-                    <MetricCell label="Active band" value={`B${state.activeBand + 1}`} />
-                </Grid>
-                <BandMeters state={state} />
+                <div className="truncate text-micro text-muted-foreground">{state.patch.name}</div>
+                <div role="group" className="grid grid-cols-5 gap-1" aria-label="Bacteria tasks">
+                    {TASKS.map((entry) => (
+                        <BChip
+                            key={entry}
+                            size="xs"
+                            caps={false}
+                            className="min-w-0 px-1"
+                            active={task === entry}
+                            onClick={() => {
+                                setTask(entry);
+                                setPresetQuery('');
+                                setPresetCategory('All');
+                                setPickerOpen(false);
+                            }}
+                        >
+                            {entry}
+                        </BChip>
+                    ))}
+                </div>
+            </header>
+            <Row wrap gap={1}>
+                {Array.from({ length: state.patch.bandCount }, (_, index) => (
+                    <BChip
+                        key={index}
+                        active={state.activeBand === index}
+                        onClick={() => setBacteriaActiveBand(deviceId, index)}
+                    >
+                        Band {index + 1}
+                    </BChip>
+                ))}
+                <DawPluginLed tone="mint">{moduleMeta.label}</DawPluginLed>
+            </Row>
+            <Stack gap={1} className="bacteria-window min-h-0 p-2">
+                <Row wrap gap={3}>
+                    <BacteriaInputGainKnob key={deviceId} deviceId={deviceId} committedValue={state.patch.inputGain} />
+                    <K
+                        deviceId={deviceId}
+                        v={state.patch.outputGain}
+                        k="outputGain"
+                        label="Output"
+                        min={GAIN_TRIM_DB.min}
+                        max={GAIN_TRIM_DB.max}
+                        step={0.5}
+                        def={0}
+                        unit="dB"
+                    />
+                    <K
+                        deviceId={deviceId}
+                        v={state.patch.mix}
+                        k="mix"
+                        label="Mix"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        def={1}
+                    />
+                </Row>
             </Stack>
-        </div>
+            {pickerOpen ? (
+                <PresetRail
+                    deviceId={deviceId}
+                    state={state}
+                    query={presetQuery}
+                    category={presetCategory}
+                    onCategoryChange={(value) => startFilterTransition(() => setPresetCategory(value))}
+                    onSelect={closePicker}
+                    onDismiss={closePicker}
+                    pickerId={pickerId}
+                />
+            ) : null}
+            <Grid gap={2.5} className="@[52rem]/bacteria-controls:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+                <section className="bacteria-window min-w-0">{renderHero(deviceId, state, task)}</section>
+                <section className="bacteria-window min-w-0">{renderDeck(deviceId, state, task)}</section>
+            </Grid>
+            <Grid gap={2.5} className="grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))]">
+                <MetricCell label="Input" value={formatValue(state.inputDb, 'dB')} />
+                <MetricCell label="Output" value={formatValue(state.outputDb, 'dB')} />
+                <MetricCell label="Latency" value={state.latency > 0 ? `${state.latency} smp` : '0 smp'} />
+                <MetricCell label="Active band" value={`B${state.activeBand + 1}`} />
+            </Grid>
+            <BandMeters state={state} />
+        </Stack>
     );
 
-    return <div className="@container/bacteria h-full min-h-0">{faceplate}</div>;
+    return (
+        <div className="@container/bacteria bacteria-faceplate relative h-full min-h-0" style={{ overflow: 'hidden' }}>
+            {faceplate}
+        </div>
+    );
 };

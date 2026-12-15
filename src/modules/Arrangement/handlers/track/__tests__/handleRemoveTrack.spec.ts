@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
@@ -170,6 +171,7 @@ vi.mock('../../../stores/clipSatelliteState', () => ({
 describe('handleRemoveTrack', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('remove track handler test');
         removeCrdtDoc('root');
@@ -239,6 +241,7 @@ describe('handleRemoveTrack', () => {
                 '../../../useCases/removeTrack'
             );
             injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            fillAudioEngineToken();
             mocks.removeTrack.mockImplementation(actual.removeTrack);
             mocks.unloadPluginCarryingLiveState.mockResolvedValue(undefined);
             const track = TrackDummy.create({ id: 't1', devices: [hostedDevice()] });

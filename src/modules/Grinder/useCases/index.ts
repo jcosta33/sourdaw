@@ -16,3 +16,5 @@ export { applyRectifierHeavyRuntime } from './grinderParamBridge/applyRectifierH
 export { grinderFactoryPresetRuntimePort } from './grinderFactoryPresetRuntimePort';
 export { selectRectifierHeavyPreset } from './selectRectifierHeavyPreset';
 export { captureRectifierHeavyPreset } from './grinderParamBridge/captureRectifierHeavyPreset';
+
+export { grinderParameterPersistencePort } from './grinderParameterPersistencePort';

@@ -90,6 +90,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     setLoopEnabled: replayRoute,
     setMetronomeEnabled: replayRoute,
     restoreLoopRegion: replayRoute,
+    restoreTimeSignatureChanges: replayRoute,
     addClip: replayRoute,
     moveClip: replayRoute,
     restoreClipPlacement: replayRoute,

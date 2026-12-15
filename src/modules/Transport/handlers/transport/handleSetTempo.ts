@@ -1,6 +1,8 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerExecutionResult } from '#/utils/handlerContract';
+import { type AppAction, type HandlerExecutionResult, type HandlerValidationContext } from '#/utils/handlerContract';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { describeTempoRampRefusal } from '../../errors/TempoRampWriteError';
 import { assertTempoWriteBpm } from '../../useCases/assertTempoWriteBpm';
 import { markTempoProjectWrite } from '../../useCases/markTempoProjectWrite';
 import { setTempo } from '../../useCases/setTempo';
@@ -14,6 +16,15 @@ import {
     writeTempoEdit,
     tempoPrefixTarget,
 } from './tempoAudioSourceEdit';
+
+export const TEMPO_CAPTURE_BLOCKED_REASON = 'Stop Loop Station capture before changing tempo.';
+
+export function refuseTempoCapture(context?: HandlerValidationContext): HandlerExecutionResult {
+    if (context?.replaysRecordedHistory && context.executionMode !== 'isolated-preview') {
+        notifyUser(TEMPO_CAPTURE_BLOCKED_REASON, 'warning');
+    }
+    return { status: 'conflict', blocked: true, reason: TEMPO_CAPTURE_BLOCKED_REASON };
+}
 
 type SetTempoAction = Extract<AppAction, { type: 'setTempo' }>;
 
@@ -30,6 +41,67 @@ type SetTempoAction = Extract<AppAction, { type: 'setTempo' }>;
  */
 function buildTargetedAction(bpm: number, tempoChangeId: string | null, expectedBpm: number): SetTempoAction {
     return { type: 'setTempo', payload: { bpm, expectedBpm, tempoChangeId } };
+}
+
+function executeSetTempo(
+    alpha: SetTempoAction,
+    context?: HandlerValidationContext,
+    isCaptureActive: () => boolean = () => false
+): HandlerExecutionResult | void {
+    let status: 'written' | 'no-write';
+    let commitValidation: HandlerExecutionResult['commitValidation'];
+    const target = getTempoWriteTarget({ tempoChangeId: alpha.payload.tempoChangeId });
+    if (alpha.payload.expectedBpm !== undefined) {
+        const target = getTempoWriteTarget({ tempoChangeId: alpha.payload.tempoChangeId });
+        if (target?.writable !== true || target.tempo !== alpha.payload.expectedBpm) {
+            return { status: 'conflict' };
+        }
+    }
+    if (target?.writable) {
+        assertTempoWriteBpm(alpha.payload.bpm, target.tempoChangeId);
+        if (target.tempo !== alpha.payload.bpm && isCaptureActive()) {
+            return refuseTempoCapture(context);
+        }
+        const action = structuredClone(alpha);
+        if (!action.payload.audioSourcePromotion) {
+            materializeTempoAudioSources(action);
+        }
+        const replay = capturedTempoReplay(action, 'promote');
+        if (!replay) {
+            return { status: 'conflict' };
+        }
+        // Preview prepares its source capture here. Keep that canonical self
+        // in the ordered context without replacing a different caller entry.
+        let executionContext = context;
+        if (context && context.actions[context.actionIndex] === alpha) {
+            executionContext = {
+                ...context,
+                actions: context.actions.map((entry, index) => (index === context.actionIndex ? action : entry)),
+            };
+        }
+        const result = writeTempoEdit(replay.payload, executionContext);
+        if (result.status === 'conflict') {
+            return { status: 'conflict' };
+        }
+        commitValidation = result.commitValidation;
+        status = 'written';
+    } else {
+        status = setTempo({ bpm: alpha.payload.bpm, tempoChangeId: alpha.payload.tempoChangeId }).status;
+    }
+    if (status === 'no-write') {
+        // There was nothing to write to — no transport state, or a named
+        // change deleted since. Reporting it aborts the transaction and keeps
+        // a nothing-happened entry out of the undo stack. A *refused* write
+        // inside a ramp throws out of `setTempo` instead, so it reaches the
+        // caller rather than vanishing into the same silent abort.
+        return { status: 'no-write' };
+    }
+    return {
+        status: 'written',
+        commitValidation,
+        afterCommit: markTempoProjectWrite,
+        afterAmbiguousCommit: markTempoProjectWrite,
+    };
 }
 
 export const handleSetTempo = createHandler<'setTempo'>({
@@ -51,59 +123,9 @@ export const handleSetTempo = createHandler<'setTempo'>({
                 (replay !== null && tempoAudioSourcesApply(replay.payload, context)))
         );
     },
-    execute: (alpha, context): HandlerExecutionResult | void => {
-        let status: 'written' | 'no-write';
-        let commitValidation: HandlerExecutionResult['commitValidation'];
-        const target = getTempoWriteTarget({ tempoChangeId: alpha.payload.tempoChangeId });
-        if (alpha.payload.expectedBpm !== undefined) {
-            const target = getTempoWriteTarget({ tempoChangeId: alpha.payload.tempoChangeId });
-            if (target?.writable !== true || target.tempo !== alpha.payload.expectedBpm) {
-                return { status: 'conflict' };
-            }
-        }
-        if (target?.writable) {
-            assertTempoWriteBpm(alpha.payload.bpm, target.tempoChangeId);
-            const action = structuredClone(alpha);
-            if (!action.payload.audioSourcePromotion) {
-                materializeTempoAudioSources(action);
-            }
-            const replay = capturedTempoReplay(action, 'promote');
-            if (!replay) {
-                return { status: 'conflict' };
-            }
-            // Preview prepares its source capture here. Keep that canonical self
-            // in the ordered context without replacing a different caller entry.
-            let executionContext = context;
-            if (context && context.actions[context.actionIndex] === alpha) {
-                executionContext = {
-                    ...context,
-                    actions: context.actions.map((entry, index) => (index === context.actionIndex ? action : entry)),
-                };
-            }
-            const result = writeTempoEdit(replay.payload, executionContext);
-            if (result.status === 'conflict') {
-                return { status: 'conflict' };
-            }
-            commitValidation = result.commitValidation;
-            status = 'written';
-        } else {
-            status = setTempo({ bpm: alpha.payload.bpm, tempoChangeId: alpha.payload.tempoChangeId }).status;
-        }
-        if (status === 'no-write') {
-            // There was nothing to write to — no transport state, or a named
-            // change deleted since. Reporting it aborts the transaction and keeps
-            // a nothing-happened entry out of the undo stack. A *refused* write
-            // inside a ramp throws out of `setTempo` instead, so it reaches the
-            // caller rather than vanishing into the same silent abort.
-            return { status: 'no-write' };
-        }
-        return {
-            status: 'written',
-            commitValidation,
-            afterCommit: markTempoProjectWrite,
-            afterAmbiguousCommit: markTempoProjectWrite,
-        };
-    },
+    validationRefusalReason: (action, context) =>
+        tempoPrefixTarget(action, context)?.writable === false ? describeTempoRampRefusal(action.payload.bpm) : null,
+    execute: executeSetTempo,
     // Compare against the governing tempo, not `transport.tempo`: with a tempo
     // map the base tempo is inert, so comparing against it would call a real
     // edit a no-op (and treat a real no-op as an edit).
@@ -148,3 +170,10 @@ export const handleSetTempo = createHandler<'setTempo'>({
     },
     undoable: true,
 });
+
+export function createSetTempoHandler(isCaptureActive: () => boolean): typeof handleSetTempo {
+    return {
+        ...handleSetTempo,
+        execute: (action, context) => executeSetTempo(action, context, isCaptureActive),
+    };
+}

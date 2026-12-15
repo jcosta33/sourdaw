@@ -36,7 +36,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
             return mockTrackStoreValue.value;
         },
     },
-    persistDeviceParam: mockPersistDeviceParam,
     resolveEligibleDeviceWriteTarget: mockResolveDeviceTarget,
 }));
 
@@ -57,9 +56,11 @@ vi.mock('../../stores/glutenStore', () => ({
 import { DEFAULT_PATCH } from '../../models/GlutenPatch';
 import { loadGlutenPatchWithAudio } from '../glutenParamBridge/loadGlutenPatchWithAudio';
 import { setGlutenParamWithAudio } from '../glutenParamBridge/setGlutenParamWithAudio';
+import { glutenParameterPersistencePort } from '../glutenParameterPersistencePort';
 
 describe('glutenParamBridge', () => {
     beforeEach(() => {
+        glutenParameterPersistencePort.configure(mockPersistDeviceParam);
         Container.clear();
         vi.clearAllMocks();
         mockResolveDeviceTarget.mockImplementation((deviceId: string) => {

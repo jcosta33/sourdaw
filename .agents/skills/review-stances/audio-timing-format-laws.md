@@ -178,3 +178,10 @@ arrival frame behind an unrelated note-on`). Running expression immediately inst
     take the return the format SDK's own base class gives by default and drive a fixture returning exactly
     it; the host must treat that answer the way the SDK documents it. Narrowing acceptance to `kResultOk`
     must fail the processed-block case in `vst3_hosting.rs`.
+17. **An existing post-fader send level edit must reach the rolling native graph (#5188, MIX-3772 AC-002).**
+    The native bus-source send review exercised startup, scheduled automation, latency and routing, missing the
+    ordinary send control during playback. Begin with an installed native send at a settled nonzero level and
+    isolate its return. Commit zero through the Inspector while rolling. Require native application, a live
+    upstream source and a silent return on the same roll. Restore the original level and require the return to
+    recover. With a send lane active, the scheduled curve keeps control. Base level edits require the installed
+    edge and tap. Separate level and batch evidence from phase, PCM and transition behavior.

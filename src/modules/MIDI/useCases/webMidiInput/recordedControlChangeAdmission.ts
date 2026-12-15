@@ -2,11 +2,7 @@ import { isControllerCc, MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiContr
 import { MPE_SLIDE_CC } from '../../models/WebMidiTypes';
 
 import { isCapturedByMidiLearn, type MidiLearnSnapshot } from './isCapturedByMidiLearn';
-
-/** Whether a learned mapping owns the controller, matching what `applyMidiMappings` dispatches to. */
-function hasMidiMapping(learnState: MidiLearnSnapshot, channel: number, cc: number): boolean {
-    return learnState?.mappings.some((mapping) => mapping.channel === channel && mapping.cc === cc) === true;
-}
+import { isOwnedByMidiMapping } from './isOwnedByMidiMapping';
 
 type RecordedControlChangeAdmissionInput = {
     learnState: MidiLearnSnapshot;
@@ -43,7 +39,7 @@ export function admitsRecordedControlChange({
     if (isCapturedByMidiLearn(learnState) || !isControllerCc(cc)) {
         return false;
     }
-    if (!consumed && hasMidiMapping(learnState, channel, resolvedCc)) {
+    if (!consumed && isOwnedByMidiMapping(learnState, channel, resolvedCc)) {
         return false;
     }
     return !(mpeEnabled && cc === MPE_SLIDE_CC && channel >= MPE_FIRST_MEMBER_CHANNEL);

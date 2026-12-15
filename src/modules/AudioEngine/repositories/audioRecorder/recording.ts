@@ -16,17 +16,14 @@
  * the first call to startAudioRecording.
  */
 
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
-import {
-    isRecordingSampleCount,
-    readRecordingPublication,
-    RECORDING_RING_CONTROL_INTS,
-} from '../../models/RecordingRingProtocol';
+import { isRecordingSampleCount, readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
+import { AudioEngineToken } from '../../stores/audioEngineToken';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
-import { audioEngine } from '../createWebAudioEngine';
 
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
@@ -49,24 +46,26 @@ import { waitForRecordingSessions } from './waitForRecordingSessions';
 export { audioRecordingStore };
 export type { AudioRecordingState } from '../../stores/audioRecordingStore';
 
+type CaptureClockObserver = ((
+    readStart: () =>
+        | { status: 'pending' | 'retry' | 'unavailable' }
+        | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number }
+) => void) & { readonly hasBrowserStopClock?: () => boolean };
+
 type StartAudioRecording = (
     trackId: string,
     onTerminal: RecordingTerminalCallback,
     inputId?: string | null,
-    onCaptureClock?: (
-        readStart: () =>
-            | { status: 'pending' | 'retry' | 'unavailable' }
-            | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number }
-    ) => void
+    onCaptureClock?: CaptureClockObserver
 ) => Promise<boolean>;
 
-export const startAudioRecording: StartAudioRecording = inject({ audioEngine, logger })(
+export const startAudioRecording: StartAudioRecording = inject({ audioEngine: AudioEngineToken, logger })(
     ({ audioEngine, logger }) =>
         async function startAudioRecording(
             trackId: string,
             onTerminal: RecordingTerminalCallback,
             inputId: string | null = null,
-            onCaptureClock?: Parameters<StartAudioRecording>[3]
+            onCaptureClock?: CaptureClockObserver
         ): Promise<boolean> {
             // One-time maintenance on the repository's first use: temp files a
             // crashed previous run left behind have no session to settle them.
@@ -105,6 +104,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
                     mediaStream = null;
                     return false;
                 }
+                const hasBrowserStopClock = onCaptureClock?.hasBrowserStopClock;
                 const ctx = audioEngine.context;
                 sourceNode = ctx.createMediaStreamSource(mediaStream);
 
@@ -125,7 +125,9 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
                     channelCountMode: 'explicit',
                     channelInterpretation: 'discrete',
                 });
-                recordingNode.port.postMessage({ type: 'init', sab });
+                recordingNode.port.postMessage(
+                    hasBrowserStopClock ? { type: 'init', sab, trackStopPrefix: true } : { type: 'init', sab }
+                );
                 sourceNode.connect(recordingNode);
 
                 // ── OPFS Worker ──────────────────────────────────────────────────────
@@ -153,6 +155,9 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
                     producerStopFrameCount: null,
                     tempFile,
                 };
+                if (hasBrowserStopClock) {
+                    session.manualStop = { context: ctx, hasBrowserClock: hasBrowserStopClock };
+                }
                 registeredSession = session;
                 activeSessions.set(trackId, session);
                 const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
@@ -179,7 +184,13 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
                 });
 
                 readyRecordingNode.port.onmessage = ({ data }: MessageEvent): void => {
-                    const msg = data as { type?: string; publishedSampleCount?: number };
+                    const msg = data as {
+                        type?: string;
+                        publishedSampleCount?: number;
+                        prefixEndFrame?: unknown;
+                        prefixFrameCount?: unknown;
+                        sampleZeroContextFrame?: unknown;
+                    };
                     if (
                         msg.type !== 'stopped' ||
                         activeSessions.get(trackId) !== session ||
@@ -193,7 +204,20 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
                         settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
                         return;
                     }
+                    const manualStop = session.manualStop;
+                    const publication = readRecordingPublication(control);
+                    if (manualStop?.requestedFrame !== undefined) {
+                        if (!recordStopPrefix(manualStop, msg, publication, publishedSampleCount)) {
+                            settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
+                            return;
+                        }
+                    }
                     session.producerStopFrameCount = publishedSampleCount;
+                    if (publication.status === 'stable' && publication.correctedQuanta > 0) {
+                        logger.info(
+                            `Recording on track ${trackId} dated ${publication.correctedQuanta} render quanta past a stale worklet currentFrame`
+                        );
+                    }
                     readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
                     cleanupNodesForRecordingSession(session);
                 };
@@ -257,6 +281,31 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+function recordStopPrefix(
+    manualStop: NonNullable<RecordingSession['manualStop']>,
+    msg: { prefixEndFrame?: unknown; prefixFrameCount?: unknown; sampleZeroContextFrame?: unknown },
+    publication: ReturnType<typeof readRecordingPublication>,
+    publishedSampleCount: number
+): boolean {
+    const { prefixEndFrame, prefixFrameCount, sampleZeroContextFrame } = msg;
+    const requestedFrame = manualStop.requestedFrame;
+    if (
+        requestedFrame === undefined ||
+        publication.status !== 'stable' ||
+        publication.sampleCount !== publishedSampleCount ||
+        prefixEndFrame !== requestedFrame ||
+        typeof prefixFrameCount !== 'number' ||
+        !isRecordingSampleCount(prefixFrameCount) ||
+        prefixFrameCount > publishedSampleCount ||
+        sampleZeroContextFrame !== publication.sampleZeroContextFrame ||
+        prefixFrameCount > Math.max(0, requestedFrame - (publication.sampleZeroContextFrame ?? requestedFrame))
+    ) {
+        return false;
+    }
+    manualStop.prefix = { frameCount: prefixFrameCount, sampleZeroContextFrame: publication.sampleZeroContextFrame };
+    return true;
+}
+
 type FinalizedRecordingReceipt = {
     frameCount?: unknown;
     channelCount?: unknown;
@@ -312,16 +361,40 @@ async function readAndDeliver(
         settleRecordingSession(session, { kind: 'failed', reason: 'empty-wav' });
         return;
     }
-    if (!isFinalizedRecording(receipt, session)) {
+    const prefix = session.manualStop?.prefix;
+    if (
+        !isFinalizedRecording(receipt, session) ||
+        (prefix && receipt.sampleZeroContextFrame !== prefix.sampleZeroContextFrame)
+    ) {
         settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
         return;
     }
 
+    await deliverValidatedRecording(session, { receipt, prefix }, ctx, ownsSession);
+}
+
+async function deliverValidatedRecording(
+    session: RecordingSession,
+    { receipt, prefix }: { receipt: FinalizedRecording; prefix: NonNullable<RecordingSession['manualStop']>['prefix'] },
+    ctx: AudioContext,
+    ownsSession: () => boolean
+): Promise<void> {
+    const { trackId } = session;
     try {
-        const buffer = await readRecordingPcm(session, receipt, ctx, ownsSession);
-        if (buffer && ownsSession()) {
+        const buffer = await readRecordingPcm(
+            session,
+            { ...receipt, prefixFrames: prefix?.frameCount },
+            ctx,
+            ownsSession
+        );
+        if (!ownsSession()) {
+            return;
+        }
+        if (buffer) {
             const { sampleZeroContextFrame, sampleRate } = receipt;
             settleRecordingSession(session, { kind: 'completed', buffer, sampleZeroContextFrame, sampleRate });
+        } else if (prefix?.frameCount === 0) {
+            settleRecordingSession(session, { kind: 'failed', reason: 'empty-wav' });
         }
     } catch (error) {
         if (ownsSession()) {

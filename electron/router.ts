@@ -12,8 +12,7 @@
  * a router that re-validated would be a second, drifting definition of every
  * command's arguments.
  *
- * Two transport adaptations are the only things it does to a payload, and
- * neither reads a field:
+ * The transport adaptations do not read renderer payload fields:
  *
  * - A `Uint8Array` argument becomes a Node `Buffer`, because napi-rs's `Buffer`
  *   parameter rejects a plain typed array. Structured clone carries bytes as
@@ -21,9 +20,12 @@
  *   would fail at the addon boundary with a type error.
  * - A stream id supplied beside the arguments becomes an extra trailing
  *   argument, which is where every streaming command declares its emitter.
+ * - Hosted activation and state restore prepend the window and document read
+ *   from the sending frame by the main process.
  */
-import { addonMethodName, commandChannel, EXPOSED_COMMANDS } from './commands.js';
+import { addonMethodName, commandChannel, EXPOSED_COMMANDS, HOSTED_DOCUMENT_COMMANDS } from './commands.js';
 
+import type { HostedDocumentAdmission, HostedFrame } from './hostedPluginDocument.js';
 import type { NativeHost } from './native.js';
 
 /**
@@ -36,7 +38,7 @@ import type { NativeHost } from './native.js';
  * trace instead of the origin refusal the caller can act on.
  */
 export type SenderFrameCarrier = {
-    readonly senderFrame?: { readonly url?: string } | null;
+    readonly senderFrame?: ({ readonly url?: string } & Partial<HostedFrame>) | null;
     /**
      * The sending web contents, untyped here so the router stays Electron-free.
      * Only the channels that act on the sender's own window read it.
@@ -153,6 +155,7 @@ export type RegisterCommandRouterInput = {
     readonly commands?: readonly string[];
     /** Optional admission gate; quit closes plugin runtime commands before shutdown. */
     readonly acceptsCommand?: (command: string) => boolean;
+    readonly captureHostedDocument?: (event: SenderFrameCarrier) => HostedDocumentAdmission | undefined;
     /**
      * Optional settlement observation, for main-process policy that follows
      * command lifecycle — the power-save blocker over the native engine is the
@@ -171,6 +174,7 @@ export const registerCommandRouter = ({
     createStream,
     commands = EXPOSED_COMMANDS,
     acceptsCommand,
+    captureHostedDocument,
     observeSettlement,
 }: RegisterCommandRouterInput): void => {
     for (const command of commands) {
@@ -179,7 +183,7 @@ export const registerCommandRouter = ({
         // The origin guard runs first, before anything touches the payload: a
         // frame that is not the app has no business reaching a native command,
         // whichever command it named.
-        const handler = withTrustedSender(command, isTrustedFrameUrl, async (args, streamId) => {
+        const handler = withTrustedSenderEvent(command, isTrustedFrameUrl, async (event, args, streamId) => {
             // The settlement observation wraps the body rather than living in
             // it: a frame the origin guard refuses never happened as far as
             // shell policy is concerned, and a thrown observation must not be
@@ -207,6 +211,27 @@ export const registerCommandRouter = ({
             }
 
             const callArguments = toNativeArguments(args);
+            if (HOSTED_DOCUMENT_COMMANDS.has(command)) {
+                const admission = captureHostedDocument?.(event);
+                try {
+                    if (admission === undefined || streamId !== undefined) {
+                        throw new Error(`${command} rejected: no current hosted plugin document`);
+                    }
+                    const result: unknown = await Reflect.apply(implementation, host, [
+                        admission.windowId,
+                        admission.documentId,
+                        ...callArguments,
+                    ]);
+                    if (!admission.isCurrent()) {
+                        throw new Error(`${command} rejected: the hosted plugin document changed`);
+                    }
+                    observe('fulfilled');
+                    return result;
+                } catch (error) {
+                    observe('rejected');
+                    throw error;
+                }
+            }
             if (streamId === undefined) {
                 try {
                     const plain: unknown = await Reflect.apply(implementation, host, callArguments);

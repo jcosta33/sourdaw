@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { createDefaultToasterDeviceState } from '../../useCases/createDefaultToasterDeviceState';
 import { createDefaultKit } from '../ToasterKit';
 import { fromToasterKitState, toToasterKitState, TOASTER_KIT_STATE_VERSION } from '../ToasterKitState';
 
@@ -11,6 +12,51 @@ import { fromToasterKitState, toToasterKitState, TOASTER_KIT_STATE_VERSION } fro
  * directly and a missing pad or pattern is a crash rather than a wrong sound.
  */
 describe('toasterKitState codec', () => {
+    it('round-trips the authored default without opting older or partial chunks in', () => {
+        const created = createDefaultToasterDeviceState();
+        const authored = fromToasterKitState(created);
+        expect(authored.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
+        expect(
+            authored.pads
+                .filter((pad) => Object.hasOwn(pad.engineParams, 'cymbal_articulation'))
+                .map((pad) => [pad.id, pad.engineParams.cymbal_articulation])
+        ).toEqual([
+            [9, 2],
+            [10, 1],
+        ]);
+        expect(authored.modalVoicing).toBe('named');
+        expect(authored.percussionShaping).toBe(true);
+        expect(authored.pads[13]?.engineParams.hand_percussion_articulation).toBe(4);
+        expect(authored).not.toHaveProperty('circuitCrunch');
+        expect(toToasterKitState(authored)).toEqual(created);
+
+        const legacyPad = { engineType: 'kick-808', tune: -5 };
+        for (const chunk of [
+            undefined,
+            { version: 1, data: { kit: {} } },
+            { version: 1, data: { kit: { name: 'Plain Bread', masterGain: 1 } } },
+            { version: 1, data: { kit: { pads: [null] } } },
+            { version: 1, data: { kit: { pads: [legacyPad] } } },
+            { version: 1, data: { kit: { pads: [{ ...legacyPad, engineParams: { resonator_tuning: '1' } }] } } },
+        ]) {
+            const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
+            expect(reopened.masterGain).toBe(1);
+            expect(reopened).not.toHaveProperty('modalVoicing');
+            expect(reopened).not.toHaveProperty('percussionShaping');
+            expect(reopened).not.toHaveProperty('circuitCrunch');
+            expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
+            expect(reopened.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
+            expect(reopened.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'hand_percussion_articulation'))).toBe(
+                true
+            );
+        }
+        const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
+        expect(legacy.pads[0]?.tune).toBe(-5);
+        const reopened = fromToasterKitState(toToasterKitState(legacy));
+        expect(reopened.pads[0]?.tune).toBe(-5);
+        expect(reopened.pads[0]?.volume).toBe(0.8);
+    });
+
     it('restores the B pattern and morph controls while accepting older payloads without morph', () => {
         const kit = createDefaultKit();
         const b = structuredClone(kit.patterns[0]!);
@@ -60,6 +106,97 @@ describe('toasterKitState codec', () => {
         expect(restored.patterns[0]?.tracks[3]?.steps[5]?.active).toBe(true);
         expect(restored.patterns[0]?.tracks[3]?.steps[5]?.condition).toBe('fill');
         expect(restored.patterns[0]?.tracks[3]?.steps[4]?.active).toBe(false);
+    });
+
+    it('preserves the explicit fresh-insert choice and keeps an absent or unknown value legacy on re-save', () => {
+        const fresh = createDefaultToasterDeviceState();
+        expect(fresh.version).toBe(TOASTER_KIT_STATE_VERSION);
+        expect(fromToasterKitState(fresh).voiceCalibration).toBe('balanced');
+        const old = toToasterKitState(createDefaultKit());
+        expect(toToasterKitState(fromToasterKitState(old)).data.kit).not.toHaveProperty('voiceCalibration');
+        expect(fromToasterKitState(undefined)).not.toHaveProperty('voiceCalibration');
+        const unknown = { version: old.version, data: { kit: { voiceCalibration: 'another-mode' } } };
+        expect(toToasterKitState(fromToasterKitState(unknown)).data.kit).not.toHaveProperty('voiceCalibration');
+    });
+
+    it('calibrates Plain Bread accents only when authoring a new kit', () => {
+        const fresh = fromToasterKitState(createDefaultToasterDeviceState());
+        expect(fresh.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.475, 0.641, 0.514, 0.514, 0.589, 0.641]);
+        expect(fresh.pads.slice(6, 14).map((pad) => pad.volume)).toEqual(Array(8).fill(0.8));
+        expect(fresh.pads[14]?.name).toBe('FM Block');
+        expect(fresh.pads[14]?.volume).toBeCloseTo(0.12, 10);
+        expect(fresh.pads[15]?.name).toBe('FM Bell');
+        expect(fresh.pads[15]?.volume).toBeCloseTo(0.208, 10);
+        expect(fromToasterKitState(undefined).pads[0]?.volume).toBe(0.8);
+        expect(
+            fromToasterKitState(undefined)
+                .pads.slice(14)
+                .map((pad) => pad.volume)
+        ).toEqual([0.8, 0.8]);
+
+        const old = fromToasterKitState({
+            version: 1,
+            data: { kit: { name: 'Plain Bread', masterGain: 1, pads: [{ volume: 0.74 }] } },
+        });
+        const restored = fromToasterKitState(toToasterKitState(old));
+        expect(restored.masterGain).toBe(1);
+        expect(restored.pads.slice(14).map((pad) => pad.volume)).toEqual([0.8, 0.8]);
+        expect(restored.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([0.74, 0.8, 0.8, 0.8, 0.8, 0.8]);
+    });
+
+    it('round-trips named modal voicing and preserves its absence on re-save for legacy pads and locks', () => {
+        const kit = fromToasterKitState(createDefaultToasterDeviceState());
+        kit.pads[0]!.engineType = 'modal-bongo';
+        kit.patterns[0]!.tracks[0]!.steps[0]!.soundLock = 'modal-metal';
+        const named = toToasterKitState(kit);
+        const restored = fromToasterKitState(named);
+        expect(restored.modalVoicing).toBe('named');
+        expect(toToasterKitState(restored)).toStrictEqual(named);
+
+        delete kit.modalVoicing;
+        const legacy = toToasterKitState(kit);
+        const restoredLegacy = fromToasterKitState(legacy);
+        expect(restoredLegacy).not.toHaveProperty('modalVoicing');
+        expect(restoredLegacy.pads[0]?.engineType).toBe('modal-bongo');
+        expect(restoredLegacy.patterns[0]?.tracks[0]?.steps[0]?.soundLock).toBe('modal-metal');
+        expect(toToasterKitState(restoredLegacy)).toStrictEqual(legacy);
+
+        restoredLegacy.pads[0]!.decay = 0.25;
+        const edited = fromToasterKitState(toToasterKitState(restoredLegacy));
+        expect(edited).not.toHaveProperty('modalVoicing');
+        expect(edited.pads[0]?.decay).toBe(0.25);
+    });
+
+    it.each([true, 1, null, 'future-mode'])('ignores a modal voicing marker of %j', (marker) => {
+        const chunk = toToasterKitState(createDefaultKit());
+        (chunk.data.kit as Record<string, unknown>).modalVoicing = marker;
+        expect(fromToasterKitState(chunk)).not.toHaveProperty('modalVoicing');
+    });
+
+    it.each([false, 1, null, 'true'])('keeps a percussion shaping marker of %j in legacy mode', (marker) => {
+        const chunk = createDefaultToasterDeviceState();
+        (chunk.data.kit as Record<string, unknown>).percussionShaping = marker;
+        const restored = fromToasterKitState(chunk);
+        expect(restored).not.toHaveProperty('percussionShaping');
+        expect(restored.modalVoicing).toBe('named');
+    });
+
+    it('writes detached JSON wire values while retaining extra kit fields', () => {
+        const extension = {
+            omitted: undefined,
+            nested: { kept: 3, nonFinite: Number.NaN },
+            samples: [Number.POSITIVE_INFINITY, undefined, -0],
+        };
+        const kit = { ...createDefaultKit(), extension };
+        const encoded = toToasterKitState(kit).data.kit;
+
+        extension.nested.kept = 5;
+
+        expect(encoded).toHaveProperty('extension', {
+            nested: { kept: 3, nonFinite: null },
+            samples: [null, null, 0],
+        });
+        expect(encoded).not.toHaveProperty('extension.omitted');
     });
 
     it('stamps the envelope version so a later reader can identify the payload', () => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
@@ -55,6 +56,7 @@ async function reopenFromNamedProjectJson(): Promise<void> {
 
 describe('MIDI Learn mappings across a named-project reopen', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         registerProjectLifecycle();
         registerSupportingServicePorts();
         midiLearnStore.set(EMPTY_MIDI_LEARN);

@@ -24,6 +24,7 @@ import { nativeInsertIndex } from './nativeChainIndex';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { notifyDeferredChainChange } from './notifyDeferredChainChange';
 import { projectDeviceForNativeBody } from './projectDeviceForNativeBody';
+import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readNativeChain } from './readNativeChain';
 import { recordNativeChains } from './recordNativeChains';
 import { requestNativeLiveAutomationWriterRearm } from './requestNativeLiveAutomationWriterRearm';
@@ -32,6 +33,7 @@ import { requestNativeLiveMidiWriterRearm } from './requestNativeLiveMidiWriterR
 export type NativeLiveGraphSessionSpliceInput = Readonly<{
     /** The external plugin instance the engine has taken. */
     instanceId: string;
+    ownership?: { isCurrent: () => boolean; trackId: string; deviceId: string; pluginId: string };
 }>;
 
 export type NativeLiveGraphSessionSpliceResult =
@@ -51,6 +53,19 @@ function findDeviceHolding(instanceId: string): PlacedDevice | undefined {
     return undefined;
 }
 
+function matchesAttachedPlacement(input: NativeLiveGraphSessionSpliceInput, placed: PlacedDevice): boolean {
+    const ownership = input.ownership;
+    if (!ownership) {
+        return true;
+    }
+    return (
+        placed.track.id === ownership.trackId &&
+        placed.device.id === ownership.deviceId &&
+        placed.device.externalPluginId === ownership.pluginId &&
+        readAttachedEngineInstanceIds().has(input.instanceId)
+    );
+}
+
 /**
  * Splice one attached instance into its strip's chain.
  *
@@ -62,6 +77,9 @@ export function nativeLiveGraphSessionSplice(
     input: NativeLiveGraphSessionSpliceInput
 ): Promise<NativeLiveGraphSessionSpliceResult> {
     return queueOnNativeLiveGraphSession(async (): Promise<NativeLiveGraphSessionSpliceResult> => {
+        if (input.ownership && !input.ownership.isCurrent()) {
+            return { outcome: 'skipped', reason: 'session superseded' };
+        }
         const backend = nativeLiveGraphSession.backend;
         if (!backend) {
             return { outcome: 'skipped', reason: 'no session' };
@@ -72,6 +90,9 @@ export function nativeLiveGraphSessionSplice(
         const placed = findDeviceHolding(input.instanceId);
         if (!placed) {
             return { outcome: 'skipped', reason: 'no device holds this instance' };
+        }
+        if (!matchesAttachedPlacement(input, placed)) {
+            return { outcome: 'skipped', reason: 'attachment or placement changed' };
         }
         const nativeChain = readNativeChain(placed.track.id);
         if (!nativeChain) {

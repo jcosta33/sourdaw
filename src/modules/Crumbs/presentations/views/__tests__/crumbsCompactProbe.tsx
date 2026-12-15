@@ -2,26 +2,30 @@ import { createRoot } from 'react-dom/client';
 
 import '#/styles/main.css';
 
+import { type SampleMeta } from '../../../models/CrumbsTypes';
 import { crumbsStore, defaultCrumbsState } from '../../../stores/crumbsStore';
 import { CrumbsPanel } from '../CrumbsPanel';
 
 const deviceId = 'compact-probe';
+const empty = new URLSearchParams(window.location.search).has('empty');
 const fileName = `${'W'.repeat(96)}.wav`;
+const loadedSample: SampleMeta = {
+    sampleId: 1,
+    sampleRate: 48000,
+    channels: 1,
+    frameCount: 48000,
+    durationSecs: 1,
+    detectedRoot: null,
+    detectedBpm: null,
+    category: 'percussive',
+    filePath: `/samples/${fileName}`,
+    fileName,
+};
+
 crumbsStore.set({
     [deviceId]: {
         ...defaultCrumbsState,
-        activeSample: {
-            sampleId: 1,
-            sampleRate: 48000,
-            channels: 1,
-            frameCount: 48000,
-            durationSecs: 1,
-            detectedRoot: null,
-            detectedBpm: null,
-            category: 'percussive',
-            filePath: `/samples/${fileName}`,
-            fileName,
-        },
+        activeSample: empty ? null : loadedSample,
     },
 });
 

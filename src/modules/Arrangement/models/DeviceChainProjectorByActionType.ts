@@ -82,6 +82,7 @@ export const deviceChainProjectorByActionType: {
     setLoopEnabled: null,
     setMetronomeEnabled: null,
     restoreLoopRegion: null,
+    restoreTimeSignatureChanges: null,
     addClip: null,
     moveClip: null,
     restoreClipPlacement: null,

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as renderTestingLibrary, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
@@ -7,6 +7,9 @@ import { toBpm } from '../../../models/LibraryTypes';
 import { embeddingStore, setEmbedding } from '../../../stores/embeddingStore';
 import { libraryStore, setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
 import { LibraryBrowser } from '../LibraryBrowser';
+import { LibrarySourceBpmDraftsProvider } from '../LibrarySourceBpmDrafts';
+
+const render = (ui: React.ReactElement) => renderTestingLibrary(ui, { wrapper: LibrarySourceBpmDraftsProvider });
 
 type Preview = React.ComponentProps<typeof LibraryBrowser>['preview'];
 
@@ -61,7 +64,10 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: { subscribeCueAvailability: () => () => {}, getCueAvailability: () => mocks.cueAvailability },
+    readAudioEngine: () => ({
+        subscribeCueAvailability: () => () => {},
+        getCueAvailability: () => mocks.cueAvailability,
+    }),
     cacheAudioBuffer: vi.fn(),
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
@@ -279,6 +285,39 @@ describe('LibraryBrowser', () => {
         fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
         fireEvent.click(screen.getByRole('button', { name: 'Play Second' }));
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
+    });
+
+    it('keeps explicit drafts for the same record and discards them after replacement', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        const sample = state.samples[0]!;
+        sample.analysis = { bpm: toBpm(120) };
+        sample.sync = { ...sample.sync, mtimeMs: 1 };
+        mocks.libraryState = state;
+        const { rerender } = render(<LibraryBrowser preview={mocks.preview} />);
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        const bpm = screen.getByRole('spinbutton', { name: 'Source BPM' });
+        expect(bpm).toHaveValue(120);
+        fireEvent.change(bpm, { target: { value: '' } });
+        state.samples[0] = { ...sample, favorite: true };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(null);
+        fireEvent.change(bpm, { target: { value: '401' } });
+        state.samples[0] = { ...sample, favorite: true };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(401);
+        expect(bpm).toHaveAccessibleDescription(/Source BPM is invalid/);
+        state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 2 } };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(120);
+        state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 1 } };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(120);
     });
 
     it('describes each focused candidate before Sync playback and keeps BPM specific to it', () => {

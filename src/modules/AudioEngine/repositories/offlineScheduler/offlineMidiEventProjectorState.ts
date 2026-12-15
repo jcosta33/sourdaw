@@ -124,6 +124,7 @@ export type OfflineChannelBendProjector = (input: {
     beat: number;
     frame: number;
     recordedBeat: number;
+    replayedAtLoopRestart?: true;
     value: number;
     rangeSemitones: number;
     channel: number;

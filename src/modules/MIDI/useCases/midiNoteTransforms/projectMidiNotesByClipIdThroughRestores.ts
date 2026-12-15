@@ -3,7 +3,9 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { type MidiNotesSnapshot } from '../../events/midiAppActions';
 import { type MidiNote } from '../../models/MidiNote';
 import { midiStore } from '../../stores/midiStore';
+import { humanizeMidiNotes } from '../../transformers/humanizeMidiNotes';
 import { isMidiNoteSnapshot } from '../../transformers/isMidiNoteSnapshot';
+import { mapMidiVelocitiesByCurve } from '../../transformers/mapMidiVelocitiesByCurve';
 
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 
@@ -40,6 +42,25 @@ function projectNotes(
     } else if (projected?.present === false) {
         delete notesByClipId[clipId];
     }
+}
+
+function projectScaleVelocities(action: ActionOf<'scaleVelocities'>, notesByClipId: Record<string, MidiNote[]>): void {
+    const notes = notesByClipId[action.payload.clipId];
+    if (!notes) {
+        return;
+    }
+    const { curve, minVelocity = 1, maxVelocity = 127 } = action.payload;
+    notesByClipId[action.payload.clipId] = mapMidiVelocitiesByCurve({ notes, curve, minVelocity, maxVelocity });
+}
+
+/** A humanize whose seed is not yet minted draws unpredictably, so it projects no change; its describe mints the seed first. */
+function projectHumanizeNotes(action: ActionOf<'humanizeNotes'>, notesByClipId: Record<string, MidiNote[]>): void {
+    const notes = notesByClipId[action.payload.clipId];
+    const { amount, velocityAmount = amount, seed } = action.payload;
+    if (!notes || seed === undefined) {
+        return;
+    }
+    notesByClipId[action.payload.clipId] = humanizeMidiNotes(notes, amount, velocityAmount, seed);
 }
 
 function projectRestoreTrack(action: ActionOf<'restoreTrack'>, notesByClipId: Record<string, MidiNote[]>): void {
@@ -110,6 +131,7 @@ const notesProjectionByActionType: {
     setLoopEnabled: noNotesProjection,
     setMetronomeEnabled: noNotesProjection,
     restoreLoopRegion: noNotesProjection,
+    restoreTimeSignatureChanges: noNotesProjection,
     addClip: noNotesProjection,
     moveClip: noNotesProjection,
     restoreClipPlacement: noNotesProjection,
@@ -210,10 +232,10 @@ const notesProjectionByActionType: {
     restoreMidiClipNotes: projectNotes,
     quantizeNoteLengths: noNotesProjection,
     transposeNotes: noNotesProjection,
-    humanizeNotes: noNotesProjection,
+    humanizeNotes: projectHumanizeNotes,
     invertNotes: noNotesProjection,
     retrogradeNotes: noNotesProjection,
-    scaleVelocities: noNotesProjection,
+    scaleVelocities: projectScaleVelocities,
     scaleAllVelocities: noNotesProjection,
     setAllVelocities: noNotesProjection,
     setTrackGain: noNotesProjection,

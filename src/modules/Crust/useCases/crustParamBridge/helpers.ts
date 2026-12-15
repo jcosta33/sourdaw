@@ -1,12 +1,9 @@
-import {
-    trackStore,
-    type Track,
-    persistDeviceParam,
-    resolveEligibleDeviceWriteTarget,
-} from '#/modules/Arrangement/stores';
+import { trackStore, type Track, resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { createFindDeviceRef, type DeviceRef, type GetAllTracksFn } from '#/utils/createFindDeviceRef';
 import { createRafBatcher, type RafBatcher } from '#/utils/DOM/createRafBatcher';
+
+import { crustParameterPersistencePort } from '../crustParameterPersistencePort';
 
 function getAllTracks(): Track[] {
     return trackStore.value?.tracks ?? [];
@@ -21,13 +18,13 @@ export const paramBatcher: RafBatcher<CrustBatchEntry> = createRafBatcher<CrustB
 
 export type BridgeDeps = {
     updateDeviceParam: typeof updateDeviceParam;
-    persistDeviceParam: typeof persistDeviceParam;
+    persistDeviceParam: typeof crustParameterPersistencePort.write;
     resolveEligibleDeviceWriteTarget: typeof resolveEligibleDeviceWriteTarget;
 };
 
 export const crustBridgeDeps: BridgeDeps = {
     updateDeviceParam,
-    persistDeviceParam,
+    persistDeviceParam: crustParameterPersistencePort.write,
     resolveEligibleDeviceWriteTarget,
 };
 

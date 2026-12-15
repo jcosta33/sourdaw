@@ -2,6 +2,7 @@ import { clone as cloneDoc } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
@@ -15,7 +16,7 @@ import { useStore } from '#/infra/store/useStore';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import * as automationUseCases from '#/modules/Automation/useCases';
 import { setAutomationRecordingDependencies, stopAutomationRecording } from '#/modules/Automation/useCases';
@@ -118,7 +119,7 @@ function makeDevice(absent = false): Device {
 }
 
 function installEngineDevice(device: Device, trackId: string): void {
-    const strip = audioEngine.ensureTrackStrip(trackId);
+    const strip = readAudioEngine().ensureTrackStrip(trackId);
     strip.deviceNodes.length = 0;
     const node = new AudioContext().createGain();
     strip.deviceNodes.push({
@@ -301,7 +302,8 @@ describe('actual registered Distortion curve through real project and history', 
     beforeEach(async () => {
         vi.clearAllMocks();
         engineWrites.length = 0;
-        Object.assign(audioEngine.context, createMockAudioContext());
+        fillAudioEngineToken();
+        Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Distortion canvas gesture');
@@ -349,7 +351,7 @@ describe('actual registered Distortion curve through real project and history', 
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
         agentProjectRepairStateStore.set(null);

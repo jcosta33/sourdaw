@@ -78,6 +78,7 @@ import {
 } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 import type {
     DeliveryAuthentication,
@@ -502,6 +503,15 @@ const PR_CONTRACT_TRUSTED_ENV_STUB = [
     .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};\n`)
     .join('');
 
+/**
+ * The bound on one package-route spawn. Vitest cannot interrupt a synchronous spawn, so the
+ * spawn's own bound turns a hang into a named failure, and it must kill the whole process tree:
+ * a hung grandchild holding an inherited pipe would outlive a plain `execFileSync` timeout. A
+ * spawn takes about half a second idle; a row runs up to four, so a hang can hold its row past
+ * the row's 30 s budget, but never indefinitely (#7708).
+ */
+const PACKAGE_ROUTE_SPAWN_TIMEOUT_MS = 30_000;
+
 function runPackageRoute(repository: string, args: string[]): string {
     const pnpmCli = process.env.npm_execpath;
     if (!pnpmCli) {
@@ -510,12 +520,18 @@ function runPackageRoute(repository: string, args: string[]): string {
     const javascriptCli = /\.(?:c|m)?js$/u.test(pnpmCli);
     const executable = javascriptCli ? process.execPath : pnpmCli;
     const cliArgs = javascriptCli ? [pnpmCli, ...args] : args;
-    return execFileSync(executable, cliArgs, {
-        cwd: repository,
-        env: process.env,
-        encoding: 'utf8',
-        timeout: 5_000,
-    });
+    const result = spawnBoundedSync(
+        executable,
+        cliArgs,
+        { cwd: repository, env: process.env, encoding: 'utf8' },
+        PACKAGE_ROUTE_SPAWN_TIMEOUT_MS
+    );
+    if (result.status !== 0) {
+        throw new Error(
+            `pnpm ${args.join(' ')} exited with ${String(result.status ?? result.signal)}\n${result.stdout}${result.stderr}`
+        );
+    }
+    return result.stdout;
 }
 
 function trustedPublishFixture(root: string, policy: string): void {
@@ -627,11 +643,16 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
     );
     writeFileSync(join(root, 'scripts/prContract.ts'), PR_CONTRACT_TRUSTED_ENV_STUB);
     for (const path of [
+        'guardFailureReceipt.ts',
         'githubAppIdentity.ts',
         'tokenBearingChildPlacement.ts',
         'isolatedGitTransport.ts',
         'reconstructReviewRounds.ts',
         'reviewRoundEscalation.ts',
+        'reviewAfterApproval.ts',
+        'reviewPublicationShellPort.ts',
+        'reviewPublicationEscalation.ts',
+        'reviewPublicationRecoveryDocument.ts',
         'reviewPublicationLegacyIncidents.ts',
         'prepareReview.ts',
         'reviewBundleLocator.ts',
@@ -1174,6 +1195,7 @@ describe('package scripts and gitignore', () => {
             'cleanupLanesCli.ts',
             'installCleanupLanes.ts',
             'laneActivity.ts',
+            'laneOperationProbe.ts',
             'resolveThread.ts',
             'recoverDeliveryLock.ts',
             'deliveryLockLegacyIncidents.ts',
@@ -1222,10 +1244,12 @@ describe('package scripts and gitignore', () => {
             'scripts/guardRecoveryProof.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/laneActivity.ts',
+            'scripts/laneOperationProbe.ts',
             'scripts/laneRemovalFetch.ts',
             'scripts/lintLedgerCrossing.ts',
             'scripts/pnpmModulesPreflight.ts',
             'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
             'scripts/processSnapshot.ts',
             'scripts/pullRequestMutationLock.ts',
             'scripts/pullRequestReviewState.ts',
@@ -1236,7 +1260,9 @@ describe('package scripts and gitignore', () => {
             'scripts/resourceGuardDarwinFileProof.ts',
             'scripts/resourceGuardDisk.ts',
             'scripts/resourceGuardE2eStop.ts',
+            'scripts/resourceGuardLsofCensus.ts',
             'scripts/resourceGuardLsofDiagnostics.ts',
+            'scripts/resourceGuardLsofRefusals.ts',
             'scripts/resourceGuardProcessTree.ts',
             'scripts/resourceGuardProofReasons.ts',
             'scripts/resourceGuardStorage.ts',
@@ -1259,15 +1285,20 @@ describe('package scripts and gitignore', () => {
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/resolveThread.ts',
             'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
         ]);
         expect(trustedDependencyPaths('review:publish:recover')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/recoverPublishReviewLock.ts',
+            'scripts/reviewPublicationRecoveryDocument.ts',
             'scripts/reviewPublicationReceiptAdoption.ts',
             'scripts/reconstructReviewRounds.ts',
             'scripts/reviewRepair.ts',
             'scripts/reviewRoundEscalation.ts',
             'scripts/publishReview.ts',
+            'scripts/reviewAfterApproval.ts',
+            'scripts/reviewPublicationShellPort.ts',
+            'scripts/reviewPublicationEscalation.ts',
             'scripts/pullRequestReviewState.ts',
             'scripts/reviewCommentDiffPreflight.ts',
             'scripts/reviewDocumentParser.ts',
@@ -1294,6 +1325,7 @@ describe('package scripts and gitignore', () => {
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
             ...approvalSources,
         ]);
         // A lane holding a different copy of any executed script — mutated, or
@@ -1394,10 +1426,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/guardRecoveryProof.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/laneActivity.ts',
+                    'scripts/laneOperationProbe.ts',
                     'scripts/laneRemovalFetch.ts',
                     'scripts/lintLedgerCrossing.ts',
                     'scripts/pnpmModulesPreflight.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                     'scripts/processSnapshot.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/pullRequestReviewState.ts',
@@ -1408,7 +1442,9 @@ describe('package scripts and gitignore', () => {
                     'scripts/resourceGuardDarwinFileProof.ts',
                     'scripts/resourceGuardDisk.ts',
                     'scripts/resourceGuardE2eStop.ts',
+                    'scripts/resourceGuardLsofCensus.ts',
                     'scripts/resourceGuardLsofDiagnostics.ts',
+                    'scripts/resourceGuardLsofRefusals.ts',
                     'scripts/resourceGuardProcessTree.ts',
                     'scripts/resourceGuardProofReasons.ts',
                     'scripts/resourceGuardStorage.ts',
@@ -1439,6 +1475,9 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewRepair.ts',
                     'scripts/reviewRoundEscalation.ts',
                     'scripts/publishReview.ts',
+                    'scripts/reviewAfterApproval.ts',
+                    'scripts/reviewPublicationShellPort.ts',
+                    'scripts/reviewPublicationEscalation.ts',
                     'scripts/pullRequestReviewState.ts',
                     'scripts/reviewCommentDiffPreflight.ts',
                     'scripts/reviewDocumentParser.ts',
@@ -1463,6 +1502,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                     ...approvalSources,
                 ],
             },
@@ -1473,6 +1513,9 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/publishReview.ts',
+                    'scripts/reviewAfterApproval.ts',
+                    'scripts/reviewPublicationShellPort.ts',
+                    'scripts/reviewPublicationEscalation.ts',
                     'scripts/reconstructReviewRounds.ts',
                     'scripts/reviewRepair.ts',
                     'scripts/reviewRoundEscalation.ts',
@@ -1500,6 +1543,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                     ...approvalSources,
                 ],
             },
@@ -1510,11 +1554,15 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/recoverPublishReviewLock.ts',
+                    'scripts/reviewPublicationRecoveryDocument.ts',
                     'scripts/reviewPublicationReceiptAdoption.ts',
                     'scripts/reconstructReviewRounds.ts',
                     'scripts/reviewRepair.ts',
                     'scripts/reviewRoundEscalation.ts',
                     'scripts/publishReview.ts',
+                    'scripts/reviewAfterApproval.ts',
+                    'scripts/reviewPublicationShellPort.ts',
+                    'scripts/reviewPublicationEscalation.ts',
                     'scripts/pullRequestReviewState.ts',
                     'scripts/reviewCommentDiffPreflight.ts',
                     'scripts/reviewDocumentParser.ts',
@@ -1541,6 +1589,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                     ...approvalSources,
                 ],
             },
@@ -1573,6 +1622,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                 ],
             },
             {
@@ -1589,6 +1639,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                 ],
             },
             {
@@ -1599,6 +1650,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/resolveThread.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                 ],
             },
             {
@@ -1611,6 +1663,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                 ],
             },
             {
@@ -1624,6 +1677,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                 ],
             },
             {
@@ -1634,11 +1688,13 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
                     'scripts/publishLane.ts',
+                    'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                     'scripts/testInstructions.ts',
                     'scripts/testInstructionVocabulary.ts',
                     ...stackSummarySources,
@@ -1654,6 +1710,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
+                    'scripts/guardFailureReceipt.ts',
                 ],
             },
         ];
@@ -2609,11 +2666,13 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
             'scripts/testInstructions.ts',
             'scripts/testInstructionVocabulary.ts',
             ...stackSummarySources,
@@ -3338,6 +3397,7 @@ describe('package scripts and gitignore', () => {
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
         ]);
     });
 

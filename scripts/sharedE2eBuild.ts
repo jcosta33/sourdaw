@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url';
 
 import { build, type InlineConfig } from 'vite';
 
+import { verifyPackagedDecoderAssets } from './packagedDecoderAssets.ts';
+
 const manifestName = 'shared-e2e-manifest.json';
 
 type Build = (config: InlineConfig) => Promise<unknown>;
@@ -87,6 +89,7 @@ export async function prepareSharedE2e(root: string, sha: string): Promise<void>
         throw new Error('Shared E2E build manifest does not match this checkout and mode');
     }
     await copyMissing(join(root, 'public'), dist);
+    verifyPackagedDecoderAssets(dist);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

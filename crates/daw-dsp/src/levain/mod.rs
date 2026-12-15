@@ -546,6 +546,29 @@ impl LevainInstance {
         self.left_buf.as_ptr()
     }
 
+    /// Start a bounded render quantum before writing its first nonempty span.
+    pub fn begin_render_quantum(&mut self, frames: u32) -> bool {
+        let frames = frames as usize;
+        frames <= LEVAIN_BLOCK_FRAMES && self.engine.begin_render_quantum(frames)
+    }
+
+    /// Render the next span to the stereo buffer prefixes. A null return
+    /// means there is no active quantum or the span exceeds its remainder.
+    pub fn process_render_span(&mut self, frames: u32) -> *const f32 {
+        let frames = frames as usize;
+        if frames > LEVAIN_BLOCK_FRAMES {
+            return std::ptr::null();
+        }
+        let left = &mut self.left_buf[..frames];
+        let right = &mut self.right_buf[..frames];
+        if !self.engine.process_render_span(left, right) {
+            return std::ptr::null();
+        }
+        self.nan_flush_count += sanitize_block(left) as u64;
+        self.nan_flush_count += sanitize_block(right) as u64;
+        self.left_buf.as_ptr()
+    }
+
     /// Number of non-finite output samples scrubbed to silence since
     /// construction (DSP-8). Non-zero means a poisoned block was caught at the
     /// wasm output boundary and surfaced for health telemetry.

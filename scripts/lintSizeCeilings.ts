@@ -1,6 +1,6 @@
 /**
  * Per-file line ceilings for the size-ceiling burn-down baseline (docs/07-conventions.md — Lint-aligned
- * conventions). eslint.config.mjs holds every file in eslint.size-baseline.mjs to `warn` instead of
+ * conventions). The native plugin config holds every baselined file to `warn` instead of
  * `error`, so nothing in lint stops a baselined file from growing. scripts/lintSizeCeilings.json records
  * one line ceiling per baselined file: a file over the floor is recorded at its line count plus the
  * headroom, a file within the floor at the floor. A file may not exceed its ceiling, and a ceiling more
@@ -21,6 +21,72 @@ export const SIZE_CEILING_HEADROOM = 50;
 export const SIZE_CEILING_SLACK = 100;
 
 export const SIZE_CEILINGS_PATH = 'scripts/lintSizeCeilings.json';
+
+export const SIZE_PLUGIN_CONFIG_PATH = '.oxlint-plugins.json';
+const SIZE_RULES = ['max-lines', 'max-lines-per-function', 'max-depth', 'complexity'] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isWarn(value: unknown): boolean {
+    const severity: unknown = Array.isArray(value) ? value[0] : value;
+    return severity === 'warn' || severity === 1;
+}
+
+/** Read the dedicated exact-path size warning override, rejecting scopes the ratchet cannot represent. */
+export function parseNativeSizeBaseline(text: string): string[] {
+    const config: unknown = JSON.parse(text);
+    if (!isRecord(config) || !isRecord(config.rules) || !Array.isArray(config.overrides)) {
+        throw new Error(`${SIZE_PLUGIN_CONFIG_PATH}: expected rules and overrides.`);
+    }
+    const isSizeRule = (name: string) => SIZE_RULES.some((rule) => name === rule || name === `eslint/${rule}`);
+    if (config.extends !== undefined) {
+        throw new Error(`${SIZE_PLUGIN_CONFIG_PATH}: extended configs are unsupported.`);
+    }
+    if (Object.entries(config.rules).some(([name, setting]) => isSizeRule(name) && isWarn(setting))) {
+        throw new Error(`${SIZE_PLUGIN_CONFIG_PATH}: global size warnings are unsupported.`);
+    }
+    let files: string[] | undefined;
+    for (const override of config.overrides) {
+        if (!isRecord(override)) {
+            throw new Error(`${SIZE_PLUGIN_CONFIG_PATH}: invalid override.`);
+        }
+        if (override.rules === undefined) {
+            continue;
+        }
+        if (!isRecord(override.rules)) {
+            throw new Error(`${SIZE_PLUGIN_CONFIG_PATH}: invalid override rules.`);
+        }
+        const rules = override.rules;
+        if (!Object.entries(rules).some(([name, setting]) => isSizeRule(name) && isWarn(setting))) {
+            continue;
+        }
+        if (
+            files !== undefined ||
+            Object.keys(override).some((key) => key !== 'files' && key !== 'rules') ||
+            Object.keys(rules).length !== SIZE_RULES.length ||
+            !SIZE_RULES.every((rule) => isWarn(rules[rule])) ||
+            !Array.isArray(override.files) ||
+            !override.files.every(
+                (path): path is string =>
+                    typeof path === 'string' &&
+                    path.length > 0 &&
+                    !/[*!?{}[\]\\]/u.test(path) &&
+                    !path.startsWith('/') &&
+                    !path.split('/').some((segment) => segment === '.' || segment === '..' || segment === '')
+            )
+        ) {
+            throw new Error(`${SIZE_PLUGIN_CONFIG_PATH}: ambiguous size warning override.`);
+        }
+        files = override.files;
+    }
+    return files ?? [];
+}
+
+export function readNativeSizeBaseline(root: string): string[] {
+    return parseNativeSizeBaseline(readFileSync(resolve(root, SIZE_PLUGIN_CONFIG_PATH), 'utf8'));
+}
 
 export type GeneratedSizeExemption = { path: string; generator: string };
 
@@ -117,11 +183,11 @@ export function describeSizeCeilingViolation(violation: SizeCeilingViolation): s
         case 'missing-ceiling':
             return `${violation.path}: baselined with no ceiling in ${SIZE_CEILINGS_PATH}; insert it in sorted position with ${expectedSizeCeiling(violation.lines)} (it has ${violation.lines} lines).`;
         case 'unlisted-ceiling':
-            return `${violation.path}: has a ceiling in ${SIZE_CEILINGS_PATH} but is not in eslint.size-baseline.mjs; remove the entry.`;
+            return `${violation.path}: has a ceiling in ${SIZE_CEILINGS_PATH} but is not in the native size warning list; remove the entry.`;
         case 'exempt-ceiling':
             return `${violation.path}: is a generated file in GENERATED_SIZE_EXEMPTIONS and takes no ceiling; remove its entry from ${SIZE_CEILINGS_PATH}.`;
         case 'stale-exemption':
-            return `${violation.path}: is in GENERATED_SIZE_EXEMPTIONS (scripts/lintSizeCeilings.ts) but not in eslint.size-baseline.mjs; remove the exemption.`;
+            return `${violation.path}: is in GENERATED_SIZE_EXEMPTIONS (scripts/lintSizeCeilings.ts) but not in the native size warning list; remove the exemption.`;
         case 'over-ceiling':
             return `${violation.path}: ${violation.lines} lines exceeds its ceiling of ${violation.ceiling} by ${violation.lines - violation.ceiling}; move code into a new file (new files are held to the size rules) until it has at most ${violation.ceiling} lines. Ceilings are never raised.`;
         case 'stale-ceiling':
@@ -149,6 +215,9 @@ export function listWrittenCeilingKeys(text: string): string[] {
 
 function isStructuralLine(line: string, index: number, lines: readonly string[]): boolean {
     const last = lines.length - 1;
+    if (lines.length === 2 && lines[0] === '{}' && lines[1] === '') {
+        return true;
+    }
     return (index === 0 && line === '{') || (index === last - 1 && line === '}') || (index === last && line === '');
 }
 
@@ -226,7 +295,7 @@ export function describeSizeBaselineGrowth(growth: SizeBaselineGrowth): string[]
     return [
         ...growth.addedPaths.map(
             (path) =>
-                `${path}: added to eslint.size-baseline.mjs; no file is ever added. Split the file below the size rules instead.`
+                `${path}: added to the native size warning list; no file is ever added. Split the file below the size rules instead.`
         ),
         ...growth.addedCeilingKeys.map(
             (path) => `${path}: new ceiling in ${SIZE_CEILINGS_PATH}; ceilings exist only for files already baselined.`

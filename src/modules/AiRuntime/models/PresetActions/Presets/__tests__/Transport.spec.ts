@@ -32,6 +32,8 @@ describe('transportPresets', () => {
     it.each([
         ['loop', 'setLoopEnabled', 'loopEnabled'],
         ['metronome', 'setMetronomeEnabled', 'metronomeEnabled'],
+        ['count-in', 'toggleCountIn', 'countInEnabled'],
+        ['pre-roll', 'togglePreRoll', 'preRollEnabled'],
     ] as const)('%s emits the negation of the current state through %s', (id, type, stateKey) => {
         const preset = transportPresets.find((candidate) => candidate.id === id);
 
@@ -39,11 +41,14 @@ describe('transportPresets', () => {
         expect(preset?.buildAction({ ...context, [stateKey]: true })).toEqual({ type, payload: { enabled: false } });
     });
 
-    it.each(['loop', 'metronome'])('%s emits nothing when the current state is unknown', (id) => {
-        const preset = transportPresets.find((candidate) => candidate.id === id);
+    it.each(['loop', 'metronome', 'count-in', 'pre-roll'])(
+        '%s emits nothing when the current state is unknown',
+        (id) => {
+            const preset = transportPresets.find((candidate) => candidate.id === id);
 
-        expect(preset?.buildAction(context)).toBeNull();
-    });
+            expect(preset?.buildAction(context)).toBeNull();
+        }
+    );
 
     it('does not expose state-dependent playback or recording toggles', () => {
         const actions = transportPresets.flatMap((preset) => {

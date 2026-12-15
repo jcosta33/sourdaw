@@ -66,6 +66,7 @@ const restoredMidiOwnerIdsByActionType: {
     setLoopEnabled: noOwnerIds,
     setMetronomeEnabled: noOwnerIds,
     restoreLoopRegion: noOwnerIds,
+    restoreTimeSignatureChanges: noOwnerIds,
     addClip: noOwnerIds,
     moveClip: noOwnerIds,
     restoreClipPlacement: noOwnerIds,

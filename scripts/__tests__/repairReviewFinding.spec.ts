@@ -40,7 +40,11 @@ import {
     type RepairReviewFindingThread,
 } from '../repairReviewFinding.ts';
 import { parseRepairEvidence, parseReviewRepairReply, renderReviewRepairReply } from '../reviewRepair.ts';
-import { REVIEW_ROUND_FREEZE_THRESHOLD } from '../reviewRoundEscalation.ts';
+import {
+    REVIEW_ROUND_FREEZE_THRESHOLD,
+    reviewRoundEscalationWarning,
+    reviewRoundFreezeFlag,
+} from '../reviewRoundEscalation.ts';
 
 import type { ReviewRepairRecord } from '../reviewRepair.ts';
 
@@ -422,7 +426,7 @@ describe('repairReviewFinding', () => {
         expect(thread.replies).toEqual([{ id: ROOT_COMMENT_ID, body: 'Defect.', authorNodeId: null }]);
     });
 
-    it('logs the freeze flag at the threshold and never refuses the repair because of it', () => {
+    it('logs the escalation warning at the threshold and never refuses the repair because of it', () => {
         const { port, logs, posted } = fakePort();
         port.reviews = () =>
             Array.from({ length: REVIEW_ROUND_FREEZE_THRESHOLD }, (_, index) => ({
@@ -437,9 +441,8 @@ describe('repairReviewFinding', () => {
         expect(repairReviewFinding(PR, repairInput(), port)).toBe(
             `repair-recorded:${PR}:${THREAD}:${COMMIT.slice(0, 12)}`
         );
-        expect(logs).toContain(
-            `review-round-freeze:${PR}:request-changes=${REVIEW_ROUND_FREEZE_THRESHOLD}:threshold=${REVIEW_ROUND_FREEZE_THRESHOLD}`
-        );
+        expect(logs).toContain(reviewRoundFreezeFlag(PR, REVIEW_ROUND_FREEZE_THRESHOLD));
+        expect(logs).toContain(reviewRoundEscalationWarning(PR, REVIEW_ROUND_FREEZE_THRESHOLD));
         expect(posted).toHaveLength(1);
     });
 

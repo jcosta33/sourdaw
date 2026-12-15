@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 export function setSend(sourceTrackId: string, busId: string, level: number, preFader: boolean): void {
-    audioEngine.setSend(sourceTrackId, busId, level, preFader);
+    readAudioEngine().setSend(sourceTrackId, busId, level, preFader);
 }

@@ -31,9 +31,10 @@ import {
 } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { hasShownFirstLoadHint } from '../../useCases/hasShownFirstLoadHint';
 import { initProjectWorkingViewPersistence } from '../../useCases/initProjectWorkingViewPersistence';
+import { markFirstLoadHintShown } from '../../useCases/markFirstLoadHintShown';
 
-const FIRST_LOAD_HINT_KEY = 'wd:first-load-hint-shown';
 const FIRST_LOAD_HINT_DELAY_MS = 3000;
 
 export const useAppInitialization = (): void => {
@@ -190,7 +191,9 @@ export const useAppInitialization = (): void => {
         // Fire-and-forget best-effort library restore at mount; the seed step
         // already reports its own failures and there is no caller to await.
         void (async () => {
-            await restoreLibrary();
+            if ((await restoreLibrary()) !== 'restored') {
+                return;
+            }
             try {
                 await seedFactoryLibrary(getAudioContext());
             } catch (error) {
@@ -268,26 +271,14 @@ export const useAppInitialization = (): void => {
     }, []);
 
     useEffect(() => {
-        let alreadyShown: boolean;
-        try {
-            alreadyShown = localStorage.getItem(FIRST_LOAD_HINT_KEY) === '1';
-        } catch {
-            // localStorage unavailable (private mode / blocked): treat as already
-            // shown so we don't pester the user when we can't persist the flag.
-            alreadyShown = true;
-        }
+        const alreadyShown = hasShownFirstLoadHint();
         if (alreadyShown) {
             return undefined;
         }
 
         const timeout = setTimeout(() => {
             notifyUser('Press ? for shortcuts · Cmd/Ctrl+K to search commands', 'info');
-            try {
-                localStorage.setItem(FIRST_LOAD_HINT_KEY, '1');
-            } catch {
-                // Best-effort persistence: if the write fails (quota / private
-                // mode) the hint may reappear next load, which is acceptable.
-            }
+            markFirstLoadHintShown();
         }, FIRST_LOAD_HINT_DELAY_MS);
 
         return () => clearTimeout(timeout);

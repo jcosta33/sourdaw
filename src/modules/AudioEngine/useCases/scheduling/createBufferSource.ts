@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function createBufferSource(): AudioBufferSourceNode {
-    return audioEngine.context.createBufferSource();
+    return readAudioEngine().context.createBufferSource();
 }

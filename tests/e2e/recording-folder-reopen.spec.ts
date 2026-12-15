@@ -440,20 +440,31 @@ test('records through external folder reopen and plays the located source frames
         if (!reopened) {
             throw new Error('Reopened clip missing');
         }
+        await expect
+            .poll(() =>
+                page.evaluate(async (projectId) => {
+                    const { projectStore } = await import('/src/modules/Project/stores/projectStore.ts');
+                    const project = projectStore.value;
+                    return project?.projectId === projectId && project.initialized && !project.loading;
+                }, stopped.projectId)
+            )
+            .toBe(true);
         const evidence = await page.evaluate(() => Reflect.get(window, '__recordingFolderEvidence') as Observation);
         expect(evidence.peak).toBe(1);
-        expect(evidence.reads.length).toBeGreaterThan(3);
-        expect(
-            evidence.reads.every(
-                (part, index) =>
-                    !part.full &&
-                    part.name === basename(entry.channels[0].path) &&
-                    part.start === index * MAX_BYTES &&
-                    part.bytes === part.end - part.start &&
-                    part.bytes <= MAX_BYTES
-            )
-        ).toBe(true);
-        expect(evidence.reads.reduce((sum, part) => sum + part.bytes, 0)).toBe(disk.length);
+        expect(evidence.inFlight).toBe(0);
+        const windowsPerPass = Math.ceil(disk.length / MAX_BYTES);
+        expect(windowsPerPass).toBeGreaterThan(3);
+        expect(evidence.reads).toHaveLength(2 * windowsPerPass);
+        for (let pass = 0; pass < 2; pass++) {
+            const reads = evidence.reads.slice(pass * windowsPerPass, (pass + 1) * windowsPerPass);
+            const expected = Array.from({ length: windowsPerPass }, (_, index) => {
+                const start = index * MAX_BYTES;
+                const end = Math.min(start + MAX_BYTES, disk.length);
+                return { name: basename(entry.channels[0].path), start, end, bytes: end - start, full: false };
+            });
+            expect(reads).toEqual(expected);
+            expect(reads.reduce((sum, part) => sum + part.bytes, 0)).toBe(disk.length);
+        }
         const view = await page.evaluate(async () => {
             const { timelineViewStore } = await import('/src/modules/Arrangement/stores/timelineViewStore.ts');
             const { transportStore } = await import('/src/modules/Transport/stores/transportStore.ts');

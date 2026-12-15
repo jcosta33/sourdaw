@@ -217,10 +217,11 @@ describe('authentic pre-capture trim history replay (#5696)', () => {
             markReverted: markActionHistoryEntryReverted,
             clear: clearActionHistory,
         });
-        sessionUndoWitnessStampPort.setProvider(stampSessionUndoWitness);
     });
 
     beforeEach(async () => {
+        // Overrides the shared fill's no-op stamp, which the top-level beforeEach installs first.
+        sessionUndoWitnessStampPort.setProvider(stampSessionUndoWitness);
         vi.clearAllMocks();
         clearUndoHistory();
         clearHandlerRegistry();

@@ -62,7 +62,7 @@ export const ProofExciterSection = ({ patch, gestureOwner, gestureAuthority, onP
                 }
             />
 
-            <div className={`flex gap-1 ${patch.excBypassed ? 'opacity-30' : ''}`}>
+            <div className={`flex flex-wrap gap-1 ${patch.excBypassed ? 'opacity-30' : ''}`}>
                 {BAND_LABELS.map((label, i) => {
                     const band = patch.excBands[i]!;
                     return (

@@ -77,6 +77,42 @@ describe('ESLint configuration', () => {
         expect(selectors.selectors).not.toContain(REACT_DEFAULT_IMPORT_SELECTOR);
     });
 
+    it('permits only factory marker repositories to access localStorage', async () => {
+        const eslint = new ESLint();
+        const lint = async (file: string, code: string) => {
+            const config = await eslint.calculateConfigForFile(resolve(file));
+            const rule = config?.rules['no-restricted-syntax'];
+            if (!rule || rule[0] !== 2) {
+                throw new Error(`No active no-restricted-syntax rule for ${file}`);
+            }
+            return new Linter().verify(code, [{ rules: { 'no-restricted-syntax': rule } }]);
+        };
+        const repositories = [
+            'src/modules/SampleLibrary/repositories/libraryPersistence/hasFactoryLibrarySeedMarker.ts',
+            'src/modules/SampleLibrary/repositories/libraryPersistence/writeFactoryLibrarySeedMarker.ts',
+        ];
+        for (const file of repositories) {
+            expect(await lint(file, "localStorage.getItem('key'); window.localStorage.setItem('key', '1');")).toEqual(
+                []
+            );
+            expect(
+                (await lint(file, "sessionStorage.getItem('key'); window.sessionStorage.getItem('key');")).map(
+                    (m) => m.ruleId
+                )
+            ).toEqual(['no-restricted-syntax', 'no-restricted-syntax']);
+        }
+        for (const file of [
+            'src/modules/SampleLibrary/useCases/seedFactoryLibrary.ts',
+            'src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts',
+        ]) {
+            expect(
+                (await lint(file, "localStorage.getItem('key'); window.localStorage.setItem('key', '1');")).map(
+                    (m) => m.ruleId
+                )
+            ).toEqual(['no-restricted-syntax', 'no-restricted-syntax']);
+        }
+    });
+
     it('enables no rule or restricted import for the removed Tauri bridge', async () => {
         const eslint = new ESLint();
         const config = await eslint.calculateConfigForFile(

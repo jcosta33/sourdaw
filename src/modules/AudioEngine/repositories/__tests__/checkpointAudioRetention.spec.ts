@@ -1,3 +1,5 @@
+import { Blob as NodeBlob } from 'node:buffer';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -74,6 +76,77 @@ describe('checkpoint audio retention repository', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
+    });
+
+    it('retains tagged stereo PCM across ordinary overwrite and deletion', async () => {
+        // Node's structuredClone preserves its own Blob; jsdom's Blob loses its data.
+        vi.stubGlobal('Blob', NodeBlob);
+        const frames = 65_539;
+        const left = Float32Array.from({ length: frames }, (_, index) => (index % 17) / 32);
+        const right = Float32Array.from({ length: frames }, (_, index) => -(index % 13) / 32);
+        left[frames - 1] = 0.875;
+        right[frames - 1] = -0.9375;
+        const database = await openDatabase();
+        const transaction = database.transaction(BUFFER_STORE, 'readwrite');
+        transaction.objectStore(BUFFER_STORE).put(
+            {
+                format: 'blob-pcm-v1',
+                sampleRate: 48_000,
+                numberOfChannels: 2,
+                channelBlobs: [new Blob([left]), new Blob([right])],
+                lastAccessed: 1,
+                sizeInBytes: left.byteLength + right.byteLength,
+            },
+            'shared'
+        );
+        await new Promise<void>((resolve, reject) => {
+            transaction.oncomplete = () => resolve();
+            transaction.onabort = () =>
+                reject(new Error('Checkpoint PCM fixture transaction aborted', { cause: transaction.error }));
+        });
+        controls.committedMeta.set('shared', {
+            lastAccessed: 1,
+            persistenceRevision: 'shared-revision',
+            sizeInBytes: left.byteLength + right.byteLength,
+        });
+        const repository = createCheckpointAudioRetentionRepository({ openDatabase });
+        const retained = await repository.acquire({
+            checkpointId: 'checkpoint-stereo',
+            projectOwnerId: 'project-owner',
+            authority: authority(),
+        });
+        expect(retained.status).toBe('retained');
+        if (retained.status !== 'retained') {
+            throw new Error('Expected stereo retention');
+        }
+        controls.committed.set('shared', {
+            sampleRate: 48_000,
+            numberOfChannels: 1,
+            channelData: [new Float32Array([0])],
+            lastAccessed: 2,
+            sizeInBytes: 4,
+        });
+        controls.committed.delete('shared');
+        controls.committedMeta.delete('shared');
+        const context = createTestContext(
+            vi.fn(
+                (numberOfChannels: number, length: number, sampleRate: number) =>
+                    new AudioBuffer({ numberOfChannels, length, sampleRate })
+            )
+        );
+        const result = await repository.read({
+            checkpointId: 'checkpoint-stereo',
+            projectOwnerId: 'project-owner',
+            ownershipToken: retained.ownershipToken,
+            expectedBufferIds: ['shared'],
+            audioContext: context,
+        });
+        expect(result.status).toBe('read');
+        if (result.status !== 'read') {
+            throw new Error('Expected stereo checkpoint replay');
+        }
+        expect(result.decodedAudioBuffers.shared!.getChannelData(0)).toEqual(left);
+        expect(result.decodedAudioBuffers.shared!.getChannelData(1)).toEqual(right);
     });
 
     it('serializes last release with a new acquisition on another connection', async () => {

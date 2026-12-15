@@ -25,7 +25,7 @@ test.describe('Import error paths — corrupt MIDI rejected', () => {
         await page.keyboard.press(`${MOD}+K`);
         const palette = page.getByTestId('command-palette-input');
         await palette.fill('Add Audio Track');
-        const trackRows = trackList.locator('[role="row"] [role="row"]');
+        const trackRows = trackList.getByRole('row');
         const tracksBeforeAdd = await trackRows.count();
         await page.getByRole('option', { name: /^Add Audio Track/ }).click();
         await expect(trackRows).toHaveCount(tracksBeforeAdd + 1);

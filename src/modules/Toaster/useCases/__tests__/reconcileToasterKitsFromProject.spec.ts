@@ -36,6 +36,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 import { createDefaultKit } from '../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
 import { registerToasterDevice, selectPad, toasterStore, updateKit, updatePad } from '../../stores/toasterStore';
+import { getToasterPresetDeviceState } from '../getToasterPresetDeviceState';
 import { initToasterKitPersistence } from '../initToasterKitPersistence';
 import { reconcileToasterKitFromProject } from '../reconcileToasterKitFromProject';
 import { reconcileToasterKitsFromProject } from '../reconcileToasterKitsFromProject';
@@ -134,6 +135,30 @@ describe('reconcileToasterKitsFromProject', () => {
         expect(toasterStore.value?.[DEVICE_ID]?.selectedPadIndex).toBe(3);
         expect(mocks.controls.setPadParam).toHaveBeenCalledWith(3, 'engine_type', expect.any(Number));
         expect(mocks.writeNative).toHaveBeenCalledTimes(1);
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('restores legacy cymbal settings on factory kit undo and reapplies the articulations on redo', () => {
+        const factory = getToasterPresetDeviceState('init');
+        const replacement = () => reconcileToasterKitFromProject(DEVICE_ID, { committedReplacement: true });
+        projectWith(toasterDevice(factory));
+        replacement();
+        expect(mocks.controls.setPadParam).toHaveBeenCalledWith(9, 'cymbal_articulation', 2);
+        expect(mocks.controls.setPadParam).toHaveBeenCalledWith(10, 'cymbal_articulation', 1);
+
+        mocks.controls.setPadParam.mockClear();
+        projectWith(toasterDevice(undefined));
+        replacement();
+        expect(toasterStore.value?.[DEVICE_ID]?.kit).toEqual(createDefaultKit());
+        expect(mocks.controls.setPadParam).toHaveBeenCalledWith(9, 'engine_type', 6);
+        expect(mocks.controls.setPadParam).toHaveBeenCalledWith(10, 'engine_type', 6);
+        expect(mocks.controls.setPadParam.mock.calls.some(([, name]) => name === 'cymbal_articulation')).toBe(false);
+
+        mocks.controls.setPadParam.mockClear();
+        projectWith(toasterDevice(factory));
+        replacement();
+        expect(mocks.controls.setPadParam).toHaveBeenCalledWith(9, 'cymbal_articulation', 2);
+        expect(mocks.controls.setPadParam).toHaveBeenCalledWith(10, 'cymbal_articulation', 1);
         expect(mocks.executeAppAction).not.toHaveBeenCalled();
     });
 

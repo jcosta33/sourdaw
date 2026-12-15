@@ -9,7 +9,7 @@ use super::pad::{
     pad_param_name_for_id, Pad, PadLockOverlay, EMPTY_PAD_LOCK_OVERLAY, PAD_LOCK_PARAM_COUNT,
 };
 use super::transient::TransientShaper;
-use super::voice::{DrumVoice, PadLockOverrides};
+use super::voice::{DrumVoice, KitVoiceOptions, PadLockOverrides};
 use crate::params::{MASTER_GAIN, THRESHOLD};
 use crate::primitives::{flush_denormal, ProcessLifecycle};
 
@@ -284,6 +284,7 @@ pub struct ToasterEngine {
     pad_dry_routed_mask: u16,
     sample_rate: f32,
     master_gain: f32,
+    voice_options: KitVoiceOptions,
 }
 
 impl ToasterEngine {
@@ -373,6 +374,7 @@ impl ToasterEngine {
             pad_dry_routed_mask: 0,
             sample_rate,
             master_gain: 0.8,
+            voice_options: KitVoiceOptions::default(),
         }
     }
 
@@ -458,12 +460,13 @@ impl ToasterEngine {
         // Normalize velocity from MIDI 0-127 to 0.0-1.0
         let vel_norm = (velocity / 127.0).clamp(0.0, 1.0);
 
-        self.voices[voice_idx].trigger(
+        self.voices[voice_idx].trigger_with_kit_options(
             pad,
             pad_cfg,
-            vel_norm * pad_cfg.volume,
+            vel_norm,
             midi_note,
             self.sample_rate,
+            self.voice_options,
         );
         // The trigger-time parameters are baked into the voice from `pad_cfg`;
         // the render-time ones (pan gains, routing, sends, transient gains)
@@ -487,6 +490,9 @@ impl ToasterEngine {
     pub fn set_param(&mut self, name: &str, value: f32) {
         match name {
             MASTER_GAIN => self.master_gain = value.clamp(0.0, 2.0),
+            "circuit_crunch" => self.voice_options.circuit_crunch = value == 1.0,
+            "voice_calibration" => self.voice_options.balanced_voices = value == 1.0,
+            "percussion_shaping" => self.voice_options.percussion_shaping = value == 1.0,
             n if n.starts_with("reverb_") => self.global_reverb.set_param(n, value),
             n if n.starts_with("delay_") => self.global_delay.set_param(n, value, self.sample_rate),
             "lofi_bits" => self.global_lofi.set_bit_depth(value as u8),

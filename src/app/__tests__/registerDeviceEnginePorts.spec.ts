@@ -6,12 +6,16 @@
  * registration in module state for the life of the realm.
  */
 
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 async function loadFreshModules() {
     vi.resetModules();
     const [
         arrangement,
+        arrangementStores,
+        bacteria,
+        crust,
+        gluten,
         audioEngine,
         transport,
         midi,
@@ -21,6 +25,7 @@ async function loadFreshModules() {
         crumbs,
         crumbsStores,
         grinderStores,
+        grinder,
         toasterStores,
         grandBouleStores,
         levain,
@@ -30,6 +35,10 @@ async function loadFreshModules() {
         app,
     ] = await Promise.all([
         import('#/modules/Arrangement/useCases'),
+        import('#/modules/Arrangement/stores'),
+        import('#/modules/Bacteria/useCases'),
+        import('#/modules/Crust/useCases'),
+        import('#/modules/Gluten/useCases'),
         import('#/modules/AudioEngine/useCases'),
         import('#/modules/Transport/useCases'),
         import('#/modules/MIDI/useCases'),
@@ -39,6 +48,7 @@ async function loadFreshModules() {
         import('#/modules/Crumbs/useCases'),
         import('#/modules/Crumbs/stores'),
         import('#/modules/Grinder/stores'),
+        import('#/modules/Grinder/useCases'),
         import('#/modules/Toaster/stores'),
         import('#/modules/GrandBoule/stores'),
         import('#/modules/Levain/useCases'),
@@ -49,6 +59,10 @@ async function loadFreshModules() {
     ]);
     return {
         arrangement,
+        arrangementStores,
+        bacteria,
+        crust,
+        gluten,
         audioEngine,
         transport,
         midi,
@@ -58,6 +72,7 @@ async function loadFreshModules() {
         crumbs,
         crumbsStores,
         grinderStores,
+        grinder,
         toasterStores,
         grandBouleStores,
         levain,
@@ -85,6 +100,18 @@ beforeEach(async () => {
 });
 
 describe('registerDeviceEnginePorts before registration', () => {
+    it('does not write the track store when the registrar is imported', async () => {
+        vi.resetModules();
+        const stores = await import('#/modules/Arrangement/stores');
+        stores.trackStore.set({ ...stores.defaultTrackState, tracks: [] });
+        const before = stores.trackStore.value;
+        const set = vi.spyOn(stores.trackStore, 'set');
+        await import('../registerDeviceEnginePorts');
+        expect(set).not.toHaveBeenCalled();
+        expect(stores.trackStore.value).toBe(before);
+        set.mockRestore();
+    });
+
     it('refuses every port read and names the function that registers it', () => {
         const { arrangement, audioEngine, transport } = modules;
 
@@ -135,6 +162,46 @@ describe('registerDeviceEnginePorts before registration', () => {
         }
     });
 
+    it('refuses each unfilled parameter port without changing project state', () => {
+        const { arrangementStores, bacteria, crust, gluten, grinder, levain } = modules;
+        const before = arrangementStores.trackStore.value;
+        const ports = [
+            bacteria.bacteriaParameterPersistencePort,
+            crust.crustParameterPersistencePort,
+            gluten.glutenParameterPersistencePort,
+            grinder.grinderParameterPersistencePort,
+            levain.levainParameterPersistencePort,
+        ];
+        for (const port of ports) {
+            expect(() => port.write('device', 'mix', 1)).toThrow(
+                /ParameterPersistencePort\.write: .*registerDeviceEnginePorts\(\)/
+            );
+        }
+        expect(arrangementStores.trackStore.value).toBe(before);
+    });
+
+    it('refuses a Grinder factory preset publish rather than skipping the runtime write', () => {
+        const { grinder } = modules;
+
+        expect(() =>
+            grinder.grinderFactoryPresetRuntimePort.publish({
+                trackId: 'track',
+                deviceId: 'amp',
+                deviceIds: ['amp'],
+                ownerIncarnation: { trackObjectId: 'track-object', deviceObjectId: 'amp-object' },
+                presetId: 'gr-rectifier-heavy',
+                before: {},
+                after: {},
+            })
+        ).toThrow(
+            /^grinderFactoryPresetRuntimePort\.publish: .*registerDeviceEnginePorts\(\) from #\/app\/registerDeviceEnginePorts/
+        );
+    });
+
+    it('fills the Grinder runtime port only with an effect, never with nothing', () => {
+        expectTypeOf(modules.grinder.grinderFactoryPresetRuntimePort.setEffect).parameter(0).not.toBeNullable();
+    });
+
     it('refuses an articulated note rather than voicing it without the articulation table', () => {
         expect(() =>
             modules.midi.resolveMidiNoteArticulationId({ deviceType: 'levain', articulation: 'spiccato' })
@@ -149,6 +216,65 @@ describe('registerDeviceEnginePorts before registration', () => {
 describe('registerDeviceEnginePorts after registration', () => {
     beforeEach(() => {
         modules.app.registerDeviceEnginePorts();
+    });
+
+    it('wires all five scalar writers to the Arrangement boundary', () => {
+        const { arrangement, arrangementStores, bacteria, crust, gluten, grinder, levain } = modules;
+        const track = arrangement.normalizeTrack({
+            id: 'track',
+            name: 'Track',
+            kind: 'audio',
+            devices: [
+                { id: 'device', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: { mix: 0 } },
+            ],
+        });
+        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks: [track] });
+        const set = vi.spyOn(arrangementStores.trackStore, 'set');
+        const ports = [
+            bacteria.bacteriaParameterPersistencePort,
+            crust.crustParameterPersistencePort,
+            gluten.glutenParameterPersistencePort,
+            grinder.grinderParameterPersistencePort,
+            levain.levainParameterPersistencePort,
+        ];
+        modules.app.registerDeviceEnginePorts();
+        for (const [index, port] of ports.entries()) {
+            const input = index % 2 === 0 ? 2 : -1;
+            const expected = index % 2 === 0 ? 1 : 0;
+            set.mockClear();
+            port.write('device', 'mix', input);
+            expect(set).toHaveBeenCalledTimes(1);
+            expect(arrangementStores.trackStore.value?.tracks[0]?.devices[0]?.parameterValues.mix).toBe(expected);
+            const before = arrangementStores.trackStore.value;
+            set.mockClear();
+            port.write('device', 'mix', Number.NaN);
+            port.write('missing', 'mix', 0.5);
+            expect(set).not.toHaveBeenCalled();
+            expect(arrangementStores.trackStore.value).toBe(before);
+        }
+        const duplicate = arrangement.normalizeTrack({
+            id: 'other',
+            name: 'Other',
+            kind: 'audio',
+            devices: [{ id: 'device', name: 'Duplicate', type: 'bacteria', bypassed: false, parameterValues: {} }],
+        });
+        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks: [track, duplicate] });
+        const ineligible = arrangementStores.trackStore.value;
+        set.mockClear();
+        for (const port of ports) {
+            port.write('device', 'mix', 0.5);
+        }
+        expect(set).not.toHaveBeenCalled();
+        expect(arrangementStores.trackStore.value).toBe(ineligible);
+        set.mockRestore();
+    });
+
+    it('fills the audio engine token with one engine that registering again keeps', () => {
+        const engine = modules.audioEngine.readAudioEngine();
+
+        modules.app.registerDeviceEnginePorts();
+
+        expect(modules.audioEngine.readAudioEngine()).toBe(engine);
     });
 
     it("answers Fermenter's native body vocabulary exactly as Fermenter's own mapping does", () => {
@@ -277,6 +403,35 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(audioEngine.neuralModelContent.read('spec').modelContent).toBe(
             grinderStores.readGrinderNeuralModelContent
         );
+    });
+
+    it("hands a published Grinder factory preset to Grinder's runtime sync with the engine's preset player", async () => {
+        const runtimeSync = vi.fn<(...args: unknown[]) => Promise<void>>(async () => {});
+        vi.doMock('#/modules/Grinder/useCases/grinderParamBridge/applyRectifierHeavyRuntime', () => ({
+            applyRectifierHeavyRuntime: runtimeSync,
+        }));
+        try {
+            const fresh = await loadFreshModules();
+            fresh.app.registerDeviceEnginePorts();
+            const payload = {
+                trackId: 'track',
+                deviceId: 'amp',
+                deviceIds: ['amp'],
+                ownerIncarnation: { trackObjectId: 'track-object', deviceObjectId: 'amp-object' },
+                presetId: 'gr-rectifier-heavy' as const,
+                before: {},
+                after: {},
+            };
+
+            fresh.grinder.grinderFactoryPresetRuntimePort.publish(payload);
+
+            expect(runtimeSync).toHaveBeenCalledExactlyOnceWith(
+                payload,
+                expect.objectContaining({ play: fresh.audioEngine.applyRuntimeGrinderPreset })
+            );
+        } finally {
+            vi.doUnmock('#/modules/Grinder/useCases/grinderParamBridge/applyRectifierHeavyRuntime');
+        }
     });
 
     it("answers a played velocity through Grand Boule's calibration, and null where the device holds none", () => {

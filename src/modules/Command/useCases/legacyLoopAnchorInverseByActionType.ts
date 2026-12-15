@@ -59,6 +59,7 @@ export const legacyLoopAnchorInverseByActionType: {
     setLoopEnabled: keepAction,
     setMetronomeEnabled: keepAction,
     restoreLoopRegion: keepAction,
+    restoreTimeSignatureChanges: keepAction,
     addClip: keepAction,
     moveClip: keepAction,
     restoreClipPlacement: keepAction,

@@ -206,7 +206,7 @@ const grinderWindowStops = (readColor: ThemeColorReader = readLightColor): MainW
     mainWindowStops('grinder-window', readColor);
 const crustWindowStops = (): MainWindowStops => mainWindowStops('crust-window');
 
-const grinderFaceplateStops = (): Record<string, string> => {
+const grinderFaceplateStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
     const layers = Array.from(
         utilityBlock('grinder-faceplate').matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu),
         (match) => parseCssColor(match[0])
@@ -215,8 +215,8 @@ const grinderFaceplateStops = (): Record<string, string> => {
     if (topWhite === undefined || bottomWhite === undefined || accent === undefined) {
         throw new Error('Missing Grinder faceplate gradient layers');
     }
-    const raised = readLightColor('--color-bg-panelRaised');
-    const panel = readLightColor('--color-bg-panel');
+    const raised = readColor('--color-bg-panelRaised');
+    const panel = readColor('--color-bg-panel');
     return {
         faceplateTop: composite(topWhite.color, composite(accent.color, raised, accent.alpha), topWhite.alpha),
         faceplateBottom: composite(bottomWhite.color, panel, bottomWhite.alpha),
@@ -579,35 +579,40 @@ describe('semantic light theme', () => {
     it.each([
         { theme: 'Dark', readColor: readDarkColor },
         { theme: 'Light', readColor: readLightColor },
-    ])('keeps the $theme Grinder search placeholder readable and subordinate on every window stop', ({ readColor }) => {
-        const grinderSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
-            'utf8'
-        );
-        const searchRoute =
-            /<DawSearchInput\b[^>]*placeholder="Search presets"[^>]*\/>/u.exec(grinderSource)?.[0] ?? '';
-        expect(searchRoute).toContain('variant="ghost"');
-        const wellAlphaSource = /bg-black\/(\d+)/u.exec(searchRoute)?.[1];
-        expect(wellAlphaSource).toBeDefined();
+    ])(
+        'keeps the $theme Grinder search placeholder readable and subordinate on every faceplate stop',
+        ({ readColor }) => {
+            const grinderSource = readFileSync(
+                resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
+                'utf8'
+            );
+            const searchRoute =
+                /<DawSearchInput\b[^>]*placeholder="Search presets"[^>]*\/>/u.exec(grinderSource)?.[0] ?? '';
+            expect(searchRoute).toContain('aria-label="Search Grinder presets"');
+            expect(searchRoute).toContain('variant="ghost"');
+            expect(grinderSource).toMatch(/className="grinder-faceplate[^"]*"\s*>\s*<DawSearchInput/u);
+            const wellAlphaSource = /bg-black\/(\d+)/u.exec(searchRoute)?.[1];
+            expect(wellAlphaSource).toBeDefined();
 
-        const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
-        const effectivePlaceholderClass = renderedPlaceholderClass({
-            variant: 'ghost',
-            inputClassName: routeInputClass,
-        });
-        expect(effectivePlaceholderClass).toBe('placeholder:text-text-primary/85');
+            const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
+            const effectivePlaceholderClass = renderedPlaceholderClass({
+                variant: 'ghost',
+                inputClassName: routeInputClass,
+            });
+            expect(effectivePlaceholderClass).toBe('placeholder:text-text-primary/85');
 
-        const enteredForeground = readColor('--color-text-primary');
-        for (const [stop, windowBackground] of Object.entries(grinderWindowStops(readColor))) {
-            const background = composite('#000000', windowBackground, Number(wellAlphaSource) / 100);
-            const placeholderForeground = placeholderColor(effectivePlaceholderClass, background, readColor);
-            expect(placeholderForeground).not.toBe(enteredForeground);
-            expect(
-                contrast(placeholderForeground, background),
-                `Search presets on ${stop}: ${placeholderForeground} over ${background}`
-            ).toBeGreaterThanOrEqual(4.5);
+            const enteredForeground = readColor('--color-text-primary');
+            for (const [stop, windowBackground] of Object.entries(grinderFaceplateStops(readColor))) {
+                const background = composite('#000000', windowBackground, Number(wellAlphaSource) / 100);
+                const placeholderForeground = placeholderColor(effectivePlaceholderClass, background, readColor);
+                expect(placeholderForeground).not.toBe(enteredForeground);
+                expect(
+                    contrast(placeholderForeground, background),
+                    `Search presets on ${stop}: ${placeholderForeground} over ${background}`
+                ).toBeGreaterThanOrEqual(4.5);
+            }
         }
-    });
+    );
 
     it('keeps Crust metric rows and captions readable on every real gradient stop', () => {
         const metricWrapper =

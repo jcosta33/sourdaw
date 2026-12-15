@@ -11,6 +11,8 @@
 import { type NativeGrinderModelReceipt } from './AudioGraphBackend';
 
 /** Where the native engine's transport stands, as of its last rendered block. */
+export type ClapAuxReturnReadiness = 'ready' | 'needs-latency-alignment' | 'activation-invalidated';
+
 export type EngineTransportPosition = {
     /** String: witnessed handle; null: modern no-handle; absent: legacy/unavailable. */
     engineIncarnation?: string | null;
@@ -56,7 +58,7 @@ export type EngineTransportPosition = {
     batchesApplied: number;
     /** The native default input served a block for the installed monitor graph. */
     inputMonitorReady?: boolean;
-    clapAuxReturnReadiness?: 'ready' | 'needs-latency-alignment' | 'activation-invalidated';
+    clapAuxReturnReadiness?: Readonly<Partial<Record<string, ClapAuxReturnReadiness>>>;
     tempo: number;
     timeSigNum: number;
     timeSigDenom: number;

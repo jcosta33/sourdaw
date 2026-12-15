@@ -68,7 +68,7 @@ export const FilterResponse = ({
     onParamChange,
 }: FilterResponseProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const isDragging = useRef(false);
+    const isDraggingRef = useRef(false);
     const isInteractive = !!onParamChange;
 
     useEffect(() => {
@@ -231,13 +231,13 @@ export const FilterResponse = ({
         if (!canvas) {
             return;
         }
-        isDragging.current = true;
+        isDraggingRef.current = true;
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = 'grabbing';
     };
 
     const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-        if (!isDragging.current || !onParamChange) {
+        if (!isDraggingRef.current || !onParamChange) {
             return;
         }
         const canvas = canvasRef.current;
@@ -266,7 +266,7 @@ export const FilterResponse = ({
     };
 
     const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
-        isDragging.current = false;
+        isDraggingRef.current = false;
         const canvas = canvasRef.current;
         if (canvas) {
             canvas.releasePointerCapture(event.pointerId);

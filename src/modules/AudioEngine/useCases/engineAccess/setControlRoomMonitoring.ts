@@ -1,5 +1,6 @@
 import { type ControlRoomMonitoring } from '../../models/AudioEngineState';
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+
+import { readAudioEngine } from './readAudioEngine';
 
 /**
  * Apply control-room monitoring to the engine's listening path only, never the
@@ -8,5 +9,5 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  * already folded to a linear multiplier.
  */
 export function setControlRoomMonitoring(monitoring: ControlRoomMonitoring): void {
-    audioEngine.setControlRoomMonitoring(monitoring);
+    readAudioEngine().setControlRoomMonitoring(monitoring);
 }

@@ -1,6 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type DeviceOwnerIncarnation, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { tracksDevicePatchOwner } from '../../models/DevicePatchOwnerTrackingByDeviceType';
 import { captureDeviceHistoryCommitValidation } from '../../useCases/device/captureDeviceHistoryCommitValidation';
 import { getDevicePatchOwnerIncarnation } from '../../useCases/device/getDevicePatchOwnerIncarnation';
 import { prepareRemoveDevice } from '../../useCases/device/prepareRemoveDevice';
@@ -93,7 +94,7 @@ function readInitialRemovalOwner(
         recordedRedo ||
         context?.executionMode === 'isolated-preview' ||
         (context?.actions.length ?? 1) !== 1 ||
-        target.device.type !== 'grinder'
+        !tracksDevicePatchOwner(target.device.type)
     ) {
         return null;
     }
@@ -124,7 +125,7 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
         action.type === 'removeDevice' &&
         inverseAction?.type === 'restoreDevice' &&
         inverseAction.payload.deviceSnapshot.id === action.payload.deviceId &&
-        inverseAction.payload.deviceSnapshot.type === 'grinder' &&
+        tracksDevicePatchOwner(inverseAction.payload.deviceSnapshot.type) &&
         inverseAction.payload.expectedDeviceIds !== undefined &&
         inverseAction.payload.removedOwner !== undefined &&
         inverseAction.payload.removedOwner.trackObjectId.length > 0 &&

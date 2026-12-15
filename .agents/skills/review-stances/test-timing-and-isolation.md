@@ -77,6 +77,12 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    a green retry as recovery, and check that the whole-case budget accommodates sequential committed
    transitions and their individual waits. Mutate a real producer to persist the wrong value and
    require the existing functional case to fail under the adjusted budget.
+   For a simulated foreign storage holder, bound or control the storage-side host census through its
+   host ports. In `scripts/__tests__/resourceGuardStorage.spec.ts`, induce slow tree and storage
+   catalogs separately and together to expose their contribution to the deadline. Keep the real child
+   exit and tree proof. Require retention with a matching owner record and a leak receipt with intact
+   payload for a mismatched record. The phase of the hosted timeout remains unknown.
+   [#7789](https://github.com/jcosta33/sourdaw/pull/7789), [#8241](https://github.com/jcosta33/sourdaw/issues/8241).
    A warm-up hook that launches a browser, bundles and loads a page under one hook deadline turns a
    stalled step into an anonymous hook timeout and a launch error into a silent skip. Bound each step
    with its own named deadline and skip only on the exact not-installed condition.
@@ -179,6 +185,18 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    install-script-free CI shard each spec must collect and execute assertions without evaluating the native entry;
    a collection failure such as `Electron failed to install correctly` is the red result.
    (#3141, #4289, #5700)
+
+6. **A bound written as a count of sleeps is not a time bound.**
+   Probe: a wait whose bound is N attempts times a sleep interval holds for N times the real sleep length.
+   On a loaded host every sleep oversleeps, so a "1 s" bound of 500 attempts of 2 ms held the engine lock
+   6.98 s on a CI runner. Require the bound as a monotonic deadline computed once before the loop. Require
+   that the check asserting it fails when the deadline is raised (for example to 30 s), and that it does not
+   rely on slack a loaded runner exceeds.
+   Escape: in PR 7735 (#7655) round 1, five blind draws approved a "bounded ~1 s" wait in
+   `provision_command_channel` that was `SWAP_PUSH_ATTEMPTS` times `SWAP_PUSH_INTERVAL`. No stance asked how
+   the bound behaves under scheduler delay. The Gate's macOS native job caught it, and the repair made it an
+   `Instant` deadline.
+   (#7655, #7735)
 
 ## Relocated
 

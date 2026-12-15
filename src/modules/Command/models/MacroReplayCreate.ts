@@ -234,6 +234,7 @@ export const macroReplayCreateByActionType: {
     setLoopEnabled: notAGeneratedCreate,
     setMetronomeEnabled: notAGeneratedCreate,
     restoreLoopRegion: notAGeneratedCreate,
+    restoreTimeSignatureChanges: notAGeneratedCreate,
     addClip: notAGeneratedCreate,
     moveClip: notAGeneratedCreate,
     restoreClipPlacement: notAGeneratedCreate,

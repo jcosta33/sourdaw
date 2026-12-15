@@ -11,17 +11,18 @@
  * Queued on the session's own chain rather than sent straight, for the reason
  * `sendNativeDeviceParameters` queues there: a write that raced a start would be
  * dropped before the batch that built the strip it addresses had published its
- * handle.
+ * handle. Recheck the realized chain at dispatch because a queued topology
+ * change may have removed the body since admission.
  *
  * Additive, never exclusive: the caller keeps writing the Web Audio node, which
  * stays the strip's fallback carrier and has to hold the current bypass for the
- * moment the session's gate reopens at Stop. Answers whether a session backend
- * existed to send to, not whether the engine accepted the write, exactly as
- * {@link sendNativeDeviceParameters} does.
+ * moment the session's gate reopens at Stop. The return value reports whether
+ * the command was sent. The engine's reply determines whether it applied.
  */
 
 import { type AudioGraphSetDeviceBypassCommand } from '../../models/AudioGraphBackend';
 
+import { isDeviceHeldByNativeSession } from './isDeviceHeldByNativeSession';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 export type NativeDeviceBypassWrite = Readonly<{
@@ -33,7 +34,7 @@ export type NativeDeviceBypassWrite = Readonly<{
 export function sendNativeDeviceBypass(input: NativeDeviceBypassWrite): Promise<boolean> {
     return queueOnNativeLiveGraphSession(async (): Promise<boolean> => {
         const backend = nativeLiveGraphSession.backend;
-        if (!backend) {
+        if (!backend || !isDeviceHeldByNativeSession(input.trackId, input.deviceId)) {
             return false;
         }
         const command: AudioGraphSetDeviceBypassCommand = {

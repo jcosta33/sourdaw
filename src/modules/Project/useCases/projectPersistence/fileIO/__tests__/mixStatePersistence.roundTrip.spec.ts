@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -53,6 +54,7 @@ async function roundTripLiveProject(): Promise<void> {
 
 describe('mix state save/load round-trip', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         registerProjectLifecycle();
         registerSupportingServicePorts();
         vcaGroupStore.set({ groups: [] });

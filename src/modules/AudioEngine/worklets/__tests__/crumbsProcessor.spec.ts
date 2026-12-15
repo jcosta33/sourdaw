@@ -117,6 +117,51 @@ describe('CrumbsProcessor scheduled note queue', () => {
         vi.restoreAllMocks();
     });
 
+    it('contains a scheduled note trap and does not dispatch it again', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        send(proc, { type: 'noteOn', note: 60, velocity: 100, sampleFrame: 64 });
+        proc.port.postMessage.mockClear();
+        const noteOn = vi.spyOn(CrumbsInstanceMock.prototype, 'note_on').mockImplementation(() => {
+            throw new Error('scheduled note trap');
+        });
+        const output = [new Float32Array(FRAMES).fill(9), new Float32Array(FRAMES).fill(9)];
+
+        expect(proc.process([], [output])).toBe(true);
+        expect(output[0]).toEqual(new Float32Array(FRAMES));
+        expect(output[1]).toEqual(new Float32Array(FRAMES));
+        expect(proc.process([], [output])).toBe(true);
+        expect(noteOn).toHaveBeenCalledOnce();
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
+    });
+
+    it('silences a partial render and reports only once after a fault', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        proc.port.postMessage.mockClear();
+        const left = new Float32Array(FRAMES).fill(9);
+        const right = new Float32Array(FRAMES).fill(9);
+        vi.spyOn(right, 'set').mockImplementation(() => {
+            throw new Error('late output fault');
+        });
+
+        expect(proc.process([], [[left, right]])).toBe(true);
+        expect(left).toEqual(new Float32Array(FRAMES));
+        expect(right).toEqual(new Float32Array(FRAMES));
+        expect(proc.process([], [[left, right]])).toBe(true);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
+    });
+
     it('acknowledges a sample only after adding and selecting it in the DSP', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init' });

@@ -1,15 +1,8 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 import { AudioDevicePicker } from '../AudioDevicePicker';
-
-// Mock external dependencies
-vi.mock('#/infra/store/useStore', () => ({
-    useStore: vi.fn(() => ({
-        selectedOutputId: null,
-        selectedInputId: null,
-    })),
-}));
 
 const mockGetAudioDevices = vi.fn(() =>
     Promise.resolve([
@@ -34,13 +27,20 @@ vi.mock('../../../useCases/audioDeviceSelection/getAudioDevices', () => ({
     getAudioDevices: () => mockGetAudioDevices(),
 }));
 
-vi.mock('../../../useCases/audioDeviceSelection/helpers', () => ({
-    audioDeviceStore: {},
-}));
-
 describe('AudioDevicePicker', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        audioDeviceStore.set({ selectedInputId: null, selectedOutputId: null });
+    });
+
+    it('updates both selections when the shared device store changes', async () => {
+        render(<AudioDevicePicker />);
+        await waitFor(() => expect(screen.getByText('Headphones')).toBeInTheDocument());
+        expect(screen.getByLabelText('Audio input device')).toHaveValue('');
+        expect(screen.getByLabelText('Audio output device')).toHaveValue('');
+        act(() => audioDeviceStore.set({ selectedInputId: 'in1', selectedOutputId: 'out1' }));
+        expect(screen.getByLabelText('Audio input device')).toHaveValue('in1');
+        expect(screen.getByLabelText('Audio output device')).toHaveValue('out1');
     });
 
     it('should render without crashing', async () => {

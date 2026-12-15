@@ -2,12 +2,16 @@
 //!
 //! Each engine produces a monophonic drum sound from a trigger event.
 
+mod acoustic_perc;
 pub mod clap;
 pub mod clap_808;
 pub mod clap_909;
+mod conga_808;
 pub mod cr78;
 pub mod cymbal;
+pub mod fm_kick;
 pub mod fm_perc;
+pub mod hand_percussion;
 pub mod hihat;
 pub mod hihat_808;
 pub mod hihat_909;
@@ -23,19 +27,23 @@ pub mod snare_808;
 pub mod tom;
 pub mod tom_808;
 
+use acoustic_perc::{BrushEngine, CrossStickEngine};
 use clap::ClapEngine;
 use clap_808::Clap808Engine;
 use clap_909::Clap909Engine;
+use conga_808::{Conga808Engine, CongaVariant};
 use cr78::Cr78Engine;
 use cymbal::CymbalEngine;
+use fm_kick::FmKickEngine;
 use fm_perc::FmPercEngine;
+use hand_percussion::ShakerEngine;
 use hihat::HiHatEngine;
 use hihat_808::HiHat808Engine;
 use hihat_909::{HiHat909Buffer, HiHat909Engine};
 use kick::KickEngine;
 use kick_808::Kick808Engine;
 use kick_909::Kick909Engine;
-use modal::ModalEngine;
+use modal::{ModalEngine, ModalPreset};
 use perc::PercEngine;
 use perc_808::{Perc808Engine, Perc808Mode};
 use snare::SnareEngine;
@@ -43,7 +51,7 @@ use snare_808::Snare808Engine;
 use tom::TomEngine;
 use tom_808::{Tom808Engine, TomVariant};
 
-/// Which synthesis algorithm a pad uses.
+/// Which synthesis algorithm a pad uses, ordered by its dense voice-storage index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 #[derive(Default)]
@@ -80,10 +88,54 @@ pub enum DrumEngineType {
     Maracas808,
     Cr78Drum,
     Cr78Metallic,
+    Conga808Low,
+    Conga808High,
+    Brush,
+    CrossStick,
+    FmKick,
 }
 
 impl DrumEngineType {
-    pub const COUNT: usize = 29;
+    pub const COUNT: usize = 34;
+
+    pub(super) fn uses_circuit_crunch(self) -> bool {
+        match self {
+            Self::Kick808
+            | Self::Kick909
+            | Self::Snare808
+            | Self::HiHat808
+            | Self::HiHat909
+            | Self::Clap808
+            | Self::Clap909
+            | Self::Tom808Low
+            | Self::Tom808Mid
+            | Self::Tom808High
+            | Self::Cowbell808
+            | Self::Clave808
+            | Self::Rimshot808
+            | Self::Maracas808
+            | Self::Cr78Drum
+            | Self::Cr78Metallic
+            | Self::Conga808Low
+            | Self::Conga808High
+            | Self::FmKick => true,
+            Self::Kick
+            | Self::Snare
+            | Self::HiHat
+            | Self::Clap
+            | Self::Perc
+            | Self::Tom
+            | Self::Cymbal
+            | Self::Modal
+            | Self::FmPerc
+            | Self::Cowbell
+            | Self::Clave
+            | Self::Shaker
+            | Self::Rim
+            | Self::Brush
+            | Self::CrossStick => false,
+        }
+    }
     pub const ALL: [Self; Self::COUNT] = [
         Self::Kick,
         Self::Snare,
@@ -114,10 +166,32 @@ impl DrumEngineType {
         Self::Maracas808,
         Self::Cr78Drum,
         Self::Cr78Metallic,
+        Self::Conga808Low,
+        Self::Conga808High,
+        Self::Brush,
+        Self::CrossStick,
+        Self::FmKick,
     ];
 
     pub const fn index(self) -> usize {
         self as usize
+    }
+
+    /// Fixed source trims measured on the factory pads before per-pad processing.
+    pub(super) fn balanced_source_gain(self) -> f32 {
+        match self {
+            Self::Kick => 0.32,
+            Self::Snare => 0.38,
+            Self::Snare808 => 0.04,
+            Self::Tom808Low => 0.24,
+            Self::Tom808Mid => 0.18,
+            Self::Tom808High => 0.13,
+            Self::Cowbell808 => 0.29,
+            Self::Clave808 => 0.06,
+            Self::Rimshot808 => 0.28,
+            Self::Modal => 40.0,
+            _ => 1.0,
+        }
     }
 }
 
@@ -135,7 +209,7 @@ pub enum DrumSynthEngine {
     FmPerc(FmPercEngine),
     Cowbell(PercEngine),
     Clave(PercEngine),
-    Shaker(PercEngine),
+    Shaker(ShakerEngine),
     Rim(PercEngine),
     // New circuit-faithful engines
     Kick808(Kick808Engine),
@@ -154,16 +228,22 @@ pub enum DrumSynthEngine {
     Maracas808(Perc808Engine),
     Cr78Drum(Cr78Engine),
     Cr78Metallic(Cr78Engine),
+    Conga808(Conga808Engine),
+    Brush(BrushEngine),
+    CrossStick(CrossStickEngine),
+    FmKick(FmKickEngine),
 }
 
 pub struct DrumEngineResources {
     hihat_909_buffer: HiHat909Buffer,
+    hihat_909_cymbal_buffer: HiHat909Buffer,
 }
 
 impl DrumEngineResources {
     pub fn new() -> Self {
         Self {
             hihat_909_buffer: HiHat909Engine::generate_buffer(),
+            hihat_909_cymbal_buffer: HiHat909Engine::generate_cymbal_buffer(),
         }
     }
 }
@@ -197,11 +277,7 @@ impl DrumSynthEngine {
                 e.set_param("type", 1.0);
                 Self::Clave(e)
             }
-            DrumEngineType::Shaker => {
-                let mut e = PercEngine::new(sample_rate);
-                e.set_param("type", 2.0);
-                Self::Shaker(e)
-            }
+            DrumEngineType::Shaker => Self::Shaker(ShakerEngine::new(sample_rate)),
             DrumEngineType::Rim => {
                 let mut e = PercEngine::new(sample_rate);
                 e.set_param("type", 3.0);
@@ -240,6 +316,11 @@ impl DrumSynthEngine {
             DrumEngineType::Cr78Metallic => {
                 Self::Cr78Metallic(Cr78Engine::new_metallic(sample_rate))
             }
+            DrumEngineType::Conga808Low => Self::Conga808(Conga808Engine::new(CongaVariant::Low)),
+            DrumEngineType::Conga808High => Self::Conga808(Conga808Engine::new(CongaVariant::High)),
+            DrumEngineType::Brush => Self::Brush(BrushEngine::new()),
+            DrumEngineType::CrossStick => Self::CrossStick(CrossStickEngine::new()),
+            DrumEngineType::FmKick => Self::FmKick(FmKickEngine::default()),
         }
     }
 
@@ -249,16 +330,17 @@ impl DrumSynthEngine {
         resources: &DrumEngineResources,
     ) -> Self {
         if engine_type == DrumEngineType::HiHat909 {
-            return Self::HiHat909(HiHat909Engine::with_buffer(
+            return Self::HiHat909(HiHat909Engine::with_buffers(
                 sample_rate,
                 resources.hihat_909_buffer.clone(),
+                resources.hihat_909_cymbal_buffer.clone(),
             ));
         }
 
         Self::new(engine_type, sample_rate)
     }
 
-    pub fn trigger(&mut self, velocity: f32, sample_rate: f32) {
+    pub fn trigger(&mut self, velocity: f32, sample_rate: f32, percussion_tone: Option<f32>) {
         match self {
             Self::Kick(e) => e.trigger(velocity, sample_rate),
             Self::Snare(e) => e.trigger(velocity, sample_rate),
@@ -283,26 +365,38 @@ impl DrumSynthEngine {
             Self::Tom808Low(e) => e.trigger(velocity, sample_rate),
             Self::Tom808Mid(e) => e.trigger(velocity, sample_rate),
             Self::Tom808High(e) => e.trigger(velocity, sample_rate),
-            Self::Cowbell808(e) => e.trigger(velocity, sample_rate),
-            Self::Clave808(e) => e.trigger(velocity, sample_rate),
-            Self::Rimshot808(e) => e.trigger(velocity, sample_rate),
-            Self::Maracas808(e) => e.trigger(velocity, sample_rate),
+            Self::Cowbell808(e) | Self::Clave808(e) | Self::Rimshot808(e) | Self::Maracas808(e) => {
+                e.trigger(velocity, sample_rate, percussion_tone)
+            }
             Self::Cr78Drum(e) => e.trigger(velocity, sample_rate),
             Self::Cr78Metallic(e) => e.trigger(velocity, sample_rate),
+            Self::Conga808(e) => e.trigger(velocity, sample_rate),
+            Self::Brush(e) => e.trigger(velocity, velocity, sample_rate),
+            Self::CrossStick(e) => e.trigger(velocity, velocity, sample_rate),
+            Self::FmKick(e) => e.trigger(velocity, sample_rate),
         }
     }
 
-    pub fn reset_engine_params(&mut self) {
+    pub(super) fn set_authored_fm_amount(&mut self, amount: f32, percussion_tone: Option<f32>) {
+        match self {
+            Self::FmPerc(engine) => engine.set_authored_mod_amount(amount, percussion_tone),
+            Self::FmKick(engine) => engine.set_authored_mod_amount(amount, percussion_tone),
+            _ => {}
+        }
+    }
+
+    pub fn reset_engine_params(&mut self, modal_preset: ModalPreset) {
         match self {
             Self::Kick(engine) => engine.reset_base_freq(),
             Self::Tom(engine) => engine.reset_base_freq(),
             Self::FmPerc(engine) => engine.reset_engine_params(),
-            Self::Modal(engine) => engine.reset_engine_params(),
+            Self::HiHat909(engine) => engine.reset_cymbal_source(),
+            Self::Modal(engine) => engine.reset_engine_params(modal_preset),
             Self::Perc(engine)
             | Self::Cowbell(engine)
             | Self::Clave(engine)
-            | Self::Shaker(engine)
             | Self::Rim(engine) => engine.reset_base_freq(),
+            Self::Shaker(engine) => engine.reset_base_freq(),
             _ => {}
         }
     }
@@ -338,6 +432,8 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.release(),
             Self::Cr78Drum(e) => e.release(),
             Self::Cr78Metallic(e) => e.release(),
+            Self::Conga808(_) | Self::Brush(_) | Self::CrossStick(_) => {}
+            Self::FmKick(e) => e.release(),
         }
     }
 
@@ -372,6 +468,10 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.tick(sample_rate),
             Self::Cr78Drum(e) => e.tick(sample_rate),
             Self::Cr78Metallic(e) => e.tick(sample_rate),
+            Self::Conga808(e) => e.tick(),
+            Self::Brush(e) => e.tick(),
+            Self::CrossStick(e) => e.tick(),
+            Self::FmKick(e) => e.tick(),
         }
     }
 
@@ -406,6 +506,10 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.is_active(),
             Self::Cr78Drum(e) => e.is_active(),
             Self::Cr78Metallic(e) => e.is_active(),
+            Self::Conga808(e) => e.is_active(),
+            Self::Brush(e) => e.is_active(),
+            Self::CrossStick(e) => e.is_active(),
+            Self::FmKick(e) => e.is_active(),
         }
     }
 
@@ -440,6 +544,10 @@ impl DrumSynthEngine {
             Self::Maracas808(e) => e.set_param(name, value),
             Self::Cr78Drum(e) => e.set_param(name, value),
             Self::Cr78Metallic(e) => e.set_param(name, value),
+            Self::Conga808(e) => e.set_param(name, value),
+            Self::Brush(e) => e.set_param(name, value),
+            Self::CrossStick(e) => e.set_param(name, value),
+            Self::FmKick(e) => e.set_param(name, value),
         }
     }
 
@@ -474,6 +582,13 @@ impl DrumSynthEngine {
             Self::Maracas808(_) => DrumEngineType::Maracas808,
             Self::Cr78Drum(_) => DrumEngineType::Cr78Drum,
             Self::Cr78Metallic(_) => DrumEngineType::Cr78Metallic,
+            Self::Conga808(e) => match e.variant() {
+                CongaVariant::Low => DrumEngineType::Conga808Low,
+                CongaVariant::High => DrumEngineType::Conga808High,
+            },
+            Self::Brush(_) => DrumEngineType::Brush,
+            Self::CrossStick(_) => DrumEngineType::CrossStick,
+            Self::FmKick(_) => DrumEngineType::FmKick,
         }
     }
 }

@@ -1,5 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { type ToasterNodeResult } from '../../../engine/ToasterNode';
+import { offlineWorkletPlans } from '../../offlineScheduler/offlineWorkletPlans';
+import { prepareOfflineWorkletPlans } from '../../offlineScheduler/prepareOfflineWorkletPlans';
 import { NATIVE_DSP_DEVICE_FACTORIES } from '../nativeDspDeviceFactories';
 
 // Which positional slot each device's own `noteOn` reads, and therefore which
@@ -25,6 +28,8 @@ import { NATIVE_DSP_DEVICE_FACTORIES } from '../nativeDspDeviceFactories';
 type Recorded = { method: 'noteOn' | 'noteOff'; args: (number | undefined)[] };
 
 const recorded: Recorded[] = [];
+let toasterNodeOverrides: Partial<Pick<ToasterNodeResult, 'admitOfflineNotes' | 'destroy' | 'ready' | 'workletNode'>> =
+    {};
 
 /**
  * A node with the arity of every real engine node's note surface. It is
@@ -54,7 +59,7 @@ vi.mock('../../../engine/FermenterNode', async (importOriginal) => ({
 }));
 vi.mock('../../../engine/ToasterNode', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../engine/ToasterNode')>()),
-    createToasterNode: vi.fn(() => Promise.resolve(makeRecordingNode())),
+    createToasterNode: vi.fn(() => Promise.resolve({ ...makeRecordingNode(), ...toasterNodeOverrides })),
 }));
 vi.mock('../../../engine/LevainNode', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../engine/LevainNode')>()),
@@ -69,17 +74,28 @@ vi.mock('../../../engine/CrumbsNode', async (importOriginal) => ({
     createCrumbsNode: vi.fn(() => Promise.resolve(makeRecordingNode())),
 }));
 
-async function buildNode(deviceType: string) {
+async function buildNode(deviceType: string, ctx = {} as BaseAudioContext) {
     const factory = NATIVE_DSP_DEVICE_FACTORIES.find((candidate) => candidate.matches(deviceType));
     if (!factory) {
         throw new Error(`no factory claims ${deviceType}`);
     }
-    return factory.create({} as BaseAudioContext);
+    return factory.create(ctx);
+}
+
+function makeOfflineContext() {
+    class FakeOfflineAudioContext {}
+    vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+    return new FakeOfflineAudioContext() as unknown as OfflineAudioContext;
 }
 
 describe('native DSP note bindings map the named request onto each device own note API', () => {
     beforeEach(() => {
         recorded.length = 0;
+        toasterNodeOverrides = {};
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
     });
 
     // Fermenter, Levain, Grand Boule and Crumbs all publish
@@ -154,6 +170,43 @@ describe('native DSP note bindings map the named request onto each device own no
             { method: 'noteOn', args: [4, 100, 38, 480] },
             { method: 'noteOff', args: [4, 960, undefined, undefined] },
         ]);
+    });
+
+    it('registers the Toaster plan under its context and worklet until disposal', async () => {
+        const context = makeOfflineContext();
+        const { workletNode } = makeRecordingNode();
+        const admitOfflineNotes = vi.fn().mockResolvedValue(undefined);
+        const destroy = vi.fn();
+        toasterNodeOverrides = { workletNode, admitOfflineNotes, destroy };
+
+        const node = await buildNode('toaster', context);
+        expect(offlineWorkletPlans.get(context)?.get(workletNode)).toBe(admitOfflineNotes);
+
+        node.destroy?.();
+
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(
+            prepareOfflineWorkletPlans(context, {
+                isCancelled: () => false,
+                createCancelError: () => new Error('cancelled'),
+            })
+        ).toBeUndefined();
+        expect(admitOfflineNotes).not.toHaveBeenCalled();
+    });
+
+    it('destroys a Toaster whose startup rejects before registering its plan', async () => {
+        const context = makeOfflineContext();
+        const { promise, reject } = Promise.withResolvers<Record<string, unknown>>();
+        const error = new Error('Toaster test startup failed');
+        const destroy = vi.fn();
+        toasterNodeOverrides = { ready: promise, admitOfflineNotes: vi.fn().mockResolvedValue(undefined), destroy };
+
+        const rejected = expect(buildNode('toaster', context)).rejects.toBe(error);
+        reject(error);
+
+        await rejected;
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(offlineWorkletPlans.has(context)).toBe(false);
     });
 
     // Both halves or neither. A binding that adapted `noteOn` and left `noteOff`

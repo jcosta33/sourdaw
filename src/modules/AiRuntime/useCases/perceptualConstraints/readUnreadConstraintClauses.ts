@@ -125,13 +125,13 @@ const NEGATED_GOVERNOR = String.raw`(?:(?:(?<modal>${MODAL_VERB_NEGATION})|${NEG
 function buildProtectiveClause(heldTerms: string): RegExp {
     return new RegExp(
         String.raw`\b(?:${NEGATED_GOVERNOR}|${NOT_PERMITTED}(?:(?<holding>${holdingKeep(heldTerms)}|${LEAVE_VERB})|(?<stopping>${STOP_VERB}))|${NO}\s+${MEASURED_WORD})${WORD_END}`,
-        'iu'
+        'giu'
     );
 }
 
 const PROTECTIVE_CLAUSES = new Map<string, RegExp>();
 
-/** The protective pattern for one set of held terms, built once. It is never stateful: it is only `exec`ed unanchored and non-global. */
+/** The protective pattern for one set of held terms, built once. Each segment resets its start offset. */
 function protectiveClause(heldTerms: string): RegExp {
     const built = PROTECTIVE_CLAUSES.get(heldTerms) ?? buildProtectiveClause(heldTerms);
     PROTECTIVE_CLAUSES.set(heldTerms, built);
@@ -246,16 +246,19 @@ function governedEnd(text: string, from: number): number {
  * vocal without making it harsh") is the request, never a protected quality.
  */
 function readProtection(segment: Segment, text: string, protective: RegExp): Governed | null {
+    protective.lastIndex = segment.start;
     const protection = protective.exec(text);
+    protective.lastIndex = 0;
     if (protection === null) {
         return null;
     }
-    const modalSubject = protection.groups?.modal !== undefined && SUBJECT_ONLY.test(text.slice(0, protection.index));
-    const start = modalSubject ? 0 : protection.index;
+    const modalSubject =
+        protection.groups?.modal !== undefined && SUBJECT_ONLY.test(text.slice(segment.start, protection.index));
+    const start = modalSubject ? segment.start : protection.index;
     const end = governedEnd(text, protection.index + protection[0].length);
     const holds = protection.groups?.holding !== undefined && !PREVENTED_MOVE.test(text.slice(protection.index, end));
     const stops = protection.groups?.stopping !== undefined;
-    return { start: segment.start + start, end: segment.start + end, holds, stops };
+    return { start, end, holds, stops };
 }
 
 function governedPattern({ holds, stops }: Pick<Governed, 'holds' | 'stops'>): RegExp {
@@ -290,7 +293,7 @@ function chainStep(segment: Segment, chain: Chain | null, request: NetRequest): 
         const governed = { start: segment.start, end, holds: false, stops: false };
         return { chain: { ...chain, holds: false, stops: false, continuable: true }, governed };
     }
-    const governed = readProtection(segment, text, request.protective);
+    const governed = readProtection(segment, request.masked.slice(0, segment.end), request.protective);
     if (governed === null) {
         return null;
     }

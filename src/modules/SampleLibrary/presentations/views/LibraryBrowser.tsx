@@ -47,6 +47,7 @@ import { SampleRow } from '../components/SampleRow';
 
 import { beginLibraryRequest, stopLibraryRequest } from './beginLibraryRequest';
 import { type LibraryPreview, type PreviewSchedule } from './libraryPreviewTypes';
+import { useLibrarySourceBpmDrafts } from './LibrarySourceBpmDrafts';
 import { SpatialMapRenderer } from './SpatialMapRenderer';
 import { startSampleDrag } from './startSampleDrag';
 import { useLibraryAuditionOutput } from './useLibraryAuditionOutput';
@@ -110,7 +111,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
     const [showSearch, setShowSearch] = useState(false);
     const [showMap, setShowMap] = useState(false);
     const [syncToProjectTempo, setSyncToProjectTempo] = useState(false);
-    const [sourceBpmDrafts, setSourceBpmDrafts] = useState<ReadonlyMap<string, string>>(() => new Map());
+    const sourceBpmDrafts = useLibrarySourceBpmDrafts();
     const [loadingSyncId, setLoadingSyncId] = useState<string | null>(null);
     // Roving-tabindex cursor for the sample listbox.
     const [activeIndex, setActiveIndex] = useState(0);
@@ -218,7 +219,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         if (!sample) {
             return '';
         }
-        const draft = sourceBpmDrafts.get(sample.id);
+        const draft = sourceBpmDrafts.read(sample);
         if (draft !== undefined) {
             return draft;
         }
@@ -634,7 +635,9 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                             setSyncToProjectTempo(enabled);
                         }}
                         onSourceBpmChange={(sampleId, draft) => {
-                            setSourceBpmDrafts((drafts) => new Map(drafts).set(sampleId, draft));
+                            if (auditionCandidate?.id === sampleId) {
+                                sourceBpmDrafts.write(auditionCandidate, draft);
+                            }
                         }}
                     />
 

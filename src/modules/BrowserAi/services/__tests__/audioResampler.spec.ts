@@ -20,23 +20,28 @@ class FakeAudioBuffer {
 }
 
 class FakeOfflineAudioContext {
+    static instances: FakeOfflineAudioContext[] = [];
+    static rejectNext = false;
     destination = {};
+    source = { buffer: null as FakeAudioBuffer | null, connect: vi.fn(), disconnect: vi.fn(), start: vi.fn() };
     constructor(
-        private readonly numberOfChannels: number,
-        private readonly length: number,
-        private readonly sampleRate: number
-    ) {}
+        readonly numberOfChannels: number,
+        readonly length: number,
+        readonly sampleRate: number
+    ) {
+        FakeOfflineAudioContext.instances.push(this);
+    }
     createBuffer(channels: number, length: number, sampleRate: number): FakeAudioBuffer {
         return new FakeAudioBuffer(channels, length, sampleRate);
     }
-    createBufferSource(): {
-        buffer: FakeAudioBuffer | null;
-        connect: ReturnType<typeof vi.fn>;
-        start: ReturnType<typeof vi.fn>;
-    } {
-        return { buffer: null, connect: vi.fn(), start: vi.fn() };
+    createBufferSource() {
+        return this.source;
     }
     startRendering(): Promise<FakeAudioBuffer> {
+        if (FakeOfflineAudioContext.rejectNext) {
+            FakeOfflineAudioContext.rejectNext = false;
+            return Promise.reject(new Error('render failed'));
+        }
         return Promise.resolve(new FakeAudioBuffer(this.numberOfChannels, this.length, this.sampleRate));
     }
 }
@@ -93,6 +98,8 @@ describe('normalizePeak', () => {
 
 describe('resampleTo44100', () => {
     beforeEach(() => {
+        FakeOfflineAudioContext.instances = [];
+        FakeOfflineAudioContext.rejectNext = false;
         vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
     });
 
@@ -102,6 +109,24 @@ describe('resampleTo44100', () => {
         const result = await resampleTo44100({ audio, fromSampleRate: 44_100 });
 
         expect(result).toBe(audio);
+    });
+
+    it('disconnects a rejected render and retries with a fresh mono context', async () => {
+        const audio = new Float32Array([0.2, -0.1, 0.4]);
+        FakeOfflineAudioContext.rejectNext = true;
+        await expect(resampleTo44100({ audio, fromSampleRate: 32_000 })).rejects.toThrow('render failed');
+        const failed = FakeOfflineAudioContext.instances[0]!;
+        expect(failed.source.start).toHaveBeenCalledOnce();
+        expect(failed.source.disconnect).toHaveBeenCalledOnce();
+
+        const result = await resampleTo44100({ audio, fromSampleRate: 32_000 });
+        const retry = FakeOfflineAudioContext.instances[1]!;
+        expect(retry).not.toBe(failed);
+        expect([retry.numberOfChannels, retry.length, retry.sampleRate]).toEqual([1, 4, 44_100]);
+        expect(retry.source.buffer?.getChannelData(0)).toEqual(audio);
+        expect(retry.source.start).toHaveBeenCalledOnce();
+        expect(retry.source.disconnect).toHaveBeenCalledOnce();
+        expect(result.length).toBe(4);
     });
 
     it('renders through an OfflineAudioContext when the sample rate differs', async () => {

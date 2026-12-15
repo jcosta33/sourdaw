@@ -92,7 +92,7 @@ export const ProofEqSection = ({ patch, gestureOwner, gestureAuthority, onPatchC
                 />
             </div>
 
-            <div className={`flex gap-1 overflow-x-auto ${patch.eqBypassed ? 'opacity-30' : ''}`}>
+            <div className={`flex flex-wrap gap-1 ${patch.eqBypassed ? 'opacity-30' : ''}`}>
                 {patch.eqBands.map((band, i) => (
                     <Stack
                         align="center"

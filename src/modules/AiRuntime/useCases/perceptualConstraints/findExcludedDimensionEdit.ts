@@ -231,6 +231,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     setLoopEnabled: readEffectDeclaredEdits,
     setMetronomeEnabled: readEffectDeclaredEdits,
     restoreLoopRegion: readEffectDeclaredEdits,
+    restoreTimeSignatureChanges: readEffectDeclaredEdits,
     addClip: readEffectDeclaredEdits,
     moveClip: readEffectDeclaredEdits,
     restoreClipPlacement: readEffectDeclaredEdits,

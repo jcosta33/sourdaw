@@ -17,7 +17,7 @@ import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutom
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, runtimeGraphTopology, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
 } from '#/modules/AudioEngine/useCases';
@@ -492,7 +492,7 @@ describe('confirmed compound bus actions', () => {
         configureAiWorkflowCommandCheckpointRuntime();
         vi.clearAllMocks();
         vi.stubGlobal('AudioWorkletNode', MockAudioWorkletNode);
-        audioEngine.resetGraph();
+        readAudioEngine().resetGraph();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('confirmed compound bus test');
         removeCrdtDoc('root');
@@ -530,7 +530,7 @@ describe('confirmed compound bus actions', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
-        audioEngine.resetGraph();
+        readAudioEngine().resetGraph();
         resetAiWorkflowCommandCheckpointRuntime();
         configureRuntimeGraphProjectRevisionValidator(null);
         configureRuntimeGraphTopologyValidator(null);
@@ -546,7 +546,7 @@ describe('confirmed compound bus actions', () => {
     });
 
     it('executes the confirmed materialized identity and undoes the whole group', async () => {
-        const initialize = vi.spyOn(audioEngine, 'initializeTrackStripFromSnapshot');
+        const initialize = vi.spyOn(readAudioEngine(), 'initializeTrackStripFromSnapshot');
         const actions = createCompoundActions();
         propose(actions, 'confirmation-success');
 
@@ -575,9 +575,11 @@ describe('confirmed compound bus actions', () => {
                 ],
             })
         );
-        expect(audioEngine.getTrackStrip(BUS_ID)?.deviceNodes.map((device) => device.deviceId)).toEqual([
-            committedBus?.devices[0]?.id,
-        ]);
+        expect(
+            readAudioEngine()
+                .getTrackStrip(BUS_ID)
+                ?.deviceNodes.map((device) => device.deviceId)
+        ).toEqual([committedBus?.devices[0]?.id]);
         expect(runtimeMocks.engineSetSend).toHaveBeenCalledWith('track-vocals', BUS_ID, 0.25, false);
         const undoEntries = undoStore.value?.past ?? [];
         expect(undoEntries).toHaveLength(3);
@@ -588,7 +590,7 @@ describe('confirmed compound bus actions', () => {
         expect(trackStore.value?.tracks.find((track) => track.id === 'track-vocals')?.sends).toEqual([]);
         expect(runtimeMocks.removeDeviceFromStrip).not.toHaveBeenCalled();
         expect(runtimeMocks.removeTrackStrip).toHaveBeenCalledWith(BUS_ID);
-        expect(audioEngine.getTrackStrip(BUS_ID)).toBeUndefined();
+        expect(readAudioEngine().getTrackStrip(BUS_ID)).toBeUndefined();
         expect(runtimeMocks.engineRemoveSend).toHaveBeenCalledWith('track-vocals', BUS_ID);
     });
 

@@ -1,9 +1,6 @@
 import { handleCloseElasticEditor } from '../handlers/finalFeature/handleCloseElasticEditor';
-import { handleElasticAddMarker } from '../handlers/finalFeature/handleElasticAddMarker';
-import { handleElasticRemoveMarker } from '../handlers/finalFeature/handleElasticRemoveMarker';
 import { handleElasticSetSensitivity } from '../handlers/finalFeature/handleElasticSetSensitivity';
 import { handleElasticSetTool } from '../handlers/finalFeature/handleElasticSetTool';
-import { handleElasticToggleMarkerLock } from '../handlers/finalFeature/handleElasticToggleMarkerLock';
 import { handleGetLatencyReport } from '../handlers/finalFeature/handleGetLatencyReport';
 import { handleOpenElasticEditor } from '../handlers/finalFeature/handleOpenElasticEditor';
 import { handleSetWarpAlgorithm } from '../handlers/finalFeature/handleSetWarpAlgorithm';
@@ -11,11 +8,8 @@ import { handleSetWarpPitchShift } from '../handlers/finalFeature/handleSetWarpP
 
 export type FinalFeatureHandlersMap = {
     closeElasticEditor: typeof handleCloseElasticEditor;
-    elasticAddMarker: typeof handleElasticAddMarker;
-    elasticRemoveMarker: typeof handleElasticRemoveMarker;
     elasticSetSensitivity: typeof handleElasticSetSensitivity;
     elasticSetTool: typeof handleElasticSetTool;
-    elasticToggleMarkerLock: typeof handleElasticToggleMarkerLock;
     getLatencyReport: typeof handleGetLatencyReport;
     openElasticEditor: typeof handleOpenElasticEditor;
     setWarpAlgorithm: typeof handleSetWarpAlgorithm;
@@ -30,9 +24,6 @@ export function getFinalFeatureHandlers(): FinalFeatureHandlersMap {
         openElasticEditor: handleOpenElasticEditor,
         closeElasticEditor: handleCloseElasticEditor,
         elasticSetSensitivity: handleElasticSetSensitivity,
-        elasticAddMarker: handleElasticAddMarker,
-        elasticRemoveMarker: handleElasticRemoveMarker,
-        elasticToggleMarkerLock: handleElasticToggleMarkerLock,
         elasticSetTool: handleElasticSetTool,
         setWarpAlgorithm: handleSetWarpAlgorithm,
         setWarpPitchShift: handleSetWarpPitchShift,

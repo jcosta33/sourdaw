@@ -100,7 +100,9 @@ test('a first Arpeggiator Rate gesture restores and redoes its canonical project
         throw new Error('The Browser did not add a Yeast device');
     }
 
+    await yeastDialog.getByRole('button', { name: 'Rack', exact: true }).click();
     await yeastDialog.getByRole('button', { name: '+ Arpeggiator', exact: true }).click();
+    await yeastDialog.getByRole('button', { name: 'Phrase', exact: true }).click();
     await expect.poll(async () => (await readState(page, trackId, deviceId)).rack.processors.length).toBe(1);
     const before = await readState(page, trackId, deviceId);
     const processor = before.rack.processors.at(0);
@@ -113,6 +115,13 @@ test('a first Arpeggiator Rate gesture restores and redoes its canonical project
     expect(processor.params).toEqual(ARP_DEFAULTS);
     expect(before.devices.some((device) => device.id === deviceId && device.type === 'yeast')).toBe(true);
     expect(before.latestActionType).toBe('addYeastProcessor');
+
+    await yeastDialog.getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(yeastDialog.getByRole('region', { name: 'Scheduled event preview' })).toBeVisible();
+    await yeastDialog.getByRole('button', { name: 'Rack', exact: true }).click();
+    await expect(yeastDialog.getByRole('button', { name: 'Inspect Arpeggiator' })).toBeVisible();
+    await yeastDialog.getByRole('button', { name: 'Phrase', exact: true }).click();
+    expect(await readState(page, trackId, deviceId)).toEqual(before);
 
     const rate = yeastDialog.getByRole('slider', { name: 'Rate', exact: true });
     await expect(rate).toHaveCount(1);

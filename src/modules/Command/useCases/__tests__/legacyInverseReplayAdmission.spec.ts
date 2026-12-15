@@ -102,6 +102,7 @@ describe('legacy inverse replay admission before registration', () => {
             skipUndo: true,
             skipMacroRecording: true,
             undoEntryId: 'gain',
+            replaysRecordedAction: true,
             onCommitted: expect.any(Function),
         });
         expect(mocks.undoStoreValue.value).toEqual({ past: [], future: [entry] });

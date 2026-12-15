@@ -234,6 +234,7 @@ export const grooveTemplateProjectorByActionType: {
     setLoopEnabled: leaveGrooveTemplateStateUnchanged,
     setMetronomeEnabled: leaveGrooveTemplateStateUnchanged,
     restoreLoopRegion: leaveGrooveTemplateStateUnchanged,
+    restoreTimeSignatureChanges: leaveGrooveTemplateStateUnchanged,
     addClip: leaveGrooveTemplateStateUnchanged,
     moveClip: leaveGrooveTemplateStateUnchanged,
     restoreClipPlacement: leaveGrooveTemplateStateUnchanged,

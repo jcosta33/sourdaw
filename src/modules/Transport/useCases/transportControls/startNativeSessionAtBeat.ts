@@ -40,7 +40,8 @@ type NativeSessionTransport = Parameters<typeof startNativeLiveGraphSession>[0][
 export function startNativeSessionAtBeat(
     startBeat: number,
     tempo: number,
-    transport: NativeSessionTransport
+    transport: NativeSessionTransport,
+    hostedEffectActivations?: Parameters<typeof startNativeLiveGraphSession>[0]['hostedEffectActivations']
 ): Promise<void> {
     // D3.c.4a (#3066): the native engine has no start command — the first
     // graph batch boots it — so play is where it starts, carrying this
@@ -51,6 +52,7 @@ export function startNativeSessionAtBeat(
         startNativeLiveGraphSession({
             positionSeconds: secondsBetweenBeats(tempoMapStore.value?.changes ?? [], 0, startBeat, tempo),
             transport,
+            hostedEffectActivations,
             // Read here, at the moment of play, so the engine follows the map
             // the timeline holds now rather than the one it held when the
             // session object was made.

@@ -76,7 +76,7 @@ export const ProofImagerSection = ({
 
             <div className={`flex flex-col gap-2 ${patch.imgBypassed ? 'opacity-30' : ''}`}>
                 {/* Per-band width knobs */}
-                <Row align="stretch" justify="around">
+                <Row wrap align="stretch" justify="around">
                     {BAND_LABELS.map((label, i) => (
                         <Stack align="center" gap={0.5} key={label}>
                             <span className="text-[7px] text-muted-foreground">{label}</span>
@@ -103,7 +103,7 @@ export const ProofImagerSection = ({
                 </Row>
 
                 {/* Auto mono bass */}
-                <Row gap={2} className="px-1">
+                <Row wrap gap={2} className="px-1">
                     <DawPluginToggle
                         pressed={patch.imgAutoMonoBass}
                         aria-label="Imager auto mono bass"
@@ -146,7 +146,7 @@ export const ProofImagerSection = ({
                 </Row>
 
                 {/* Correlation meter */}
-                <Row gap={2} className="px-1">
+                <Row wrap gap={2} className="px-1">
                     <span className="text-[7px] text-muted-foreground shrink-0">Correlation</span>
                     <div className="flex-1 h-2 bg-surface-inset rounded overflow-hidden relative">
                         {/* Center line */}

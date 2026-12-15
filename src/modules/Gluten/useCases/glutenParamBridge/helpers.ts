@@ -1,13 +1,10 @@
-import {
-    trackStore,
-    type Track,
-    persistDeviceParam,
-    resolveEligibleDeviceWriteTarget,
-} from '#/modules/Arrangement/stores';
+import { trackStore, type Track, resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { createFindDeviceRef, type DeviceRef, type GetAllTracksFn } from '#/utils/createFindDeviceRef';
 import { createRafBatcher, type RafBatcher } from '#/utils/DOM/createRafBatcher';
+
+import { glutenParameterPersistencePort } from '../glutenParameterPersistencePort';
 
 function getAllTracks(): Track[] {
     return trackStore.value?.tracks ?? [];
@@ -24,14 +21,14 @@ export const paramBatcher: RafBatcher<GlutenBatchEntry> = createRafBatcher<Glute
 
 export type BridgeDeps = {
     updateDeviceParam: typeof updateDeviceParam;
-    persistDeviceParam: typeof persistDeviceParam;
+    persistDeviceParam: typeof glutenParameterPersistencePort.write;
     resolveEligibleDeviceWriteTarget: typeof resolveEligibleDeviceWriteTarget;
     executeUserAppAction: typeof executeUserAppAction;
 };
 
 export const bridgeDeps: BridgeDeps = {
     updateDeviceParam,
-    persistDeviceParam,
+    persistDeviceParam: glutenParameterPersistencePort.write,
     resolveEligibleDeviceWriteTarget,
     executeUserAppAction,
 };

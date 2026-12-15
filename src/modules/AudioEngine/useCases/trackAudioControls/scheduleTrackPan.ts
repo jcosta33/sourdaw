@@ -1,4 +1,4 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 /**
  * RT-5 companion to {@link scheduleTrackGain} for the track panner. `pan` is the
@@ -6,5 +6,5 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  * the absolute, compensation-aligned AudioContext time.
  */
 export function scheduleTrackPan(trackId: string, pan: number, time: number): void {
-    audioEngine.scheduleTrackPan(trackId, pan, time);
+    readAudioEngine().scheduleTrackPan(trackId, pan, time);
 }

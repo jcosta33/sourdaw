@@ -308,12 +308,7 @@ describe('relinkClipAudioSource', () => {
         'preserves singleton reverse %s relink with exact separate history replay',
         async (order) => {
             const buffer = MockAudioBuffer.create(1, 32, 8);
-            vi.stubGlobal(
-                'OfflineAudioContext',
-                class {
-                    createBuffer = MockAudioBuffer.create;
-                }
-            );
+            vi.stubGlobal('AudioBuffer', MockAudioBuffer);
             mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }) =>
                 bufferId === 'buf-missing' || bufferId === 'buf-new' ? buffer : null
             );

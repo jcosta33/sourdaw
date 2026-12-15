@@ -8,9 +8,6 @@ export type ProjectIdentityTransitionDependencies = {
     }) => Promise<void>;
 };
 
-const unconfiguredLeave = (): Promise<void> =>
-    Promise.reject(new Error('Project identity transition dependencies are not configured'));
-
 type ConfiguredBarrier = {
     promise: Promise<void>;
     resolve: () => void;
@@ -32,18 +29,22 @@ let configuredBarrier = createConfiguredBarrier();
 let isConfigured = false;
 let isFailed = false;
 
-export const projectIdentityTransitionDependencies: ProjectIdentityTransitionDependencies = {
-    leaveCollaborationSession: unconfiguredLeave,
-};
+let dependencies: ProjectIdentityTransitionDependencies | null = null;
 
 export const projectIdentityTransitionConfiguration = {
     when(): Promise<void> {
         return configuredBarrier.promise;
     },
-    apply(dependencies: ProjectIdentityTransitionDependencies): void {
-        projectIdentityTransitionDependencies.leaveCollaborationSession = dependencies.leaveCollaborationSession;
-        projectIdentityTransitionDependencies.resumeDurableAssetOwnerHandoffsAfterProjectLoad =
-            dependencies.resumeDurableAssetOwnerHandoffsAfterProjectLoad;
+    require(): ProjectIdentityTransitionDependencies {
+        if (dependencies === null) {
+            throw new Error(
+                'projectIdentityTransitionDependencies: no identity transition dependencies are registered; call setProjectIdentityTransitionDependencies() from configureProjectTimeAndIdentity() in src/app/bootstrap.ts'
+            );
+        }
+        return dependencies;
+    },
+    apply(next: ProjectIdentityTransitionDependencies): void {
+        dependencies = next;
         if (isConfigured || isFailed) {
             return;
         }
@@ -58,8 +59,7 @@ export const projectIdentityTransitionConfiguration = {
         configuredBarrier.reject(reason);
     },
     reset(): void {
-        projectIdentityTransitionDependencies.leaveCollaborationSession = unconfiguredLeave;
-        delete projectIdentityTransitionDependencies.resumeDurableAssetOwnerHandoffsAfterProjectLoad;
+        dependencies = null;
         isConfigured = false;
         isFailed = false;
         configuredBarrier = createConfiguredBarrier();

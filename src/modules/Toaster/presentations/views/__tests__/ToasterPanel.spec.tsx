@@ -259,7 +259,7 @@ describe('ToasterPanel', () => {
 
         fireEvent.click(toggleButton);
         expect(mocks.enter16Levels).toHaveBeenCalledTimes(1);
-        expect(mocks.enter16Levels).toHaveBeenCalledWith('toaster-test', 0, 'tune');
+        expect(mocks.enter16Levels).toHaveBeenCalledWith('toaster-test', 0, 'velocity');
         expect(toggleButton).toHaveAttribute('aria-pressed', 'true');
 
         const targetSelect = screen.getByRole('combobox', { name: '16 Levels target' });
@@ -340,7 +340,17 @@ describe('ToasterPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
 
-        // Tune target (default): setPadParamImmediate called without trigger16Level, then startNoteRepeat with 127
+        // The legacy kick cannot tune: repeat uses Velocity and performs no parameter write.
+        const fallbackPad = screen.getByTestId('toaster-pad-2');
+        fireEvent.keyDown(fallbackPad, { key: 'Enter' });
+        fireEvent.keyUp(fallbackPad, { key: 'Enter' });
+        expect(mocks.startNoteRepeat).toHaveBeenCalledWith('toaster-test', 0, 24, 120, '1/16');
+        expect(mocks.setPadParamImmediate).not.toHaveBeenCalled();
+        mocks.startNoteRepeat.mockClear();
+        mocks.stopNoteRepeat.mockClear();
+
+        // Select the available Decay target and verify its repeat write.
+        fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), { target: { value: 'decay' } });
         const pad2 = screen.getByTestId('toaster-pad-2');
         fireEvent.mouseDown(pad2, { button: 0 });
         fireEvent.mouseUp(pad2);
@@ -354,8 +364,8 @@ describe('ToasterPanel', () => {
         expect(mocks.setPadParamImmediate).toHaveBeenCalledWith({
             deviceId: 'toaster-test',
             padIndex: 0,
-            key: 'tune',
-            value: -24 + (3 / 16) * 48,
+            key: 'decay',
+            value: 3 / 16,
         });
         expect(mocks.trigger16Level).not.toHaveBeenCalled();
         expect(mocks.triggerToasterPad).not.toHaveBeenCalled();

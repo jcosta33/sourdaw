@@ -463,6 +463,64 @@ export function isRestoreTimeOperationSessionPayload(value: unknown): boolean {
     return isRecord(value) && timeOperationRestorePlan.isValid(value.plan);
 }
 
+/**
+ * A saved insert or duplicate is replayable only when its undo and redo are the two directions of one
+ * global restore plan: both plans valid, both global, and the redo exactly the undo reversed.
+ */
+function isGlobalTimeRestorePair(entry: HandlerSessionActionEntry): boolean {
+    if (
+        entry.inverseAction?.type !== 'restoreTimeOperationState' ||
+        entry.redoAction?.type !== 'restoreTimeOperationState'
+    ) {
+        return false;
+    }
+    const inversePlan: unknown = entry.inverseAction.payload.plan;
+    const redoPlan: unknown = entry.redoAction.payload.plan;
+    if (
+        !timeOperationRestorePlan.isValid(inversePlan) ||
+        !timeOperationRestorePlan.isValid(redoPlan) ||
+        !isRecord(inversePlan) ||
+        inversePlan.scope !== 'global' ||
+        !isRecord(redoPlan) ||
+        redoPlan.scope !== 'global'
+    ) {
+        return false;
+    }
+    try {
+        return valuesEqual(reverseRestorePlan(inversePlan), redoPlan);
+    } catch {
+        return false;
+    }
+}
+
+export function isInsertTimeSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (entry.action.type !== 'insertTime') {
+        return false;
+    }
+    const { atBeat, durationBeats } = entry.action.payload;
+    return (
+        Number.isFinite(atBeat) &&
+        Number.isFinite(durationBeats) &&
+        atBeat >= 0 &&
+        durationBeats > 0 &&
+        isGlobalTimeRestorePair(entry)
+    );
+}
+
+export function isDuplicateTimeRangeSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (entry.action.type !== 'duplicateTimeRange') {
+        return false;
+    }
+    const { startBeat, endBeat } = entry.action.payload;
+    return (
+        Number.isFinite(startBeat) &&
+        Number.isFinite(endBeat) &&
+        startBeat >= 0 &&
+        endBeat > startBeat &&
+        isGlobalTimeRestorePair(entry)
+    );
+}
+
 export function isDeleteTimeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'deleteTime' ||

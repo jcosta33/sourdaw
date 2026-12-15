@@ -17,6 +17,9 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 ## Invariants & Traps
 
 - **Decoupled From Audio Buffers**: Stores sample file descriptors, metadata, and relative paths; does not hold decoded `AudioBuffer` instances in memory (`AudioEngine/stores/audioBufferCache.ts` owns cached audio PCM).
+- **Folder picker activation**: Browser folder picking belongs in a module-root repository and must launch synchronously in the user activation call chain. Unsupported, cancelled, or denied picking adds no root and starts no scan.
+- **Restore before reconciliation**: A failed library storage read is not an empty library. Do not seed or automatically reconcile persisted rows until restore succeeds.
+- **Factory seed marker**: The library persistence repositories own raw marker I/O. Any present legacy value counts as seeded; read afresh each call and write a decimal timestamp only after both root and sample transactions commit successfully.
 - **File System Access Permissions**: In browser environments, folder handles require explicit user permission queries via `requestPermission` and handle restoration.
 - **Non-Blocking Indexing**: Background scanning and tag extraction must not block the main UI thread or audio deadlines.
 - **Dual Runtime Detection**: Check native filesystem availability before calling desktop file scanning routines.

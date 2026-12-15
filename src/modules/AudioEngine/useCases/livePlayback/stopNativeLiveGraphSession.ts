@@ -102,7 +102,7 @@ export function stopNativeLiveGraphSession(
             return { outcome: 'declined', reason: result.reason };
         }
         if (
-            nativeClapAuxReturnStatusStore.value?.admission &&
+            Object.values(nativeClapAuxReturnStatusStore.value ?? {}).some((status) => status?.admission) &&
             !(await waitForNativeMonitorFence(
                 result,
                 () => nativeLiveGraphSession.backend === backend,

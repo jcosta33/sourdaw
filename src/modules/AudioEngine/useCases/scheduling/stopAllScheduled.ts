@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function stopAllScheduled(): void {
-    audioEngine.stopAllScheduled();
+    readAudioEngine().stopAllScheduled();
 }

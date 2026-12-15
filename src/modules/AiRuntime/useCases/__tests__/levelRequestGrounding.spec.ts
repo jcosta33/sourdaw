@@ -20,13 +20,14 @@ import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmT
  * confuses them writes a level nobody asked for.
  */
 
-const catalogReading = vi.hoisted(() => ({ withholdsReferencedLevelPhrases: false }));
+const catalogReading = vi.hoisted(() => ({ catalogReads: 0, withholdsReferencedLevelPhrases: false }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
     return {
         ...actual,
         getExecutableAppActionGroundingCatalog: () => {
+            catalogReading.catalogReads += 1;
             const catalog = actual.getExecutableAppActionGroundingCatalog();
             if (!catalogReading.withholdsReferencedLevelPhrases) {
                 return catalog;
@@ -1252,7 +1253,9 @@ describe('a request main grounds is grounded exactly as main grounds it', () => 
 
     /** The row is one main grounds, and the head result is exactly the one main's catalog reading gives. */
     function groundsAsMain(calls: Parameters<typeof bridge>[0], prompt: string) {
+        catalogReading.catalogReads = 0;
         const head = bridge(calls, prompt, mixContext);
+        expect(catalogReading.catalogReads).toBe(1);
         catalogReading.withholdsReferencedLevelPhrases = true;
         try {
             const main = bridge(calls, prompt, mixContext);

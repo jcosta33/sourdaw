@@ -140,27 +140,61 @@ struct PresentationEpoch {
     previous_path_frames: Option<usize>,
     settled_path_frames: Option<usize>,
     previous_callback: Option<cpal::StreamInstant>,
+    #[cfg(target_os = "macos")]
+    previous_playback: Option<cpal::StreamInstant>,
+    #[cfg(target_os = "macos")]
+    waiting_for_route: bool,
 }
 
 impl PresentationEpoch {
-    fn observe(&mut self, path_frames: usize, callback: cpal::StreamInstant) -> u64 {
+    fn observe(
+        &mut self,
+        path_frames: usize,
+        timestamp: &cpal::OutputStreamTimestamp,
+    ) -> Option<u64> {
         self.serial = self.serial.max(1);
-        if (self.previous_path_frames == Some(path_frames)
-            && self
-                .settled_path_frames
-                .is_some_and(|settled| settled != path_frames))
-            || self
-                .previous_callback
-                .is_some_and(|previous| callback < previous)
+        let previous_callback = self.previous_callback.replace(timestamp.callback);
+        let restarted = previous_callback.is_some_and(|previous| timestamp.callback < previous);
+        let settled = self.previous_path_frames == Some(path_frames);
+
+        #[cfg(target_os = "macos")]
+        let recovered = {
+            let previous_playback = self.previous_playback.replace(timestamp.playback);
+            let callback_advanced =
+                previous_callback.is_some_and(|previous| timestamp.callback > previous);
+            // CPAL clamps playback after a route latency drop. A changing
+            // render block size can hide the pin at the estimated block end.
+            if callback_advanced && previous_playback == Some(timestamp.playback) {
+                self.waiting_for_route = true;
+            }
+            if self.waiting_for_route && !restarted {
+                let candidate = callback_advanced
+                    && previous_playback.is_some_and(|previous| timestamp.playback > previous)
+                    && timestamp.playback >= timestamp.callback;
+                if !candidate || !settled {
+                    self.previous_path_frames = candidate.then_some(path_frames);
+                    return None;
+                }
+            }
+            std::mem::take(&mut self.waiting_for_route)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let recovered = false;
+
+        if restarted
+            || recovered
+            || (settled
+                && self
+                    .settled_path_frames
+                    .is_some_and(|previous| previous != path_frames))
         {
             self.serial = self.serial.saturating_add(1);
         }
-        if self.previous_path_frames == Some(path_frames) {
+        if settled {
             self.settled_path_frames = Some(path_frames);
         }
         self.previous_path_frames = Some(path_frames);
-        self.previous_callback = Some(callback);
-        self.serial
+        Some(self.serial)
     }
 }
 
@@ -184,6 +218,23 @@ fn presentation_end(
         // The backend predicts playback; there is no measured driver bound.
         uncertainty_seconds: None,
     })
+}
+
+#[cfg(not(windows))]
+fn output_timing(
+    epoch: &mut PresentationEpoch,
+    at: Instant,
+    timestamp: &cpal::OutputStreamTimestamp,
+    frames: usize,
+    sample_rate: f32,
+) -> OutputTiming {
+    let path_frames = output_path_frames(timestamp, sample_rate);
+    let stream_epoch = epoch.observe(path_frames, timestamp);
+    OutputTiming {
+        output_path_frames: path_frames,
+        presentation_end: stream_epoch
+            .and_then(|serial| presentation_end(at, timestamp, frames, sample_rate, serial)),
+    }
 }
 
 #[cfg(not(windows))]
@@ -218,27 +269,14 @@ impl OpenOutput for CpalOpenOutput {
                 .build_output_stream(
                     self.stream_config,
                     move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                        let at = Instant::now();
-                        let timestamp = info.timestamp();
-                        let path_frames = output_path_frames(&timestamp, sample_rate);
-                        // The same state transition is tested without a live device.
-                        let stream_epoch =
-                            presentation_epoch.observe(path_frames, timestamp.callback);
-                        let presentation = presentation_end(
-                            at,
-                            &timestamp,
+                        let timing = output_timing(
+                            &mut presentation_epoch,
+                            Instant::now(),
+                            &info.timestamp(),
                             data.len() / channels.max(1),
                             sample_rate,
-                            stream_epoch,
                         );
-                        render(
-                            data,
-                            channels,
-                            OutputTiming {
-                                output_path_frames: path_frames,
-                                presentation_end: presentation,
-                            },
-                        )
+                        render(data, channels, timing)
                     },
                     err_fn,
                     None,
@@ -448,14 +486,20 @@ mod tests {
     fn capture_clock_cpal_changes_epoch_only_on_a_settled_route_or_clock_restart() {
         use super::PresentationEpoch;
         let mut epoch = PresentationEpoch::default();
-        let time = |n| StreamInstant::from_nanos(n);
-        assert_eq!(epoch.observe(480, time(1)), 1);
-        assert_eq!(epoch.observe(480, time(2)), 1);
-        assert_eq!(epoch.observe(512, time(3)), 1);
-        assert_eq!(epoch.observe(512, time(4)), 2);
-        assert_eq!(epoch.observe(512, time(5)), 2);
-        assert_eq!(epoch.observe(512, time(1)), 3);
-        assert_eq!(PresentationEpoch::default().observe(512, time(1)), 1);
+        let timestamp = |n| OutputStreamTimestamp {
+            callback: StreamInstant::from_nanos(n),
+            playback: StreamInstant::from_nanos(n + 1),
+        };
+        assert_eq!(epoch.observe(480, &timestamp(1)), Some(1));
+        assert_eq!(epoch.observe(480, &timestamp(2)), Some(1));
+        assert_eq!(epoch.observe(512, &timestamp(3)), Some(1));
+        assert_eq!(epoch.observe(512, &timestamp(4)), Some(2));
+        assert_eq!(epoch.observe(512, &timestamp(5)), Some(2));
+        assert_eq!(epoch.observe(512, &timestamp(1)), Some(3));
+        assert_eq!(
+            PresentationEpoch::default().observe(512, &timestamp(1)),
+            Some(1)
+        );
     }
 
     #[test]
@@ -478,6 +522,117 @@ mod tests {
             playback: timestamp.callback,
         };
         assert!(super::presentation_end(at, &invalid, 4608, 48_000.0, 3).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn capture_clock_cpal_withholds_clamped_macos_playback_until_the_new_route_settles() {
+        use super::{output_timing, PresentationEpoch};
+        use std::time::{Duration, Instant};
+
+        // The mixed case grows the first pinned block, so its calculated
+        // exclusive end advances even though CPAL's playback instant does not.
+        for (periods, jitter_ns) in [([512, 512], 0), ([512, 128], 15_000)] {
+            let at = Instant::now();
+            let mut epoch = PresentationEpoch::default();
+            let mut last_playback = 0;
+            let mut callback_ns = 0;
+            let mut observe = |latency_ns, frames, interval_ns| {
+                callback_ns += interval_ns;
+                let playback_ns = last_playback.max(callback_ns + latency_ns);
+                last_playback = playback_ns;
+                output_timing(
+                    &mut epoch,
+                    at + Duration::from_nanos(callback_ns),
+                    &OutputStreamTimestamp {
+                        callback: StreamInstant::from_nanos(callback_ns),
+                        playback: StreamInstant::from_nanos(playback_ns),
+                    },
+                    frames,
+                    48_000.0,
+                )
+            };
+            let period_ns = |frames: usize| (frames as f64 * 1e9 / 48_000.0).round() as u64;
+            let first = observe(120_000_000, periods[0], period_ns(periods[0]));
+            let before = observe(120_000_000, periods[1], period_ns(periods[0]));
+            assert_eq!(before.output_path_frames, 5760);
+            let first_date = first.presentation_end.unwrap();
+            let before_date = before.presentation_end.unwrap();
+            assert!(before_date.at > first_date.at);
+            assert_eq!(before_date.stream_epoch, first_date.stream_epoch);
+
+            let mut elapsed_ns = 0;
+            let mut pinned = 0;
+            for pair in [periods, [periods[1], periods[0]]].into_iter().cycle() {
+                let interval_ns = period_ns(pair[1]) + jitter_ns;
+                elapsed_ns += interval_ns;
+                let timing = observe(10_000_000, pair[0], interval_ns);
+                if elapsed_ns > 110_000_000 {
+                    assert_eq!(timing.output_path_frames, 480);
+                    assert!(
+                        timing.presentation_end.is_none(),
+                        "first advancing reading is unsettled"
+                    );
+                    break;
+                }
+                pinned += 1;
+                assert_eq!(
+                    timing.output_path_frames,
+                    ((120_000_000 - elapsed_ns) as f64 * 48_000.0 / 1e9).round() as usize
+                );
+                assert!(
+                    timing.presentation_end.is_none(),
+                    "clamped callback {pinned}"
+                );
+            }
+            assert!(pinned >= 10);
+            let settled = observe(10_000_000, periods[1], period_ns(periods[0]));
+            let settled_date = settled.presentation_end.unwrap();
+            assert!(settled_date.at > before_date.at);
+            assert_ne!(settled_date.stream_epoch, before_date.stream_epoch);
+            let later = observe(10_000_000, periods[1], period_ns(periods[1]));
+            assert_eq!(
+                later.presentation_end.unwrap().stream_epoch,
+                settled_date.stream_epoch
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn capture_clock_cpal_reopens_an_epoch_when_the_pre_reroute_path_returns() {
+        use super::{output_timing, PresentationEpoch};
+        use std::time::{Duration, Instant};
+
+        let at = Instant::now();
+        let mut epoch = PresentationEpoch::default();
+        let mut observe = |callback_ms: u64, playback_ms: u64| {
+            output_timing(
+                &mut epoch,
+                at + Duration::from_millis(callback_ms),
+                &OutputStreamTimestamp {
+                    callback: StreamInstant::from_nanos(callback_ms * 1_000_000),
+                    playback: StreamInstant::from_nanos(playback_ms * 1_000_000),
+                },
+                128,
+                48_000.0,
+            )
+        };
+        observe(100, 105);
+        let before = observe(103, 108).presentation_end.unwrap();
+        assert!(observe(106, 108).presentation_end.is_none());
+        assert!(observe(109, 114).presentation_end.is_none());
+        // An invalid date breaks the pair, even though the old path returned.
+        let invalid = observe(116, 115);
+        assert_eq!(invalid.output_path_frames, 0);
+        assert!(invalid.presentation_end.is_none());
+        assert!(observe(119, 124).presentation_end.is_none());
+        let settled = observe(122, 127).presentation_end.unwrap();
+        assert_ne!(settled.stream_epoch, before.stream_epoch);
+        assert_eq!(
+            observe(125, 130).presentation_end.unwrap().stream_epoch,
+            settled.stream_epoch
+        );
     }
 
     /// A playback instant the backend reports earlier than its own callback

@@ -12,17 +12,13 @@ vi.mock('../../../engineAccess/getAudioContext', () => ({
     getAudioContext: () => ({ sampleRate: 48000 }),
 }));
 
-// The AudioEngine singleton's context holds baseLatency/outputLatency the report
+// The engine's context holds baseLatency/outputLatency the report
 // copies into the result. Stub the engine so we can drive both context shapes
 // (outputLatency present vs absent) without standing up the real Web Audio graph.
-// vi.hoisted makes the shared object available to the hoisted vi.mock factory.
-const { mockContext } = vi.hoisted((): { mockContext: { baseLatency?: number; outputLatency?: number } } => ({
-    mockContext: {},
-}));
-vi.mock('../../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { context: mockContext },
-}));
+const mockContext: { baseLatency?: number; outputLatency?: number } = {};
+const audioEngine = { context: mockContext };
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { getLatencyReport } from '../getLatencyReport';
@@ -48,6 +44,7 @@ const COMPRESSOR_MS = DYNAMICS_COMPRESSOR_LOOKAHEAD_MS;
 
 describe('getLatencyReport', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         mockTrackStore.value = null;
         ctx.baseLatency = 0;
         delete ctx.outputLatency;

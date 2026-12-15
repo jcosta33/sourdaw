@@ -32,8 +32,7 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
     captureProjectIdentity: vi.fn(() => 'lookup-defaults-project'),
     captureProjectRootIdentity: vi.fn(() => 'lookup-defaults-project'),
-    setSemanticContext: vi.fn(),
-    clearSemanticContext: vi.fn(),
+
     branchStore: mocks.branchStore,
     actionHistoryStore: mocks.actionHistoryStore,
     MAIN_BRANCH_ID: 'main',

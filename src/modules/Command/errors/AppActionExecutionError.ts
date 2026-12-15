@@ -43,3 +43,10 @@ export class AppActionBlockedError extends AppActionConflictError {}
  * It keeps the parent's `name` so name-based checks still treat it as a conflict.
  */
 export class AppActionAdmissionRefusedError extends AppActionConflictError {}
+
+/**
+ * A newly requested action would write a locked clip, a clip on a frozen track or another target its handler
+ * declares protected, so it was refused before anything ran: nothing was written and no history recorded.
+ * `reason` names the protected target and why.
+ */
+export class AppActionProtectionRefusedError extends AppActionConflictError {}

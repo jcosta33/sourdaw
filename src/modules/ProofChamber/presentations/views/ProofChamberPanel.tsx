@@ -1,20 +1,12 @@
-import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
-import { Waves } from 'lucide-react';
-
-import { DawEffectDisclosure } from '#/components/daw/DawEffectDisclosure';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginChoiceRow } from '#/components/daw/DawPluginChoiceRow';
-import { DawPluginInsetCard } from '#/components/daw/DawPluginInsetCard';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { DawPluginMetricStrip } from '#/components/daw/DawPluginMetricStrip';
-import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
-import { DawPluginRail } from '#/components/daw/DawPluginRail';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Grid, Row, Stack } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -23,11 +15,6 @@ import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { decayToRt60Seconds } from '#/utils/reverbDecayLaw';
-import {
-    effectDisclosureLevel,
-    effectDisclosureTierFromLevel,
-    isEffectDisclosureStageVisible,
-} from '#/utils/UI/effectDisclosureTier';
 
 import {
     ALGORITHM_LABELS,
@@ -55,9 +42,8 @@ import { decodeImpulseResponse } from '../../useCases/proofChamber/decodeImpulse
 import { hydrateChamberDisclosureFromProject } from '../../useCases/proofChamber/hydrateChamberDisclosureFromProject';
 import { hydrateChamberStateFromProject } from '../../useCases/proofChamber/hydrateChamberStateFromProject';
 import { registerChamberInstance } from '../../useCases/proofChamber/registerChamberInstance';
-import { setChamberPanelUiLevel } from '../../useCases/proofChamber/setChamberPanelUiLevel';
 import { updateChamberEngine } from '../../useCases/proofChamber/updateChamberEngine';
-import { DecayEqOverlay } from '../components/DecayEqOverlay';
+import { DECAY_EQ_BAND_LABELS, DecayEqOverlay, MAX_MULT, MIN_MULT } from '../components/DecayEqOverlay';
 import { IrBrowser } from '../components/IrBrowser';
 import { SignalFlowDiagram } from '../components/SignalFlowDiagram';
 
@@ -93,31 +79,10 @@ const SATURATION_CURVES = [
     { id: 2, label: 'Clip' },
 ] as const;
 
-/**
- * The selector's order, which is also what `algorithmBadge` numbers by. Labels
- * come from the gating model, because the disabled-control explanations name
- * the algorithm and the two must not drift into calling it different things.
- */
-const ALGORITHMS: ReadonlyArray<{ id: ProofChamberAlgorithm; label: string }> = PROOF_CHAMBER_ALGORITHMS.map((id) => ({
-    id,
-    label: ALGORITHM_LABELS[id],
-}));
+const ALGORITHMS = PROOF_CHAMBER_ALGORITHMS.map((id) => ({ id, label: ALGORITHM_LABELS[id] }));
 
-/**
- * The badge on the Flavor card, numbered by position in the list the panel
- * offers rather than by the stored wire value.
- *
- * The wire values skip 4 and 5 — they belong to two engines that need an
- * impulse response nothing can supply — so numbering by the stored value would
- * label Reverse "A7" and advertise two algorithms no chip can reach.
- */
-function algorithmBadge(algorithm: ProofChamberAlgorithm): string {
-    const position = ALGORITHMS.findIndex((entry) => entry.id === algorithm);
-    if (position < 0) {
-        return 'A1';
-    }
-    return `A${position + 1}`;
-}
+const CHAMBER_SECTIONS = ['Tone', 'Decay EQ', 'Shimmer', 'Routing', 'Motion', 'Advanced'] as const;
+type ChamberSection = (typeof CHAMBER_SECTIONS)[number];
 
 function formatValue(value: number, unit: string): string {
     if (unit === '%') {
@@ -174,19 +139,6 @@ function clampToRange(value: number, range: ChamberControlRange): number {
     return Math.max(range.min, Math.min(range.max, value));
 }
 
-function StatusTile({ label, value, accent }: { label: string; value: string; accent: string }): ReactElement {
-    return (
-        <DawPluginMetricTile
-            className="proof-chamber-window min-w-[90px]"
-            label={label}
-            value={value}
-            labelClassName="text-text-secondary"
-            valueClassName="font-mono text-[13px]"
-            style={{ color: accent }}
-        />
-    );
-}
-
 function SectionCard({
     title,
     detail,
@@ -198,7 +150,8 @@ function SectionCard({
 }): ReactElement {
     return (
         <DawPluginSectionCard
-            className="proof-chamber-window shrink-0"
+            className="proof-chamber-window min-w-0 shrink-0"
+            aria-label={title}
             title={title}
             detail={detail ? <ChamberLed>{detail}</ChamberLed> : undefined}
             detailMode="badge"
@@ -262,6 +215,7 @@ function KnobCell({
     defaultValue,
     size,
     readout,
+    readoutClassName = 'text-text-secondary',
     bipolar,
     gate,
     activeRange,
@@ -275,6 +229,7 @@ function KnobCell({
     defaultValue: number;
     size: 'sm' | 'md' | 'lg' | 'xl';
     readout?: string;
+    readoutClassName?: string;
     bipolar?: boolean;
     gate: ChamberControlGate;
     /** Selected-engine travel; `min`/`max` remain the persisted parameter domain. */
@@ -284,7 +239,7 @@ function KnobCell({
         <Stack
             align="center"
             gap={1}
-            className="min-w-[68px] rounded-[18px] border border-white/8 bg-[var(--color-bg-panelInset)] px-2 py-2 shadow-[var(--shadow-elevation-inset)]"
+            className="min-w-0 rounded-xl border border-white/8 bg-[var(--color-bg-panelInset)] px-1 py-1.5 shadow-[var(--shadow-elevation-inset)]"
         >
             <RotaryKnob
                 value={value}
@@ -305,8 +260,8 @@ function KnobCell({
                 disabled={gate.isInert}
                 title={gate.explanation ?? undefined}
             />
-            <div className="text-[8px] uppercase tracking-[0.2em] text-text-secondary">{label}</div>
-            {readout ? <div className="font-mono text-[9px] text-text-secondary">{readout}</div> : null}
+            <div className="text-center text-[8px] uppercase tracking-[0.12em] text-text-secondary">{label}</div>
+            {readout ? <div className={`font-mono text-[9px] ${readoutClassName}`}>{readout}</div> : null}
         </Stack>
     );
 }
@@ -366,11 +321,6 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
     const projectDevice = trackState.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
-    const tier = effectDisclosureTierFromLevel(storeState?.instances?.[deviceId]?.uiLevel);
-    const showShape = isEffectDisclosureStageVisible(tier, 'shape');
-    const showBuild = isEffectDisclosureStageVisible(tier, 'build');
-    const showRoute = isEffectDisclosureStageVisible(tier, 'route');
-    const showLab = isEffectDisclosureStageVisible(tier, 'lab');
 
     useEffect(() => {
         registerChamberInstance(deviceId);
@@ -382,8 +332,9 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
     useEffect(() => {
         hydrateChamberDisclosureFromProject(deviceId);
     }, [deviceId, projectDeviceState]);
-    const [showDecayEq, setShowDecayEq] = useState(false);
-    const [showFlow, setShowFlow] = useState(false);
+    const [section, setSection] = useState<ChamberSection>('Tone');
+    const sectionId = useId();
+    const eqExplanationId = useId();
     const decayRange = decayRangeForAlgorithm(params.algorithm);
     const dampingRange = dampingRangeForAlgorithm(params.algorithm);
     const effectiveDecay = clampToRange(params.decay, decayRange);
@@ -566,9 +517,6 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
     /**
      * Select a reverb algorithm.
      *
-     * One function rather than two identical chip handlers — the selector is
-     * drawn twice, on the rail and in the Engine card.
-     *
      * ## Why this writes `algorithm` and nothing else
      *
      * It used to reset the device. `ProofChamberInstance::set_param`
@@ -613,438 +561,160 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
         });
     }
 
-    /**
-     * The Decay EQ's six bands are one control as far as gating is concerned:
-     * a loop either has per-pass loss for a multiplier to be relative to or it
-     * does not, so the six ids are always gated together.
-     *
-     * Three states make it inert and only one of them is about the algorithm.
-     * `chamberDecayEqGate` also answers for Freeze — which holds the tank at
-     * unity and is a chip sitting right beside the Decay EQ chip — and for the
-     * top of the Decay range, where the tail loses less per pass than the
-     * shaping would add. Both were previously silent: the nodes dragged, the
-     * writes persisted, and the render was bit-identical, which is the defect
-     * this whole PR exists to close, reappearing one layer up.
-     */
+    // All six bands shape feedback loss, so the same algorithm, freeze and
+    // headroom gate applies to both the canvas and the band sliders.
     const decayEqGate = chamberDecayEqGate({
         algorithm: params.algorithm,
         freeze: params.freeze,
         decay: effectiveDecay,
     });
-    const decayEqMultipliers = PROOF_CHAMBER_DECAY_EQ_BANDS.map((band) => params[band]);
+    const decayEqVisible = section === 'Decay EQ';
+    const routingVisible = section === 'Routing';
+    const decayEqBandValues = PROOF_CHAMBER_DECAY_EQ_BANDS.map((band) => params[band]);
 
-    const decayEqVisible = showBuild && showDecayEq;
-    const flowVisible = showRoute && showFlow;
-
-    let tailViewLed = 'Live tail';
-    if (decayEqGate.isInert && decayEqVisible) {
-        tailViewLed = 'EQ no headroom';
-    } else if (decayEqVisible) {
-        tailViewLed = 'EQ overlay';
-    } else if (flowVisible) {
-        tailViewLed = 'Flow open';
+    function changeDecayEqBand(band: number, multiplier: number): void {
+        if (decayEqGate.isInert) {
+            return;
+        }
+        const field = PROOF_CHAMBER_DECAY_EQ_BANDS[band];
+        if (field !== undefined) {
+            setParam(field, multiplier);
+        }
     }
 
-    const faceplate = (
-        <Row
-            align="stretch"
-            gap={3}
-            role="region"
-            aria-label="Dutch Oven controls"
-            tabIndex={0}
-            className="proof-chamber-faceplate h-full min-h-0 flex-col overflow-y-auto p-3 @3xl:flex-row"
-        >
-            <DawPluginRail scrollable={false} className="h-auto w-full shrink-0 @3xl:w-[248px]">
-                <SectionCard title="Space tray" detail={params.space}>
-                    <div>
-                        <div className="text-[18px] font-semibold text-text-primary">Dutch Oven</div>
-                        <div className="mt-1 text-[11px] text-text-secondary">
-                            Reverb spaces, flavor switches, and the IR tray stay parked here.
-                        </div>
-                    </div>
-                    <div className="grid gap-2">
-                        {SPACES.map((space) => {
-                            const active = params.space === space.id;
-                            return (
-                                <DawPluginChoiceRow
-                                    key={space.id}
-                                    className="proof-chamber-window"
-                                    active={active}
-                                    title={space.label}
-                                    subtitle={space.mood}
-                                    endSlot={active ? <ChamberLed>Live</ChamberLed> : null}
-                                    onPress={() => selectSpace(space.id)}
-                                />
-                            );
-                        })}
-                    </div>
-                </SectionCard>
-
-                {showShape ? (
-                    <SectionCard title="Flavor" detail={algorithmBadge(params.algorithm)}>
-                        {showLab ? (
-                            <Row align="stretch" wrap gap={1.5}>
-                                {VINTAGE_MODES.map((mode) => {
-                                    const active = params.vintage === mode.id;
-                                    return (
-                                        <ChamberChip
-                                            key={mode.id}
-                                            active={active}
-                                            onClick={() => setParam('vintage', mode.id)}
-                                        >
-                                            {mode.label}
-                                        </ChamberChip>
-                                    );
-                                })}
-                            </Row>
-                        ) : null}
-                        <Row align="stretch" wrap gap={1.5}>
-                            {ALGORITHMS.map((algorithm) => {
-                                const active = params.algorithm === algorithm.id;
-                                return (
-                                    <ChamberChip
-                                        key={algorithm.id}
-                                        active={active}
-                                        onClick={() => selectAlgorithm(algorithm.id)}
-                                    >
-                                        {algorithm.label}
-                                    </ChamberChip>
-                                );
-                            })}
-                        </Row>
-                        {showBuild ? (
-                            <Row align="stretch" wrap gap={1.5}>
-                                {/*
-                                 * The chip still opens the overlay on an algorithm that
-                                 * cannot hear it — this is a *view* toggle, not a
-                                 * parameter write, and hiding the curve would hide the
-                                 * shape a project has saved. What the gate does is
-                                 * carry the explanation and hand the overlay its
-                                 * disabled state, so the nodes draw and refuse to move
-                                 * rather than moving and doing nothing.
-                                 */}
+    return (
+        <div className="@container h-full min-h-0">
+            <Stack
+                as="section"
+                aria-label="Dutch Oven controls"
+                tabIndex={0}
+                className="proof-chamber-faceplate h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable]"
+            >
+                <Stack gap={2} shrink={false} className="min-w-0">
+                    <SectionCard title="Core">
+                        <Row role="group" aria-label="Reverb algorithm" wrap gap={1}>
+                            {ALGORITHMS.map((algorithm) => (
                                 <ChamberChip
-                                    active={decayEqVisible}
-                                    title={decayEqGate.explanation ?? undefined}
-                                    onClick={() => setShowDecayEq((value) => !value)}
+                                    key={algorithm.id}
+                                    size="xs"
+                                    tone="amber"
+                                    active={params.algorithm === algorithm.id}
+                                    onClick={() => selectAlgorithm(algorithm.id)}
                                 >
-                                    Decay EQ
+                                    {algorithm.label}
                                 </ChamberChip>
-                                {showRoute ? (
-                                    <ChamberChip active={flowVisible} onClick={() => setShowFlow((value) => !value)}>
-                                        Flow
-                                    </ChamberChip>
-                                ) : null}
-                                <GatedChip
-                                    gate={gateFor('freeze', 'Freeze')}
-                                    active={params.freeze}
-                                    onClick={() => setParam('freeze', !params.freeze)}
-                                >
-                                    Freeze
-                                </GatedChip>
-                                <GatedChip
-                                    gate={gateFor('shimmer', 'Shimmer')}
-                                    active={params.shimmer}
-                                    onClick={() => setParam('shimmer', !params.shimmer)}
-                                >
-                                    Shimmer
-                                </GatedChip>
-                                <GatedChip
-                                    gate={gateFor('saturation', 'Saturation')}
-                                    active={params.saturation}
-                                    onClick={() => setParam('saturation', !params.saturation)}
-                                >
-                                    Saturation
-                                </GatedChip>
-                            </Row>
-                        ) : null}
-                    </SectionCard>
-                ) : null}
-
-                {showRoute ? (
-                    <SectionCard title="IR tray" detail="Cabinet-free">
-                        <IrBrowser
-                            onFileDrop={decodeImpulseResponse}
-                            onIrLoaded={(data, channels) => {
-                                logger.info(`[ProofChamber] IR loaded: ${data.length} samples, ${channels}ch`);
-                            }}
-                        />
-                    </SectionCard>
-                ) : null}
-            </DawPluginRail>
-
-            <Stack as="section" grow gap={3} className="min-w-0 shrink-0 @3xl:shrink">
-                <Row as="header" wrap gap={2.5} shrink={false} className="proof-chamber-window px-3 py-2">
-                    <Stack gap={1}>
-                        <div className="text-[8px] uppercase tracking-[0.28em] text-[var(--color-accent-amber)]">
-                            Reverb stage
-                        </div>
-                        <div className="text-[14px] font-semibold text-text-primary">
-                            {SPACES.find((space) => space.id === params.space)?.label ?? 'Hall'}
-                        </div>
-                    </Stack>
-                    <DawEffectDisclosure
-                        tier={tier}
-                        onChange={(choice) => {
-                            void setChamberPanelUiLevel(deviceId, effectDisclosureLevel(choice));
-                        }}
-                    />
-                    <DawPluginMetricStrip className="ml-auto">
-                        <StatusTile
-                            label="Decay"
-                            value={formatDecayReadout(effectiveDecay, params.algorithm)}
-                            accent="var(--color-accent-cyan)"
-                        />
-                        <StatusTile
-                            label="Mix"
-                            value={formatValue(params.mix, '%')}
-                            accent="var(--color-accent-amber)"
-                        />
-                        <StatusTile
-                            label="Pre"
-                            value={formatValue(params.predelay, 'ms')}
-                            accent="var(--color-accent-peach)"
-                        />
-                        <StatusTile
-                            label="Width"
-                            value={formatValue(params.width / 2, '%')}
-                            accent="var(--color-accent-lavender)"
-                        />
-                    </DawPluginMetricStrip>
-                </Row>
-
-                <div className="grid min-h-0 shrink-0 grid-cols-1 gap-3 @5xl:grid-cols-[minmax(0,1.1fr)_280px]">
-                    <div className="proof-chamber-window min-h-[280px] overflow-hidden">
-                        <Stack className="h-full">
-                            <Row justify="between" className="px-3 py-2">
-                                <div className="text-[9px] uppercase tracking-[0.24em] text-text-secondary">
-                                    Tail view
-                                </div>
-                                <ChamberLed>{tailViewLed}</ChamberLed>
-                            </Row>
-                            <div className="relative min-h-0 flex-1 border-t border-white/6">
-                                <ReverbSpectrogram decay={effectiveDecay} damping={effectiveDamping} />
-                                {decayEqVisible ? (
-                                    <DecayEqOverlay
-                                        multipliers={decayEqMultipliers}
-                                        // The write goes through `setParam` like
-                                        // every other control, rather than
-                                        // straight to `executeAppAction` as it
-                                        // used to. That is what puts the curve
-                                        // into `chamberStore` — so the nodes
-                                        // draw where the project says they are
-                                        // after a reload instead of snapping
-                                        // back to 1.0x — and it is what routes
-                                        // the id through `PARAM_MAP`, which is
-                                        // the same hop the gate above reads.
-                                        onChange={(band, multiplier) => {
-                                            // Refused here as well as inside
-                                            // the overlay, on the same
-                                            // principle as `GatedChip`: the
-                                            // panel owns whether a write leaves
-                                            // it, so a gated parameter cannot
-                                            // reach project truth through a
-                                            // child that forgot to check.
-                                            if (decayEqGate.isInert) {
-                                                return;
-                                            }
-                                            const field = PROOF_CHAMBER_DECAY_EQ_BANDS[band];
-                                            if (field === undefined) {
-                                                return;
-                                            }
-                                            setParam(field, multiplier);
-                                        }}
-                                        disabled={decayEqGate.isInert}
-                                        width={600}
-                                        height={120}
-                                    />
-                                ) : null}
-                            </div>
-                            {flowVisible ? (
-                                <div className="shrink-0 border-t border-white/6 px-3 py-2">
-                                    <SignalFlowDiagram
-                                        algorithm={params.algorithm}
-                                        shimmerEnabled={params.shimmer}
-                                        freezeEnabled={params.freeze}
-                                    />
-                                </div>
-                            ) : null}
-                        </Stack>
-                    </div>
-
-                    <DawPluginRail as="div">
-                        <SectionCard title="Quick read" detail={params.algorithm}>
-                            <DawPluginReadoutList>
-                                <DawReadoutRow
-                                    label="High cut"
-                                    value={formatValue(params.highCut, 'Hz')}
-                                    labelClassName="text-text-secondary"
-                                    valueClassName="text-text-primary"
-                                />
-                                <DawReadoutRow
-                                    label="Low cut"
-                                    value={formatValue(params.lowCut, 'Hz')}
-                                    labelClassName="text-text-secondary"
-                                    valueClassName="text-text-primary"
-                                />
-                                <DawReadoutRow
-                                    label="Damping"
-                                    value={formatValue(effectiveDamping, '%')}
-                                    labelClassName="text-text-secondary"
-                                    valueClassName="text-text-primary"
-                                />
-                                <DawReadoutRow
-                                    label="Gravity"
-                                    value={formatValue(params.gravity, 'bipolar')}
-                                    labelClassName="text-text-secondary"
-                                    valueClassName="text-text-primary"
-                                />
-                            </DawPluginReadoutList>
-                        </SectionCard>
-                        {showBuild ? (
-                            <SectionCard title="Switches" detail={params.freeze ? 'Frozen' : 'Moving'}>
-                                <Row align="stretch" wrap gap={1.5}>
-                                    <GatedChip
-                                        gate={gateFor('shimmer', 'Shimmer')}
-                                        active={params.shimmer}
-                                        onClick={() => setParam('shimmer', !params.shimmer)}
-                                    >
-                                        Shimmer
-                                    </GatedChip>
-                                    <GatedChip
-                                        gate={gateFor('freeze', 'Freeze')}
-                                        active={params.freeze}
-                                        onClick={() => setParam('freeze', !params.freeze)}
-                                    >
-                                        Freeze
-                                    </GatedChip>
-                                    <GatedChip
-                                        gate={gateFor('saturation', 'Saturation')}
-                                        active={params.saturation}
-                                        onClick={() => setParam('saturation', !params.saturation)}
-                                    >
-                                        Saturation
-                                    </GatedChip>
-                                </Row>
-                                {params.shimmer ? (
-                                    <Grid cols={2} gap={2}>
-                                        <KnobCell
-                                            label="Amount"
-                                            gate={gateFor('shimmerAmount', 'Amount')}
-                                            value={params.shimmerAmount}
-                                            onChange={(value) => setParam('shimmerAmount', value)}
-                                            min={0}
-                                            max={1}
-                                            step={0.01}
-                                            defaultValue={0.2}
-                                            size="sm"
-                                            readout={formatValue(params.shimmerAmount, '%')}
-                                        />
-                                        <KnobCell
-                                            label="Pitch"
-                                            gate={gateFor('shimmerPitch', 'Pitch')}
-                                            value={params.shimmerPitch}
-                                            onChange={(value) => setParam('shimmerPitch', Math.round(value))}
-                                            min={0}
-                                            max={1}
-                                            step={1}
-                                            defaultValue={1}
-                                            size="sm"
-                                            readout={params.shimmerPitch < 0.5 ? 'Fifth' : 'Octave'}
-                                        />
-                                    </Grid>
-                                ) : null}
-                                {params.saturation ? (
-                                    <Row align="stretch" wrap gap={1.5}>
-                                        {SATURATION_CURVES.map((curve) => (
-                                            <GatedChip
-                                                key={curve.id}
-                                                gate={gateFor('saturationType', 'The saturation curve')}
-                                                active={params.saturationType === curve.id}
-                                                onClick={() => setParam('saturationType', curve.id)}
-                                            >
-                                                {curve.label}
-                                            </GatedChip>
-                                        ))}
-                                    </Row>
-                                ) : null}
-                            </SectionCard>
-                        ) : null}
-                    </DawPluginRail>
-                </div>
-
-                <section className="proof-chamber-window shrink-0 p-3">
-                    <Row justify="between" gap={3} className="mb-3">
-                        <div>
-                            <div className="text-[9px] uppercase tracking-[0.24em] text-text-secondary">
-                                Control deck
-                            </div>
-                            <div className="mt-1 text-[13px] font-semibold text-text-primary">Space, tone, motion</div>
-                        </div>
-                        <Row gap={2} className="text-[10px] text-text-secondary">
-                            <Waves className="size-3.5" />
-                            <span>Keep the tail centered, tweak the edges on the right.</span>
+                            ))}
                         </Row>
+                        <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
+                            <KnobCell
+                                label="Size"
+                                gate={gateFor('size', 'Size')}
+                                value={params.size}
+                                onChange={(value) => setParam('size', value)}
+                                min={0}
+                                max={1}
+                                step={0.01}
+                                defaultValue={0.75}
+                                size="md"
+                                readout={formatValue(params.size, '%')}
+                            />
+                            <KnobCell
+                                label="Decay"
+                                gate={gateFor('decay', 'Decay')}
+                                value={effectiveDecay}
+                                onChange={(value) => setParam('decay', value)}
+                                min={0}
+                                max={0.999}
+                                step={0.001}
+                                defaultValue={0.5}
+                                size="md"
+                                readout={formatDecayReadout(effectiveDecay, params.algorithm)}
+                                readoutClassName="text-[var(--color-accent-cyan)]"
+                                activeRange={decayRange}
+                            />
+                            <KnobCell
+                                label="Mix"
+                                gate={gateFor('mix', 'Mix')}
+                                value={params.mix}
+                                onChange={(value) => setParam('mix', value)}
+                                min={0}
+                                max={1}
+                                step={0.01}
+                                defaultValue={0.3}
+                                size="md"
+                                readout={formatValue(params.mix, '%')}
+                                readoutClassName="text-[var(--color-accent-amber)]"
+                            />
+                            <KnobCell
+                                label="Pre"
+                                gate={gateFor('predelay', 'Pre')}
+                                value={params.predelay}
+                                onChange={(value) => setParam('predelay', value)}
+                                min={0}
+                                max={500}
+                                step={1}
+                                defaultValue={15}
+                                size="md"
+                                readout={formatValue(params.predelay, 'ms')}
+                                readoutClassName="text-[var(--color-accent-peach)]"
+                            />
+                            <KnobCell
+                                label="Width"
+                                gate={gateFor('width', 'Width')}
+                                value={params.width}
+                                onChange={(value) => setParam('width', value)}
+                                min={0}
+                                max={2}
+                                step={0.01}
+                                defaultValue={1}
+                                size="md"
+                                readout={formatValue(params.width / 2, '%')}
+                                readoutClassName="text-[var(--color-accent-lavender)]"
+                            />
+                        </div>
+                    </SectionCard>
+
+                    <SectionCard title="Space presets">
+                        <Row role="group" aria-label="Space presets" wrap gap={1}>
+                            {SPACES.map((space) => (
+                                <ChamberChip
+                                    key={space.id}
+                                    size="xs"
+                                    title={space.mood}
+                                    aria-label={`${space.label} ${space.mood}`}
+                                    active={params.space === space.id}
+                                    onClick={() => selectSpace(space.id)}
+                                >
+                                    {space.label}
+                                </ChamberChip>
+                            ))}
+                        </Row>
+                    </SectionCard>
+
+                    <Row as="nav" aria-label="Dutch Oven sections" wrap gap={1}>
+                        {CHAMBER_SECTIONS.map((name) => (
+                            <ChamberChip
+                                key={name}
+                                size="xs"
+                                active={section === name}
+                                aria-controls={sectionId}
+                                onClick={() => setSection(name)}
+                            >
+                                {name}
+                            </ChamberChip>
+                        ))}
                     </Row>
 
-                    <div className="grid gap-3 xl:grid-cols-5 md:grid-cols-3">
-                        <SectionCard title="Core" detail="Size">
-                            <Grid cols={2} gap={2}>
-                                <KnobCell
-                                    label="Size"
-                                    gate={gateFor('size', 'Size')}
-                                    value={params.size}
-                                    onChange={(value) => setParam('size', value)}
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    defaultValue={0.75}
-                                    size="md"
-                                    readout={formatValue(params.size, '%')}
-                                />
-                                <KnobCell
-                                    label="Decay"
-                                    gate={gateFor('decay', 'Decay')}
-                                    value={effectiveDecay}
-                                    onChange={(value) => setParam('decay', value)}
-                                    min={0}
-                                    max={0.999}
-                                    step={0.001}
-                                    defaultValue={0.5}
-                                    size="md"
-                                    readout={formatDecayReadout(effectiveDecay, params.algorithm)}
-                                    activeRange={decayRange}
-                                />
-                                <KnobCell
-                                    label="Mix"
-                                    gate={gateFor('mix', 'Mix')}
-                                    value={params.mix}
-                                    onChange={(value) => setParam('mix', value)}
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    defaultValue={0.3}
-                                    size="md"
-                                    readout={formatValue(params.mix, '%')}
-                                />
-                                <KnobCell
-                                    label="Pre"
-                                    gate={gateFor('predelay', 'Pre')}
-                                    value={params.predelay}
-                                    onChange={(value) => setParam('predelay', value)}
-                                    min={0}
-                                    max={500}
-                                    step={1}
-                                    defaultValue={15}
-                                    size="md"
-                                    readout={formatValue(params.predelay, 'ms')}
-                                />
-                            </Grid>
-                        </SectionCard>
-
-                        {showShape ? (
-                            <SectionCard title="Tone" detail="Cuts">
-                                <Grid cols={2} gap={2}>
+                    <div
+                        id={sectionId}
+                        role="region"
+                        aria-label={`${section} controls`}
+                        aria-describedby={decayEqVisible && decayEqGate.explanation ? eqExplanationId : undefined}
+                        className="min-w-0"
+                    >
+                        {section === 'Tone' ? (
+                            <SectionCard title="Tone">
+                                <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
                                     <KnobCell
                                         label="Hi Cut"
                                         gate={gateFor('highCut', 'Hi Cut')}
@@ -1094,13 +764,134 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                         size="md"
                                         readout={formatValue(params.diffusion, '%')}
                                     />
-                                </Grid>
+                                </div>
                             </SectionCard>
                         ) : null}
-
-                        {showBuild ? (
-                            <SectionCard title="Motion" detail="Swirl">
-                                <Grid cols={2} gap={2}>
+                        {decayEqVisible ? (
+                            <SectionCard title="Decay EQ">
+                                <Row wrap gap={1}>
+                                    <GatedChip
+                                        gate={gateFor('freeze', 'Freeze')}
+                                        active={params.freeze}
+                                        onClick={() => setParam('freeze', !params.freeze)}
+                                    >
+                                        Freeze
+                                    </GatedChip>
+                                </Row>
+                                {decayEqGate.explanation ? (
+                                    <p id={eqExplanationId} className="text-xs leading-normal text-text-secondary">
+                                        {decayEqGate.explanation}
+                                    </p>
+                                ) : null}
+                                <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
+                                    {PROOF_CHAMBER_DECAY_EQ_BANDS.map((band, index) => {
+                                        const label = DECAY_EQ_BAND_LABELS[index];
+                                        if (label === undefined) {
+                                            return null;
+                                        }
+                                        return (
+                                            <label
+                                                key={band}
+                                                className="flex min-w-0 flex-col gap-1 text-xs text-text-secondary"
+                                            >
+                                                <span>
+                                                    {label}: {params[band].toFixed(2)}×
+                                                </span>
+                                                <input
+                                                    type="range"
+                                                    aria-label={`Decay EQ ${label}`}
+                                                    aria-describedby={
+                                                        decayEqGate.explanation ? eqExplanationId : undefined
+                                                    }
+                                                    min={MIN_MULT}
+                                                    max={MAX_MULT}
+                                                    step={0.01}
+                                                    value={params[band]}
+                                                    disabled={decayEqGate.isInert}
+                                                    className="w-full accent-[var(--color-accent-cyan)] disabled:opacity-45"
+                                                    onChange={(event) =>
+                                                        changeDecayEqBand(index, event.currentTarget.valueAsNumber)
+                                                    }
+                                                />
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                            </SectionCard>
+                        ) : null}
+                        {section === 'Shimmer' ? (
+                            <SectionCard title="Shimmer">
+                                <Row wrap gap={1}>
+                                    <GatedChip
+                                        gate={gateFor('shimmer', 'Shimmer')}
+                                        active={params.shimmer}
+                                        onClick={() => setParam('shimmer', !params.shimmer)}
+                                    >
+                                        Shimmer
+                                    </GatedChip>
+                                </Row>
+                                {params.shimmer ? (
+                                    <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
+                                        <KnobCell
+                                            label="Amount"
+                                            gate={gateFor('shimmerAmount', 'Amount')}
+                                            value={params.shimmerAmount}
+                                            onChange={(value) => setParam('shimmerAmount', value)}
+                                            min={0}
+                                            max={1}
+                                            step={0.01}
+                                            defaultValue={0.2}
+                                            size="sm"
+                                            readout={formatValue(params.shimmerAmount, '%')}
+                                        />
+                                        <KnobCell
+                                            label="Pitch"
+                                            gate={gateFor('shimmerPitch', 'Pitch')}
+                                            value={params.shimmerPitch}
+                                            onChange={(value) => setParam('shimmerPitch', Math.round(value))}
+                                            min={0}
+                                            max={1}
+                                            step={1}
+                                            defaultValue={1}
+                                            size="sm"
+                                            readout={params.shimmerPitch < 0.5 ? 'Fifth' : 'Octave'}
+                                        />
+                                    </div>
+                                ) : null}
+                            </SectionCard>
+                        ) : null}
+                        <div hidden={!routingVisible}>
+                            <SectionCard title="Routing">
+                                <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
+                                    <KnobCell
+                                        label="E/L"
+                                        gate={gateFor('earlyLateBalance', 'E/L')}
+                                        value={params.earlyLateBalance}
+                                        onChange={(value) => setParam('earlyLateBalance', value)}
+                                        min={0}
+                                        max={1}
+                                        step={0.01}
+                                        defaultValue={0.4}
+                                        size="md"
+                                        readout={formatValue(params.earlyLateBalance, '%')}
+                                    />
+                                </div>
+                                <SignalFlowDiagram
+                                    algorithm={params.algorithm}
+                                    shimmerEnabled={params.shimmer}
+                                    freezeEnabled={params.freeze}
+                                />
+                                <IrBrowser
+                                    onFileDrop={decodeImpulseResponse}
+                                    onIrLoaded={(data, channels) => {
+                                        logger.info(`[ProofChamber] IR loaded: ${data.length} samples, ${channels}ch`);
+                                    }}
+                                />
+                            </SectionCard>
+                        </div>
+                        {section === 'Motion' ? (
+                            <SectionCard title="Motion">
+                                <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
                                     <KnobCell
                                         label="Rate"
                                         gate={gateFor('modRate', 'Rate')}
@@ -1125,37 +916,12 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                         size="md"
                                         readout={formatValue(params.modDepth, '%')}
                                     />
-                                    <KnobCell
-                                        label="Width"
-                                        gate={gateFor('width', 'Width')}
-                                        value={params.width}
-                                        onChange={(value) => setParam('width', value)}
-                                        min={0}
-                                        max={2}
-                                        step={0.01}
-                                        defaultValue={1}
-                                        size="md"
-                                        readout={formatValue(params.width / 2, '%')}
-                                    />
-                                    <KnobCell
-                                        label="E/L"
-                                        gate={gateFor('earlyLateBalance', 'E/L')}
-                                        value={params.earlyLateBalance}
-                                        onChange={(value) => setParam('earlyLateBalance', value)}
-                                        min={0}
-                                        max={1}
-                                        step={0.01}
-                                        defaultValue={0.4}
-                                        size="md"
-                                        readout={formatValue(params.earlyLateBalance, '%')}
-                                    />
-                                </Grid>
+                                </div>
                             </SectionCard>
                         ) : null}
-
-                        {showLab ? (
-                            <SectionCard title="Character" detail="Push">
-                                <Grid cols={2} gap={2}>
+                        {section === 'Advanced' ? (
+                            <SectionCard title="Character">
+                                <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
                                     <KnobCell
                                         label="Gravity"
                                         gate={gateFor('gravity', 'Gravity')}
@@ -1193,11 +959,12 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                         size="md"
                                         readout={formatValue(params.density, '%')}
                                     />
-                                </Grid>
-                                <Row align="stretch" wrap gap={1.5}>
+                                </div>
+                                <Row role="group" aria-label="Vintage mode" wrap gap={1}>
                                     {VINTAGE_MODES.map((mode) => (
                                         <ChamberChip
                                             key={mode.id}
+                                            size="xs"
                                             active={params.vintage === mode.id}
                                             onClick={() => setParam('vintage', mode.id)}
                                         >
@@ -1205,51 +972,88 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                         </ChamberChip>
                                     ))}
                                 </Row>
-                            </SectionCard>
-                        ) : null}
-
-                        {showLab ? (
-                            <SectionCard title="Engine" detail="Algo">
-                                <Grid cols={2} gap={2}>
-                                    <DawPluginInsetCard
-                                        className="proof-chamber-window"
-                                        title="Algorithm"
-                                        headerSize="xs"
-                                        titleClassName="text-text-secondary"
+                                <Row wrap gap={1}>
+                                    <GatedChip
+                                        gate={gateFor('saturation', 'Saturation')}
+                                        active={params.saturation}
+                                        onClick={() => setParam('saturation', !params.saturation)}
                                     >
-                                        <Row align="stretch" wrap gap={1.5}>
-                                            {ALGORITHMS.map((algorithm) => (
-                                                <ChamberChip
-                                                    key={algorithm.id}
-                                                    active={params.algorithm === algorithm.id}
-                                                    onClick={() => selectAlgorithm(algorithm.id)}
+                                        Saturation
+                                    </GatedChip>
+                                    {params.saturation ? (
+                                        <Row role="group" aria-label="Saturation curve" wrap gap={1}>
+                                            {SATURATION_CURVES.map((curve) => (
+                                                <GatedChip
+                                                    key={curve.id}
+                                                    gate={gateFor('saturationType', 'The saturation curve')}
+                                                    active={params.saturationType === curve.id}
+                                                    onClick={() => setParam('saturationType', curve.id)}
                                                 >
-                                                    {algorithm.label}
-                                                </ChamberChip>
+                                                    {curve.label}
+                                                </GatedChip>
                                             ))}
                                         </Row>
-                                    </DawPluginInsetCard>
-                                    <DawPluginInsetCard
-                                        className="proof-chamber-window"
-                                        title="State"
-                                        headerSize="xs"
-                                        titleClassName="text-text-secondary"
-                                    >
-                                        <Row align="stretch" wrap gap={1.5}>
-                                            <ChamberLed>{params.freeze ? 'Freeze on' : 'Freeze off'}</ChamberLed>
-                                            <ChamberLed>{params.shimmer ? 'Shimmer on' : 'Shimmer off'}</ChamberLed>
-                                        </Row>
-                                    </DawPluginInsetCard>
-                                </Grid>
+                                    ) : null}
+                                </Row>
                             </SectionCard>
                         ) : null}
                     </div>
-                </section>
-            </Stack>
-        </Row>
-    );
 
-    return <div className="@container h-full min-h-0">{faceplate}</div>;
+                    <div className="grid min-w-0 gap-2 @[40rem]:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+                        <Stack as="section" aria-label="Tail view" className="proof-chamber-window min-w-0">
+                            <div className="px-3 py-2 text-[9px] uppercase tracking-[0.24em] text-text-secondary">
+                                Tail view
+                            </div>
+                            <div className="relative min-h-32 flex-1 rounded-b-[17px] border-t border-white/6">
+                                <ReverbSpectrogram decay={effectiveDecay} damping={effectiveDamping} />
+                                {decayEqVisible ? (
+                                    <DecayEqOverlay
+                                        multipliers={decayEqBandValues}
+                                        onChange={changeDecayEqBand}
+                                        disabled={decayEqGate.isInert}
+                                        width={600}
+                                        height={120}
+                                    />
+                                ) : null}
+                            </div>
+                        </Stack>
+                        <SectionCard title="Quick read" detail={ALGORITHM_LABELS[params.algorithm]}>
+                            <DawPluginReadoutList>
+                                <DawReadoutRow
+                                    label="High cut"
+                                    value={formatValue(params.highCut, 'Hz')}
+                                    labelClassName="text-text-secondary"
+                                    valueClassName="text-text-primary"
+                                />
+                                <DawReadoutRow
+                                    label="Low cut"
+                                    value={formatValue(params.lowCut, 'Hz')}
+                                    labelClassName="text-text-secondary"
+                                    valueClassName="text-text-primary"
+                                />
+                                <DawReadoutRow
+                                    label="Damping"
+                                    value={formatValue(effectiveDamping, '%')}
+                                    labelClassName="text-text-secondary"
+                                    valueClassName="text-text-primary"
+                                />
+                                <DawReadoutRow
+                                    label="Gravity"
+                                    value={formatValue(params.gravity, 'bipolar')}
+                                    labelClassName="text-text-secondary"
+                                    valueClassName="text-text-primary"
+                                />
+                            </DawPluginReadoutList>
+                            <Row wrap gap={1}>
+                                <ChamberLed>{params.freeze ? 'Freeze on' : 'Freeze off'}</ChamberLed>
+                                <ChamberLed>{params.shimmer ? 'Shimmer on' : 'Shimmer off'}</ChamberLed>
+                            </Row>
+                        </SectionCard>
+                    </div>
+                </Stack>
+            </Stack>
+        </div>
+    );
 };
 
 const ReverbSpectrogram = ({ decay, damping }: { decay: number; damping: number }): ReactElement => {
@@ -1337,7 +1141,7 @@ const ReverbSpectrogram = ({ decay, damping }: { decay: number; damping: number 
             ref={canvasRef}
             width={720}
             height={260}
-            className="h-full w-full"
+            className="absolute inset-0 size-full rounded-b-[inherit]"
             style={{ imageRendering: 'pixelated' }}
         />
     );

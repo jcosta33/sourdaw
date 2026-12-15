@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
     getHeads: vi.fn(),
     isMutationBlockedBySnapshotTransaction: vi.fn(),
     waitForSnapshotTransaction: vi.fn(),
-    getSemanticContext: vi.fn(),
 }));
 
 vi.mock('#/infra/store/storage/createAutomergeStorage', () => ({
@@ -22,10 +21,6 @@ vi.mock('../../repositories/automergeRepository', () => ({
         isMutationBlockedBySnapshotTransaction: mocks.isMutationBlockedBySnapshotTransaction,
         waitForSnapshotTransaction: mocks.waitForSnapshotTransaction,
     },
-}));
-
-vi.mock('../../stores/semanticChangeContext', () => ({
-    getSemanticContext: mocks.getSemanticContext,
 }));
 
 vi.mock('../getCrdtDoc', () => ({
@@ -66,7 +61,7 @@ describe('registerCrdtStorageRuntime', () => {
         expect(typeof port.getDoc).toBe('function');
         expect(typeof port.hasDoc).toBe('function');
         expect(typeof port.mutateDoc).toBe('function');
-        expect(typeof port.getSemanticMessage).toBe('function');
+        expect(port.getSemanticMessage).toBeUndefined();
     });
 
     it('getDoc delegates to getCrdtDoc', () => {
@@ -98,25 +93,6 @@ describe('registerCrdtStorageRuntime', () => {
 
         expect(mocks.getHeads).toHaveBeenCalledWith('doc-3');
         expect(result).toEqual(heads);
-    });
-
-    it('getSemanticMessage delegates to getSemanticContext().message', () => {
-        mocks.getSemanticContext.mockReturnValue({ message: 'changed track name' });
-
-        const port = getRegisteredPort();
-        const result = port.getSemanticMessage();
-
-        expect(mocks.getSemanticContext).toHaveBeenCalledTimes(1);
-        expect(result).toBe('changed track name');
-    });
-
-    it('getSemanticMessage returns undefined when semantic context is null', () => {
-        mocks.getSemanticContext.mockReturnValue(null);
-
-        const port = getRegisteredPort();
-        const result = port.getSemanticMessage();
-
-        expect(result).toBeUndefined();
     });
 
     it('isMutationBlockedBySnapshotTransaction delegates to automergeRepository', () => {

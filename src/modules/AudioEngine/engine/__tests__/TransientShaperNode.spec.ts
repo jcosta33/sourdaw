@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import {
     NO_IMMEDIATE_FRAME,
@@ -281,8 +283,8 @@ describe('Transient Shaper registry promotion lifecycle', () => {
         const { setAudioDeviceRuntimeSink } = await import('../audioDeviceRuntimeSink');
         const { engineDeviceCollaborators } = await import('../../useCases/engineDeviceCollaborators');
         const loaded = vi.fn();
-        setAudioDeviceRuntimeSink({ emitDeviceLoaded: loaded });
-        const descriptor = findWasmDescriptor('transient-shaper');
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded: loaded });
+        const descriptor = findWasmDescriptor('transient-shaper', matchesFaustModule);
         if (!descriptor) {
             throw new Error('No real registry descriptor');
         }
@@ -291,7 +293,7 @@ describe('Transient Shaper registry promotion lifecycle', () => {
     }
     afterEach(async () => {
         const { setAudioDeviceRuntimeSink } = await import('../audioDeviceRuntimeSink');
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
     it.each(['stale', 'rejected', 'aborted'] as const)('never emits loaded after %s promotion', async (state) => {
         const { descriptor, registryContext, loaded, engineDeviceCollaborators } = await registry();

@@ -68,19 +68,12 @@ export function crossfadeClips(clipAId: string, clipBId: string, durationBeats =
     if (clipB.midiOffsetBeats !== undefined) {
         newMidiOffsetBeats = Math.max(0, clipB.midiOffsetBeats + clipBDelta);
     }
-    // The loop anchor follows the offset its clip type moves (#4988). The
-    // audio offset retreats by the stretched `contentDelta` while the start
-    // retreats by the raw `clipBDelta`, so the carried anchor shifts by
-    // `clipBDelta - contentDelta` — zero at stretch 1 — and the region
-    // `audioOffsetBeats - (startBeat - loopOriginBeat)` survives at any
-    // ratio. Carried unshifted, a stretched crossfade drives the advance
-    // negative and slides the region by `clipBDelta * (stretch - 1)` source
-    // beats. A negative audio offset
-    // names leading silence before recorded media; the pre-roll bound keeps
-    // that start fixed. Preserve its signed lower bound while retaining the
-    // zero clamp for rounding at the end of a nonnegative pre-roll handle.
-    // A canonical clock carries its own repeat grid, so its anchor stays.
-    const clipBLoopOriginEntry = crossfadeClipBLoopOriginEntry(clipB, clipBDelta, contentDelta);
+    const clipBLoopOriginEntry = crossfadeClipBLoopOriginEntry(
+        clipB,
+        clipBDelta,
+        contentDelta,
+        newAudioSource !== undefined
+    );
 
     if (
         !Number.isFinite(halfLen) ||

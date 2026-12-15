@@ -31,6 +31,7 @@ export function destroyWebMidi(input: {
     releaseNativeNote: ReleaseNativeLiveNote;
 }): void {
     webMidiRuntime.initGeneration += 1;
+    const destroyGeneration = webMidiRuntime.initGeneration;
     detachActiveInput();
 
     if (getNativeMode()) {
@@ -70,4 +71,8 @@ export function destroyWebMidi(input: {
         },
         { persistSelection: false }
     );
+    if (webMidiRuntime.initGeneration === destroyGeneration) {
+        webMidiRuntime.storeProjectionDispose?.();
+        webMidiRuntime.storeProjectionDispose = null;
+    }
 }

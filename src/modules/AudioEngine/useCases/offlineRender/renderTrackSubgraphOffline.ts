@@ -386,8 +386,14 @@ export async function renderTrackSubgraphOffline({
                     instruments: captured?.instruments,
                     loadedExternalInstanceIds: captured?.loadedExternalInstanceIds,
                     deviceLatencyMs: latency.deviceLatencyMs,
+                    cancellationSignal: abortSignal,
                 }
-            );
+            ).catch((error: unknown) => {
+                if (abortSignal?.aborted) {
+                    throw new Error('Render aborted');
+                }
+                throw error;
+            });
             trackStripsById.set(track.id, strip);
             deviceEntriesByTrack.set(track.id, strip.deviceEntries);
         }

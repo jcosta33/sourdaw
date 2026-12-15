@@ -4,7 +4,8 @@ import { logger } from '#/infra/logger/appLogger';
 import { createDecodeError } from '../errors/DecodeError';
 import { decodeAudioBytesWasm } from '../repositories/audioDecoding/wasmDecoding/decodeAudioBytesWasm';
 import { wasmDecodedToAudioBuffer } from '../repositories/audioDecoding/wasmDecoding/wasmDecodedToAudioBuffer';
-import { audioEngine } from '../repositories/createWebAudioEngine';
+
+import { AudioEngineToken } from './engineAccess/audioEngineToken';
 
 /**
  * Decode an audio file without assigning project identity or caching the result.
@@ -12,7 +13,7 @@ import { audioEngine } from '../repositories/createWebAudioEngine';
  * Web Audio is attempted first for its off-thread, hardware-accelerated path.
  * Symphonia-powered WASM handles codecs that the browser cannot decode.
  */
-export const decodeAudioFileBuffer = inject({ audioEngine })(
+export const decodeAudioFileBuffer = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         async function decodeAudioFileBuffer(file: File): Promise<AudioBuffer> {
             const ctx = audioEngine.context;

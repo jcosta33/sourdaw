@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { asAudioNode, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { registerFaustDSP } from '#/modules/PluginHost/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 import {
@@ -119,27 +121,23 @@ const { mocks } = vi.hoisted(() => {
     };
 });
 
-vi.mock('../../repositories/createWebAudioEngine', async () => {
-    const { createAudioPreviewIntents } = await import('../../services/audioPreview/createAudioPreviewIntents');
-    mocks.previewIntents.current = createAudioPreviewIntents();
-    return {
-        audioEngine: {
-            ensureTrackStrip: mocks.ensureTrackStrip,
-            context: mocks.audioContext,
-            beginAudioPreviewIntent: () => {
-                const registry = mocks.previewIntents.current;
-                if (registry === null) {
-                    throw new Error('The real preview intent fixture is unavailable.');
-                }
-                const intent = registry.beginOrdinary();
-                if (mocks.previewReady.current === undefined) {
-                    return intent;
-                }
-                return { ...intent, ready: mocks.previewReady.current };
-            },
-        },
-    };
-});
+mocks.previewIntents.current = createAudioPreviewIntents();
+
+const audioEngine = {
+    ensureTrackStrip: mocks.ensureTrackStrip,
+    context: mocks.audioContext,
+    beginAudioPreviewIntent: () => {
+        const registry = mocks.previewIntents.current;
+        if (registry === null) {
+            throw new Error('The real preview intent fixture is unavailable.');
+        }
+        const intent = registry.beginOrdinary();
+        if (mocks.previewReady.current === undefined) {
+            return intent;
+        }
+        return { ...intent, ready: mocks.previewReady.current };
+    },
+};
 
 vi.mock('#/modules/Synth/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Synth/useCases')>();
@@ -171,6 +169,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
 
 describe('playAuditionNote', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         mocks.previewIntents.current?.dispose();
         mocks.previewIntents.current = createAudioPreviewIntents();
         mocks.previewReady.current = undefined;
@@ -280,6 +279,46 @@ describe('playAuditionNote', () => {
         expect(mocks.stop).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        [36, 0],
+        [50, 14],
+        [51, 15],
+        [60, 0],
+        [74, 14],
+        [75, 15],
+    ])('auditions parent key %i on pad %i at neutral pitch and releases once', (key, pad) => {
+        const noteOn = vi.fn();
+        const noteOff = vi.fn();
+        mocks.trackStrips.set('parent', {
+            gainNode: asAudioNode(createMockAudioNode('gain')),
+            deviceNodes: [{ deviceId: 'toaster', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } }],
+        });
+        mocks.trackStoreValue = {
+            tracks: [{ id: 'parent', devices: [{ id: 'toaster', type: 'toaster', parameterValues: {} }] }],
+        };
+        const stop = playAuditionNote('parent', key, 100);
+        expect(noteOn).toHaveBeenCalledExactlyOnceWith(pad, 100, 60);
+        stop();
+        stop();
+        expect(noteOff).toHaveBeenCalledExactlyOnceWith(pad);
+    });
+
+    it.each([-1, 35, 52, 59, 76, 36.5, NaN, Infinity])('does not dispatch or release invalid parent key %s', (key) => {
+        const noteOn = vi.fn();
+        const noteOff = vi.fn();
+        mocks.trackStrips.set('parent', {
+            gainNode: asAudioNode(createMockAudioNode('gain')),
+            deviceNodes: [{ deviceId: 'toaster', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } }],
+        });
+        mocks.trackStoreValue = {
+            tracks: [{ id: 'parent', devices: [{ id: 'toaster', type: 'toaster', parameterValues: {} }] }],
+        };
+        const stop = playAuditionNote('parent', key, 100);
+        stop();
+        expect(noteOn).not.toHaveBeenCalled();
+        expect(noteOff).not.toHaveBeenCalled();
+    });
+
     it('maps a parent toaster audition pitch to the expected pad and releases it', () => {
         const toasterNoteOn = vi.fn();
         const toasterNoteOff = vi.fn();
@@ -309,7 +348,7 @@ describe('playAuditionNote', () => {
 
         const stopNote = playAuditionNote('parent-track', 43, 91);
 
-        expect(toasterNoteOn).toHaveBeenCalledWith(7, 91, 43);
+        expect(toasterNoteOn).toHaveBeenCalledWith(7, 91, 60);
         stopNote();
         expect(toasterNoteOff).toHaveBeenCalledWith(7);
     });
@@ -386,6 +425,7 @@ describe('playAuditionNote device dispatch', () => {
     }
 
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();
@@ -643,7 +683,7 @@ describe('playAuditionNote device dispatch', () => {
         });
         const stop = playAuditionNote('tk', 40, 88);
         // pitch 40 - 36 = pad 4.
-        expect(noteOn).toHaveBeenCalledWith(4, 88, 40);
+        expect(noteOn).toHaveBeenCalledWith(4, 88, 60);
         stop();
         expect(noteOff).toHaveBeenCalledWith(4);
     });
@@ -873,6 +913,7 @@ describe('playAuditionNote resolves every declared drum kit selection (issue #37
     }
 
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();

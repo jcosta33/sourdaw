@@ -67,6 +67,7 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
 
     const state = {
         lockGranted: true,
+        isPackaged: false,
         ready: deferred(),
         listeners: new Map<string, EventListener>(),
         windows: [] as MockBrowserWindow[],
@@ -77,6 +78,7 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
         whenReady: vi.fn(() => state.ready.promise),
         reset: (): void => {
             state.lockGranted = true;
+            state.isPackaged = false;
             state.ready = deferred();
             state.listeners.clear();
             state.windows.length = 0;
@@ -94,7 +96,9 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
     app: {
-        isPackaged: false,
+        get isPackaged() {
+            return state.isPackaged;
+        },
         getAppPath: () => '/app',
         requestSingleInstanceLock: () => {
             state.order.push('request-lock');
@@ -138,6 +142,23 @@ vi.mock('../native.js', () => ({
     resolveNativeAddonPath: () => '/native-addon.node',
     resolveScanHelperPath: () => '/scan-helper',
 }));
+
+const runtimeMarker = 'SOURDAW-PACKAGED-RUNTIME';
+
+function watchRuntimeWrites(): string[] {
+    const writes: string[] = [];
+    const original = process.stdout.write.bind(process.stdout);
+    vi.spyOn(process.stdout, 'write').mockImplementation((...args) => {
+        const chunk = args[0];
+        if (typeof chunk === 'string' && chunk.startsWith(runtimeMarker)) {
+            writes.push(chunk);
+            state.order.push('runtime-observation');
+            return true;
+        }
+        return original(...args);
+    });
+    return writes;
+}
 
 const flushStartup = async (): Promise<void> => {
     await vi.waitFor(() => expect(state.windows).toHaveLength(1));
@@ -190,6 +211,8 @@ describe('Electron single-instance admission', () => {
 
     it('exits a refused secondary before ready startup can create a renderer or native session', async () => {
         state.lockGranted = false;
+        state.isPackaged = true;
+        const writes = watchRuntimeWrites();
 
         await import('../main.js');
 
@@ -198,9 +221,11 @@ describe('Electron single-instance admission', () => {
         expect(state.whenReady).not.toHaveBeenCalled();
         expect(state.windows).toHaveLength(0);
         expect(state.nativeLoads).not.toHaveBeenCalled();
+        expect(writes).toEqual([]);
     });
 
     it('admits the primary before startup without exiting and lets normal ready startup own a pre-ready launch', async () => {
+        const writes = watchRuntimeWrites();
         await import('../main.js');
 
         expect(state.order).toEqual(['register-scheme', 'request-lock']);
@@ -215,6 +240,37 @@ describe('Electron single-instance admission', () => {
         expect(state.windows).toHaveLength(1);
         expect(state.nativeLoads).toHaveBeenCalledOnce();
         expect(state.exit).not.toHaveBeenCalled();
+        expect(writes).toEqual([]);
+    });
+
+    it('writes exactly one version-only line from the packaged primary before renderer startup', async () => {
+        state.isPackaged = true;
+        const resources = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
+        const versions = Object.getOwnPropertyDescriptor(process, 'versions');
+        Object.defineProperty(process, 'resourcesPath', { value: '/app/resources', configurable: true });
+        Object.defineProperty(process, 'versions', {
+            value: { ...process.versions, electron: '45.6.1' },
+            configurable: true,
+        });
+        const writes = watchRuntimeWrites();
+        try {
+            await import('../main.js');
+            expect(writes).toEqual([]);
+            state.ready.resolve();
+            await flushStartup();
+            emitSecondInstance();
+            expect(writes).toEqual([`${runtimeMarker} node=${process.versions.node} electron=45.6.1\n`]);
+            expect(state.order).toEqual(['register-scheme', 'request-lock', 'runtime-observation', 'window']);
+        } finally {
+            if (resources) {
+                Object.defineProperty(process, 'resourcesPath', resources);
+            } else {
+                Reflect.deleteProperty(process, 'resourcesPath');
+            }
+            if (versions) {
+                Object.defineProperty(process, 'versions', versions);
+            }
+        }
     });
 
     it('shows and focuses a live primary whether or not it is minimized without allocating or restarting native startup', async () => {

@@ -640,9 +640,7 @@ describe('crossfade recorded leading silence through command history', () => {
         }
     );
 
-    it('shifts a beat-only stretched clip B anchor forward, back on undo and forward again on redo', async () => {
-        // Stretch 2: the start retreats half a beat while the offset retreats a
-        // whole one, so the anchor moves by -0.5 - (-1) = +0.5 to keep the region.
+    it('restores a promoted stretched loop clock through undo and redo', async () => {
         const track = TrackDummy.create({
             id: 'track-1',
             clips: [
@@ -673,16 +671,27 @@ describe('crossfade recorded leading silence through command history', () => {
             type: 'crossfadeClips',
             payload: { clipAId: 'c1', clipBId: 'c2', durationBeats: 1 },
         });
-        expect(clipB()).toMatchObject({ startBeat: 3.5, audioOffsetBeats: 1, loopOriginBeat: 4.5 });
-        expect(Object.hasOwn(clipB(), 'audioOffsetSeconds')).toBe(false);
+        expect(clipB()).toMatchObject({
+            startBeat: 3.5,
+            audioOffsetBeats: 1,
+            loopOriginBeat: 4,
+            audioOffsetSeconds: 0.5,
+        });
+        expect(Object.hasOwn(clipB(), 'audioOffsetSeconds')).toBe(true);
 
         expect((await undo()).headConsumed).toBe(true);
         expect(notifications).toEqual([]);
         expect(clipB()).toMatchObject({ startBeat: 4, audioOffsetBeats: 2, loopOriginBeat: 4 });
+        expect(Object.hasOwn(clipB(), 'audioOffsetSeconds')).toBe(false);
 
         await redo();
         expect(notifications).toEqual([]);
-        expect(clipB()).toMatchObject({ startBeat: 3.5, audioOffsetBeats: 1, loopOriginBeat: 4.5 });
+        expect(clipB()).toMatchObject({
+            startBeat: 3.5,
+            audioOffsetBeats: 1,
+            loopOriginBeat: 4,
+            audioOffsetSeconds: 0.5,
+        });
     });
 
     describe('canonical clip B source entry', () => {

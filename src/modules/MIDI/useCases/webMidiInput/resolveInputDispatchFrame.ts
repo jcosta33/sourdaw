@@ -1,4 +1,4 @@
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 import { raiseToLiveInputDispatchFrameFloor } from '../../services/liveInputDispatchFrameFloor';
 
@@ -40,7 +40,7 @@ type ResolveInputDispatchFrameInput = {
  * its press leaves the pedal down.
  */
 export function resolveInputDispatchFrame({ eventTime }: ResolveInputDispatchFrameInput): number {
-    const context = audioEngine.context;
+    const context = readAudioEngine().context;
     const earliestFrame = Math.round(context.currentTime * context.sampleRate);
     const arrivalFrame = Math.round(eventTime * context.sampleRate);
     return raiseToLiveInputDispatchFrameFloor(

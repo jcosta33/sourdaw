@@ -16,6 +16,7 @@ const liveMidi = vi.hoisted(() => {
     return { input, inputs: access.inputs };
 });
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
@@ -110,6 +111,7 @@ const noActionHistoryMetadataPort = {
  */
 describe('recorded controller take commit', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('recorded controller take integration');
         removeCrdtDoc('root');
@@ -1069,6 +1071,8 @@ describe('recorded controller take commit', () => {
 
             it('keeps a held pedal when the already-armed track is selected again', async () => {
                 injectDependencies(selectTrack, { eventBus: { emit: () => Promise.resolve() } });
+                // injectDependencies clears the container, engine token included.
+                fillAudioEngineToken();
                 setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
                 await initWebMidi();
                 setMidiInputTrack(TRACK_ID);

@@ -38,9 +38,15 @@ function classify(parameter: ExternalPluginParameter): ExternalPluginParameterCo
     return 'continuous';
 }
 
-/** One step between neighbouring settings: the span divided by the plugin's step count. */
+/**
+ * One step between neighbouring settings: the span divided by the plugin's step count. A range with a
+ * non-finite end has no span to divide, so it steps like a unit range: finely, and never by NaN.
+ */
 function stepFor(parameter: ExternalPluginParameter, kind: ExternalPluginParameterControlKind): number {
     const span = parameter.maxValue - parameter.minValue;
+    if (!Number.isFinite(span)) {
+        return 1 / CONTINUOUS_STEPS;
+    }
     if (kind === 'continuous') {
         return span / CONTINUOUS_STEPS;
     }

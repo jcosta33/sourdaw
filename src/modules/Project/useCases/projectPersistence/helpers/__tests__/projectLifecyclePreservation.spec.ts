@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { agentMeasurementArtifactStore, agentSectionRenderArtifactStore } from '#/modules/AudioRendering/stores';
 import { automationStore } from '#/modules/Automation/stores';
@@ -466,6 +467,7 @@ function registeredModules(phase: 'resetForProject' | 'hydrateFromProjectData'):
 
 describe('project lifecycle preservation', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         registerProjectLifecycle();
         preferencesStore.set(defaultPreferences);
         vi.clearAllMocks();

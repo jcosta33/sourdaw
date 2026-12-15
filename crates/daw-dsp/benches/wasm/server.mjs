@@ -23,21 +23,11 @@
  *    committed artifacts production ships; nothing here is rebuilt.
  * 3. **Strip types from `.ts` on the way out**, so the harness can import the
  *    *real shipped* `grandBouleProcessor.ts` and time the actual
- *    `readBlockAcquire` that runs on the audio thread in production, rather
- *    than a reproduction of it. `node:module`'s `stripTypeScriptTypes` is a
- *    type eraser, not a compiler: it rewrites nothing and emits no helpers, so
- *    what the browser runs is the shipped source minus its annotations.
- *    Extensionless relative specifiers are resolved to `.ts` the way the
- *    bundler resolves them.
- */
-
-/**
- * What `startServer` hands back: the origin the harness drives the browser at
- * and the close that ends the listener.
- *
- * @typedef {object} StartedServer
- * @property {string} origin
- * @property {() => Promise<void>} close
+ *    `readBlockAcquire` that runs on the audio thread in production.
+ *    `node:module`'s `stripTypeScriptTypes` erases the type annotations.
+ *    The server resolves the shared frame-clock alias to its served source
+ *    URL. Extensionless relative specifiers are resolved to `.ts` the way
+ *    the bundler resolves them.
  */
 
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -56,7 +46,7 @@ const CONTENT_TYPES = {
 
 /**
  * @param {string} repoRoot absolute path served at `/`
- * @returns {Promise<StartedServer>}
+ * @returns {Promise<import('./server.d.mts').StartedServer>}
  */
 export function startServer(repoRoot) {
     const root = resolve(repoRoot);
@@ -104,7 +94,12 @@ export function startServer(repoRoot) {
 
         if (extname(filePath) === '.ts') {
             const stripped = stripTypeScriptTypes(readFileSync(filePath, 'utf8'), { mode: 'strip' });
-            const body = Buffer.from(stripped, 'utf8');
+            // The browser worklet loads these modules without the app bundler's alias resolution.
+            const browserSource = stripped.replaceAll(
+                /^([ \t]*import\s*\{[^}]*\}\s+from\s+)(['"])#\/infra\/audioWorklet\/workletFrameClock\2/gm,
+                '$1$2/src/infra/audioWorklet/workletFrameClock.ts$2'
+            );
+            const body = Buffer.from(browserSource, 'utf8');
             response.writeHead(200, {
                 'Content-Type': 'text/javascript; charset=utf-8',
                 'Content-Length': String(body.byteLength),

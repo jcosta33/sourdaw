@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 import { Header, Pax } from 'tar';
@@ -27,6 +27,7 @@ import {
     validateProjectLicense,
     validateServerThirdPartyNotices,
 } from '../checkProjectLicense';
+import { readReleaseInventory } from '../checkReleaseInventory';
 import { licenceInputDigest } from '../dependencyLicenseInputProjection';
 import {
     assertLicenseExpressionEvidence,
@@ -53,11 +54,11 @@ import { parsePnpmLock } from '../pnpmLock';
 
 const ownershipFiles = [
     '.dependency-cruiser.cjs',
-    '.dependency-cruiser.shared.cjs',
-    '.dependency-cruiser.tests.cjs',
-    '.dependency-cruiser.types.cjs',
-    '.dependency-cruiser.reachability.cjs',
-    '.dependency-cruiser.module-tiers.cjs',
+    'scripts/boundaries/dependency-cruiser.shared.cjs',
+    'scripts/boundaries/dependency-cruiser.tests.cjs',
+    'scripts/boundaries/dependency-cruiser.types.cjs',
+    'scripts/boundaries/dependency-cruiser.reachability.cjs',
+    'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
     'src/infra/store/storage/LocalStorageKeys.ts',
     'src/modules/AiRuntime/models/ToolDefinitions.ts',
     'src/modules/AiRuntime/models/Tools/Types.ts',
@@ -208,6 +209,26 @@ describe('project license', () => {
 
     afterEach(() => {
         rmSync(root, { recursive: true, force: true });
+    });
+
+    it('covers every relocated boundary config in the source inventory and ownership check', () => {
+        const inventory = readReleaseInventory(process.cwd());
+        const source = inventory.surfaces.find(({ id }) => id === 'project-source');
+        if (source === undefined) {
+            throw new Error('project-source surface is absent from the release inventory');
+        }
+        const paths = source.paths;
+        for (const file of ownershipFiles.filter((path) => path.startsWith('scripts/boundaries/'))) {
+            expect(paths.some((pattern) => matchesGlob(file, pattern))).toBe(true);
+            write(root, file, 'all rights reserved');
+            expect(validateProjectLicense(root, cargo)).toContain(`${file}: SPDX ownership header drifted`);
+            write(root, file, `${SPDX_OWNERSHIP_HEADER}export {};\n`);
+        }
+        expect(
+            paths.some((path) =>
+                /^\.dependency-cruiser\.(module-tiers|reachability|shared|tests|types)\.cjs$/u.test(path)
+            )
+        ).toBe(false);
     });
 
     it('accepts one project grant across source and shipped metadata', () => {
