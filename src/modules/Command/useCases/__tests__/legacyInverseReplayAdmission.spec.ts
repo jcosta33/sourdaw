@@ -79,7 +79,7 @@ async function loadFreshModules() {
     ]);
     // The fresh graph holds no shared spec fill; this spec is about the kernel admission, not replay preparation or recording settlement.
     undoReplayPreparationPort.setProvider(() => null);
-    undoRecordingSettlementPort.setProvider(() => Promise.resolve());
+    undoRecordingSettlementPort.setProvider(() => undefined);
     return { undo, executeActionGroupUndo, getLegacyInverseReplayFailure, legacyInverseReplayAdmission };
 }
 

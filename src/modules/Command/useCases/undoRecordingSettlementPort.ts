@@ -1,4 +1,4 @@
-type UndoRecordingSettlementProvider = () => Promise<void>;
+type UndoRecordingSettlementProvider = () => Promise<void> | undefined;
 
 let registeredProvider: UndoRecordingSettlementProvider | null = null;
 
@@ -21,6 +21,9 @@ export const undoRecordingSettlementPort = {
     },
     read(caller: string): UndoRecordingSettlementProvider {
         return readWaiter(caller);
+    },
+    waitIfSettling(): Promise<void> | undefined {
+        return readWaiter('undoRecordingSettlementPort.waitIfSettling')();
     },
     async waitUntilSettled(): Promise<void> {
         await undoRecordingSettlementPort.read('undoRecordingSettlementPort.waitUntilSettled')();

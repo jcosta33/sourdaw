@@ -3,8 +3,8 @@ import { commandDeviceVersionsPort } from '../useCases/commandDeviceVersionsPort
 import { commandProjectRevisionPort } from '../useCases/commandProjectRevisionPort';
 import { commandTrackDefaultsPort } from '../useCases/commandTrackDefaultsPort';
 import { productionBriefAdmissionPort } from '../useCases/productionBriefAdmissionPort';
-import { undoReplayPreparationPort } from '../useCases/undoReplayPreparationPort';
 import { undoRecordingSettlementPort } from '../useCases/undoRecordingSettlementPort';
+import { undoReplayPreparationPort } from '../useCases/undoReplayPreparationPort';
 
 const neutralRevisionProvider = (): string => 'neutral-project-revision';
 const neutralMutationAuthority = {
@@ -30,7 +30,7 @@ export const fillUndoReplayPreparationPort = (): void => {
 };
 
 export const fillUndoRecordingSettlementPort = (): void => {
-    undoRecordingSettlementPort.setProvider(() => Promise.resolve());
+    undoRecordingSettlementPort.setProvider(() => undefined);
 };
 
 /**

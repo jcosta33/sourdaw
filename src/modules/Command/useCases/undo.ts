@@ -16,9 +16,9 @@ import { getLegacyInverseReplayFailure } from './getLegacyInverseReplayFailure';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
+import { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
-import { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
 
 /** What one `undo()` call did to the entry that headed `past` when it began. */
@@ -433,7 +433,10 @@ function settleConflictedHead({
 }
 
 async function undoImpl(stepOverConflicts: boolean, onCommitted?: () => void): Promise<UndoResult> {
-    await undoRecordingSettlementPort.waitUntilSettled();
+    const settlement = undoRecordingSettlementPort.waitIfSettling();
+    if (settlement) {
+        await settlement;
+    }
     const stored = undoStore.value;
     if (!stored || stored.past.length === 0) {
         return { headConsumed: false };

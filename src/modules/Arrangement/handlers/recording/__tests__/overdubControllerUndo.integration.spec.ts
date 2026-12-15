@@ -16,8 +16,8 @@ const liveMidi = vi.hoisted(() => {
 });
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { logger } from '#/infra/logger/appLogger';
@@ -781,7 +781,9 @@ describe('overdubbed controller rows and undo', () => {
             const undoing = undo().then(() => {
                 undone = true;
             });
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
             const undoneBeforeRelease = undone;
             held.release();
             await held.settled;
@@ -821,7 +823,9 @@ describe('overdubbed controller rows and undo', () => {
             const undoing = undo().then(() => {
                 undone = true;
             });
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
             const undoneBeforeRelease = undone;
             held.release();
             await held.settled;

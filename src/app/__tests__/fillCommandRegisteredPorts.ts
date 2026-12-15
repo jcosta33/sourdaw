@@ -50,7 +50,7 @@ export const fillCommandRegisteredPorts = (): void => {
     productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
     productionBriefAdmissionPort.setSubscription(() => () => undefined);
     undoReplayPreparationPort.setProvider(() => null);
-    undoRecordingSettlementPort.setProvider(() => Promise.resolve());
+    undoRecordingSettlementPort.setProvider(() => undefined);
     fillCommandProjectRevisionPort();
     fillCommandDeviceVersionsPort();
     fillCommandTrackDefaultsPort();
