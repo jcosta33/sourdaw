@@ -16,6 +16,7 @@ export type RebaseablePendingWrite<TData, TWriteMetadata> = {
 };
 
 export type PendingWriteRevisionFilter = {
+    readonly claimedExecution: unknown;
     readonly scoped: boolean;
     readonly metadata: unknown;
     readonly revision: number;
@@ -66,6 +67,8 @@ export type RebaseAdapterPendingWritesInput<TData, TWriteMetadata> = {
     readonly projectLocalState: (authorityValue: TData | null, localValue: TData | null) => TData | null;
     readonly captureDocumentPresence: () => CrdtSlotPresence | undefined;
     readonly allocateRevision: () => number;
+    readonly reanchorUnreplayed: boolean;
+    readonly shouldAdvanceRevision: (pending: RebaseablePendingWrite<TData, TWriteMetadata>) => boolean;
     readonly isCurrentPending: (
         pending: RebaseablePendingWrite<TData, TWriteMetadata>,
         expectedRevision: number
@@ -91,6 +94,9 @@ export function selectActivePendingWrites<TPending extends PendingWriteRevisionF
 ): TPending[] {
     const activePendings: TPending[] = [];
     for (const pending of pendingWrites) {
+        if (pending.claimedExecution !== null) {
+            continue;
+        }
         if (!isSupersededUnscopedPending(pending, committedSetRevision)) {
             activePendings.push(pending);
         }
@@ -272,13 +278,16 @@ function rebaseSinglePresentPending<TData, TWriteMetadata>(input: {
     if (!isCurrent()) {
         return;
     }
-    if (attempt.reanchoredAuthority) {
+    if (attempt.reanchoredAuthority || context.reanchorUnreplayed) {
         pending.baseValue = authorityValue;
-        pending.baseDocumentPresence = context.captureDocumentPresence();
-        pending.flushBaseUnknown = false;
+        const baseDocumentPresence = context.captureDocumentPresence();
+        pending.baseDocumentPresence = baseDocumentPresence;
+        pending.flushBaseUnknown = baseDocumentPresence === undefined;
     }
     pending.value = acceptedValue;
-    pending.revision = context.allocateRevision();
+    if (context.shouldAdvanceRevision(pending)) {
+        pending.revision = context.allocateRevision();
+    }
 }
 
 export function rebaseAdapterPendingWrites<TData, TWriteMetadata>(
@@ -291,9 +300,12 @@ export function rebaseAdapterPendingWrites<TData, TWriteMetadata>(
                 continue;
             }
             pending.baseValue = context.authority.fallbackBaseValue;
-            pending.baseDocumentPresence = context.captureDocumentPresence();
-            pending.flushBaseUnknown = false;
-            pending.revision = context.allocateRevision();
+            const baseDocumentPresence = context.captureDocumentPresence();
+            pending.baseDocumentPresence = baseDocumentPresence;
+            pending.flushBaseUnknown = baseDocumentPresence === undefined;
+            if (context.shouldAdvanceRevision(pending)) {
+                pending.revision = context.allocateRevision();
+            }
         }
         return;
     }
