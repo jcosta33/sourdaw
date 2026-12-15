@@ -74,7 +74,7 @@ export function classifyChroma(chroma: number[] | null): DetectKeyResult | null 
     const relativeStrength = (strength - correlation.runnerUp.correlation) / strength;
     const reading: DetectKeyResult = {
         detected: true,
-        key: NOTE_NAMES[correlation.best.tonic]!,
+        key: tonicName(correlation.best.tonic),
         mode: correlation.best.mode,
         confidence: Math.min(1, strength),
     };
@@ -83,11 +83,19 @@ export function classifyChroma(chroma: number[] | null): DetectKeyResult | null 
         return {
             ...reading,
             alternative: {
-                key: NOTE_NAMES[correlation.runnerUp.tonic]!,
+                key: tonicName(correlation.runnerUp.tonic),
                 mode: correlation.runnerUp.mode,
             },
         };
     }
 
     return reading;
+}
+
+function tonicName(tonic: number): NoteName {
+    const name = NOTE_NAMES[tonic];
+    if (name === undefined) {
+        throw new RangeError(`Invalid key profile pitch class: ${tonic}`);
+    }
+    return name;
 }

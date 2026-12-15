@@ -7941,11 +7941,6 @@
             "count": 12
         }
     },
-    "src/modules/AudioAnalysis/useCases/keyDetection.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
     "src/modules/AudioAnalysis/useCases/polyphonicAudioToMidi.ts": {
         "eslint/complexity": {
             "count": 1
