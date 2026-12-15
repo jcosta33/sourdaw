@@ -17,6 +17,7 @@ import {
     isSupersededUnscopedPending,
     rebaseAdapterPendingWrites,
     selectActivePendingWrites,
+    type RebaseablePendingWrite,
     type RebaseAuthoritySnapshot,
 } from './rebaseAdapterPendingWrites';
 import { type CrdtEntityIdentityByField, type CrdtSlotPresence, reconcileCrdtSlot } from './reconcileCrdtSlot';
@@ -2273,10 +2274,13 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
     };
 
+    const MAX_PENDING_REBASE_PASSES = 16;
+
     const runPendingWritesRebase = (input: {
         activePendings: readonly AdapterPendingWrite[];
         authority: RebaseAuthoritySnapshot<TData>;
         document: AutomergeStorageReadableDoc | undefined;
+        excludePending?: AdapterPendingWrite;
         isCurrentAuthority: () => boolean;
         projectLocalState: (authorityValue: TData | null, localValue: TData | null) => TData | null;
         trustProvenanceBaseOnReplay: boolean;
@@ -2286,35 +2290,51 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             activePendings,
             authority,
             document,
+            excludePending,
             isCurrentAuthority,
             projectLocalState,
             trustProvenanceBaseOnReplay,
             shouldAdvanceRevision,
         } = input;
-        rebaseAdapterPendingWrites({
-            key,
-            activePendings,
-            authority,
-            crdtEntityIdentity,
-            hasReplayableFlush: !mutateCrdt && !mutateCrdtWithMetadata,
-            toCrdt,
-            sameDurableValue,
-            rebasePending,
-            freezeMetadata,
-            guardInboundValue,
-            projectLocalState,
-            captureDocumentPresence: () => captureDocumentPresence(document),
-            allocateRevision: () => ++nextRevision,
-            trustProvenanceBaseOnReplay,
-            shouldAdvanceRevision: (pending) => {
-                const ownerPending = pendingWritesByOwner.get(pending.write.commitOwner);
-                return ownerPending === pending && shouldAdvanceRevision(ownerPending);
-            },
-            isCurrentPending: (pending, expectedRevision) =>
-                isCurrentAuthority() &&
-                pendingWritesByOwner.get(pending.write.commitOwner) === pending &&
-                pending.revision === expectedRevision,
-        });
+        const settledRevisions = new Map<RebaseablePendingWrite<TData, TWriteMetadata>, number>();
+        let batch: readonly AdapterPendingWrite[] = activePendings;
+        for (let pass = 0; pass < MAX_PENDING_REBASE_PASSES && batch.length > 0; pass += 1) {
+            const completed = rebaseAdapterPendingWrites({
+                key,
+                activePendings: batch,
+                authority,
+                crdtEntityIdentity,
+                hasReplayableFlush: !mutateCrdt && !mutateCrdtWithMetadata,
+                toCrdt,
+                sameDurableValue,
+                rebasePending,
+                freezeMetadata,
+                guardInboundValue,
+                projectLocalState,
+                captureDocumentPresence: () => captureDocumentPresence(document),
+                allocateRevision: () => ++nextRevision,
+                trustProvenanceBaseOnReplay,
+                shouldAdvanceRevision: (pending) => {
+                    const ownerPending = pendingWritesByOwner.get(pending.write.commitOwner);
+                    return ownerPending === pending && shouldAdvanceRevision(ownerPending);
+                },
+                isCurrentPending: (pending, expectedRevision) =>
+                    isCurrentAuthority() &&
+                    pendingWritesByOwner.get(pending.write.commitOwner) === pending &&
+                    pending.revision === expectedRevision,
+            });
+            if (!isCurrentAuthority()) {
+                return;
+            }
+            for (const candidate of completed) {
+                if (pendingWritesByOwner.get(candidate.write.commitOwner) === candidate) {
+                    settledRevisions.set(candidate, candidate.revision);
+                }
+            }
+            batch = selectActivePendingWrites(pendingWritesByOwner.values(), committedSetRevision).filter(
+                (candidate) => candidate !== excludePending && settledRevisions.get(candidate) !== candidate.revision
+            );
+        }
     };
 
     const rebaseRemainingPendingWrites = (input: {
@@ -2353,6 +2373,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             activePendings,
             authority,
             document,
+            excludePending,
             isCurrentAuthority,
             projectLocalState: projectCommitLocalState,
             trustProvenanceBaseOnReplay,

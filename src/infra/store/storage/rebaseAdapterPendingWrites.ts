@@ -81,6 +81,30 @@ type RebaseAttemptResult<TData> = {
     readonly reanchoredAuthority: boolean;
 };
 
+type PlannedPendingRebase<TData, TWriteMetadata> = {
+    readonly pending: RebaseablePendingWrite<TData, TWriteMetadata>;
+    readonly expectedRevision: number;
+    readonly nextRevision: number | null;
+};
+
+function planPendingRebases<TData, TWriteMetadata>(
+    context: RebaseAdapterPendingWritesInput<TData, TWriteMetadata>
+): PlannedPendingRebase<TData, TWriteMetadata>[] {
+    const plans: PlannedPendingRebase<TData, TWriteMetadata>[] = [];
+    for (const pending of context.activePendings) {
+        const expectedRevision = pending.revision;
+        if (!context.isCurrentPending(pending, expectedRevision)) {
+            continue;
+        }
+        plans.push({
+            pending,
+            expectedRevision,
+            nextRevision: context.shouldAdvanceRevision(pending) ? context.allocateRevision() : null,
+        });
+    }
+    return plans;
+}
+
 export function isSupersededUnscopedPending(
     pending: PendingWriteRevisionFilter,
     committedSetRevision: number
@@ -251,21 +275,21 @@ function computeRebasedValue<TData, TWriteMetadata>(input: {
 }
 
 function rebaseSinglePresentPending<TData, TWriteMetadata>(input: {
-    readonly pending: RebaseablePendingWrite<TData, TWriteMetadata>;
+    readonly plan: PlannedPendingRebase<TData, TWriteMetadata>;
     readonly authorityValue: TData | null;
     readonly rawValueCount: number;
     readonly document: Readonly<Record<string, unknown>> | undefined;
     readonly context: RebaseAdapterPendingWritesInput<TData, TWriteMetadata>;
-}): void {
-    const { pending, authorityValue, rawValueCount, document, context } = input;
-    const expectedRevision = pending.revision;
+}): boolean {
+    const { plan, authorityValue, rawValueCount, document, context } = input;
+    const { pending, expectedRevision, nextRevision } = plan;
     const isCurrent = (): boolean => context.isCurrentPending(pending, expectedRevision);
     if (!isCurrent()) {
-        return;
+        return false;
     }
     const attempt = computeRebasedValue({ pending, authorityValue, rawValueCount, document, context });
     if (!isCurrent()) {
-        return;
+        return false;
     }
     let guardedValue: TData | null;
     if (attempt.fieldRebase) {
@@ -279,50 +303,65 @@ function rebaseSinglePresentPending<TData, TWriteMetadata>(input: {
         guardedValue = context.guardInboundValue(attempt.rebasedValue, 'visible');
     }
     if (!isCurrent()) {
-        return;
+        return false;
     }
     const acceptedValue = context.projectLocalState(guardedValue, pending.value);
     if (!isCurrent()) {
-        return;
+        return false;
     }
     if (attempt.reanchoredAuthority) {
-        pending.baseValue = authorityValue;
         const baseDocumentPresence = context.captureDocumentPresence();
+        if (!isCurrent()) {
+            return false;
+        }
+        pending.baseValue = authorityValue;
         pending.baseDocumentPresence = baseDocumentPresence;
         pending.flushBaseUnknown = baseDocumentPresence === undefined;
     }
     pending.value = acceptedValue;
-    if (context.shouldAdvanceRevision(pending)) {
-        pending.revision = context.allocateRevision();
+    if (nextRevision !== null) {
+        pending.revision = nextRevision;
     }
+    return true;
 }
 
 export function rebaseAdapterPendingWrites<TData, TWriteMetadata>(
     context: RebaseAdapterPendingWritesInput<TData, TWriteMetadata>
-): void {
+): Set<RebaseablePendingWrite<TData, TWriteMetadata>> {
+    const completed = new Set<RebaseablePendingWrite<TData, TWriteMetadata>>();
+    const plans = planPendingRebases(context);
     if (context.authority.kind === 'absent') {
-        for (const pending of context.activePendings) {
-            const expectedRevision = pending.revision;
+        for (const plan of plans) {
+            const { pending, expectedRevision, nextRevision } = plan;
+            if (!context.isCurrentPending(pending, expectedRevision)) {
+                continue;
+            }
+            const baseDocumentPresence = context.captureDocumentPresence();
             if (!context.isCurrentPending(pending, expectedRevision)) {
                 continue;
             }
             pending.baseValue = context.authority.fallbackBaseValue;
-            const baseDocumentPresence = context.captureDocumentPresence();
             pending.baseDocumentPresence = baseDocumentPresence;
             pending.flushBaseUnknown = baseDocumentPresence === undefined;
-            if (context.shouldAdvanceRevision(pending)) {
-                pending.revision = context.allocateRevision();
+            if (nextRevision !== null) {
+                pending.revision = nextRevision;
             }
+            completed.add(pending);
         }
-        return;
+        return completed;
     }
-    for (const pending of context.activePendings) {
-        rebaseSinglePresentPending({
-            pending,
-            authorityValue: context.authority.authorityValue,
-            rawValueCount: context.authority.rawValueCount,
-            document: context.authority.document,
-            context,
-        });
+    for (const plan of plans) {
+        if (
+            rebaseSinglePresentPending({
+                plan,
+                authorityValue: context.authority.authorityValue,
+                rawValueCount: context.authority.rawValueCount,
+                document: context.authority.document,
+                context,
+            })
+        ) {
+            completed.add(plan.pending);
+        }
     }
+    return completed;
 }

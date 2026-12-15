@@ -3695,4 +3695,386 @@ describe('createAutomergeStorage', () => {
         expect(observed).toEqual([{ baseValue: { a: 1, b: 2 }, value: null }]);
         expect(Object.hasOwn(doc, 'state')).toBe(false);
     });
+
+    it('preserves causal revision order in rebaseAdapterPendingWrites across present and absent branches during re-entrant writes', () => {
+        type TestValue = { count: number };
+        const makePending = (revision: number): RebaseablePendingWrite<TestValue, never> => ({
+            baseDocumentPresence: { slot: { count: 1 } },
+            baseValue: { count: 1 },
+            flushBaseUnknown: false,
+            metadata: null,
+            revision,
+            scoped: true,
+            value: { count: 2 },
+            write: { commitOwner: {} },
+        });
+
+        let presentNextRev = 10;
+        let presentReentrantRevision: number | undefined;
+        const presentPending = makePending(2);
+        rebaseAdapterPendingWrites<TestValue, never>({
+            key: 'state',
+            activePendings: [presentPending],
+            authority: {
+                kind: 'present',
+                authorityValue: { count: 99 },
+                rawValueCount: 1,
+                document: { state: { count: 99 } },
+            },
+            crdtEntityIdentity: undefined,
+            hasReplayableFlush: true,
+            toCrdt: undefined,
+            sameDurableValue: (left, right) => Object.is(left, right),
+            rebasePending: undefined,
+            freezeMetadata: (metadata) => metadata,
+            guardInboundValue: (value, purpose) => {
+                if (purpose === 'visible' && presentReentrantRevision === undefined) {
+                    presentReentrantRevision = ++presentNextRev;
+                }
+                return value;
+            },
+            projectLocalState: (authorityValue) => authorityValue,
+            captureDocumentPresence: () => ({ slot: { count: 99 } }),
+            allocateRevision: () => ++presentNextRev,
+            trustProvenanceBaseOnReplay: false,
+            shouldAdvanceRevision: () => true,
+            isCurrentPending: (candidate, expectedRevision) => candidate.revision === expectedRevision,
+        });
+
+        expect(presentReentrantRevision).toBe(12);
+        expect(presentPending.revision).toBe(11);
+        expect(presentPending.revision).toBeLessThan(presentReentrantRevision!);
+
+        let absentNextRev = 20;
+        let absentReentrantRevision: number | undefined;
+        const absentPendingA = makePending(2);
+        const absentPendingB = makePending(3);
+        const invalidatedAbsentPending = makePending(4);
+        rebaseAdapterPendingWrites<TestValue, never>({
+            key: 'state',
+            activePendings: [absentPendingA, absentPendingB, invalidatedAbsentPending],
+            authority: { kind: 'absent', fallbackBaseValue: { count: 0 } },
+            crdtEntityIdentity: undefined,
+            hasReplayableFlush: true,
+            toCrdt: undefined,
+            sameDurableValue: (left, right) => Object.is(left, right),
+            rebasePending: undefined,
+            freezeMetadata: (metadata) => metadata,
+            guardInboundValue: (value) => value,
+            projectLocalState: (authorityValue) => authorityValue,
+            captureDocumentPresence: () => {
+                if (absentReentrantRevision === undefined) {
+                    absentReentrantRevision = ++absentNextRev;
+                }
+                if (invalidatedAbsentPending.revision === 4) {
+                    invalidatedAbsentPending.revision = ++absentNextRev;
+                }
+                return { slot: undefined };
+            },
+            allocateRevision: () => ++absentNextRev,
+            trustProvenanceBaseOnReplay: false,
+            shouldAdvanceRevision: () => true,
+            isCurrentPending: (candidate, expectedRevision) => candidate.revision === expectedRevision,
+        });
+
+        expect(absentReentrantRevision).toBe(24);
+        expect(absentPendingA.revision).toBe(21);
+        expect(absentPendingB.revision).toBe(22);
+        expect(absentPendingA.revision).toBeLessThan(absentPendingB.revision);
+        expect(absentPendingB.revision).toBeLessThan(absentReentrantRevision!);
+        expect(invalidatedAbsentPending.revision).toBe(25);
+        expect(invalidatedAbsentPending.baseValue).toEqual({ count: 1 });
+    });
+
+    it('keeps a re-entrant unscoped set visible and unabandoned when triggered during hydrate visible projection', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 0 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 0 });
+        });
+
+        let injected = false;
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (purpose === 'visible' && !injected) {
+                injected = true;
+                storage.set({ a: 1, b: 1, c: 7 });
+            }
+            return value;
+        });
+
+        doc.state = { a: 1, b: 99, c: 0 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(injected).toBe(true);
+        expect(storage.get()).toEqual({ a: 1, b: 99, c: 7 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 0 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        flushAutomergeStorageWrites();
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 7 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+    });
+
+    it('rebases a same-owner re-entrant update triggered during hydrate visible projection', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 0 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 1, c: 0 });
+        });
+
+        let injected = false;
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (purpose === 'visible' && !injected) {
+                injected = true;
+                tx1.scope(() => {
+                    storage.set({ a: 2, b: 1, c: 7 });
+                });
+            }
+            return value;
+        });
+
+        doc.state = { a: 1, b: 99, c: 0 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(injected).toBe(true);
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 2, b: 99, c: 7 });
+        expect(storage.get()).toEqual({ a: 2, b: 99, c: 7 });
+    });
+
+    it('preserves causal order for an unscoped re-entrant set triggered via guardInboundValue during recordCommittedWrite rebase', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 0 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+        const storage = createAutomergeStorage<TestType>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx0 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 1, c: 0 });
+        });
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 3, b: 1, c: 0 });
+        });
+        tx0.scope(() => {
+            storage.set({ a: 1, b: 99, c: 0 });
+        });
+        tx1.scope(() => {
+            storage.set({ a: 3, b: 1, c: 0 });
+        });
+
+        let injected = false;
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (purpose === 'visible' && value?.a === 3 && value.b === 99 && !injected) {
+                injected = true;
+                storage.set({ a: 1, b: 1, c: 7 });
+            }
+            return value;
+        });
+
+        tx0.commit();
+        expect(injected).toBe(true);
+        expect(doc.state).toEqual({ a: 1, b: 99, c: 0 });
+        expect(storage.get()).toEqual({ a: 1, b: 99, c: 7 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 3, b: 99, c: 0 });
+        expect(storage.get()).toEqual({ a: 3, b: 99, c: 7 });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        flushAutomergeStorageWrites();
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(doc.state).toEqual({ a: 3, b: 99, c: 7 });
+        expect(storage.get()).toEqual({ a: 3, b: 99, c: 7 });
+    });
+
+    it('preserves causal order for a scoped re-entrant set triggered via projectCommittedLocalState during recordCommittedWrite rebase', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 0 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+
+        let injected = false;
+        let tx2: ReturnType<typeof runWithAutomergeStorageTransaction> | undefined;
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            projectCommittedLocalState: ({ authorityValue }) => {
+                if (authorityValue.a === 3 && authorityValue.b === 99 && !injected) {
+                    injected = true;
+                    tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+                        storage.set({ a: 1, b: 1, c: 7 });
+                    });
+                }
+                return authorityValue;
+            },
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx0 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 1, c: 0 });
+        });
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 3, b: 1, c: 0 });
+        });
+        tx0.scope(() => {
+            storage.set({ a: 1, b: 99, c: 0 });
+        });
+        tx1.scope(() => {
+            storage.set({ a: 3, b: 1, c: 0 });
+        });
+
+        tx0.commit();
+        expect(injected).toBe(true);
+        expect(tx2).toBeDefined();
+        expect(doc.state).toEqual({ a: 1, b: 99, c: 0 });
+        expect(storage.get()).toEqual({ a: 1, b: 99, c: 7 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 3, b: 99, c: 0 });
+        expect(storage.get()).toEqual({ a: 3, b: 99, c: 7 });
+
+        tx2!.commit();
+        expect(doc.state).toEqual({ a: 3, b: 99, c: 7 });
+        expect(storage.get()).toEqual({ a: 3, b: 99, c: 7 });
+    });
+
+    it('preserves causal order for unscoped and scoped re-entrant storage.clear() triggered during recordCommittedWrite rebase', () => {
+        for (const mode of ['unscoped', 'scoped'] as const) {
+            const { doc, port } = createTestPort({
+                initialDoc: {
+                    state: { a: 1, b: 1, c: 0 },
+                },
+            });
+            configureAutomergeStoragePort(port);
+            type TestType = { a: number; b: number; c: number };
+            const storage = createAutomergeStorage<TestType>('root', 'state');
+
+            expect(storage.hydrate?.()).toBe(true);
+
+            const tx0 = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ a: 1, b: 1, c: 0 });
+            });
+            const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ a: 3, b: 1, c: 0 });
+            });
+            tx0.scope(() => {
+                storage.set({ a: 1, b: 99, c: 0 });
+            });
+            tx1.scope(() => {
+                storage.set({ a: 3, b: 1, c: 0 });
+            });
+
+            let injected = false;
+            let tx2: ReturnType<typeof runWithAutomergeStorageTransaction> | undefined;
+            storage.registerInboundProjector?.(({ value, purpose }) => {
+                if (purpose === 'visible' && value?.a === 3 && value.b === 99 && !injected) {
+                    injected = true;
+                    if (mode === 'scoped') {
+                        tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+                            storage.clear();
+                        });
+                    } else {
+                        storage.clear();
+                    }
+                }
+                return value;
+            });
+
+            tx0.commit();
+            expect(injected).toBe(true);
+            expect(doc.state).toEqual({ a: 1, b: 99, c: 0 });
+            expect(storage.get()).toBeNull();
+
+            tx1.commit();
+            expect(doc.state).toEqual({ a: 3, b: 99, c: 0 });
+            expect(storage.get()).toBeNull();
+
+            if (mode === 'scoped') {
+                tx2!.commit();
+            } else {
+                flushAutomergeStorageWrites();
+            }
+            expect(Object.hasOwn(doc, 'state')).toBe(false);
+            expect(storage.get()).toBeNull();
+        }
+    });
+
+    it('rebases a re-entrant set triggered inside fromCrdt during recordCommittedWrite', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: {
+                state: { a: 1, b: 1, c: 0 },
+            },
+        });
+        configureAutomergeStoragePort(port);
+        type TestType = { a: number; b: number; c: number };
+
+        let injected = false;
+        const storage = createAutomergeStorage<TestType>('root', 'state', {
+            toCrdt: ({ a, b, c }) => ({ a, b, c }),
+            fromCrdt: (value) => {
+                if (value.b === 99 && !injected) {
+                    injected = true;
+                    storage.set({ a: 1, b: 1, c: 7 });
+                }
+                return value;
+            },
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx0 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 1, c: 0 });
+        });
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 3, b: 1, c: 0 });
+        });
+        tx0.scope(() => {
+            storage.set({ a: 1, b: 99, c: 0 });
+        });
+        tx1.scope(() => {
+            storage.set({ a: 3, b: 1, c: 0 });
+        });
+
+        tx0.commit();
+        expect(injected).toBe(true);
+        expect(doc.state).toEqual({ a: 1, b: 99, c: 0 });
+        expect(storage.get()).toEqual({ a: 1, b: 99, c: 7 });
+
+        tx1.commit();
+        expect(doc.state).toEqual({ a: 3, b: 99, c: 0 });
+        expect(storage.get()).toEqual({ a: 3, b: 99, c: 7 });
+
+        flushAutomergeStorageWrites();
+        expect(doc.state).toEqual({ a: 3, b: 99, c: 7 });
+        expect(storage.get()).toEqual({ a: 3, b: 99, c: 7 });
+    });
 });
