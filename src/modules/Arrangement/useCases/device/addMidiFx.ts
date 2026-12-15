@@ -97,13 +97,20 @@ function hasValidParameterValues(values: Readonly<Record<string, number>> | unde
     return values === undefined || Object.values(values).every((v) => typeof v === 'number' && Number.isFinite(v));
 }
 
+function hasValidAddOptions(options: AddMidiFxOptions | undefined): boolean {
+    if (options?.atIndex !== undefined && !Number.isSafeInteger(options.atIndex)) {
+        return false;
+    }
+    return hasValidParameterValues(options?.parameterValues);
+}
+
 export function addMidiFx(
     trackId: string,
     fxType: MidiFxTypeSnapshot,
     name?: string,
     options?: AddMidiFxOptions
 ): boolean {
-    if (!hasValidParameterValues(options?.parameterValues)) {
+    if (!hasValidAddOptions(options)) {
         return false;
     }
     const track = getTrackById(trackId);

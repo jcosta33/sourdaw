@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { registerDeviceStateCopiers } from '#/app/registerDeviceStateCopiers';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -600,6 +601,108 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         expect(updateMidiFxParamSpy).toHaveBeenNthCalledWith(1, TRACK_ID, 'fx-abort', 'chance', 60);
         expect(updateMidiFxParamSpy).toHaveBeenNthCalledWith(2, TRACK_ID, 'fx-abort', 'chance', 100);
         expect(removeMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, 'fx-abort');
+        expect(updateMidiFxBypassSpy).not.toHaveBeenCalled();
+    });
+
+    it('finalizes bare addMidiFx guards after duplicateTrack at the replay boundary and rolls back back-to-back bare adds in a compensated batch', async () => {
+        registerDeviceStateCopiers();
+        await executeAppAction({
+            type: 'addMidiFx',
+            payload: { trackId: TRACK_ID, fxType: 'arp', name: 'Arpeggiator', fxId: 'fx-source' },
+        });
+        flushAutomergeStorageWrites();
+
+        const trackFromStore = (trackId: string) =>
+            trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+        const trackFromCrdt = (trackId: string) => {
+            const doc = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
+            return doc?.tracks.tracks.find((candidate) => candidate.id === trackId);
+        };
+
+        const { addMidiFx: addMidiFxHandler, removeMidiFx: removeMidiFxHandler } = getArrangementHandlers();
+        const dupAction = {
+            type: 'duplicateTrack' as const,
+            payload: { trackId: TRACK_ID, targetTrackId: 'dup-track-1' },
+        };
+        const addAction = {
+            type: 'addMidiFx' as const,
+            payload: { trackId: 'dup-track-1', fxType: 'velocity' as const, name: 'Velocity', fxId: 'fx-new' },
+        };
+
+        // Plan/describe sees planned-dup-midifx-dup-track-1-0 before duplicateTrack executes
+        const desc = addMidiFxHandler.describe(addAction, { actions: [dupAction, addAction], actionIndex: 1 });
+        expect(desc.inverseAction).not.toBeNull();
+        expect(desc.redoAction).toBeDefined();
+
+        // Execute duplicateTrack (mints midifx-dup-...) then addMidiFx (finalizes bare expectedMidiFxIds)
+        await executeAppAction(dupAction);
+        expect(addMidiFxHandler.execute(addAction)).toEqual({ status: 'written' });
+        flushAutomergeStorageWrites();
+
+        const dupTrack1 = trackFromStore('dup-track-1');
+        expect(dupTrack1?.midiFx).toHaveLength(2);
+        const duplicatedFx = dupTrack1!.midiFx[0]!;
+        const fxNew = dupTrack1!.midiFx[1]!;
+        expect(duplicatedFx.id).toMatch(/^midifx-dup-/);
+        expect(fxNew).toEqual({
+            id: 'fx-new',
+            name: 'Velocity',
+            type: 'velocity',
+            bypassed: false,
+            parameterValues: {},
+        });
+
+        // Inverse removeMidiFx must validate and execute without AppActionConflictError
+        const inverseAction = desc.inverseAction!;
+        expect(
+            removeMidiFxHandler.validate?.(inverseAction as never, { actions: [inverseAction], actionIndex: 0 })
+        ).toBe(true);
+        await executeAppAction(inverseAction);
+        expect(trackFromStore('dup-track-1')?.midiFx).toEqual([duplicatedFx]);
+        expect(trackFromCrdt('dup-track-1')?.midiFx).toEqual([duplicatedFx]);
+
+        // Redo addMidiFx must validate and execute without AppActionConflictError
+        const redoAction = desc.redoAction!;
+        expect(addMidiFxHandler.validate?.(redoAction as never, { actions: [redoAction], actionIndex: 0 })).toBe(true);
+        await executeAppAction(redoAction);
+        expect(trackFromStore('dup-track-1')?.midiFx).toEqual([duplicatedFx, fxNew]);
+        expect(trackFromCrdt('dup-track-1')?.midiFx).toEqual([duplicatedFx, fxNew]);
+
+        // Also verify a real executeAppActionBatch with requireCompensation: true where two bare addMidiFx steps
+        // run back-to-back and shouldExecute aborts on step 2 (bypassMidiFx) -> clean rollback of both adds
+        addMidiFxSpy.mockClear();
+        updateMidiFxBypassSpy.mockClear();
+        removeMidiFxSpy.mockClear();
+
+        const aborted = await executeAppActionBatch(
+            [
+                {
+                    type: 'addMidiFx',
+                    payload: { trackId: TRACK_ID, fxType: 'velocity', name: 'Velocity', fxId: 'fx-b1' },
+                },
+                {
+                    type: 'addMidiFx',
+                    payload: { trackId: TRACK_ID, fxType: 'probability', name: 'Probability', fxId: 'fx-b2' },
+                },
+                {
+                    type: 'bypassMidiFx',
+                    payload: { trackId: TRACK_ID, fxId: 'fx-b2', bypassed: true },
+                },
+            ],
+            {
+                groupId: 'bare-adds-batch-abort',
+                groupLabel: 'Aborted back-to-back bare MIDI FX adds',
+                source: 'manual',
+                requireCompensation: true,
+                shouldExecute: () => !currentMidiFx().some((fx) => fx.id === 'fx-b2'),
+            }
+        );
+
+        expect(aborted.status).toBe('cancelled');
+        expect(currentMidiFx().map((fx) => fx.id)).toEqual(['fx-source']);
+        expect(crdtMidiFx().map((fx) => fx.id)).toEqual(['fx-source']);
+        expect(removeMidiFxSpy).toHaveBeenNthCalledWith(1, TRACK_ID, 'fx-b2');
+        expect(removeMidiFxSpy).toHaveBeenNthCalledWith(2, TRACK_ID, 'fx-b1');
         expect(updateMidiFxBypassSpy).not.toHaveBeenCalled();
     });
 });

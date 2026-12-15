@@ -1,5 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerDescribeResult } from '#/utils/handlerContract';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { type MidiFxSnapshot } from '../../events/arrangementDeviceAppActions';
 import { type Track } from '../../models/Track';
@@ -17,8 +18,27 @@ import {
 
 type AddMidiFxAction = Extract<AppAction, { type: 'addMidiFx' }>;
 
+const pendingBareChains = new WeakMap<object, { beforeIds: string[]; afterIds: string[] }>();
+
 function resolveFxId(action: AddMidiFxAction): string | undefined {
-    return action.payload.restore?.fx.id ?? action.payload.fxId;
+    const restore = action.payload.restore;
+    if (restore !== undefined) {
+        return isRecord(restore) && isRecord(restore.fx) && typeof restore.fx.id === 'string'
+            ? restore.fx.id
+            : undefined;
+    }
+    return action.payload.fxId;
+}
+
+function finalizeBareChain(action: AddMidiFxAction, beforeIds: readonly string[]): void {
+    const pending = pendingBareChains.get(action);
+    if (!pending) {
+        return;
+    }
+    pendingBareChains.delete(action);
+    const afterIds = readMidiFxTargetTrack(action.payload.trackId)?.midiFx.map((fx) => fx.id) ?? [];
+    pending.beforeIds.splice(0, pending.beforeIds.length, ...beforeIds);
+    pending.afterIds.splice(0, pending.afterIds.length, ...afterIds);
 }
 
 function isValidRestoreForTrack(action: AddMidiFxAction, track: Track): boolean {
@@ -177,9 +197,12 @@ export const handleAddMidiFx = createHandler<'addMidiFx'>({
     },
     describe: (action, context) => {
         const fxId = resolveFxId(action);
-        const label = action.payload.restore
-            ? `Restore ${action.payload.restore.fx.name}`
-            : `Add ${action.payload.name ?? action.payload.fxType}`;
+        const label =
+            action.payload.restore &&
+            isRecord(action.payload.restore.fx) &&
+            typeof action.payload.restore.fx.name === 'string'
+                ? `Restore ${action.payload.restore.fx.name}`
+                : `Add ${action.payload.name ?? action.payload.fxType}`;
         const track = readMidiFxTargetTrack(action.payload.trackId, context);
         if (!track || track.kind !== 'midi' || !fxId) {
             return { label, inverseAction: null };
@@ -212,6 +235,9 @@ export const handleAddMidiFx = createHandler<'addMidiFx'>({
                     expectedMidiFxIds: beforeIds,
                 },
             };
+            if (action.payload.expectedMidiFxIds === undefined) {
+                pendingBareChains.set(action, { beforeIds, afterIds });
+            }
         }
         return result;
     },
@@ -219,12 +245,15 @@ export const handleAddMidiFx = createHandler<'addMidiFx'>({
         const fxId = resolveFxId(action);
         const track = readMidiFxTargetTrack(action.payload.trackId);
         if (hasAddGuardConflict(action, track, fxId)) {
+            pendingBareChains.delete(action);
             return { status: 'conflict' };
         }
         if (fxId === '') {
+            pendingBareChains.delete(action);
             return { status: 'no-write' };
         }
         if (action.payload.restore) {
+            pendingBareChains.delete(action);
             const { fx, atIndex } = action.payload.restore;
             const written = addMidiFx(action.payload.trackId, fx.type, fx.name, {
                 fxId: fx.id,
@@ -234,7 +263,13 @@ export const handleAddMidiFx = createHandler<'addMidiFx'>({
             });
             return toHandlerExecutionResult(written);
         }
+        const beforeIds = track ? track.midiFx.map((fx) => fx.id) : [];
         const written = addMidiFx(action.payload.trackId, action.payload.fxType, action.payload.name, { fxId });
+        if (written) {
+            finalizeBareChain(action, beforeIds);
+        } else {
+            pendingBareChains.delete(action);
+        }
         return toHandlerExecutionResult(written);
     },
     undoable: true,
