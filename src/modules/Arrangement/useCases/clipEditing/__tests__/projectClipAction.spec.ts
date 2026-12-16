@@ -13,7 +13,10 @@ import { projectClipReplayPrefix } from '../projectClipReplayPrefix';
 
 const allActionTypes = Object.keys(changesTempoByActionType);
 
-// The entries that project clip geometry or source references; every other action type is keepState.
+// The empty-payload (`{}`) census detects entries observable without a matching
+// `clipId` or `trackId`. Clip-field edits (`setClipGain`), track removal (`removeTrack`),
+// and track-routing actions (`setTrackOutput`, `addSend`, `removeSend`, `setSend`) require
+// target IDs and are asserted directly with discriminating payloads below.
 const projectingActionTypes = [
     'discardDuplicatedClip',
     'duplicateClipAt',
@@ -59,13 +62,13 @@ function projectsAsKeepState(type: string): boolean {
 }
 
 describe('projectClipAction', () => {
-    it('projects exactly the geometry and source action types as something other than keepState', () => {
+    it('projects every empty-payload-observable geometry and source action type as non-keepState', () => {
         const notKeepState = allActionTypes.filter((type) => !projectsAsKeepState(type));
 
         expect(notKeepState.toSorted()).toEqual(projectingActionTypes);
     });
 
-    it('leaves a clip and its lanes untouched for every action type outside the projecting entries', () => {
+    it('leaves fixture state unchanged for empty payloads outside the empty-payload-observable set', () => {
         const keepState = allActionTypes.filter((type) => !projectingActionTypes.includes(type));
 
         expect(keepState.length).toBeGreaterThan(projectingActionTypes.length);
@@ -438,5 +441,100 @@ describe('projectClipAction', () => {
             'track-2',
         ]);
         expect(untouched).toEqual(restored);
+    });
+
+    it('projects addSend onto the target track and leaves null-tracks or non-matching tracks unchanged', () => {
+        if (!start) {
+            throw new Error('the fixture prefix must project');
+        }
+        const action: AppAction = {
+            type: 'addSend',
+            payload: { trackId: 'track', busId: 'bus-1', level: 0.5, preFader: true },
+        };
+        const projected = projectClipAction(start, action, ['track']);
+        expect(projected?.tracks?.find((track) => track.id === 'track')?.sends).toEqual([
+            { busId: 'bus-1', level: 0.5, preFader: true },
+        ]);
+
+        const nullTrackState = { ...start, tracks: null };
+        expect(projectClipAction(nullTrackState, action, ['track'])).toEqual(nullTrackState);
+        expect(
+            projectClipAction(
+                start,
+                { type: 'addSend', payload: { trackId: 'missing', busId: 'bus-1', level: 0.5, preFader: true } },
+                ['track']
+            )
+        ).toEqual(start);
+    });
+
+    it('projects setSend onto the target track send and leaves null-tracks or non-matching tracks unchanged', () => {
+        const startWithSend = projectClipReplayPrefix([], {
+            tracks: [
+                TrackDummy.create({
+                    id: 'track',
+                    sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+                }),
+            ],
+            takeLanes: [],
+            automationLanes: [],
+            clock: { tempo: 120, changes: [] },
+        });
+        if (!startWithSend) {
+            throw new Error('the send fixture prefix must project');
+        }
+        const action: AppAction = {
+            type: 'setSend',
+            payload: { trackId: 'track', busId: 'bus-1', level: 0.75, preFader: true },
+        };
+        const projected = projectClipAction(startWithSend, action, ['track']);
+        expect(projected?.tracks?.find((track) => track.id === 'track')?.sends).toEqual([
+            { busId: 'bus-1', level: 0.75, preFader: true },
+        ]);
+
+        const nullTrackState = { ...startWithSend, tracks: null };
+        expect(projectClipAction(nullTrackState, action, ['track'])).toEqual(nullTrackState);
+        expect(
+            projectClipAction(
+                startWithSend,
+                { type: 'setSend', payload: { trackId: 'missing', busId: 'bus-1', level: 0.75, preFader: true } },
+                ['track']
+            )
+        ).toEqual(startWithSend);
+    });
+
+    it('projects removeSend on the target track and leaves null-tracks or non-matching tracks unchanged', () => {
+        const startWithSends = projectClipReplayPrefix([], {
+            tracks: [
+                TrackDummy.create({
+                    id: 'track',
+                    sends: [
+                        { busId: 'bus-1', level: 0.5, preFader: false },
+                        { busId: 'bus-2', level: 0.25, preFader: true },
+                    ],
+                }),
+            ],
+            takeLanes: [],
+            automationLanes: [],
+            clock: { tempo: 120, changes: [] },
+        });
+        if (!startWithSends) {
+            throw new Error('the sends fixture prefix must project');
+        }
+        const action: AppAction = {
+            type: 'removeSend',
+            payload: { trackId: 'track', busId: 'bus-1' },
+        };
+        const projected = projectClipAction(startWithSends, action, ['track']);
+        expect(projected?.tracks?.find((track) => track.id === 'track')?.sends).toEqual([
+            { busId: 'bus-2', level: 0.25, preFader: true },
+        ]);
+
+        const nullTrackState = { ...startWithSends, tracks: null };
+        expect(projectClipAction(nullTrackState, action, ['track'])).toEqual(nullTrackState);
+        expect(
+            projectClipAction(startWithSends, { type: 'removeSend', payload: { trackId: 'missing', busId: 'bus-1' } }, [
+                'track',
+            ])
+        ).toEqual(startWithSends);
     });
 });
