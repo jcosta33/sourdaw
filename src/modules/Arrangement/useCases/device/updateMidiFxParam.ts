@@ -79,7 +79,8 @@ function writeMidiFxParamToTrack({
     value: number;
     deleteParameter?: boolean;
     fallbackFxType: string;
-}): string {
+}): { written: boolean; fxType: string } {
+    let written = false;
     let fxType = fallbackFxType;
     updateTrack(trackId, (track) => {
         if (track.kind !== 'midi') {
@@ -87,18 +88,25 @@ function writeMidiFxParamToTrack({
         }
         const nextMidiFx =
             track.midiFx?.map((fx) => {
-                if (fx.id === fxId) {
-                    fxType = fx.type;
-                    return {
-                        ...fx,
-                        parameterValues: buildNextParameterValues(fx.parameterValues, paramId, value, deleteParameter),
-                    };
+                if (fx.id !== fxId) {
+                    return fx;
                 }
-                return fx;
+                if (deleteParameter && !Object.hasOwn(fx.parameterValues, paramId)) {
+                    return fx;
+                }
+                written = true;
+                fxType = fx.type;
+                return {
+                    ...fx,
+                    parameterValues: buildNextParameterValues(fx.parameterValues, paramId, value, deleteParameter),
+                };
             }) ?? [];
+        if (!written) {
+            return track;
+        }
         return { ...track, midiFx: nextMidiFx };
     });
-    return fxType;
+    return { written, fxType };
 }
 
 export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
@@ -124,7 +132,7 @@ export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
 
             let fxType: string = targetFx.type;
             if (!transient) {
-                fxType = writeMidiFxParamToTrack({
+                const writeResult = writeMidiFxParamToTrack({
                     trackId,
                     fxId,
                     paramId,
@@ -132,6 +140,10 @@ export const updateMidiFxParam = inject({ logger: RuntimeLogger })(
                     deleteParameter,
                     fallbackFxType: targetFx.type,
                 });
+                if (!writeResult.written) {
+                    return false;
+                }
+                fxType = writeResult.fxType;
             }
 
             const engineValue = deleteParameter ? resolveFallback(fxType, paramId, value) : value;

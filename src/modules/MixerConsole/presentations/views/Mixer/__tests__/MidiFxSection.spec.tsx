@@ -623,4 +623,103 @@ describe('MidiFxSection', () => {
             value: 0.5,
         });
     });
+
+    it('restores AudioEngine when a transient drag commit is superseded by a keyboard edit and both are refused', async () => {
+        const deferred1 = Promise.withResolvers<void>();
+        const deferred2 = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValueOnce(deferred1.promise).mockReturnValueOnce(deferred2.promise);
+
+        const track = makeTrack({
+            midiFx: [
+                {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+
+        render(<MidiFxSection track={track} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+        const rateSlider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
+
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.375');
+        mocks.previewMidiFxParam.mockClear();
+
+        fireEvent.pointerUp(rateSlider, { pointerId: 1 });
+        fireEvent.keyDown(rateSlider, { key: 'ArrowRight' });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+
+        await act(async () => {
+            deferred1.resolve();
+            deferred2.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.25,
+        });
+    });
+
+    it('cancels a transient drag without committing and clears drafts when switching tracks and back', () => {
+        const track1 = makeTrack({
+            id: 'track-1',
+            midiFx: [
+                {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: { rate: 0.5 },
+                },
+            ],
+        });
+        const track2 = makeTrack({
+            id: 'track-2',
+            midiFx: [
+                {
+                    id: 'fx1',
+                    name: 'Arpeggiator',
+                    type: 'arp',
+                    bypassed: false,
+                    parameterValues: { rate: 0.875 },
+                },
+            ],
+        });
+
+        const { rerender } = render(<MidiFxSection track={track1} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
+        const track1Slider = screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+
+        fireEvent.pointerDown(track1Slider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(track1Slider, { pointerId: 1, clientY: 75 });
+        expect(track1Slider).toHaveAttribute('aria-valuenow', '0.625');
+        mocks.previewMidiFxParam.mockClear();
+        mocks.executeUserAppAction.mockClear();
+
+        rerender(<MidiFxSection track={track2} />);
+
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.5,
+        });
+        expect(screen.getByRole('slider', { name: /Arpeggiator 1 rate/i })).toHaveAttribute('aria-valuenow', '0.875');
+
+        rerender(<MidiFxSection track={track1} />);
+        expect(screen.getByRole('slider', { name: /Arpeggiator 1 rate/i })).toHaveAttribute('aria-valuenow', '0.5');
+    });
 });

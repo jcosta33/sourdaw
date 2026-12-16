@@ -18,13 +18,27 @@ export const bypassMidiFx = inject({ logger: RuntimeLogger })(
             ) {
                 return false;
             }
-            updateTrack(trackId, (track) => {
-                if (track.kind !== 'midi') {
-                    return track;
+            let written = false;
+            updateTrack(trackId, (currentTrack) => {
+                if (!getTrackEligibility(currentTrack.kind).acceptsMidiFxUpdate || currentTrack.kind !== 'midi') {
+                    return currentTrack;
                 }
-                const nextMidiFx = track.midiFx?.map((fx) => (fx.id === fxId ? { ...fx, bypassed } : fx)) ?? [];
-                return { ...track, midiFx: nextMidiFx };
+                const nextMidiFx =
+                    currentTrack.midiFx?.map((fx) => {
+                        if (fx.id !== fxId) {
+                            return fx;
+                        }
+                        written = true;
+                        return { ...fx, bypassed };
+                    }) ?? [];
+                if (!written) {
+                    return currentTrack;
+                }
+                return { ...currentTrack, midiFx: nextMidiFx };
             });
+            if (!written) {
+                return false;
+            }
 
             try {
                 updateMidiFxBypass(trackId, fxId, bypassed);

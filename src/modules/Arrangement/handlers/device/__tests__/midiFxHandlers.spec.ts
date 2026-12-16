@@ -362,6 +362,17 @@ describe('midiFxHandlers', () => {
         expect(handleUpdateMidiFxParam.execute(removeSetParamAction)).toEqual({ status: 'written' });
         expect(trackStore.value?.tracks[0]?.midiFx[0]?.parameterValues).not.toHaveProperty('unsetValue');
         expect(updateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx1', 'unsetValue', 2);
+
+        // Deleting a known parameter resolves its TRACK_MIDI_FX_PARAMETERS fallback for the engine
+        vi.mocked(updateMidiFxParam).mockClear();
+        const removeKnownParamAction = {
+            type: 'updateMidiFxParam' as const,
+            payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.5, deleteParameter: true },
+        };
+        expect(handleUpdateMidiFxParam.isNoop?.(removeKnownParamAction)).toBe(false);
+        expect(handleUpdateMidiFxParam.execute(removeKnownParamAction)).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.midiFx[0]?.parameterValues).not.toHaveProperty('rate');
+        expect(updateMidiFxParam).toHaveBeenCalledWith('track-1', 'fx1', 'rate', 0.25);
     });
 
     it('plans and validates multi-step batches using getPlannedTrackState context', () => {

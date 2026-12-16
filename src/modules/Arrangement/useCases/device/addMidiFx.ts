@@ -1,4 +1,5 @@
-import { logger } from '#/infra/logger/appLogger';
+import { inject } from '#/infra/di/inject';
+import { RuntimeLogger } from '#/infra/logger/runtimeLogger';
 import {
     addMidiFxToStrip,
     updateMidiFxBypass,
@@ -27,7 +28,7 @@ function syncAddedMidiFxToEngine({
     fxType,
     options,
 }: {
-    logger: typeof logger;
+    logger: { warn: (message: string) => void };
     trackId: string;
     fxId: string;
     fxType: MidiFxTypeSnapshot;
@@ -104,38 +105,41 @@ function hasValidAddOptions(options: AddMidiFxOptions | undefined): boolean {
     return hasValidParameterValues(options?.parameterValues);
 }
 
-export function addMidiFx(
-    trackId: string,
-    fxType: MidiFxTypeSnapshot,
-    name?: string,
-    options?: AddMidiFxOptions
-): boolean {
-    if (!hasValidAddOptions(options)) {
-        return false;
-    }
-    const track = getTrackById(trackId);
-    if (!track || !getTrackEligibility(track.kind).acceptsMidiFxAdd || track.kind !== 'midi') {
-        return false;
-    }
-    const fxId = options?.fxId ?? `midi-fx-${crypto.randomUUID().slice(0, 8)}`;
-    if (isMidiFxIdUnavailable(track, fxId)) {
-        return false;
-    }
+export const addMidiFx = inject({ logger: RuntimeLogger })(
+    ({ logger }) =>
+        function addMidiFx(
+            trackId: string,
+            fxType: MidiFxTypeSnapshot,
+            name?: string,
+            options?: AddMidiFxOptions
+        ): boolean {
+            if (!hasValidAddOptions(options)) {
+                return false;
+            }
+            const track = getTrackById(trackId);
+            if (!track || !getTrackEligibility(track.kind).acceptsMidiFxAdd || track.kind !== 'midi') {
+                return false;
+            }
+            const fxId = options?.fxId ?? `midi-fx-${crypto.randomUUID().slice(0, 8)}`;
+            if (isMidiFxIdUnavailable(track, fxId)) {
+                return false;
+            }
 
-    let written = false;
-    updateTrack(trackId, (currentTrack) => {
-        if (currentTrack.kind !== 'midi' || isMidiFxIdUnavailable(currentTrack, fxId)) {
-            return currentTrack;
+            let written = false;
+            updateTrack(trackId, (currentTrack) => {
+                if (currentTrack.kind !== 'midi' || isMidiFxIdUnavailable(currentTrack, fxId)) {
+                    return currentTrack;
+                }
+                written = true;
+                return insertMidiFxOnTrack({ currentTrack, fxId, fxType, name, options });
+            });
+
+            if (!written) {
+                return false;
+            }
+
+            syncAddedMidiFxToEngine({ logger, trackId, fxId, fxType, options });
+
+            return true;
         }
-        written = true;
-        return insertMidiFxOnTrack({ currentTrack, fxId, fxType, name, options });
-    });
-
-    if (!written) {
-        return false;
-    }
-
-    syncAddedMidiFxToEngine({ logger, trackId, fxId, fxType, options });
-
-    return true;
-}
+);

@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { spy } from '#/infra/di/testing/spy';
 import { type RuntimeLogger } from '#/infra/logger/runtimeLogger';
@@ -105,8 +106,16 @@ describe('MIDI-track MIDI FX operations', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.addMidiFxToStrip.mockReset();
+        mocks.updateMidiFxBypass.mockReset();
+        mocks.updateMidiFxParam.mockReset();
+        mocks.removeMidiFxFromStrip.mockReset();
         mocks.updatedTrack = null;
         mocks.getTrackById.mockReturnValue(midiTrack);
+    });
+
+    afterEach(() => {
+        Container.clear();
     });
 
     it('addMidiFx appends a new fx to a midi track and notifies the engine', () => {
@@ -168,7 +177,9 @@ describe('MIDI-track MIDI FX operations', () => {
     });
 
     it('continues when the engine throws (logged, project truth still updated)', () => {
-        mocks.addMidiFxToStrip.mockImplementation(() => {
+        const logger = spy<RuntimeLogger>();
+        injectDependencies(addMidiFx, { logger });
+        mocks.addMidiFxToStrip.mockImplementationOnce(() => {
             throw new Error('engine down');
         });
         mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
@@ -176,8 +187,9 @@ describe('MIDI-track MIDI FX operations', () => {
         });
 
         // must not rethrow — failure is logged but the project write stands
-        expect(() => addMidiFx('midi-1', 'arp')).not.toThrow();
+        expect(addMidiFx('midi-1', 'arp')).toBe(true);
         expect(mocks.updatedTrack?.midiFx).toHaveLength(1);
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to add MIDI FX to engine'));
     });
 
     it('rejects the operation when the track cannot be found', () => {
@@ -307,6 +319,8 @@ describe('MIDI-track MIDI FX operations', () => {
     });
 
     it('addMidiFx tolerates engine bypass/param throw, rejects non-integer atIndex, and aborts on concurrent track change', () => {
+        const logger = spy<RuntimeLogger>();
+        injectDependencies(addMidiFx, { logger });
         mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
             mocks.updatedTrack = updater({ kind: 'midi', midiFx: [] });
         });
@@ -331,6 +345,8 @@ describe('MIDI-track MIDI FX operations', () => {
         });
         expect(mocks.updateMidiFxBypass).toHaveBeenCalledWith('midi-1', 'fx-new', true);
         expect(mocks.updateMidiFxParam).toHaveBeenCalledWith('midi-1', 'fx-new', 'rate', 0.5);
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to set MIDI FX bypass in engine'));
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to set MIDI FX parameter in engine'));
 
         vi.clearAllMocks();
         mocks.getTrackById.mockReturnValue(midiTrack);
@@ -428,14 +444,129 @@ describe('MIDI-track MIDI FX operations', () => {
         expect(updateMidiFxParam({ trackId: 'midi-1', fxId: 'fx-1', paramId: 'rate', value: 0.5 })).toBe(true);
         expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to update MIDI FX param in engine'));
 
-        // Concurrent non-MIDI track inside updateTrack leaves track untouched
+        // Concurrent non-MIDI track inside updateTrack leaves track untouched and returns false without engine sync
         vi.clearAllMocks();
         mocks.getTrackById.mockReturnValue(midiTrack);
         const concurrentAudio: TestTrack = { kind: 'audio', midiFx: [residue] };
         mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
             mocks.updatedTrack = updater(concurrentAudio);
         });
-        expect(updateMidiFxParam({ trackId: 'midi-1', fxId: 'fx-1', paramId: 'rate', value: 0.5 })).toBe(true);
+        expect(updateMidiFxParam({ trackId: 'midi-1', fxId: 'fx-1', paramId: 'rate', value: 0.5 })).toBe(false);
         expect(mocks.updatedTrack).toBe(concurrentAudio);
+        expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
+
+        // Concurrent missing fxId or missing deleteParameter inside updateTrack returns false without engine sync
+        vi.clearAllMocks();
+        mocks.getTrackById.mockReturnValue({
+            id: 'midi-1',
+            kind: 'midi',
+            midiFx: [{ ...residue, parameterValues: { rate: 0.5 } }],
+        });
+        const concurrentMissingFx: TestTrack = { kind: 'midi', midiFx: [] };
+        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
+            mocks.updatedTrack = updater(concurrentMissingFx);
+        });
+        expect(updateMidiFxParam({ trackId: 'midi-1', fxId: 'fx-1', paramId: 'rate', value: 0.5 })).toBe(false);
+        expect(mocks.updatedTrack).toBe(concurrentMissingFx);
+        expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
+
+        const concurrentMissingParam: TestTrack = {
+            kind: 'midi',
+            midiFx: [{ ...residue, parameterValues: {} }],
+        };
+        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
+            mocks.updatedTrack = updater(concurrentMissingParam);
+        });
+        expect(
+            updateMidiFxParam({
+                trackId: 'midi-1',
+                fxId: 'fx-1',
+                paramId: 'rate',
+                value: 0.5,
+                deleteParameter: true,
+            })
+        ).toBe(false);
+        expect(mocks.updatedTrack).toBe(concurrentMissingParam);
+        expect(mocks.updateMidiFxParam).not.toHaveBeenCalled();
+    });
+
+    it('updateMidiFxParam deleteParameter resolves known parameter fallbacks across arp, velocity, and probability', () => {
+        const cases = [
+            { fxType: 'arp', paramId: 'rate', stored: 0.75, inputValue: 0.75, expectedFallback: 0.25 },
+            { fxType: 'velocity', paramId: 'scale', stored: 0.5, inputValue: 0.5, expectedFallback: 1 },
+            { fxType: 'probability', paramId: 'chance', stored: 50, inputValue: 50, expectedFallback: 100 },
+        ] as const;
+
+        for (const { fxType, paramId, stored, inputValue, expectedFallback } of cases) {
+            vi.clearAllMocks();
+            const fx: TestMidiFx = {
+                id: 'fx-1',
+                name: fxType,
+                type: fxType,
+                bypassed: false,
+                parameterValues: { [paramId]: stored },
+            };
+            mocks.getTrackById.mockReturnValue({ id: 'midi-1', kind: 'midi', midiFx: [fx] });
+            mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
+                mocks.updatedTrack = updater({ kind: 'midi', midiFx: [fx] });
+            });
+
+            expect(
+                updateMidiFxParam({
+                    trackId: 'midi-1',
+                    fxId: 'fx-1',
+                    paramId,
+                    value: inputValue,
+                    deleteParameter: true,
+                })
+            ).toBe(true);
+            expect(mocks.updatedTrack?.midiFx[0]?.parameterValues).toEqual({});
+            expect(mocks.updateMidiFxParam).toHaveBeenCalledWith('midi-1', 'fx-1', paramId, expectedFallback);
+        }
+    });
+
+    it('bypassMidiFx and removeMidiFx log engine throws via DI logger and bypassMidiFx aborts on concurrent track change', () => {
+        const logger = spy<RuntimeLogger>();
+        injectDependencies(bypassMidiFx, { logger });
+        mocks.getTrackById.mockReturnValue(midiTrack);
+        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
+            mocks.updatedTrack = updater({ kind: 'midi', midiFx: [residue] });
+        });
+        mocks.updateMidiFxBypass.mockImplementationOnce(() => {
+            throw new Error('bypass engine error');
+        });
+        expect(bypassMidiFx('midi-1', 'fx-1', true)).toBe(true);
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to bypass MIDI FX in engine'));
+
+        vi.clearAllMocks();
+        const removeLogger = spy<RuntimeLogger>();
+        injectDependencies(removeMidiFx, { logger: removeLogger });
+        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
+            mocks.updatedTrack = updater({ kind: 'midi', midiFx: [residue] });
+        });
+        mocks.removeMidiFxFromStrip.mockImplementationOnce(() => {
+            throw new Error('remove engine error');
+        });
+        expect(removeMidiFx('midi-1', 'fx-1')).toBe(true);
+        expect(removeLogger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to remove MIDI FX from engine'));
+
+        // Concurrent non-MIDI track or missing fxId inside updateTrack for bypassMidiFx
+        vi.clearAllMocks();
+        mocks.getTrackById.mockReturnValue(midiTrack);
+        const concurrentAudio: TestTrack = { kind: 'audio', midiFx: [residue] };
+        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
+            mocks.updatedTrack = updater(concurrentAudio);
+        });
+        expect(bypassMidiFx('midi-1', 'fx-1', true)).toBe(false);
+        expect(mocks.updatedTrack).toBe(concurrentAudio);
+        expect(mocks.updateMidiFxBypass).not.toHaveBeenCalled();
+
+        const concurrentMissingFx: TestTrack = { kind: 'midi', midiFx: [] };
+        mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
+            mocks.updatedTrack = updater(concurrentMissingFx);
+        });
+        expect(bypassMidiFx('midi-1', 'fx-1', true)).toBe(false);
+        expect(mocks.updatedTrack).toBe(concurrentMissingFx);
+        expect(mocks.updateMidiFxBypass).not.toHaveBeenCalled();
     });
 });

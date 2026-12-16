@@ -525,9 +525,15 @@ describe('TrackMidiFxSection', () => {
         const track2Slider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
         expect(track2Slider).toHaveAttribute('aria-valuenow', '0.875');
 
-        fireEvent.pointerDown(track2Slider, { button: 0, pointerId: 2, clientY: 100 });
-        fireEvent.pointerMove(track2Slider, { pointerId: 2, clientY: 125 });
-        expect(track2Slider).toHaveAttribute('aria-valuenow', '0.75');
+        // Switching back to track1 without dragging on track2 must not show the cancelled draft
+        rerender(<TrackMidiFxSection track={track1} />);
+        expect(screen.getByRole('slider', { name: 'Arpeggiator 1 rate' })).toHaveAttribute('aria-valuenow', '0.5');
+
+        rerender(<TrackMidiFxSection track={track2} />);
+        const track2SliderAgain = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
+        fireEvent.pointerDown(track2SliderAgain, { button: 0, pointerId: 2, clientY: 100 });
+        fireEvent.pointerMove(track2SliderAgain, { pointerId: 2, clientY: 125 });
+        expect(track2SliderAgain).toHaveAttribute('aria-valuenow', '0.75');
         mocks.previewMidiFxParam.mockClear();
         mocks.executeUserAppAction.mockClear();
 
@@ -539,6 +545,43 @@ describe('TrackMidiFxSection', () => {
             fxId: 'fx-arp',
             paramId: 'rate',
             value: 0.875,
+        });
+    });
+
+    it('restores AudioEngine when a transient drag commit is superseded by a keyboard edit and both are refused', async () => {
+        const deferred1 = Promise.withResolvers<void>();
+        const deferred2 = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValueOnce(deferred1.promise).mockReturnValueOnce(deferred2.promise);
+
+        const track = makeTrack([arpFx]);
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+
+        render(<TrackMidiFxSection track={track} />);
+        const rateSlider = screen.getByRole('slider', { name: 'Arpeggiator 1 rate' });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
+
+        fireEvent.pointerDown(rateSlider, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(rateSlider, { pointerId: 1, clientY: 75 });
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.375');
+        mocks.previewMidiFxParam.mockClear();
+
+        fireEvent.pointerUp(rateSlider, { pointerId: 1 });
+        fireEvent.keyDown(rateSlider, { key: 'ArrowRight' });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+
+        await act(async () => {
+            deferred1.resolve();
+            deferred2.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx-arp',
+            paramId: 'rate',
+            value: 0.25,
         });
     });
 });

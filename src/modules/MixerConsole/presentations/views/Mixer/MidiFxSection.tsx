@@ -231,9 +231,9 @@ type MidiFxParamSettlementInput = {
     draftKey: string;
     tokenKey: string;
     token: number;
-    hadTransientPreview: boolean;
     fallbackMidiFx: readonly MidiFx[];
     commitTokensRef: { current: Record<string, number> };
+    transientPreviewKeysRef: { current: Record<string, TransientPreviewTarget> };
     mountedRef: { current: boolean };
     setDraftState: (updater: (prev: DraftState) => DraftState) => void;
 };
@@ -263,6 +263,41 @@ function clearDraftKey(
     });
 }
 
+function clearTrackDrafts(setDraftState: (updater: (prev: DraftState) => DraftState) => void, trackId: string): void {
+    setDraftState((prev) => {
+        if (prev.trackId !== trackId || Object.keys(prev.values).length === 0) {
+            return prev;
+        }
+        return { trackId, values: EMPTY_DRAFTS };
+    });
+}
+
+function resolveCommitTargetFx({
+    trackId,
+    fxId,
+    dispatchThrew,
+    fallbackMidiFx,
+    pendingPreview,
+}: {
+    trackId: string;
+    fxId: string;
+    dispatchThrew: boolean;
+    fallbackMidiFx: readonly MidiFx[];
+    pendingPreview: TransientPreviewTarget;
+}): { liveFx: MidiFx | undefined; targetFx: MidiFx | undefined } {
+    const liveFx = findLiveMidiFx(trackId, fxId);
+    if (liveFx) {
+        return { liveFx, targetFx: liveFx };
+    }
+    if (!dispatchThrew) {
+        return { liveFx: undefined, targetFx: undefined };
+    }
+    return {
+        liveFx: undefined,
+        targetFx: fallbackMidiFx.find((candidate) => candidate.id === fxId) ?? pendingPreview.fallbackFx,
+    };
+}
+
 async function commitMidiFxParamChange({
     trackId,
     fxId,
@@ -271,9 +306,9 @@ async function commitMidiFxParamChange({
     draftKey,
     tokenKey,
     token,
-    hadTransientPreview,
     fallbackMidiFx,
     commitTokensRef,
+    transientPreviewKeysRef,
     mountedRef,
     setDraftState,
 }: MidiFxParamSettlementInput): Promise<void> {
@@ -288,13 +323,16 @@ async function commitMidiFxParamChange({
         logger.error(new Error('Failed to commit MIDI FX parameter change', { cause: error }));
     } finally {
         if (commitTokensRef.current[tokenKey] === token) {
-            if (hadTransientPreview) {
-                const liveFx = findLiveMidiFx(trackId, fxId);
-                let fallbackFx: MidiFx | undefined;
-                if (dispatchThrew) {
-                    fallbackFx = fallbackMidiFx.find((candidate) => candidate.id === fxId);
-                }
-                const targetFx = liveFx ?? fallbackFx;
+            const pendingPreview = transientPreviewKeysRef.current[tokenKey];
+            if (pendingPreview !== undefined) {
+                delete transientPreviewKeysRef.current[tokenKey];
+                const { liveFx, targetFx } = resolveCommitTargetFx({
+                    trackId,
+                    fxId,
+                    dispatchThrew,
+                    fallbackMidiFx,
+                    pendingPreview,
+                });
                 const committedMatches = liveFx !== undefined && Object.is(liveFx.parameterValues[paramId], value);
                 if (targetFx && (dispatchThrew || !committedMatches)) {
                     restoreEngineMidiFxParam(trackId, fxId, paramId, targetFx);
@@ -333,8 +371,6 @@ function dispatchMidiFxParamChange({
         previewMidiFxParam({ trackId, fxId, paramId, value });
         return;
     }
-    const hadTransientPreview = Object.hasOwn(transientPreviewKeysRef.current, tokenKey);
-    delete transientPreviewKeysRef.current[tokenKey];
     void commitMidiFxParamChange({
         trackId,
         fxId,
@@ -343,9 +379,9 @@ function dispatchMidiFxParamChange({
         draftKey,
         tokenKey,
         token,
-        hadTransientPreview,
         fallbackMidiFx,
         commitTokensRef,
+        transientPreviewKeysRef,
         mountedRef,
         setDraftState,
     });
@@ -452,6 +488,9 @@ export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | nul
     useEffect(() => {
         return () => {
             cleanupDanglingTransientPreviews({ transientPreviewKeysRef, commitTokensRef });
+            if (mountedRef.current) {
+                clearTrackDrafts(setDraftState, track.id);
+            }
         };
     }, [track.id]);
 
