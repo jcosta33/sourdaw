@@ -7723,11 +7723,6 @@
             "count": 5
         }
     },
-    "src/modules/Arrangement/useCases/timeOperations/__tests__/globalTimeClipSatellites.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/timeOperations/__tests__/globalTimeDeleteLoopOrigin.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
@@ -7738,11 +7733,6 @@
             "count": 2
         },
         "sourdaw-craft/no-json-parse-stringify": {
-            "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/timeOperations/__tests__/globalTimeTransactionValidation.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2
         }
     },
@@ -7770,9 +7760,6 @@
             "count": 3
         },
         "eslint/max-params": {
-            "count": 3
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 3
         }
     },
@@ -10322,12 +10309,9 @@
     },
     "src/modules/Automation/useCases/automation/prepareAutomationTimeOperation.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/max-params": {
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {

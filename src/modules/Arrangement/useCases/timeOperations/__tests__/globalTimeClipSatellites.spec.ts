@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     getAutomationLanes,
+    getAutomationValueAtBeat,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     restoreAutomationSnapshot,
@@ -98,13 +99,25 @@ function setTracks(clips: ReturnType<typeof createClip>[]): void {
 }
 
 function createLane(input: { id: string; clipId?: string; beat: number }) {
-    return {
+    const lane: {
+        id: string;
+        trackId: string;
+        clipId?: string;
+        parameterId: string;
+        parameterName: string;
+        points: Array<{ beat: number; value: number; curve: 'linear'; tension: number }>;
+        objects: never[];
+        visible: boolean;
+        enabled: boolean;
+        collapsed: boolean;
+        minValue: number;
+        maxValue: number;
+    } = {
         id: input.id,
         trackId: 'track-1',
-        ...(input.clipId === undefined ? {} : { clipId: input.clipId }),
         parameterId: 'gain',
         parameterName: 'Gain',
-        points: [{ beat: input.beat, value: 0.5, curve: 'linear' as const, tension: 0 }],
+        points: [{ beat: input.beat, value: 0.5, curve: 'linear', tension: 0 }],
         objects: [],
         visible: true,
         enabled: true,
@@ -112,6 +125,10 @@ function createLane(input: { id: string; clipId?: string; beat: number }) {
         minValue: 0,
         maxValue: 1,
     };
+    if (input.clipId !== undefined) {
+        lane.clipId = input.clipId;
+    }
+    return lane;
 }
 
 function createGainEnvelope(clipId: string): ClipGainEnvelope {
@@ -349,5 +366,111 @@ describe('global time operations retire per-clip satellite data', () => {
         expect(laneIds()).toEqual(['lane-keeper']);
         expect(getEnvelope('keeper')).toEqual(createGainEnvelope('keeper'));
         expect(warpStates.get('keeper')).toEqual(createWarpState());
+    });
+
+    it('splits gain envelope, warp state, and clip-scoped automation onto the right fragment of an inserted straddling audio clip', () => {
+        setTracks([createClip({ id: 'straddler', startBeat: 0, endBeat: 16 })]);
+        const initialLane = {
+            ...createLane({ id: 'lane-clip', clipId: 'straddler', beat: 2 }),
+            points: [
+                { beat: 2, value: 0.2, curve: 'linear' as const, tension: 0 },
+                { beat: 10, value: 0.8, curve: 'linear' as const, tension: 0 },
+            ],
+        };
+        restoreAutomationSnapshot({ lanes: [initialLane] });
+        const initialEnvelope: ClipGainEnvelope = {
+            clipId: 'straddler',
+            enabled: true,
+            points: [
+                { id: 'p-left', beatOffset: 2, gainDb: -3 },
+                { id: 'p-right', beatOffset: 10, gainDb: -9 },
+            ],
+        };
+        setEnvelope('straddler', initialEnvelope);
+        const initialWarp: WarpState = {
+            ...defaultWarpState,
+            enabled: true,
+            markers: [
+                { id: 'warp-before', originalBeat: 1, warpedBeat: 1, origin: 'user', locked: false },
+                { id: 'warp-after', originalBeat: 8, warpedBeat: 8.5, origin: 'user', locked: false },
+            ],
+        };
+        setWarpState('straddler', initialWarp);
+        registerRealAutomationDependencies();
+
+        const initialResult = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+        });
+        expect(initialResult.status).toBe('applied');
+        if (initialResult.status !== 'applied') {
+            throw new Error('Expected an applied insert');
+        }
+
+        const tracks = (mocks.trackState.value as { tracks: Array<{ clips: Array<{ id: string }> }> }).tracks;
+        const rightClipId = tracks[0]?.clips[1]?.id;
+        expect(rightClipId).toBeDefined();
+        if (rightClipId === undefined) {
+            throw new Error('Expected right fragment clip id');
+        }
+
+        const leftEnvelope = getEnvelope('straddler');
+        expect(leftEnvelope?.clipId).toBe('straddler');
+        expect(leftEnvelope?.points.map((point) => point.beatOffset)).toEqual([2, 4, 10]);
+        expect(leftEnvelope?.points.find((point) => point.beatOffset === 4)?.gainDb).toBe(-4.5);
+
+        expect(warpStates.get('straddler')).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-before', originalBeat: 1, warpedBeat: 1, origin: 'user', locked: false }],
+        });
+
+        const rightEnvelope = getEnvelope(rightClipId);
+        expect(rightEnvelope?.clipId).toBe(rightClipId);
+        expect(rightEnvelope?.points.map((point) => point.beatOffset)).toEqual([-2, 0, 6]);
+        expect(rightEnvelope?.points.find((point) => point.beatOffset === 6)?.gainDb).toBe(-9);
+
+        expect(warpStates.get(rightClipId)).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-after', originalBeat: 8, warpedBeat: 8.5, origin: 'user', locked: false }],
+        });
+
+        const lanes = getAutomationLanes();
+        const leftLane = lanes.find((lane) => lane.clipId === 'straddler');
+        expect(leftLane?.points).toEqual(initialLane.points);
+        if (!leftLane) {
+            throw new Error('Expected left fragment automation lane');
+        }
+        expect(getAutomationValueAtBeat(leftLane.id, 4)).toBeCloseTo(0.35);
+
+        const rightLane = lanes.find((lane) => lane.clipId === rightClipId);
+        expect(rightLane).toBeDefined();
+        expect(rightLane?.points.map((point) => point.beat)).toEqual([8, 14]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult });
+        transaction.undo();
+
+        expect(getAutomationLanes()).toEqual([initialLane]);
+        expect(getEnvelope('straddler')).toEqual(initialEnvelope);
+        expect(getEnvelope(rightClipId)).toBeUndefined();
+        expect(warpStates.get('straddler')).toEqual(initialWarp);
+        expect(warpStates.has(rightClipId)).toBe(false);
+
+        transaction.redo();
+
+        expect(getEnvelope('straddler')).toEqual(leftEnvelope);
+        expect(warpStates.get('straddler')).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-before', originalBeat: 1, warpedBeat: 1, origin: 'user', locked: false }],
+        });
+        expect(getEnvelope(rightClipId)).toEqual(rightEnvelope);
+        expect(warpStates.get(rightClipId)).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-after', originalBeat: 8, warpedBeat: 8.5, origin: 'user', locked: false }],
+        });
+        expect(getAutomationLanes().find((lane) => lane.clipId === 'straddler')?.points).toEqual(initialLane.points);
+        expect(
+            getAutomationLanes()
+                .find((lane) => lane.clipId === rightClipId)
+                ?.points.map((p) => p.beat)
+        ).toEqual([8, 14]);
     });
 });
