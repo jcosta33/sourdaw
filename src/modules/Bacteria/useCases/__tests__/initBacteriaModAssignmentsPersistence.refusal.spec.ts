@@ -252,8 +252,10 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
 
             await vi.waitFor(() => {
                 expect(errorSpy).toHaveBeenCalledWith(
-                    expect.stringContaining('Failed to persist Bacteria device state'),
-                    expect.any(Error)
+                    expect.objectContaining({
+                        message: expect.stringContaining('Failed to persist Bacteria device state'),
+                        cause: expect.any(Error),
+                    })
                 );
                 expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Storage conflict'), 'error');
             });
@@ -519,8 +521,10 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
                 expect(documentSnapshots()).toEqual(expectedSnapshotsWithCornerA({ mix: 0.88 }));
             });
             expect(errorSpy).toHaveBeenCalledWith(
-                expect.stringContaining('Failed to persist Bacteria device state'),
-                expect.any(Error)
+                expect.objectContaining({
+                    message: expect.stringContaining('Failed to persist Bacteria device state'),
+                    cause: expect.any(Error),
+                })
             );
             expect(notifyUser).not.toHaveBeenCalled();
         } finally {

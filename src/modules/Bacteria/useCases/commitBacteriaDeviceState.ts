@@ -48,6 +48,9 @@ export function commitBacteriaDeviceState(
         return Promise.resolve('skipped');
     }
 
+    const expectedModAssignments = state.patch.modAssignments;
+    const expectedSnapshots = state.patch.snapshots;
+
     const projectRoot = captureProjectRootIdentity();
     const priorDeviceState = findProjectDeviceState(deviceId);
     const chunk = buildDeviceStateChunk(priorDeviceState, state, options);
@@ -60,10 +63,10 @@ export function commitBacteriaDeviceState(
         if (!liveState) {
             return false;
         }
-        if (options.writeModAssignments && liveState.patch.modAssignments !== state.patch.modAssignments) {
+        if (options.writeModAssignments && liveState.patch.modAssignments !== expectedModAssignments) {
             return false;
         }
-        if (options.writeSnapshots && liveState.patch.snapshots !== state.patch.snapshots) {
+        if (options.writeSnapshots && liveState.patch.snapshots !== expectedSnapshots) {
             return false;
         }
         return (trackStore.value?.tracks ?? []).some((track) => track.devices.some((device) => device.id === deviceId));

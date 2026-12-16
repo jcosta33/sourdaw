@@ -221,7 +221,7 @@ async function runDeviceCommitQueue(deviceId: string, runtime: PersistenceRuntim
         }
     } catch (error) {
         if (!runtime.isDisposed()) {
-            logger.error('Failed to persist Bacteria device state', error);
+            logger.error(new Error('Failed to persist Bacteria device state', { cause: error }));
             if (captureProjectRootIdentity() === stepContext.lastStepRoot) {
                 const message = error instanceof Error ? error.message : 'Failed to save Bacteria device state.';
                 notifyUser(message, 'error');
