@@ -22,6 +22,8 @@ const restoreAction = (
 describe('handleRestoreClipMoves', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.getTrackStoreState.mockReset();
+        mocks.moveClip.mockReset();
     });
 
     it('restores every moved clip to its pre-gesture placement', () => {
@@ -324,6 +326,9 @@ describe('handleRestoreClipMoves', () => {
     });
 
     it('returns conflict when moveClip refuses and returns false', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', clips: [{ id: 'c1', startBeat: 2, endBeat: 6 }] }],
+        });
         mocks.moveClip.mockReturnValue(false);
 
         const result = handleRestoreClipMoves.execute(
@@ -331,6 +336,7 @@ describe('handleRestoreClipMoves', () => {
         );
 
         expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.moveClip).toHaveBeenCalledOnce();
         expect(mocks.setTrackState).not.toHaveBeenCalled();
     });
 });

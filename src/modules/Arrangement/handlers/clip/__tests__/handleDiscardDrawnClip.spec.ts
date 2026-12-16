@@ -17,6 +17,7 @@ vi.mock('../../../useCases/rippleInsert/undoRippleInsertClip', () => ({
 describe('handleDiscardDrawnClip', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.getTrackStoreState.mockReset();
     });
 
     it('removes exactly the drawn clip', () => {
