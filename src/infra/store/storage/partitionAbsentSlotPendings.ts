@@ -73,15 +73,15 @@ function isSupersededOnAbsentHydrate(
     return JSON.stringify(pending.value) !== missingJson;
 }
 
-export function selectActivePendingsOnAbsentHydrate<TPending extends AbsentSlotPendingCandidate>(
-    input: SelectAbsentSlotPendingsInput<TPending>
+function collectAbsentSlotPendings<TPending extends AbsentSlotPendingCandidate>(
+    input: SelectAbsentSlotPendingsInput<TPending>,
+    onSuperseded?: (pending: TPending) => void
 ): TPending[] {
     const { pendingWrites, committedSetRevision, hydrateEntryRevision, missingJson, slotWasPresent } = input;
     const active: TPending[] = [];
-    for (const pending of pendingWrites) {
+    for (const pending of Array.from(pendingWrites)) {
         if (
-            pending.claimedExecution === null &&
-            !isSupersededOnAbsentHydrate({
+            isSupersededOnAbsentHydrate({
                 pending,
                 committedSetRevision,
                 hydrateEntryRevision,
@@ -89,6 +89,8 @@ export function selectActivePendingsOnAbsentHydrate<TPending extends AbsentSlotP
                 slotWasPresent,
             })
         ) {
+            onSuperseded?.(pending);
+        } else if (pending.claimedExecution === null) {
             active.push(pending);
         }
     }
@@ -96,43 +98,26 @@ export function selectActivePendingsOnAbsentHydrate<TPending extends AbsentSlotP
     return active;
 }
 
+export function selectActivePendingsOnAbsentHydrate<TPending extends AbsentSlotPendingCandidate>(
+    input: SelectAbsentSlotPendingsInput<TPending>
+): TPending[] {
+    return collectAbsentSlotPendings(input);
+}
+
 export function settleSupersededPendingsOnAbsentHydrate<TPending extends AbsentSlotPendingCandidate>(
     input: SettleAbsentSlotPendingsInput<TPending>
 ): { activePendings: TPending[]; releasedSuperseded: boolean; maxSupersededClaimedRevision: number } {
-    const {
-        pendingWrites,
-        committedSetRevision,
-        hydrateEntryRevision,
-        missingJson,
-        slotWasPresent,
-        releasePendingWrite,
-    } = input;
     let releasedSuperseded = false;
     let maxSupersededClaimedRevision = 0;
-    const activePendings: TPending[] = [];
-    for (const pending of Array.from(pendingWrites)) {
-        const superseded = isSupersededOnAbsentHydrate({
-            pending,
-            committedSetRevision,
-            hydrateEntryRevision,
-            missingJson,
-            slotWasPresent,
-        });
-        if (!superseded) {
-            if (pending.claimedExecution === null) {
-                activePendings.push(pending);
-            }
-            continue;
-        }
+    const activePendings = collectAbsentSlotPendings(input, (pending) => {
         if (pending.claimedExecution !== null) {
             maxSupersededClaimedRevision = Math.max(maxSupersededClaimedRevision, pending.revision);
-            continue;
+            return;
         }
-        if (releasePendingWrite(pending)) {
+        if (input.releasePendingWrite(pending)) {
             releasedSuperseded = true;
         }
-    }
-    activePendings.sort((left, right) => left.revision - right.revision);
+    });
     return { activePendings, releasedSuperseded, maxSupersededClaimedRevision };
 }
 

@@ -31,6 +31,12 @@ import { type StorageAdapter, type StorageHydrateOptions } from './types';
 type AutomergeStorageDocId = string;
 export const AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY = '_storagePublicationEvidence';
 
+/**
+ * Caps re-entrant pending-write rebase passes so cascading `projectLocalState`
+ * or `guardInboundValue` feedback loops always terminate cleanly.
+ */
+const MAX_PENDING_REBASE_PASSES = 16;
+
 type AutomergeStorageReadableDoc = {
     readonly [key: string]: unknown;
 };
@@ -2169,15 +2175,18 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
     };
 
-    const abortPendingWrite = (pending: AdapterPendingWrite): void => {
-        if (!releasePendingWrite(pending)) {
-            return;
-        }
-        const visibleBefore = cachedValue;
+    const recomputeAndNotify = (visibleBefore: TData | null): void => {
         recomputeCachedValue();
         if (!Object.is(visibleBefore, cachedValue)) {
             notifyDeferredChange();
         }
+    };
+
+    const abortPendingWrite = (pending: AdapterPendingWrite): void => {
+        if (!releasePendingWrite(pending)) {
+            return;
+        }
+        recomputeAndNotify(cachedValue);
     };
 
     /**
@@ -2274,8 +2283,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             notifyDeferredChange();
         }
     };
-
-    const MAX_PENDING_REBASE_PASSES = 16;
 
     const runPendingWritesRebase = (input: {
         activePendings: readonly AdapterPendingWrite[];
@@ -2392,13 +2399,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return isCurrentAuthority();
     };
 
-    const recomputeAndNotify = (visibleBefore: TData | null): void => {
-        recomputeCachedValue();
-        if (!Object.is(visibleBefore, cachedValue)) {
-            notifyDeferredChange();
-        }
-    };
-
     const settleStaleCommittedWrite = (pending: AdapterPendingWrite, claimRevision: number): void => {
         if (!releasePendingWrite(pending)) {
             return;
@@ -2406,8 +2406,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         const visibleBefore = cachedValue;
         if (claimRevision > committedCacheRevision) {
             committedCacheRevision = claimRevision;
-            committedSetRevision = Math.max(committedSetRevision, claimRevision);
         }
+        committedSetRevision = Math.max(committedSetRevision, claimRevision);
         releaseUnclaimedSupersededPendings(committedSetRevision);
         acceptedAuthorityEpoch += 1;
         const authorityEpoch = acceptedAuthorityEpoch;

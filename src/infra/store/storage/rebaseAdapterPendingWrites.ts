@@ -22,7 +22,7 @@ export type PendingWriteRevisionFilter = {
     readonly revision: number;
 };
 
-export type FieldRebaseSides<TData> = {
+type FieldRebaseSides<TData> = {
     readonly toDurable: (value: TData) => Partial<TData>;
     readonly pendingValue: TData & object;
     readonly authorityValue: TData & object;
@@ -40,7 +40,7 @@ export type RebaseAuthoritySnapshot<TData> =
           readonly fallbackBaseValue: TData | null;
       };
 
-export type RebasePendingOverAuthorityInput<TData> = FieldRebaseSides<TData> & {
+type RebasePendingOverAuthorityInput<TData> = FieldRebaseSides<TData> & {
     readonly trustedBaseValue: TData | null;
     readonly sameValue: (left: unknown, right: unknown) => boolean;
 };

@@ -4813,4 +4813,94 @@ describe('createAutomergeStorage', () => {
 
         expect(Object.hasOwn(doc, 'state')).toBe(false);
     });
+
+    it('advances committedSetRevision when settleStaleCommittedWrite runs after a higher-revision conflict so older unscoped pendings are superseded', () => {
+        type State = { a: number; b: number };
+        const docs = new Map<string, TestDoc>([
+            ['other', { state: { a: 0, b: 0 } }],
+            ['root', { state: { a: 1, b: 1 } }],
+        ]);
+        let failOtherFlush = true;
+        let tx1CommitInFlight = false;
+        let armedGetDocTrigger = false;
+        let conflictNext = false;
+        let conflictCaught = false;
+        let tx2!: ReturnType<typeof runWithAutomergeStorageTransaction>;
+        let tx1!: ReturnType<typeof runWithAutomergeStorageTransaction>;
+        let storage!: ReturnType<typeof createAutomergeStorage<State>>;
+
+        configureAutomergeStoragePort({
+            getDoc: (docId) => {
+                if (docId === 'root' && armedGetDocTrigger) {
+                    armedGetDocTrigger = false;
+                    tx2.scope(() => {
+                        storage.set({ a: 1, b: 30 });
+                    });
+                    conflictNext = true;
+                    try {
+                        tx2.commit();
+                    } catch (error) {
+                        conflictCaught = error instanceof AutomergeStorageWriteConflictError;
+                    } finally {
+                        conflictNext = false;
+                    }
+                }
+                return docs.get(docId);
+            },
+            getSemanticMessage: () => undefined,
+            hasDoc: (docId) => docs.has(docId),
+            mutateDoc: ({ docId, changeFn }) => {
+                const doc = docs.get(docId);
+                if (!doc) {
+                    throw new Error(`Document not found: ${docId}`);
+                }
+                if (docId === 'root' && conflictNext) {
+                    doc.state = { a: 1, b: 9 };
+                    throw new AutomergeStorageWriteConflictError('conflict');
+                }
+                changeFn(doc);
+                if (docId === 'other' && failOtherFlush) {
+                    failOtherFlush = false;
+                    tx1CommitInFlight = true;
+                    try {
+                        tx1.commit();
+                    } finally {
+                        tx1CommitInFlight = false;
+                    }
+                    throw new Error('simulated other flush failure');
+                }
+                if (docId === 'root' && tx1CommitInFlight) {
+                    armedGetDocTrigger = true;
+                }
+            },
+        });
+
+        const otherStorage = createAutomergeStorage<State>('other', 'state');
+        storage = createAutomergeStorage<State>('root', 'state');
+
+        expect(otherStorage.hydrate?.()).toBe(true);
+        expect(storage.hydrate?.()).toBe(true);
+
+        tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 3 });
+        });
+        tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 4 });
+        });
+        otherStorage.set({ a: 1, b: 1 });
+        storage.set({ a: 99, b: 1 });
+        tx1.scope(() => {
+            storage.set({ a: 1, b: 2 });
+        });
+
+        expect(() => flushAutomergeStorageWrites()).toThrow('simulated other flush failure');
+        expect(conflictCaught).toBe(true);
+
+        tx2.abort();
+        flushAutomergeStorageWrites();
+
+        expect(docs.get('root')!.state).toEqual({ a: 1, b: 9 });
+        expect(storage.get()).toEqual({ a: 1, b: 9 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
 });
