@@ -21,6 +21,20 @@ function ensurePointId(action: AddGainEnvelopePointAction): string {
     return pointId;
 }
 
+type GainEnvelopePoint = { readonly id: string; readonly beatOffset: number; readonly gainDb: number };
+
+function insertGainEnvelopePoint(
+    points: readonly GainEnvelopePoint[],
+    addedPoint: GainEnvelopePoint,
+    rawBeatOffset: number
+): GainEnvelopePoint[] {
+    const idx = points.findIndex((point) => point.beatOffset > rawBeatOffset);
+    if (idx === -1) {
+        return [...points, addedPoint];
+    }
+    return [...points.slice(0, idx), addedPoint, ...points.slice(idx)];
+}
+
 export const handleAddGainEnvelopePoint = createHandler<'addGainEnvelopePoint'>({
     execute: (action) => {
         if (isMidiClip(action.payload.clipId)) {
@@ -56,13 +70,7 @@ export const handleAddGainEnvelopePoint = createHandler<'addGainEnvelopePoint'>(
                 pendingDefaultPointIds.set(action, defaultPointId);
                 basePoints = [{ id: defaultPointId, beatOffset: 0, gainDb: 0 }];
             }
-            const idx = basePoints.findIndex((point) => point.beatOffset > action.payload.beatOffset);
-            let nextPoints: typeof basePoints;
-            if (idx === -1) {
-                nextPoints = [...basePoints, addedPoint];
-            } else {
-                nextPoints = [...basePoints.slice(0, idx), addedPoint, ...basePoints.slice(idx)];
-            }
+            const nextPoints = insertGainEnvelopePoint(basePoints, addedPoint, action.payload.beatOffset);
             const expectedEnvelope = {
                 clipId: action.payload.clipId,
                 enabled: prev?.enabled ?? true,
@@ -88,6 +96,7 @@ export const handleAddGainEnvelopePoint = createHandler<'addGainEnvelopePoint'>(
                 },
             };
         }
+        const nextPoints = insertGainEnvelopePoint(prev.points, addedPoint, action.payload.beatOffset);
         return {
             label: 'Add gain envelope breakpoint',
             inverseAction: {
@@ -96,6 +105,14 @@ export const handleAddGainEnvelopePoint = createHandler<'addGainEnvelopePoint'>(
                     clipId: action.payload.clipId,
                     pointId,
                     expectedPoint: addedPoint,
+                },
+            },
+            redoAction: {
+                type: 'setClipGainEnvelope',
+                payload: {
+                    clipId: action.payload.clipId,
+                    envelope: { ...prev, points: nextPoints },
+                    expectedEnvelope: prev,
                 },
             },
         };

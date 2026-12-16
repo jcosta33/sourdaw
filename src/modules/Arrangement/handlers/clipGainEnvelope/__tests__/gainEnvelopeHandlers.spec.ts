@@ -121,7 +121,7 @@ describe('handleAddGainEnvelopePoint', () => {
         const [, , , pointId] = vi.mocked(addGainEnvelopePoint).mock.calls[0]!;
         expect(pointId).toMatch(/^gep-/);
         expect(action.payload.pointId).toBe(pointId);
-        const { inverseAction } = handleAddGainEnvelopePoint.describe(action);
+        const { inverseAction, redoAction } = handleAddGainEnvelopePoint.describe(action);
         expect(inverseAction).toEqual({
             type: 'removeGainEnvelopePoint',
             payload: {
@@ -130,6 +130,30 @@ describe('handleAddGainEnvelopePoint', () => {
                 expectedPoint: { id: pointId, beatOffset: 2, gainDb: -3 },
             },
         });
+        const expectedRedoEnvelope = {
+            clipId: 'clip-vox',
+            enabled: true,
+            points: [
+                { id: 'p1', beatOffset: 0, gainDb: 0 },
+                { id: pointId, beatOffset: 2, gainDb: -3 },
+                { id: 'p2', beatOffset: 4, gainDb: -9 },
+            ],
+        };
+        expect(redoAction).toEqual({
+            type: 'setClipGainEnvelope',
+            payload: {
+                clipId: 'clip-vox',
+                envelope: expectedRedoEnvelope,
+                expectedEnvelope: priorEnvelope,
+            },
+        });
+        if (redoAction?.type !== 'setClipGainEnvelope') {
+            throw new Error('Expected setClipGainEnvelope redoAction');
+        }
+        mockedGetTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        mockedGetEnvelope.mockReturnValue(undefined);
+        expect(handleSetClipGainEnvelope.execute(redoAction)).toEqual({ status: 'conflict' });
+        expect(setEnvelope).not.toHaveBeenCalled();
     });
 
     it('restores the whole prior envelope when the add created it on an empty clip', () => {
