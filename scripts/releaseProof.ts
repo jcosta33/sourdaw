@@ -3158,14 +3158,16 @@ function desktopFfmpegDigests(
     const expected = contract.targets.find(
         (target) => target.platform === 'darwin' && target.arch === 'arm64'
     )?.ffmpegSha256;
-    if (expected === undefined || !/^[a-f0-9]{64}$/.test(expected))
+    if (expected === undefined || !/^[a-f0-9]{64}$/.test(expected)) {
         throw new Error('missing pinned Electron FFmpeg digest');
+    }
     let runtimeBytes: Buffer;
     try {
         runtimeBytes = readBoundedFile(root, runtimePath, MAX_FFMPEG_BYTES, 'installed Electron FFmpeg');
     } catch (error) {
         throw new Error(
-            `installed Electron runtime libffmpeg.dylib is invalid: ${error instanceof Error ? error.message : String(error)}`
+            `installed Electron runtime libffmpeg.dylib is invalid: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error }
         );
     }
     const packagedBytes = readBoundedFile(temporary, ffmpeg, MAX_FFMPEG_BYTES, 'packaged Electron FFmpeg');
@@ -3174,7 +3176,8 @@ function desktopFfmpegDigests(
         runtimeFfmpegSha256 = verifyMacosFfmpegEquivalence(runtimeBytes, packagedBytes, expected, temporary);
     } catch (error) {
         throw new Error(
-            `packaged libffmpeg.dylib does not match the installed Electron runtime used by desktop:build: ${error instanceof Error ? error.message : String(error)}`
+            `packaged libffmpeg.dylib does not match the installed Electron runtime used by desktop:build: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error }
         );
     }
     return { ffmpegSha256: sha256Bytes(packagedBytes), runtimeFfmpegSha256 };
