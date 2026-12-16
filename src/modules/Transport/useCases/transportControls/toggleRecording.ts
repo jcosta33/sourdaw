@@ -436,7 +436,7 @@ function readManualRecordingAdmission() {
     };
 }
 
-function bindManualRecordingOwners(
+function markManualRecordingStarted(
     clips: ReturnType<typeof startRecording>,
     owners: { track: { id: string }; captureClock: CaptureClock }[]
 ): void {
@@ -445,6 +445,10 @@ function bindManualRecordingOwners(
         if (clip) {
             captureClock.bind(clip.id);
         }
+    }
+    updateTransportState({ isRecording: true });
+    if (!isDesktopRuntime() && owners.some(({ track }) => clips.some((clip) => clip.trackId === track.id))) {
+        notifyUser('Browser recording in Arrangement captures one input channel per audio track.', 'info');
     }
 }
 
@@ -572,11 +576,7 @@ async function beginActualRecording(
     if (await releaseStartWithoutTakeTarget(detachReaders)) {
         return false;
     }
-    bindManualRecordingOwners(clips, captureOwners);
-    updateTransportState({ isRecording: true });
-    if (!isDesktopRuntime() && captureOwners.some(({ track }) => clips.some((clip) => clip.trackId === track.id))) {
-        notifyUser('Browser recording in Arrangement captures one input channel per audio track.', 'info');
-    }
+    markManualRecordingStarted(clips, captureOwners);
     return true;
 }
 
