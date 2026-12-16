@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { gitObjectSha } from '../checkLevainUpstreamProof.ts';
 import { processArt } from '../download-levain-samples-direct.ts';
-import { downloadSample, hasCompleteSample, publishDownload } from '../levainDownloadFiles.ts';
+import { downloadSample, hasCompleteSample, pinnedDirectFiles, publishDownload } from '../levainDownloadFiles.ts';
 import { LEVAIN_SOURCE } from '../levainSource.ts';
 
 const wav = Buffer.from(
@@ -197,6 +197,15 @@ describe.each(scripts)('%s', (script) => {
     });
 });
 
+it('selects only direct WAV leaves from the pinned tree', () => {
+    const blobs = new Map([
+        ['dir/Test_C4.wav', 'a'],
+        ['dir/Test_C4.txt', 'b'],
+        ['dir/nested/Test_C4.wav', 'c'],
+    ]);
+    expect(pinnedDirectFiles(blobs, 'dir', () => true)).toEqual(new Set(['Test_C4.wav']));
+});
+
 it('rejects sparse listings before fetching or publishing', () => {
     const { cwd, preload } = fixture(recoveryFiles.slice(0, 2));
     const output = join(cwd, 'public/samples/levain/violin-1');
@@ -278,10 +287,11 @@ it.each([
     const damagedBytes = damage === 'truncated' ? wav.subarray(0, 44) : wav;
     writeFileSync(damaged, damagedBytes);
     const path = join(output, 'manifest.json');
-    const recorded = complete ? recoveryFiles : recoveryFiles.slice(0, -1);
-    const prior = JSON.stringify({
-        articulations: [{ type: 'spiccato', id: 7, zones: recorded.map((file) => ({ file })) }],
-    });
+    const prior = complete
+        ? readFileSync(resolve('public/samples/levain/violin-1/manifest.json'), 'utf8')
+        : JSON.stringify({
+              articulations: [{ type: 'spiccato', id: 7, zones: recoveryFiles.slice(0, -1).map((file) => ({ file })) }],
+          });
     writeFileSync(path, prior);
     const script = 'download-levain-samples-direct.ts';
     expect(run(script, cwd, preload, '1').stderr).toContain(pinnedFile);
@@ -291,7 +301,11 @@ it.each([
     const result = run(script, cwd, preload, '1');
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(damaged).equals(readFileSync(pinnedPath))).toBe(true);
-    expect(JSON.parse(readFileSync(path, 'utf8')).articulations[0].zones).toHaveLength(60);
+    expect(
+        JSON.parse(readFileSync(path, 'utf8')).articulations.find(
+            (entry: { type: string }) => entry.type === 'spiccato'
+        ).zones
+    ).toHaveLength(60);
     if (complete) {
         expect(readFileSync(path, 'utf8')).toBe(prior);
     }
@@ -314,7 +328,7 @@ it.each(['fresh', 'legacy', 'interrupted'])(
                 path,
                 JSON.stringify({
                     micPositions: ['close', 'room'],
-                    transition: { mode: 'custom' },
+                    legatoTransitions: [{ mode: 'custom' }],
                     articulations: [{ type: 'spiccato', id: 7, zones: cached.map((file) => ({ file })) }],
                 })
             );
@@ -336,7 +350,7 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         expect(manifest.articulations).toHaveLength(1);
         if (scenario === 'legacy') {
             expect(manifest.micPositions).toEqual(['close', 'room']);
-            expect(manifest.transition).toEqual({ mode: 'custom' });
+            expect(manifest.legatoTransitions).toEqual([{ mode: 'custom' }]);
         }
         expect(new Set(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file))).toEqual(
             new Set(recoveryFiles)

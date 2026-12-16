@@ -121,9 +121,10 @@ export async function readExistingManifest(
         ) {
             return { metadata: {}, articulations: [] };
         }
-        const entries: unknown[] = manifest.articulations;
+        const { articulations, ...metadata } = manifest;
+        const entries: unknown[] = articulations;
         if (entries.every((entry): entry is ExistingArticulation => entry !== null && typeof entry === 'object')) {
-            return { metadata: Object.fromEntries(Object.entries(manifest)), articulations: entries };
+            return { metadata, articulations: entries };
         }
         return { metadata: {}, articulations: [] };
     } catch {
@@ -142,7 +143,7 @@ export function pinnedDirectFiles(
         [...blobs.keys()]
             .filter((key) => key.startsWith(prefix))
             .map((key) => key.slice(prefix.length))
-            .filter((name) => !name.includes('/') && parseable(name))
+            .filter((name) => isSampleName(name) && parseable(name))
     );
 }
 
