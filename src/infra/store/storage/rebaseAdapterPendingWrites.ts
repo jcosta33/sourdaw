@@ -129,7 +129,7 @@ export function selectActivePendingWrites<TPending extends PendingWriteRevisionF
     return activePendings;
 }
 
-export function rebasePendingOverAuthority<TData>(input: RebasePendingOverAuthorityInput<TData>): TData {
+function rebasePendingOverAuthority<TData>(input: RebasePendingOverAuthorityInput<TData>): TData {
     const { toDurable, pendingValue, trustedBaseValue, authorityValue, sameValue } = input;
     if (trustedBaseValue === null) {
         return { ...pendingValue, ...authorityValue };
@@ -165,7 +165,7 @@ function guardMergeUnchanged<TData>(input: {
     return guardedValue;
 }
 
-export function guardFieldRebase<TData>(input: {
+function guardFieldRebase<TData>(input: {
     readonly sides: FieldRebaseSides<TData>;
     readonly rebasedValue: TData | null;
     readonly guardInboundValue: (value: TData | null, purpose: 'baseline' | 'visible') => TData | null;

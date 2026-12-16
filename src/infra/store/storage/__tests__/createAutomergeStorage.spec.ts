@@ -4465,4 +4465,35 @@ describe('createAutomergeStorage', () => {
         expect(doc.state).toEqual({ count: 7 });
         expect(storage.get()).toEqual({ count: 7 });
     });
+
+    it('releases superseded unscoped pendings on commit so follow-up unscoped writes capture fresh base and preserve peer edits', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { a: 1, b: 1 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ a: number; b: number }>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 1, b: 2 });
+        });
+        storage.set({ a: 2, b: 2 });
+        tx2.scope(() => {
+            storage.set({ a: 1, b: 99 });
+        });
+        tx2.commit();
+
+        expect(doc.state).toEqual({ a: 1, b: 99 });
+
+        storage.set({ ...storage.get()!, a: 5 });
+        expect(storage.get()).toEqual({ a: 5, b: 99 });
+
+        doc.state = { a: 1, b: 777 };
+        expect(storage.hydrate?.()).toBe(true);
+        flushAutomergeStorageWrites();
+
+        expect(doc.state).toEqual({ a: 5, b: 777 });
+        expect(storage.get()).toEqual({ a: 5, b: 777 });
+    });
 });
