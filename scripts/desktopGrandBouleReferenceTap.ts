@@ -9,7 +9,7 @@ import { type Page } from 'playwright';
 import { compareGrandBouleReferencePair, MAX_REFERENCE_CAPTURE_BYTES } from './desktopGrandBouleReferencePair.ts';
 import { readStableRegularFile } from './proveDesktopFermenter.ts';
 
-// Matches ReturnPipe in the helper and the fourth stdio slot below.
+// Matches ReturnChannelFD in the helper and the fourth stdio slot below.
 const RETURN_PIPE_FD = 3;
 const TOOL_TIMEOUT_MS = 12000;
 const STOP_TIMEOUT_MS = 5000;
@@ -145,13 +145,28 @@ function parseObservation(line: string): StartupObservation | null {
     return { operation, phase: 'returned', elapsedMs, status };
 }
 
+const NATIVE_CHANNEL_FAULTS = [
+    'unavailable',
+    'nonblocking-failure',
+    'signal-safety-failure',
+    'entry-dropped',
+    'return-dropped',
+] as const;
+type NativeChannelFault = (typeof NATIVE_CHANNEL_FAULTS)[number];
+
 function readStartup(stdout: Readable | null) {
     const ready = Promise.withResolvers<'ready'>();
     let pending = '';
     let discarding = false;
     let stageCount = 0;
     const startupTrace: StartupObservation[] = [];
+    const channelFaults: NativeChannelFault[] = [];
     function acceptLine(line: string) {
+        const fault = NATIVE_CHANNEL_FAULTS.find((candidate) => line === `return-channel ${candidate}`);
+        if (fault && !channelFaults.includes(fault)) {
+            channelFaults.push(fault);
+            return;
+        }
         if (line === `stage ${stageCount + 1}` && stageCount < STARTUP_STAGES.length) {
             stageCount += 1;
             return;
@@ -188,39 +203,62 @@ function readStartup(stdout: Readable | null) {
     });
     return {
         ready: ready.promise,
-        snapshot: () => ({ lastStartupStage: STARTUP_STAGES[stageCount - 1] ?? null, trace: startupTrace.slice() }),
+        snapshot: () => ({
+            lastStartupStage: STARTUP_STAGES[stageCount - 1] ?? null,
+            trace: startupTrace.slice(),
+            channelFaults: channelFaults.slice(),
+        }),
     };
 }
 
-function readIndependentReturn(stream: Readable | null, deadline: number) {
-    let pending = '';
-    let observed = false;
-    let invalid = false;
+type ChannelState = 'open' | 'closed' | 'unavailable' | 'malformed' | 'read-error';
+type IndependentEvidence = {
+    sourceCreateEntry: 'observed' | 'unknown';
+    sourceCreateReturn: 'observed' | 'unknown';
+    channelState: ChannelState;
+    nativeChannelFaults: NativeChannelFault[];
+    exitObservedBeforeDeadline: boolean;
+};
+
+type IndependentChannelSnapshot = Pick<
+    IndependentEvidence,
+    'sourceCreateEntry' | 'sourceCreateReturn' | 'channelState'
+>;
+
+function readIndependentReturn(stream: Readable | null, deadline: number): () => IndependentChannelSnapshot {
+    const expected = 'entered\nreturned\n';
+    let matched = 0;
+    let channelState: ChannelState = stream ? 'open' : 'unavailable';
     stream?.setEncoding('utf8');
     stream?.on('data', (part: string) => {
-        if (invalid || observed) {
+        if (performance.now() > deadline || channelState !== 'open') {
             return;
         }
-        if (performance.now() > deadline) {
-            invalid = true;
-            return;
-        }
-        pending += part.slice(0, 9 - pending.length);
-        const end = pending.indexOf('\n');
-        if (end !== -1) {
-            observed = pending.slice(0, end) === 'returned';
-            invalid = !observed;
-        } else if (pending.length > 8) {
-            invalid = true;
+        for (const character of part) {
+            if (matched >= expected.length || character !== expected[matched]) {
+                channelState = 'malformed';
+                break;
+            }
+            matched += 1;
         }
     });
     stream?.on('error', () => {
-        invalid = true;
+        if (performance.now() <= deadline) {
+            channelState = 'read-error';
+        }
     });
-    return () => observed;
+    stream?.on('end', () => {
+        if (performance.now() <= deadline && channelState === 'open') {
+            channelState =
+                matched === 0 || matched === 'entered\n'.length || matched === expected.length ? 'closed' : 'malformed';
+        }
+    });
+    return () => ({
+        sourceCreateEntry: matched >= 'entered\n'.length ? ('observed' as const) : ('unknown' as const),
+        sourceCreateReturn: matched === expected.length ? ('observed' as const) : ('unknown' as const),
+        channelState,
+    });
 }
-
-type IndependentEvidence = { sourceCreateReturn: 'observed' | 'unknown'; exitObservedBeforeDeadline: boolean };
 
 type CaptureResult =
     | { state: 'measured'; pair: ReturnType<typeof compareGrandBouleReferencePair> }
@@ -271,12 +309,18 @@ export async function captureReferencePair(
     );
     const reader = readStartup(child.stdout);
     const startup = await within(Promise.race([reader.ready, exited.promise]), TOOL_TIMEOUT_MS);
-    const { lastStartupStage, trace } = reader.snapshot();
+    const { lastStartupStage, trace, channelFaults } = reader.snapshot();
     const independentEvidence: IndependentEvidence = {
-        sourceCreateReturn: independentReturn() ? 'observed' : 'unknown',
+        ...independentReturn(),
+        nativeChannelFaults: channelFaults,
         exitObservedBeforeDeadline: exitObserved,
     };
-    const observedReturn = independentEvidence.sourceCreateReturn === 'observed' ? { independentEvidence } : {};
+    const meaningfulEvidence =
+        independentEvidence.sourceCreateEntry === 'observed' ||
+        (independentEvidence.channelState !== 'open' && independentEvidence.channelState !== 'closed') ||
+        channelFaults.length > 0
+            ? { independentEvidence }
+            : {};
     let endedEarly = false;
     let exit: { code: number | null } | null;
     try {
@@ -309,7 +353,7 @@ export async function captureReferencePair(
             reason: 'tap-admission',
             startupFailure: failure,
             startupTrace: trace,
-            ...observedReturn,
+            ...meaningfulEvidence,
         };
     }
     if (endedEarly) {
