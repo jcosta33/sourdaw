@@ -17,10 +17,14 @@ function placementsMatch(left: ClipMoveActionSnapshot, right: ClipMoveActionSnap
     );
 }
 
-function readPlacement(clipId: string): Omit<ClipMoveActionSnapshot, 'automationLanes'> | null {
+type LiveClipPlacement = Omit<ClipMoveActionSnapshot, 'automationLanes'> & { readonly locked: boolean };
+
+function readPlacement(clipId: string): LiveClipPlacement | null {
     const track = getTrackStoreState()?.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
-    return track && clip ? { trackId: track.id, startBeat: clip.startBeat, endBeat: clip.endBeat } : null;
+    return track && clip
+        ? { trackId: track.id, startBeat: clip.startBeat, endBeat: clip.endBeat, locked: clip.locked === true }
+        : null;
 }
 
 type RestoreClipPlacementAction = Extract<AppAction, { type: 'restoreClipPlacement' }>;
@@ -124,12 +128,15 @@ export const handleRestoreClipPlacement = createHandler<'restoreClipPlacement'>(
     describe: () => ({ label: 'Restore clip placement', inverseAction: null }),
     isNoop: (action) => {
         const current = readPlacement(action.payload.clipId);
-        return current
-            ? placementsMatch(
-                  { ...current, automationLanes: [] },
-                  { ...action.payload.replacement, automationLanes: [] }
-              ) && clipAutomationMoveStateMatches(action.payload.clipId, action.payload.replacement.automationLanes)
-            : false;
+        if (!current || current.locked) {
+            return false;
+        }
+        return (
+            placementsMatch(
+                { ...current, automationLanes: [] },
+                { ...action.payload.replacement, automationLanes: [] }
+            ) && clipAutomationMoveStateMatches(action.payload.clipId, action.payload.replacement.automationLanes)
+        );
     },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
