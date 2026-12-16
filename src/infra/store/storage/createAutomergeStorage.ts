@@ -3372,13 +3372,13 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     return false;
                 }
                 let releasedSuperseded = false;
-                let hasSupersededClaimedPending = false;
+                let maxSupersededClaimedRevision = 0;
                 for (const pending of Array.from(pendingWritesByOwner.values())) {
                     if (!isSupersededOnAbsentHydrate(pending)) {
                         continue;
                     }
                     if (pending.claimedExecution !== null) {
-                        hasSupersededClaimedPending = true;
+                        maxSupersededClaimedRevision = Math.max(maxSupersededClaimedRevision, pending.revision);
                         continue;
                     }
                     if (releasePendingWrite(pending)) {
@@ -3396,15 +3396,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     lastHydratedHeads = null;
                     return false;
                 }
-                const shouldAdvanceAuthorityRevision =
-                    slotWasPresent ||
-                    releasedSuperseded ||
-                    hasSupersededClaimedPending ||
-                    pendingWritesByOwner.size === 0;
-                if (shouldAdvanceAuthorityRevision) {
+                if (slotWasPresent || pendingWritesByOwner.size === 0) {
                     const authorityRevision = ++nextRevision;
                     committedCacheRevision = authorityRevision;
                     committedSetRevision = authorityRevision;
+                } else if (maxSupersededClaimedRevision > 0) {
+                    committedSetRevision = Math.max(committedSetRevision, maxSupersededClaimedRevision + 1);
                 }
                 committedCacheValue = missingValue;
                 committedAuthorityDocument = doc;

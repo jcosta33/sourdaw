@@ -3650,6 +3650,59 @@ describe('createAutomergeStorage', () => {
         expect(storage.get()).toEqual({ count: 5 });
     });
 
+    it('keeps a claimed unscoped non-null set alive when absent-slot hydrate releases a re-entrant clear', () => {
+        const docs = new Map<string, TestDoc>([
+            ['other', { state: { count: 0 } }],
+            ['root', {}],
+        ]);
+        let triggeredHydrate = false;
+        let storage!: ReturnType<typeof createAutomergeStorage<{ count: number }>>;
+        configureAutomergeStoragePort({
+            getDoc: (docId) => docs.get(docId),
+            getSemanticMessage: () => undefined,
+            hasDoc: (docId) => docs.has(docId),
+            mutateDoc: ({ docId, changeFn }) => {
+                const doc = docs.get(docId);
+                if (!doc) {
+                    throw new Error(`Document not found: ${docId}`);
+                }
+                changeFn(doc);
+                if (docId === 'other' && !triggeredHydrate) {
+                    triggeredHydrate = true;
+                    storage.hydrate?.();
+                }
+            },
+        });
+
+        const otherStorage = createAutomergeStorage<{ count: number }>('other', 'state');
+        storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(otherStorage.hydrate?.()).toBe(true);
+        expect(storage.hydrate?.()).toBe(false);
+
+        let clearedInProjector = false;
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (purpose === 'visible' && value?.count === 0 && !clearedInProjector) {
+                clearedInProjector = true;
+                storage.clear();
+            }
+            return value;
+        });
+
+        otherStorage.set({ count: 1 });
+        storage.set({ count: 5 });
+
+        flushAutomergeStorageWrites();
+
+        expect(triggeredHydrate).toBe(true);
+        expect(clearedInProjector).toBe(true);
+        expect(docs.get('root')?.state).toEqual({ count: 5 });
+        expect(storage.get()).toEqual({ count: 5 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
     it('rebases an unscoped writeMetadata pending write over a higher-revision commit and flushes with metadata intact', () => {
         type Metadata = { intent: string };
         type State = { a: number; b: number };
