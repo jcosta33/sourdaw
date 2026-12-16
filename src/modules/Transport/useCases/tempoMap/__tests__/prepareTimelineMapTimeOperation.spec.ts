@@ -1826,6 +1826,52 @@ describe('prepareTimelineMapTimeOperation', () => {
             expect(getTempoAtBeat(after, 21, 120)).toBe(125);
         });
 
+        it('closes a trailing linear tempo change inside [startBeat, endBeat) with an arrival at endBeat before resetting to startTempo', () => {
+            setStoreStates(
+                tempoState([tempoChange('t-0', 0, 120), { id: 't-10', beat: 10, tempo: 100, curve: 'linear' }]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [10, 100, 'linear'],
+                [16, 100, 'instant'],
+                [16, 120, 'instant'],
+                [18, 100, 'linear'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 13, 120)).toBe(100);
+            expect(getTempoAtBeat(after, 16, 120)).toBe(120);
+            expect(getTempoAtBeat(after, 21, 120)).toBe(100);
+        });
+
+        it('closes a flat linear tempo segment crossing endBeat with an arrival at endBeat before resetting to startTempo', () => {
+            setStoreStates(
+                tempoState([
+                    tempoChange('t-0', 0, 120),
+                    { id: 't-10', beat: 10, tempo: 100, curve: 'linear' },
+                    tempoChange('t-20', 20, 100),
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [10, 100, 'linear'],
+                [16, 100, 'instant'],
+                [16, 120, 'instant'],
+                [18, 100, 'linear'],
+                [28, 100, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 13, 120)).toBe(100);
+            expect(getTempoAtBeat(after, 22, 120)).toBe(100);
+        });
+
         it('reverts and restores exact state identities through undo and redo', () => {
             const capturedTempo = tempoState([
                 tempoChange('t-0', 0, 120),
@@ -1842,10 +1888,7 @@ describe('prepareTimelineMapTimeOperation', () => {
             const transaction = prepareTimelineMapTimeOperation({
                 operation: { type: 'duplicate', startBeat: 8, endBeat: 16 },
             });
-            const plan = transaction.inversePlan;
-            if (!plan) {
-                throw new Error('Expected a changed duplicate to produce an inverse plan');
-            }
+            expect(transaction.inversePlan).not.toBeNull();
 
             expect(transaction.apply()).toBe(true);
             const appliedTempo = tempoMapStore.value;
@@ -1859,7 +1902,10 @@ describe('prepareTimelineMapTimeOperation', () => {
                 operation: { type: 'duplicate', startBeat: 8, endBeat: 16 },
             });
             expect(reapplied.apply()).toBe(true);
-            const reappliedPlan = reapplied.inversePlan!;
+            const reappliedPlan = reapplied.inversePlan;
+            if (!reappliedPlan) {
+                throw new Error('Expected a changed duplicate to produce an inverse plan');
+            }
             const appliedTempo2 = tempoMapStore.value;
             const appliedTimeSignature2 = timeSignatureMapStore.value;
             expect(appliedTempo2?.changes.map(({ beat, tempo, curve }) => [beat, tempo, curve])).toEqual(

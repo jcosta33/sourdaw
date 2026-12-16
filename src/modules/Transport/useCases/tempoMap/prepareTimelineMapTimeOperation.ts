@@ -749,16 +749,19 @@ function resolveDuplicateEndTempoArrival(
     keptBeforeEnd: readonly TempoChange[],
     endBeat: number,
     leadTempo: number
-): { nonFlatRampIntoEnd: Ramp | null; arrivingAtEnd: number } {
+): { nonFlatRampIntoEnd: Ramp | null; arrivingAtEnd: number; lastKeptIsLinear: boolean } {
+    const lastKept = lastChangeAtOrBefore(keptBeforeEnd, endBeat);
+    const lastKeptIsLinear = lastKept?.curve === 'linear';
     const rampIntoEnd = findRampInto(original, (beat) => isBeforeInsertPoint(beat, endBeat));
     if (rampIntoEnd && rampIntoEnd.ramping.tempo !== rampIntoEnd.target.tempo) {
         return {
             nonFlatRampIntoEnd: rampIntoEnd,
             arrivingAtEnd: readRampValueAt(rampIntoEnd, endBeat),
+            lastKeptIsLinear,
         };
     }
-    const arrivingAtEnd = lastChangeAtOrBefore(keptBeforeEnd, endBeat)?.tempo ?? leadTempo;
-    return { nonFlatRampIntoEnd: null, arrivingAtEnd };
+    const arrivingAtEnd = lastKept?.tempo ?? leadTempo;
+    return { nonFlatRampIntoEnd: null, arrivingAtEnd, lastKeptIsLinear };
 }
 
 function buildDuplicateTempoBoundaryChanges(input: {
@@ -768,8 +771,10 @@ function buildDuplicateTempoBoundaryChanges(input: {
     startCurve: TempoChange['curve'];
     arrivingAtEnd: number;
     nonFlatRampIntoEnd: Ramp | null;
+    lastKeptIsLinear: boolean;
 }): { atEnd: TempoChange[]; atCopyEnd: TempoChange[] } {
-    const { endBeat, durationBeats, startTempo, startCurve, arrivingAtEnd, nonFlatRampIntoEnd } = input;
+    const { endBeat, durationBeats, startTempo, startCurve, arrivingAtEnd, nonFlatRampIntoEnd, lastKeptIsLinear } =
+        input;
     const atEnd: TempoChange[] = [];
     if (nonFlatRampIntoEnd) {
         if (startTempo !== arrivingAtEnd) {
@@ -777,6 +782,9 @@ function buildDuplicateTempoBoundaryChanges(input: {
         }
         atEnd.push(createTempoChange(endBeat, startTempo, startCurve));
     } else if (startTempo !== arrivingAtEnd || startCurve === 'linear') {
+        if (lastKeptIsLinear && startTempo !== arrivingAtEnd) {
+            atEnd.push(createTempoChange(endBeat, arrivingAtEnd, 'instant'));
+        }
         atEnd.push(createTempoChange(endBeat, startTempo, startCurve));
     }
 
@@ -805,7 +813,7 @@ function prepareDuplicatedTempoChanges(
 
     const { keptBeforeEnd, interiorSource, shiftedAfterEnd, shiftedHasChanges } = partitioned;
     const { tempo: startTempo, curve: startCurve } = resolveDuplicateStartTempoState(original, startBeat, first.tempo);
-    const { nonFlatRampIntoEnd, arrivingAtEnd } = resolveDuplicateEndTempoArrival(
+    const { nonFlatRampIntoEnd, arrivingAtEnd, lastKeptIsLinear } = resolveDuplicateEndTempoArrival(
         original,
         keptBeforeEnd,
         endBeat,
@@ -818,6 +826,7 @@ function prepareDuplicatedTempoChanges(
         startCurve,
         arrivingAtEnd,
         nonFlatRampIntoEnd,
+        lastKeptIsLinear,
     });
     const copiedInterior = copyDuplicatedInteriorChanges(interiorSource, durationBeats, (beat, change) =>
         createTempoChange(beat, change.tempo, change.curve)
