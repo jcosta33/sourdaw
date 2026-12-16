@@ -552,6 +552,42 @@ function resolveRestoreTrackBatchSiblings(
     });
 }
 
+function withBatchRestoreTracks(
+    inverseAction: AppAction | null,
+    options: {
+        readonly historyGroupId: string | undefined;
+        readonly stableHistoryGroupId: string | undefined;
+        readonly preparedIndex: number;
+        readonly historyActions: readonly PreparedBatchAction[];
+        readonly batchRestoreTracks: ReadonlyArray<{ trackId: string; trackIndex: number }>;
+    }
+): AppAction | null {
+    const { historyGroupId, stableHistoryGroupId, preparedIndex, historyActions, batchRestoreTracks } = options;
+    if (
+        inverseAction?.type !== 'restoreTrack' ||
+        historyGroupId !== stableHistoryGroupId ||
+        batchRestoreTracks.length <= 1
+    ) {
+        return inverseAction;
+    }
+    const filteredBatchRestoreTracks = resolveRestoreTrackBatchSiblings(
+        inverseAction,
+        preparedIndex,
+        historyActions,
+        batchRestoreTracks
+    );
+    if (filteredBatchRestoreTracks.length <= 1) {
+        return inverseAction;
+    }
+    return {
+        ...inverseAction,
+        payload: {
+            ...inverseAction.payload,
+            batchRestoreTracks: filteredBatchRestoreTracks,
+        },
+    };
+}
+
 function recordCommittedBatch(
     preparedActions: readonly PreparedBatchAction[],
     options: ExecuteOptions | undefined,
@@ -615,28 +651,13 @@ function recordCommittedBatch(
 
         const entryId = envelope.commandId;
         const historyGroupId = handler.batchExecution === 'singleton' ? undefined : options?.groupId;
-        let inverseAction = description.inverseAction ?? null;
-        if (
-            inverseAction?.type === 'restoreTrack' &&
-            historyGroupId === stableHistoryGroupId &&
-            batchRestoreTracks.length > 1
-        ) {
-            const filteredBatchRestoreTracks = resolveRestoreTrackBatchSiblings(
-                inverseAction,
-                preparedIndex,
-                historyActions,
-                batchRestoreTracks
-            );
-            if (filteredBatchRestoreTracks.length > 1) {
-                inverseAction = {
-                    ...inverseAction,
-                    payload: {
-                        ...inverseAction.payload,
-                        batchRestoreTracks: filteredBatchRestoreTracks,
-                    },
-                };
-            }
-        }
+        let inverseAction = withBatchRestoreTracks(description.inverseAction ?? null, {
+            historyGroupId,
+            stableHistoryGroupId,
+            preparedIndex,
+            historyActions,
+            batchRestoreTracks,
+        });
         if (inverseAction?.type === 'restoreDevice' && historyGroupId === stableHistoryGroupId) {
             const restoreDeviceTrackId = inverseAction.payload.trackId;
             const siblingDevices = batchRestoreDevices.filter(
