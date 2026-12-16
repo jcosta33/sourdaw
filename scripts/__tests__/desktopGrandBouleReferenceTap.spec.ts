@@ -27,7 +27,11 @@ function fixture(script: string, native = false) {
             ['-Wall', '-Wextra', '-Werror', '-I', join(process.cwd(), 'scripts'), source, '-o', helper],
             { timeout: 10_000 }
         );
-        expect(build.status, `${build.error?.message ?? ''} ${build.stderr?.toString() ?? ''}`).toBe(0);
+        if (build.status !== 0) {
+            throw new Error(
+                `Native fixture compilation failed: ${build.error?.message ?? ''} ${build.stderr?.toString() ?? ''}`
+            );
+        }
     } else {
         writeFileSync(helper, `#!/usr/bin/env node\n${script}\n`, { mode: 0o700 });
     }

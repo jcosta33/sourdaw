@@ -315,12 +315,6 @@ export async function captureReferencePair(
         nativeChannelFaults: channelFaults,
         exitObservedBeforeDeadline: exitObserved,
     };
-    const meaningfulEvidence =
-        independentEvidence.sourceCreateEntry === 'observed' ||
-        (independentEvidence.channelState !== 'open' && independentEvidence.channelState !== 'closed') ||
-        channelFaults.length > 0
-            ? { independentEvidence }
-            : {};
     let endedEarly = false;
     let exit: { code: number | null } | null;
     try {
@@ -348,13 +342,20 @@ export async function captureReferencePair(
     }
     if (startup !== 'ready') {
         const failure = STARTUP_FAILURE_BY_EXIT[startup.code ?? 0] ?? 'child-failure';
-        return {
+        const result: Extract<CaptureResult, { startupFailure: StartupFailure }> = {
             state: 'unavailable',
             reason: 'tap-admission',
             startupFailure: failure,
             startupTrace: trace,
-            ...meaningfulEvidence,
         };
+        if (
+            independentEvidence.sourceCreateEntry === 'observed' ||
+            (independentEvidence.channelState !== 'open' && independentEvidence.channelState !== 'closed') ||
+            channelFaults.length > 0
+        ) {
+            result.independentEvidence = independentEvidence;
+        }
+        return result;
     }
     if (endedEarly) {
         return { state: 'unavailable', reason: 'tap-ended-early' };
