@@ -185,8 +185,9 @@ describe('MidiFxSection', () => {
                 value: 3,
             },
         });
-        await act(async () => {
-            await Promise.resolve();
+        await vi.waitFor(() => {
+            expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
+            expect(modeCombobox).toHaveValue('0');
         });
     });
 
@@ -227,8 +228,8 @@ describe('MidiFxSection', () => {
             type: 'updateMidiFxParam',
             payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.375 },
         });
-        await act(async () => {
-            await Promise.resolve();
+        await vi.waitFor(() => {
+            expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
         });
     });
 
@@ -278,8 +279,9 @@ describe('MidiFxSection', () => {
                 value: 1,
             },
         });
-        await act(async () => {
-            await Promise.resolve();
+        await vi.waitFor(() => {
+            expect(scaleSlider).toHaveAttribute('aria-valuenow', '1');
+            expect(offsetSlider).toHaveAttribute('aria-valuenow', '0');
         });
     });
 
@@ -330,8 +332,9 @@ describe('MidiFxSection', () => {
             },
         });
 
-        await act(async () => {
-            await Promise.resolve();
+        await vi.waitFor(() => {
+            expect(chanceSlider).toHaveAttribute('aria-valuenow', '100');
+            expect(seedSlider).toHaveAttribute('aria-valuenow', '12345');
         });
 
         rerender(
@@ -457,17 +460,15 @@ describe('MidiFxSection', () => {
 
         mocks.previewMidiFxParam.mockClear();
         fireEvent.pointerUp(rateSlider, { pointerId: 1 });
-        await act(async () => {
-            await Promise.resolve();
+        await vi.waitFor(() => {
+            expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.25,
+            });
+            expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
         });
-
-        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
-            trackId: 'track-1',
-            fxId: 'fx1',
-            paramId: 'rate',
-            value: 0.25,
-        });
-        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
     });
 
     it('catches non-conflict rejection after unmount without unhandled rejection and restores AudioEngine', async () => {
@@ -505,20 +506,17 @@ describe('MidiFxSection', () => {
             fireEvent.pointerUp(rateSlider, { pointerId: 1 });
             unmount();
 
-            await act(async () => {
-                deferred.reject(new Error('AppActionNotDispatchedError'));
-                await Promise.resolve();
-                await Promise.resolve();
+            deferred.reject(new Error('AppActionNotDispatchedError'));
+            await vi.waitFor(() => {
+                expect(errorSpy).toHaveBeenCalled();
+                expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
+                    trackId: 'track-1',
+                    fxId: 'fx1',
+                    paramId: 'rate',
+                    value: 0.5,
+                });
             });
-
             expect(rejections).toEqual([]);
-            expect(errorSpy).toHaveBeenCalled();
-            expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
-                trackId: 'track-1',
-                fxId: 'fx1',
-                paramId: 'rate',
-                value: 0.5,
-            });
         } finally {
             process.off('unhandledRejection', onUnhandledRejection);
         }
@@ -658,17 +656,22 @@ describe('MidiFxSection', () => {
 
         await act(async () => {
             deferred1.resolve();
-            deferred2.resolve();
-            await Promise.resolve();
-            await Promise.resolve();
+            await deferred1.promise;
         });
 
-        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
-        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
-            trackId: 'track-1',
-            fxId: 'fx1',
-            paramId: 'rate',
-            value: 0.25,
+        // Superseded commit must not roll back or clear draft while deferred2 is still in flight
+        expect(mocks.previewMidiFxParam).not.toHaveBeenCalled();
+        expect(rateSlider).toHaveAttribute('aria-valuenow', '0.5');
+
+        deferred2.resolve();
+        await vi.waitFor(() => {
+            expect(rateSlider).toHaveAttribute('aria-valuenow', '0.25');
+            expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.25,
+            });
         });
     });
 
