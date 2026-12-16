@@ -465,6 +465,61 @@ describe('Bacteria snapshot persistence round-trip', () => {
         });
     });
 
+    it('captures and round-trips a fresh default-parameter device snapshot without a mounted panel or prior edits', async () => {
+        seedBacteriaTrack([device(DEVICE, {}), device(SENTINEL, { mix: 0.42 })]);
+        expect(bacteriaStore.value).toEqual({});
+        expect(rawDevice(DEVICE).deviceState).toBeUndefined();
+
+        captureBacteriaSnapshot(DEVICE, 0);
+
+        await waitFor(() => {
+            expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual([
+                expect.objectContaining({
+                    id: 'A',
+                    name: 'A',
+                    paramValues: expect.objectContaining({ mix: 1 }),
+                }),
+                { id: 'B', name: 'B', paramValues: {} },
+                { id: 'C', name: 'C', paramValues: {} },
+                { id: 'D', name: 'D', paramValues: {} },
+            ]);
+        });
+
+        const built = await buildProjectData({ includeAudioBuffers: false });
+        if (!built) {
+            throw new Error('Expected built project data');
+        }
+        const serialized = JSON.stringify(built.data);
+        const parsed: unknown = JSON.parse(serialized);
+
+        expect(await applyImportedProjectData({ data: parsed, outgoingProject: 'discard' })).toBe(true);
+        expect(bacteriaStore.value).toEqual({});
+
+        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+        expectCapturePopulated(container, 'A');
+        expectCaptureUnpopulated(container, 'B');
+        expectCaptureUnpopulated(container, 'C');
+        expectCaptureUnpopulated(container, 'D');
+        expect(getBacteriaState(DEVICE).patch.snapshots[0]?.paramValues).toMatchObject({ mix: 1 });
+
+        act(() => {
+            setBacteriaParamWithAudio(DEVICE, 'mix', 0);
+            flushRaf();
+        });
+        for (const corner of ['B', 'C', 'D'] as const) {
+            fireEvent.click(within(container).getByRole('button', { name: `Capture snapshot ${corner}` }));
+        }
+
+        scalar.mockClear();
+        act(() => {
+            applyBacteriaMorphWithAudio(DEVICE, 0.5, 0.5);
+            flushRaf();
+        });
+
+        const mixCall = scalar.mock.calls.find(([t, d, key]) => t === TRACK && d === DEVICE && key === 'mix');
+        expect(mixCall?.[3]).toBeCloseTo(0.25, 6);
+    });
+
     it('hydrates saved snapshots before morphing when pre-mount meters and UI level populated bacteriaStore first', () => {
         const savedSnapshots: BacteriaSnapshot[] = [
             { id: 'A', name: 'A', paramValues: { mix: 0.2, band0_drive: 10 } },

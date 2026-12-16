@@ -1,5 +1,6 @@
 import { type DeviceStateChunk, type DeviceStateValue } from '#/modules/Arrangement/stores';
-import { type createUserAppActionRefusalEpisodes, type UserAppActionOutcome } from '#/modules/Command/useCases';
+import { type createUserAppActionRefusalEpisodes } from '#/modules/Command/useCases';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { BACTERIA_DEVICE_STATE_VERSION, toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
 import { toBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
@@ -12,12 +13,15 @@ type CommitBacteriaDeviceStateOptions = {
     writeSnapshots: boolean;
 };
 
+type CommitOutcome = Awaited<ReturnType<ReturnType<typeof createUserAppActionRefusalEpisodes>['execute']>>;
+
 function buildDeviceStateChunk(
     prior: DeviceStateChunk | undefined,
     state: BacteriaState,
     options: CommitBacteriaDeviceStateOptions
 ): DeviceStateChunk {
-    let data: Record<string, DeviceStateValue> = prior?.version === BACTERIA_DEVICE_STATE_VERSION ? prior.data : {};
+    let data: Record<string, DeviceStateValue> =
+        prior?.version === BACTERIA_DEVICE_STATE_VERSION && isRecord(prior.data) ? prior.data : {};
     if (options.writeModAssignments) {
         data = toBacteriaModAssignmentsState(state.patch.modAssignments, data).data;
     }
@@ -37,7 +41,7 @@ export function commitBacteriaDeviceState(
     deviceId: string,
     episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>,
     options: CommitBacteriaDeviceStateOptions
-): Promise<UserAppActionOutcome> {
+): Promise<CommitOutcome> {
     const state = bacteriaStore.value?.[deviceId];
     if (!state || (!options.writeModAssignments && !options.writeSnapshots)) {
         return Promise.resolve('skipped');
