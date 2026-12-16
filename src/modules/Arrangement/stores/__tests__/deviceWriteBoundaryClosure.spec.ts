@@ -312,6 +312,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // writes the engine through `GrandBouleEngineHandle.setParam`, which is
         // the `direct-built-in` family, not this one.
         // 'src/modules/GrandBoule/useCases/grandBouleParamBridge/helpers.ts': removed (0),
+        // One injected runtime binding and the preview and restore calls.
+        // Committed coordinates go through setDeviceParameter in a single batch.
+        'src/modules/Grinder/useCases/grinderParamBridge/beginMicDrag.ts': 3,
         'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 5,
         'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 3,
@@ -1524,6 +1527,7 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Gluten/useCases/glutenParamBridge/createFlushHandlers.ts',
     'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts',
     'src/modules/Gluten/useCases/glutenParamBridge/setGlutenParamWithAudio.ts',
+    'src/modules/Grinder/useCases/grinderParamBridge/beginMicDrag.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/createFlushParam.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/moveGrinderPedalInChainWithAudio.ts',
