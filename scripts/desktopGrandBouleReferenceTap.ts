@@ -11,6 +11,7 @@ import { readStableRegularFile } from './proveDesktopFermenter.ts';
 
 // Matches ReturnChannelFD in the helper and the fourth stdio slot below.
 const RETURN_PIPE_FD = 3;
+const PHASE_PIPE_FD = 4;
 const TOOL_TIMEOUT_MS = 12000;
 const STOP_TIMEOUT_MS = 5000;
 const INFO = `<?xml version="1.0" encoding="UTF-8"?>
@@ -218,7 +219,57 @@ type IndependentEvidence = {
     channelState: ChannelState;
     nativeChannelFaults: NativeChannelFault[];
     exitObservedBeforeDeadline: boolean;
+    sourceCreatePhase?: {
+        phase: 'not-entered' | 'entering' | 'returned-success' | 'returned-error';
+        elapsedMs: number;
+    };
 };
+
+function readPhaseSample(stream: Readable | null, deadline: number) {
+    let pending = '';
+    let invalid = false;
+    let sample: IndependentEvidence['sourceCreatePhase'];
+    stream?.setEncoding('utf8');
+    stream?.on('data', (part: string) => {
+        if (performance.now() > deadline || invalid) {
+            return;
+        }
+        if (part.length > 128 - pending.length) {
+            invalid = true;
+            sample = undefined;
+            return;
+        }
+        pending += part;
+        if (!pending.includes('\n')) {
+            return;
+        }
+        const match = /^phase (not-entered|entering|returned-success|returned-error) (0|[1-9]\d*)\n$/.exec(pending);
+        const elapsedMs = Number(match?.[2]);
+        if (!match || !Number.isSafeInteger(elapsedMs)) {
+            invalid = true;
+            sample = undefined;
+            return;
+        }
+        const phase = match[1];
+        if (
+            phase === 'not-entered' ||
+            phase === 'entering' ||
+            phase === 'returned-success' ||
+            phase === 'returned-error'
+        ) {
+            sample = { phase, elapsedMs };
+        }
+    });
+    stream?.on('error', () => {
+        invalid = true;
+        sample = undefined;
+        stream.destroy();
+    });
+    return () => {
+        stream?.destroy();
+        return invalid ? undefined : sample;
+    };
+}
 
 type IndependentChannelSnapshot = Pick<
     IndependentEvidence,
@@ -293,7 +344,7 @@ export async function captureReferencePair(
     const source = join(directory, 'source.bin');
     const input = join(directory, 'input.bin');
     const child = spawn(helper, [String(pid), realpathSync(binary), source, input], {
-        stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
+        stdio: ['ignore', 'pipe', 'ignore', 'pipe', 'pipe'],
     });
     const exited = Promise.withResolvers<{ code: number | null }>();
     child.once('error', () => exited.resolve({ code: null }));
@@ -307,13 +358,28 @@ export async function captureReferencePair(
         child.stdio[RETURN_PIPE_FD] instanceof Readable ? child.stdio[RETURN_PIPE_FD] : null,
         observationDeadline
     );
+    const phaseStream = child.stdio[PHASE_PIPE_FD] instanceof Readable ? child.stdio[PHASE_PIPE_FD] : null;
+    const freezePhase = readPhaseSample(phaseStream, observationDeadline);
+    let phaseSample: IndependentEvidence['sourceCreatePhase'];
+    let phaseFrozen = false;
+    const releasePhase = () => {
+        if (phaseFrozen) {
+            return;
+        }
+        phaseFrozen = true;
+        phaseSample = freezePhase();
+    };
+    child.once('exit', releasePhase);
+    child.once('error', releasePhase);
     const reader = readStartup(child.stdout);
     const startup = await within(Promise.race([reader.ready, exited.promise]), TOOL_TIMEOUT_MS);
+    releasePhase();
     const { lastStartupStage, trace, channelFaults } = reader.snapshot();
     const independentEvidence: IndependentEvidence = {
         ...independentReturn(),
         nativeChannelFaults: channelFaults,
         exitObservedBeforeDeadline: exitObserved,
+        ...(phaseSample ? { sourceCreatePhase: phaseSample } : {}),
     };
     let endedEarly = false;
     let exit: { code: number | null } | null;
@@ -349,6 +415,7 @@ export async function captureReferencePair(
             startupTrace: trace,
         };
         if (
+            independentEvidence.sourceCreatePhase !== undefined ||
             independentEvidence.sourceCreateEntry === 'observed' ||
             (independentEvidence.channelState !== 'open' && independentEvidence.channelState !== 'closed') ||
             channelFaults.length > 0
