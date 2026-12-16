@@ -6,7 +6,7 @@ import {
     updateMidiFxBypass,
     updateMidiFxParam,
 } from '#/modules/AudioEngine/useCases';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Track, trackStore } from '../../../stores/trackStore';
 import { addMidiFx } from '../../../useCases/device/addMidiFx';
@@ -61,6 +61,13 @@ const baseTrack: Track = {
     midiOutputTrackId: null,
     followChordTrack: false,
 };
+
+function validateSingleton<TAction extends AppAction>(
+    handler: { validate?: (action: TAction, context: HandlerValidationContext) => boolean },
+    action: TAction
+): boolean | undefined {
+    return handler.validate?.(action, { actions: [action], actionIndex: 0 });
+}
 
 describe('midiFxHandlers', () => {
     beforeEach(() => {
@@ -677,7 +684,7 @@ describe('midiFxHandlers', () => {
             },
         };
         expect(handleUpdateMidiFxParam.canReapplyAfterDivergence?.(presentWhenExpectedAbsent)).toBe(true);
-        expect(handleUpdateMidiFxParam.validate?.(presentWhenExpectedAbsent)).toBe(false);
+        expect(validateSingleton(handleUpdateMidiFxParam, presentWhenExpectedAbsent)).toBe(false);
         expect(handleUpdateMidiFxParam.isNoop?.(presentWhenExpectedAbsent)).toBe(false);
         expect(handleUpdateMidiFxParam.execute(presentWhenExpectedAbsent)).toEqual({ status: 'conflict' });
         expect(trackStore.value?.tracks[0]?.midiFx[0]?.parameterValues).toEqual({ rate: 0.25 });
@@ -693,7 +700,7 @@ describe('midiFxHandlers', () => {
             },
         };
         expect(handleUpdateMidiFxParam.canReapplyAfterDivergence?.(unsetWhenExpectedPresent)).toBe(false);
-        expect(handleUpdateMidiFxParam.validate?.(unsetWhenExpectedPresent)).toBe(false);
+        expect(validateSingleton(handleUpdateMidiFxParam, unsetWhenExpectedPresent)).toBe(false);
         expect(handleUpdateMidiFxParam.isNoop?.(unsetWhenExpectedPresent)).toBe(false);
         expect(handleUpdateMidiFxParam.execute(unsetWhenExpectedPresent)).toEqual({ status: 'conflict' });
         expect(trackStore.value?.tracks[0]?.midiFx[0]?.parameterValues).not.toHaveProperty('chance');
@@ -785,30 +792,30 @@ describe('midiFxHandlers', () => {
         ];
 
         for (const action of invalidRestores) {
-            expect(handleAddMidiFx.validate?.(action)).toBe(false);
+            expect(validateSingleton(handleAddMidiFx, action)).toBe(false);
             expect(handleAddMidiFx.execute(action)).toEqual({ status: 'conflict' });
         }
 
         expect(
-            handleAddMidiFx.validate?.({
+            validateSingleton(handleAddMidiFx, {
                 type: 'addMidiFx',
                 payload: { trackId: 'audio-track', fxType: 'velocity', fxId: 'fx-audio' },
             })
         ).toBe(false);
         expect(
-            handleAddMidiFx.validate?.({
+            validateSingleton(handleAddMidiFx, {
                 type: 'addMidiFx',
                 payload: { trackId: 'track-1', fxType: 'velocity', fxId: '' },
             })
         ).toBe(false);
         expect(
-            handleAddMidiFx.validate?.({
+            validateSingleton(handleAddMidiFx, {
                 type: 'addMidiFx',
                 payload: { trackId: 'track-1', fxType: 'velocity', fxId: 'fx1' },
             })
         ).toBe(false);
         expect(
-            handleAddMidiFx.validate?.({
+            validateSingleton(handleAddMidiFx, {
                 type: 'addMidiFx',
                 payload: { trackId: 'track-1', fxType: 'velocity', fxId: 'fx2', expectedMidiFxIds: [] },
             })
@@ -874,15 +881,15 @@ describe('midiFxHandlers', () => {
         ];
 
         for (const action of invalidRemoves) {
-            expect(handleRemoveMidiFx.validate?.(action)).toBe(false);
+            expect(validateSingleton(handleRemoveMidiFx, action)).toBe(false);
             expect(handleRemoveMidiFx.execute(action)).toEqual({ status: 'conflict' });
         }
 
-        expect(handleRemoveMidiFx.validate?.({ type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: '' } })).toBe(
-            false
-        );
         expect(
-            handleRemoveMidiFx.validate?.({
+            validateSingleton(handleRemoveMidiFx, { type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: '' } })
+        ).toBe(false);
+        expect(
+            validateSingleton(handleRemoveMidiFx, {
                 type: 'removeMidiFx',
                 payload: { trackId: 'audio-track', fxId: 'fx1' },
             })
@@ -892,55 +899,55 @@ describe('midiFxHandlers', () => {
 
     it('rejects negative validate and validateSessionEntry cases across all four MIDI FX handlers', () => {
         expect(
-            handleBypassMidiFx.validate?.({
+            validateSingleton(handleBypassMidiFx, {
                 type: 'bypassMidiFx',
                 payload: { trackId: 'track-1', fxId: '', bypassed: true },
             })
         ).toBe(false);
         expect(
-            handleBypassMidiFx.validate?.({
+            validateSingleton(handleBypassMidiFx, {
                 type: 'bypassMidiFx',
                 payload: { trackId: 'track-1', fxId: 'missing', bypassed: true },
             })
         ).toBe(false);
         expect(
-            handleBypassMidiFx.validate?.({
+            validateSingleton(handleBypassMidiFx, {
                 type: 'bypassMidiFx',
                 payload: { trackId: 'track-1', fxId: 'fx1', bypassed: true, expectedBypassed: true },
             })
         ).toBe(false);
         expect(
-            handleBypassMidiFx.validate?.({
+            validateSingleton(handleBypassMidiFx, {
                 type: 'bypassMidiFx',
                 payload: { trackId: 'track-1', fxId: 'fx1', bypassed: true, expectedMidiFxIds: [] },
             })
         ).toBe(false);
         expect(
-            handleUpdateMidiFxParam.validate?.({
+            validateSingleton(handleUpdateMidiFxParam, {
                 type: 'updateMidiFxParam',
                 payload: { trackId: 'track-1', fxId: '', paramId: 'rate', value: 0.5 },
             })
         ).toBe(false);
         expect(
-            handleUpdateMidiFxParam.validate?.({
+            validateSingleton(handleUpdateMidiFxParam, {
                 type: 'updateMidiFxParam',
                 payload: { trackId: 'track-1', fxId: 'fx1', paramId: '', value: 0.5 },
             })
         ).toBe(false);
         expect(
-            handleUpdateMidiFxParam.validate?.({
+            validateSingleton(handleUpdateMidiFxParam, {
                 type: 'updateMidiFxParam',
                 payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: Number.NaN },
             })
         ).toBe(false);
         expect(
-            handleUpdateMidiFxParam.validate?.({
+            validateSingleton(handleUpdateMidiFxParam, {
                 type: 'updateMidiFxParam',
                 payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.5, expectedValue: 0.75 },
             })
         ).toBe(false);
         expect(
-            handleUpdateMidiFxParam.validate?.({
+            validateSingleton(handleUpdateMidiFxParam, {
                 type: 'updateMidiFxParam',
                 payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.5, expectedMidiFxIds: [] },
             })
@@ -1057,7 +1064,7 @@ describe('midiFxHandlers', () => {
         expect(trackStore.value).toEqual(snapshot);
         expect(addMidiFxToStrip).not.toHaveBeenCalled();
 
-        expect(handleAddMidiFx.validate?.(action)).toBe(false);
+        expect(validateSingleton(handleAddMidiFx, action)).toBe(false);
         expect(handleAddMidiFx.execute(action)).toEqual({ status: 'conflict' });
         expect(trackStore.value).toEqual(snapshot);
         expect(addMidiFxToStrip).not.toHaveBeenCalled();
@@ -1112,7 +1119,7 @@ describe('midiFxHandlers', () => {
 
             expect(addMidiFx('track-1', 'velocity', 'Velocity', { fxId: collidingId })).toBe(false);
             expect(trackStore.value).toEqual(snapshot);
-            expect(handleAddMidiFx.validate?.(action)).toBe(false);
+            expect(validateSingleton(handleAddMidiFx, action)).toBe(false);
             expect(handleAddMidiFx.execute(action)).toEqual({ status: 'conflict' });
             expect(trackStore.value).toEqual(snapshot);
         }
@@ -1342,7 +1349,7 @@ describe('midiFxHandlers', () => {
                 },
             };
 
-            expect(handleAddMidiFx.validate?.(badRestoreAction)).toBe(false);
+            expect(validateSingleton(handleAddMidiFx, badRestoreAction)).toBe(false);
             expect(handleAddMidiFx.execute(badRestoreAction)).toEqual({ status: 'conflict' });
             expect(trackStore.value).toEqual(snapshot);
 
@@ -1373,7 +1380,7 @@ describe('midiFxHandlers', () => {
             },
         } as Extract<AppAction, { type: 'addMidiFx' }>;
 
-        expect(handleAddMidiFx.validate?.(malformedRestoreAction)).toBe(false);
+        expect(validateSingleton(handleAddMidiFx, malformedRestoreAction)).toBe(false);
         expect(handleAddMidiFx.execute(malformedRestoreAction)).toEqual({ status: 'conflict' });
         expect(trackStore.value).toEqual(snapshot);
         expect(addMidiFxToStrip).not.toHaveBeenCalled();
