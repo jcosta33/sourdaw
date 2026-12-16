@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
 import { confirmPluginLive } from '../desktopLatencyConnect.ts';
 
 const live = 'Engine: ready device instances: 1, audio track strips: 1';
