@@ -337,7 +337,9 @@ it.each(['fresh', 'legacy', 'interrupted'])(
                 path,
                 JSON.stringify({
                     micPositions: ['close', 'room'],
-                    legatoTransitions: [{ mode: 'custom' }],
+                    legatoTransitions: [
+                        { file: pinnedFile, interval: 2, transitionType: 'slurred', dynamic: 'mf', crossfadeOutMs: 15 },
+                    ],
                     articulations: [
                         {
                             type: 'spiccato',
@@ -346,7 +348,7 @@ it.each(['fresh', 'legacy', 'interrupted'])(
                                 file === 'LLVln_spic_C4_v1_rr1.wav'
                                     ? {
                                           file,
-                                          rootNote: 60.25,
+                                          rootNote: 61,
                                           gainDb: 3.5,
                                           micId: 1,
                                           loopMode: 'forward',
@@ -380,7 +382,11 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const manifest = JSON.parse(complete);
         expect(manifest.articulations).toHaveLength(1);
         expect(manifest.micPositions).toEqual(scenario === 'legacy' ? ['close', 'room'] : ['close']);
-        expect(manifest.legatoTransitions).toEqual(scenario === 'legacy' ? [{ mode: 'custom' }] : undefined);
+        expect(manifest.legatoTransitions).toEqual(
+            scenario === 'legacy'
+                ? [{ file: pinnedFile, interval: 2, transitionType: 'slurred', dynamic: 'mf', crossfadeOutMs: 15 }]
+                : undefined
+        );
         expect(new Set(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file))).toEqual(
             new Set(recoveryFiles)
         );
@@ -390,7 +396,7 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         );
         expect(authored).toMatchObject(
             scenario === 'legacy'
-                ? { rootNote: 60.25, gainDb: 3.5, micId: 1, loopMode: 'forward', rrPos: 0, rrLen: 2 }
+                ? { rootNote: 61, gainDb: 3.5, micId: 1, loopMode: 'forward', rrPos: 0, rrLen: 2 }
                 : { rootNote: 60, gainDb: 0, micId: 0, loopMode: 'none', rrPos: 0, rrLen: 2 }
         );
 
