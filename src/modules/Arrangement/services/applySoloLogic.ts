@@ -1,6 +1,6 @@
 import { type Track } from '../models/Track';
 
-export type SoloMode = 'sip' | 'afl' | 'pfl';
+export type SoloMode = 'sip' | 'pfl';
 
 export type SoloLogicAction =
     { type: 'setGain'; trackId: string; gain: number } | { type: 'setMute'; trackId: string; muted: boolean };
