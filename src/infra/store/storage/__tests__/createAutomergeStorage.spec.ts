@@ -4569,4 +4569,71 @@ describe('createAutomergeStorage', () => {
         expect(Object.hasOwn(doc.state as Record<string, unknown>, 'b')).toBe(false);
         expect(storage.get()).toEqual({ a: 2 });
     });
+
+    it.each(['unscoped', 'scoped'] as const)(
+        'advances nextRevision when absent-slot hydrate bumps committedSetRevision so a subsequent %s write survives peer hydrate',
+        (mode) => {
+            const docs = new Map<string, TestDoc>([
+                ['other', { state: { count: 0 } }],
+                ['root', {}],
+            ]);
+            let triggeredHydrate = false;
+            let storage!: ReturnType<typeof createAutomergeStorage<{ count: number }>>;
+            configureAutomergeStoragePort({
+                getDoc: (docId) => docs.get(docId),
+                getSemanticMessage: () => undefined,
+                hasDoc: (docId) => docs.has(docId),
+                mutateDoc: ({ docId, changeFn }) => {
+                    const doc = docs.get(docId);
+                    if (!doc) {
+                        throw new Error(`Document not found: ${docId}`);
+                    }
+                    changeFn(doc);
+                    if (docId === 'other' && !triggeredHydrate) {
+                        triggeredHydrate = true;
+                        storage.hydrate?.();
+                    }
+                },
+            });
+
+            const otherStorage = createAutomergeStorage<{ count: number }>('other', 'state');
+            storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+                hydrateMissing: () => ({ count: 0 }),
+            });
+
+            expect(otherStorage.hydrate?.()).toBe(true);
+            expect(storage.hydrate?.()).toBe(false);
+
+            otherStorage.set({ count: 1 });
+            storage.clear();
+            flushAutomergeStorageWrites();
+
+            expect(triggeredHydrate).toBe(true);
+            expect(Object.hasOwn(docs.get('root')!, 'state')).toBe(false);
+            expect(countPendingAutomergeStorageWrites()).toBe(0);
+
+            let tx: ReturnType<typeof runWithAutomergeStorageTransaction> | undefined;
+            if (mode === 'scoped') {
+                tx = runWithAutomergeStorageTransaction(undefined, () => {
+                    storage.set({ count: 42 });
+                });
+            } else {
+                storage.set({ count: 42 });
+            }
+
+            docs.get('root')!.state = { count: 99 };
+            expect(storage.hydrate?.()).toBe(true);
+            expect(storage.get()).toEqual({ count: 42 });
+
+            if (tx) {
+                tx.commit();
+            } else {
+                flushAutomergeStorageWrites();
+            }
+
+            expect(docs.get('root')!.state).toEqual({ count: 42 });
+            expect(storage.get()).toEqual({ count: 42 });
+            expect(countPendingAutomergeStorageWrites()).toBe(0);
+        }
+    );
 });

@@ -3384,6 +3384,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     committedSetRevision = authorityRevision;
                 } else if (maxSupersededClaimedRevision > 0) {
                     committedSetRevision = Math.max(committedSetRevision, maxSupersededClaimedRevision + 1);
+                    nextRevision = Math.max(nextRevision, committedSetRevision);
                 }
                 committedCacheValue = missingValue;
                 absencePresentation = missingValue === null ? 'null' : 'default';
