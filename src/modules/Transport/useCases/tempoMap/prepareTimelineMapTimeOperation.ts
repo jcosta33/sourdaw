@@ -24,7 +24,14 @@ type DeleteTimelineMapTimeOperation = {
     endBeat: number;
 };
 
-type TimelineMapTimeOperation = InsertTimelineMapTimeOperation | DeleteTimelineMapTimeOperation;
+type DuplicateTimelineMapTimeOperation = {
+    type: 'duplicate';
+    startBeat: number;
+    endBeat: number;
+};
+
+type TimelineMapTimeOperation =
+    InsertTimelineMapTimeOperation | DeleteTimelineMapTimeOperation | DuplicateTimelineMapTimeOperation;
 
 type PrepareTimelineMapTimeOperationInput = {
     operation: TimelineMapTimeOperation;
@@ -65,6 +72,10 @@ type CarryAcrossInsertion<TChange extends TimelineChange> = (
 type CarryAcrossTimeOperation<TChange extends TimelineChange> = {
     deletion: CarryAcrossDeletion<TChange>;
     insertion: CarryAcrossInsertion<TChange>;
+    duplication: (
+        changes: readonly TChange[],
+        operation: DuplicateTimelineMapTimeOperation
+    ) => PreparedChanges<TChange>;
 };
 
 type Ramp = {
@@ -151,6 +162,19 @@ function isValidOperation(operation: TimelineMapTimeOperation): boolean {
 
         const endBeat = operation.atBeat + operation.durationBeats;
         return Number.isFinite(endBeat);
+    }
+
+    if (operation.type === 'duplicate') {
+        if (
+            !isFiniteNonNegative(operation.startBeat) ||
+            !Number.isFinite(operation.endBeat) ||
+            operation.endBeat <= operation.startBeat
+        ) {
+            return false;
+        }
+
+        const durationBeats = operation.endBeat - operation.startBeat;
+        return Number.isFinite(durationBeats) && Number.isFinite(operation.endBeat + durationBeats);
     }
 
     return (
@@ -315,6 +339,20 @@ function readRampReachedAtSpanStart(original: readonly TempoChange[], startBeat:
     return ramp ? readRampValueAt(ramp, startBeat) : null;
 }
 
+// The earliest change strictly after a beat, keeping the first entry on a tie.
+function findFirstChangeAfter<TChange extends TimelineChange>(
+    changes: readonly TChange[],
+    beat: number
+): TChange | undefined {
+    let target: TChange | undefined;
+    for (const change of changes) {
+        if (change.beat > beat && (!target || change.beat < target.beat)) {
+            target = change;
+        }
+    }
+    return target;
+}
+
 // The last change kept before a bound, when it is linear, and the first change
 // after it, which it ramps toward ("arrive at the first, govern from the last").
 function findRampInto(original: readonly TempoChange[], isKept: (beat: number) => boolean): Ramp | null {
@@ -327,12 +365,7 @@ function findRampInto(original: readonly TempoChange[], isKept: (beat: number) =
     if (!ramping || ramping.curve !== 'linear') {
         return null;
     }
-    let target: TempoChange | undefined;
-    for (const change of original) {
-        if (change.beat > ramping.beat && (!target || change.beat < target.beat)) {
-            target = change;
-        }
-    }
+    const target = findFirstChangeAfter(original, ramping.beat);
     return target ? { ramping, target } : null;
 }
 
@@ -631,6 +664,261 @@ function placeCarriedChanges<TChange extends TimelineChange>(
     };
 }
 
+type DuplicationPartition<TChange extends TimelineChange> =
+    | { status: 'invalid' }
+    | {
+          status: 'valid';
+          keptBeforeEnd: TChange[];
+          interiorSource: TChange[];
+          shiftedAfterEnd: TChange[];
+          shiftedHasChanges: boolean;
+      };
+
+function partitionForDuplication<TChange extends TimelineChange>(
+    original: readonly TChange[],
+    startBeat: number,
+    endBeat: number,
+    durationBeats: number
+): DuplicationPartition<TChange> {
+    const keptBeforeEnd: TChange[] = [];
+    const interiorSource: TChange[] = [];
+    const shiftedAfterEnd: TChange[] = [];
+    let shiftedHasChanges = false;
+
+    for (const change of original) {
+        if (isBeforeInsertPoint(change.beat, endBeat)) {
+            keptBeforeEnd.push(change);
+            if (change.beat > startBeat) {
+                interiorSource.push(change);
+            }
+            continue;
+        }
+
+        const shiftedBeat = change.beat + durationBeats;
+        if (!isFiniteNonNegative(shiftedBeat)) {
+            return { status: 'invalid' };
+        }
+        if (shiftedBeat !== change.beat) {
+            shiftedHasChanges = true;
+            shiftedAfterEnd.push({ ...change, beat: shiftedBeat });
+        } else {
+            shiftedAfterEnd.push(change);
+        }
+    }
+
+    return { status: 'valid', keptBeforeEnd, interiorSource, shiftedAfterEnd, shiftedHasChanges };
+}
+
+function copyDuplicatedInteriorChanges<TChange extends TimelineChange>(
+    interiorSource: readonly TChange[],
+    durationBeats: number,
+    copyChange: (beat: number, source: TChange) => TChange
+): TChange[] | null {
+    const copiedInterior: TChange[] = [];
+    for (const change of interiorSource.toSorted((left, right) => left.beat - right.beat)) {
+        const copiedBeat = change.beat + durationBeats;
+        if (!isFiniteNonNegative(copiedBeat)) {
+            return null;
+        }
+        copiedInterior.push(copyChange(copiedBeat, change));
+    }
+    return copiedInterior;
+}
+
+function resolveDuplicateStartTempoState(
+    original: readonly TempoChange[],
+    startBeat: number,
+    leadTempo: number
+): { tempo: number; curve: TempoChange['curve'] } {
+    const governingAtStart = lastChangeAtOrBefore(original, startBeat);
+    if (!governingAtStart) {
+        return { tempo: leadTempo, curve: 'instant' };
+    }
+    const targetAfterStart = findFirstChangeAfter(original, startBeat);
+    if (governingAtStart.curve === 'linear' && targetAfterStart && targetAfterStart.tempo !== governingAtStart.tempo) {
+        return {
+            tempo: readRampValueAt({ ramping: governingAtStart, target: targetAfterStart }, startBeat),
+            curve: 'linear',
+        };
+    }
+    return { tempo: governingAtStart.tempo, curve: 'instant' };
+}
+
+function resolveDuplicateEndTempoArrival(
+    original: readonly TempoChange[],
+    keptBeforeEnd: readonly TempoChange[],
+    endBeat: number,
+    leadTempo: number
+): { nonFlatRampIntoEnd: Ramp | null; arrivingAtEnd: number } {
+    const rampIntoEnd = findRampInto(original, (beat) => isBeforeInsertPoint(beat, endBeat));
+    if (rampIntoEnd && rampIntoEnd.ramping.tempo !== rampIntoEnd.target.tempo) {
+        return {
+            nonFlatRampIntoEnd: rampIntoEnd,
+            arrivingAtEnd: readRampValueAt(rampIntoEnd, endBeat),
+        };
+    }
+    const arrivingAtEnd = lastChangeAtOrBefore(keptBeforeEnd, endBeat)?.tempo ?? leadTempo;
+    return { nonFlatRampIntoEnd: null, arrivingAtEnd };
+}
+
+function buildDuplicateTempoBoundaryChanges(input: {
+    endBeat: number;
+    durationBeats: number;
+    startTempo: number;
+    startCurve: TempoChange['curve'];
+    arrivingAtEnd: number;
+    nonFlatRampIntoEnd: Ramp | null;
+}): { atEnd: TempoChange[]; atCopyEnd: TempoChange[] } {
+    const { endBeat, durationBeats, startTempo, startCurve, arrivingAtEnd, nonFlatRampIntoEnd } = input;
+    const atEnd: TempoChange[] = [];
+    if (nonFlatRampIntoEnd) {
+        if (startTempo !== arrivingAtEnd) {
+            atEnd.push(createTempoChange(endBeat, arrivingAtEnd, 'instant'));
+        }
+        atEnd.push(createTempoChange(endBeat, startTempo, startCurve));
+    } else if (startTempo !== arrivingAtEnd || startCurve === 'linear') {
+        atEnd.push(createTempoChange(endBeat, startTempo, startCurve));
+    }
+
+    const atCopyEnd: TempoChange[] = [];
+    if (nonFlatRampIntoEnd && nonFlatRampIntoEnd.target.beat > endBeat) {
+        atCopyEnd.push(createTempoChange(endBeat + durationBeats, arrivingAtEnd, 'linear'));
+    }
+    return { atEnd, atCopyEnd };
+}
+
+function prepareDuplicatedTempoChanges(
+    original: readonly TempoChange[],
+    operation: DuplicateTimelineMapTimeOperation
+): PreparedChanges<TempoChange> {
+    const first = firstChange(original);
+    if (!first) {
+        return { status: 'valid', hasChanges: false, changes: [] };
+    }
+
+    const { startBeat, endBeat } = operation;
+    const durationBeats = endBeat - startBeat;
+    const partitioned = partitionForDuplication(original, startBeat, endBeat, durationBeats);
+    if (partitioned.status === 'invalid') {
+        return { status: 'invalid' };
+    }
+
+    const { keptBeforeEnd, interiorSource, shiftedAfterEnd, shiftedHasChanges } = partitioned;
+    const { tempo: startTempo, curve: startCurve } = resolveDuplicateStartTempoState(original, startBeat, first.tempo);
+    const { nonFlatRampIntoEnd, arrivingAtEnd } = resolveDuplicateEndTempoArrival(
+        original,
+        keptBeforeEnd,
+        endBeat,
+        first.tempo
+    );
+    const { atEnd, atCopyEnd } = buildDuplicateTempoBoundaryChanges({
+        endBeat,
+        durationBeats,
+        startTempo,
+        startCurve,
+        arrivingAtEnd,
+        nonFlatRampIntoEnd,
+    });
+    const copiedInterior = copyDuplicatedInteriorChanges(interiorSource, durationBeats, (beat, change) =>
+        createTempoChange(beat, change.tempo, change.curve)
+    );
+    if (!copiedInterior) {
+        return { status: 'invalid' };
+    }
+
+    const hasChanges = shiftedHasChanges || atEnd.length > 0 || copiedInterior.length > 0 || atCopyEnd.length > 0;
+    if (!hasChanges) {
+        return { status: 'valid', hasChanges: false, changes: [...original] };
+    }
+    return {
+        status: 'valid',
+        hasChanges: true,
+        changes: [...keptBeforeEnd, ...atEnd, ...copiedInterior, ...atCopyEnd, ...shiftedAfterEnd],
+    };
+}
+
+function hasSameMeterPhase(
+    changeA: TimeSignatureChange,
+    beatA: number,
+    changeB: TimeSignatureChange,
+    beatB: number
+): boolean {
+    const barBeats = meterBarBeats(changeA);
+    const diffBars = (beatB - changeB.beat - (beatA - changeA.beat)) / barBeats;
+    return Math.abs(diffBars - Math.round(diffBars)) * barBeats <= BEAT_EPSILON;
+}
+
+function hasValidMeterOverflowAfterStart(
+    original: readonly TimeSignatureChange[],
+    startBeat: number,
+    durationBeats: number
+): boolean {
+    return original.every((change) => change.beat <= startBeat || isFiniteNonNegative(change.beat + durationBeats));
+}
+
+function buildDuplicateMeterEndChanges(
+    original: readonly TimeSignatureChange[],
+    keptBeforeEnd: readonly TimeSignatureChange[],
+    startBeat: number,
+    endBeat: number
+): TimeSignatureChange[] {
+    const implied = readImpliedTimeSignature();
+    const governingAtStart = lastChangeAtOrBefore(original, startBeat) ?? implied;
+    const governingBeforeEnd = lastChangeAtOrBefore(keptBeforeEnd, endBeat) ?? implied;
+    const matchesMeterAndPhase =
+        governingAtStart.numerator === governingBeforeEnd.numerator &&
+        governingAtStart.denominator === governingBeforeEnd.denominator &&
+        hasSameMeterPhase(governingAtStart, startBeat, governingBeforeEnd, endBeat);
+    if (matchesMeterAndPhase) {
+        return [];
+    }
+    return [createTimeSignatureChange(endBeat, governingAtStart.numerator, governingAtStart.denominator)];
+}
+
+function prepareDuplicatedTimeSignatureChanges(
+    original: readonly TimeSignatureChange[],
+    operation: DuplicateTimelineMapTimeOperation
+): PreparedChanges<TimeSignatureChange> {
+    const { startBeat, endBeat } = operation;
+    const durationBeats = endBeat - startBeat;
+    if (!hasValidMeterOverflowAfterStart(original, startBeat, durationBeats)) {
+        return { status: 'invalid' };
+    }
+
+    const hasChangeInside = original.some((change) => change.beat >= startBeat && change.beat < endBeat);
+    if (!hasChangeInside) {
+        return prepareInsertedChanges(
+            original,
+            { type: 'insert', atBeat: endBeat, durationBeats },
+            carryTimeSignatureAcrossInsertion
+        );
+    }
+
+    const partitioned = partitionForDuplication(original, startBeat, endBeat, durationBeats);
+    if (partitioned.status === 'invalid') {
+        return { status: 'invalid' };
+    }
+
+    const { keptBeforeEnd, interiorSource, shiftedAfterEnd, shiftedHasChanges } = partitioned;
+    const atEnd = buildDuplicateMeterEndChanges(original, keptBeforeEnd, startBeat, endBeat);
+    const copiedInterior = copyDuplicatedInteriorChanges(interiorSource, durationBeats, (beat, change) =>
+        createTimeSignatureChange(beat, change.numerator, change.denominator)
+    );
+    if (!copiedInterior) {
+        return { status: 'invalid' };
+    }
+
+    const hasChanges = shiftedHasChanges || atEnd.length > 0 || copiedInterior.length > 0;
+    if (!hasChanges) {
+        return { status: 'valid', hasChanges: false, changes: [...original] };
+    }
+    return {
+        status: 'valid',
+        hasChanges: true,
+        changes: [...keptBeforeEnd, ...atEnd, ...copiedInterior, ...shiftedAfterEnd],
+    };
+}
+
 function prepareChanges<TChange extends TimelineChange>(
     changes: readonly TChange[],
     operation: TimelineMapTimeOperation,
@@ -638,6 +926,9 @@ function prepareChanges<TChange extends TimelineChange>(
 ): PreparedChanges<TChange> {
     if (operation.type === 'insert') {
         return prepareInsertedChanges(changes, operation, carryAcross.insertion);
+    }
+    if (operation.type === 'duplicate') {
+        return carryAcross.duplication(changes, operation);
     }
     return prepareDeletedChanges(changes, operation, carryAcross.deletion);
 }
@@ -657,6 +948,7 @@ function prepareTimelineMapStates(operation: TimelineMapTimeOperation): Prepared
     const preparedTempoChanges = prepareChanges(tempoState.changes, operation, {
         deletion: carryTempoAcrossDeletion,
         insertion: carryTempoAcrossInsertion,
+        duplication: prepareDuplicatedTempoChanges,
     });
     if (preparedTempoChanges.status === 'invalid') {
         return { status: 'rejected' };
@@ -665,6 +957,7 @@ function prepareTimelineMapStates(operation: TimelineMapTimeOperation): Prepared
     const preparedTimeSignatureChanges = prepareChanges(timeSignatureState.changes, operation, {
         deletion: carryTimeSignatureAcrossDeletion,
         insertion: carryTimeSignatureAcrossInsertion,
+        duplication: prepareDuplicatedTimeSignatureChanges,
     });
     if (preparedTimeSignatureChanges.status === 'invalid') {
         return { status: 'rejected' };

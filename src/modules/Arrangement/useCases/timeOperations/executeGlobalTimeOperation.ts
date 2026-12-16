@@ -1604,7 +1604,7 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
 
     const ownerOperation = toOwnerTimeOperation(validatedInput.operation);
     const transportPreparation = deps.prepareTimelineMapTimeOperation({
-        operation: ownerOperation,
+        operation: validatedInput.operation,
     });
     if (transportPreparation.status !== 'ready') {
         return rejectResult();
