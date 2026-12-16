@@ -27,6 +27,7 @@ import {
     isSampleName,
     publishDownload,
     readExistingManifest,
+    preserveAuthoredZones,
     pinnedDirectFiles,
     hasCompleteRecordedFiles,
     recordedFiles,
@@ -161,8 +162,9 @@ function buildKeyRanges(sortedMidis: number[], [rangeMin, rangeMax]: [number, nu
         const next = sortedMidis[i + 1];
         return {
             midi,
-            loKey: prev !== undefined ? Math.round((prev + midi) / 2) + 1 : Math.min(rangeMin, midi),
-            hiKey: next !== undefined ? Math.round((midi + next) / 2) : Math.max(rangeMax, midi),
+            loKey:
+                prev !== undefined ? Math.min(Math.round((prev + midi) / 2), midi - 1) + 1 : Math.min(rangeMin, midi),
+            hiKey: next !== undefined ? Math.min(Math.round((midi + next) / 2), next - 1) : Math.max(rangeMax, midi),
         };
     });
 }
@@ -182,8 +184,8 @@ function velLayers(dynamics: string[]) {
     const n = sorted.length;
     return sorted.map((d, i) => ({
         dynamic: d,
-        loVel: Math.round((i / n) * 127),
-        hiVel: i < n - 1 ? Math.round(((i + 1) / n) * 127) - 1 : 127,
+        loVel: n === 128 ? i : Math.round((i / n) * 127),
+        hiVel: n === 128 ? i : i < n - 1 ? Math.round(((i + 1) / n) * 127) - 1 : 127,
     }));
 }
 
@@ -527,17 +529,22 @@ async function main(reader: ReturnType<typeof createLevainBlobReader>) {
                     continue;
                 }
             }
-            const result = await processArt({
-                blobs,
-                readBlob: reader.readBlob,
-                files,
-                outDir,
-                vscoPath: art.vscoPath,
-                artType: art.artType,
-                artId: art.artId,
-                loopMode: art.loopMode,
-                keyRange,
-            }).finally(reader.close);
+            let result;
+            try {
+                result = await processArt({
+                    blobs,
+                    readBlob: reader.readBlob,
+                    files,
+                    outDir,
+                    vscoPath: art.vscoPath,
+                    artType: art.artType,
+                    artId: art.artId,
+                    loopMode: art.loopMode,
+                    keyRange,
+                });
+            } finally {
+                await reader.close();
+            }
 
             if (!result) {
                 incomplete = true;
@@ -548,7 +555,7 @@ async function main(reader: ReturnType<typeof createLevainBlobReader>) {
             }
             changed = true;
             if (existing) {
-                resultArts[index] = { ...existing, ...result };
+                resultArts[index] = { ...existing, ...result, zones: preserveAuthoredZones(existing, result.zones) };
             } else {
                 resultArts.push(result);
             }

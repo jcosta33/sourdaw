@@ -104,6 +104,51 @@ export function recordedFiles(entry: ExistingArticulation): Set<string> {
     return files;
 }
 
+export function preserveAuthoredZones<
+    T extends {
+        file: string;
+        loKey: number;
+        hiKey: number;
+        loVel: number;
+        hiVel: number;
+        rrPos: number;
+        rrLen: number;
+    },
+>(entry: ExistingArticulation, zones: T[]): T[] {
+    const recorded = new Map<string, object>();
+    if (Array.isArray(entry.zones)) {
+        const prior: unknown[] = entry.zones;
+        for (const zone of prior) {
+            if (
+                zone !== null &&
+                typeof zone === 'object' &&
+                'file' in zone &&
+                typeof zone.file === 'string' &&
+                !recorded.has(zone.file)
+            ) {
+                recorded.set(zone.file, zone);
+            }
+        }
+    }
+    return zones.map((zone) => {
+        const authored = recorded.get(zone.file);
+        if (!authored) {
+            return zone;
+        }
+        return {
+            ...zone,
+            ...authored,
+            file: zone.file,
+            loKey: zone.loKey,
+            hiKey: zone.hiKey,
+            loVel: zone.loVel,
+            hiVel: zone.hiVel,
+            rrPos: zone.rrPos,
+            rrLen: zone.rrLen,
+        };
+    });
+}
+
 export async function readExistingManifest(
     manifestPath: string,
     id: string

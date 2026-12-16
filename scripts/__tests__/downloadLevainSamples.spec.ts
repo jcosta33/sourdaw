@@ -242,7 +242,7 @@ it('rebuilds duplicate recorded zones from the complete listing', () => {
     for (const name of recoveryFiles) {
         writeFileSync(join(output, name), pinnedSample(name));
     }
-    const zones = recoveryFiles.concat(recoveryFiles[0]).map((file) => ({ file }));
+    const zones = recoveryFiles.concat(pinnedFile).map((file) => ({ file }));
     writeFileSync(join(output, 'manifest.json'), JSON.stringify({ articulations: [{ type: 'spiccato', zones }] }));
     const result = run('download-levain-samples-direct.ts', cwd, preload, '1');
     expect(result.status, result.stderr).toBe(0);
@@ -338,7 +338,29 @@ it.each(['fresh', 'legacy', 'interrupted'])(
                 JSON.stringify({
                     micPositions: ['close', 'room'],
                     legatoTransitions: [{ mode: 'custom' }],
-                    articulations: [{ type: 'spiccato', id: 7, zones: cached.map((file) => ({ file })) }],
+                    articulations: [
+                        {
+                            type: 'spiccato',
+                            id: 7,
+                            zones: cached.map((file) =>
+                                file === 'LLVln_spic_C4_v1_rr1.wav'
+                                    ? {
+                                          file,
+                                          rootNote: 60.25,
+                                          gainDb: 3.5,
+                                          micId: 1,
+                                          loopMode: 'forward',
+                                          loKey: 1,
+                                          hiKey: 2,
+                                          loVel: 4,
+                                          hiVel: 4,
+                                          rrPos: 9,
+                                          rrLen: 9,
+                                      }
+                                    : { file }
+                            ),
+                        },
+                    ],
                 })
             );
         }
@@ -363,6 +385,15 @@ it.each(['fresh', 'legacy', 'interrupted'])(
             new Set(recoveryFiles)
         );
         expect(manifest.articulations[0].zones).toHaveLength(60);
+        const authored = manifest.articulations[0].zones.find(
+            (zone: { file: string }) => zone.file === 'LLVln_spic_C4_v1_rr1.wav'
+        );
+        expect(authored).toMatchObject(
+            scenario === 'legacy'
+                ? { rootNote: 60.25, gainDb: 3.5, micId: 1, loopMode: 'forward', rrPos: 0, rrLen: 2 }
+                : { rootNote: 60, gainDb: 0, micId: 0, loopMode: 'none', rrPos: 0, rrLen: 2 }
+        );
+
         for (const zone of manifest.articulations[0].zones) {
             expect(zone.loKey).toBeLessThanOrEqual(zone.rootNote);
             expect(zone.hiKey).toBeGreaterThanOrEqual(zone.rootNote);
@@ -423,4 +454,59 @@ it.each([
         }
         expect(next).toBe(128);
     }
+});
+
+it('assigns 128 velocity layers once and rejects 129 before sample reads', async () => {
+    const { cwd } = fixture();
+    const blobs = new Map<string, string>();
+    const files = Array.from({ length: 129 }, (_, index) => `Test_C4_v${index + 1}.wav`);
+    for (const name of files) {
+        writeFileSync(join(cwd, name), wav);
+        blobs.set(`Synthetic/${name}`, gitObjectSha('blob', wav));
+    }
+    const readBlob = vi.fn().mockRejectedValue(new Error('Unexpected download'));
+    const keyRange: [number, number] = [55, 103];
+    const args = {
+        blobs,
+        readBlob,
+        vscoPath: 'Synthetic',
+        artType: 'spiccato',
+        artId: 7,
+        loopMode: 'none',
+        keyRange,
+        outDir: cwd,
+    };
+    const result = await processArt({ ...args, files: files.slice(0, 128) });
+    expect(result?.zones.map((zone) => [zone.loVel, zone.hiVel])).toEqual(
+        Array.from({ length: 128 }, (_, index) => [index, index])
+    );
+    await expect(processArt({ ...args, files })).rejects.toThrow('More velocity layers');
+    expect(readBlob).not.toHaveBeenCalled();
+});
+
+it('assigns adjacent sample roots to non-overlapping key ranges', async () => {
+    const { cwd } = fixture();
+    const files = ['Test_C4_v1.wav', 'Test_C#4_v1.wav'];
+    const blobs = new Map<string, string>();
+    for (const name of files) {
+        writeFileSync(join(cwd, name), wav);
+        blobs.set(`Synthetic/${name}`, gitObjectSha('blob', wav));
+    }
+    const result = await processArt({
+        blobs,
+        files,
+        vscoPath: 'Synthetic',
+        artType: 'spiccato',
+        artId: 7,
+        loopMode: 'none',
+        keyRange: [55, 103],
+        outDir: cwd,
+        readBlob: async () => {
+            throw new Error('Unexpected download');
+        },
+    });
+    expect(result?.zones.map((zone) => [zone.rootNote, zone.loKey, zone.hiKey])).toEqual([
+        [60, 55, 60],
+        [61, 61, 103],
+    ]);
 });
