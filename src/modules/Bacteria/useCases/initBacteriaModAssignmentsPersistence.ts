@@ -61,7 +61,12 @@ type PersistenceRuntimeState = {
     inFlightDevices: Set<string>;
     pendingCommitDevices: Set<string>;
     isDisposed: () => boolean;
+    scheduleCommit: (deviceId: string) => void;
     episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>;
+};
+
+type CommitStepContext = {
+    lastStepRoot: ReturnType<typeof captureProjectRootIdentity>;
 };
 
 function resolveWriteFlags(
@@ -136,11 +141,11 @@ function resolveSkippedStep(input: {
     concurrentRetries: number;
 }): { continueLoop: boolean; nextConcurrentRetries: number } {
     const { deviceId, runtime, beforeRoot, beforeDeviceState, concurrentRetries } = input;
+    if (runtime.pendingCommitDevices.has(deviceId)) {
+        return { continueLoop: true, nextConcurrentRetries: 0 };
+    }
     if (captureProjectRootIdentity() !== beforeRoot) {
         return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
-    }
-    if (runtime.pendingCommitDevices.has(deviceId)) {
-        return { continueLoop: true, nextConcurrentRetries: concurrentRetries };
     }
     const concurrentStateChanged = !valuesEqual(findProjectDeviceState(deviceId), beforeDeviceState);
     if (concurrentStateChanged && isDeviceInProject(deviceId) && concurrentRetries < MAX_CONCURRENT_STATE_RETRIES) {
@@ -152,7 +157,8 @@ function resolveSkippedStep(input: {
 async function runSingleDeviceCommitStep(
     deviceId: string,
     runtime: PersistenceRuntimeState,
-    concurrentRetries: number
+    concurrentRetries: number,
+    stepContext: CommitStepContext
 ): Promise<{ continueLoop: boolean; nextConcurrentRetries: number }> {
     runtime.pendingCommitDevices.delete(deviceId);
     const latest = bacteriaStore.value?.[deviceId];
@@ -165,6 +171,7 @@ async function runSingleDeviceCommitStep(
     }
 
     const beforeRoot = captureProjectRootIdentity();
+    stepContext.lastStepRoot = beforeRoot;
     const beforeDeviceState = findProjectDeviceState(deviceId);
     const committedModAssignments = latest.patch.modAssignments;
     const committedSnapshots = latest.patch.snapshots;
@@ -185,6 +192,9 @@ async function runSingleDeviceCommitStep(
     }
 
     if (outcome === 'refused') {
+        if (runtime.pendingCommitDevices.has(deviceId)) {
+            return { continueLoop: true, nextConcurrentRetries: 0 };
+        }
         return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
     }
 
@@ -199,10 +209,11 @@ async function runSingleDeviceCommitStep(
 
 async function runDeviceCommitQueue(deviceId: string, runtime: PersistenceRuntimeState): Promise<void> {
     runtime.inFlightDevices.add(deviceId);
+    const stepContext: CommitStepContext = { lastStepRoot: captureProjectRootIdentity() };
     try {
         let concurrentRetries = 0;
         while (!runtime.isDisposed()) {
-            const step = await runSingleDeviceCommitStep(deviceId, runtime, concurrentRetries);
+            const step = await runSingleDeviceCommitStep(deviceId, runtime, concurrentRetries, stepContext);
             concurrentRetries = step.nextConcurrentRetries;
             if (!step.continueLoop) {
                 break;
@@ -211,12 +222,19 @@ async function runDeviceCommitQueue(deviceId: string, runtime: PersistenceRuntim
     } catch (error) {
         if (!runtime.isDisposed()) {
             logger.error('Failed to persist Bacteria device state', error);
-            const message = error instanceof Error ? error.message : 'Failed to save Bacteria device state.';
-            notifyUser(message, 'error');
+            if (captureProjectRootIdentity() === stepContext.lastStepRoot) {
+                const message = error instanceof Error ? error.message : 'Failed to save Bacteria device state.';
+                notifyUser(message, 'error');
+            }
         }
     } finally {
         runtime.inFlightDevices.delete(deviceId);
-        runtime.pendingCommitDevices.delete(deviceId);
+        if (!runtime.isDisposed() && runtime.pendingCommitDevices.has(deviceId)) {
+            runtime.pendingCommitDevices.delete(deviceId);
+            runtime.scheduleCommit(deviceId);
+        } else {
+            runtime.pendingCommitDevices.delete(deviceId);
+        }
     }
 }
 
@@ -314,6 +332,7 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
         inFlightDevices: new Set<string>(),
         pendingCommitDevices: new Set<string>(),
         isDisposed,
+        scheduleCommit: (deviceId) => scheduleCommit(deviceId),
         episodes: createUserAppActionRefusalEpisodes({
             onAdmitted: (deviceId) => {
                 if (isDisposed()) {

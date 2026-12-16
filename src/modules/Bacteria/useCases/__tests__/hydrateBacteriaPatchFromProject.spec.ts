@@ -17,7 +17,9 @@ import {
     loadBacteriaPatch,
     setBacteriaParam,
     setBacteriaUiLevel,
+    updateBacteriaMeters,
 } from '../../stores/bacteriaStore';
+import { captureBacteriaSnapshot } from '../bacteriaParamBridge/captureBacteriaSnapshot';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
 
 // The routing push (#4756) resolves its write target and its engine door
@@ -382,5 +384,47 @@ describe('hydrateBacteriaPatchFromProject', () => {
         hydrateBacteriaPatchFromProject(DEVICE_ID);
 
         expect(isBacteriaPatchHydrated(DEVICE_ID)).toBe(true);
+    });
+
+    it('marks a store-absent default device as hydrated so pre-rAF knob edits survive captureBacteriaSnapshot', () => {
+        seedProjectDevice({ mix: DEFAULT_PATCH.mix }, 'bacteria');
+        expect(bacteriaStore.value).toEqual({});
+        mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({
+            status: 'eligible',
+            trackId: TRACK_ID,
+            deviceId: DEVICE_ID,
+        });
+
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(isBacteriaPatchHydrated(DEVICE_ID)).toBe(true);
+
+        setBacteriaParam(DEVICE_ID, 'mix', 0.25);
+        captureBacteriaSnapshot(DEVICE_ID, 0);
+
+        expect(getBacteriaState(DEVICE_ID).patch.mix).toBe(0.25);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots[0]?.paramValues.mix).toBe(0.25);
+    });
+
+    it('keeps a clean default device hydrated across another device meter ticks before pre-rAF edit and capture', () => {
+        const OTHER_DEVICE = 'bacteria-other';
+        updateBacteriaMeters(OTHER_DEVICE, -18, -18);
+        seedProjectDevice({ mix: DEFAULT_PATCH.mix }, 'bacteria');
+        mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({
+            status: 'eligible',
+            trackId: TRACK_ID,
+            deviceId: DEVICE_ID,
+        });
+
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(isBacteriaPatchHydrated(DEVICE_ID)).toBe(true);
+
+        updateBacteriaMeters(OTHER_DEVICE, -12, -12);
+        expect(isBacteriaPatchHydrated(DEVICE_ID)).toBe(true);
+
+        setBacteriaParam(DEVICE_ID, 'mix', 0.25);
+        captureBacteriaSnapshot(DEVICE_ID, 0);
+
+        expect(getBacteriaState(DEVICE_ID).patch.mix).toBe(0.25);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots[0]?.paramValues.mix).toBe(0.25);
     });
 });

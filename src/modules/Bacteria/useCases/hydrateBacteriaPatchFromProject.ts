@@ -15,7 +15,6 @@ import {
 } from '../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState, snapshotsEqual } from '../models/BacteriaSnapshotsState';
 import {
-    bacteriaStore,
     getBacteriaState,
     getHydratedBacteriaDeviceState,
     isBacteriaPatchHydrated,
@@ -307,7 +306,7 @@ function projectDevicePatch({
 
 /**
  * Hydrate the Bacteria session store from the device's persisted
- * `parameterValues` and its modulation-routing `deviceState` chunk (#3673, #4756).
+ * `parameterValues` and its `modAssignments` / `snapshots` `deviceState` chunks (#3673, #4756).
  *
  * The panel store holds defaults until its own first write, so a project
  * loaded with nondefault parameters — and any later command, undo, or
@@ -360,10 +359,8 @@ export function hydrateBacteriaPatchFromProject(deviceId: string, factory?: Fact
     });
     if (patch !== current) {
         loadBacteriaPatch(deviceId, patch);
-        markBacteriaPatchHydrated(deviceId, device.deviceState);
-    } else if (deviceId in (bacteriaStore.value ?? {})) {
-        markBacteriaPatchHydrated(deviceId, device.deviceState);
     }
+    markBacteriaPatchHydrated(deviceId, device.deviceState);
     if (routingChanged) {
         pushBacteriaModAssignmentsToEngine(deviceId, patch.modAssignments);
     }

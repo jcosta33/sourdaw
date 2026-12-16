@@ -40,19 +40,22 @@ export const bacteriaStore = createStore<BacteriaInstances>({ initialData: {} })
 
 const hydratedProjectDevices = new Set<string>();
 const hydratedDeviceStates = new Map<string, unknown>();
+let previousInstanceKeys = new Set<string>(Object.keys(bacteriaStore.value ?? {}));
 
 bacteriaStore.subscribe((instances) => {
-    if (!instances) {
+    if (!instances || Object.keys(instances).length === 0) {
         hydratedProjectDevices.clear();
         hydratedDeviceStates.clear();
+        previousInstanceKeys.clear();
         return;
     }
-    for (const deviceId of hydratedProjectDevices) {
+    for (const deviceId of previousInstanceKeys) {
         if (!(deviceId in instances)) {
             hydratedProjectDevices.delete(deviceId);
             hydratedDeviceStates.delete(deviceId);
         }
     }
+    previousInstanceKeys = new Set(Object.keys(instances));
 });
 
 /**

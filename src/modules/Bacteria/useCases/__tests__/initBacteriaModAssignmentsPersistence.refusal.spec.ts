@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
@@ -401,7 +401,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         const commit1Gate = Promise.withResolvers<void>();
         let waitCallCount = 0;
 
-        configureAutomergeStoragePort({
+        automergeStorage.configureAutomergeStoragePort({
             getDoc: () => undefined,
             getSemanticMessage: () => undefined,
             hasDoc: () => false,
@@ -439,7 +439,95 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
             });
         } finally {
             commit1Gate.resolve();
-            configureAutomergeStoragePort(null);
+            automergeStorage.configureAutomergeStoragePort(null);
+        }
+    });
+
+    it('runs a queued incoming-project commit after an outgoing-project commit is skipped across a root switch with reused deviceId', async () => {
+        const commit1Entered = Promise.withResolvers<void>();
+        const commit1Gate = Promise.withResolvers<void>();
+        let waitCallCount = 0;
+        const waitSpy = vi.spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction').mockImplementation(() => {
+            waitCallCount += 1;
+            if (waitCallCount === 1) {
+                commit1Entered.resolve();
+                return commit1Gate.promise;
+            }
+            return Promise.resolve();
+        });
+
+        try {
+            unlock();
+            setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35 });
+            await commit1Entered.promise;
+
+            // Switch project root while Project 1's commit is suspended before shouldExecute,
+            // then edit the reused deviceId in Project 2 so it queues in pendingCommitDevices.
+            resetCrdtProjectAuthority('Project-2');
+            bacteriaStore.set({});
+            trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
+            setBacteriaModAssignments(DEVICE_ID, []);
+            setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.77 });
+
+            commit1Gate.resolve();
+
+            await vi.waitFor(() => {
+                expect(documentSnapshots()).toEqual(expectedSnapshotsWithCornerA({ mix: 0.77 }));
+            });
+            expect(waitCallCount).toBe(2);
+        } finally {
+            commit1Gate.resolve();
+            waitSpy.mockRestore();
+        }
+    });
+
+    it('runs a queued incoming-project commit and suppresses outgoing error notification when an outgoing commit rejects across a root switch', async () => {
+        const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        const commit1Entered = Promise.withResolvers<void>();
+        const commit1Gate = Promise.withResolvers<void>();
+        const arrangementHandlers = getArrangementHandlers();
+
+        try {
+            unlock();
+            clearHandlerRegistry();
+            registerHandlerMap({
+                ...arrangementHandlers,
+                setDeviceState: {
+                    ...arrangementHandlers.setDeviceState,
+                    execute: async () => {
+                        commit1Entered.resolve();
+                        await commit1Gate.promise;
+                        throw new Error('Outgoing failure');
+                    },
+                },
+            });
+
+            setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35 });
+            await commit1Entered.promise;
+
+            resetCrdtProjectAuthority('Project-2');
+            bacteriaStore.set({});
+            trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
+            setBacteriaModAssignments(DEVICE_ID, []);
+            setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.88 });
+
+            clearHandlerRegistry();
+            registerHandlerMap(arrangementHandlers);
+            commit1Gate.resolve();
+
+            await vi.waitFor(() => {
+                expect(documentSnapshots()).toEqual(expectedSnapshotsWithCornerA({ mix: 0.88 }));
+            });
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('Failed to persist Bacteria device state'),
+                expect.any(Error)
+            );
+            expect(notifyUser).not.toHaveBeenCalled();
+        } finally {
+            commit1Gate.resolve();
+            clearHandlerRegistry();
+            registerHandlerMap(arrangementHandlers);
+            errorSpy.mockRestore();
         }
     });
 });
