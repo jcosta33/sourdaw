@@ -32,6 +32,8 @@ import { sidechainStore } from '#/modules/Routing/stores';
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { ensureTrackStrips } from '../ensureTrackStrips';
 
+type EmitDeviceRemoved = Parameters<typeof configureAudioDeviceRuntimeSink>[0]['emitDeviceRemoved'];
+
 fillAudioEngineToken();
 const audioEngine = readAudioEngine();
 
@@ -41,7 +43,7 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
     const originalContextProperties = Object.getOwnPropertyDescriptors(audioEngine.context);
     let edges: Map<object, Set<unknown>>;
     let platform: ReturnType<typeof createMockAudioContext>;
-    let emitDeviceRemoved: ReturnType<typeof vi.fn>;
+    let emitDeviceRemoved: ReturnType<typeof vi.fn<EmitDeviceRemoved>>;
 
     function installTracks(tracks: Track[]): void {
         restoreTrackSnapshot({ tracks, selectedTrackId: null });
@@ -105,7 +107,7 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
 
     beforeEach(() => {
         fillAudioEngineToken();
-        emitDeviceRemoved = vi.fn();
+        emitDeviceRemoved = vi.fn<EmitDeviceRemoved>();
         configureAudioDeviceRuntimeSink({
             ...createNoopAudioDeviceRuntimeSink(),
             emitDeviceRemoved,
@@ -168,9 +170,9 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
             id: 'audio-lazy',
             name: 'Audio',
             kind: 'audio',
-            gain: 0.65,
             withoutDefaultDevice: true,
         });
+        audioTrack.gain = 0.65;
         audioTrack.muted = true;
         audioTrack.pan = -25;
 
@@ -178,8 +180,8 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
             id: 'midi-lazy',
             name: 'MIDI',
             kind: 'midi',
-            gain: 0.55,
         });
+        midiTrack.gain = 0.55;
         midiTrack.pan = 35;
 
         installTracks([audioTrack, midiTrack]);
@@ -216,9 +218,9 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
             id: 'source-lazy',
             name: 'Source',
             kind: 'audio',
-            outputId: bus.id,
             withoutDefaultDevice: true,
         });
+        source.outputId = bus.id;
         source.devices = [
             {
                 id: 'source-eq',
@@ -267,17 +269,17 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
             name: 'Pad 1',
             kind: 'audio',
             parentId: toasterParent.id,
-            outputId: toasterParent.id,
             withoutDefaultDevice: true,
         });
+        padChild.outputId = toasterParent.id;
         const secondPadChild = createTrack({
             id: 'toaster-pad-1',
             name: 'Pad 2',
             kind: 'audio',
             parentId: toasterParent.id,
-            outputId: toasterParent.id,
             withoutDefaultDevice: true,
         });
+        secondPadChild.outputId = toasterParent.id;
 
         installTracks([toasterParent, padChild, secondPadChild]);
 
