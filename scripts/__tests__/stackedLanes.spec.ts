@@ -976,10 +976,10 @@ describe('ordinary merge stack synchronization', () => {
         const recorder = timingRecorder();
         const trace = gitTrace(recorder);
         try {
-            const pressure =
-                process.platform === 'linux'
-                    ? pressureCollector(boundedPressureRead, () => performance.now(), recorder.trace)
-                    : undefined;
+            let pressure: ReturnType<typeof pressureCollector> | undefined;
+            if (process.platform === 'linux') {
+                pressure = pressureCollector(boundedPressureRead, () => performance.now(), recorder.trace);
+            }
             const f = fixture(true, recorder, trace, pressure);
             recorder.phase('final-parent-start');
             f.git('checkout', 'agent/parent');
