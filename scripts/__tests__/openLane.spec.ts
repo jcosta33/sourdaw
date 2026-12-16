@@ -933,18 +933,37 @@ describe('lane open', () => {
             GIT_CONFIG_KEY_0: 'credential.helper',
             GIT_CONFIG_VALUE_0: '!false',
         };
+        const workspace = realpathSync(
+            mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'sourdaw-native-lane-'))
+        );
+        scratchRoots.push(workspace);
+        const lane = join(workspace, 'sourdaw');
         execFileSync(
             process.execPath,
-            [join(f.root, 'scripts', 'openLane.ts'), 'isolation', '--type', 'fix', '--model', 'gpt-6.1-terra'],
+            [
+                join(f.root, 'scripts', 'openLane.ts'),
+                'isolation',
+                '--type',
+                'feat',
+                '--model',
+                'gpt-6.1-terra',
+                '--path',
+                lane,
+            ],
             { cwd: f.root, env, encoding: 'utf8', stdio: 'pipe' }
         );
-        const lane = join(f.root, '.agents', 'worktrees', 'fix--isolation');
         expect(f.gitAt(lane, ['rev-parse', 'HEAD'])).toBe(f.git('rev-parse', 'main'));
         const record = f
             .git('worktree', 'list', '--porcelain')
             .split('\n\n')
             .find((entry) => entry.startsWith(`worktree ${lane}\n`));
-        expect(record).toContain('branch refs/heads/fix/isolation');
+        expect(record).toContain('branch refs/heads/feat/isolation');
+        expect(f.git('config', 'branch.feat/isolation.sourdaw-author-model')).toBe('gpt-6.1-terra');
+        expect(detectAuthorLane(lane)).toMatchObject({
+            worktreePath: lane,
+            primaryRoot: f.root,
+            branch: 'feat/isolation',
+        });
         expect(record).toContain('locked active:sourdaw-author');
         expect(f.gitAt(lane, ['config', 'user.name'])).toBe('hplovecraft208[bot]');
     });
