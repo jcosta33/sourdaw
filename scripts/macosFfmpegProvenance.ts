@@ -262,7 +262,10 @@ function compareMacosFfmpegSignatureTails(upstream: Buffer, packaged: Buffer): v
     if (source.signatureOffset !== target.signatureOffset) {
         throw new Error('signature offsets differ');
     }
-    signatureEnd(upstream, source.signatureOffset, source.signatureSize);
+    const sourceEnd = signatureEnd(upstream, source.signatureOffset, source.signatureSize);
+    if (upstream.subarray(sourceEnd).some((byte) => byte !== 0)) {
+        throw new Error('upstream signature padding is nonzero');
+    }
     const targetEnd = signatureEnd(packaged, target.signatureOffset, target.signatureSize);
     if (
         targetEnd > upstream.length ||

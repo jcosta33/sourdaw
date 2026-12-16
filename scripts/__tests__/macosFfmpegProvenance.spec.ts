@@ -59,6 +59,38 @@ describe('macOS FFmpeg provenance', () => {
         }
     });
 
+    it('rejects nonzero upstream padding beyond a shorter packaged allocation', () => {
+        const source = Buffer.alloc(0x160);
+        fixture().copy(source);
+        source.writeBigUInt64LE(0xe0n, 80);
+        source.writeUInt32LE(96, 116);
+        source.writeUInt32BE(88, 0x104);
+        source.writeUInt32BE(64, 0x11c);
+        const target = fixture();
+        const native = vi.mocked(execFileSync);
+        native.mockReset();
+        const positiveDirectory = mkdtempSync(join(tmpdir(), 'ffmpeg-proof-test-'));
+        try {
+            expect(verifyMacosFfmpegEquivalence(source, target, digest(source), positiveDirectory)).toBe(
+                digest(source)
+            );
+            expect(native).toHaveBeenCalledTimes(2);
+        } finally {
+            rmSync(positiveDirectory, { recursive: true, force: true });
+        }
+        source[0x15f] = 1;
+        native.mockReset();
+        const directory = mkdtempSync(join(tmpdir(), 'ffmpeg-proof-test-'));
+        try {
+            expect(() => verifyMacosFfmpegEquivalence(source, target, digest(source), directory)).toThrow(
+                'upstream signature padding is nonzero'
+            );
+            expect(native).not.toHaveBeenCalled();
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
     it('verifies exact snapshots and rejects transformed-file mutations', () => {
         const source = fixture();
         const target = Buffer.from(source);
