@@ -7,6 +7,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { saveProject } from '../saveProject/saveProject';
 
 import { commitProjectAuthority } from './committedProjectAuthority';
+import { retainedProjectTransition } from './retainedProjectTransition';
 import { unsavedClosedTakes } from './unsavedClosedTakes';
 
 export type CrdtProjectReplacementAttempt = (
@@ -68,6 +69,7 @@ export async function replaceCrdtProjectWithTransportStopped({
     function replaceAuthority(): void {
         unsavedClosedTakes.acknowledgeAll();
         commitProjectAuthority();
+        retainedProjectTransition.commitAuthority();
         // The outgoing project's carries end here, in the switch's own turn:
         // persisted instance ids return with the incoming project.
         settleProjectSwitchPluginTeardown('switched');
@@ -102,7 +104,7 @@ export async function replaceCrdtProjectWithTransportStopped({
             return { status: 'refused', reason: 'superseded' };
         }
         await settleClosedTakes();
-        resetAudioGraph();
+        retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
         await unloadPluginsBeforeProjectSwitch();
         if (!shouldContinue()) {
             return { status: 'refused', reason: 'superseded' };

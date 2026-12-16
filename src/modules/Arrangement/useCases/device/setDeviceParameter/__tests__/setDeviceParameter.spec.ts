@@ -100,6 +100,20 @@ describe('setDeviceParameter', () => {
         return track;
     }
 
+    function makeGrinderTrack(id: string): Track {
+        const track = createTrack({ id, name: id, kind: 'audio' });
+        track.devices = [
+            {
+                id: 'grinder-1',
+                name: 'Grinder',
+                type: 'grinder',
+                bypassed: false,
+                parameterValues: { channel: 1, engineMode: 0, gain: 5 },
+            },
+        ];
+        return track;
+    }
+
     function makeTrackWithoutDevices(id: string): Track {
         return createTrack({ id, name: id, kind: 'audio' });
     }
@@ -210,6 +224,43 @@ describe('setDeviceParameter', () => {
             expect(mocks.recordAutomationValue).not.toHaveBeenCalled();
         }
     );
+
+    it.each([
+        ['channel', 'write'],
+        ['channel', 'touch'],
+        ['channel', 'latch'],
+        ['engineMode', 'write'],
+        ['engineMode', 'touch'],
+        ['engineMode', 'latch'],
+    ] as const)('keeps Grinder %s manually writable without recording in %s mode', (paramId, automationMode) => {
+        const track = makeGrinderTrack('t1');
+        track.automationMode = automationMode;
+        setTrackState([track]);
+        mocks.transportStoreValue = { isPlaying: true };
+        mocks.captureGestureBeat.mockReturnValue(12);
+
+        expect(setDeviceParameter('grinder-1', paramId, 2)).toBe(true);
+
+        expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'grinder-1', paramId, 2);
+        expect(mocks.updateTrack).toHaveBeenCalledWith('t1', expect.any(Function));
+        const updater = mocks.updateTrack.mock.calls[0]![1];
+        expect(updater(track).devices[0]?.parameterValues[paramId]).toBe(2);
+        expect(mocks.recordAutomationValue).not.toHaveBeenCalled();
+    });
+
+    it.each(['write', 'touch', 'latch'] as const)('still records Grinder Gain in %s mode', (automationMode) => {
+        const track = makeGrinderTrack('t1');
+        track.automationMode = automationMode;
+        setTrackState([track]);
+        mocks.transportStoreValue = { isPlaying: true };
+        mocks.captureGestureBeat.mockReturnValue(12);
+
+        expect(setDeviceParameter('grinder-1', 'gain', 7)).toBe(true);
+
+        expect(mocks.recordAutomationValue).toHaveBeenCalledWith('t1', 'grinder-1:gain', 7, 12);
+        expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'grinder-1', 'gain', 7);
+        expect(mocks.updateTrack).toHaveBeenCalledWith('t1', expect.any(Function));
+    });
 
     it('updates parameter in store and engine', () => {
         setTrackState([makeTrack('t1')]);

@@ -34,6 +34,7 @@ import {
     fillCommandTrackDefaultsPort,
     fillProductionBriefAdmissionPort,
     fillUndoReplayPreparationPort,
+    fillUndoRecordingSettlementPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry } from '../../stores';
 import { undoStore } from '../../stores/undoStore';
@@ -239,6 +240,7 @@ describe('processing-only parameter policy', () => {
         vi.clearAllMocks();
         fillProductionBriefAdmissionPort();
         fillUndoReplayPreparationPort();
+        fillUndoRecordingSettlementPort();
         fillTransportRegisteredPorts();
         fillCommandProjectRevisionPort();
         fillCommandDeviceVersionsPort();

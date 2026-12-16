@@ -10,6 +10,8 @@ import {
     resetGrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
 
+import { expectFaultContinuity, expectMonoProcessing } from './effectContinuityHarness';
+
 // GlutenProcessor message handling (param latency-change reporting, init guards,
 // SAB metering) and process() guard/passthrough/fault paths. The existing
 // glutenProcessorWasmViews spec covers only the RT-1/RT-7 WASM-view growth.
@@ -67,10 +69,11 @@ class GlutenInstanceMock {
         }
         // Copy main input into the output windows so process() reads it back.
         const inLeft = new RealFloat32Array(memory.buffer, IN_LEFT_PTR, frames);
+        const inRight = new RealFloat32Array(memory.buffer, IN_RIGHT_PTR, frames);
         const outLeft = new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, frames);
         const outRight = new RealFloat32Array(memory.buffer, OUT_RIGHT_PTR, frames);
         outLeft.set(inLeft);
-        outRight.set(inLeft); // duplicate left to right
+        outRight.set(inRight);
         return OUT_LEFT_PTR;
     }
     get_latency_samples(): number {
@@ -362,13 +365,13 @@ describe('GlutenProcessor process paths', () => {
         expect(processCalls).toEqual([]);
     });
 
-    it('returns early when main input or output has fewer than 2 channels', async () => {
+    it('returns early when disconnected or missing stereo output', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         resetRecording();
 
-        // mono main input
-        proc.process([[new Float32Array(FRAMES).fill(0.5)]], [stereo(FRAMES, 0)]);
+        // disconnected input
+        proc.process([[]], [stereo(FRAMES, 0)]);
         expect(processCalls).toEqual([]);
 
         // mono output
@@ -454,6 +457,38 @@ describe('GlutenProcessor process paths', () => {
             proc.process([stereo(FRAMES, 0.5)], [stereo(FRAMES, 0)]);
         }
         expect(true).toBe(true);
+    });
+
+    it('processes a single connected channel as dual mono', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const left = new Float32Array(memory.buffer, IN_LEFT_PTR, 128);
+        const right = new Float32Array(memory.buffer, IN_RIGHT_PTR, 128);
+        const process = vi.spyOn(GlutenInstanceMock.prototype, 'process');
+        try {
+            expectMonoProcessing(proc, left, right);
+            expect(process).toHaveBeenCalledTimes(3);
+        } finally {
+            process.mockRestore();
+        }
+    });
+
+    it('keeps passing fresh dry blocks after one terminal fault without re-entering WASM', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const process = vi.spyOn(GlutenInstanceMock.prototype, 'process');
+        try {
+            expectFaultContinuity(proc, (enabled) => {
+                processShouldThrow = enabled;
+            });
+            expect(process).toHaveBeenCalledTimes(1);
+            const errors = vi
+                .mocked(proc.port.postMessage)
+                .mock.calls.filter(([message]) => (message as { type?: string }).type === 'error');
+            expect(errors).toHaveLength(1);
+        } finally {
+            process.mockRestore();
+        }
     });
 
     it('faults and passthrough-copies when instance.process throws, then stops processing', async () => {
