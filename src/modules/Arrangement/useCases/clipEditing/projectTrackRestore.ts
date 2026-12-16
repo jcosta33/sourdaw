@@ -19,7 +19,7 @@ function applyRestoredRows(options: {
     readonly automationLanes: readonly ClipAutomationLaneSnapshot[];
     readonly nextTrackIds: readonly string[];
     readonly liveClipIds: ReadonlySet<string>;
-}): Omit<ShiftedOwnerState, 'tracks'> {
+}): Pick<ShiftedOwnerState, 'clips' | 'lanes' | 'takeLanes'> {
     const { state, restored, automationLanes, nextTrackIds, liveClipIds } = options;
     let clips = state.clips;
     if (restored.track.clips.length > 0) {
@@ -27,7 +27,7 @@ function applyRestoredRows(options: {
     }
     const liveLaneIds = new Set(state.lanes.map((lane) => lane.id));
     const lanes = [...state.lanes, ...automationLanes.filter((lane) => !liveLaneIds.has(lane.id))];
-    const takeLanes = structuredClone(state.takeLanes);
+    const takeLanes = structuredClone([...state.takeLanes]);
     for (const lane of restored.takeLanes) {
         mergeTakeLane(takeLanes, lane, liveClipIds);
     }
@@ -38,9 +38,10 @@ function projectNullTracksRestore(options: {
     readonly action: RestoreTrackAction;
     readonly state: ShiftedOwnerState;
     readonly restored: DecodedRestoredTrackRows;
+    readonly automationLanes: readonly ClipAutomationLaneSnapshot[];
     readonly trackIds: readonly string[];
 }): ShiftedOwnerState | null {
-    const { action, state, restored, trackIds } = options;
+    const { action, state, restored, automationLanes, trackIds } = options;
     const presentTrackIds = new Set([...trackIds, ...state.clips.map((owner) => owner.owningTrackId)]);
     const occupiedClipIds = new Set(state.clips.map((owner) => owner.clip.id));
     if (
@@ -59,7 +60,7 @@ function projectNullTracksRestore(options: {
     const updated = applyRestoredRows({
         state,
         restored,
-        automationLanes: action.payload.automationLaneSnapshots,
+        automationLanes,
         nextTrackIds,
         liveClipIds: rowLiveClipIds,
     });
@@ -77,7 +78,7 @@ export function projectTrackRestore(
         return null;
     }
     if (!state.tracks) {
-        return projectNullTracksRestore({ action, state, restored, trackIds });
+        return projectNullTracksRestore({ action, state, restored, automationLanes, trackIds });
     }
     if (
         !restoreTrackMatchesState({

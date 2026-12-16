@@ -55,11 +55,8 @@ export function collectPlannedRemainingTracks(options: {
     return remainingTracks;
 }
 
-function shouldReconcileRemovedTrack(
-    action: AppAction,
-    projected: Track
-): action is Extract<AppAction, { type: 'removeTrack' }> {
-    if (action.type !== 'removeTrack' || action.payload.trackId === projected.id) {
+function shouldReconcileRemovedTrack(action: Extract<AppAction, { type: 'removeTrack' }>, projected: Track): boolean {
+    if (action.payload.trackId === projected.id) {
         return false;
     }
     return (
@@ -113,16 +110,18 @@ export function projectTrackThroughPriorBatchActions(
 ): Track {
     const projected = structuredClone(track);
     for (const [offset, action] of context.actions.slice(firstActionIndex, context.actionIndex).entries()) {
-        if (shouldReconcileRemovedTrack(action, projected)) {
-            reconcileProjectedTrackAfterRemoval(
-                projected,
-                action.payload.trackId,
-                { ...context, actionIndex: firstActionIndex + offset },
-                resolvePlannedTrack
-            );
+        if (action.type === 'removeTrack') {
+            if (shouldReconcileRemovedTrack(action, projected)) {
+                reconcileProjectedTrackAfterRemoval(
+                    projected,
+                    action.payload.trackId,
+                    { ...context, actionIndex: firstActionIndex + offset },
+                    resolvePlannedTrack
+                );
+            }
             continue;
         }
-        if (action.type === 'removeTrack' || targetsAnotherTrack(action, projected.id)) {
+        if (targetsAnotherTrack(action, projected.id)) {
             continue;
         }
         const devices = projectDeviceChainAction(

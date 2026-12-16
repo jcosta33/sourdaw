@@ -69,7 +69,10 @@ function projectTrackRouting(action: TrackRoutingAction, state: ShiftedOwnerStat
     };
 }
 
-function filterRemovedTrackRows(state: ShiftedOwnerState, trackId: string): Omit<ShiftedOwnerState, 'tracks'> {
+function filterRemovedTrackRows(
+    state: ShiftedOwnerState,
+    trackId: string
+): Pick<ShiftedOwnerState, 'clips' | 'lanes' | 'takeLanes'> {
     return {
         clips: state.clips.filter((owner) => owner.owningTrackId !== trackId),
         lanes: state.lanes.filter((lane) => lane.trackId !== trackId),

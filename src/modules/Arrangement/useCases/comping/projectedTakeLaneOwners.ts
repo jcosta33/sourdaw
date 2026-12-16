@@ -119,7 +119,9 @@ function keepOwners(_lanes: TakeLaneOwners[], _action: unknown): void {
 }
 
 function projectSplitOwners(lanes: TakeLaneOwners[], action: ActionOf<'splitClip'>, liveClipIds: Set<string>): void {
-    liveClipIds.add(action.payload.rightClipId);
+    if (action.payload.rightClipId) {
+        liveClipIds.add(action.payload.rightClipId);
+    }
     const prepared = preparedClipSplits.get(action);
     if (prepared?.takeReKeyTransitions) {
         projectReKeyOwners(lanes, prepared.takeReKeyTransitions, 'apply');

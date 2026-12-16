@@ -3,7 +3,7 @@ import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { isExactClipSnapshot } from '../stores/isExactClipSnapshot';
-import { type Track } from '../stores/trackStore';
+import { type Clip, type Track } from '../stores/trackStore';
 import { applyRestoreTrackRoutingPatch } from '../useCases/applyRestoreTrackRoutingPatch';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
 import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSourceTimeFields';
@@ -53,16 +53,15 @@ function projectRestoredClip(action: ActionOf<'restoreClip'>, projected: Track):
     if (trackId !== projected.id) {
         return;
     }
-    let removedSnapshots = [clipSnapshot];
-    let hasValidSnapshots = isExactClipSnapshot(clipSnapshot, clipId, projected.id);
-    if (ripplePlan) {
-        removedSnapshots = ripplePlan.removedClips;
-        hasValidSnapshots = removedSnapshots.every((clip) => isExactClipSnapshot(clip, clip.id, projected.id));
+    const rawSnapshots = ripplePlan ? ripplePlan.removedClips : [clipSnapshot];
+    const restoredClips: Clip[] = [];
+    for (const snapshot of rawSnapshots) {
+        if (!isExactClipSnapshot(snapshot, ripplePlan ? snapshot.id : clipId, projected.id)) {
+            return;
+        }
+        restoredClips.push(capturedClip(snapshot));
     }
-    if (
-        !hasValidSnapshots ||
-        removedSnapshots.some((clip) => projected.clips.some((existing) => existing.id === clip.id))
-    ) {
+    if (restoredClips.some((clip) => projected.clips.some((existing) => existing.id === clip.id))) {
         return;
     }
     let baseClips = projected.clips;
@@ -88,7 +87,7 @@ function projectRestoredClip(action: ActionOf<'restoreClip'>, projected: Track):
         return;
     }
     const clips = [...baseClips];
-    clips.splice(insertionIndex, 0, ...removedSnapshots.map(capturedClip));
+    clips.splice(insertionIndex, 0, ...restoredClips);
     projected.clips = clips;
 }
 
