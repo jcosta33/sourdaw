@@ -70,7 +70,7 @@ export function printDiagnostics(diagnostics: Diagnostics): void {
     }
 }
 
-async function readEngineTitle(page: Page): Promise<string> {
+export async function readEngineTitle(page: Page): Promise<string> {
     return page.evaluate((selector: string) => {
         const footer = document.querySelector(selector);
         const engineDot = footer?.querySelector('[title^="Engine: "]');
@@ -108,6 +108,8 @@ export async function describeElementAtCentre(
         : `<${at.tag} role=${at.role ?? 'null'} aria-label=${at.ariaLabel ?? 'null'}> "${at.text30}"`;
 }
 
+export type PluginLiveSample = { title: string; elapsedMs: number };
+
 /**
  * The next gate the driver checks — a running master meter — holds on an
  * empty project too, so it cannot tell "the plugin loaded" from "nothing is
@@ -116,19 +118,18 @@ export async function describeElementAtCentre(
  * so a load click that silently failed is caught here instead of producing a
  * baseline over a silent app with no hint why.
  */
-export type PluginLiveSample = { title: string; elapsedMs: number };
-
 export async function waitForLivePluginOnTrack(
-    page: Page,
+    readTitle: () => Promise<string>,
     startedAt: number,
     timeoutMs: number,
-    recordSample: (sample: PluginLiveSample) => void
+    recordSample: (sample: PluginLiveSample) => void,
+    isCancelled: () => boolean
 ): Promise<void> {
     const deadline = startedAt + timeoutMs;
-    while (Date.now() < deadline) {
-        const title = await readEngineTitle(page);
+    while (!isCancelled() && Date.now() < deadline) {
+        const title = await readTitle();
         const elapsedMs = Date.now() - startedAt;
-        if (elapsedMs >= timeoutMs) break;
+        if (isCancelled() || elapsedMs >= timeoutMs) break;
         recordSample({ title, elapsedMs });
         if (hasLivePluginOnTrack(title)) return;
         await sleep(250);

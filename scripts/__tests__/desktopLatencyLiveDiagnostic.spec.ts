@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type Page } from 'playwright';
 import { confirmPluginLive } from '../desktopLatencyConnect.ts';
 
 const live = 'Engine: ready device instances: 1, audio track strips: 1';
@@ -10,7 +9,7 @@ describe('packaged plugin live diagnostic', () => {
     it('reports the last completed sample when the outer step expires', async () => {
         vi.useFakeTimers();
         const evaluate = vi.fn().mockResolvedValue('');
-        const promise = confirmPluginLive({ evaluate } as unknown as Page, []);
+        const promise = confirmPluginLive(evaluate, []);
         const result = promise.catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
@@ -28,7 +27,7 @@ describe('packaged plugin live diagnostic', () => {
                     resolve = done;
                 })
         );
-        const result = confirmPluginLive({ evaluate } as unknown as Page, []).catch((error: Error) => error);
+        const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
         expect(error.message).toContain('no completed engine title sample');
@@ -47,7 +46,7 @@ describe('packaged plugin live diagnostic', () => {
                   })
                 : Promise.resolve('waiting')
         );
-        const result = confirmPluginLive({ evaluate } as unknown as Page, []).catch((error: Error) => error);
+        const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
         expect(error.message).toContain('engine title "waiting" at 14500 ms');
@@ -59,7 +58,7 @@ describe('packaged plugin live diagnostic', () => {
     it('passes immediately for an in-window live title', async () => {
         vi.useFakeTimers();
         const evaluate = vi.fn().mockResolvedValue(live);
-        await expect(confirmPluginLive({ evaluate } as unknown as Page, [])).resolves.toBeUndefined();
+        await expect(confirmPluginLive(evaluate, [])).resolves.toBeUndefined();
         expect(evaluate).toHaveBeenCalledTimes(1);
     });
 });
