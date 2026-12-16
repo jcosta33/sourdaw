@@ -1279,6 +1279,7 @@
                 "scripts/checkLevainUpstreamProof.ts",
                 "scripts/download-levain-samples-direct.ts",
                 "scripts/download-levain-samples.ts",
+                "scripts/levainDownloadFiles.ts",
                 "scripts/levainSource.ts"
             ],
             "sources": [
