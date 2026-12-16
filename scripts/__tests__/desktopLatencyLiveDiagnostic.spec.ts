@@ -43,13 +43,14 @@ describe('packaged plugin live diagnostic', () => {
     it('retains the last sample when an in-flight read resolves after expiry', async () => {
         vi.useFakeTimers();
         let resolveTitle!: (title: string) => void;
-        const evaluate = vi.fn().mockImplementation(() =>
-            evaluate.mock.calls.length === 60
-                ? new Promise<string>((resolve) => {
-                      resolveTitle = resolve;
-                  })
-                : Promise.resolve('waiting')
-        );
+        const evaluate = vi.fn().mockImplementation(() => {
+            if (evaluate.mock.calls.length === 60) {
+                return new Promise<string>((resolve) => {
+                    resolveTitle = resolve;
+                });
+            }
+            return Promise.resolve('waiting');
+        });
         const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
