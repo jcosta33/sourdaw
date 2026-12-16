@@ -6,9 +6,9 @@
  */
 
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createChildStopHost, stopVitestChild, type ChildStopHost } from './vitestChildStop.ts';
@@ -250,6 +250,52 @@ function createStallWatch(progress: string, options: ZeroTestGuardOptions): Stal
     };
 }
 
+function failurePath(cwd: string, name: string): string | undefined {
+    const path = relative(resolve(cwd), resolve(cwd, name));
+    if (path.length === 0 || path.length > 512 || isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`)) {
+        return undefined;
+    }
+    return path;
+}
+
+function retainFailures(progress: string, cwd: string, report: VitestJsonReport): void {
+    const cases: { path: string; ordinal: number; location?: { line: number; column: number } }[] = [];
+    const suites: string[] = [];
+    let total = 0;
+    let suiteTotal = 0;
+    for (const file of report.testResults) {
+        const path = failurePath(cwd, file.name);
+        if (file.status === 'failed' && !file.assertionResults.some((assertion) => assertion.status === 'failed')) {
+            suiteTotal++;
+            if (path !== undefined && suites.length < 100) suites.push(path);
+        }
+        for (const [index, assertion] of file.assertionResults.entries()) {
+            if (assertion.status !== 'failed') continue;
+            total++;
+            if (path === undefined || cases.length >= 100) continue;
+            cases.push({
+                path,
+                ordinal: index + 1,
+                ...(assertion.location === undefined ? {} : { location: assertion.location }),
+            });
+        }
+    }
+    const directory = join(progress, 'metadata');
+    mkdirSync(directory, { mode: 0o700 });
+    writeFileSync(
+        join(directory, 'failures.json'),
+        JSON.stringify({
+            total,
+            omitted: total - cases.length,
+            cases,
+            suiteTotal,
+            suitesOmitted: suiteTotal - suites.length,
+            suites,
+        }),
+        { mode: 0o600 }
+    );
+}
+
 export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<number> {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-vitest-json-'));
     const jsonPath = join(directory, 'report.json');
@@ -299,6 +345,13 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
                 `vitest zero-test guard: could not read Vitest's JSON report at ${jsonPath}: ${String(error)}`
             );
             return vitestStatus === 0 ? 1 : vitestStatus;
+        }
+        if (vitestStatus !== 0 && progress !== undefined) {
+            try {
+                retainFailures(progress, options.cwd, report);
+            } catch {
+                // Diagnostics must not change the test verdict.
+            }
         }
         const silent = silentZeroCollectedFiles(report);
         if (silent.length > 0) {
