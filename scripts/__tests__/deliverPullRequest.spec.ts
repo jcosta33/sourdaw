@@ -675,6 +675,7 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
     };
     const port = shellPort('jcosta33/sourdaw', shell, {
         primaryRoot,
+        reviewPolicy: () => ({ general: false, base: 'base' }),
         mergeCapture: (command, args) => {
             mergeCaptures.push({ command, args });
             return shell.capture(command, args);
@@ -13528,7 +13529,7 @@ describe('delivery shell boundary', () => {
                     },
                     run: () => undefined,
                 },
-                { primaryRoot }
+                { primaryRoot, reviewPolicy: () => ({ general: false, base: 'base' }) }
             );
 
             expect(() => deliverPullRequest(42, port)).toThrow(/delivery receipt authority could not be verified/i);

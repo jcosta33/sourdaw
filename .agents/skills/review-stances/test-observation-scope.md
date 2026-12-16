@@ -2,11 +2,8 @@
 
 A test is invalid when it observes project truth or output in one place only, or when the boundary its claim depends on
 is replaced by a controlled one.
-Each probe answers the baseline question from the Review section of root `AGENTS.md` (what must break for this
-check to fail, and does it observe what its name claims?) and carries its baseline mechanical probe unrestated:
-revert the behavioral hunk or apply one targeted mutation, run the named spec, and a remaining green fails the
-round. Run mutations only on a committed head through [reviewer isolation](README.md#reviewer-isolation).
-Report a probe that cannot run with its exact mutation, named check and limitation, never as passed.
+Determine what should make each check fail and whether it observes its claim. For temporary mutations,
+follow [reviewer isolation](README.md#reviewer-isolation). Report unrun checks and their limitations.
 
 ## Standing probes
 

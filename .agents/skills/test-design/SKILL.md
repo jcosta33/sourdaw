@@ -22,9 +22,9 @@ A green test is evidence only when it would have gone red had the subject broken
 
 Name the mutation that turns the case red: revert the behavioural hunk or apply one targeted change, then run the named spec. A case that stays green under that mutation observes nothing.
 
-**Why:** a pass alone is not evidence; the baseline posture in root `AGENTS.md` (Review) requires the mutation probe.
+**Why:** a pass alone does not establish that the test observes its claim.
 
-**Enforced by:** the reviewer's mechanical probe through `pnpm guard --profile focused -- pnpm test:run <spec>`.
+**Enforced by:** test design review and focused verification.
 
 ### 2. Assert the observable the claim names
 
@@ -48,7 +48,7 @@ A UI case never wraps its body in `if (await locator.isVisible().catch(() => fal
 
 **Why:** a case whose whole body sits in the branch reaches its end without an assertion when the control is absent (#4441).
 
-**Enforced by:** the baseline probe in root `AGENTS.md` (Review); the `isVisible()` guard class is catalogued in `.agents/skills/review-stances/test-validity.md`.
+**Enforced by:** test design review; the `isVisible()` guard class is catalogued in `.agents/skills/review-stances/test-validity.md`.
 
 ### 5. Fixtures must discriminate
 

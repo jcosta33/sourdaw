@@ -32,6 +32,15 @@ export {
     type GuardOriginalEvidence,
 } from './guardFailureReceipt.ts';
 
+/** Journal digests retain historical hexadecimal values and tag general-review values. */
+export function isReviewPublicationDigest(value: unknown, allowUppercase = false): value is string {
+    if (typeof value !== 'string') {
+        return false;
+    }
+    const digest = value.startsWith('general-v1:') ? value.slice('general-v1:'.length) : value;
+    return (allowUppercase ? /^[0-9a-f]{64}$/iu : /^[0-9a-f]{64}$/u).test(digest);
+}
+
 /**
  * The conventional-commit types a change may carry. One list serves three readers: the pull-request
  * title pattern, the type segment of a lane branch, and `lane:open --type`. `style` is deliberately
