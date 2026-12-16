@@ -558,11 +558,6 @@
             "count": 2
         }
     },
-    "scripts/__tests__/vitestZeroTestReport.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 5
-        }
-    },
     "scripts/__tests__/wasmDeviceRecipes.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
