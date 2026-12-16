@@ -261,8 +261,6 @@ function readPhaseSample(stream: Readable | null, deadline: number) {
         }
     });
     stream?.on('error', () => {
-        invalid = true;
-        sample = undefined;
         stream.destroy();
     });
     return () => {

@@ -402,3 +402,31 @@ it.each(['ready', 'held', 'kill'])(
     },
     30_000
 );
+
+it('retains a complete phase when the optional stream errors afterward', async () => {
+    let injected = false;
+    const real = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    vi.mocked(spawn).mockImplementationOnce((command, args, options) => {
+        const child = real.spawn(command, args, options);
+        const phase = child.stdio[4];
+        phase?.once('data', () =>
+            setImmediate(() => {
+                injected = true;
+                phase.emit('error', new Error('controlled read error'));
+            })
+        );
+        return child;
+    });
+    const { result, observe } = fixture(`
+        require('node:fs').writeSync(4, 'phase entering 6000\\n');
+        process.on('SIGTERM', () => process.exit(0));
+        setInterval(() => {}, 1000);
+    `);
+    expect(await result).toMatchObject({
+        startupFailure: 'timeout',
+        independentEvidence: { sourceCreatePhase: { phase: 'entering', elapsedMs: 6000 } },
+    });
+    expect(injected).toBe(true);
+    expect(observe).not.toHaveBeenCalled();
+    vi.mocked(spawn).mockClear();
+}, 20_000);
