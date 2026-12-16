@@ -1,3 +1,5 @@
+import { ok } from 'node:assert/strict';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { confirmPluginLive } from '../desktopLatencyConnect.ts';
@@ -17,6 +19,7 @@ describe('packaged plugin live diagnostic', () => {
         const result = promise.catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
+        ok(error instanceof Error);
         expect(error.message).toContain('did not complete within 15000 ms');
         expect(error.message).toContain('engine title "" at 14750 ms');
         expect(evaluate).toHaveBeenCalledTimes(60);
@@ -34,6 +37,7 @@ describe('packaged plugin live diagnostic', () => {
         const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
+        ok(error instanceof Error);
         expect(error.message).toContain('no completed engine title sample');
         resolveTitle(live);
         await vi.runAllTimersAsync();
@@ -54,6 +58,7 @@ describe('packaged plugin live diagnostic', () => {
         const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
+        ok(error instanceof Error);
         expect(error.message).toContain('engine title "waiting" at 14500 ms');
         resolveTitle(live);
         await vi.runAllTimersAsync();
@@ -69,6 +74,7 @@ describe('packaged plugin live diagnostic', () => {
         const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
+        ok(error instanceof Error);
         expect(error.message).toContain('engine title "waiting" at 14750 ms');
         await vi.runAllTimersAsync();
         expect(evaluate).toHaveBeenCalledTimes(60);
