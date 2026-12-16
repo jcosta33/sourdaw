@@ -96,53 +96,70 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
     return true;
 }
 
+function isRoutingEditTargetingTrack(action: AppAction, trackId: string): boolean {
+    return (
+        (action.type === 'setTrackOutput' ||
+            action.type === 'addSend' ||
+            action.type === 'removeSend' ||
+            action.type === 'setSend') &&
+        action.payload.trackId === trackId
+    );
+}
+
 function applyRemovedSiblingRouting(options: {
     readonly projectedTrack: Track;
     readonly trackId: string;
     readonly removedId: string;
     readonly removeIndex: number;
     readonly context: HandlerValidationContext;
-}): void {
-    const { projectedTrack, trackId, removedId, removeIndex, context } = options;
-    const priorActions = context.actions.slice(0, context.actionIndex);
-    const laterActions = priorActions.slice(removeIndex + 1);
+    readonly preserveOutput: boolean;
+}): boolean {
+    const { projectedTrack, trackId, removedId, removeIndex, context, preserveOutput } = options;
+    const laterActions = context.actions.slice(removeIndex + 1, context.actionIndex);
+    if (laterActions.some((action) => isRoutingEditTargetingTrack(action, trackId))) {
+        return false;
+    }
     const stateBeforeRemoval = getPlannedTrackState({ ...context, actionIndex: removeIndex }, trackId);
     if (!stateBeforeRemoval) {
-        return;
+        return false;
     }
-    const outputEditedLater = laterActions.some(
-        (action) => action.type === 'setTrackOutput' && action.payload.trackId === trackId
-    );
-    if (stateBeforeRemoval.outputId === removedId && !outputEditedLater) {
+    let preservedOutput = false;
+    if (preserveOutput && stateBeforeRemoval.outputId === removedId) {
         projectedTrack.outputId = removedId;
+        preservedOutput = true;
     }
     for (const send of stateBeforeRemoval.sends) {
-        if (send.busId !== removedId) {
-            continue;
-        }
-        const sendEditedLater = laterActions.some(
-            (action) =>
-                (action.type === 'addSend' || action.type === 'removeSend' || action.type === 'setSend') &&
-                action.payload.trackId === trackId &&
-                action.payload.busId === removedId
-        );
-        if (!sendEditedLater && !projectedTrack.sends.some((existing) => existing.busId === removedId)) {
+        if (send.busId === removedId && !projectedTrack.sends.some((existing) => existing.busId === removedId)) {
             projectedTrack.sends.push(structuredClone(send));
         }
     }
+    return preservedOutput;
 }
 
 function preservePriorRemovedRouting(projectedTrack: Track, trackId: string, context: HandlerValidationContext): Track {
     const next = structuredClone(projectedTrack);
-    for (const [removeIndex, prior] of context.actions.slice(0, context.actionIndex).entries()) {
-        if (prior.type === 'removeTrack' && prior.payload.trackId !== trackId) {
+    const priorActions = context.actions.slice(0, context.actionIndex);
+    const activeRemovedIds = collectActivePriorRemovedTrackIds(priorActions);
+    let outputRestoredFromRemovedTrack = false;
+    for (const [removeIndex, prior] of priorActions.entries()) {
+        if (
+            prior.type !== 'removeTrack' ||
+            prior.payload.trackId === trackId ||
+            !activeRemovedIds.has(prior.payload.trackId)
+        ) {
+            continue;
+        }
+        if (
             applyRemovedSiblingRouting({
                 projectedTrack: next,
                 trackId,
                 removedId: prior.payload.trackId,
                 removeIndex,
                 context,
-            });
+                preserveOutput: !outputRestoredFromRemovedTrack,
+            })
+        ) {
+            outputRestoredFromRemovedTrack = true;
         }
     }
     return next;

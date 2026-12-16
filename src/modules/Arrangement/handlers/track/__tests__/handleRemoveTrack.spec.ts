@@ -845,6 +845,71 @@ describe('handleRemoveTrack', () => {
                 },
             });
         });
+
+        it('preserves earliest unedited outputId and all removed-bus sends across chained bus removals in describe', () => {
+            mocks.takeLaneStoreValue.value = { lanes: [] };
+            const bus1 = TrackDummy.create({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' });
+            const bus2 = TrackDummy.create({ id: 'bus-2', name: 'Bus 2', kind: 'bus', outputId: 'bus-1' });
+            const t1 = TrackDummy.create({
+                id: 't1',
+                name: 'Track 1',
+                kind: 'audio',
+                outputId: 'bus-2',
+                sends: [
+                    { busId: 'bus-2', level: 0.4, preFader: false },
+                    { busId: 'bus-1', level: 0.6, preFader: true },
+                ],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [t1, bus2, bus1], selectedTrackId: null });
+
+            const removeBus2 = { type: 'removeTrack' as const, payload: { trackId: 'bus-2' } };
+            const removeBus1 = { type: 'removeTrack' as const, payload: { trackId: 'bus-1' } };
+            const removeT1 = { type: 'removeTrack' as const, payload: { trackId: 't1' } };
+
+            const desc = handleRemoveTrack.describe(removeT1, {
+                actions: [removeBus2, removeBus1, removeT1],
+                actionIndex: 2,
+            });
+            if (desc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+            expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
+                outputId: 'bus-2',
+                sends: [
+                    { busId: 'bus-2', level: 0.4, preFader: false },
+                    { busId: 'bus-1', level: 0.6, preFader: true },
+                ],
+            });
+        });
+
+        it('does not overwrite an intervening routing edit between removeTrack(bus) and removeTrack(dependent) in describe', () => {
+            mocks.takeLaneStoreValue.value = { lanes: [] };
+            const bus1 = TrackDummy.create({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' });
+            const t1 = TrackDummy.create({
+                id: 't1',
+                name: 'Track 1',
+                kind: 'audio',
+                outputId: 'bus-1',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [t1, bus1], selectedTrackId: null });
+
+            const removeBus1 = { type: 'removeTrack' as const, payload: { trackId: 'bus-1' } };
+            const setOutput = { type: 'setTrackOutput' as const, payload: { trackId: 't1', outputId: 'hw_out' } };
+            const removeT1 = { type: 'removeTrack' as const, payload: { trackId: 't1' } };
+
+            const desc = handleRemoveTrack.describe(removeT1, {
+                actions: [removeBus1, setOutput, removeT1],
+                actionIndex: 2,
+            });
+            if (desc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+            expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
+                outputId: 'hw_out',
+                sends: [],
+            });
+        });
     });
 
     it('is undoable', () => {
