@@ -1,12 +1,16 @@
+import { setImmediate } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
+import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { executeAppAction } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -132,7 +136,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         const dispatched = vi.spyOn(trackStore, 'set');
         try {
             unlock();
-            await new Promise<void>((resolve) => queueMicrotask(resolve));
+            await setImmediate();
 
             expect(dispatched).not.toHaveBeenCalled();
             expect(documentRows()).toBeNull();
@@ -160,7 +164,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         const dispatched = vi.spyOn(trackStore, 'set');
         try {
             unlock();
-            await new Promise<void>((resolve) => queueMicrotask(resolve));
+            await setImmediate();
 
             expect(dispatched).not.toHaveBeenCalled();
             expect(documentSnapshots()).toBeNull();
@@ -176,7 +180,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         resetCrdtProjectAuthority('Replacement');
         trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
         await vi.waitFor(() => expect(agentProjectRepairStateStore.value).toBeNull());
-        await new Promise<void>((resolve) => queueMicrotask(resolve));
+        await setImmediate();
 
         expect(documentSnapshots()).toBeNull();
     });
@@ -322,7 +326,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         const dispatched = vi.spyOn(trackStore, 'set');
         try {
             unlock();
-            await new Promise<void>((resolve) => queueMicrotask(resolve));
+            await setImmediate();
             expect(dispatched).not.toHaveBeenCalled();
         } finally {
             dispatched.mockRestore();
@@ -343,5 +347,99 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         unlock();
         await vi.waitFor(() => expect(documentRows()).toEqual([row()]));
         expect(documentSnapshots()?.[0]?.paramValues).toEqual({ mix: 0.99 });
+    });
+
+    it('persists both snapshots and modAssignments when edited synchronously back-to-back (snapshots then modAssignments)', async () => {
+        unlock();
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35 });
+        setBacteriaModAssignments(DEVICE_ID, [row()]);
+
+        await vi.waitFor(() => {
+            expect(documentSnapshots()).toEqual(expectedSnapshotsWithCornerA({ mix: 0.35 }));
+            expect(documentRows()).toEqual([row()]);
+        });
+    });
+
+    it('persists both modAssignments and snapshots when edited synchronously back-to-back (modAssignments then snapshots)', async () => {
+        unlock();
+        const editedRows = [row({ amount: 0.75 })];
+        const expectedSnapshots = DEFAULT_PATCH.snapshots.map((snapshot, index) =>
+            index === 1 ? { ...snapshot, paramValues: { mix: 0.65 } } : snapshot
+        );
+
+        setBacteriaModAssignments(DEVICE_ID, editedRows);
+        setBacteriaSnapshotValues(DEVICE_ID, 1, { mix: 0.65 });
+
+        await vi.waitFor(() => {
+            expect(documentRows()).toEqual(editedRows);
+            expect(documentSnapshots()).toEqual(expectedSnapshots);
+        });
+    });
+
+    it('retries and preserves concurrent exportMetadata setDeviceState dispatched right before snapshot edit', async () => {
+        unlock();
+        const exportCommit = executeAppAction({
+            type: 'setDeviceState',
+            payload: {
+                deviceId: DEVICE_ID,
+                state: { version: 1, data: { exportMetadata: { label: 'Guitar' } } },
+            },
+        });
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.55 });
+        await exportCommit;
+
+        await vi.waitFor(() => {
+            expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState?.data).toEqual({
+                exportMetadata: { label: 'Guitar' },
+                snapshots: expectedSnapshotsWithCornerA({ mix: 0.55 }),
+            });
+        });
+    });
+
+    it('retries and preserves concurrent exportMetadata setDeviceState that lands while commit #1 awaits Automerge', async () => {
+        const commit1Entered = Promise.withResolvers<void>();
+        const commit1Gate = Promise.withResolvers<void>();
+        let waitCallCount = 0;
+
+        configureAutomergeStoragePort({
+            getDoc: () => undefined,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => false,
+            mutateDoc: () => undefined,
+            waitForSnapshotTransaction: () => {
+                waitCallCount += 1;
+                if (waitCallCount === 1) {
+                    commit1Entered.resolve();
+                    return commit1Gate.promise;
+                }
+                return Promise.resolve();
+            },
+        });
+
+        try {
+            unlock();
+            setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.55 });
+            await commit1Entered.promise;
+
+            await executeAppAction({
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: DEVICE_ID,
+                    state: { version: 1, data: { exportMetadata: { label: 'Guitar' } } },
+                },
+            });
+
+            commit1Gate.resolve();
+
+            await vi.waitFor(() => {
+                expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState?.data).toEqual({
+                    exportMetadata: { label: 'Guitar' },
+                    snapshots: expectedSnapshotsWithCornerA({ mix: 0.55 }),
+                });
+            });
+        } finally {
+            commit1Gate.resolve();
+            configureAutomergeStoragePort(null);
+        }
     });
 });

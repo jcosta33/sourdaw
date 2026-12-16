@@ -1,7 +1,15 @@
+import { setImmediate } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     executeAppAction: vi.fn(),
+    episodeExecute: vi.fn(
+        async (_key: string, action: unknown, options?: unknown): Promise<'committed' | 'refused' | 'skipped'> => {
+            await mocks.executeAppAction(action, options);
+            return 'committed';
+        }
+    ),
     pushUndoEntry: vi.fn(),
     captureProjectRootIdentity: vi.fn(() => 'root-1'),
     hydrateBacteriaModAssignmentsFromProject: vi.fn(
@@ -18,10 +26,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     // The persistence init dispatches through its episodes object; route it to the captured door so
     // these cases observe the committed action. Refusal handling is pinned in the refusal spec.
     createUserAppActionRefusalEpisodes: () => ({
-        execute: async (_key: string, action: unknown, options?: unknown) => {
-            await mocks.executeAppAction(action, options);
-            return 'committed' as const;
-        },
+        execute: mocks.episodeExecute,
         end: vi.fn(),
         endAll: vi.fn(),
     }),
@@ -81,6 +86,10 @@ describe('initBacteriaModAssignmentsPersistence', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.episodeExecute.mockImplementation(async (_key: string, action: unknown, options?: unknown) => {
+            await mocks.executeAppAction(action, options);
+            return 'committed';
+        });
         mocks.captureProjectRootIdentity.mockReturnValue('root-1');
         mocks.hydrateBacteriaModAssignmentsFromProject.mockReturnValue(null);
         bacteriaStore.set({});
@@ -402,7 +411,7 @@ describe('initBacteriaModAssignmentsPersistence', () => {
         expect(options?.shouldCommit?.()).toBe(false);
     });
 
-    it('rejects shouldExecute and shouldCommit on project root switch, modAssignments supersession, or device removal', () => {
+    it('rejects shouldExecute and shouldCommit on project root switch, modAssignments supersession, or device removal', async () => {
         const initialDeviceState = { version: 1, data: {} };
         trackStore.set({
             tracks: [
@@ -436,6 +445,7 @@ describe('initBacteriaModAssignmentsPersistence', () => {
         expect(options?.shouldCommit?.()).toBe(false);
 
         // Removing the device from trackStore invalidates both guards as well.
+        await vi.waitFor(() => expect(mocks.executeAppAction).toHaveBeenCalledTimes(2));
         const secondOptions = mocks.executeAppAction.mock.calls[1]?.[1] as CommitExecuteOptions | undefined;
         expect(secondOptions?.shouldExecute?.()).toBe(true);
         expect(secondOptions?.shouldCommit?.()).toBe(true);
@@ -443,5 +453,142 @@ describe('initBacteriaModAssignmentsPersistence', () => {
         trackStore.set({ tracks: [{ id: 't1', devices: [] }] } as unknown as typeof trackStore.value);
         expect(secondOptions?.shouldExecute?.()).toBe(false);
         expect(secondOptions?.shouldCommit?.()).toBe(false);
+    });
+
+    it('retries on skipped when deviceState changes concurrently and caps concurrent retries at 4', async () => {
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [
+                        {
+                            id: DEVICE_ID,
+                            type: 'bacteria',
+                            deviceState: { version: 1, data: { exportMetadata: { label: 'Init' } } },
+                        },
+                    ],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+
+        setBacteriaUiLevel(DEVICE_ID, 1);
+
+        mocks.episodeExecute.mockImplementationOnce(async () => {
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        devices: [
+                            {
+                                id: DEVICE_ID,
+                                type: 'bacteria',
+                                deviceState: { version: 1, data: { exportMetadata: { label: 'Updated' } } },
+                            },
+                        ],
+                    },
+                ],
+            } as unknown as typeof trackStore.value);
+            return 'skipped';
+        });
+
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.42 });
+
+        await vi.waitFor(() => expect(mocks.executeAppAction).toHaveBeenCalledOnce());
+        expect(mocks.episodeExecute).toHaveBeenCalledTimes(2);
+        expect(mocks.executeAppAction.mock.calls[0]?.[0]).toEqual({
+            type: 'setDeviceState',
+            payload: {
+                deviceId: DEVICE_ID,
+                state: {
+                    version: 1,
+                    data: {
+                        exportMetadata: { label: 'Updated' },
+                        snapshots: DEFAULT_PATCH.snapshots.map((snapshot, index) =>
+                            index === 0 ? { ...snapshot, paramValues: { mix: 0.42 } } : snapshot
+                        ),
+                    },
+                },
+            },
+        });
+
+        // Verify bounded retry budget (1 initial + 4 retries = 5 attempts total).
+        vi.clearAllMocks();
+        let attempt = 0;
+        mocks.episodeExecute.mockImplementation(async () => {
+            attempt += 1;
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        devices: [
+                            {
+                                id: DEVICE_ID,
+                                type: 'bacteria',
+                                deviceState: { version: 1, data: { exportMetadata: { label: `Pass-${attempt}` } } },
+                            },
+                        ],
+                    },
+                ],
+            } as unknown as typeof trackStore.value);
+            return 'skipped';
+        });
+
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.77 });
+        await vi.waitFor(() => expect(mocks.episodeExecute).toHaveBeenCalledTimes(5));
+        await setImmediate();
+        expect(mocks.episodeExecute).toHaveBeenCalledTimes(5);
+    });
+
+    it('stops immediately without retrying when outcome is refused or the device was removed from trackStore', async () => {
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [
+                        {
+                            id: DEVICE_ID,
+                            type: 'bacteria',
+                            deviceState: { version: 1, data: { exportMetadata: { label: 'Init' } } },
+                        },
+                    ],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+
+        setBacteriaUiLevel(DEVICE_ID, 1);
+
+        // Refused must stop immediately even if deviceState changed mid-flight.
+        mocks.episodeExecute.mockImplementationOnce(async () => {
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        devices: [
+                            {
+                                id: DEVICE_ID,
+                                type: 'bacteria',
+                                deviceState: { version: 1, data: { exportMetadata: { label: 'Changed' } } },
+                            },
+                        ],
+                    },
+                ],
+            } as unknown as typeof trackStore.value);
+            return 'refused';
+        });
+
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.31 });
+        await setImmediate();
+        expect(mocks.episodeExecute).toHaveBeenCalledTimes(1);
+
+        // Skipped after device removal from trackStore must stop immediately without retrying.
+        vi.clearAllMocks();
+        mocks.episodeExecute.mockImplementationOnce(async () => {
+            trackStore.set({ tracks: [{ id: 't1', devices: [] }] } as unknown as typeof trackStore.value);
+            return 'skipped';
+        });
+
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.64 });
+        await setImmediate();
+        expect(mocks.episodeExecute).toHaveBeenCalledTimes(1);
     });
 });
