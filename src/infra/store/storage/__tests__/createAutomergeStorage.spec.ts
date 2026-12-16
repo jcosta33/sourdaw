@@ -3549,12 +3549,42 @@ describe('createAutomergeStorage', () => {
         expect(observed).toEqual([{ metadata: { intent: 'keep-unscoped' }, value: { count: 5 } }]);
     });
 
+    it('supersedes an unclaimed unscoped non-default set authored over an already-absent slot on absent-slot hydrate', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { other: 1 },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        resetAutomergeStorageProjections('root');
+        expect(storage.hydrate?.()).toBe(false);
+        expect(storage.get()).toEqual({ count: 0 });
+        expect(Object.hasOwn(doc, 'state')).toBe(false);
+
+        storage.set({ count: 5 });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        doc.other = 2;
+        expect(storage.hydrate?.()).toBe(true);
+
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(storage.get()).toEqual({ count: 0 });
+
+        flushAutomergeStorageWrites();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(Object.hasOwn(doc, 'state')).toBe(false);
+        expect(storage.get()).toEqual({ count: 0 });
+    });
+
     it.each([
-        { label: 'non-default value', nextValue: { count: 5 } },
-        { label: 'hydrateMissing default value', nextValue: { count: 0 } },
+        { label: 'unscoped hydrateMissing default value', scoped: false, nextValue: { count: 0 } },
+        { label: 'scoped non-default value', scoped: true, nextValue: { count: 5 } },
     ])(
-        'preserves an unscoped non-null set ($label) authored over an already-absent slot across absent-slot hydrate',
-        ({ nextValue }) => {
+        'preserves a $label authored over an already-absent slot across absent-slot hydrate',
+        ({ scoped, nextValue }) => {
             const { doc, port } = createTestPort({
                 initialDoc: { other: 1 },
             });
@@ -3568,7 +3598,14 @@ describe('createAutomergeStorage', () => {
             expect(storage.get()).toEqual({ count: 0 });
             expect(Object.hasOwn(doc, 'state')).toBe(false);
 
-            storage.set(nextValue);
+            let tx: ReturnType<typeof runWithAutomergeStorageTransaction> | undefined;
+            if (scoped) {
+                tx = runWithAutomergeStorageTransaction(undefined, () => {
+                    storage.set(nextValue);
+                });
+            } else {
+                storage.set(nextValue);
+            }
             expect(countPendingAutomergeStorageWrites()).toBe(1);
 
             doc.other = 2;
@@ -3577,7 +3614,11 @@ describe('createAutomergeStorage', () => {
             expect(countPendingAutomergeStorageWrites()).toBe(1);
             expect(storage.get()).toEqual(nextValue);
 
-            flushAutomergeStorageWrites();
+            if (tx) {
+                tx.commit();
+            } else {
+                flushAutomergeStorageWrites();
+            }
 
             expect(countPendingAutomergeStorageWrites()).toBe(0);
             expect(doc.state).toEqual(nextValue);
@@ -3585,7 +3626,7 @@ describe('createAutomergeStorage', () => {
         }
     );
 
-    it('preserves an unscoped set over a now-absent slot after deleting a present slot matching hydrateMissing and observing it via hydrate', () => {
+    it('preserves an unscoped default-matching set over a now-absent slot after deleting a present slot matching hydrateMissing and observing it via hydrate', () => {
         const { doc, port } = createTestPort({
             initialDoc: { other: 1, state: { count: 0 } },
         });
@@ -3602,23 +3643,24 @@ describe('createAutomergeStorage', () => {
         expect(storage.hydrate?.()).toBe(false);
         expect(storage.get()).toEqual({ count: 0 });
 
-        storage.set({ count: 5 });
+        storage.set({ count: 0 });
         expect(countPendingAutomergeStorageWrites()).toBe(1);
 
         doc.other = 2;
         storage.hydrate?.();
 
         expect(countPendingAutomergeStorageWrites()).toBe(1);
-        expect(storage.get()).toEqual({ count: 5 });
+        expect(storage.get()).toEqual({ count: 0 });
 
         flushAutomergeStorageWrites();
 
         expect(countPendingAutomergeStorageWrites()).toBe(0);
-        expect(doc.state).toEqual({ count: 5 });
-        expect(storage.get()).toEqual({ count: 5 });
+        expect(Object.hasOwn(doc, 'state')).toBe(true);
+        expect(doc.state).toEqual({ count: 0 });
+        expect(storage.get()).toEqual({ count: 0 });
     });
 
-    it('clears deferred flag on a null baseline during absent-slot hydrate so subsequent unscoped sets survive hydrate', () => {
+    it('clears deferred flag on a null baseline during absent-slot hydrate so subsequent default-matching unscoped sets survive hydrate', () => {
         const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
             hydrateMissing: () => ({ count: 0 }),
         });
@@ -3634,20 +3676,21 @@ describe('createAutomergeStorage', () => {
 
         expect(storage.hydrate?.()).toBe(false);
 
-        storage.set({ count: 5 });
+        storage.set({ count: 0 });
         expect(countPendingAutomergeStorageWrites()).toBe(1);
 
         doc.other = 2;
         storage.hydrate?.();
 
         expect(countPendingAutomergeStorageWrites()).toBe(1);
-        expect(storage.get()).toEqual({ count: 5 });
+        expect(storage.get()).toEqual({ count: 0 });
 
         flushAutomergeStorageWrites();
 
         expect(countPendingAutomergeStorageWrites()).toBe(0);
-        expect(doc.state).toEqual({ count: 5 });
-        expect(storage.get()).toEqual({ count: 5 });
+        expect(Object.hasOwn(doc, 'state')).toBe(true);
+        expect(doc.state).toEqual({ count: 0 });
+        expect(storage.get()).toEqual({ count: 0 });
     });
 
     it('keeps a claimed unscoped non-null set alive when absent-slot hydrate releases a re-entrant clear', () => {
@@ -4636,4 +4679,49 @@ describe('createAutomergeStorage', () => {
             expect(countPendingAutomergeStorageWrites()).toBe(0);
         }
     );
+
+    it('advances committedCacheRevision when absent-slot hydrate supersedes a claimed clear and an earlier flush throws', () => {
+        const docs = new Map<string, TestDoc>([
+            ['other', { state: { count: 0 } }],
+            ['root', {}],
+        ]);
+        let triggeredHydrate = false;
+        let observedDuringHydrate: { count: number } | null | undefined;
+        let storage!: ReturnType<typeof createAutomergeStorage<{ count: number }>>;
+        configureAutomergeStoragePort({
+            getDoc: (docId) => docs.get(docId),
+            getSemanticMessage: () => undefined,
+            hasDoc: (docId) => docs.has(docId),
+            mutateDoc: ({ docId, changeFn }) => {
+                const doc = docs.get(docId);
+                if (!doc) {
+                    throw new Error(`Document not found: ${docId}`);
+                }
+                changeFn(doc);
+                if (docId === 'other' && !triggeredHydrate) {
+                    triggeredHydrate = true;
+                    storage.hydrate?.();
+                    observedDuringHydrate = storage.get();
+                    throw new Error('simulated other flush failure');
+                }
+            },
+        });
+
+        const otherStorage = createAutomergeStorage<{ count: number }>('other', 'state');
+        storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(otherStorage.hydrate?.()).toBe(true);
+        expect(storage.hydrate?.()).toBe(false);
+
+        otherStorage.set({ count: 1 });
+        storage.clear();
+
+        expect(() => flushAutomergeStorageWrites()).toThrow('simulated other flush failure');
+        expect(triggeredHydrate).toBe(true);
+        expect(observedDuringHydrate).toEqual({ count: 0 });
+        expect(storage.get()).toEqual({ count: 0 });
+        expect(Object.hasOwn(docs.get('root')!, 'state')).toBe(false);
+    });
 });

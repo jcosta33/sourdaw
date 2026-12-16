@@ -14,6 +14,7 @@ import {
     AutomergeStorageWriteConflictError,
 } from './automergeStorageErrors';
 import {
+    computeAbsentSlotRevisionState,
     selectActivePendingsOnAbsentHydrate,
     settleSupersededPendingsOnAbsentHydrate,
 } from './partitionAbsentSlotPendings';
@@ -2215,10 +2216,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const deferPendingWrite = (pending: AdapterPendingWrite): void => {
-        if (!releasePendingWrite(pending)) {
-            return;
+        if (releasePendingWrite(pending)) {
+            retainDeferredBaseline(pending);
         }
-        retainDeferredBaseline(pending);
     };
 
     const recomputeCachedValue = (localValue: TData | null = null): void => {
@@ -2345,17 +2345,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (activePendings.length === 0) {
             return;
         }
-        let authority: RebaseAuthoritySnapshot<TData>;
+        let authority: RebaseAuthoritySnapshot<TData> = { kind: 'absent', fallbackBaseValue: input.fallbackBaseValue };
         if (input.document && input.decoded !== undefined) {
-            const rawValueCount = readRawDocumentValues(input.document)?.length ?? 0;
             authority = {
                 kind: 'present',
                 authorityValue: input.decoded,
-                rawValueCount,
+                rawValueCount: readRawDocumentValues(input.document)?.length ?? 0,
                 document: input.document,
             };
-        } else {
-            authority = { kind: 'absent', fallbackBaseValue: input.fallbackBaseValue };
         }
         runPendingWritesRebase({
             activePendings,
@@ -3341,9 +3338,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 (cachedValue !== null || committedCacheValue !== null || pendingWritesByOwner.size > 0) &&
                 hydrateMissing
             ) {
-                const hydrateEntryRevision = nextRevision;
                 const slotWasPresent = committedSlotPresent || committedCacheIsDeferred;
-                const absentCriteria = { committedSetRevision, hydrateEntryRevision, slotWasPresent };
+                const missingRaw = toDocSafe(hydrateMissing());
+                const absentCriteria = {
+                    committedSetRevision,
+                    hydrateEntryRevision: nextRevision,
+                    missingJson: JSON.stringify(missingRaw),
+                    slotWasPresent,
+                };
                 const initialActivePendings = selectActivePendingsOnAbsentHydrate({
                     ...absentCriteria,
                     pendingWrites: pendingWritesByOwner.values(),
@@ -3355,7 +3357,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     missingInboundPurpose = 'baseline';
                 }
                 const missingValue = keepLocalRuntimeState(
-                    guardInboundValue(toDocSafe(hydrateMissing()), missingInboundPurpose),
+                    guardInboundValue(missingRaw, missingInboundPurpose),
                     cachedValue ?? committedCacheValue,
                     options
                 );
@@ -3365,6 +3367,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 const { activePendings, releasedSuperseded, maxSupersededClaimedRevision } =
                     settleSupersededPendingsOnAbsentHydrate({
                         ...absentCriteria,
+                        missingJson: JSON.stringify(missingValue),
                         pendingWrites: pendingWritesByOwner.values(),
                         releasePendingWrite,
                     });
@@ -3373,28 +3376,26 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 committedAuthorityDocument = doc;
                 committedCacheIsDeferred = false;
                 committedSlotPresent = false;
-                lastHydratedJson = null;
-                lastHydratedHeads = null;
+                forgetLastHydratedDocument();
                 if (pendingWritesByOwner.size === 0 && !releasedSuperseded && visibleUnchanged) {
                     return false;
                 }
-                if (slotWasPresent || pendingWritesByOwner.size === 0) {
-                    const authorityRevision = ++nextRevision;
-                    committedCacheRevision = authorityRevision;
-                    committedSetRevision = authorityRevision;
-                } else if (maxSupersededClaimedRevision > 0) {
-                    committedSetRevision = Math.max(committedSetRevision, maxSupersededClaimedRevision + 1);
-                    nextRevision = Math.max(nextRevision, committedSetRevision);
-                }
+                ({ committedCacheRevision, committedSetRevision, nextRevision } = computeAbsentSlotRevisionState({
+                    slotWasPresent,
+                    pendingCount: pendingWritesByOwner.size,
+                    maxSupersededClaimedRevision,
+                    committedCacheRevision,
+                    committedSetRevision,
+                    nextRevision,
+                }));
                 committedCacheValue = missingValue;
                 absencePresentation = missingValue === null ? 'null' : 'default';
                 acceptedAuthorityEpoch += 1;
-                const minRevision = Math.max(priorCommittedCacheRevision, priorCommittedSetRevision);
                 if (
                     !rebasePendingsOnHydrate(
                         activePendings,
                         { kind: 'absent', fallbackBaseValue: null },
-                        minRevision,
+                        Math.max(priorCommittedCacheRevision, priorCommittedSetRevision),
                         options
                     )
                 ) {

@@ -13,7 +13,23 @@ export type AbsentSlotPendingCandidate = {
 type AbsentSlotPartitionCriteria = {
     readonly committedSetRevision: number;
     readonly hydrateEntryRevision: number;
+    readonly missingJson: string;
     readonly slotWasPresent: boolean;
+};
+
+export type AbsentSlotRevisionStateInput = {
+    readonly slotWasPresent: boolean;
+    readonly pendingCount: number;
+    readonly maxSupersededClaimedRevision: number;
+    readonly committedCacheRevision: number;
+    readonly committedSetRevision: number;
+    readonly nextRevision: number;
+};
+
+export type AbsentSlotRevisionState = {
+    readonly committedCacheRevision: number;
+    readonly committedSetRevision: number;
+    readonly nextRevision: number;
 };
 
 export type SelectAbsentSlotPendingsInput<TPending extends AbsentSlotPendingCandidate> = AbsentSlotPartitionCriteria & {
@@ -25,19 +41,7 @@ export type SettleAbsentSlotPendingsInput<TPending extends AbsentSlotPendingCand
         readonly releasePendingWrite: (pending: TPending) => boolean;
     };
 
-function isSupersededOnAbsentHydrate(
-    input: AbsentSlotPartitionCriteria & { readonly pending: AbsentSlotPendingCandidate }
-): boolean {
-    const { pending, committedSetRevision, hydrateEntryRevision, slotWasPresent } = input;
-    if (pending.scoped || pending.metadata !== null) {
-        return false;
-    }
-    if (pending.revision < committedSetRevision) {
-        return true;
-    }
-    if (pending.revision > hydrateEntryRevision) {
-        return pending.value === null;
-    }
+function hasMissingAbsentAuthorityPrecondition(pending: AbsentSlotPendingCandidate, slotWasPresent: boolean): boolean {
     return (
         !pending.authoredWithDocumentAuthority ||
         slotWasPresent ||
@@ -47,10 +51,32 @@ function isSupersededOnAbsentHydrate(
     );
 }
 
+function isSupersededOnAbsentHydrate(
+    input: AbsentSlotPartitionCriteria & { readonly pending: AbsentSlotPendingCandidate }
+): boolean {
+    const { pending, committedSetRevision, hydrateEntryRevision, missingJson, slotWasPresent } = input;
+    if (pending.scoped || pending.metadata !== null) {
+        return false;
+    }
+    if (pending.revision < committedSetRevision) {
+        return true;
+    }
+    if (pending.revision > hydrateEntryRevision) {
+        return pending.value === null;
+    }
+    if (hasMissingAbsentAuthorityPrecondition(pending, slotWasPresent)) {
+        return true;
+    }
+    if (pending.claimedExecution !== null) {
+        return false;
+    }
+    return JSON.stringify(pending.value) !== missingJson;
+}
+
 export function selectActivePendingsOnAbsentHydrate<TPending extends AbsentSlotPendingCandidate>(
     input: SelectAbsentSlotPendingsInput<TPending>
 ): TPending[] {
-    const { pendingWrites, committedSetRevision, hydrateEntryRevision, slotWasPresent } = input;
+    const { pendingWrites, committedSetRevision, hydrateEntryRevision, missingJson, slotWasPresent } = input;
     const active: TPending[] = [];
     for (const pending of pendingWrites) {
         if (
@@ -59,6 +85,7 @@ export function selectActivePendingsOnAbsentHydrate<TPending extends AbsentSlotP
                 pending,
                 committedSetRevision,
                 hydrateEntryRevision,
+                missingJson,
                 slotWasPresent,
             })
         ) {
@@ -72,7 +99,14 @@ export function selectActivePendingsOnAbsentHydrate<TPending extends AbsentSlotP
 export function settleSupersededPendingsOnAbsentHydrate<TPending extends AbsentSlotPendingCandidate>(
     input: SettleAbsentSlotPendingsInput<TPending>
 ): { activePendings: TPending[]; releasedSuperseded: boolean; maxSupersededClaimedRevision: number } {
-    const { pendingWrites, committedSetRevision, hydrateEntryRevision, slotWasPresent, releasePendingWrite } = input;
+    const {
+        pendingWrites,
+        committedSetRevision,
+        hydrateEntryRevision,
+        missingJson,
+        slotWasPresent,
+        releasePendingWrite,
+    } = input;
     let releasedSuperseded = false;
     let maxSupersededClaimedRevision = 0;
     const activePendings: TPending[] = [];
@@ -81,6 +115,7 @@ export function settleSupersededPendingsOnAbsentHydrate<TPending extends AbsentS
             pending,
             committedSetRevision,
             hydrateEntryRevision,
+            missingJson,
             slotWasPresent,
         });
         if (!superseded) {
@@ -99,4 +134,32 @@ export function settleSupersededPendingsOnAbsentHydrate<TPending extends AbsentS
     }
     activePendings.sort((left, right) => left.revision - right.revision);
     return { activePendings, releasedSuperseded, maxSupersededClaimedRevision };
+}
+
+export function computeAbsentSlotRevisionState(input: AbsentSlotRevisionStateInput): AbsentSlotRevisionState {
+    const {
+        slotWasPresent,
+        pendingCount,
+        maxSupersededClaimedRevision,
+        committedCacheRevision,
+        committedSetRevision,
+        nextRevision,
+    } = input;
+    if (slotWasPresent || pendingCount === 0) {
+        const authorityRevision = nextRevision + 1;
+        return {
+            committedCacheRevision: authorityRevision,
+            committedSetRevision: authorityRevision,
+            nextRevision: authorityRevision,
+        };
+    }
+    if (maxSupersededClaimedRevision > 0) {
+        const nextCommittedSet = Math.max(committedSetRevision, maxSupersededClaimedRevision + 1);
+        return {
+            committedCacheRevision: Math.max(committedCacheRevision, maxSupersededClaimedRevision),
+            committedSetRevision: nextCommittedSet,
+            nextRevision: Math.max(nextRevision, nextCommittedSet),
+        };
+    }
+    return { committedCacheRevision, committedSetRevision, nextRevision };
 }
