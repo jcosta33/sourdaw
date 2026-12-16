@@ -49,6 +49,7 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type GrinderFactoryPresetAction } from '../../events/grinderAppActions';
+import { DEFAULT_PATCH } from '../../models/GrinderPatch';
 import { grinderFactoryPresetRuntimePort } from '../../useCases/grinderFactoryPresetRuntimePort';
 import { beginMicDrag } from '../../useCases/grinderParamBridge/beginMicDrag';
 import { captureRectifierHeavyPreset } from '../../useCases/grinderParamBridge/captureRectifierHeavyPreset';
@@ -212,6 +213,40 @@ describe('Grinder Rectifier project command', () => {
         drag.preview({ positionX: 0.3, positionY: 0.4 });
         drag.restore();
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.mic2PositionX).toBe(0.8);
+    });
+
+    it.each([1, 2] as const)('restores missing mic %i coordinates through session undo and redo', async (mic) => {
+        registerDeviceEnginePorts();
+        if (mic === 2) {
+            await executeAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'amp', paramId: 'mic2Enabled', value: 1 },
+            });
+        }
+        const before = structuredClone(rawDevice().parameterValues);
+        const x = `mic${mic}PositionX`;
+        const y = `mic${mic}PositionY`;
+        expect(before).not.toHaveProperty(x);
+        expect(before).not.toHaveProperty(y);
+        const initial = mic === 1 ? DEFAULT_PATCH.mic1 : DEFAULT_PATCH.mic2;
+        const drag = beginMicDrag('amp', mic, initial);
+        if (!drag) {
+            throw new Error('Expected an eligible microphone');
+        }
+        const moved = { positionX: 0.9, positionY: 0.4 };
+        drag.preview(moved);
+        await drag.commit(moved);
+        const after = { ...before, [x]: moved.positionX, [y]: moved.positionY };
+        expect(rawDevice().parameterValues).toEqual(after);
+        expect(undoHistoryStore.value?.past.slice(-2)).toMatchObject([
+            { inverseAction: { payload: { paramId: x, value: initial.positionX, deleteParameter: true } } },
+            { inverseAction: { payload: { paramId: y, value: initial.positionY, deleteParameter: true } } },
+        ]);
+        await reopenFromBinaryAndSession();
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(rawDevice().parameterValues).toEqual(before);
+        await redo();
+        expect(rawDevice().parameterValues).toEqual(after);
     });
 
     it('undoes both coordinates of a speaker-field drag in one history step', async () => {
