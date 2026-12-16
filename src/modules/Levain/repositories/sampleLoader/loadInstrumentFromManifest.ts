@@ -1,5 +1,5 @@
-import { LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { LEVAIN_SAMPLE_CHUNK_FLOATS, LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT } from '#/infra/audioWorklet/levainSampleChunk';
+import { LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { LEVAIN_ZONE_TABLE_CHUNK_ENTRIES } from '#/infra/audioWorklet/levainZoneTableChunk';
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 
@@ -8,7 +8,6 @@ import { type SampleLodConfig } from './helpers';
 import { SharedBankOwnerEndedError } from './sharedBankOwnerEnded';
 
 import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
-
 import type { DecodedBank, DecodedBankLease } from './createDecodedBankResource';
 
 export type { ManifestArticulation, ManifestZone, SampleManifest } from './sampleManifest';

@@ -301,7 +301,9 @@ describe('shipped LevainProcessor zone-table staging', () => {
         expect(add.mock.invocationCallOrder[1]).toBeLessThan(
             processor.port.postMessage.mock.invocationCallOrder[ackIndex]!
         );
-        const sparse = [descriptor(2), , descriptor(4)];
+        const sparse = [descriptor(2), descriptor(3), descriptor(4)];
+        expect(Reflect.deleteProperty(sparse, '1')).toBe(true);
+        expect(1 in sparse).toBe(false);
         send(processor, { type: 'zoneDescriptorChunk', loadToken: 7, start: 2, descriptors: sparse });
         expect(add).toHaveBeenCalledTimes(2);
         expect(bankErrors(processor)).toContain('Invalid Levain zone descriptor chunk');

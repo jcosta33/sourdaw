@@ -89,9 +89,10 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, LevainInstance } from '../wasm/daw_dsp.js';
 
-import { registerZoneDescriptor, validateZoneDescriptorChunk } from './levainZoneDescriptorChunk';
-import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { hasLevainOutput, LevainRenderOutput, type LevainOutput } from './levainRenderOutput';
+import { registerZoneDescriptor, validateZoneDescriptorChunk } from './levainZoneDescriptorChunk';
+
+import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 
 const PARAM_MAP: Record<string, string> = {
     masterGain: 'master_gain',
