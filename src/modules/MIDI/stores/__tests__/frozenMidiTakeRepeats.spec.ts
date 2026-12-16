@@ -84,6 +84,19 @@ describe('frozen MIDI take repeats', () => {
         ]);
     });
 
+    it('drops a sub-noise trailing overshoot repeat and snaps the final repeat end to fragment.endBeat', () => {
+        const fragment = { startBeat: 0.3, endBeat: 0.9, loopEnabled: true, loopLength: 0.3 };
+        expect(spans(fragment, 0.3, 0.9)).toEqual([
+            [0, 0.3, 8, 0.6, 0.3],
+            [1, 0.6, 8.3, 0.9, 0.3],
+        ]);
+        expect(frozenMidiTakeRepeatAt(firstPass, fragment, 0.8999999999999999)).toMatchObject({
+            absoluteOccurrenceIndex: 1,
+            startBeat: 0.6,
+            endBeat: 0.9,
+        });
+    });
+
     it('finds the repeat sounding at a beat, and none outside the fragment', () => {
         const fragment = { startBeat: 9.5, endBeat: 17.5, loopEnabled: true, loopLength: 4 };
         expect(frozenMidiTakeRepeatAt(firstPass, fragment, 9)).toBeNull();

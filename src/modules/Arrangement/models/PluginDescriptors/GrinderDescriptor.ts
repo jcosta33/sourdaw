@@ -5,7 +5,7 @@
  * module. Models must not cross module boundaries; duplication is intentional.
  */
 
-import { type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
+import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
 
 import { applySingleDescriptorGuidance, descriptorGuidance } from './DescriptorGuidance';
 import { GRINDER_PARAMETER_GUIDANCE } from './GrinderDescriptorGuidance';
@@ -97,6 +97,10 @@ const GRINDER_PARAMS: readonly PluginParamDef[] = [
     { id: 'limiterThreshold', label: 'Limiter', min: -12, max: 0, default: -0.3, unit: 'dB', step: 0.1 },
 ];
 
+const GRINDER_LATENCY_CHANGING_PARAMETERS = new Set(['channel', 'engineMode']);
+const GRINDER_AUTOMATION_UNAVAILABLE_REASON =
+    'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
+
 const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     id: 'grinder',
     name: 'Grinder',
@@ -104,20 +108,27 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
-    parameters: GRINDER_PARAMS.map((param) => ({
-        id: param.id,
-        deviceId: 'grinder',
-        name: param.label,
-        type: param.step === 1 ? 'int' : 'float',
-        value: param.default,
-        defaultValue: param.default,
-        minValue: param.min,
-        maxValue: param.max,
-        unit: param.unit,
-        scaling: param.scaling,
-        automatable: true,
-        hasAutomation: false,
-    })),
+    parameters: GRINDER_PARAMS.map((param) => {
+        const latencyChangesWithParameter = GRINDER_LATENCY_CHANGING_PARAMETERS.has(param.id);
+        const parameter: DeviceParameter = {
+            id: param.id,
+            deviceId: 'grinder',
+            name: param.label,
+            type: param.step === 1 ? 'int' : 'float',
+            value: param.default,
+            defaultValue: param.default,
+            minValue: param.min,
+            maxValue: param.max,
+            unit: param.unit,
+            scaling: param.scaling,
+            automatable: !latencyChangesWithParameter,
+            hasAutomation: false,
+        };
+        if (latencyChangesWithParameter) {
+            parameter.automationUnavailableReason = GRINDER_AUTOMATION_UNAVAILABLE_REASON;
+        }
+        return parameter;
+    }),
 };
 
 export const GRINDER_DESCRIPTOR = applySingleDescriptorGuidance(

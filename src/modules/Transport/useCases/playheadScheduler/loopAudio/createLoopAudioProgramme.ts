@@ -43,9 +43,10 @@ const CLIP_FIELDS = [
 
 function readProgramme(state: LoopAudioScheduleState, transport: TransportState) {
     const tracks = trackStore.value?.tracks ?? [];
-    const buses = new Set(tracks.filter((track) => track.kind === 'bus').map((track) => track.id));
+    const buses = new Set(tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id));
     const eligible = tracks.filter(
         (track) =>
+            !track.disabled &&
             (track.kind === 'audio' ||
                 (track.kind === 'midi' &&
                     (track.freezeState.status !== 'frozen' || !track.freezeState.frozenBufferId || midiStore.value))) &&

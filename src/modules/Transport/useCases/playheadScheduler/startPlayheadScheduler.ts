@@ -13,7 +13,6 @@ import {
 import {
     stopAllScheduled,
     startAudioRecording,
-    stopAudioRecording,
     getAudioContext,
     createNativeRecordingCaptureClock,
     getCompensationDelay,
@@ -51,7 +50,6 @@ import { scheduleMidiNotes } from '../scheduling/scheduleMidiNotes';
 import { commitRecoveredAudioRecording } from '../transportControls/commitRecoveredAudioRecording';
 import { createAutomaticPunchEnding } from '../transportControls/createAutomaticPunchEnding';
 import { createRecordingCaptureClocks } from '../transportControls/createRecordingCaptureClocks';
-import { finalizeAutomaticRecording } from '../transportControls/finalizeAutomaticRecording';
 import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
 import { panicYeastRuntime } from '../transportControls/panicYeastRuntime';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
@@ -59,6 +57,7 @@ import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
+import { closeAutomaticPunch } from './closeAutomaticPunch';
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
 import { createNativeRecordingPassClock } from './createNativeRecordingPassClock';
 import { disposePlayheadScheduler } from './disposePlayheadScheduler';
@@ -1589,29 +1588,10 @@ export function startPlayheadScheduler(
 
         const punch = schedulerSession.automaticPunch;
         if (schedulerSession.punchRecordingActive && punch?.ready()) {
-            const bound = punch.read();
-            if (bound.status !== 'bounded') {
-                throw new Error('Ready automatic punch has no owned ending');
-            }
-            // Finalize BEFORE the flush. The flush runs the capture terminal that
-            // commits the take, and the commit captures the live clip and takes;
-            // running it first would capture the pre-finalization anchor — a
-            // zero-length clip and take. `stopRecording` writes its finalization
-            // synchronously and its returned promise is only the MIDI commit, so
-            // this neither blocks the scheduler nor reorders the audio flush.
-            // Same anchoring as punch-in: the region's own end beat, not the
-            // overshooting tick position and not the stale store playhead.
-            finalizeAutomaticRecording(punch.outBeat, bound.ending);
-            await Promise.resolve(stopAudioRecording()).catch((error: unknown) => {
-                logger.error(new Error('Punch-out audio recording failed to stop', { cause: error }));
-            });
+            await closeAutomaticPunch(punch, cancellation.isCurrent);
             if (!cancellation.isCurrent()) {
                 return;
             }
-            schedulerSession.punchRecordingActive = false;
-            punch.dispose();
-            schedulerSession.automaticPunch = null;
-            updateTransportState({ isRecording: false });
         }
 
         const browserCaptureKinds = browserCapture ? 'all' : 'midi';

@@ -16,7 +16,9 @@ use crate::host::plugin_registry_store::{
     InconclusiveOutcome, PersistedPluginEntry, PersistedQuarantineEntry, PluginRegistryStore,
     RescanAttempt, RescanClaim, ScanRow,
 };
-use crate::host::plugin_scan_policy::{PluginScanPolicy, ScanPathRefusal};
+use crate::host::plugin_scan_policy::{
+    AuthorizedDirectory, AuthorizedScanRoot, PluginScanPolicy, ScanPathRefusal, ScanRootOpenError,
+};
 use crate::host::plugin_scan_worker::{self, ScanAttempt, ScanFailure};
 use crate::host::plugin_window::{NoWindowHost, PluginWindowHost};
 use crate::host::tail_watcher::next_tail_sequence;
@@ -29,7 +31,7 @@ use daw_engine::plugin_slot::MidiNoteEvent;
 use daw_engine::scheduler::HOSTED_PLUGIN_RESERVE;
 use daw_engine::timeline::DeviceKind;
 use daw_engine::CommandError;
-use daw_plugin_host::pinned_directory::{PinRefusal, PinnedDirectory};
+use daw_plugin_host::pinned_directory::{EntryKind, PinRefusal, PinnedDirectory};
 use daw_plugin_host::scanner::{
     self, PluginFormat, QuarantinedPlugin, ScanResult, ScannedDescriptor, ScannedInstance,
     ScannedPlugin,
@@ -1020,6 +1022,12 @@ impl CandidateErrors {
         self.push(|| row);
     }
 
+    /// A candidate whose parent directory, entry identity, or bundle module
+    /// failed verification between the walk and the helper/reuse step.
+    fn record_binding_refusal(&mut self, path: &Path, refusal: &PinRefusal) {
+        self.push(|| scanner::open_refusal_row(path, refusal));
+    }
+
     /// The row is built only when it will be reported.
     fn push(&mut self, row: impl FnOnce() -> String) {
         if self.reported.len() >= MAX_REPORTED_CANDIDATE_ERRORS {
@@ -1038,6 +1046,94 @@ impl CandidateErrors {
         };
         self.reported.into_iter().chain(summary)
     }
+}
+
+fn verify_optional_bundle_member(
+    pinned_bundle: &PinnedDirectory,
+    bundle_root: &Path,
+    member: &Path,
+) -> Result<(), PinRefusal> {
+    let rel = member
+        .strip_prefix(bundle_root)
+        .map_err(|_| PinRefusal::Moved)?;
+    pinned_bundle.verify_optional_relative_non_link_path(rel)
+}
+
+/// Re-bind a walked candidate to its authorized parent directory, entry
+/// identity, and (for bundle directories) non-link metadata/module paths before
+/// reading, reusing, or publishing it.
+fn bind_scan_candidate(
+    candidate: &scanner::ScanCandidate,
+    wire_name: &str,
+) -> Result<PinnedDirectory, PinRefusal> {
+    let pinned_parent = candidate.bind()?;
+    if candidate.entry_kind == EntryKind::Directory {
+        let name = candidate.path.file_name().ok_or(PinRefusal::NotCanonical)?;
+        let pinned_bundle = pinned_parent.open_child_named(name)?;
+
+        match candidate.format {
+            PluginFormat::Vst3 => {
+                for info_path in daw_plugin_host::vst3_module::module_info_paths(&candidate.path) {
+                    verify_optional_bundle_member(&pinned_bundle, &candidate.path, &info_path)?;
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    pinned_bundle
+                        .verify_optional_relative_non_link_path(Path::new("Contents/Info.plist"))?;
+                    if let Ok(exe) =
+                        daw_plugin_host::vst3_module::macos_executable_path(&candidate.path)
+                    {
+                        verify_optional_bundle_member(&pinned_bundle, &candidate.path, &exe)?;
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    if let Ok(paths) = daw_plugin_host::vst3_module::windows_module_paths(
+                        &candidate.path,
+                        std::env::consts::ARCH,
+                    ) {
+                        for module_path in paths {
+                            verify_optional_bundle_member(
+                                &pinned_bundle,
+                                &candidate.path,
+                                &module_path,
+                            )?;
+                        }
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    if let Ok(Some(module_path)) = daw_plugin_host::vst3_module::linux_module_path(
+                        &candidate.path,
+                        std::env::consts::ARCH,
+                    ) {
+                        verify_optional_bundle_member(
+                            &pinned_bundle,
+                            &candidate.path,
+                            &module_path,
+                        )?;
+                    }
+                }
+            }
+            PluginFormat::Clap => {
+                #[cfg(target_os = "macos")]
+                if let Ok(exe) = scanner::clap_bundle_executable_path(&candidate.path) {
+                    verify_optional_bundle_member(&pinned_bundle, &candidate.path, &exe)?;
+                }
+            }
+            PluginFormat::Vst2 | PluginFormat::AudioUnit => {}
+        }
+
+        if let Some(module) = plugin_file_path(&candidate.path, wire_name) {
+            if module != candidate.path {
+                let rel = module
+                    .strip_prefix(&candidate.path)
+                    .map_err(|_| PinRefusal::Moved)?;
+                pinned_bundle.verify_relative_non_link_path(rel)?;
+            }
+        }
+    }
+    Ok(pinned_parent)
 }
 
 /// Apply one instance-pass outcome to its descriptor row.
@@ -1309,17 +1405,28 @@ async fn scan_plugins_with_backend(
                 }
                 scanned_paths.push(candidate.path.clone());
 
-                let mut retried_from_quarantine = false;
-                if retry_quarantined {
-                    retried_from_quarantine =
-                        registry_store.is_quarantined(&candidate.path).is_some();
-                    registry_store.clear_quarantine(&candidate.path);
-                } else if registry_store.is_quarantined(&candidate.path).is_some() {
+                if !retry_quarantined && registry_store.is_quarantined(&candidate.path).is_some() {
                     // Skipped, not retried: a binary whose helper already
                     // crashed or timed out stays quarantined through every
                     // ordinary scan (AC-002). It is still named in the scan
                     // response below, via `quarantined_snapshot`.
                     continue;
+                }
+
+                let wire_name = candidate.format.wire_name();
+                let _bound_parent = match bind_scan_candidate(&candidate, wire_name) {
+                    Ok(parent) => parent,
+                    Err(refusal) => {
+                        reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                        continue;
+                    }
+                };
+
+                let mut retried_from_quarantine = false;
+                if retry_quarantined {
+                    retried_from_quarantine =
+                        registry_store.is_quarantined(&candidate.path).is_some();
+                    registry_store.clear_quarantine(&candidate.path);
                 }
 
                 // A DAW rescans what is new or changed and takes the rest from
@@ -1334,6 +1441,10 @@ async fn scan_plugins_with_backend(
                     if let Some((rows, fingerprint)) =
                         registry_store.reusable_rows(&candidate.path, &scan_policy)
                     {
+                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                            continue;
+                        }
                         fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
                         plugins.extend(rows);
                         continue;
@@ -1347,7 +1458,6 @@ async fn scan_plugins_with_backend(
                 // would describe whatever sits at the path by then — a
                 // replacement no helper ever read, which every later load would
                 // then vet as the scanned file.
-                let wire_name = candidate.format.wire_name();
                 let before = plugin_file_fingerprint(&candidate.path, wire_name);
                 match validated_bundle(
                     candidate.format,
@@ -1359,6 +1469,7 @@ async fn scan_plugins_with_backend(
                     // exactly the row it always did.
                     Ok(mut bundle) => {
                         let mut inspection_stopped = false;
+                        let mut binding_broken = false;
                         for descriptor in &mut bundle {
                             // A process failure (a crash, a timeout or a tampered
                             // response) quarantines the file, and every
@@ -1378,6 +1489,12 @@ async fn scan_plugins_with_backend(
                             // field this scan never asked for must never be
                             // published as a measured zero.
                             let instance = if covers_a_whole_candidate(deadline, budget) {
+                                if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                                    reported_errors
+                                        .record_binding_refusal(&candidate.path, &refusal);
+                                    binding_broken = true;
+                                    break;
+                                }
                                 validated_instance(
                                     candidate.format,
                                     scan_instance(
@@ -1403,6 +1520,13 @@ async fn scan_plugins_with_backend(
                                 &registry_store,
                                 &candidate.path,
                             );
+                        }
+                        if binding_broken {
+                            continue;
+                        }
+                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                            continue;
                         }
                         let after = plugin_file_fingerprint(&candidate.path, wire_name);
                         match before.filter(|before| Some(*before) == after) {
@@ -1524,44 +1648,67 @@ pub async fn get_default_plugin_paths() -> Result<Vec<String>, String> {
 /// before `retain_first_candidate_per_path` runs, and a large-enough folder
 /// walked twice exhausts `MAX_SCAN_CANDIDATES` on its own duplicate and drops
 /// every root behind it.
-fn authorize_scan_roots(
+fn prepare_authorized_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
-) -> (Vec<PinnedDirectory>, Vec<String>) {
+) -> (Vec<(PathBuf, AuthorizedScanRoot)>, Vec<String>) {
     let mut ranked = Vec::new();
     let mut already_authorized = HashSet::new();
     let mut errors = Vec::new();
 
     for path in requested {
-        let canonical = match policy.authorize_scan_root(&path) {
-            Ok(canonical) => canonical,
-            Err(error) => {
+        let authorized = match policy.authorize_scan_root_with_identity(&path) {
+            Ok(authorized) => authorized,
+            Err(ScanRootOpenError::Policy(error)) => {
                 errors.push(error.to_string());
                 continue;
             }
+            Err(ScanRootOpenError::Pin(refusal)) => {
+                errors.push(format!(
+                    "Cannot open plugin scan path {}: {refusal}",
+                    path.display()
+                ));
+                continue;
+            }
         };
-        if already_authorized.insert(canonical.clone()) {
-            ranked.push((path, canonical));
+        if already_authorized.insert(authorized.canonical.clone()) {
+            ranked.push((path, authorized));
         }
     }
     // Ranked before the limit applies, so the folders dropped are the
     // lowest-ranked ones, never the platform's own ahead of a user's.
-    ranked.sort_by_key(|(_, canonical)| policy.root_rank(canonical).unwrap_or(usize::MAX));
+    ranked.sort_by_key(|(_, root)| policy.root_rank(&root.canonical).unwrap_or(usize::MAX));
+    (ranked, errors)
+}
 
+fn open_authorized_scan_roots(
+    policy: &PluginScanPolicy,
+    ranked: Vec<(PathBuf, AuthorizedScanRoot)>,
+    errors: &mut Vec<String>,
+) -> Vec<PinnedDirectory> {
     let mut authorized = Vec::new();
-    for (path, canonical) in ranked {
+    for (path, root) in ranked {
         if authorized.len() == MAX_SCAN_ROOTS {
             errors.push(format!(
                 "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
             ));
             break;
         }
-        // The walk is handed the directory opened here, on the path just
-        // authorized, and never resolves that path again.
-        let root = match PinnedDirectory::open(&canonical) {
-            Ok(root) => root,
+        // Re-open the directory and verify it carries the exact platform
+        // identity recorded when the policy authorized it.
+        let open_result = match root.directory {
+            AuthorizedDirectory::Present(expected) => {
+                PinnedDirectory::open_with_identity(&root.canonical, expected)
+            }
+            AuthorizedDirectory::Absent => match PinnedDirectory::open(&root.canonical) {
+                Ok(_) => Err(PinRefusal::Moved),
+                Err(error) => Err(error),
+            },
+        };
+        let pinned = match open_result {
+            Ok(pinned) => pinned,
             Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => {
-                if !policy.is_platform_default_root(&canonical) {
+                if !policy.is_platform_default_root(&root.canonical) {
                     errors.push(format!("Not a directory: {}", path.display()));
                 }
                 continue;
@@ -1574,8 +1721,17 @@ fn authorize_scan_roots(
                 continue;
             }
         };
-        authorized.push(root);
+        authorized.push(pinned);
     }
+    authorized
+}
+
+fn authorize_scan_roots(
+    policy: &PluginScanPolicy,
+    requested: Vec<PathBuf>,
+) -> (Vec<PinnedDirectory>, Vec<String>) {
+    let (ranked, mut errors) = prepare_authorized_scan_roots(policy, requested);
+    let authorized = open_authorized_scan_roots(policy, ranked, &mut errors);
     (authorized, errors)
 }
 
@@ -12457,7 +12613,6 @@ mod tests {
         std::fs::write(&plugin_path, b"the plugin the helper reads").expect("fixture written");
         let state = state_with_registry_file(&root);
 
-        let swapped_path = plugin_path.clone();
         let scan = crate::block_on_test(scan_plugins_with_backend(
             vec![root.display().to_string()],
             false,
@@ -12465,11 +12620,10 @@ mod tests {
             UNCONSTRAINED_SCAN_BUDGET,
             &state,
             move |_format, path, _timeout| {
-                // The helper has read the file; now something else replaces it.
-                let replacement = swapped_path.with_extension("replacement");
-                std::fs::write(&replacement, b"a file no helper ever read")
-                    .expect("replacement written");
-                std::fs::rename(&replacement, path).expect("replacement renamed over");
+                // The helper has read the file; now an in-place write changes
+                // its bytes without changing its inode.
+                std::fs::write(path, b"a file no helper ever read")
+                    .expect("replacement written in place");
                 Ok(vec![descriptor("com.vendor.swapped")])
             },
             fake_successful_instance_scan,
@@ -12542,12 +12696,10 @@ mod tests {
             &state,
             fake_successful_descriptor_scan,
             |_format, path: &Path, _plugin_id, _timeout| {
-                // The instance helper has inspected the file; now something
-                // else replaces it.
-                let replacement = path.with_extension("replacement");
-                std::fs::write(&replacement, b"a file no helper ever read")
-                    .expect("replacement written");
-                std::fs::rename(&replacement, path).expect("replacement renamed over");
+                // The instance helper has inspected the file; now an in-place
+                // write changes its bytes without changing its inode.
+                std::fs::write(path, b"a file no helper ever read")
+                    .expect("replacement written in place");
                 Ok(scanner::ScannedInstance::default())
             },
         ))
@@ -13716,6 +13868,59 @@ mod tests {
         assert_eq!(names, vec!["Kept.clap".to_string()], "{walk_errors:?}");
     }
 
+    /// A real directory (not a link) renamed into the root's place between
+    /// authorization and open must be refused rather than opened as the root.
+    #[test]
+    fn a_real_directory_renamed_into_the_roots_place_between_authorization_and_open_is_refused() {
+        let temp_root = kept_and_planted_tree("real-dir-swap-between-auth-and-open");
+        let root = temp_root.join("root");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
+
+        let (ranked, mut errors) = prepare_authorized_scan_roots(&policy, vec![root.clone()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ranked.len(), 1);
+
+        std::fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        std::fs::rename(temp_root.join("outside"), &root).expect("replacement moved into place");
+
+        let opened = open_authorized_scan_roots(&policy, ranked, &mut errors);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+            "{errors:?}"
+        );
+    }
+
+    /// A missing root that becomes a real directory between authorization and
+    /// open was not present when authorized and must be refused.
+    #[test]
+    fn an_absent_root_replaced_by_a_real_directory_before_open_is_refused() {
+        let temp_root = kept_and_planted_tree("absent-dir-replaced-before-open");
+        let missing = temp_root.join("missing");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![missing.clone()]);
+
+        let (ranked, mut errors) = prepare_authorized_scan_roots(&policy, vec![missing.clone()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ranked.len(), 1);
+
+        std::fs::rename(temp_root.join("outside"), &missing).expect("replacement moved into place");
+
+        let opened = open_authorized_scan_roots(&policy, ranked, &mut errors);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+            "{errors:?}"
+        );
+    }
+
     /// The same window one level down: a folder the walk has opened is
     /// swapped for a link before the walk lists it.
     #[test]
@@ -13778,6 +13983,826 @@ mod tests {
         assert!(
             matches!(below_the_link, Err(PinRefusal::Link | PinRefusal::Moved)),
             "{below_the_link:?}"
+        );
+    }
+
+    #[test]
+    fn a_candidate_whose_parent_was_replaced_with_another_directory_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-parent-replaced");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_candidate_whose_parent_was_swapped_for_a_link_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-parent-swapped-link");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(outside.join("B-Victim.clap"), b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    link_directory(&outside_path, &vendor_path);
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-swapped-link");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_candidate_replaced_with_a_different_file_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-replaced-file");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        let replacement = outside.join("Replacement.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&replacement, b"replacement").expect("replacement written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_path = victim.clone();
+        let replacement_path = replacement.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&replacement_path, &victim_path)
+                        .expect("replacement renamed over victim");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_during_descriptor_scan_is_refused_before_instance_scan() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-link-during-descriptor");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let victim = vendor.join("Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let instance_calls = scan_call_log();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, _timeout| {
+                if path == victim_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(Arc::clone(&instance_calls)),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&instance_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(result.quarantined.is_empty(), "{:?}", result.quarantined);
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_during_instance_scan_is_refused_before_publish() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-link-during-instance");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let victim = vendor.join("Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, _timeout| Ok(vec![descriptor_for(path)]),
+            move |_format, path, _plugin_id, _timeout| {
+                if path == victim_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(ScannedInstance::default())
+            },
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(result.quarantined.is_empty(), "{:?}", result.quarantined);
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_cached_candidate_whose_parent_was_replaced_after_the_walk_is_not_reused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("cached-candidate-parent-replaced");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger-v1").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = state_with_registry_file(&temp_root);
+        let first_scan =
+            scan_fixture_root(&root, false, &state, &scan_call_log(), &scan_call_log());
+        assert_eq!(first_scan.plugins.len(), 2, "{:?}", first_scan.plugins);
+
+        std::fs::write(&trigger, b"trigger-version-2").expect("trigger updated");
+
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let second_scan = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("second scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !second_scan
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            second_scan.plugins
+        );
+        assert!(
+            second_scan
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            second_scan.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bundle_candidate_whose_module_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("bundle-module-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.clap");
+        let victim_macos = victim_bundle.join("Contents").join("MacOS");
+        let victim_module = victim_macos.join("B-Victim");
+        let planted = outside.join("Planted");
+        std::fs::create_dir_all(&victim_macos).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_module, b"victim-module").expect("victim module written");
+        std::fs::write(&planted, b"planted-module").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_module_path = victim_module.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_module_path).expect("module removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_module_path)
+                        .expect("module symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bundle_candidate_whose_module_becomes_a_dangling_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("bundle-module-dangling-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.clap");
+        let victim_macos = victim_bundle.join("Contents").join("MacOS");
+        let victim_module = victim_macos.join("B-Victim");
+        let missing_target = outside.join("DoesNotExist");
+        std::fs::create_dir_all(&victim_macos).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_module, b"victim-module").expect("victim module written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_module_path = victim_module.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_module_path).expect("module removed");
+                    std::os::unix::fs::symlink(&missing_target, &victim_module_path)
+                        .expect("dangling module symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vst3_bundle_candidate_whose_moduleinfo_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("vst3-moduleinfo-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let resources_victim = vendor.join("B-ResourcesVictim.vst3");
+        let contents_victim = vendor.join("C-ContentsVictim.vst3");
+        let resources_info = resources_victim
+            .join("Contents")
+            .join("Resources")
+            .join("moduleinfo.json");
+        let contents_info = contents_victim.join("Contents").join("moduleinfo.json");
+        let outside_info = outside.join("moduleinfo.json");
+        std::fs::create_dir_all(resources_info.parent().expect("resources parent"))
+            .expect("resources bundle created");
+        std::fs::create_dir_all(contents_info.parent().expect("contents parent"))
+            .expect("contents bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&resources_info, b"{}").expect("resources moduleinfo written");
+        std::fs::write(&contents_info, b"{}").expect("contents moduleinfo written");
+        std::fs::write(&outside_info, b"{}").expect("outside moduleinfo written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let resources_info_path = resources_info.clone();
+        let contents_info_path = contents_info.clone();
+        let outside_info_path = outside_info.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&resources_info_path).expect("resources info removed");
+                    std::os::unix::fs::symlink(&outside_info_path, &resources_info_path)
+                        .expect("resources info symlinked");
+                    std::fs::remove_file(&contents_info_path).expect("contents info removed");
+                    std::os::unix::fs::symlink(&outside_info_path, &contents_info_path)
+                        .expect("contents info symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &resources_victim), 0);
+        assert_eq!(scan_calls_for(&descriptor_calls, &contents_victim), 0);
+        assert!(
+            !result.plugins.iter().any(|plugin| plugin.path
+                == resources_victim.display().to_string()
+                || plugin.path == contents_victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result.errors.iter().any(|error| error
+                .contains(&resources_victim.display().to_string())
+                && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+        assert!(
+            result.errors.iter().any(|error| error
+                .contains(&contents_victim.display().to_string())
+                && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_vst3_bundle_candidate_whose_info_plist_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("vst3-info-plist-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.vst3");
+        let victim_contents = victim_bundle.join("Contents");
+        let victim_plist = victim_contents.join("Info.plist");
+        let outside_plist = outside.join("Info.plist");
+        std::fs::create_dir_all(&victim_contents).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_plist, b"<plist/>").expect("victim plist written");
+        std::fs::write(&outside_plist, b"<plist/>").expect("outside plist written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_plist_path = victim_plist.clone();
+        let outside_plist_path = outside_plist.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_plist_path).expect("plist removed");
+                    std::os::unix::fs::symlink(&outside_plist_path, &victim_plist_path)
+                        .expect("plist symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_quarantined_candidate_whose_parent_was_replaced_after_the_walk_stays_quarantined_on_retry()
+    {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("quarantined-parent-replaced-retry");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = AppState::default();
+        state.plugin_registry_store.quarantine_failure(
+            &victim,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            true,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("retry scan should succeed");
+        let still_quarantined = state
+            .plugin_registry_store
+            .is_quarantined(&victim)
+            .is_some();
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            still_quarantined,
+            "victim must stay quarantined on failed bind"
+        );
+        assert!(
+            result
+                .quarantined
+                .iter()
+                .any(|entry| entry.path == victim.display().to_string()),
+            "{:?}",
+            result.quarantined
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
         );
     }
 
@@ -15165,13 +16190,6 @@ mod tests {
 
     // ── Scan deduplication: one plugin, however many copies are installed ──
 
-    fn candidate(path: &str, format: PluginFormat) -> scanner::ScanCandidate {
-        scanner::ScanCandidate {
-            path: PathBuf::from(path),
-            format,
-        }
-    }
-
     /// The rule the VST3 specification states for its own folders, applied to
     /// the identity field every hosted format fills.
     #[test]
@@ -15222,20 +16240,51 @@ mod tests {
     /// survivor is the first sighting, which is the higher-priority root's.
     #[test]
     fn a_path_walked_under_two_roots_is_scanned_once() {
+        let temp_root = created_temp_scan_root("dedup-two-roots");
+        let user_root = temp_root.join("user");
+        let system_root = temp_root.join("system");
+        let user_reverb = user_root.join("Reverb.vst3");
+        let system_delay = system_root.join("Delay.vst3");
+        std::fs::create_dir_all(&user_reverb).expect("user reverb bundle created");
+        std::fs::create_dir_all(&system_delay).expect("system delay bundle created");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut user_candidates = Vec::new();
+        let mut system_candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let pinned_user = PinnedDirectory::open(&user_root).expect("user root opens");
+        let pinned_system = PinnedDirectory::open(&system_root).expect("system root opens");
+        assert!(scanner::scan_directory_bounded(
+            &pinned_user,
+            &mut user_candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        ));
+        assert!(scanner::scan_directory_bounded(
+            &pinned_system,
+            &mut system_candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        ));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(user_candidates.len(), 1, "{user_candidates:?}");
+        assert_eq!(system_candidates.len(), 1, "{system_candidates:?}");
+        let expected = vec![user_candidates[0].clone(), system_candidates[0].clone()];
         let mut candidates = vec![
-            candidate("/user/Reverb.vst3", PluginFormat::Vst3),
-            candidate("/system/Delay.vst3", PluginFormat::Vst3),
-            candidate("/user/Reverb.vst3", PluginFormat::Vst3),
+            user_candidates[0].clone(),
+            system_candidates[0].clone(),
+            user_candidates[0].clone(),
         ];
 
         retain_first_candidate_per_path(&mut candidates);
 
         assert_eq!(
-            candidates,
-            vec![
-                candidate("/user/Reverb.vst3", PluginFormat::Vst3),
-                candidate("/system/Delay.vst3", PluginFormat::Vst3),
-            ],
+            candidates, expected,
             "deduplication must not reorder the roots it was given"
         );
     }

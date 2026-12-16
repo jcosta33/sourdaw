@@ -300,8 +300,11 @@ describe('offline device-param automation capability coverage', () => {
         // parameter pairs from that count.
         // 182 → 180: #2076 removed the bacteria `morphX`/`morphY` descriptor
         // entries, taking their two device-level-exempt pairs with them.
-        // Retiring inert breakdown depth removes one more exempt pair.
-        expect(census.deviceLevelExemptions).toBe(179);
+        // Retiring inert breakdown depth removes one more exempt pair. Grinder
+        // Channel and Engine Mode are no longer automatable, so their two
+        // pairs leave this offline-only census while safe controls remain in
+        // the descriptor contract.
+        expect(census.deviceLevelExemptions).toBe(177);
         // Dutch Oven's 21 named residuals now carry pinned additive ordinals.
         // Toaster swing remains in the distinct host note-timing route.
         expect(census.parameterLevelExemptions).toBe(2);
@@ -339,6 +342,19 @@ describe('offline device-param automation capability coverage', () => {
         expect(Object.keys(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.fermenter ?? {}).sort()).toEqual([
             'activeLayer',
         ]);
+    });
+
+    it('excludes only Grinder Channel and Engine Mode from the offline automation population', () => {
+        const grinder = getBuiltinPlugins().find((plugin) => plugin.id === 'grinder');
+        if (!grinder) {
+            throw new Error('Expected Grinder in the native DSP descriptor registry');
+        }
+
+        const unavailableParameters = grinder.parameters.filter((parameter) => !parameter.automatable);
+        const unavailableParameterIds = unavailableParameters.map((parameter) => parameter.id).sort();
+        expect(unavailableParameterIds).toEqual(['channel', 'engineMode']);
+        expect(grinder.parameters.find((parameter) => parameter.id === 'gain')?.automatable).toBe(true);
+        expect(DEVICE_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.grinder).toContain('no scheduleParam');
     });
 
     it('covers all 23 Dutch Oven automatable parameters without an exemption', () => {

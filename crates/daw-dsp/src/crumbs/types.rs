@@ -258,6 +258,12 @@ pub enum CrumbsCommand {
     /// Load a sample into the pool (the data is already in SamplePool;
     /// this command tells the engine to update its active sample reference).
     SetActiveSample(SampleId),
+    /// Assign a recorded sample to the armed drum pad and select it for
+    /// active playback without overwriting pad 0's default sample.
+    AssignRecordedSample {
+        pad_index: u8,
+        sample_id: SampleId,
+    },
     AllNotesOff,
     AllSoundOff,
     /// Arm the recorder — start watching for threshold.

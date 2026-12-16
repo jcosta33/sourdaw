@@ -82,7 +82,6 @@ import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import {
-    type AudioGraphAddSendCommand,
     type AudioGraphCommand,
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
@@ -99,14 +98,11 @@ import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { nativeBuiltinAutomation } from '../livePlayback/nativeBuiltinAutomation';
 import { nativeDeviceParameterLaw } from '../livePlayback/nativeDeviceParameterLaw';
-// Project truth spells a built-in's parameters as the ids a panel authors; the
-// native mapper resolves them against the engine's own vocabulary and refuses
-// the whole batch, by strip, over one it cannot name (#3893).
-import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNativeBody';
 
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from './admitNativeClipExpansion';
 import { answerNativeRenderFailure } from './answerNativeRenderFailure';
 import { automationWriteCommand } from './automationWriteCommand';
+import { buildNativeOfflineGraphCommands } from './buildNativeOfflineGraphCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
 import { deviceParameterOverlapReason } from './deviceParameterOverlapReason';
@@ -123,7 +119,6 @@ import { projectStripAutomationWrites } from './projectStripAutomationWrites';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
 import { readNativeOfflineMidiSource } from './readNativeOfflineMidiSource';
 import { renderTempoTimeline } from './renderTempoTimeline';
-import { resolveOutputTarget } from './resolveOutputTarget';
 import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
 
 export type NativeOfflineRenderInput = Readonly<{
@@ -152,6 +147,11 @@ export type NativeOfflineRenderInput = Readonly<{
     resolveTempoAtBeat: OfflineTempoAtBeatResolver;
     /** Every strip this render builds, in project order. */
     renderableTracks: readonly Track[];
+    /**
+     * Full project track list (including disabled tracks), used to resolve
+     * disabled output sinks without falling back to `master`.
+     */
+    projectTracks?: readonly Track[];
     /** The tracks whose programme reaches the mix — audible plus cue-send-only. */
     scheduledTracks: readonly Track[];
     /**
@@ -192,25 +192,6 @@ function writeCommands(
     writes: readonly AudioGraphParameterWrite[]
 ): AudioGraphCommand[] {
     return writes.map((write) => automationWriteCommand(target, write));
-}
-
-/**
- * The sends the native graph has a path for, from a track or a bus alike — the
- * same admission as live `sendCommands` in `projectLiveGraphTopology`: no send
- * naming a bus this render did not build, which the Web Audio render does not
- * wire either.
- */
-function sendCommands(input: { track: Track; busStripIds: ReadonlySet<string> }): AudioGraphAddSendCommand[] {
-    const { track, busStripIds } = input;
-    return track.sends
-        .filter((send) => busStripIds.has(send.busId))
-        .map((send): AudioGraphAddSendCommand => ({
-            kind: 'add-send',
-            trackId: track.id,
-            busId: send.busId,
-            tap: send.preFader ? 'pre-fader' : 'post-fader',
-            level: send.level,
-        }));
 }
 
 type ResolvedClip = ReturnType<typeof resolveTrackClipsWithComping>[number];
@@ -282,7 +263,6 @@ export async function renderOfflineWithNativeEngine(
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
 
     const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
-    const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
     const engineHostedStripIds = nativeEngineHostedStripIds(renderableTracks);
 
     // The same lanes and the same declared law the web render reads, bound to
@@ -298,54 +278,15 @@ export async function renderOfflineWithNativeEngine(
     const hostedRuntime =
         input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime(input.captured?.loadedExternalInstanceIds);
 
-    // ── Strips, exactly as the web path seeds them ─────────────────────────
-    const stripCommands = renderableTracks.map((track): AudioGraphCommand => {
-        const state = {
-            gain: track.gain,
-            pan: track.pan,
-            muted: track.muted,
-            soloGated: soloGatedByTrackId.get(track.id) ?? false,
-            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
-        };
-        const devices = track.devices.map((device) =>
-            input.captured
-                ? (input.captured.nativeDevices.get(device.id) ?? device)
-                : projectDeviceForNativeBody(device)
-        );
-        return track.kind === 'bus'
-            ? {
-                  kind: 'create-bus-strip',
-                  busId: track.id,
-                  name: track.name,
-                  state,
-                  devices,
-                  honorMuted: true,
-                  contributesAudio: contributingTrackIds.has(track.id),
-              }
-            : {
-                  kind: 'create-track-strip',
-                  trackId: track.id,
-                  name: track.name,
-                  state,
-                  devices,
-                  honorMuted: true,
-                  contributesAudio: contributingTrackIds.has(track.id),
-              };
+    // ── Strips and routing, on the same precedence the web path decides them ─
+    const { stripCommands, routingCommands } = buildNativeOfflineGraphCommands({
+        renderableTracks,
+        projectTracks: input.projectTracks,
+        captured: input.captured,
+        contributingTrackIds,
+        soloGatedByTrackId,
+        vcaMultiplierByTrackId,
     });
-
-    // ── Routing, on the same precedence the web path decides it ───────────
-    const routingCommands = renderableTracks.flatMap((track): AudioGraphCommand[] => [
-        {
-            kind: 'set-track-output',
-            trackId: track.id,
-            target: resolveOutputTarget({
-                outputId: track.outputId,
-                busStripIds: busIds,
-                trackStripIds: trackIds,
-            }),
-        },
-        ...sendCommands({ track, busStripIds: busIds }),
-    ]);
 
     // ── Programme: automation writes and clip playbacks per scheduled track ─
     // The decoded audio an audio clip plays, or `null` (warned) when it has none worth scheduling.
@@ -429,7 +370,7 @@ export async function renderOfflineWithNativeEngine(
         // relationship this used to inline here.
         const automation = projectStripAutomationWrites({
             track,
-            admittedSendBusIds: sendCommands({ track, busStripIds: busIds }).map((command) => command.busId),
+            admittedSendBusIds: track.sends.filter((send) => busIds.has(send.busId)).map((send) => send.busId),
             lanes: automationLanes,
             regionStartSeconds: regionStartSec,
             durationSeconds,

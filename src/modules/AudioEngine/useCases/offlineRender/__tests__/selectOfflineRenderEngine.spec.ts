@@ -498,6 +498,26 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 },
                 reason: 'bus "Feeder" routes into a track, which the native engine refuses',
             },
+            {
+                name: 'a bus routed into a disabled track',
+                project: () => {
+                    const disabledTrack = createTrack({ id: 'track-a', name: 'Sum A', disabled: true });
+                    const bus = createTrack({
+                        id: 'bus-1',
+                        name: 'Feeder',
+                        kind: 'bus',
+                        outputId: 'track-a',
+                    });
+                    return {
+                        renderableTracks: [bus],
+                        projectTracks: [disabledTrack, bus],
+                        scheduledTracks: [],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                    };
+                },
+                reason: 'bus "Feeder" routes into a track, which the native engine refuses',
+            },
         ];
 
         it.each(cases)('degrades $name with its own reason', async ({ project, reason }) => {

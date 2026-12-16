@@ -27,9 +27,10 @@ function createInternalReplayContract(actionType: InternalReplayActionType): Ses
             if (!validateVersionedCommandArguments(actionType, payload)) {
                 return false;
             }
-            return ownerValidation === 'optional'
-                ? (ownerValidator?.(payload) ?? true)
-                : ownerValidator?.(payload) === true;
+            if (ownerValidation === 'optional') {
+                return ownerValidator?.(payload) ?? true;
+            }
+            return ownerValidator?.(payload) === true;
         },
     };
 }
@@ -89,6 +90,8 @@ function createOwnerEntryReplayContract(
         | 'toggleChordTrack'
         | 'unfreezeTrack'
         | 'zoomTracksVertical'
+        | 'toggleLoop'
+        | 'toggleSoloSafe'
 ): SessionActionContract {
     return {
         actionType,
@@ -150,6 +153,15 @@ function createVerticalZoomReplayContracts(): readonly SessionActionContract[] {
     return [createOwnerEntryReplayContract('zoomTracksVertical'), createInternalReplayContract('restoreTrackHeights')];
 }
 
+function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('toggleLoop'),
+        createOwnerEntryReplayContract('toggleSoloSafe'),
+        createInternalReplayContract('restoreLoopRegion'),
+        createInternalReplayContract('restoreSoloSafe'),
+    ];
+}
+
 /**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
@@ -202,6 +214,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        ...createLoopAndSoloSafeReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),

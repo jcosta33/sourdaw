@@ -244,6 +244,7 @@ const {
     recoverRetainedSectionRenderEffectsMock,
     flushDeferredStorageNoticeMock,
     getAutomationParameterRangeMock,
+    getAutomationParameterUnavailableReasonMock,
     setAutomationParameterRangeResolverMock,
     setTrackGainMock,
     setTrackPanMock,
@@ -264,8 +265,10 @@ const {
     setArrangementEventBusMock,
     configureRuntimeGraphProjectRevisionValidatorMock,
     configureRuntimeGraphTopologyValidatorMock,
+    ensureSendTargetLiveStripMock,
     initEngineDeviceCollaboratorsMock,
     runtimeGraphTopologyMock,
+    sendTargetStripProjectionConfigureMock,
     setNotificationEventBusMock,
     setProjectIdentityTransitionDependenciesMock,
     commandRuntimeRepairPortMock,
@@ -364,6 +367,7 @@ const {
         recoverRetainedSectionRenderEffectsMock: vi.fn(() => Promise.resolve()),
         flushDeferredStorageNoticeMock: vi.fn(),
         getAutomationParameterRangeMock: vi.fn(),
+        getAutomationParameterUnavailableReasonMock: vi.fn(),
         setAutomationParameterRangeResolverMock: vi.fn(),
         // Distinguishable from the shared noop on purpose: the learned-controls
         // registration assertion pins these by reference, so rewiring bootstrap
@@ -410,10 +414,12 @@ const {
         configureRuntimeGraphProjectRevisionValidatorMock:
             vi.fn<(validator: RuntimeGraphProjectRevisionValidator | null) => void>(),
         configureRuntimeGraphTopologyValidatorMock: vi.fn<(validator: RuntimeGraphTopologyValidator | null) => void>(),
+        ensureSendTargetLiveStripMock: vi.fn(),
         initEngineDeviceCollaboratorsMock: vi.fn<() => void>(),
         runtimeGraphTopologyMock: {
             matchesCurrentProject: vi.fn<RuntimeGraphTopologyValidator>(),
         },
+        sendTargetStripProjectionConfigureMock: vi.fn(),
         setNotificationEventBusMock: vi.fn<(eventBus: NotificationEventBus) => void>(),
         commandRuntimeRepairPortMock: { setProvider: vi.fn() },
         commandProjectRevisionPortMock: { setProvider: vi.fn(), setLiveMatchIgnoringSaveWrites: vi.fn() },
@@ -492,6 +498,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     changesTrackOutsideDevicePlan: () => false,
     getPlannedDevicePatchState: () => null,
     getAutomationParameterRange: getAutomationParameterRangeMock,
+    getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
     getPluginById: callbackWiring.getPluginById,
     persistDevicePatch: noop,
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
@@ -505,6 +512,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTimeOperationDependencies: setTimeOperationDependenciesMock,
     setVcaRuntimeProjectionDependencies: setVcaRuntimeProjectionDependenciesMock,
     getSongStructureHandlers: sentinelHandlers('SongStructure'),
+    ensureSendTargetLiveStrip: ensureSendTargetLiveStripMock,
     runtimeGraphTopology: runtimeGraphTopologyMock,
 }));
 
@@ -838,6 +846,7 @@ vi.mock('#/modules/PunchRecording/useCases', () => ({
 
 vi.mock('#/modules/Routing/useCases', () => ({
     getRoutingHandlers: sentinelHandlers('NodeView'),
+    sendTargetStripProjection: { configure: sendTargetStripProjectionConfigureMock, ensureTargetStrip: noop },
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
@@ -1404,6 +1413,10 @@ describe('bootstrap', () => {
         expect(configureRuntimeGraphTopologyValidatorMock).toHaveBeenCalledExactlyOnceWith(
             runtimeGraphTopologyMock.matchesCurrentProject
         );
+        expect(sendTargetStripProjectionConfigureMock).toHaveBeenCalledExactlyOnceWith(ensureSendTargetLiveStripMock);
+        expect(sendTargetStripProjectionConfigureMock.mock.invocationCallOrder[0]).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0]!
+        );
         expect(initEngineDeviceCollaboratorsMock).toHaveBeenCalledExactlyOnceWith();
         expect(setNotificationEventBusMock).toHaveBeenCalledExactlyOnceWith(eventBusMock);
     });
@@ -1462,10 +1475,12 @@ describe('bootstrap', () => {
         });
     });
 
-    it('wires Automation lane ranges to Arrangement descriptor truth', () => {
+    it('wires Automation lane ranges and unavailable reasons to Arrangement descriptor truth', () => {
         expect(setAutomationParameterRangeResolverMock).toHaveBeenCalledExactlyOnceWith(
-            getAutomationParameterRangeMock
+            getAutomationParameterRangeMock,
+            getAutomationParameterUnavailableReasonMock
         );
+        expect(setAutomationParameterRangeResolverMock).toHaveBeenCalledBefore(registerProductionCommandHandlersMock);
     });
 
     /**
