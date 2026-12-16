@@ -494,6 +494,36 @@ describe('GrinderPanel', () => {
             expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
         });
 
+        it('leaves a frozen track untouched before pointer capture', () => {
+            const track = grinderTrack({ mic2Enabled: 1 });
+            track.frozen = true;
+            setProjectTracks([track]);
+            const { field, capture } = fieldFixture();
+            fireEvent.pointerDown(within(field).getByText('2'), { pointerId: 7, button: 0 });
+            fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
+            fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
+            expect(capture).not.toHaveBeenCalled();
+            expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
+            expect(batch).not.toHaveBeenCalled();
+        });
+
+        it('restores the preview if the field collapses before release', () => {
+            const { field, capture } = fieldFixture();
+            const handle = within(field).getByText('2');
+            fireEvent.pointerDown(handle, { pointerId: 7, button: 0 });
+            expect(capture).toHaveBeenCalledWith(7);
+            fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
+            expect(handle.parentElement).toHaveStyle({ left: '70%', top: '40%' });
+            vi.mocked(field.getBoundingClientRect).mockReturnValue(new DOMRect());
+            fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
+            expect(batch).not.toHaveBeenCalled();
+            expect(outputs.updateDeviceParam.mock.calls.slice(-2)).toEqual([
+                ['track-1', device_id, 'mic2PositionX', 0.62],
+                ['track-1', device_id, 'mic2PositionY', 0.73],
+            ]);
+            expect(handle.parentElement).toHaveStyle({ left: '62%', top: '73%' });
+        });
+
         it.each(['freeze', 'chain'])('stops writing after a track %s change', (change) => {
             const { field } = fieldFixture();
             fireEvent.pointerDown(within(field).getByText('2'), { pointerId: 7, button: 0 });
