@@ -2177,12 +2177,6 @@
         },
         {
             "surface": "levain-sample-bank",
-            "file": "scripts/levainDownloadFiles.ts",
-            "value": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/${slot}",
-            "templateSha256": "50ed8602a74bcd44b00f0363d55fa56d8c74c465a9f7ed6cc2e9225530bcb5e5"
-        },
-        {
-            "surface": "levain-sample-bank",
             "file": "scripts/levainSource.ts",
             "value": "https://github.com/sgossner/VSCO-2-CE"
         },

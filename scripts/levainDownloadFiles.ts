@@ -1,12 +1,73 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { basename, join } from 'node:path';
 
 import { gitObjectSha } from './checkLevainUpstreamProof.ts';
 import { LEVAIN_SOURCE } from './levainSource.ts';
+import { tokenFreeGitEnv } from './tokenBearingChildPlacement.ts';
 
-const RAW_BASE = `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/${LEVAIN_SOURCE.revision}`;
+const execGit = promisify(execFile);
+
+export function createLevainBlobReader() {
+    let directory: string | undefined;
+    const env: NodeJS.ProcessEnv = { ...tokenFreeGitEnv(process.env), GIT_TERMINAL_PROMPT: '0' };
+    for (const key of [
+        'GIT_DIR',
+        'GIT_COMMON_DIR',
+        'GIT_WORK_TREE',
+        'GIT_OBJECT_DIRECTORY',
+        'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+        'GIT_INDEX_FILE',
+    ]) {
+        delete env[key];
+    }
+    return {
+        async readBlob(id: string): Promise<Buffer> {
+            if (!/^[0-9a-f]{40}$/.test(id)) {
+                throw new Error('Invalid pinned blob ID');
+            }
+            if (!directory) {
+                directory = await mkdtemp(join(tmpdir(), 'levain-objects-'));
+                await execGit('git', ['init', '--bare', '--template=', '--object-format=sha1', directory], {
+                    env,
+                });
+            }
+            await execGit(
+                'git',
+                [
+                    '-c',
+                    'credential.helper=',
+                    '--git-dir',
+                    directory,
+                    '--no-replace-objects',
+                    'fetch',
+                    '--no-tags',
+                    '--no-write-fetch-head',
+                    '--no-recurse-submodules',
+                    '--no-auto-maintenance',
+                    LEVAIN_SOURCE.repository,
+                    id,
+                ],
+                { env }
+            );
+            const result = await execGit(
+                'git',
+                ['--git-dir', directory, '--no-replace-objects', 'cat-file', 'blob', id],
+                { env, encoding: 'buffer', maxBuffer: 100 * 1024 * 1024 }
+            );
+            return result.stdout;
+        },
+        async close() {
+            if (directory) {
+                await rm(directory, { recursive: true, force: true });
+            }
+        },
+    };
+}
 
 type ExistingArticulation = { type?: unknown; zones?: unknown };
 
@@ -118,7 +179,8 @@ export async function downloadSample(
     vscoPath: string,
     directory: string,
     filename: string,
-    blobs: ReadonlyMap<string, string>
+    blobs: ReadonlyMap<string, string>,
+    readBlob: (id: string) => Promise<Buffer>
 ) {
     const localPath = join(directory, filename);
     const sourcePath = `${vscoPath}/${filename}`;
@@ -129,13 +191,7 @@ export async function downloadSample(
     if (await hasCompleteSample(localPath, expected)) {
         return 'cached';
     }
-    const encoded = sourcePath.split('/').map(encodeURIComponent).join('/');
-    const url = `${RAW_BASE}/${encoded}`;
-    const res = await fetch(url);
-    if (!res.ok) {
-        throw new Error(`${res.status} ${url}`);
-    }
-    const sample = Buffer.from(await res.arrayBuffer());
+    const sample = await readBlob(expected);
     if (!completeWave(sample, sample.length)) {
         throw new Error('Incomplete or invalid WAV response');
     }

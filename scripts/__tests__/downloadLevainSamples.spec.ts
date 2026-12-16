@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { gitObjectSha } from '../checkLevainUpstreamProof.ts';
 import { processArt } from '../download-levain-samples-direct.ts';
-import { hasCompleteSample, publishDownload } from '../levainDownloadFiles.ts';
+import { downloadSample, hasCompleteSample, publishDownload } from '../levainDownloadFiles.ts';
 import { LEVAIN_SOURCE } from '../levainSource.ts';
 
 const wav = Buffer.from(
@@ -24,6 +24,16 @@ const recoveryFiles = ['LLVln_spic_C4_v1_rr1.wav', 'LLVln_spic_C4_v1_rr2.wav', p
 
 function pinnedSample(name: string) {
     return readFileSync(resolve('public/samples/levain/violin-1', name));
+}
+
+function git(cwd: string, args: string[]) {
+    const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(result.stderr);
+    return result.stdout.trim();
+}
+
+function makeAvailable(cwd: string) {
+    git(cwd, ['--git-dir', join(cwd, 'upstream.git'), 'hash-object', '-w', pinnedPath]);
 }
 
 function fixture(listing = names, articulation = 'spic') {
@@ -51,21 +61,26 @@ globalThis.fetch = async (url) => {
         const html = selected ? names.map(name => '/sgossner/VSCO-2-CE/blob/' + revision + '/Strings/Solo%20Violin/' + ${JSON.stringify(articulation)} + '/' + name).join('"') : '';
         return new Response(html);
     }
-    if (url === 'https://raw.githubusercontent.com/sgossner/VSCO-2-CE/' + revision + '/Strings/Solo%20Violin/spic/' + names[2]) {
-        if (existsSync('truncated')) return new Response('RIFF');
-        if (!existsSync('available')) return new Response(null, {status: 503});
-        if (existsSync('substituted')) return new Response(Buffer.from(wav));
-        return new Response(readFileSync(${JSON.stringify(pinnedPath)}));
-    }
     throw new Error('Unexpected fetch: ' + url);
 };
 `
     );
+    const repo = join(cwd, 'upstream.git');
+    git(cwd, ['init', '--bare', '--template=', '--object-format=sha1', repo]);
+    git(cwd, ['--git-dir', repo, 'config', 'uploadpack.allowAnySHA1InWant', 'true']);
     return { cwd, preload };
 }
 
 function run(script: string, cwd: string, preload: string, optIn: string | undefined, args: string[] = []) {
-    const env: NodeJS.ProcessEnv = { ...process.env, NODE_OPTIONS: `--import=${preload}` };
+    const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        NODE_OPTIONS: `--import=${preload}`,
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: `url.file://${join(cwd, 'upstream.git')}.insteadOf`,
+        GIT_CONFIG_VALUE_0: LEVAIN_SOURCE.repository,
+        GIT_ALLOW_PROTOCOL: 'file',
+        GIT_TRACE: join(cwd, 'git.log'),
+    };
     delete env.SOURDAW_ALLOW_PUBLIC_SAMPLE_DOWNLOAD;
     if (optIn !== undefined) {
         env.SOURDAW_ALLOW_PUBLIC_SAMPLE_DOWNLOAD = optIn;
@@ -85,7 +100,7 @@ it('distinguishes a missing sample from a directory and rejects unrelated output
     expect(await hasCompleteSample(join(cwd, 'missing.wav'), gitObjectSha('blob', wav))).toBe(false);
     await expect(hasCompleteSample(cwd, gitObjectSha('blob', wav))).rejects.toThrow();
     await expect(publishDownload(cwd, 'notes.txt', wav)).rejects.toThrow('Expected a sample or manifest filename');
-    expect(readdirSync(cwd)).toEqual(['preload.mjs']);
+    expect(readdirSync(cwd)).toEqual(['preload.mjs', 'upstream.git']);
 });
 
 it('rejects pizzicato samples in the spiccato listing before publishing any files', () => {
@@ -96,6 +111,7 @@ it('rejects pizzicato samples in the spiccato listing before publishing any file
     const output = join(cwd, 'public/samples/levain/violin-1');
     expect(existsSync(output) ? readdirSync(output) : []).toEqual([]);
     expect(readFileSync(join(cwd, 'fetch.log'), 'utf8')).not.toContain('raw.githubusercontent.com');
+    expect(existsSync(join(cwd, 'git.log'))).toBe(false);
 });
 
 describe.each(scripts)('%s', (script) => {
@@ -105,13 +121,13 @@ describe.each(scripts)('%s', (script) => {
         expect(refused.status).toBe(1);
         expect(refused.stderr).toContain('Refusing to write public/samples/levain');
         expect(refused.stdout).toBe('');
-        expect(readdirSync(cwd)).toEqual(['preload.mjs']);
+        expect(readdirSync(cwd)).toEqual(['preload.mjs', 'upstream.git']);
 
         const policy = run(script, cwd, preload, '1', ['--print-asset-policy']);
         expect(policy.status).toBe(0);
         expect(policy.stdout).toContain('Sourdaw public sample asset policy:');
         expect(policy.stderr).toBe('');
-        expect(readdirSync(cwd)).toEqual(['preload.mjs']);
+        expect(readdirSync(cwd)).toEqual(['preload.mjs', 'upstream.git']);
     });
 
     it('uses pinned listings and cached files to generate zones offline', () => {
@@ -174,27 +190,15 @@ describe.each(scripts)('%s', (script) => {
     });
 });
 
-it('rejects a complete WAV that does not match the pinned sample', () => {
-    const { cwd, preload } = fixture(recoveryFiles);
-    writeFileSync(join(cwd, 'available'), 'yes');
-    writeFileSync(join(cwd, 'substituted'), 'yes');
-    const failed = run('download-levain-samples-direct.ts', cwd, preload, '1');
-    expect(failed.stderr).toContain('Sample content differs from pinned upstream blob');
-    expect(existsSync(join(cwd, 'public/samples/levain/violin-1', pinnedFile))).toBe(false);
-});
-
-it('keeps an interrupted HTTP success out of the sample cache', () => {
-    const { cwd, preload } = fixture(recoveryFiles);
-    const output = join(cwd, 'public/samples/levain/violin-1');
-    mkdirSync(output, { recursive: true });
-    for (const name of recoveryFiles.slice(0, 2)) {
-        writeFileSync(join(output, name), pinnedSample(name));
-    }
-    writeFileSync(join(cwd, 'truncated'), 'yes');
-    const failed = run('download-levain-samples-direct.ts', cwd, preload, '1');
-    expect(failed.stderr).toContain(pinnedFile);
-    expect(existsSync(join(output, pinnedFile))).toBe(false);
-    expect(existsSync(join(output, 'manifest.json'))).toBe(false);
+it.each([
+    ['substituted', wav, 'Sample content differs from pinned upstream blob'],
+    ['truncated', Buffer.from('RIFF'), 'Incomplete or invalid WAV response'],
+])('rejects %s blob bytes before publication', async (_name, bytes, message) => {
+    const { cwd } = fixture();
+    const path = `source/${pinnedFile}`;
+    const blobs = new Map([[path, gitObjectSha('blob', pinnedSample(pinnedFile))]]);
+    await expect(downloadSample('source', cwd, pinnedFile, blobs, async () => bytes)).rejects.toThrow(message);
+    expect(existsSync(join(cwd, pinnedFile))).toBe(false);
 });
 
 it.each([
@@ -222,7 +226,7 @@ it.each([
     expect(run(script, cwd, preload, '1').stderr).toContain(pinnedFile);
     expect(readFileSync(path, 'utf8')).toBe(prior);
     expect(readFileSync(damaged)).toEqual(damagedBytes);
-    writeFileSync(join(cwd, 'available'), 'yes');
+    makeAvailable(cwd);
     const result = run(script, cwd, preload, '1');
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(damaged).equals(readFileSync(pinnedPath))).toBe(true);
@@ -258,7 +262,7 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         expect(existsSync(path) ? readFileSync(path, 'utf8') : null).toBe(prior);
         expect(failed.stdout).toContain('Some articulations are incomplete');
         expect(failed.stderr).toContain(pinnedFile);
-        writeFileSync(join(cwd, 'available'), 'yes');
+        makeAvailable(cwd);
         const recovered = run(script, cwd, preload, '1');
         expect(recovered.status, recovered.stderr).toBe(0);
         const complete = readFileSync(path, 'utf8');
@@ -268,10 +272,11 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         expect(readFileSync(join(output, pinnedFile)).equals(readFileSync(pinnedPath))).toBe(true);
         expect(run(script, cwd, preload, '1').status).toBe(0);
         expect(readFileSync(path, 'utf8')).toEqual(complete);
-        const transfers = readFileSync(join(cwd, 'fetch.log'), 'utf8')
-            .split('\n')
-            .filter((url) => url.length > 0 && new URL(url).origin === 'https://raw.githubusercontent.com');
-        expect(transfers.map((url) => url.split('/').at(-1))).toEqual([pinnedFile, pinnedFile]);
+        const trace = readFileSync(join(cwd, 'git.log'), 'utf8');
+        const id = gitObjectSha('blob', pinnedSample(pinnedFile));
+        const fetches = trace.split('\n').filter((line) => line.includes('built-in: git') && line.includes(' fetch '));
+        expect(fetches).toHaveLength(2);
+        expect(fetches.every((line) => line.includes(id))).toBe(true);
     }
 );
 
@@ -292,6 +297,9 @@ it.each([
         vi.stubGlobal('fetch', fetch);
         const result = await processArt({
             blobs,
+            readBlob: async () => {
+                throw new Error('Unexpected download');
+            },
             files: listing,
             vscoPath,
             artType: 'spiccato',

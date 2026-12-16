@@ -2,11 +2,13 @@
 /**
  * download-levain-samples-direct.mjs
  *
- * Downloads VSCO-2-CE samples directly from raw.githubusercontent.com
+ * Downloads VSCO-2-CE samples as pinned Git blobs
  * WITHOUT using the GitHub API (no rate limiting).
  *
  * Source: https://github.com/sgossner/VSCO-2-CE
  * License: CC0 (public domain — no attribution required)
+ *
+ * Requires Git.
  *
  * Usage:
  *   node scripts/download-levain-samples-direct.ts --print-asset-policy
@@ -21,6 +23,7 @@ import { checkLevainUpstreamProof } from './checkLevainUpstreamProof.ts';
 import {
     allSamplesCached,
     downloadSample,
+    createLevainBlobReader,
     isSampleName,
     publishDownload,
     readExistingArticulations,
@@ -203,6 +206,7 @@ export async function processArt({
     loopMode,
     keyRange,
     outDir,
+    readBlob,
 }: {
     blobs: ReadonlyMap<string, string>;
     files: string[];
@@ -212,6 +216,7 @@ export async function processArt({
     loopMode: string;
     keyRange: [number, number];
     outDir: string;
+    readBlob: (id: string) => Promise<Buffer>;
 }) {
     const parsed = [];
     for (const filename of files) {
@@ -256,7 +261,7 @@ export async function processArt({
             for (const sample of rrSamples) {
                 let result;
                 try {
-                    result = await downloadSample(vscoPath, outDir, sample.filename, blobs);
+                    result = await downloadSample(vscoPath, outDir, sample.filename, blobs, readBlob);
                 } catch (error) {
                     console.warn(
                         `      ✗ ${sample.filename}: ${error instanceof Error ? error.message : String(error)}`
@@ -492,79 +497,87 @@ async function main() {
         samples: [],
     });
     let incomplete = false;
+    const reader = createLevainBlobReader();
+    try {
+        for (const { id, keyRange, articulations } of INSTRUMENTS) {
+            const outDir = join(OUT_DIR, id);
+            await mkdir(outDir, { recursive: true });
 
-    for (const { id, keyRange, articulations } of INSTRUMENTS) {
-        const outDir = join(OUT_DIR, id);
-        await mkdir(outDir, { recursive: true });
-
-        const manifestPath = join(outDir, 'manifest.json');
-        const resultArts = await readExistingArticulations(manifestPath, id);
-        let changed = false;
-        for (const art of articulations) {
-            const index = resultArts.findIndex((entry) => entry.type === art.artType);
-            const existing = resultArts[index];
-            // Preserve opaque entries outside the direct downloader's zone format.
-            if (existing && !Array.isArray(existing.zones)) {
-                continue;
-            }
-            const files = await fetchFileList(art.vscoPath);
-            if (!files) {
-                console.warn(`    ⚠️  Rate limited, skipping`);
-                incomplete = true;
-                continue;
-            }
-            if (files.length === 0) {
-                console.warn(`    ⚠️  No WAV files found`);
-                incomplete = true;
-                continue;
-            }
-
-            const expected = new Set(files.filter((file) => parseFilename(file) !== null));
-            if (existing) {
-                const current = recordedFiles(existing);
-                if ([...current].some((file) => !expected.has(file))) {
-                    console.warn(`Incomplete listing for ${id} ${art.artType}, preserving existing zones`);
+            const manifestPath = join(outDir, 'manifest.json');
+            const resultArts = await readExistingArticulations(manifestPath, id);
+            let changed = false;
+            for (const art of articulations) {
+                const index = resultArts.findIndex((entry) => entry.type === art.artType);
+                const existing = resultArts[index];
+                // Preserve opaque entries outside the direct downloader's zone format.
+                if (existing && !Array.isArray(existing.zones)) {
+                    continue;
+                }
+                const files = await fetchFileList(art.vscoPath);
+                if (!files) {
+                    console.warn(`    ⚠️  Rate limited, skipping`);
                     incomplete = true;
                     continue;
                 }
-                if (current.size === expected.size && (await allSamplesCached(outDir, current, art.vscoPath, blobs))) {
+                if (files.length === 0) {
+                    console.warn(`    ⚠️  No WAV files found`);
+                    incomplete = true;
                     continue;
                 }
-            }
-            const result = await processArt({
-                blobs,
-                files,
-                outDir,
-                vscoPath: art.vscoPath,
-                artType: art.artType,
-                artId: art.artId,
-                loopMode: art.loopMode,
-                keyRange,
-            });
 
-            if (!result) {
-                incomplete = true;
-                continue;
+                const expected = new Set(files.filter((file) => parseFilename(file) !== null));
+                if (existing) {
+                    const current = recordedFiles(existing);
+                    if ([...current].some((file) => !expected.has(file))) {
+                        console.warn(`Incomplete listing for ${id} ${art.artType}, preserving existing zones`);
+                        incomplete = true;
+                        continue;
+                    }
+                    if (
+                        current.size === expected.size &&
+                        (await allSamplesCached(outDir, current, art.vscoPath, blobs))
+                    ) {
+                        continue;
+                    }
+                }
+                const result = await processArt({
+                    blobs,
+                    readBlob: reader.readBlob,
+                    files,
+                    outDir,
+                    vscoPath: art.vscoPath,
+                    artType: art.artType,
+                    artId: art.artId,
+                    loopMode: art.loopMode,
+                    keyRange,
+                });
+
+                if (!result) {
+                    incomplete = true;
+                    continue;
+                }
+                changed = true;
+                if (existing) {
+                    resultArts[index] = { ...existing, ...result };
+                } else {
+                    resultArts.push(result);
+                }
             }
-            changed = true;
-            if (existing) {
-                resultArts[index] = { ...existing, ...result };
-            } else {
-                resultArts.push(result);
+
+            if (changed) {
+                const manifest = {
+                    version: 1,
+                    instrumentId: id,
+                    sampleRate: 44100,
+                    micPositions: ['close'],
+                    articulations: resultArts,
+                };
+                await publishDownload(outDir, 'manifest.json', JSON.stringify(manifest, null, 2));
+                console.log(`  📋 manifest.json written (${resultArts.length} articulations)`);
             }
         }
-
-        if (changed) {
-            const manifest = {
-                version: 1,
-                instrumentId: id,
-                sampleRate: 44100,
-                micPositions: ['close'],
-                articulations: resultArts,
-            };
-            await publishDownload(outDir, 'manifest.json', JSON.stringify(manifest, null, 2));
-            console.log(`  📋 manifest.json written (${resultArts.length} articulations)`);
-        }
+    } finally {
+        await reader.close();
     }
 
     if (incomplete) {
