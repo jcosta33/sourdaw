@@ -5,6 +5,7 @@ import {
     bacteriaStore,
     DEFAULT_BACTERIA_STATE,
     getBacteriaState,
+    getHydratedBacteriaDeviceState,
     isBacteriaPatchHydrated,
     setBacteriaParam,
     setBacteriaBandParam,
@@ -275,15 +276,18 @@ describe('updateBacteriaMeters', () => {
 });
 
 describe('isBacteriaPatchHydrated / markBacteriaPatchHydrated', () => {
-    it('tracks hydration per device and clears it when the device leaves bacteriaStore', () => {
+    it('tracks hydration and deviceState per device and clears both when the device leaves bacteriaStore', () => {
         seed(DEVICE_A);
         seed(DEVICE_B);
+        const deviceStateA = { version: 1, data: { snapshots: [] } };
         expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(false);
         expect(isBacteriaPatchHydrated(DEVICE_B)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBeUndefined();
 
-        markBacteriaPatchHydrated(DEVICE_A);
+        markBacteriaPatchHydrated(DEVICE_A, deviceStateA);
         expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(true);
         expect(isBacteriaPatchHydrated(DEVICE_B)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBe(deviceStateA);
 
         const keptState = bacteriaStore.value?.[DEVICE_B];
         if (!keptState) {
@@ -292,5 +296,6 @@ describe('isBacteriaPatchHydrated / markBacteriaPatchHydrated', () => {
         bacteriaStore.set({ [DEVICE_B]: keptState });
 
         expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBeUndefined();
     });
 });

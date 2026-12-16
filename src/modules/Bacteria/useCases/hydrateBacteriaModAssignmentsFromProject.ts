@@ -7,7 +7,7 @@ import { findProjectDeviceState } from './findProjectDeviceState';
  * Read back the modulation-routing table project truth holds for a device, or
  * null when it holds none.
  *
- * The counterpart to `commitBacteriaModAssignments`, and the half that makes a
+ * The counterpart to `commitBacteriaDeviceState`, and the half that makes a
  * routing table survive a reload: registration alone gives every device an
  * empty table, so without this the document could hold a perfectly good
  * routing that nothing ever reads back.

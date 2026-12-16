@@ -17,7 +17,13 @@ import {
 } from '../../models/BacteriaModAssignmentsState';
 import { DEFAULT_PATCH, type BacteriaModAssignment, type BacteriaSnapshot } from '../../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState, toBacteriaSnapshotsState } from '../../models/BacteriaSnapshotsState';
-import { bacteriaStore, setBacteriaModAssignments, setBacteriaSnapshotValues } from '../../stores/bacteriaStore';
+import {
+    bacteriaStore,
+    getBacteriaState,
+    setBacteriaModAssignments,
+    setBacteriaSnapshotValues,
+} from '../../stores/bacteriaStore';
+import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
 import { initBacteriaModAssignmentsPersistence } from '../initBacteriaModAssignmentsPersistence';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -260,5 +266,82 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         } finally {
             errorSpy.mockRestore();
         }
+    });
+
+    it('preserves un-committed snapshots and modAssignments across parameterValues hydration while locked, then commits on unlock', async () => {
+        const initialRows: BacteriaModAssignment[] = [];
+        const initialSnapshots = expectedSnapshotsWithCornerA({ mix: 0.1 });
+        const initialDeviceState = {
+            version: 1,
+            data: { modAssignments: initialRows, snapshots: initialSnapshots },
+        };
+        const tracks = makeBacteriaTracks();
+        tracks[0]!.devices[0]!.parameterValues = { mix: 0.1 };
+        tracks[0]!.devices[0]!.deviceState = initialDeviceState;
+        trackStore.set({ ...defaultTrackState, tracks });
+
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(getBacteriaState(DEVICE_ID).patch.mix).toBe(0.1);
+
+        const editedRows = [row({ amount: 0.8 })];
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35 });
+        setBacteriaModAssignments(DEVICE_ID, editedRows);
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
+
+        // Parameter hydration arrives with deviceState unchanged: local refused edits must survive.
+        const updatedTracks = makeBacteriaTracks();
+        updatedTracks[0]!.devices[0]!.parameterValues = { mix: 0.77 };
+        updatedTracks[0]!.devices[0]!.deviceState = initialDeviceState;
+        trackStore.set({ ...defaultTrackState, tracks: updatedTracks });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+
+        expect(getBacteriaState(DEVICE_ID).patch.mix).toBe(0.77);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(expectedSnapshotsWithCornerA({ mix: 0.35 }));
+        expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual(editedRows);
+
+        unlock();
+
+        await vi.waitFor(() => {
+            expect(documentSnapshots()).toEqual(expectedSnapshotsWithCornerA({ mix: 0.35 }));
+            expect(documentRows()).toEqual(editedRows);
+        });
+    });
+
+    it('skips commit and clears editedSnapshotDevices on unlock when documentSnapshots already matches the refused edit', async () => {
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35 });
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
+
+        const reconciledTracks = structuredClone(trackStore.value?.tracks ?? []);
+        const targetDevice = reconciledTracks[0]?.devices[0];
+        if (!targetDevice) {
+            throw new Error('Expected Bacteria device in trackStore');
+        }
+        targetDevice.deviceState = toBacteriaSnapshotsState(expectedSnapshotsWithCornerA({ mix: 0.35 }));
+        trackStore.set({ ...defaultTrackState, tracks: reconciledTracks });
+
+        const dispatched = vi.spyOn(trackStore, 'set');
+        try {
+            unlock();
+            await new Promise<void>((resolve) => queueMicrotask(resolve));
+            expect(dispatched).not.toHaveBeenCalled();
+        } finally {
+            dispatched.mockRestore();
+        }
+
+        const externalTracks = structuredClone(trackStore.value?.tracks ?? []);
+        const externalDevice = externalTracks[0]?.devices[0];
+        if (!externalDevice) {
+            throw new Error('Expected Bacteria device in trackStore');
+        }
+        externalDevice.deviceState = toBacteriaSnapshotsState(expectedSnapshotsWithCornerA({ mix: 0.99 }));
+        trackStore.set({ ...defaultTrackState, tracks: externalTracks });
+
+        lock();
+        setBacteriaModAssignments(DEVICE_ID, [row()]);
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(2));
+
+        unlock();
+        await vi.waitFor(() => expect(documentRows()).toEqual([row()]));
+        expect(documentSnapshots()?.[0]?.paramValues).toEqual({ mix: 0.99 });
     });
 });

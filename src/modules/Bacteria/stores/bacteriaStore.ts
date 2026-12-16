@@ -39,15 +39,18 @@ type BacteriaInstances = Record<string, BacteriaState>;
 export const bacteriaStore = createStore<BacteriaInstances>({ initialData: {} });
 
 const hydratedProjectDevices = new Set<string>();
+const hydratedDeviceStates = new Map<string, unknown>();
 
 bacteriaStore.subscribe((instances) => {
     if (!instances) {
         hydratedProjectDevices.clear();
+        hydratedDeviceStates.clear();
         return;
     }
     for (const deviceId of hydratedProjectDevices) {
         if (!(deviceId in instances)) {
             hydratedProjectDevices.delete(deviceId);
+            hydratedDeviceStates.delete(deviceId);
         }
     }
 });
@@ -61,9 +64,18 @@ export function isBacteriaPatchHydrated(deviceId: string): boolean {
     return hydratedProjectDevices.has(deviceId);
 }
 
+/**
+ * The `deviceState` reference last projected (or recorded as baseline) for
+ * `deviceId`'s hydrated store entry.
+ */
+export function getHydratedBacteriaDeviceState(deviceId: string): unknown {
+    return hydratedDeviceStates.get(deviceId);
+}
+
 /** Mark `deviceId`'s live store entry as hydrated from project truth. */
-export function markBacteriaPatchHydrated(deviceId: string): void {
+export function markBacteriaPatchHydrated(deviceId: string, deviceState?: unknown): void {
     hydratedProjectDevices.add(deviceId);
+    hydratedDeviceStates.set(deviceId, deviceState);
 }
 
 export function getBacteriaState(deviceId: string): BacteriaState {

@@ -17,7 +17,7 @@ export type PrepareOfflineBacteriaInput = {
  *
  * `parameterValues` cannot carry this: the table is a variable-length list of rows,
  * not a fixed set of numeric leaves, so it rides `deviceState` instead — the same
- * chunk `commitBacteriaModAssignments` writes and `hydrateBacteriaModAssignmentsFromProject`
+ * chunk `commitBacteriaDeviceState` writes and `hydrateBacteriaModAssignmentsFromProject`
  * reads back for the live path. Without this arm the offline export replayed nothing,
  * so a bounced file lost every LFO, envelope, or macro routing the project had.
  *

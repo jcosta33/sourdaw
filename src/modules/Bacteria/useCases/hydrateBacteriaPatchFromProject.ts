@@ -14,7 +14,14 @@ import {
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState, snapshotsEqual } from '../models/BacteriaSnapshotsState';
-import { bacteriaStore, getBacteriaState, loadBacteriaPatch, markBacteriaPatchHydrated } from '../stores/bacteriaStore';
+import {
+    bacteriaStore,
+    getBacteriaState,
+    getHydratedBacteriaDeviceState,
+    isBacteriaPatchHydrated,
+    loadBacteriaPatch,
+    markBacteriaPatchHydrated,
+} from '../stores/bacteriaStore';
 
 import { bacteriaFactoryPatchPublication } from './bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import {
@@ -229,18 +236,69 @@ function projectPatchParameters(patch: BacteriaPatch, parameterValues: Record<st
     return hydrateGlobalModes(next, parameterValues);
 }
 
-function projectDevicePatch(
-    current: BacteriaPatch,
-    device: Device,
-    factory?: FactoryProjection
-): { patch: BacteriaPatch; routingChanged: boolean } {
-    const named = factory && factory.name !== current.name ? { ...current, name: factory.name } : current;
-    const routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
-    let patch = projectSnapshots(routed, device.deviceState);
-    let parameterValues = device.parameterValues;
-    if (factory) {
-        parameterValues = { ...parameterValues, ...factory.parameterValues };
+function modAssignmentsChunkChanged(previousDeviceState: unknown, nextDeviceState: unknown): boolean {
+    if (previousDeviceState === nextDeviceState) {
+        return false;
     }
+    const next = fromBacteriaModAssignmentsState(nextDeviceState);
+    if (next === null) {
+        return false;
+    }
+    const prev = fromBacteriaModAssignmentsState(previousDeviceState);
+    return prev === null || !rowsEqual(prev, next);
+}
+
+function snapshotsChunkChanged(previousDeviceState: unknown, nextDeviceState: unknown): boolean {
+    if (previousDeviceState === nextDeviceState) {
+        return false;
+    }
+    const next = fromBacteriaSnapshotsState(nextDeviceState);
+    if (next === null) {
+        return false;
+    }
+    const prev = fromBacteriaSnapshotsState(previousDeviceState);
+    return prev === null || !snapshotsEqual(prev, next);
+}
+
+type ProjectDevicePatchInput = {
+    current: BacteriaPatch;
+    device: Device;
+    factory?: FactoryProjection;
+    alreadyHydrated: boolean;
+    previousDeviceState: unknown;
+};
+
+function mergeProjectParameters(
+    deviceParameters: Record<string, number> | undefined,
+    factory?: FactoryProjection
+): Record<string, number> | undefined {
+    if (!factory) {
+        return deviceParameters;
+    }
+    return { ...deviceParameters, ...factory.parameterValues };
+}
+
+function projectDevicePatch({
+    current,
+    device,
+    factory,
+    alreadyHydrated,
+    previousDeviceState,
+}: ProjectDevicePatchInput): { patch: BacteriaPatch; routingChanged: boolean } {
+    let named = current;
+    if (factory && factory.name !== current.name) {
+        named = { ...current, name: factory.name };
+    }
+    const projectAllChunks = factory !== undefined || !alreadyHydrated;
+    let routed = named;
+    if (projectAllChunks || modAssignmentsChunkChanged(previousDeviceState, device.deviceState)) {
+        routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
+    }
+    let patch = routed;
+    if (projectAllChunks || snapshotsChunkChanged(previousDeviceState, device.deviceState)) {
+        patch = projectSnapshots(routed, device.deviceState);
+    }
+    const parameterValues = mergeProjectParameters(device.parameterValues, factory);
     if (parameterValues) {
         patch = projectPatchParameters(patch, parameterValues);
     }
@@ -293,12 +351,18 @@ export function hydrateBacteriaPatchFromProject(deviceId: string, factory?: Fact
     }
 
     const current = getBacteriaState(deviceId).patch;
-    const { patch, routingChanged } = projectDevicePatch(current, device, factory);
+    const { patch, routingChanged } = projectDevicePatch({
+        current,
+        device,
+        factory,
+        alreadyHydrated: isBacteriaPatchHydrated(deviceId),
+        previousDeviceState: getHydratedBacteriaDeviceState(deviceId),
+    });
     if (patch !== current) {
         loadBacteriaPatch(deviceId, patch);
-        markBacteriaPatchHydrated(deviceId);
+        markBacteriaPatchHydrated(deviceId, device.deviceState);
     } else if (deviceId in (bacteriaStore.value ?? {})) {
-        markBacteriaPatchHydrated(deviceId);
+        markBacteriaPatchHydrated(deviceId, device.deviceState);
     }
     if (routingChanged) {
         pushBacteriaModAssignmentsToEngine(deviceId, patch.modAssignments);
@@ -326,6 +390,12 @@ function hydrateBandFromProject(
             next = { ...next, [field]: isStoredTrue(stored) };
         }
     }
+
+    return hydrateBandModes(next, storedBandValue);
+}
+
+function hydrateBandModes(band: BacteriaBand, storedBandValue: (key: string) => number | undefined): BacteriaBand {
+    let next = band;
 
     const distortionMode = nameAt(DISTORTION_MODE_NAMES, storedBandValue('distortionMode'));
     if (distortionMode !== null && next.distortionMode !== distortionMode) {

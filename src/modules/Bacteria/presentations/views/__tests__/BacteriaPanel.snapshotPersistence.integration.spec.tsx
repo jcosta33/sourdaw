@@ -554,6 +554,51 @@ describe('Bacteria snapshot persistence round-trip', () => {
         expect(persistedDrive?.[2]).toBeCloseTo(50, 6);
     });
 
+    it('projects external deviceState snapshot updates into a mounted panel even when parameterValues keeps the same reference', () => {
+        seedBacteriaTrack([device(DEVICE, { mix: 0.5, band0_drive: 25 }), device(SENTINEL, { mix: 0.42 })]);
+
+        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+        expectCaptureUnpopulated(container, 'A');
+
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.15, band0_drive: 12 } },
+            { id: 'B', name: 'B', paramValues: { mix: 0.85, band0_drive: 88 } },
+            { id: 'C', name: 'C', paramValues: { mix: 0.35, band0_drive: 42 } },
+            { id: 'D', name: 'D', paramValues: { mix: 0.75, band0_drive: 95 } },
+        ];
+        const currentState = trackStore.value;
+        const ownerTrack = currentState?.tracks[0];
+        const currentDevice = ownerTrack?.devices.find((candidate) => candidate.id === DEVICE);
+        if (!currentState || !ownerTrack || !currentDevice) {
+            throw new Error('Expected seeded Bacteria device in trackStore');
+        }
+        const unchangedParameterValues = currentDevice.parameterValues;
+
+        act(() => {
+            trackStore.set({
+                ...currentState,
+                tracks: [
+                    {
+                        ...ownerTrack,
+                        devices: ownerTrack.devices.map((candidate) => {
+                            if (candidate.id !== DEVICE) {
+                                return candidate;
+                            }
+                            return {
+                                ...candidate,
+                                parameterValues: unchangedParameterValues,
+                                deviceState: toBacteriaSnapshotsState(savedSnapshots),
+                            };
+                        }),
+                    },
+                ],
+            });
+        });
+
+        expectCapturePopulated(container, 'A');
+        expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(savedSnapshots);
+    });
+
     it('hydrates saved snapshots before capturing corner A when pre-mount UI level populated bacteriaStore first', async () => {
         const savedSnapshots: BacteriaSnapshot[] = [
             { id: 'A', name: 'A', paramValues: { mix: 0.1, band0_drive: 5 } },

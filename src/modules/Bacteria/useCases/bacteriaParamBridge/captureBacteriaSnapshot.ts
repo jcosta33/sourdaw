@@ -8,6 +8,7 @@ import {
     markBacteriaPatchHydrated,
     setBacteriaSnapshotValues,
 } from '../../stores/bacteriaStore';
+import { findProjectDeviceState } from '../findProjectDeviceState';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
 
 import { bacteriaParamBridgeDependencies } from './bacteriaParamBridgeDependencies';
@@ -45,7 +46,7 @@ export const captureBacteriaSnapshot = inject(bacteriaParamBridgeDependencies)(
                     bands: structuredClone(baseline.bands),
                     snapshots: structuredClone(baseline.snapshots),
                 });
-                markBacteriaPatchHydrated(deviceId);
+                markBacteriaPatchHydrated(deviceId, findProjectDeviceState(deviceId));
             }
 
             setBacteriaSnapshotValues(deviceId, cornerIndex, flattenPatchParams(getBacteriaState(deviceId).patch));

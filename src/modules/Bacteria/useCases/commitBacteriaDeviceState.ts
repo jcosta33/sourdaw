@@ -1,6 +1,7 @@
-import { type DeviceStateChunk, type DeviceStateValue } from '#/modules/Arrangement/stores';
+import { type DeviceStateChunk, type DeviceStateValue, trackStore } from '#/modules/Arrangement/stores';
 import { type createUserAppActionRefusalEpisodes } from '#/modules/Command/useCases';
-import { isRecord } from '#/utils/structuralEquality';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
+import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { BACTERIA_DEVICE_STATE_VERSION, toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
 import { toBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
@@ -47,7 +48,26 @@ export function commitBacteriaDeviceState(
         return Promise.resolve('skipped');
     }
 
-    const chunk = buildDeviceStateChunk(findProjectDeviceState(deviceId), state, options);
+    const projectRoot = captureProjectRootIdentity();
+    const priorDeviceState = findProjectDeviceState(deviceId);
+    const chunk = buildDeviceStateChunk(priorDeviceState, state, options);
+
+    function isLiveStateCurrent(): boolean {
+        if (captureProjectRootIdentity() !== projectRoot) {
+            return false;
+        }
+        const liveState = bacteriaStore.value?.[deviceId];
+        if (!liveState) {
+            return false;
+        }
+        if (options.writeModAssignments && liveState.patch.modAssignments !== state.patch.modAssignments) {
+            return false;
+        }
+        if (options.writeSnapshots && liveState.patch.snapshots !== state.patch.snapshots) {
+            return false;
+        }
+        return (trackStore.value?.tracks ?? []).some((track) => track.devices.some((device) => device.id === deviceId));
+    }
 
     return episodes.execute(
         deviceId,
@@ -55,6 +75,11 @@ export function commitBacteriaDeviceState(
             type: 'setDeviceState',
             payload: { deviceId, state: chunk },
         },
-        { skipMacroRecording: true }
+        {
+            skipMacroRecording: true,
+            shouldExecute: () =>
+                isLiveStateCurrent() && valuesEqual(findProjectDeviceState(deviceId), priorDeviceState),
+            shouldCommit: isLiveStateCurrent,
+        }
     );
 }

@@ -13,6 +13,7 @@ import { BACTERIA_SNAPSHOTS_STATE_VERSION } from '../../models/BacteriaSnapshots
 import {
     bacteriaStore,
     getBacteriaState,
+    isBacteriaPatchHydrated,
     loadBacteriaPatch,
     setBacteriaParam,
     setBacteriaUiLevel,
@@ -371,5 +372,15 @@ describe('hydrateBacteriaPatchFromProject', () => {
 
         hydrateBacteriaPatchFromProject(DEVICE_ID);
         expect(bacteriaStore.value).toBe(afterFirst);
+    });
+
+    it('marks a store-present device as hydrated even when patch equals defaults', () => {
+        seedProjectDevice({}, 'bacteria');
+        setBacteriaUiLevel(DEVICE_ID, 2);
+        expect(isBacteriaPatchHydrated(DEVICE_ID)).toBe(false);
+
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+
+        expect(isBacteriaPatchHydrated(DEVICE_ID)).toBe(true);
     });
 });

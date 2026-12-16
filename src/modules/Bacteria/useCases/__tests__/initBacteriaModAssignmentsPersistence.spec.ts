@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     executeAppAction: vi.fn(),
     pushUndoEntry: vi.fn(),
+    captureProjectRootIdentity: vi.fn(() => 'root-1'),
     hydrateBacteriaModAssignmentsFromProject: vi.fn(
         (_deviceId: string) => null as ReturnType<typeof hydrateBacteriaModAssignmentsFromProject>
     ),
@@ -35,6 +36,14 @@ vi.mock('#/modules/Command/useCases', () => ({
     resetActionReplayAuthority: vi.fn(),
 }));
 
+vi.mock('#/modules/CrdtDocument/stores', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/stores')>();
+    return {
+        ...actual,
+        captureProjectRootIdentity: mocks.captureProjectRootIdentity,
+    };
+});
+
 vi.mock('../hydrateBacteriaModAssignmentsFromProject', () => ({
     hydrateBacteriaModAssignmentsFromProject: mocks.hydrateBacteriaModAssignmentsFromProject,
 }));
@@ -57,6 +66,12 @@ import type { hydrateBacteriaModAssignmentsFromProject } from '../hydrateBacteri
 
 const DEVICE_ID = 'bacteria-1';
 
+type CommitExecuteOptions = {
+    skipMacroRecording?: boolean;
+    shouldExecute?: () => boolean;
+    shouldCommit?: () => boolean;
+};
+
 function row(overrides: Partial<BacteriaModAssignment> = {}): BacteriaModAssignment {
     return { sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true, ...overrides };
 }
@@ -66,6 +81,7 @@ describe('initBacteriaModAssignmentsPersistence', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.captureProjectRootIdentity.mockReturnValue('root-1');
         mocks.hydrateBacteriaModAssignmentsFromProject.mockReturnValue(null);
         bacteriaStore.set({});
         stop = initBacteriaModAssignmentsPersistence();
@@ -103,7 +119,11 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                     state: { version: 1, data: { modAssignments: nextRows } },
                 },
             },
-            { skipMacroRecording: true }
+            {
+                skipMacroRecording: true,
+                shouldExecute: expect.any(Function),
+                shouldCommit: expect.any(Function),
+            }
         );
     });
 
@@ -185,7 +205,11 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                     state: { version: 1, data: { modAssignments: [r1, r2] } },
                 },
             },
-            { skipMacroRecording: true }
+            {
+                skipMacroRecording: true,
+                shouldExecute: expect.any(Function),
+                shouldCommit: expect.any(Function),
+            }
         );
     });
 
@@ -237,7 +261,11 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                     },
                 },
             },
-            { skipMacroRecording: true }
+            {
+                skipMacroRecording: true,
+                shouldExecute: expect.any(Function),
+                shouldCommit: expect.any(Function),
+            }
         );
     });
 
@@ -287,7 +315,11 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                     },
                 },
             },
-            { skipMacroRecording: true }
+            {
+                skipMacroRecording: true,
+                shouldExecute: expect.any(Function),
+                shouldCommit: expect.any(Function),
+            }
         );
     });
 
@@ -323,5 +355,93 @@ describe('initBacteriaModAssignmentsPersistence', () => {
         setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.6 });
 
         expect(mocks.executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('gates commit execution and commit validation with live currency guards', () => {
+        const initialDeviceState = { version: 1, data: { exportMetadata: { label: 'Init' } } };
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [{ id: DEVICE_ID, type: 'bacteria', deviceState: initialDeviceState }],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+
+        setBacteriaUiLevel(DEVICE_ID, 1);
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.55 });
+
+        const options = mocks.executeAppAction.mock.calls[0]?.[1] as CommitExecuteOptions | undefined;
+        expect(options?.shouldExecute?.()).toBe(true);
+        expect(options?.shouldCommit?.()).toBe(true);
+
+        // Concurrent deviceState change before execute: shouldExecute aborts, while shouldCommit
+        // remains true because executeAppAction writes deviceState before running shouldCommit.
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [{ id: DEVICE_ID, type: 'bacteria', deviceState: { version: 1, data: {} } }],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+        expect(options?.shouldExecute?.()).toBe(false);
+        expect(options?.shouldCommit?.()).toBe(true);
+
+        // Restore prior deviceState, then supersede snapshots in bacteriaStore.
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [{ id: DEVICE_ID, type: 'bacteria', deviceState: initialDeviceState }],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.88 });
+        expect(options?.shouldExecute?.()).toBe(false);
+        expect(options?.shouldCommit?.()).toBe(false);
+    });
+
+    it('rejects shouldExecute and shouldCommit on project root switch, modAssignments supersession, or device removal', () => {
+        const initialDeviceState = { version: 1, data: {} };
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    devices: [{ id: DEVICE_ID, type: 'bacteria', deviceState: initialDeviceState }],
+                },
+            ],
+        } as unknown as typeof trackStore.value);
+
+        setBacteriaUiLevel(DEVICE_ID, 1);
+        mocks.hydrateBacteriaModAssignmentsFromProject.mockReturnValue([]);
+        setBacteriaModAssignments(DEVICE_ID, [row()]);
+
+        const options = mocks.executeAppAction.mock.calls[0]?.[1] as CommitExecuteOptions | undefined;
+        expect(options?.shouldExecute?.()).toBe(true);
+        expect(options?.shouldCommit?.()).toBe(true);
+
+        // Project root switch invalidates both guards.
+        mocks.captureProjectRootIdentity.mockReturnValue('root-2');
+        expect(options?.shouldExecute?.()).toBe(false);
+        expect(options?.shouldCommit?.()).toBe(false);
+
+        mocks.captureProjectRootIdentity.mockReturnValue('root-1');
+        expect(options?.shouldExecute?.()).toBe(true);
+        expect(options?.shouldCommit?.()).toBe(true);
+
+        // Newer modAssignments edit invalidates both guards.
+        setBacteriaModAssignments(DEVICE_ID, [row({ amount: 0.9 })]);
+        expect(options?.shouldExecute?.()).toBe(false);
+        expect(options?.shouldCommit?.()).toBe(false);
+
+        // Removing the device from trackStore invalidates both guards as well.
+        const secondOptions = mocks.executeAppAction.mock.calls[1]?.[1] as CommitExecuteOptions | undefined;
+        expect(secondOptions?.shouldExecute?.()).toBe(true);
+        expect(secondOptions?.shouldCommit?.()).toBe(true);
+
+        trackStore.set({ tracks: [{ id: 't1', devices: [] }] } as unknown as typeof trackStore.value);
+        expect(secondOptions?.shouldExecute?.()).toBe(false);
+        expect(secondOptions?.shouldCommit?.()).toBe(false);
     });
 });
