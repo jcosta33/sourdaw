@@ -4724,4 +4724,93 @@ describe('createAutomergeStorage', () => {
         expect(storage.get()).toEqual({ count: 0 });
         expect(Object.hasOwn(docs.get('root')!, 'state')).toBe(false);
     });
+
+    it('returns true from absent-slot hydrate when releasing an unclaimed clear reveals a surviving claimed set', () => {
+        const docs = new Map<string, TestDoc>([
+            ['other', { state: { count: 0 } }],
+            ['root', {}],
+        ]);
+        let triggeredHydrate = false;
+        let beforeHydrate: { count: number } | null | undefined;
+        let hydrateReturn: boolean | undefined;
+        let afterHydrate: { count: number } | null | undefined;
+        let storage!: ReturnType<typeof createAutomergeStorage<{ count: number }>>;
+        configureAutomergeStoragePort({
+            getDoc: (docId) => docs.get(docId),
+            getSemanticMessage: () => undefined,
+            hasDoc: (docId) => docs.has(docId),
+            mutateDoc: ({ docId, changeFn }) => {
+                const doc = docs.get(docId);
+                if (!doc) {
+                    throw new Error(`Document not found: ${docId}`);
+                }
+                changeFn(doc);
+                if (docId === 'other' && !triggeredHydrate) {
+                    triggeredHydrate = true;
+                    storage.clear();
+                    beforeHydrate = storage.get();
+                    hydrateReturn = storage.hydrate?.();
+                    afterHydrate = storage.get();
+                }
+            },
+        });
+
+        const otherStorage = createAutomergeStorage<{ count: number }>('other', 'state');
+        storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => null,
+        });
+
+        expect(otherStorage.hydrate?.()).toBe(true);
+        expect(storage.hydrate?.()).toBe(false);
+
+        otherStorage.set({ count: 1 });
+        storage.set({ count: 5 });
+
+        flushAutomergeStorageWrites();
+
+        expect(triggeredHydrate).toBe(true);
+        expect(beforeHydrate).toBeNull();
+        expect(hydrateReturn).toBe(true);
+        expect(afterHydrate).toEqual({ count: 5 });
+        expect(docs.get('root')!.state).toEqual({ count: 5 });
+        expect(storage.get()).toEqual({ count: 5 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('passes visible purpose consistently and settles an unscoped pending whose localTag differs from missingRaw', () => {
+        type RuntimeState = { count: number; localTag: string };
+        const { doc, port } = createTestPort({
+            initialDoc: { other: 1 },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<RuntimeState>('root', 'state', {
+            hydrateMissing: () => ({ count: 0, localTag: 'missing' }),
+            projectCommittedLocalState: ({ authorityValue, localValue }) => ({
+                ...authorityValue,
+                localTag: localValue.localTag,
+            }),
+        });
+
+        expect(storage.hydrate?.()).toBe(false);
+
+        const observedPurposes: Array<{ purpose: 'baseline' | 'visible'; value: RuntimeState | null }> = [];
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            observedPurposes.push({ purpose, value });
+            return value;
+        });
+
+        storage.set({ count: 0, localTag: 'user-local' });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        doc.other = 2;
+        storage.hydrate?.({ keepLocalRuntimeState: true });
+
+        expect(observedPurposes).toEqual([{ purpose: 'visible', value: { count: 0, localTag: 'missing' } }]);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(storage.get()).toEqual({ count: 0, localTag: 'user-local' });
+
+        flushAutomergeStorageWrites();
+
+        expect(Object.hasOwn(doc, 'state')).toBe(false);
+    });
 });

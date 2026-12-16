@@ -3339,6 +3339,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 hydrateMissing
             ) {
                 const slotWasPresent = committedSlotPresent || committedCacheIsDeferred;
+                const visibleBeforeJson = JSON.stringify(cachedValue);
                 const missingRaw = toDocSafe(hydrateMissing());
                 const absentCriteria = {
                     committedSetRevision,
@@ -3367,12 +3368,11 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 const { activePendings, releasedSuperseded, maxSupersededClaimedRevision } =
                     settleSupersededPendingsOnAbsentHydrate({
                         ...absentCriteria,
-                        missingJson: JSON.stringify(missingValue),
                         pendingWrites: pendingWritesByOwner.values(),
                         releasePendingWrite,
                     });
                 const visibleUnchanged =
-                    activePendings.length === 0 && JSON.stringify(cachedValue) === JSON.stringify(missingValue);
+                    activePendings.length === 0 && visibleBeforeJson === JSON.stringify(missingValue);
                 committedAuthorityDocument = doc;
                 committedCacheIsDeferred = false;
                 committedSlotPresent = false;
@@ -3402,7 +3402,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     return false;
                 }
                 recomputeCachedValue();
-                return !visibleUnchanged;
+                return !visibleUnchanged || JSON.stringify(cachedValue) !== visibleBeforeJson;
             }
 
             if (isCurrentProjection()) {
