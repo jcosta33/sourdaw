@@ -27,9 +27,10 @@ function createInternalReplayContract(actionType: InternalReplayActionType): Ses
             if (!validateVersionedCommandArguments(actionType, payload)) {
                 return false;
             }
-            return ownerValidation === 'optional'
-                ? (ownerValidator?.(payload) ?? true)
-                : ownerValidator?.(payload) === true;
+            if (ownerValidation === 'optional') {
+                return ownerValidator?.(payload) ?? true;
+            }
+            return ownerValidator?.(payload) === true;
         },
     };
 }
@@ -107,6 +108,8 @@ function createOwnerEntryReplayContract(
         | 'unfreezeTrack'
         | 'updateMidiFxParam'
         | 'zoomTracksVertical'
+        | 'toggleLoop'
+        | 'toggleSoloSafe'
 ): SessionActionContract {
     return {
         actionType,
@@ -174,6 +177,15 @@ function createMidiFxReplayContracts(): readonly SessionActionContract[] {
         createOwnerEntryReplayContract('removeMidiFx'),
         createOwnerEntryReplayContract('bypassMidiFx'),
         createOwnerEntryReplayContract('updateMidiFxParam'),
+    ];
+}
+
+function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('toggleLoop'),
+        createOwnerEntryReplayContract('toggleSoloSafe'),
+        createInternalReplayContract('restoreLoopRegion'),
+        createInternalReplayContract('restoreSoloSafe'),
     ];
 }
 
@@ -264,6 +276,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
         ...createMidiFxReplayContracts(),
+        ...createLoopAndSoloSafeReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         ...createInternalRestoreReplayContracts(),

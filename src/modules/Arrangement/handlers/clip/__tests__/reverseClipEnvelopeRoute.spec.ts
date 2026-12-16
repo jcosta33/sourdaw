@@ -12,11 +12,15 @@ import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/mo
 import {
     clearUndoHistory,
     compileVersionedCommandBatchEnvelope,
+    executeAppAction,
     executeAppActionBatch,
+    isAppActionConflictError,
     migrateLegacyAppActionToVersionedCommandEnvelope,
+    redo,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
     setActionHistoryMetadataPort,
+    undo,
 } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
@@ -25,6 +29,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { arrangementStore, defaultArrangementId } from '#/modules/Project/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
@@ -116,6 +121,13 @@ function seedProject(): void {
                         audioBufferId: 'loaded',
                         locked: true,
                     }),
+                    ClipDummy.create({
+                        id: 'locked-own',
+                        trackId: 'audio-1',
+                        name: 'Locked Own',
+                        audioBufferId: 'locked-buf',
+                        locked: true,
+                    }),
                     ClipDummy.create({ id: 'unloaded', trackId: 'audio-1', audioBufferId: 'unloaded' }),
                     ClipDummy.create({ id: 'other', trackId: 'audio-1', name: 'Other', audioBufferId: 'foreign' }),
                     ClipDummy.create({ id: 'evicted', trackId: 'audio-1', name: 'Evicted', audioBufferId: 'dangling' }),
@@ -156,7 +168,7 @@ function seedProject(): void {
     flushAutomergeStorageWrites();
 }
 
-describe('reverseClip through the action batch route', () => {
+describe('reverseClip command routes', () => {
     beforeEach(() => {
         Container.clear();
         vi.stubGlobal('navigator', {
@@ -169,6 +181,18 @@ describe('reverseClip through the action batch route', () => {
             return createFakeBuffer();
         });
         configureAutomergeStoragePort(null);
+        arrangementStore.set({
+            arrangements: [
+                {
+                    id: defaultArrangementId,
+                    name: 'Arrangement 1',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+            activeArrangementId: defaultArrangementId,
+        });
         resetCrdtProjectAuthority('reverse clip batch route');
         removeCrdtDoc('root');
         createCrdtDoc('root');
@@ -191,128 +215,336 @@ describe('reverseClip through the action batch route', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        arrangementStore.set({
+            arrangements: [
+                {
+                    id: defaultArrangementId,
+                    name: 'Arrangement 1',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+            activeArrangementId: defaultArrangementId,
+        });
         flushAutomergeStorageWrites();
         removeCrdtDoc('root');
         configureAutomergeStoragePort(null);
         Container.clear();
     });
 
-    it('is refused by the versioned envelope route, writing nothing', () => {
-        const before = JSON.stringify(trackStore.value);
+    describe('reverseClip through the action batch route', () => {
+        it('is refused by the versioned envelope route, writing nothing', () => {
+            const before = JSON.stringify(trackStore.value);
 
-        expect(() => compileThroughEnvelope('verse')).toThrow(NOT_DETERMINISTIC);
-        expect(JSON.stringify(trackStore.value)).toBe(before);
-    });
+            expect(() => compileThroughEnvelope('verse')).toThrow(NOT_DETERMINISTIC);
+            expect(JSON.stringify(trackStore.value)).toBe(before);
+        });
 
-    it('reverses an audio clip onto a buffer minted for the command', async () => {
-        const result = await reverseThroughBatch('verse');
+        it('reverses an audio clip onto a buffer minted for the command', async () => {
+            const result = await reverseThroughBatch('verse');
 
-        expect(outcomeOf(result)).toEqual({ status: 'committed' });
-        expect(readClip('verse')).toMatchObject({ name: 'Verse (reversed)' });
-        expect(readClip('verse')?.audioBufferId).toMatch(/^reversed-command-/);
-    });
+            expect(outcomeOf(result)).toEqual({ status: 'committed' });
+            expect(readClip('verse')).toMatchObject({ name: 'Verse (reversed)' });
+            expect(readClip('verse')?.audioBufferId).toMatch(/^reversed-command-/);
+        });
 
-    it.each([
-        ['a clip that does not exist', 'ghost', 'Clip "ghost" does not exist'],
-        ['a locked clip', 'locked', 'Clip "Locked" on track "Audio 1" is locked'],
-        ['a clip on a frozen track', 'frozen-clip', 'Track "Frozen Audio" is frozen'],
-        ['a MIDI clip', 'notes', 'Clip "notes" is not an audio clip with audio to reverse'],
-        ['a looping clip', 'looped', 'Clip "looped" cannot be mirrored while it loops'],
-        ['a clip whose audio is not loaded', 'unloaded', 'The audio of clip "unloaded" is not loaded'],
-    ])('refuses to reverse %s and writes nothing', async (_name, clipId, reason) => {
-        const before = JSON.stringify(trackStore.value);
+        it.each([
+            ['a clip that does not exist', 'ghost', 'Clip "ghost" does not exist'],
+            ['a locked clip', 'locked', 'Clip "Locked" on track "Audio 1" is locked'],
+            ['a clip on a frozen track', 'frozen-clip', 'Track "Frozen Audio" is frozen'],
+            ['a MIDI clip', 'notes', 'Clip "notes" is not an audio clip with audio to reverse'],
+            ['a looping clip', 'looped', 'Clip "looped" cannot be mirrored while it loops'],
+            ['a clip whose audio is not loaded', 'unloaded', 'The audio of clip "unloaded" is not loaded'],
+        ])('refuses to reverse %s and writes nothing', async (_name, clipId, reason) => {
+            const before = JSON.stringify(trackStore.value);
 
-        const result = await reverseThroughBatch(clipId);
+            const result = await reverseThroughBatch(clipId);
 
-        expect(outcomeOf(result)).toEqual({ status: 'conflicted', reason: expect.stringContaining(reason) });
-        expect(JSON.stringify(trackStore.value)).toBe(before);
-    });
+            expect(outcomeOf(result)).toEqual({ status: 'conflicted', reason: expect.stringContaining(reason) });
+            expect(JSON.stringify(trackStore.value)).toBe(before);
+        });
 
-    it.each([
-        ['the clip’s own buffer', 'verse', 'loaded'],
-        ['another clip’s buffer', 'verse', 'foreign'],
-    ])(
-        'refuses a supplied reversed buffer id naming %s, leaving the cache and clip unchanged',
-        async (_name, clipId, bufferId) => {
-            const cachedBefore = getCachedAudioBuffer({ bufferId });
-            const clipBefore = JSON.stringify(readClip(clipId));
+        it.each([
+            ['the clip’s own buffer', 'verse', 'loaded'],
+            ['another clip’s buffer', 'verse', 'foreign'],
+        ])(
+            'refuses a supplied reversed buffer id naming %s, leaving the cache and clip unchanged',
+            async (_name, clipId, bufferId) => {
+                const cachedBefore = getCachedAudioBuffer({ bufferId });
+                const clipBefore = JSON.stringify(readClip(clipId));
 
-            const result = await reverseThroughBatch(clipId, bufferId);
+                const result = await reverseThroughBatch(clipId, bufferId);
+
+                expect(outcomeOf(result)).toEqual({
+                    status: 'conflicted',
+                    reason: expect.stringContaining(`Audio buffer "${bufferId}" already exists`),
+                });
+                expect(getCachedAudioBuffer({ bufferId })).toBe(cachedBefore);
+                expect(JSON.stringify(readClip(clipId))).toBe(clipBefore);
+            }
+        );
+
+        it('replaces an empty supplied reversed buffer id with a minted one, never caching audio under ""', async () => {
+            const result = await reverseThroughBatch('verse', '');
+
+            expect(outcomeOf(result)).toEqual({ status: 'committed' });
+            expect(readClip('verse')?.audioBufferId).toMatch(/^reversed-command-/);
+            expect(getCachedAudioBuffer({ bufferId: '' })).toBeNull();
+        });
+
+        it('refuses a whitespace-only supplied reversed buffer id, leaving the cache and clip unchanged', async () => {
+            const clipBefore = JSON.stringify(readClip('verse'));
+
+            const result = await reverseThroughBatch('verse', '   ');
 
             expect(outcomeOf(result)).toEqual({
                 status: 'conflicted',
-                reason: expect.stringContaining(`Audio buffer "${bufferId}" already exists`),
+                reason: expect.stringContaining('The reversed buffer ID must not be blank'),
             });
-            expect(getCachedAudioBuffer({ bufferId })).toBe(cachedBefore);
-            expect(JSON.stringify(readClip(clipId))).toBe(clipBefore);
-        }
-    );
+            expect(getCachedAudioBuffer({ bufferId: '   ' })).toBeNull();
+            expect(JSON.stringify(readClip('verse'))).toBe(clipBefore);
+        });
 
-    it('replaces an empty supplied reversed buffer id with a minted one, never caching audio under ""', async () => {
-        const result = await reverseThroughBatch('verse', '');
+        it('refuses a supplied reversed buffer id only a clip holds, though the cache has evicted it', async () => {
+            expect(getCachedAudioBuffer({ bufferId: 'dangling' })).toBeNull();
+            const clipBefore = JSON.stringify(readClip('verse'));
 
-        expect(outcomeOf(result)).toEqual({ status: 'committed' });
-        expect(readClip('verse')?.audioBufferId).toMatch(/^reversed-command-/);
-        expect(getCachedAudioBuffer({ bufferId: '' })).toBeNull();
+            const result = await reverseThroughBatch('verse', 'dangling');
+
+            expect(outcomeOf(result)).toEqual({
+                status: 'conflicted',
+                reason: expect.stringContaining('Audio buffer "dangling" already exists'),
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'dangling' })).toBeNull();
+            expect(JSON.stringify(readClip('verse'))).toBe(clipBefore);
+        });
+
+        it('refuses a supplied reversed buffer id only the undo history names, though the cache has evicted it', async () => {
+            const restore = (expected: string, restored: string): AppAction => ({
+                type: 'restoreReversedClip',
+                payload: { clipId: 'other', expectedAudioBufferId: expected, audioBufferId: restored, name: 'Other' },
+            });
+            undoHistoryStore.set({
+                past: [
+                    {
+                        id: 'earlier-reverse',
+                        label: 'Reverse clip',
+                        timestamp: 0,
+                        source: 'manual',
+                        kind: 'action',
+                        action: { type: 'reverseClip', payload: { clipId: 'other', reversedBufferId: 'history-only' } },
+                        inverseAction: restore('history-only', 'foreign'),
+                        redoAction: restore('foreign', 'history-only'),
+                    },
+                ],
+                future: [],
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'history-only' })).toBeNull();
+            const clipBefore = JSON.stringify(readClip('verse'));
+
+            const result = await reverseThroughBatch('verse', 'history-only');
+
+            expect(outcomeOf(result)).toEqual({
+                status: 'conflicted',
+                reason: expect.stringContaining('Audio buffer "history-only" already exists'),
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'history-only' })).toBeNull();
+            expect(JSON.stringify(readClip('verse'))).toBe(clipBefore);
+        });
     });
 
-    it('refuses a whitespace-only supplied reversed buffer id, leaving the cache and clip unchanged', async () => {
-        const clipBefore = JSON.stringify(readClip('verse'));
+    describe('reverseClip through lone executeAppAction', () => {
+        it.each([
+            ['another clip’s cached buffer', 'foreign', 'Audio buffer "foreign" already exists'],
+            ['the clip’s own cached buffer', 'loaded', 'Audio buffer "loaded" already exists'],
+        ])(
+            'refuses a supplied reversed buffer id naming %s, leaving the cache, clips, and undo history unchanged',
+            async (_name, bufferId, reason) => {
+                const cachedBefore = getCachedAudioBuffer({ bufferId });
+                expect(cachedBefore).not.toBeNull();
+                const samplesBefore = cachedBefore!.getChannelData(0).slice();
+                const tracksBefore = JSON.stringify(trackStore.value);
 
-        const result = await reverseThroughBatch('verse', '   ');
+                let error: unknown;
+                try {
+                    await executeAppAction({
+                        type: 'reverseClip',
+                        payload: { clipId: 'verse', reversedBufferId: bufferId },
+                    });
+                } catch (error_) {
+                    error = error_;
+                }
 
-        expect(outcomeOf(result)).toEqual({
-            status: 'conflicted',
-            reason: expect.stringContaining('The reversed buffer ID must not be blank'),
+                expect(isAppActionConflictError(error)).toBe(true);
+                expect(error).toMatchObject({
+                    name: 'AppActionConflictError',
+                    message: expect.stringContaining(reason),
+                });
+
+                const cachedAfter = getCachedAudioBuffer({ bufferId });
+                expect(cachedAfter).toBe(cachedBefore);
+                expect(cachedAfter?.getChannelData(0)).toEqual(samplesBefore);
+                expect(JSON.stringify(trackStore.value)).toBe(tracksBefore);
+                expect(undoHistoryStore.value?.past.length).toBe(0);
+            }
+        );
+
+        it.each([
+            ['an evicted buffer held by another clip', 'dangling', 'Audio buffer "dangling" already exists'],
+            ['a buffer held by a locked clip', 'locked-buf', 'Audio buffer "locked-buf" already exists'],
+            ['a whitespace-only reversed buffer id', '   ', 'The reversed buffer ID must not be blank'],
+        ])(
+            'refuses a supplied reversed buffer id naming %s, leaving the uncached slot, clips, and undo history unchanged',
+            async (_name, bufferId, reason) => {
+                expect(getCachedAudioBuffer({ bufferId })).toBeNull();
+                const tracksBefore = JSON.stringify(trackStore.value);
+
+                let error: unknown;
+                try {
+                    await executeAppAction({
+                        type: 'reverseClip',
+                        payload: { clipId: 'verse', reversedBufferId: bufferId },
+                    });
+                } catch (error_) {
+                    error = error_;
+                }
+
+                expect(isAppActionConflictError(error)).toBe(true);
+                expect(error).toMatchObject({
+                    name: 'AppActionConflictError',
+                    message: expect.stringContaining(reason),
+                });
+
+                expect(getCachedAudioBuffer({ bufferId })).toBeNull();
+                expect(JSON.stringify(trackStore.value)).toBe(tracksBefore);
+                expect(undoHistoryStore.value?.past.length).toBe(0);
+            }
+        );
+
+        it('refuses a supplied reversed buffer id only the undo history names, leaving the cache, clips, and history unchanged', async () => {
+            const restore = (expected: string, restored: string): AppAction => ({
+                type: 'restoreReversedClip',
+                payload: { clipId: 'other', expectedAudioBufferId: expected, audioBufferId: restored, name: 'Other' },
+            });
+            undoHistoryStore.set({
+                past: [
+                    {
+                        id: 'earlier-reverse',
+                        label: 'Reverse clip',
+                        timestamp: 0,
+                        source: 'manual',
+                        kind: 'action',
+                        action: { type: 'reverseClip', payload: { clipId: 'other', reversedBufferId: 'history-only' } },
+                        inverseAction: restore('history-only', 'foreign'),
+                        redoAction: restore('foreign', 'history-only'),
+                    },
+                ],
+                future: [],
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'history-only' })).toBeNull();
+            const tracksBefore = JSON.stringify(trackStore.value);
+
+            let error: unknown;
+            try {
+                await executeAppAction({
+                    type: 'reverseClip',
+                    payload: { clipId: 'verse', reversedBufferId: 'history-only' },
+                });
+            } catch (error_) {
+                error = error_;
+            }
+
+            expect(isAppActionConflictError(error)).toBe(true);
+            expect(error).toMatchObject({
+                name: 'AppActionConflictError',
+                message: expect.stringContaining('Audio buffer "history-only" already exists'),
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'history-only' })).toBeNull();
+            expect(JSON.stringify(trackStore.value)).toBe(tracksBefore);
+            expect(undoHistoryStore.value?.past.length).toBe(1);
+            expect(undoHistoryStore.value?.future.length).toBe(0);
         });
-        expect(getCachedAudioBuffer({ bufferId: '   ' })).toBeNull();
-        expect(JSON.stringify(readClip('verse'))).toBe(clipBefore);
-    });
 
-    it('refuses a supplied reversed buffer id only a clip holds, though the cache has evicted it', async () => {
-        expect(getCachedAudioBuffer({ bufferId: 'dangling' })).toBeNull();
-        const clipBefore = JSON.stringify(readClip('verse'));
+        it('mints a fresh reversed buffer id for a lone dispatch and round-trips through undo and redo', async () => {
+            await executeAppAction({ type: 'reverseClip', payload: { clipId: 'verse' } });
 
-        const result = await reverseThroughBatch('verse', 'dangling');
+            const reversedId = readClip('verse')?.audioBufferId;
+            expect(reversedId).toMatch(/^reversed-command-/);
+            expect(readClip('verse')?.name).toBe('Verse (reversed)');
 
-        expect(outcomeOf(result)).toEqual({
-            status: 'conflicted',
-            reason: expect.stringContaining('Audio buffer "dangling" already exists'),
+            await undo();
+            expect(readClip('verse')?.audioBufferId).toBe('loaded');
+            expect(readClip('verse')?.name).toBe('Verse');
+
+            await redo();
+            expect(readClip('verse')?.audioBufferId).toBe(reversedId);
+            expect(readClip('verse')?.name).toBe('Verse (reversed)');
         });
-        expect(getCachedAudioBuffer({ bufferId: 'dangling' })).toBeNull();
-        expect(JSON.stringify(readClip('verse'))).toBe(clipBefore);
-    });
 
-    it('refuses a supplied reversed buffer id only the undo history names, though the cache has evicted it', async () => {
-        const restore = (expected: string, restored: string): AppAction => ({
-            type: 'restoreReversedClip',
-            payload: { clipId: 'other', expectedAudioBufferId: expected, audioBufferId: restored, name: 'Other' },
-        });
-        undoHistoryStore.set({
-            past: [
-                {
-                    id: 'earlier-reverse',
-                    label: 'Reverse clip',
-                    timestamp: 0,
-                    source: 'manual',
-                    kind: 'action',
-                    action: { type: 'reverseClip', payload: { clipId: 'other', reversedBufferId: 'history-only' } },
-                    inverseAction: restore('history-only', 'foreign'),
-                    redoAction: restore('foreign', 'history-only'),
-                },
-            ],
-            future: [],
-        });
-        expect(getCachedAudioBuffer({ bufferId: 'history-only' })).toBeNull();
-        const clipBefore = JSON.stringify(readClip('verse'));
+        it('replaces an empty supplied reversed buffer id with a minted one, never caching audio under ""', async () => {
+            await executeAppAction({ type: 'reverseClip', payload: { clipId: 'verse', reversedBufferId: '' } });
 
-        const result = await reverseThroughBatch('verse', 'history-only');
-
-        expect(outcomeOf(result)).toEqual({
-            status: 'conflicted',
-            reason: expect.stringContaining('Audio buffer "history-only" already exists'),
+            expect(readClip('verse')?.audioBufferId).toMatch(/^reversed-command-/);
+            expect(readClip('verse')?.name).toBe('Verse (reversed)');
+            expect(getCachedAudioBuffer({ bufferId: '' })).toBeNull();
         });
-        expect(getCachedAudioBuffer({ bufferId: 'history-only' })).toBeNull();
-        expect(JSON.stringify(readClip('verse'))).toBe(clipBefore);
+
+        it('refuses a supplied reversed buffer id held only by an inactive arrangement, leaving the cache, clips, and history unchanged', async () => {
+            arrangementStore.set({
+                activeArrangementId: defaultArrangementId,
+                arrangements: [
+                    {
+                        id: defaultArrangementId,
+                        name: 'Arrangement 1',
+                        tracks: { tracks: [], selectedTrackId: null },
+                        automation: { lanes: [] },
+                        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                    },
+                    {
+                        id: 'arr-inactive',
+                        name: 'Arrangement 2',
+                        tracks: {
+                            tracks: [
+                                TrackDummy.create({
+                                    id: 't-inactive',
+                                    clips: [
+                                        ClipDummy.create({
+                                            id: 'ic1',
+                                            trackId: 't-inactive',
+                                            audioBufferId: 'inactive-shared',
+                                        }),
+                                    ],
+                                }),
+                            ],
+                            selectedTrackId: null,
+                        },
+                        automation: { lanes: [] },
+                        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                    },
+                ],
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'inactive-shared' })).toBeNull();
+            const tracksBefore = JSON.stringify(trackStore.value);
+
+            let error: unknown;
+            try {
+                await executeAppAction({
+                    type: 'reverseClip',
+                    payload: { clipId: 'verse', reversedBufferId: 'inactive-shared' },
+                });
+            } catch (error_) {
+                error = error_;
+            }
+
+            expect(isAppActionConflictError(error)).toBe(true);
+            expect(error).toMatchObject({
+                name: 'AppActionConflictError',
+                message: expect.stringContaining('Audio buffer "inactive-shared" already exists'),
+            });
+            expect(getCachedAudioBuffer({ bufferId: 'inactive-shared' })).toBeNull();
+            expect(JSON.stringify(trackStore.value)).toBe(tracksBefore);
+            expect(undoHistoryStore.value?.past.length).toBe(0);
+        });
     });
 });

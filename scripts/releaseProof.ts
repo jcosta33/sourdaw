@@ -2031,11 +2031,7 @@ function fileMap(directory: string): Record<string, string> {
 }
 
 function rendererFileMap(directory: string): Record<string, string> {
-    return Object.fromEntries(
-        Object.entries(fileMap(directory))
-            .filter(([path]) => !path.endsWith('.map'))
-            .sort(([left], [right]) => left.localeCompare(right))
-    );
+    return Object.fromEntries(Object.entries(fileMap(directory)).sort(([left], [right]) => left.localeCompare(right)));
 }
 
 function readJsonForValidation(

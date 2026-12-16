@@ -127,7 +127,9 @@ export type ValidationPlan = {
 };
 
 function isDocumentation(path: string): boolean {
-    return path.endsWith('.md') && (path.startsWith('docs/') || path.startsWith('.agents/') || !path.includes('/'));
+    const docs = path.startsWith('docs/');
+    const markdownDoc = path.endsWith('.md') && (docs || path.startsWith('.agents/') || !path.includes('/'));
+    return markdownDoc || (docs && path.endsWith('.png'));
 }
 
 /**

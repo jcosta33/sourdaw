@@ -10,12 +10,14 @@ let nextProjectTransitionId = 0;
 // A subordinate boot restore may replace another boot restore, but never a
 // user-initiated project identity that has already activated.
 let activeProjectTransitionHasExplicitAuthority = false;
-// Count of transitions that have committed to preparing and not yet settled
-// (activated, or failed/superseded during prepare). A yielding boot restore
-// stands down while this is non-zero. Unlike a `latestPrepared > active`
-// comparison, the counter self-heals: a prepare that throws or loses the race
-// decrements it, so a failed transition never strands the machinery in a
-// permanent "mid-flight" state.
+// Count of active explicit transitions (from allocation, including pre-prepare
+// async steps such as pre-save and file reads) and preparing transitions that
+// have not yet settled (activated, abandoned, or failed/superseded during
+// prepare). A yielding boot restore stands down while this is non-zero. Unlike
+// a `latestPrepared > active` comparison, the counter self-heals: an abandon,
+// a prepare that throws, or one that loses the race decrements it, so a failed
+// or cancelled transition never strands the machinery in a permanent
+// "mid-flight" state.
 let preparingProjectTransitionCount = 0;
 let runtimeTransitionTail = Promise.resolve();
 const projectTransitionRevocations = new Map<number, AbortController>();
@@ -41,6 +43,13 @@ function claimProjectTransition(transitionId: number, revocation: AbortControlle
         }
     }
     projectTransitionRevocations.set(transitionId, revocation);
+}
+
+function claimPreparingCount(ticket: ProjectTransitionTicketState): void {
+    if (!ticket.countedAsPreparing) {
+        ticket.countedAsPreparing = true;
+        preparingProjectTransitionCount += 1;
+    }
 }
 
 function releasePreparingCount(ticket: ProjectTransitionTicketState): void {
@@ -100,6 +109,14 @@ type RunProjectLoadTransactionInput = {
     // wins; once every transition has settled the normal last-wins rule applies,
     // which keeps boot-vs-boot supersession intact.
     yieldToInFlight?: boolean;
+    /**
+     * Opt-in for callers that allocate a transaction before `prepare()` (for
+     * example during pre-save or file-read async steps) so a yielding boot
+     * restore stands down immediately. Callers enabling this must guarantee
+     * `abandon()` runs on every non-committed exit so `preparingProjectTransitionCount`
+     * never leaks.
+     */
+    trackPrePrepareIntent?: boolean;
 };
 
 type RunProjectLoadTransactionOutput = ProjectLoadTransaction;
@@ -111,6 +128,7 @@ async function prepareProjectTransition(
     revocation: AbortController
 ): Promise<boolean> {
     if (ticket.abandoned) {
+        releasePreparingCount(ticket);
         return false;
     }
     if (yieldToInFlight && (preparingProjectTransitionCount > 0 || activeProjectTransitionHasExplicitAuthority)) {
@@ -118,6 +136,7 @@ async function prepareProjectTransition(
         return false;
     }
     if (transitionId < projectTransitionState.latestPrepared) {
+        releasePreparingCount(ticket);
         revokeProjectTransition(transitionId, revocation);
         return false;
     }
@@ -125,8 +144,7 @@ async function prepareProjectTransition(
     projectTransitionState.editRevocation += 1;
     projectTransitionState.pendingEditReplacement = transitionId;
     claimProjectTransition(transitionId, revocation);
-    ticket.countedAsPreparing = true;
-    preparingProjectTransitionCount += 1;
+    claimPreparingCount(ticket);
     try {
         await whenProjectIdentityTransitionDependenciesConfigured();
         if (ticket.abandoned) {
@@ -154,6 +172,7 @@ async function prepareProjectTransition(
 
 export function runProjectLoadTransaction({
     yieldToInFlight = false,
+    trackPrePrepareIntent = false,
 }: RunProjectLoadTransactionInput = {}): RunProjectLoadTransactionOutput {
     const transitionId = ++nextProjectTransitionId;
     const revocation = new AbortController();
@@ -164,6 +183,9 @@ export function runProjectLoadTransaction({
         countedAsPreparing: false,
         preparation: null,
     };
+    if (!yieldToInFlight && trackPrePrepareIntent) {
+        claimPreparingCount(ticket);
+    }
 
     return {
         prepare: () => {
@@ -203,10 +225,10 @@ export function runProjectLoadTransaction({
             }
             ticket.abandoned = true;
             revokeProjectTransition(transitionId, revocation);
+            releasePreparingCount(ticket);
             // A held preparation can still resume after its I/O settles. Its
             // pending owner stays closed until that continuation observes abandonment.
             if (ticket.prepared) {
-                releasePreparingCount(ticket);
                 settleEditReplacement(transitionId);
             }
         },

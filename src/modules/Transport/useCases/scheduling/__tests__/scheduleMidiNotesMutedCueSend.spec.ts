@@ -262,4 +262,40 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
 
         expect(scheduleNote).not.toHaveBeenCalled();
     });
+
+    it('skips a disabled MIDI track even when its pre-fader send targets an enabled bus', async () => {
+        const synth = midiTrack({
+            disabled: true,
+            muted: false,
+            clips: [midiClip()],
+            sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
+        });
+        const bus = midiTrack({ id: 'bus-verb', kind: 'bus', disabled: false, clips: [] });
+        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+
+        expect(scheduleNote).not.toHaveBeenCalled();
+    });
+
+    it('skips a muted non-disabled MIDI track whose pre-fader send targets only a disabled bus', async () => {
+        const synth = midiTrack({
+            disabled: false,
+            muted: true,
+            clips: [midiClip()],
+            sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
+        });
+        const bus = midiTrack({ id: 'bus-verb', kind: 'bus', disabled: true, clips: [] });
+        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+
+        expect(scheduleNote).not.toHaveBeenCalled();
+    });
 });
