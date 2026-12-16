@@ -70,11 +70,12 @@ export function projectPendingFlush<TData>(input: ProjectPendingFlushInput<TData
         return null;
     }
     const durableFields = new Set([...Object.keys(toDurable(pendingValue)), ...Object.keys(durableAuthority)]);
-    const removedFields: Record<string, undefined> = {};
+    const projected = { ...pendingValue, ...authorityValue, ...merged };
+    const projectedRecord: Record<string, unknown> = projected;
     for (const field of durableFields) {
         if (!Object.hasOwn(merged, field)) {
-            removedFields[field] = undefined;
+            delete projectedRecord[field];
         }
     }
-    return { ...pendingValue, ...authorityValue, ...removedFields, ...merged };
+    return projected;
 }

@@ -4485,6 +4485,7 @@ describe('createAutomergeStorage', () => {
         tx2.commit();
 
         expect(doc.state).toEqual({ a: 1, b: 99 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
 
         storage.set({ ...storage.get()!, a: 5 });
         expect(storage.get()).toEqual({ a: 5, b: 99 });
@@ -4495,5 +4496,77 @@ describe('createAutomergeStorage', () => {
 
         expect(doc.state).toEqual({ a: 5, b: 777 });
         expect(storage.get()).toEqual({ a: 5, b: 777 });
+    });
+
+    it('passes visible purpose to inboundProjector during present-slot and absent-slot hydrate when only a hidden pending exists', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { count: 1 } },
+        });
+        configureAutomergeStoragePort(port);
+        const observedPurposes: Array<{ count: number | null; purpose: 'baseline' | 'visible' }> = [];
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            observedPurposes.push({ count: value?.count ?? null, purpose });
+            return value;
+        });
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ count: 10 });
+        });
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ count: 20 });
+        });
+        tx2.commit();
+
+        observedPurposes.length = 0;
+        doc.state = { count: 30 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(observedPurposes[0]).toEqual({ count: 30, purpose: 'visible' });
+
+        observedPurposes.length = 0;
+        delete doc.state;
+        expect(storage.hydrate?.()).toBe(true);
+        expect(observedPurposes[0]).toEqual({ count: 0, purpose: 'visible' });
+        expect(storage.get()).toEqual({ count: 0 });
+        tx1.abort();
+    });
+
+    it('omits deleted optional durable fields instead of leaving undefined own properties when rebasing with a JSON-round-tripping inboundProjector', () => {
+        type OptionalFieldState = { a: number; b?: number };
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { a: 1, b: 10 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<OptionalFieldState>('root', 'state', {
+            toCrdt: (value) => value,
+            fromCrdt: (value) => value,
+        });
+
+        expect(storage.hydrate?.()).toBe(true);
+        storage.registerInboundProjector?.(({ value }) => {
+            if (value === null) {
+                return null;
+            }
+            const serialized = JSON.stringify(value);
+            const roundTripped: OptionalFieldState = JSON.parse(serialized);
+            return roundTripped;
+        });
+
+        storage.set({ a: 1 });
+        doc.state = { a: 2, b: 10 };
+
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ a: 2 });
+        expect(Object.hasOwn(storage.get()!, 'b')).toBe(false);
+
+        flushAutomergeStorageWrites();
+
+        expect(doc.state).toEqual({ a: 2 });
+        expect(Object.hasOwn(doc.state as Record<string, unknown>, 'b')).toBe(false);
+        expect(storage.get()).toEqual({ a: 2 });
     });
 });

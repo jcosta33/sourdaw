@@ -3270,7 +3270,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     pendingWritesByOwner.values(),
                     priorCommittedSetRevision
                 );
-                const visiblePending = initialActivePendings.at(-1);
+                const visiblePending = initialActivePendings.find(
+                    (pending) => pending.revision > committedCacheRevision
+                );
                 if (
                     incomingJson === lastHydratedJson &&
                     !(rebasePendingOnDocumentChange && rebasePending && visiblePending)
@@ -3349,7 +3351,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 const priorCommittedCacheRevision = committedCacheRevision;
                 const priorCommittedSetRevision = committedSetRevision;
                 let missingInboundPurpose: 'baseline' | 'visible' = 'visible';
-                if (initialActivePendings.length > 0) {
+                if (initialActivePendings.some((pending) => pending.revision > committedCacheRevision)) {
                     missingInboundPurpose = 'baseline';
                 }
                 const missingValue = keepLocalRuntimeState(
