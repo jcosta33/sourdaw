@@ -768,4 +768,72 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
         expect(transportStore.value?.isPlaying).toBe(false);
         expect(schedulerSession.worker).toBeNull();
     });
+
+    it('refuses Play when a routed MIDI source targeting a Yeast destination changes notes or unmutes while preparing, while unrelated plain tracks remain live', async () => {
+        const ROUTED_SRC_ID = 'track-routed-src';
+        const ROUTED_CLIP_ID = 'clip-routed-src';
+        const UNRELATED_PLAIN_ID = 'track-unrelated-plain';
+        const setupRoutedProject = (muted: boolean) => {
+            trackStore.set({
+                tracks: [
+                    track(ROUTED_SRC_ID, 'midi', {
+                        muted,
+                        midiOutputTrackId: YEAST_TRACK_ID,
+                        clips: [yeastClip(ROUTED_CLIP_ID, ROUTED_SRC_ID)],
+                    }),
+                    track(UNRELATED_PLAIN_ID, 'midi', {
+                        clips: [yeastClip('clip-plain', UNRELATED_PLAIN_ID)],
+                    }),
+                    track(YEAST_TRACK_ID, 'midi', {
+                        devices: [
+                            { id: 'yeast-dest', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                        ],
+                        clips: muted ? [yeastClip(YEAST_CLIP_ID, YEAST_TRACK_ID)] : [],
+                    }),
+                ],
+                selectedTrackId: ROUTED_SRC_ID,
+                ghostClips: [],
+            });
+            midiStore.set({
+                ...defaultMidiStoreState,
+                notesByClipId: {
+                    [ROUTED_CLIP_ID]: [yeastNote(60)],
+                    [YEAST_CLIP_ID]: [yeastNote(62)],
+                },
+            });
+            flushAutomergeStorageWrites();
+        };
+
+        setupRoutedProject(false);
+        await expectRefusalWhenEditedWhileYeastPrepares(() =>
+            editMidi((midi) => ({
+                ...midi,
+                notesByClipId: { ...midi.notesByClipId, [ROUTED_CLIP_ID]: [yeastNote(67)] },
+            }))
+        );
+
+        mocks.notifyUser.mockClear();
+        setupRoutedProject(true);
+        await expectRefusalWhenEditedWhileYeastPrepares(() =>
+            editTracks((tracks) =>
+                tracks.map((candidate) => (candidate.id === ROUTED_SRC_ID ? { ...candidate, muted: false } : candidate))
+            )
+        );
+
+        // Unrelated non-Yeast MIDI tracks remain outside the witness (#6012).
+        mocks.notifyUser.mockClear();
+        setupRoutedProject(false);
+        transportStore.set({ ...defaultTransportState, tempo: 120, isPlaying: false, playheadPosition: 0 });
+        flushAutomergeStorageWrites();
+        const yeast = holdYeastPreparation();
+        const playing = startPlayback();
+        await vi.waitFor(() => expect(yeast.started()).toBe(true));
+        editTracks((tracks) =>
+            tracks.map((candidate) => (candidate.id === UNRELATED_PLAIN_ID ? { ...candidate, muted: true } : candidate))
+        );
+        yeast.release();
+        await playing;
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith(PREPARATION_REFUSAL, 'warning');
+        expect(transportStore.value?.isPlaying).toBe(true);
+    });
 });

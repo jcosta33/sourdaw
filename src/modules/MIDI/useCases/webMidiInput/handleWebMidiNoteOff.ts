@@ -193,10 +193,10 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             // release's own route and ownership (#4870).
             // The receiving instrument the note-on handler voices generated notes
             // on, so a tail generated at the release reaches the same device.
-            const toasterChildPad =
-                noteData.toasterChildPad ??
-                resolveInstrumentTrack(instrumentTrackState, targetTrackId)?.toasterChildPad ??
-                null;
+            let toasterChildPad = noteData.toasterChildPad;
+            if (toasterChildPad === undefined) {
+                toasterChildPad = resolveInstrumentTrack(instrumentTrackState, targetTrackId)?.toasterChildPad ?? null;
+            }
             const yeastReceiver = resolveLiveInputNoteReceiver(instrumentTrack.devices, toasterChildPad !== null);
             const voiceYeastEvents = (drainedEvents: readonly RealtimeMidiEvent[]): void => {
                 for (const event of drainedEvents) {

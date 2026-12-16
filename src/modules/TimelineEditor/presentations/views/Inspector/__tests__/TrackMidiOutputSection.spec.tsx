@@ -293,4 +293,44 @@ describe('TrackMidiOutputSection', () => {
             unmount();
         }
     });
+
+    it('shows the warning notice for a multi-hop downstream broken chain (A -> B -> C where C is unavailable)', () => {
+        const cases: Array<{ name: string; hopTarget: string; tailTracks: Track[] }> = [
+            { name: 'missing', hopTarget: 'missing-c', tailTracks: [] },
+            {
+                name: 'disabled',
+                hopTarget: 'disabled-c',
+                tailTracks: [{ ...mockTrack, id: 'disabled-c', name: 'Disabled C', disabled: true }],
+            },
+            {
+                name: 'frozen',
+                hopTarget: 'frozen-c',
+                tailTracks: [
+                    {
+                        ...mockTrack,
+                        id: 'frozen-c',
+                        name: 'Frozen C',
+                        freezeState: { status: 'frozen', frozenBufferId: 'buf-c' },
+                    },
+                ],
+            },
+        ];
+
+        for (const scenario of cases) {
+            const sourceTrack = { ...mockTrack, midiOutputTrackId: 'track-b' };
+            const hopTrack = { ...mockTrack, id: 'track-b', name: 'Track B', midiOutputTrackId: scenario.hopTarget };
+            const { unmount } = render(
+                <TrackMidiOutputSection
+                    track={sourceTrack}
+                    allTracks={[sourceTrack, hopTrack, ...scenario.tailTracks]}
+                />
+            );
+
+            const notice = screen.getByText(/MIDI routing unavailable/i);
+            expect(notice).toBeInTheDocument();
+            expect(notice).toHaveClass('text-state-warning');
+            expect(screen.queryByText(/MIDI events from this track are routed/i)).not.toBeInTheDocument();
+            unmount();
+        }
+    });
 });

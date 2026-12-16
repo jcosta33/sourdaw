@@ -26,7 +26,7 @@ function renderRoutingNotice(selectedId: string, isRoutingUnavailable: boolean):
     }
     if (isRoutingUnavailable) {
         return (
-            <p className="mt-2 text-[9px] text-amber-400 leading-tight">
+            <p className="mt-2 text-[9px] text-state-warning leading-tight">
                 MIDI routing unavailable: the selected destination track is missing, disabled, frozen, or invalid.
             </p>
         );

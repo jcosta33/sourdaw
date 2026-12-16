@@ -2188,4 +2188,63 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
             })
         );
     });
+
+    it('preserves toasterChildPad null captured at note-on when release-block Yeast voices after track re-routing to a Toaster child', async () => {
+        const voice = () => ({ ready: true, noteOn: vi.fn(), noteOff: vi.fn() });
+        const levain = { type: 'levain', deviceId: 'lev-1', levainControls: voice() };
+        const toaster = { type: 'toaster', deviceId: 'toaster-1', toasterControls: voice() };
+        get_track_strip.mockReturnValue({ gainNode: {}, deviceNodes: [levain, toaster] });
+        const processRealtimeMidiInput = vi.fn(async (): Promise<RealtimeMidiEvent[]> => [
+            {
+                timeSamples: 96_480,
+                noteInstanceId: 'arp-1:generated:1',
+                kind: { type: 'noteOn', channel: 0, note: 62, velocity: 100 },
+            },
+        ]);
+        activeNotes.set(createWebMidiNoteKey(0, 60), {
+            channel: 0,
+            note: 60,
+            velocity: 100,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            toasterChildPad: null,
+            startTime: 0,
+            startBeat: 0,
+            yeastDeviceId: 'yeast-1',
+            noteInstanceId: 'inst-1',
+        });
+
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                processRealtimeMidiInput,
+                getTransportStoreValue: () => ({ isRecording: false }),
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'track-1',
+                            kind: 'midi',
+                            midiOutputTrackId: 'toaster-child',
+                            devices: [{ id: 'yeast-1', type: 'yeast', bypassed: false, parameterValues: {} }],
+                            clips: [],
+                        },
+                        {
+                            id: 'dest-track',
+                            kind: 'folder',
+                            devices: [
+                                { id: 'lev-1', type: 'levain', bypassed: false, parameterValues: {} },
+                                { id: 'toaster-1', type: 'toaster', bypassed: false, parameterValues: {} },
+                            ],
+                            clips: [],
+                        },
+                        { id: 'toaster-child', kind: 'midi', parentId: 'dest-track', devices: [], clips: [] },
+                    ],
+                }),
+            })
+        );
+
+        await fn(0, 60, 0);
+
+        expect(levain.levainControls.noteOn).toHaveBeenCalledWith(62, 100, 96_480, 0);
+        expect(toaster.toasterControls.noteOn).not.toHaveBeenCalled();
+    });
 });

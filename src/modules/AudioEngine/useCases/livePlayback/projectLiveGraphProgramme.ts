@@ -190,6 +190,21 @@ function programmeHorizonSeconds(input: {
     return horizon;
 }
 
+function shouldMarkYeastDestinationWebVoiced(
+    track: Track,
+    midiDestinationTrack: Track | null,
+    hasYeast: boolean,
+    bakedStripIds: ReadonlySet<string>
+): midiDestinationTrack is Track {
+    if (track.kind !== 'midi' || !hasYeast || !midiDestinationTrack || midiDestinationTrack.disabled) {
+        return false;
+    }
+    if (midiDestinationTrack.id !== track.id && (track.muted || bakedStripIds.has(midiDestinationTrack.id))) {
+        return false;
+    }
+    return true;
+}
+
 function bakePlayback(
     trackId: string,
     bake: NonNullable<ReturnType<typeof frozenBake>>,
@@ -326,13 +341,17 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
 
         const midiDestinationTrack =
             track.kind === 'midi' ? resolveMidiOutputDestinationTrack(stripTracks, track) : track;
+        const hasYeast = track.devices.some((device) => isMidiTransformDevice(device.type));
         const destinationNativeVoiced =
             midiDestinationTrack !== null &&
             !midiDestinationTrack.disabled &&
             !(midiDestinationTrack.id !== track.id && bakedStripIds.has(midiDestinationTrack.id)) &&
             nativeMidiNoteSink({ track: midiDestinationTrack, attachedInstanceIds, bakedStripIds }).outcome ===
                 'voiced' &&
-            !track.devices.some((device) => isMidiTransformDevice(device.type));
+            !hasYeast;
+        if (shouldMarkYeastDestinationWebVoiced(track, midiDestinationTrack, hasYeast, bakedStripIds)) {
+            webVoicedStripIds.add(midiDestinationTrack.id);
+        }
 
         // What the native strip has left to hold. Counted down across the
         // track's clips, because the engine's ceiling is the strip's and one

@@ -924,5 +924,48 @@ describe('projectLiveGraphProgramme — fades the engine can take', () => {
             expect(programme.webVoicedStripIds.has('midi-dest')).toBe(false);
             expect(programme.webVoicedStripIds.has('midi-src-muted')).toBe(false);
         });
+
+        it('marks webVoicedStripIds for an unmuted clip-less Yeast source routed to a hosted destination, but not when muted', () => {
+            const dest = createTrack({
+                id: 'midi-dest',
+                kind: 'midi',
+                devices: [
+                    {
+                        id: 'synth-1',
+                        name: 'Synth',
+                        type: 'external-plugin',
+                        bypassed: false,
+                        parameterValues: {},
+                        externalInstanceId: 'inst-1',
+                    },
+                ],
+                clips: [],
+            });
+            const unmutedCliplessYeast = createTrack({
+                id: 'midi-src-unmuted',
+                kind: 'midi',
+                muted: false,
+                midiOutputTrackId: 'midi-dest',
+                devices: [{ id: 'yeast-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+                clips: [],
+            });
+            const mutedCliplessYeast = createTrack({
+                ...unmutedCliplessYeast,
+                id: 'midi-src-muted',
+                muted: true,
+            });
+
+            const unmutedProgramme = projectProgramme({
+                stripTracks: [unmutedCliplessYeast, dest],
+                attachedInstanceIds: new Set(['inst-1']),
+            });
+            expect(unmutedProgramme.webVoicedStripIds.has('midi-dest')).toBe(true);
+
+            const mutedProgramme = projectProgramme({
+                stripTracks: [mutedCliplessYeast, dest],
+                attachedInstanceIds: new Set(['inst-1']),
+            });
+            expect(mutedProgramme.webVoicedStripIds.has('midi-dest')).toBe(false);
+        });
     });
 });

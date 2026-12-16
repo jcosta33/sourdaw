@@ -2,6 +2,7 @@ import { activeRecordingRef, trackStore, takeLaneStore } from '#/modules/Arrange
 import { getAudioContext, isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { getTempoAtBeat } from '../../models/TempoMap';
@@ -35,23 +36,43 @@ const PROGRAMME_FIELDS = [
 
 type TrackState = typeof trackStore.value;
 
-function hasYeast(track: NonNullable<TrackState>['tracks'][number]) {
+function hasOwnYeast(track: NonNullable<TrackState>['tracks'][number]): boolean {
     return track.kind === 'midi' && track.devices.some((device) => isMidiTransformDevice(device.type));
 }
 
+function hasRouteYeast(
+    track: NonNullable<TrackState>['tracks'][number],
+    tracks: readonly NonNullable<TrackState>['tracks'][number][]
+): boolean {
+    if (track.kind !== 'midi') {
+        return false;
+    }
+    if (hasOwnYeast(track)) {
+        return true;
+    }
+    if (!track.midiOutputTrackId) {
+        return false;
+    }
+    const destination = resolveMidiOutputDestinationTrack(tracks, track);
+    return destination !== null && hasOwnYeast(destination);
+}
+
 /**
- * The tracks the prepared programme reads. A Yeast track is prepared off the
- * snapshot, then re-resolved live at emission and paired with the prepared
- * notes by track id. A track this emission records on holds the provisional
- * clip and take its pending admission records into. Bus ids decide which muted
- * tracks still prepare. Every other track is read only live, in the emission
- * turn, so an edit there during preparation is what the roll plays (#6012).
+ * The tracks the prepared programme reads. A Yeast track (or a MIDI track routed
+ * into a Yeast destination) is prepared off the snapshot, then re-resolved live at
+ * emission and paired with the prepared notes by track id. A track this emission
+ * records on holds the provisional clip and take its pending admission records into.
+ * Bus ids decide which muted tracks still prepare. Every other track is read only
+ * live, in the emission turn, so an edit there during preparation is what the roll
+ * plays (#6012).
  */
 function projectPreparedTracks(trackState: TrackState, recordingClipIds: ReadonlySet<string>) {
     const tracks = trackState?.tracks ?? [];
     return {
         busIds: tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id),
-        tracks: tracks.filter((track) => hasYeast(track) || track.clips.some((clip) => recordingClipIds.has(clip.id))),
+        tracks: tracks.filter(
+            (track) => hasRouteYeast(track, tracks) || track.clips.some((clip) => recordingClipIds.has(clip.id))
+        ),
     };
 }
 
@@ -88,7 +109,9 @@ function captureInitialMidiProgramme(cancellation: SchedulerCancellation) {
     const recordingClipIds = new Set(activeRecordingRef.current);
     const prepared = projectPreparedTracks(trackState, recordingClipIds);
     const preparedTrackIds = new Set(prepared.tracks.map((track) => track.id));
-    const yeastClipIds = prepared.tracks.filter(hasYeast).flatMap((track) => track.clips.map((clip) => clip.id));
+    const yeastClipIds = prepared.tracks
+        .filter((track) => hasRouteYeast(track, trackState?.tracks ?? []))
+        .flatMap((track) => track.clips.map((clip) => clip.id));
     const racks = (trackState?.tracks ?? []).flatMap((track) =>
         track.devices
             .filter((device) => isMidiTransformDevice(device.type))
