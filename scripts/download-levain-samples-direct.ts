@@ -115,7 +115,7 @@ function parseFilename(filename: string) {
         if (!p) {
             break;
         }
-        if (p.match(/^(v\d+|loud|soft|medium|p+?|f+?|m[pf]|rr\d+|\d+|[A-G][b#]?\d+)$/i)) {
+        if (p.match(/^(v\d+|loud|soft|medium|p+?|f+?|m[pf]|r{1,2}\d+|\d+|[A-G][b#]?\d+)$/i)) {
             break;
         }
         parts.pop();
@@ -123,8 +123,8 @@ function parseFilename(filename: string) {
 
     let rrPos = 0;
     const last = parts[parts.length - 1];
-    if (last?.match(/^rr(\d+)$/i)) {
-        rrPos = parseInt(last.replace(/^rr/i, ''), 10) - 1;
+    if (last?.match(/^r{1,2}(\d+)$/i)) {
+        rrPos = parseInt(last.replace(/^r{1,2}/i, ''), 10) - 1;
         parts.pop();
     } else if (last?.match(/^\d+$/)) {
         // Handle files like "ViolaEns_susvib_A3_v1_1.wav"
@@ -247,13 +247,15 @@ export async function processArt({
     for (const { midi, loKey, hiKey } of ranges) {
         const noteSamples = byNote.get(midi) || [];
         for (const layer of layers) {
-            const rrSamples = noteSamples.filter((s) => s.dynamic === layer.dynamic).sort((a, b) => a.rrPos - b.rrPos);
+            const rrSamples = noteSamples
+                .filter((s) => s.dynamic === layer.dynamic)
+                .sort((a, b) => a.rrPos - b.rrPos || a.filename.localeCompare(b.filename, 'en'));
             if (rrSamples.length === 0) {
                 continue;
             }
 
             const rrLen = rrSamples.length;
-            for (const sample of rrSamples) {
+            for (const [rrPos, sample] of rrSamples.entries()) {
                 let result;
                 try {
                     result = await downloadSample(vscoPath, outDir, sample.filename, blobs, readBlob);
@@ -276,7 +278,7 @@ export async function processArt({
                     hiKey,
                     loVel: layer.loVel,
                     hiVel: layer.hiVel,
-                    rrPos: sample.rrPos,
+                    rrPos,
                     rrLen,
                     micId: 0,
                     isRelease: false,

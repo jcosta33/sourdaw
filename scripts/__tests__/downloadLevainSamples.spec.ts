@@ -344,23 +344,24 @@ it.each(['fresh', 'legacy', 'interrupted'])(
                         {
                             type: 'spiccato',
                             id: 7,
-                            zones: cached.map((file) =>
-                                file === 'LLVln_spic_C4_v1_rr1.wav'
-                                    ? {
-                                          file,
-                                          rootNote: 61,
-                                          gainDb: 3.5,
-                                          micId: 1,
-                                          loopMode: 'forward',
-                                          loKey: 1,
-                                          hiKey: 2,
-                                          loVel: 4,
-                                          hiVel: 4,
-                                          rrPos: 9,
-                                          rrLen: 9,
-                                      }
-                                    : { file }
-                            ),
+                            zones: cached.map((file) => {
+                                if (file === 'LLVln_spic_C4_v1_rr1.wav') {
+                                    return {
+                                        file,
+                                        rootNote: 61,
+                                        gainDb: 3.5,
+                                        micId: 1,
+                                        loopMode: 'forward',
+                                        loKey: 1,
+                                        hiKey: 2,
+                                        loVel: 4,
+                                        hiVel: 4,
+                                        rrPos: 9,
+                                        rrLen: 9,
+                                    };
+                                }
+                                return { file };
+                            }),
                         },
                     ],
                 })
@@ -382,11 +383,11 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const manifest = JSON.parse(complete);
         expect(manifest.articulations).toHaveLength(1);
         expect(manifest.micPositions).toEqual(scenario === 'legacy' ? ['close', 'room'] : ['close']);
-        expect(manifest.legatoTransitions).toEqual(
-            scenario === 'legacy'
-                ? [{ file: pinnedFile, interval: 2, transitionType: 'slurred', dynamic: 'mf', crossfadeOutMs: 15 }]
-                : undefined
-        );
+        const transitions = [
+            { file: pinnedFile, interval: 2, transitionType: 'slurred', dynamic: 'mf', crossfadeOutMs: 15 },
+        ];
+        const expectedTransitions = scenario === 'legacy' ? transitions : undefined;
+        expect(manifest.legatoTransitions).toEqual(expectedTransitions);
         expect(new Set(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file))).toEqual(
             new Set(recoveryFiles)
         );
@@ -394,11 +395,10 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const authored = manifest.articulations[0].zones.find(
             (zone: { file: string }) => zone.file === 'LLVln_spic_C4_v1_rr1.wav'
         );
-        expect(authored).toMatchObject(
-            scenario === 'legacy'
-                ? { rootNote: 61, gainDb: 3.5, micId: 1, loopMode: 'forward', rrPos: 0, rrLen: 2 }
-                : { rootNote: 60, gainDb: 0, micId: 0, loopMode: 'none', rrPos: 0, rrLen: 2 }
-        );
+        const legacyZone = { rootNote: 61, gainDb: 3.5, micId: 1, loopMode: 'forward', rrPos: 0, rrLen: 2 };
+        const defaultZone = { rootNote: 60, gainDb: 0, micId: 0, loopMode: 'none', rrPos: 0, rrLen: 2 };
+        const expectedZone = scenario === 'legacy' ? legacyZone : defaultZone;
+        expect(authored).toMatchObject(expectedZone);
 
         for (const zone of manifest.articulations[0].zones) {
             expect(zone.loKey).toBeLessThanOrEqual(zone.rootNote);
@@ -515,4 +515,33 @@ it('assigns adjacent sample roots to non-overlapping key ranges', async () => {
         [60, 55, 60],
         [61, 61, 103],
     ]);
+});
+
+it('orders pinned trombone take spellings consistently regardless of listing order', async () => {
+    const { cwd } = fixture();
+    const files = ['tenortbn_stac_A#2_v4_r2.wav', 'tenortbn_stac_A#2_v4_rr1.wav'];
+    const blobs = new Map<string, string>();
+    for (const file of files) {
+        writeFileSync(join(cwd, file), wav);
+        blobs.set(`Synthetic/${file}`, gitObjectSha('blob', wav));
+    }
+    for (const listing of [files, [...files].reverse()]) {
+        const result = await processArt({
+            blobs,
+            files: listing,
+            vscoPath: 'Synthetic',
+            artType: 'staccato',
+            artId: 8,
+            loopMode: 'none',
+            keyRange: [34, 75],
+            outDir: cwd,
+            readBlob: async () => {
+                throw new Error('Unexpected download');
+            },
+        });
+        expect(result?.zones.map((zone) => [zone.file, zone.rrPos, zone.rrLen])).toEqual([
+            [files[1], 0, 2],
+            [files[0], 1, 2],
+        ]);
+    }
 });
