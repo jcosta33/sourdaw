@@ -170,7 +170,8 @@ describe('GeneralSection', () => {
         render(<GeneralSection prefs={{ ...defaultPreferences, soloMode: 'sip' }} update={update} />);
 
         expect(screen.getByRole('button', { name: 'SIP' })).toHaveAttribute('data-variant', 'secondary');
-        expect(screen.getByRole('button', { name: 'AFL' })).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.queryByRole('button', { name: 'AFL' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'PFL' })).toHaveAttribute('data-variant', 'ghost');
 
         fireEvent.click(screen.getByRole('button', { name: 'PFL' }));
 

@@ -157,7 +157,7 @@ beforeEach(() => {
 describe('useAppInitialization — solo mode preference sync', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mockPreferencesValueHolder.current = { uiScale: 1, soloMode: 'afl', autoSave: false };
+        mockPreferencesValueHolder.current = { uiScale: 1, soloMode: 'pfl', autoSave: false };
         try {
             localStorage.setItem('wd:first-load-hint-shown', '1');
         } catch {
