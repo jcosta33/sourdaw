@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -213,6 +213,8 @@ describe('runZeroTestGuard', () => {
             [
                 '#!/usr/bin/env node',
                 "import { writeFileSync } from 'node:fs';",
+                "import { join } from 'node:path';",
+                "if (process.env.FAKE_BLOCK_METADATA) writeFileSync(join(process.env.SOURDAW_VITEST_PROGRESS, 'metadata'), 'blocked');",
                 `writeFileSync(${JSON.stringify(argvPath)}, JSON.stringify(process.argv.slice(2)));`,
                 `writeFileSync(${JSON.stringify(envPath)}, JSON.stringify({ progress: process.env.SOURDAW_VITEST_PROGRESS }));`,
                 "const output = process.argv.find((argument) => argument.startsWith('--outputFile='));",
@@ -253,11 +255,12 @@ describe('runZeroTestGuard', () => {
 
     it('retains bounded failed case identities from a completed run', async () => {
         const fake = fakeVitest('identities');
+        const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         let progress: string | undefined;
         try {
             const body = JSON.stringify({
                 success: false,
-                numTotalTests: 3,
+                numTotalTests: 105,
                 testResults: [
                     {
                         name: join(repoRoot, 'a.spec.ts'),
@@ -284,7 +287,7 @@ describe('runZeroTestGuard', () => {
                     args: [],
                     cwd: repoRoot,
                     stdio: 'pipe',
-                    env: { FAKE_VITEST_JSON: body, FAKE_VITEST_EXIT: '1' },
+                    env: { FAKE_VITEST_JSON: body, FAKE_VITEST_EXIT: '1', SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root },
                 })
             ).toBe(1);
             progress = (JSON.parse(readFileSync(fake.envPath, 'utf8')) as { progress: string }).progress;
@@ -303,8 +306,32 @@ describe('runZeroTestGuard', () => {
             expect(evidence.cases).toHaveLength(100);
             expect(JSON.stringify(evidence)).not.toContain('secret');
             expect(JSON.stringify(evidence)).not.toContain('/outside.spec.ts');
+            expect(JSON.stringify(stderr.mock.calls)).not.toContain('secret');
+            expect(JSON.stringify(stderr.mock.calls)).not.toContain('a.spec.ts');
         } finally {
+            stderr.mockRestore();
             if (progress) rmSync(progress, { recursive: true, force: true });
+            rmSync(fake.root, { recursive: true, force: true });
+        }
+    });
+
+    it('preserves the child status when diagnostic writing fails', async () => {
+        const fake = fakeVitest('blocked-metadata');
+        try {
+            const status = await runZeroTestGuard({
+                vitestBin: fake.bin,
+                args: [],
+                cwd: repoRoot,
+                stdio: 'pipe',
+                env: {
+                    FAKE_VITEST_JSON: passingJson,
+                    FAKE_VITEST_EXIT: '7',
+                    FAKE_BLOCK_METADATA: '1',
+                    SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root,
+                },
+            });
+            expect(status).toBe(7);
+        } finally {
             rmSync(fake.root, { recursive: true, force: true });
         }
     });
@@ -334,10 +361,16 @@ describe('runZeroTestGuard', () => {
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
                 stdio: 'pipe',
-                env: { FAKE_VITEST_JSON: passingJson, FAKE_VITEST_EXIT: '0' },
+                env: {
+                    FAKE_VITEST_JSON: passingJson,
+                    FAKE_VITEST_EXIT: '0',
+                    SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root,
+                },
             });
 
             expect(status).toBe(0);
+            const progress = (JSON.parse(readFileSync(fake.envPath, 'utf8')) as { progress: string }).progress;
+            expect(existsSync(progress)).toBe(false);
         } finally {
             rmSync(fake.root, { recursive: true, force: true });
         }

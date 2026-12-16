@@ -250,6 +250,8 @@ function createStallWatch(progress: string, options: ZeroTestGuardOptions): Stal
     };
 }
 
+const MAX_FAILURE_IDENTITIES = 100;
+
 function failurePath(cwd: string, name: string): string | undefined {
     const path = relative(resolve(cwd), resolve(cwd, name));
     if (path.length === 0 || path.length > 512 || isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`)) {
@@ -267,12 +269,18 @@ function retainFailures(progress: string, cwd: string, report: VitestJsonReport)
         const path = failurePath(cwd, file.name);
         if (file.status === 'failed' && !file.assertionResults.some((assertion) => assertion.status === 'failed')) {
             suiteTotal++;
-            if (path !== undefined && suites.length < 100) suites.push(path);
+            if (path !== undefined && suites.length < MAX_FAILURE_IDENTITIES) {
+                suites.push(path);
+            }
         }
         for (const [index, assertion] of file.assertionResults.entries()) {
-            if (assertion.status !== 'failed') continue;
+            if (assertion.status !== 'failed') {
+                continue;
+            }
             total++;
-            if (path === undefined || cases.length >= 100) continue;
+            if (path === undefined || cases.length >= MAX_FAILURE_IDENTITIES) {
+                continue;
+            }
             cases.push({
                 path,
                 ordinal: index + 1,
