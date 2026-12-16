@@ -1,4 +1,3 @@
-import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -6,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { type Deliver, stageAndCommitBank, WIDE_ZONE } from './levainZoneTableHarness';
 
 import type { LevainInstance } from '../../wasm/daw_dsp.js';

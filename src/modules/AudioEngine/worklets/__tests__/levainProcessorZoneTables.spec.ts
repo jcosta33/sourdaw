@@ -1,14 +1,15 @@
-import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { LEVAIN_ZONE_TABLE_CHUNK_ENTRIES } from '#/infra/audioWorklet/levainZoneTableChunk';
 
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 import { computeLevainZoneTables } from '../../transformers/computeLevainZoneTables';
 
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { deliverZoneTables, type Deliver, WIDE_ZONE } from './levainZoneTableHarness';
 
 import type { LevainZoneSpan, LevainZoneTableRequest, LevainZoneTables } from '../../models/LevainZoneTables';
@@ -293,10 +294,32 @@ describe('shipped LevainProcessor zone-table staging', () => {
             descriptors: [descriptor(0), descriptor(1)],
         });
         expect(add).toHaveBeenCalledTimes(2);
-        expect(posted(processor)).toContainEqual({ type: 'zoneDescriptorChunkWritten', loadToken: 7, start: 0 });
+        const ackIndex = processor.port.postMessage.mock.calls.findIndex(
+            ([message]) => message.type === 'zoneDescriptorChunkWritten' && message.loadToken === 7
+        );
+        expect(ackIndex).toBeGreaterThanOrEqual(0);
+        expect(add.mock.invocationCallOrder[1]).toBeLessThan(
+            processor.port.postMessage.mock.invocationCallOrder[ackIndex]!
+        );
         const sparse = [descriptor(2), , descriptor(4)];
         send(processor, { type: 'zoneDescriptorChunk', loadToken: 7, start: 2, descriptors: sparse });
         expect(add).toHaveBeenCalledTimes(2);
+        expect(bankErrors(processor)).toContain('Invalid Levain zone descriptor chunk');
+    });
+
+    it('rejects an oversized active descriptor chunk before registering any zone', async () => {
+        const processor = await createProcessor();
+        const engine = engineOf(processor);
+        const add = vi.spyOn(engine as Engine & { add_zone: (...args: number[]) => void }, 'add_zone');
+        send(processor, {
+            type: 'beginSampleBank',
+            bankKey: 'oversized-descriptors',
+            instrumentId: 'violin-1',
+            loadToken: 8,
+        });
+        const descriptors = Array.from({ length: LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE + 1 }, (_, zoneId) => ({ zoneId }));
+        send(processor, { type: 'zoneDescriptorChunk', loadToken: 8, start: 0, descriptors });
+        expect(add).not.toHaveBeenCalled();
         expect(bankErrors(processor)).toContain('Invalid Levain zone descriptor chunk');
     });
 

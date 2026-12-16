@@ -20,15 +20,12 @@ export function validateZoneDescriptorChunk(descriptors: LevainZoneDescriptor[],
 }
 
 export function registerZoneDescriptor(inst: LevainInstance, zone: LevainZoneDescriptor): void {
-    const loopMode = (() => {
-        if (zone.loopMode === 'forward') {
-            return 1;
-        }
-        if (zone.loopMode === 'pingpong') {
-            return 2;
-        }
-        return 0;
-    })();
+    let loopMode = 0;
+    if (zone.loopMode === 'forward') {
+        loopMode = 1;
+    } else if (zone.loopMode === 'pingpong') {
+        loopMode = 2;
+    }
     inst.add_zone(
         zone.zoneId,
         zone.sampleId,

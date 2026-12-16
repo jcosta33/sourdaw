@@ -1,4 +1,3 @@
-import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
@@ -9,6 +8,8 @@ import {
     createGrowableMemory,
     resetGrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
+
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 
 // LevainProcessor message handling, pending-message buffering, sampler dispatch,
 // loop-mode mapping, queue and process guards. The existing levainProcessorWasmViews
