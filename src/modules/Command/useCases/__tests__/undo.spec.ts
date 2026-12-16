@@ -651,7 +651,7 @@ describe('undo', () => {
             },
         });
         const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
-        storage.hydrate();
+        storage.hydrate?.();
         const store = createStore<{ tool: string }>({
             storage,
             initialData: { tool: 'select' },
@@ -686,7 +686,7 @@ describe('undo', () => {
             },
         });
         const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
-        storage.hydrate();
+        storage.hydrate?.();
         const store = createStore<{ tool: string }>({
             storage,
             initialData: { tool: 'select' },

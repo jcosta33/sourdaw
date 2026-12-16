@@ -540,7 +540,7 @@ describe('redo', () => {
             },
         });
         const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
-        storage.hydrate();
+        storage.hydrate?.();
         const store = createStore<{ tool: string }>({
             storage,
             initialData: { tool: 'select' },
@@ -575,7 +575,7 @@ describe('redo', () => {
             },
         });
         const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
-        storage.hydrate();
+        storage.hydrate?.();
         const store = createStore<{ tool: string }>({
             storage,
             initialData: { tool: 'select' },

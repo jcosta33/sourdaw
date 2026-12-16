@@ -28,7 +28,7 @@ function createHarness(onMutateDoc?: () => void) {
         },
     });
     const storage = createAutomergeStorage<StorageValue>('root', 'editingTool');
-    storage.hydrate();
+    storage.hydrate?.();
     const store = createStore<StorageValue>({
         storage,
         initialData: { tool: 'select' },
