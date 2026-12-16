@@ -17,7 +17,10 @@ vi.mock('#/modules/Command/useCases', () => ({
     // The persistence init dispatches through its episodes object; route it to the captured door so
     // these cases observe the committed action. Refusal handling is pinned in the refusal spec.
     createUserAppActionRefusalEpisodes: () => ({
-        execute: (_key: string, action: unknown, options?: unknown) => mocks.executeAppAction(action, options),
+        execute: async (_key: string, action: unknown, options?: unknown) => {
+            await mocks.executeAppAction(action, options);
+            return 'committed' as const;
+        },
         end: vi.fn(),
         endAll: vi.fn(),
     }),

@@ -1,4 +1,6 @@
+import { logger } from '#/infra/logger/appLogger';
 import { createUserAppActionRefusalEpisodes } from '#/modules/Command/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type BacteriaModAssignment, type BacteriaSnapshot } from '../models/BacteriaPatch';
 import { type BacteriaState, bacteriaStore } from '../stores/bacteriaStore';
@@ -49,33 +51,33 @@ function resolveWriteFlags(
     };
 }
 
-function dispatchCommit(input: {
+async function dispatchCommit(input: {
     deviceId: string;
     episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>;
     flags: { writeModAssignments: boolean; writeSnapshots: boolean };
     editedModDevices: Set<string>;
     editedSnapshotDevices: Set<string>;
-}): void {
+}): Promise<void> {
     const { deviceId, episodes, flags, editedModDevices, editedSnapshotDevices } = input;
-    void Promise.resolve(commitBacteriaDeviceState(deviceId, episodes, flags)).then(
-        (outcome) => {
-            if (outcome !== 'committed') {
-                return undefined;
-            }
-            const latest = bacteriaStore.value?.[deviceId];
-            if (
-                flags.writeModAssignments &&
-                (!latest || isBacteriaModAssignmentsDocumented(deviceId, latest.patch.modAssignments))
-            ) {
-                editedModDevices.delete(deviceId);
-            }
-            if (flags.writeSnapshots && (!latest || isBacteriaSnapshotsDocumented(deviceId, latest.patch.snapshots))) {
-                editedSnapshotDevices.delete(deviceId);
-            }
-            return undefined;
-        },
-        () => undefined
-    );
+    try {
+        const outcome = await commitBacteriaDeviceState(deviceId, episodes, flags);
+        if (outcome !== 'committed') {
+            return;
+        }
+        const latest = bacteriaStore.value?.[deviceId];
+        if (
+            flags.writeModAssignments &&
+            (!latest || isBacteriaModAssignmentsDocumented(deviceId, latest.patch.modAssignments))
+        ) {
+            editedModDevices.delete(deviceId);
+        }
+        if (flags.writeSnapshots && (!latest || isBacteriaSnapshotsDocumented(deviceId, latest.patch.snapshots))) {
+            editedSnapshotDevices.delete(deviceId);
+        }
+    } catch (error) {
+        logger.error('Failed to persist Bacteria device state', error);
+        notifyUser(error instanceof Error ? error.message : 'Failed to save Bacteria device state.', 'error');
+    }
 }
 
 /**
@@ -122,7 +124,7 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
                 editedSnapshotDevices.delete(deviceId);
             }
             if (flags.writeModAssignments || flags.writeSnapshots) {
-                dispatchCommit({ deviceId, episodes, flags, editedModDevices, editedSnapshotDevices });
+                void dispatchCommit({ deviceId, episodes, flags, editedModDevices, editedSnapshotDevices });
             }
         },
     });
@@ -156,7 +158,7 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
             if (shouldWriteMod || shouldWriteSnaps) {
                 const flags = resolveWriteFlags(deviceId, state, editedModDevices, editedSnapshotDevices);
                 if (flags.writeModAssignments || flags.writeSnapshots) {
-                    dispatchCommit({ deviceId, episodes, flags, editedModDevices, editedSnapshotDevices });
+                    void dispatchCommit({ deviceId, episodes, flags, editedModDevices, editedSnapshotDevices });
                 }
             }
         }

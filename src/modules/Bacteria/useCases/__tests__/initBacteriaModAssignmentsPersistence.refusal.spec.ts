@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
@@ -10,7 +11,10 @@ import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { fromBacteriaModAssignmentsState } from '../../models/BacteriaModAssignmentsState';
+import {
+    fromBacteriaModAssignmentsState,
+    toBacteriaModAssignmentsState,
+} from '../../models/BacteriaModAssignmentsState';
 import { DEFAULT_PATCH, type BacteriaModAssignment, type BacteriaSnapshot } from '../../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState, toBacteriaSnapshotsState } from '../../models/BacteriaSnapshotsState';
 import { bacteriaStore, setBacteriaModAssignments, setBacteriaSnapshotValues } from '../../stores/bacteriaStore';
@@ -193,5 +197,68 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         unlock();
         await vi.waitFor(() => expect(documentRows()).toEqual([row()]));
         expect(documentSnapshots()?.[0]?.paramValues).toEqual({ mix: 0.99 });
+    });
+
+    it('clears edited modAssignments state after a clean commit so a later snapshots refusal replay preserves externally changed document modAssignments', async () => {
+        unlock();
+        setBacteriaModAssignments(DEVICE_ID, [row({ amount: 0.25 })]);
+        await vi.waitFor(() => expect(documentRows()).toEqual([row({ amount: 0.25 })]));
+        await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+        const updatedTracks = structuredClone(trackStore.value?.tracks ?? []);
+        const targetDevice = updatedTracks[0]?.devices[0];
+        if (!targetDevice) {
+            throw new Error('Expected Bacteria device in trackStore');
+        }
+        targetDevice.deviceState = toBacteriaModAssignmentsState([row({ amount: 0.99 })]);
+        trackStore.set({ ...defaultTrackState, tracks: updatedTracks });
+
+        lock();
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.45 });
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
+
+        unlock();
+        await vi.waitFor(() => expect(documentSnapshots()?.[0]?.paramValues).toEqual({ mix: 0.45 }));
+        expect(documentRows()).toEqual([row({ amount: 0.99 })]);
+    });
+
+    it('logs, notifies, and keeps snapshot dirty state for retry when commit rejects outside refusal', async () => {
+        const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        try {
+            unlock();
+            const arrangementHandlers = getArrangementHandlers();
+            clearHandlerRegistry();
+            registerHandlerMap({
+                ...arrangementHandlers,
+                setDeviceState: {
+                    ...arrangementHandlers.setDeviceState,
+                    execute: async () => {
+                        throw new Error('Storage conflict');
+                    },
+                },
+            });
+
+            setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.45 });
+
+            await vi.waitFor(() => {
+                expect(errorSpy).toHaveBeenCalledWith(
+                    expect.stringContaining('Failed to persist Bacteria device state'),
+                    expect.any(Error)
+                );
+                expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Storage conflict'), 'error');
+            });
+            expect(documentSnapshots()).toBeNull();
+
+            clearHandlerRegistry();
+            registerHandlerMap(arrangementHandlers);
+
+            setBacteriaModAssignments(DEVICE_ID, [row()]);
+            await vi.waitFor(() => {
+                expect(documentRows()).toEqual([row()]);
+                expect(documentSnapshots()).toEqual(expectedSnapshotsWithCornerA({ mix: 0.45 }));
+            });
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 });
