@@ -836,4 +836,57 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
         expect(mocks.notifyUser).not.toHaveBeenCalledWith(PREPARATION_REFUSAL, 'warning');
         expect(transportStore.value?.isPlaying).toBe(true);
     });
+
+    it('refuses Play when a non-Yeast downstream hop or destination of a routed Yeast track changes audibility while preparing', async () => {
+        const HOP_TRACK_ID = 'track-plain-hop';
+        const DEST_TRACK_ID = 'track-plain-dest';
+        const setupDownstreamRoute = (options: { hopDisabled: boolean; destMuted: boolean }) => {
+            trackStore.set({
+                tracks: [
+                    yeastTrack(SECOND_YEAST_TRACK_ID, yeastClip(SECOND_YEAST_CLIP_ID, SECOND_YEAST_TRACK_ID)),
+                    yeastTrack(YEAST_TRACK_ID, yeastClip(YEAST_CLIP_ID, YEAST_TRACK_ID), {
+                        midiOutputTrackId: HOP_TRACK_ID,
+                    }),
+                    track(HOP_TRACK_ID, 'midi', {
+                        disabled: options.hopDisabled,
+                        midiOutputTrackId: DEST_TRACK_ID,
+                    }),
+                    track(DEST_TRACK_ID, 'midi', {
+                        muted: options.destMuted,
+                    }),
+                ],
+                selectedTrackId: YEAST_TRACK_ID,
+                ghostClips: [],
+            });
+            midiStore.set({
+                ...defaultMidiStoreState,
+                notesByClipId: {
+                    [SECOND_YEAST_CLIP_ID]: [yeastNote(60)],
+                    [YEAST_CLIP_ID]: [yeastNote(62)],
+                },
+            });
+            flushAutomergeStorageWrites();
+        };
+
+        setupDownstreamRoute({ hopDisabled: false, destMuted: true });
+        await expectRefusalWhenEditedWhileYeastPrepares(() =>
+            editTracks((tracks) =>
+                tracks.map((candidate) => (candidate.id === DEST_TRACK_ID ? { ...candidate, muted: false } : candidate))
+            )
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(PREPARATION_REFUSAL, 'warning');
+        expect(transportStore.value?.isPlaying).toBe(false);
+
+        mocks.notifyUser.mockClear();
+        setupDownstreamRoute({ hopDisabled: true, destMuted: false });
+        await expectRefusalWhenEditedWhileYeastPrepares(() =>
+            editTracks((tracks) =>
+                tracks.map((candidate) =>
+                    candidate.id === HOP_TRACK_ID ? { ...candidate, disabled: false } : candidate
+                )
+            )
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(PREPARATION_REFUSAL, 'warning');
+        expect(transportStore.value?.isPlaying).toBe(false);
+    });
 });

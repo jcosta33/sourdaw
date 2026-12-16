@@ -35,15 +35,13 @@ const PROGRAMME_FIELDS = [
 ] as const;
 
 type TrackState = typeof trackStore.value;
+type PreparedTrack = NonNullable<TrackState>['tracks'][number];
 
-function hasOwnYeast(track: NonNullable<TrackState>['tracks'][number]): boolean {
+function hasOwnYeast(track: PreparedTrack): boolean {
     return track.kind === 'midi' && track.devices.some((device) => isMidiTransformDevice(device.type));
 }
 
-function hasRouteYeast(
-    track: NonNullable<TrackState>['tracks'][number],
-    tracks: readonly NonNullable<TrackState>['tracks'][number][]
-): boolean {
+function hasRouteYeast(track: PreparedTrack, tracks: readonly PreparedTrack[]): boolean {
     if (track.kind !== 'midi') {
         return false;
     }
@@ -57,22 +55,59 @@ function hasRouteYeast(
     return destination !== null && hasOwnYeast(destination);
 }
 
+function collectDownstreamRouteTargets(tracks: readonly PreparedTrack[], yeastTrackIds: ReadonlySet<string>) {
+    const byId = new Map(tracks.map((track) => [track.id, track]));
+    const targetIds = new Set<string>();
+    for (const track of tracks) {
+        if (!yeastTrackIds.has(track.id) || !track.midiOutputTrackId) {
+            continue;
+        }
+        const visited = new Set<string>([track.id]);
+        let currentId: string | null | undefined = track.midiOutputTrackId;
+        while (currentId && !visited.has(currentId)) {
+            visited.add(currentId);
+            const hop = byId.get(currentId);
+            if (!hop) {
+                break;
+            }
+            targetIds.add(hop.id);
+            currentId = hop.midiOutputTrackId;
+        }
+    }
+    return tracks
+        .filter((track) => targetIds.has(track.id))
+        .map(({ id, kind, disabled, muted, midiOutputTrackId, freezeState, sends }) => ({
+            id,
+            kind,
+            disabled,
+            muted,
+            midiOutputTrackId,
+            freezeState,
+            sends,
+        }));
+}
+
 /**
  * The tracks the prepared programme reads. A Yeast track (or a MIDI track routed
  * into a Yeast destination) is prepared off the snapshot, then re-resolved live at
- * emission and paired with the prepared notes by track id. A track this emission
- * records on holds the provisional clip and take its pending admission records into.
- * Bus ids decide which muted tracks still prepare. Every other track is read only
- * live, in the emission turn, so an edit there during preparation is what the roll
- * plays (#6012).
+ * emission and paired with the prepared notes by track id. Downstream hops and
+ * destinations of prepared Yeast routes have their routing and audibility fields
+ * witnessed so toggling them during preparation cannot desync the prepared window.
+ * A track this emission records on holds the provisional clip and take its pending
+ * admission records into. Bus ids decide which muted tracks still prepare. Every
+ * other track is read only live, in the emission turn, so an edit there during
+ * preparation is what the roll plays (#6012).
  */
 function projectPreparedTracks(trackState: TrackState, recordingClipIds: ReadonlySet<string>) {
     const tracks = trackState?.tracks ?? [];
+    const yeastTracks = tracks.filter((track) => hasRouteYeast(track, tracks));
+    const yeastTrackIds = new Set(yeastTracks.map((track) => track.id));
     return {
         busIds: tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id),
         tracks: tracks.filter(
-            (track) => hasRouteYeast(track, tracks) || track.clips.some((clip) => recordingClipIds.has(clip.id))
+            (track) => yeastTrackIds.has(track.id) || track.clips.some((clip) => recordingClipIds.has(clip.id))
         ),
+        routedTargets: collectDownstreamRouteTargets(tracks, yeastTrackIds),
     };
 }
 
