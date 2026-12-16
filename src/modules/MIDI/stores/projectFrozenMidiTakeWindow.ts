@@ -1,3 +1,5 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
+
 import { type MidiCC, type MidiNote } from '../models/MidiNote';
 import { SAME_BEAT_TOLERANCE } from '../models/SameBeatTolerance';
 import {
@@ -98,16 +100,40 @@ function sourceWindowAt(
     endBeat: number
 ): SourceWindow | null {
     const beatOffset = anchorBeat - source.sourceEntryBeat;
-    const visibleStartBeat = Math.max(startBeat - beatOffset, source.readStartBeat ?? -Infinity);
+    const requestedStartBeat = startBeat === anchorBeat ? source.sourceEntryBeat : startBeat - beatOffset;
+    const visibleStartBeat = Math.max(requestedStartBeat, source.readStartBeat ?? -Infinity);
     const visibleEndBeat = Math.min(endBeat - beatOffset, source.readEndBeat ?? Infinity);
     if (visibleStartBeat >= visibleEndBeat) {
         return null;
     }
-    return { beatOffset, timelineStartBeat: visibleStartBeat + beatOffset, visibleStartBeat, visibleEndBeat };
+    const timelineStartBeat = visibleStartBeat === requestedStartBeat ? startBeat : visibleStartBeat + beatOffset;
+    return { beatOffset, timelineStartBeat, visibleStartBeat, visibleEndBeat };
+}
+
+function filterSubNoiseProjectedNotes(
+    sourceNotes: readonly MidiNote[],
+    projectedNotes: readonly MidiNoteWindowRow[],
+    visibleEndBeat: number
+): MidiNoteWindowRow[] {
+    const sourceById = new Map(sourceNotes.map((note) => [note.id, note]));
+    return projectedNotes.filter((projected) => {
+        const original = sourceById.get(projected.id);
+        if (!original) {
+            return true;
+        }
+        if (original.duration > 0) {
+            return projected.duration > LOOP_MODULO_NOISE_TOLERANCE;
+        }
+        return original.startBeat < visibleEndBeat - LOOP_MODULO_NOISE_TOLERANCE;
+    });
 }
 
 function projectWindowNotes(notes: readonly MidiNote[], window: SourceWindow): MidiNoteWindowRow[] {
-    return projectMidiClipWindow({ notes, controlChanges: [], pitchBends: [], window, locatesOwnBend: true }).notes;
+    return filterSubNoiseProjectedNotes(
+        notes,
+        projectMidiClipWindow({ notes, controlChanges: [], pitchBends: [], window, locatesOwnBend: true }).notes,
+        window.visibleEndBeat
+    );
 }
 
 /** A looping clip holds a note for at most one loop length, wrapping what passes the loop end. */
@@ -170,6 +196,9 @@ function foldedNotes(
     const loopEndSourceBeat = loop.loopStartSourceBeat + loop.loopLengthBeats;
     const wrapped = sourceWindowAt(source, loop.passHeadBeat - loop.loopLengthBeats, startBeat, endBeat);
     if (wrapped) {
+        // Keep exact `< loopEndSourceBeat` (never clamp to wrapped.visibleStartBeat or subtract tolerance):
+        // 1-ULP notes strictly below loopEndSourceBeat (e.g. 0.6499999999999999 < 0.65 on Repeat 3 or
+        // 1.5999999999999999 < 1.6) must wrap consistently across all repeats under #7840.
         const crossing = notes.filter((note) => note.startBeat < loopEndSourceBeat);
         folded.push(...projectWindowNotes(crossing, wrapped));
     }
@@ -178,7 +207,7 @@ function foldedNotes(
         source.readStartBeat ?? -Infinity
     );
     for (let anchorBeat = loop.passHeadBeat + loop.loopLengthBeats; ; anchorBeat += loop.loopLengthBeats) {
-        if (endBeat - (anchorBeat - source.sourceEntryBeat) <= floorBeat) {
+        if (endBeat - (anchorBeat - source.sourceEntryBeat) <= floorBeat + LOOP_MODULO_NOISE_TOLERANCE) {
             return folded;
         }
         const earlier = sourceWindowAt(source, anchorBeat, startBeat, endBeat);
@@ -302,6 +331,13 @@ export function projectFrozenMidiTakeWindow({
         pitchBends: [],
     };
     const repeat = frozenMidiTakeRepeat(source, fragment, absoluteOccurrenceIndex);
+    if (
+        repeat.loops &&
+        absoluteOccurrenceIndex > 0 &&
+        repeat.endBeat - repeat.startBeat <= LOOP_MODULO_NOISE_TOLERANCE
+    ) {
+        return empty;
+    }
     const visibleStartBeat = Math.max(fromBeat, repeat.startBeat);
     const visibleEndBeat = Math.min(toBeat, repeat.endBeat);
     if (visibleStartBeat >= visibleEndBeat) {
@@ -314,7 +350,10 @@ export function projectFrozenMidiTakeWindow({
     if (!window) {
         return { ...empty, notes: folded };
     }
-    if (visibleEndBeat === fragment.endBeat && window.visibleEndBeat + window.beatOffset === fragment.endBeat) {
+    if (
+        Math.abs(visibleEndBeat - fragment.endBeat) <= LOOP_MODULO_NOISE_TOLERANCE &&
+        Math.abs(window.visibleEndBeat + window.beatOffset - fragment.endBeat) <= SAME_BEAT_TOLERANCE
+    ) {
         window.closingLineBeat = fragment.endBeat;
     }
     const projected = projectMidiClipWindow({
@@ -329,13 +368,13 @@ export function projectFrozenMidiTakeWindow({
         source,
         absoluteOccurrenceIndex,
         window.visibleStartBeat,
-        window.visibleStartBeat + window.beatOffset
+        window.timelineStartBeat
     );
     collectProjectedControllersAndBends(source, window, { projected, synthetic }, { collectController, collectBend });
     return {
         ...empty,
         ...projected,
-        notes: withFoldedNotes(projected.notes, folded),
+        notes: withFoldedNotes(filterSubNoiseProjectedNotes(notes, projected.notes, window.visibleEndBeat), folded),
         controlChanges: [...synthetic, ...projected.controlChanges],
     };
 }
