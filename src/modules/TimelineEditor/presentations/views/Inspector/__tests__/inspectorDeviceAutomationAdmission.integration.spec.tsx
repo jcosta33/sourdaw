@@ -12,9 +12,14 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, markerStore, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getAutomationParameterRange, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+    setTrackStoreState,
+} from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
-import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
+import { automationStore, type AutomationLane, type AutomationStoreState } from '#/modules/Automation/stores';
 import { setAutomationParameterRangeResolver } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import * as commandUseCases from '#/modules/Command/useCases';
@@ -67,7 +72,7 @@ describe('Inspector device automation target admission', () => {
         fillAudioEngineToken();
         Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
         Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
             configurable: true,
             value: vi.fn(),
@@ -218,5 +223,128 @@ describe('Inspector device automation target admission', () => {
         expect.soft(after.heads).toEqual(before.heads);
         expect.soft(screen.queryByText('Distortion: Drive')).not.toBeInTheDocument();
         expect.soft(screen.queryByRole('alert')).toHaveTextContent('Could not add Distortion: Drive');
+    });
+
+    it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
+        const reason =
+            'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
+        const targetId = 'grinder-1:channel';
+        const retainedLane: AutomationLane = {
+            id: 'legacy-grinder-channel',
+            trackId: TRACK_ID,
+            clipId: 'clip-1',
+            parameterId: targetId,
+            parameterName: 'Channel',
+            points: [{ id: 'point-1', beat: 1, value: 2, curve: 'step' as const, tension: 0 }],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 2,
+        };
+        const retainedTrackLane: AutomationLane = {
+            id: 'legacy-grinder-engine-mode',
+            trackId: TRACK_ID,
+            parameterId: 'grinder-1:engineMode',
+            parameterName: 'Engine Mode',
+            points: [{ id: 'point-2', beat: 2, value: 1, curve: 'step', tension: 0 }],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 2,
+        };
+        const grinder = {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { channel: 1, engineMode: 0, gain: 5 },
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' }),
+                    devices: [grinder],
+                },
+            ],
+        });
+        automationStore.set({ lanes: [retainedLane, retainedTrackLane] });
+
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+
+        expect(screen.getByRole('menuitem', { name: new RegExp(`Channel.*Unavailable: ${reason}`) })).toBeDisabled();
+        expect(
+            screen.getByRole('menuitem', { name: new RegExp(`Engine Mode.*Unavailable: ${reason}`) })
+        ).toBeDisabled();
+        expect(screen.getByText(new RegExp(`Clip automation · Channel is unavailable: ${reason}`))).toBeVisible();
+        expect(
+            screen.getByText('Engine Mode', {
+                selector: 'span[aria-describedby="automation-unavailable-legacy-grinder-engine-mode"]',
+            })
+        ).toBeVisible();
+        expect(document.getElementById('automation-unavailable-legacy-grinder-engine-mode')).toHaveTextContent(reason);
+
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: { trackId: TRACK_ID, parameterId: targetId, parameterName: 'Channel', laneId: 'refused' },
+            })
+        ).rejects.toThrow(reason);
+        expect(automationStore.value?.lanes).toEqual([retainedLane, retainedTrackLane]);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+        const batchResult = await commandUseCases.executeAppActionBatch([
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: targetId,
+                    parameterName: 'Channel',
+                    laneId: 'batch-refused',
+                },
+            },
+        ]);
+        expect(batchResult).toMatchObject({
+            status: 'conflicted',
+            reason: expect.stringContaining(reason),
+            actions: [],
+        });
+        expect(automationStore.value?.lanes).toEqual([retainedLane, retainedTrackLane]);
+
+        const [, grinderGainOption] = screen.getAllByRole('menuitem', { name: 'Gain' });
+        expect(grinderGainOption).toBeDefined();
+        if (!grinderGainOption) {
+            throw new Error('Missing Grinder Gain automation option');
+        }
+        fireEvent.click(grinderGainOption);
+        expect(await screen.findByText('Grinder: Gain')).toBeVisible();
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toEqual([
+            'grinder-1:channel',
+            'grinder-1:engineMode',
+            'grinder-1:gain',
+        ]);
+        await act(() =>
+            commandUseCases.executeAppAction({
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: grinder.id,
+                    paramId: 'channel',
+                    value: 2,
+                    expectedTrackId: TRACK_ID,
+                    expectedDeviceType: 'grinder',
+                    expectedDeviceIds: [grinder.id],
+                    expectedValuePresent: true,
+                    expectedValue: 1,
+                    expectedTrackFrozen: undefined,
+                },
+            })
+        );
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.channel).toBe(2);
+        expect(automationStore.value?.lanes.slice(0, 2)).toEqual([retainedLane, retainedTrackLane]);
     });
 });

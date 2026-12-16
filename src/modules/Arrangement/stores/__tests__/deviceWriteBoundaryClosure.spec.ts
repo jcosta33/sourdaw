@@ -1306,7 +1306,9 @@ const DEVICE_DATA_COUNTS = {
         // Each parameter mutation returns its updated shorthand map alongside the
         // explicit device-chain replacement.
         'src/modules/Arrangement/useCases/device/setDeviceParameter/persistDevicePatch.ts': 2,
-        'src/modules/Arrangement/useCases/device/setDeviceParameter/setDeviceParameter.ts': 2,
+        // Two existing device-data writes remain; the third match is the `devices:` type
+        // in the recording-admission helper's track argument, not a write.
+        'src/modules/Arrangement/useCases/device/setDeviceParameter/setDeviceParameter.ts': 3,
         // Count provenance: PH-3 (#730) — setExternalPluginState maps track
         // devices to store the captured native-plugin state chunk; the single
         // `devices:` is the reviewed CRDT-backed write through executeAppAction.
@@ -1407,6 +1409,8 @@ const DEVICE_DATA_COUNTS = {
         'src/modules/Project/useCases/projectTemplates/templateHelpers/setMasterChain.ts': 1,
     },
     static: {
+        // The resolver's `devices:` match is a readonly parameter type, not a write.
+        'src/modules/Arrangement/useCases/getDeviceAutomationUnavailableReason.ts': 1,
         // Count provenance: measured 1 — the `expectedBefore.devices` guard type on
         // the `reorderDevices` payload, moved from `src/utils/handlerContract.ts`
         // (outside this census) when the device action types joined their module.

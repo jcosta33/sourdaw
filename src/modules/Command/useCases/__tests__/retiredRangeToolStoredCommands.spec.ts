@@ -240,7 +240,7 @@ describe('the range write a retired tool now asks for', () => {
     beforeEach(() => {
         clearHandlerRegistry();
         registerHandlerMap(getAutomationHandlers());
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         clearUndoHistory();
         primeProject();
     });
@@ -409,7 +409,7 @@ describe('a range write in the undo history a project reload restores', () => {
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         clearUndoHistory();
         registerProduction();
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         primeProject();
         flushAutomergeStorageWrites();
         reconcile();
