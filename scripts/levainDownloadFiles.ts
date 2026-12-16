@@ -115,7 +115,7 @@ export function recordedFiles(entry: ExistingArticulation): Set<string> {
 }
 
 export function preserveAuthoredZones<
-    T extends {
+    Zone extends {
         file: string;
         loKey: number;
         hiKey: number;
@@ -124,7 +124,7 @@ export function preserveAuthoredZones<
         rrPos: number;
         rrLen: number;
     },
->(entry: ExistingArticulation, zones: T[]): T[] {
+>(entry: ExistingArticulation, zones: Zone[]): Zone[] {
     const recorded = recordedZones(entry);
     return zones.map((zone) => {
         const authored = recorded.get(zone.file);
