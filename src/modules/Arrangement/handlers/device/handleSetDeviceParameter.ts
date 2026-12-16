@@ -13,7 +13,7 @@ import { getPlannedDevicePatchState } from '../../useCases/device/getPlannedDevi
 import { setDeviceParameter } from '../../useCases/device/setDeviceParameter/setDeviceParameter';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 function hasExecutionGuards(action: {
     payload: {
@@ -196,6 +196,12 @@ function handleGuardedSetDeviceParameter(
             value: number;
             valueUnit?: DeviceParameterValueUnit;
             deleteParameter?: boolean;
+            expectedTrackId?: string;
+            expectedDeviceType?: string;
+            expectedDeviceIds?: readonly string[];
+            expectedValue?: number;
+            expectedValuePresent?: boolean;
+            expectedTrackFrozen?: boolean;
             automationRecordingPolicy?: AutomationRecordingPolicy;
         };
     },
@@ -218,7 +224,7 @@ function handleGuardedSetDeviceParameter(
             automationRecordingPolicy: action.payload.automationRecordingPolicy,
         }
     );
-    return toHandlerExecutionResult(didWrite);
+    return toGuardedHandlerExecutionResult(didWrite, { guarded: hasExecutionGuards(action) });
 }
 
 function formatParameterValue(value: number, unit: string): string {
