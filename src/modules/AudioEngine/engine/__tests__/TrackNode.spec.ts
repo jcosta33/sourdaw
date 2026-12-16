@@ -931,6 +931,20 @@ describe('TrackNode', () => {
             }
         });
 
+        it('detachTransientDevice detaches a device without emitting audioDevice.removed', () => {
+            const track = new TrackNode('t', deps);
+            expect(track.addDevice('eq-1', 'builtin-eq')).toBe(true);
+            const removed = vi.spyOn(getAudioDeviceRuntimeSink(), 'emitDeviceRemoved');
+            try {
+                expect(track.detachTransientDevice('eq-1')).toBe(true);
+                expect(track.strip.deviceNodes).toEqual([]);
+                expect(removed).not.toHaveBeenCalled();
+                expect(track.detachTransientDevice('eq-1')).toBe(false);
+            } finally {
+                removed.mockRestore();
+            }
+        });
+
         it('rebuildChain and addDevice are no-ops after dispose', () => {
             const track = new TrackNode('t', deps);
             track.dispose();
