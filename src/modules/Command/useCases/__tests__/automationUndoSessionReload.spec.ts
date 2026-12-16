@@ -8,12 +8,18 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+} from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     getAutomationHandlers,
     recordAutomationValue,
+    setAutomationParameterRangeResolver,
     setAutomationRecordingDependencies,
     startAutomationRecording,
     stopAutomationRecording,
@@ -231,6 +237,7 @@ const ENTRY_KINDS: readonly EntryKind[] = [
 
 beforeEach(() => {
     fillActionDispatchRegisteredPorts();
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
 });
 
 describe('automation undo entries in the history a project reload restores', () => {

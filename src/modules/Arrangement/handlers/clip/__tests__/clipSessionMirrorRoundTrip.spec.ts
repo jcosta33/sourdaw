@@ -145,11 +145,14 @@ import { isRestoreClipSessionPayload, isRestoreClipSplitSessionPayload } from '.
 
 import legacyAudioSplitUndo5812 from './fixtures/legacyAudioSplitUndo5812.json';
 
-// The suite has no Web Audio context; disabling a track mutes its engine strip, so the strip write is
-// stubbed while every other AudioEngine export stays real.
+// The suite has no Web Audio context; disabling a track reconciles live solo/mute/gate/PFL gain
+// state when trackStore is active, so those strip writes are stubbed while every other AudioEngine
+// export stays real.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    setTrackGain: vi.fn(),
     setTrackMute: vi.fn(),
+    setTrackSoloGate: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -2530,14 +2533,9 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
         beforeEach(() => {
             setArrangementEventBus({ emit: () => Promise.resolve() });
-            vi.stubGlobal(
-                'OfflineAudioContext',
-                class {
-                    createBuffer(): AudioBuffer {
-                        return fakeBuffer();
-                    }
-                }
-            );
+            vi.stubGlobal('AudioBuffer', function () {
+                return fakeBuffer();
+            });
             audioBufferCache.set('verse-source', fakeBuffer());
             seedStructureProject();
         });

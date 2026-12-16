@@ -35,6 +35,8 @@
                 ".gitleaks.toml",
                 ".node-version",
                 ".oxlint-plugins.json",
+                ".oxlint-preflight-native.json",
+                ".oxlint-preflight-quality.json",
                 ".oxlint-quality.json",
                 ".oxlintrc.json",
                 ".prettierignore",
@@ -1389,13 +1391,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:39d6c2920d81b5b5208c3c4e8df42b82f01963db6475dba56fb70429af156d31",
+                "daw-dsp sha256:e9fdcf8c29efb0e453395a61a8fcf37fbf771dfe00d806c7cdadb446eca59278",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:7577a63b6d8df799d7f65dedc66e990a6ac27abf59cbeb154483683bf5afe937"
+                "scoring sha256:dcc0c3c4684f322e1a4d0d6fd5954791cc5e75b51de6c241441c2347b8cbf7e5"
             ],
             "digests": [
-                "sha256:5476b8a23dd4bd5aab35bf1ccb0176ef0593f797ef0338074752751eca901c89:public/wasm/manifest.json"
+                "sha256:2d7e4ad24e58a7c8af929af1f3ee2acc15b098c66e5be554272921f428b4cad7:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1922,7 +1924,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "6710467329c6c5f55398328ff82d953d8e0af0b44513d0138898c92b856fa8e4",
+            "sha256": "203ec235530cf9486a835aa3a56eb4259f585fb3af5daabf00b4833720acf875",
             "projection": "package-json-packaging"
         },
         {
@@ -1952,7 +1954,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "5476b8a23dd4bd5aab35bf1ccb0176ef0593f797ef0338074752751eca901c89"
+            "sha256": "2d7e4ad24e58a7c8af929af1f3ee2acc15b098c66e5be554272921f428b4cad7"
         }
     ],
     "externalReferences": [

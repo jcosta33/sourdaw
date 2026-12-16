@@ -918,6 +918,41 @@ describe('scheduleAudioClips', () => {
             expect(fakeSource.start).not.toHaveBeenCalled();
         });
 
+        it('keeps a disabled track silent even when its pre-fader send targets an enabled bus', () => {
+            const { fakeSource } = scheduleCueFixture();
+            trackStoreState.value = {
+                tracks: [
+                    busTrack,
+                    {
+                        ...(makeAudioTrack([]) as Record<string, unknown>),
+                        disabled: true,
+                        muted: false,
+                        sends: [{ busId: 'reverb-bus', level: 0.7, preFader: true }],
+                    },
+                ],
+            };
+
+            scheduleAudioClips(0, 16, 0, new Set(), new Set(), [], defaultTransportState);
+
+            expect(mockCreateBufferSource).not.toHaveBeenCalled();
+            expect(fakeSource.start).not.toHaveBeenCalled();
+        });
+
+        it('keeps a muted track whose pre-fader send targets only a disabled bus silent', () => {
+            const { fakeSource } = scheduleCueFixture();
+            trackStoreState.value = {
+                tracks: [
+                    { ...busTrack, disabled: true },
+                    mutedCueSource([{ busId: 'reverb-bus', level: 0.7, preFader: true }]),
+                ],
+            };
+
+            scheduleAudioClips(0, 16, 0, new Set(), new Set(), [], defaultTransportState);
+
+            expect(mockCreateBufferSource).not.toHaveBeenCalled();
+            expect(fakeSource.start).not.toHaveBeenCalled();
+        });
+
         // Solo keeps its stronger exclusion law in the engine: `setSoloGate`
         // closes `preFaderTap` itself, upstream of every send tap, so a
         // soloed-elsewhere track feeds nothing even though its sources run

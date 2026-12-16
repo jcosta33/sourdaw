@@ -16,6 +16,7 @@ import { getLegacyInverseReplayFailure } from './getLegacyInverseReplayFailure';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
+import { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
@@ -543,6 +544,14 @@ export type UndoOptions = {
     readonly onCommitted?: () => void;
 };
 
+/** Waits for any in-flight recording settlement before starting `operation`, avoiding an extra microtask when idle. */
+function runAfterPendingRecordingSettlement<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
+    const settlement = undoRecordingSettlementPort.waitIfSettling();
+    return settlement ? settlement.then(operation) : operation();
+}
+
 export function undo(options: UndoOptions = {}): Promise<UndoResult> {
-    return runUndoRedoExclusive(() => undoImpl(options.stepOverConflicts ?? true, options.onCommitted));
+    return runUndoRedoExclusive(() =>
+        runAfterPendingRecordingSettlement(() => undoImpl(options.stepOverConflicts ?? true, options.onCommitted))
+    );
 }

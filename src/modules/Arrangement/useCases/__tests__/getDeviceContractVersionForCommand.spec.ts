@@ -29,11 +29,18 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-de-esser': 'descriptor-v1:d2abdc9c',
 };
 
+// Grinder's Channel and Engine Mode automation admission is now an explicit
+// descriptor contract, so stored command approvals must refresh for that law.
+const GRINDER_AUTOMATION_CONTRACT_VERSION_BUMP: Readonly<Record<string, string>> = {
+    grinder: 'descriptor-v1:98d98c59',
+};
+
 // Spring guidance and retiring inert breakdown depth both change Bacteria’s
 // command contract fingerprint, just like the synth-family guidance above.
 const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     ...SYNTH_FAMILY_GUIDANCE_VERSION_BUMPS,
     ...FAUST_RENAME_VERSION_BUMPS,
+    ...GRINDER_AUTOMATION_CONTRACT_VERSION_BUMP,
     bacteria: 'descriptor-v1:37015492',
     // Crust declares the hidden output-bit-depth default used for exact command replay.
     crust: 'descriptor-v1:8b5fc693',

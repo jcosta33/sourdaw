@@ -65,7 +65,10 @@ export type AudioDeviceRuntimeSink = {
      */
     unregisterLevainDevice: (deviceId: string, port: MessagePort) => void;
     setLevainEngineReady: (input: { deviceId: string; isReady: boolean }) => void;
-    setFermenterTelemetry: (deviceId: string, telemetry: FermenterTelemetry) => void;
+    acquireFermenterTelemetry: (deviceId: string) => {
+        publish: (telemetry: FermenterTelemetry) => void;
+        release: () => void;
+    };
     updateGlutenMeters: (deviceId: string, meters: GlutenMeterData) => void;
     deleteGlutenMeters: (deviceId: string) => void;
     updateCrustMeters: (deviceId: string, meters: CrustMeterData) => void;

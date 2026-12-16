@@ -382,6 +382,10 @@ const REVIEW_HELPER_STEMS = [
     'reviewDossierReassessed',
     'reviewDossierViews',
     'reviewPublicationBinding',
+    'reviewAfterApproval',
+    'reviewPublicationShellPort',
+    'reviewPublicationRecoveryDocument',
+    'reviewPublicationEscalation',
     'reviewPublicationLegacyIncidents',
     'reviewPublicationReceiptAdoption',
     'reviewPublicationRecoveryReceipt',
@@ -1309,6 +1313,43 @@ describe('required affected verification', () => {
             codeql: false,
             matrix: { include: [] },
         });
+    });
+
+    it('treats documentation PNGs as docs while retaining coverage across their boundary', () => {
+        const screenshot = 'docs/concrete-pulse.png';
+        const paths = ['README.md', screenshot];
+        expect(selectValidationPlan(paths, INVENTORY)).toMatchObject({
+            profile: 'docs',
+            browser: false,
+            browserAi: false,
+            codeql: false,
+            matrix: { include: [] },
+        });
+        expect(productPathsOf(paths, INVENTORY, false)).toEqual([]);
+
+        const expectFullCoverage = (changed: string[], productPaths: string[], codeql: boolean) => {
+            const plan = selectValidationPlan(changed, INVENTORY);
+            expect(plan).toMatchObject({ profile: 'broad', browser: true, browserAi: true, codeql });
+            expect(allSelected(plan)).toEqual(fullInventory(INVENTORY));
+            expect(productPathsOf(changed, INVENTORY, false)).toEqual(productPaths);
+        };
+        for (const path of [
+            'public/concrete-pulse.png',
+            'docs-lookalike/concrete-pulse.png',
+            'concrete-pulse.png',
+            'docs/concrete-pulse.svg',
+            'docs/concrete-pulse.PNG',
+        ]) {
+            expectFullCoverage([path], [path], false);
+        }
+        expectFullCoverage([screenshot, 'src/app/bootstrap.ts'], ['src/app/bootstrap.ts'], true);
+        for (const [from, to] of [
+            [screenshot, 'public/concrete-pulse.png'],
+            ['public/concrete-pulse.png', screenshot],
+        ]) {
+            const changed = parseChangedPaths(`R100\0${from}\0${to}\0`);
+            expectFullCoverage(changed, ['public/concrete-pulse.png'], false);
+        }
     });
 
     it('keeps known review tooling security checked without browser execution', () => {
