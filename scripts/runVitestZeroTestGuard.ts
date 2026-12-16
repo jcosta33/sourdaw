@@ -284,11 +284,14 @@ function retainFailures(progress: string, cwd: string, report: VitestJsonReport)
             if (path === undefined || cases.length >= MAX_FAILURE_IDENTITIES) {
                 continue;
             }
-            cases.push({
+            const entry: { path: string; ordinal: number; location?: { line: number; column: number } } = {
                 path,
                 ordinal: index + 1,
-                ...(assertion.location === undefined ? {} : { location: assertion.location }),
-            });
+            };
+            if (assertion.location !== undefined) {
+                entry.location = assertion.location;
+            }
+            cases.push(entry);
         }
     }
     const directory = join(progress, 'metadata');
@@ -361,7 +364,7 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
             try {
                 retainFailures(progress, options.cwd, report);
             } catch {
-                // Diagnostics must not change the test verdict.
+                console.error('vitest failure diagnostics could not be retained');
             }
         }
         const silent = silentZeroCollectedFiles(report);
