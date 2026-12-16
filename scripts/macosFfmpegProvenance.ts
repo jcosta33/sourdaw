@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+
+import type { ElectronRuntimeContract } from './electronRuntimeContract.ts';
 
 /** Parsed offsets are relative to the complete thin Mach-O file. */
 type SignatureLayout = {
@@ -297,4 +299,41 @@ export function verifyMacosFfmpegEquivalence(
     execFileSync('/usr/bin/codesign', ['--verify', '--strict', source]);
     execFileSync('/usr/bin/codesign', ['--verify', '--strict', target]);
     return digest;
+}
+
+export function desktopFfmpegDigests(
+    root: string,
+    temporary: string,
+    ffmpeg: string,
+    contract: ElectronRuntimeContract,
+    runtimeRelativePath: string,
+    readFile: (root: string, path: string, maxBytes: number, label: string) => Buffer
+): { ffmpegSha256: string; runtimeFfmpegSha256: string } {
+    const runtimePath = resolve(root, ...runtimeRelativePath.split('/'));
+    const expected = contract.targets.find(
+        (target) => target.platform === 'darwin' && target.arch === 'arm64'
+    )?.ffmpegSha256;
+    if (expected === undefined || !/^[a-f0-9]{64}$/.test(expected)) {
+        throw new Error('missing pinned Electron FFmpeg digest');
+    }
+    let runtimeBytes: Buffer;
+    try {
+        runtimeBytes = readFile(root, runtimePath, MAX_FFMPEG_BYTES, 'installed Electron FFmpeg');
+    } catch (error) {
+        throw new Error(
+            `installed Electron runtime libffmpeg.dylib is invalid: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error }
+        );
+    }
+    const packagedBytes = readFile(temporary, ffmpeg, MAX_FFMPEG_BYTES, 'packaged Electron FFmpeg');
+    let runtimeFfmpegSha256: string;
+    try {
+        runtimeFfmpegSha256 = verifyMacosFfmpegEquivalence(runtimeBytes, packagedBytes, expected, temporary);
+    } catch (error) {
+        throw new Error(
+            `packaged libffmpeg.dylib does not match the installed Electron runtime used by desktop:build: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error }
+        );
+    }
+    return { ffmpegSha256: createHash('sha256').update(packagedBytes).digest('hex'), runtimeFfmpegSha256 };
 }

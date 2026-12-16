@@ -41,7 +41,7 @@ import {
     type ElectronRuntimeContract,
 } from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
-import { MAX_FFMPEG_BYTES, verifyMacosFfmpegEquivalence } from './macosFfmpegProvenance.ts';
+import { desktopFfmpegDigests } from './macosFfmpegProvenance.ts';
 import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
@@ -3148,41 +3148,6 @@ function requiredFuseClaims(): Record<string, boolean> {
     return Object.fromEntries([...REQUIRED_FUSES].map(([fuse, enabled]) => [FuseV1Options[fuse], enabled]));
 }
 
-function desktopFfmpegDigests(
-    root: string,
-    temporary: string,
-    ffmpeg: string,
-    contract: ElectronRuntimeContract
-): { ffmpegSha256: string; runtimeFfmpegSha256: string } {
-    const runtimePath = resolve(root, ...ELECTRON_RUNTIME_FFMPEG.split('/'));
-    const expected = contract.targets.find(
-        (target) => target.platform === 'darwin' && target.arch === 'arm64'
-    )?.ffmpegSha256;
-    if (expected === undefined || !/^[a-f0-9]{64}$/.test(expected)) {
-        throw new Error('missing pinned Electron FFmpeg digest');
-    }
-    let runtimeBytes: Buffer;
-    try {
-        runtimeBytes = readBoundedFile(root, runtimePath, MAX_FFMPEG_BYTES, 'installed Electron FFmpeg');
-    } catch (error) {
-        throw new Error(
-            `installed Electron runtime libffmpeg.dylib is invalid: ${error instanceof Error ? error.message : String(error)}`,
-            { cause: error }
-        );
-    }
-    const packagedBytes = readBoundedFile(temporary, ffmpeg, MAX_FFMPEG_BYTES, 'packaged Electron FFmpeg');
-    let runtimeFfmpegSha256: string;
-    try {
-        runtimeFfmpegSha256 = verifyMacosFfmpegEquivalence(runtimeBytes, packagedBytes, expected, temporary);
-    } catch (error) {
-        throw new Error(
-            `packaged libffmpeg.dylib does not match the installed Electron runtime used by desktop:build: ${error instanceof Error ? error.message : String(error)}`,
-            { cause: error }
-        );
-    }
-    return { ffmpegSha256: sha256Bytes(packagedBytes), runtimeFfmpegSha256 };
-}
-
 function desktopSnapshot(archive: string, root: string, contract: ElectronRuntimeContract): DesktopSnapshot {
     const errors: string[] = [];
     const entries = zipEntries(archive, errors);
@@ -3244,7 +3209,14 @@ function desktopSnapshot(archive: string, root: string, contract: ElectronRuntim
         if (errors.length > 0) {
             throw new Error(errors.join('\n'));
         }
-        const ffmpegDigests = desktopFfmpegDigests(root, temporary, ffmpeg, contract);
+        const ffmpegDigests = desktopFfmpegDigests(
+            root,
+            temporary,
+            ffmpeg,
+            contract,
+            ELECTRON_RUNTIME_FFMPEG,
+            readBoundedFile
+        );
         return {
             files: fileMap(resources),
             archiveSha256: sha256File(archive),
