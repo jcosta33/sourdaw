@@ -3,7 +3,7 @@ use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::ui_thread::{
     call_on_ui_thread, call_on_ui_thread_within, LentRef, UiThread, UiThreadError,
 };
-use daw_dsp::crumbs::engine::{CrumbsEngine, CrumbsMetering};
+use daw_dsp::crumbs::engine::{CrumbsEngine, CrumbsMetering, PendingRecordCommit};
 use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, RecordState};
 /// Bridge: implements daw_engine::NativePlugin for any hosted plugin runtime.
 ///
@@ -5133,6 +5133,7 @@ mod tests {
                     left: vec![0.0; 8],
                     right: vec![0.0; 8],
                     sample_rate: 48_000,
+                    target_pad: 0,
                 })
                 .is_ok());
         }
@@ -5166,7 +5167,7 @@ mod tests {
         tx.push(CrumbsCommand::SetMode(CrumbsMode::Record)).unwrap();
         tx.push(CrumbsCommand::ArmRecording {
             threshold: 0.01,
-            target_pad: 0,
+            target_pad: 3,
             max_duration_secs: 10.0,
         })
         .unwrap();
@@ -5210,6 +5211,7 @@ mod tests {
             "the take's right channel must hold the captured right channel"
         );
         assert_eq!(commit.sample_rate, 48_000);
+        assert_eq!(commit.target_pad, 3);
     }
 
     /// PR #564 review (blocking), on the tap driver: the render pass runs on
@@ -5225,7 +5227,7 @@ mod tests {
         tx.push(CrumbsCommand::SetMode(CrumbsMode::Record)).unwrap();
         tx.push(CrumbsCommand::ArmRecording {
             threshold: 0.01,
-            target_pad: 0,
+            target_pad: 3,
             max_duration_secs: 10.0,
         })
         .unwrap();
@@ -5275,7 +5277,7 @@ mod tests {
         tx.push(CrumbsCommand::SetMode(CrumbsMode::Record)).unwrap();
         tx.push(CrumbsCommand::ArmRecording {
             threshold: 0.01,
-            target_pad: 0,
+            target_pad: 3,
             max_duration_secs: 10.0,
         })
         .unwrap();
@@ -5328,7 +5330,7 @@ mod tests {
         tx.push(CrumbsCommand::SetMode(CrumbsMode::Record)).unwrap();
         tx.push(CrumbsCommand::ArmRecording {
             threshold: 0.01,
-            target_pad: 0,
+            target_pad: 3,
             max_duration_secs: 10.0,
         })
         .unwrap();
@@ -5351,7 +5353,7 @@ mod tests {
         recycle_tx.push((buf_left, buf_right)).unwrap();
         tx.push(CrumbsCommand::ArmRecording {
             threshold: 0.01,
-            target_pad: 0,
+            target_pad: 3,
             max_duration_secs: 10.0,
         })
         .unwrap();
@@ -6534,6 +6536,7 @@ pub struct PendingRecordingCommit {
     pub left: Vec<f32>,
     pub right: Vec<f32>,
     pub sample_rate: u32,
+    pub target_pad: u8,
 }
 
 /// An emptied record-buffer pair returned by the command side for reuse.
@@ -6953,7 +6956,12 @@ impl CrumbsPluginSlot {
 
     fn forward_terminal(&mut self) {
         if self.pending_commit.is_none() {
-            if let Some((left, right)) = self.engine.take_pending_commit() {
+            if let Some(PendingRecordCommit {
+                left,
+                right,
+                target_pad,
+            }) = self.engine.take_pending_commit()
+            {
                 if let Some(take) = &self.active_take {
                     take.has_commit.store(true, Ordering::Release);
                 }
@@ -6961,6 +6969,7 @@ impl CrumbsPluginSlot {
                     left,
                     right,
                     sample_rate: self.engine.sample_rate() as u32,
+                    target_pad,
                 });
             }
         }
