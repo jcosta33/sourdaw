@@ -5398,11 +5398,6 @@
             "count": 3
         }
     },
-    "src/modules/Arrangement/handlers/device/handleRestoreDevice.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts": {
         "eslint/complexity": {
             "count": 2

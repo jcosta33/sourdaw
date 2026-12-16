@@ -104,7 +104,8 @@ function readInitialRemovalOwner(
 function describeRestoreDevice(
     target: RemovalTarget,
     deviceId: string,
-    removedOwner: DeviceOwnerIncarnation | null
+    removedOwner: DeviceOwnerIncarnation | null,
+    context?: HandlerValidationContext
 ): RestoreDeviceAction {
     const payload: RestoreDeviceAction['payload'] = {
         trackId: target.track.id,
@@ -113,6 +114,14 @@ function describeRestoreDevice(
     };
     if (removedOwner) {
         payload.removedOwner = removedOwner;
+    }
+    let plannedOwner: ReturnType<typeof findPlannedDeviceOwner>;
+    if (context) {
+        plannedOwner = findPlannedDeviceOwner(deviceId, context);
+    }
+    const expectedFrozen = plannedOwner?.frozen ?? target.track.frozen;
+    if (typeof expectedFrozen === 'boolean') {
+        payload.expectedFrozen = expectedFrozen;
     }
     payload.expectedDeviceIds = target.track.devices
         .filter((device) => device.id !== deviceId)
@@ -157,19 +166,29 @@ function isValidRemoveRedoAction(redoAction: AppAction | undefined, deviceId: st
     );
 }
 
+function isValidRestoreInverseAction(inverseAction: AppAction | null | undefined, action: RemoveDeviceAction): boolean {
+    if (inverseAction?.type !== 'restoreDevice') {
+        return false;
+    }
+    const { payload } = inverseAction;
+    return (
+        payload.deviceSnapshot.id === action.payload.deviceId &&
+        tracksDevicePatchOwner(payload.deviceSnapshot.type) &&
+        payload.expectedDeviceIds !== undefined &&
+        (payload.expectedFrozen === undefined || typeof payload.expectedFrozen === 'boolean') &&
+        payload.removedOwner !== undefined &&
+        payload.removedOwner.trackObjectId.length > 0 &&
+        payload.removedOwner.deviceObjectId.length > 0 &&
+        (action.payload.expectedTrackId === undefined || action.payload.expectedTrackId === payload.trackId)
+    );
+}
+
 export const handleRemoveDevice = createHandler<'removeDevice'>({
     canReportConflict: true,
     validateSessionEntry: ({ action, inverseAction, redoAction }) =>
         action.type === 'removeDevice' &&
+        isValidRestoreInverseAction(inverseAction, action) &&
         inverseAction?.type === 'restoreDevice' &&
-        inverseAction.payload.deviceSnapshot.id === action.payload.deviceId &&
-        tracksDevicePatchOwner(inverseAction.payload.deviceSnapshot.type) &&
-        inverseAction.payload.expectedDeviceIds !== undefined &&
-        inverseAction.payload.removedOwner !== undefined &&
-        inverseAction.payload.removedOwner.trackObjectId.length > 0 &&
-        inverseAction.payload.removedOwner.deviceObjectId.length > 0 &&
-        (action.payload.expectedTrackId === undefined ||
-            action.payload.expectedTrackId === inverseAction.payload.trackId) &&
         isValidRemoveRedoAction(redoAction, action.payload.deviceId, inverseAction.payload.trackId),
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined && action.payload.expectedDeviceIds !== undefined,
@@ -261,7 +280,7 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
         }
         return {
             label: `Remove ${target.device.name}`,
-            inverseAction: describeRestoreDevice(target, action.payload.deviceId, removedOwner),
+            inverseAction: describeRestoreDevice(target, action.payload.deviceId, removedOwner, context),
             redoAction: describeRemoveDeviceRedoAction(action.payload.deviceId, target, context),
         };
     },

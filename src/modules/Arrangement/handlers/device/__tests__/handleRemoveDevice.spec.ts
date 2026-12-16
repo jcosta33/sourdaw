@@ -320,5 +320,48 @@ describe('handleRemoveDevice', () => {
                 })
             ).toBe(false);
         });
+
+        it('emits inverseAction.payload.expectedFrozen matching live and planned batch track freeze state', () => {
+            const device = {
+                id: 'd1',
+                name: 'EQ',
+                type: 'builtin-eq',
+                bypassed: false,
+                parameterValues: {},
+            };
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', frozen: false, devices: [device] }],
+            });
+
+            const descUnfrozen = handleRemoveDevice.describe({ type: 'removeDevice', payload: { deviceId: 'd1' } });
+            expect(descUnfrozen.inverseAction).toMatchObject({
+                type: 'restoreDevice',
+                payload: { trackId: 't1', expectedFrozen: false },
+            });
+
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', frozen: true, devices: [device] }],
+            });
+            const descFrozen = handleRemoveDevice.describe({ type: 'removeDevice', payload: { deviceId: 'd1' } });
+            expect(descFrozen.inverseAction).toMatchObject({
+                type: 'restoreDevice',
+                payload: { trackId: 't1', expectedFrozen: true },
+            });
+
+            // Planned batch freeze change before removeDevice in the same batch
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', frozen: false, devices: [device] }],
+            });
+            const freezes = { type: 'freezeTrack', payload: { trackId: 't1' } } as const;
+            const removes = { type: 'removeDevice', payload: { deviceId: 'd1' } } as const;
+            const descPlanned = handleRemoveDevice.describe(removes, {
+                actions: [freezes, removes],
+                actionIndex: 1,
+            });
+            expect(descPlanned.inverseAction).toMatchObject({
+                type: 'restoreDevice',
+                payload: { trackId: 't1', expectedFrozen: true },
+            });
+        });
     });
 });

@@ -5307,6 +5307,7 @@ const schemaDefinitions = [
             deviceIndex: 0,
             deviceSnapshot: 443,
             expectedDeviceIds: 2,
+            expectedFrozen: 44,
             removedOwner: 657,
             trackId: 1,
         },

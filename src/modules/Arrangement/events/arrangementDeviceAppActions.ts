@@ -47,6 +47,7 @@ export type ArrangementDeviceAppAction =
               deviceSnapshot: DeviceSnapshot;
               deviceIndex: number;
               expectedDeviceIds?: readonly string[];
+              expectedFrozen?: boolean;
               /** Raw owner retired by a locally recorded Grinder removal. */
               removedOwner?: DeviceOwnerIncarnation;
               /** Internal grouped-history context for compositionally restoring sibling devices. */
