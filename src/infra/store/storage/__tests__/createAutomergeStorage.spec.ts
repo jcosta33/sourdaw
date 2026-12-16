@@ -3618,6 +3618,38 @@ describe('createAutomergeStorage', () => {
         expect(storage.get()).toEqual({ count: 5 });
     });
 
+    it('clears deferred flag on a null baseline during absent-slot hydrate so subsequent unscoped sets survive hydrate', () => {
+        const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+            hydrateMissing: () => ({ count: 0 }),
+        });
+
+        storage.clear();
+        frameCallback?.(100);
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+
+        const { doc, port } = createTestPort({
+            initialDoc: { other: 1 },
+        });
+        configureAutomergeStoragePort(port);
+
+        expect(storage.hydrate?.()).toBe(false);
+
+        storage.set({ count: 5 });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        doc.other = 2;
+        storage.hydrate?.();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+        expect(storage.get()).toEqual({ count: 5 });
+
+        flushAutomergeStorageWrites();
+
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(doc.state).toEqual({ count: 5 });
+        expect(storage.get()).toEqual({ count: 5 });
+    });
+
     it('rebases an unscoped writeMetadata pending write over a higher-revision commit and flushes with metadata intact', () => {
         type Metadata = { intent: string };
         type State = { a: number; b: number };

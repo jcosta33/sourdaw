@@ -3443,6 +3443,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
             if (isCurrentProjection()) {
                 committedSlotPresent = false;
+                if (committedCacheValue === null) {
+                    committedCacheIsDeferred = false;
+                    committedAuthorityDocument = doc;
+                }
                 lastHydratedHeads = null;
             }
             return false;
