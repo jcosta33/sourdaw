@@ -159,10 +159,8 @@ describe('review entry with inherited Git configuration', () => {
             const execute = () =>
                 execFileSync(process.execPath, [entry, '42'], { cwd: root, env, encoding: 'utf8', stdio: 'pipe' });
             expect(execute).toThrow('missing reviewer credentials file');
-            writeFileSync(
-                join(root, 'scripts', 'prepareReview.ts'),
-                readFileSync(join(root, 'scripts', 'prepareReview.ts'), 'utf8') + '\n// drift\n'
-            );
+            const pinnedScript = join(root, 'scripts', 'prepareReview.ts');
+            writeFileSync(pinnedScript, `${readFileSync(pinnedScript, 'utf8')}\n// drift\n`);
             expect(execute).toThrow('scripts/prepareReview.ts does not match origin/main');
         } finally {
             removeTempRoot(root);
