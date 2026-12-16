@@ -33,8 +33,11 @@ export const handleRestoreMidiOutput = createHandler<'restoreMidiOutput'>({
         return { status: 'written' };
     },
     describe: () => ({ label: 'Restore MIDI output routing', inverseAction: null }),
-    isNoop: (action) =>
-        getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.midiOutputTrackId ===
-        action.payload.replacement,
+    isNoop: (action) => {
+        const current = getTrackStoreState()?.tracks.find(
+            (track) => track.id === action.payload.trackId
+        )?.midiOutputTrackId;
+        return current === action.payload.expected && current === action.payload.replacement;
+    },
     undoable: false,
 });

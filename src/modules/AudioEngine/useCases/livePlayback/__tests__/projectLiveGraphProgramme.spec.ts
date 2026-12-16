@@ -890,5 +890,39 @@ describe('projectLiveGraphProgramme — fades the engine can take', () => {
             expect(programme.webVoicedStripIds.has('midi-dest')).toBe(false);
             expect(programme.webVoicedStripIds.has('midi-src')).toBe(false);
         });
+
+        it('does not mark webVoicedStripIds on an unmuted hosted destination when a muted routed source carries Yeast', () => {
+            const mutedYeastSource = createTrack({
+                id: 'midi-src-muted',
+                kind: 'midi',
+                muted: true,
+                midiOutputTrackId: 'midi-dest',
+                devices: [{ id: 'yeast-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+                clips: [audioClip({ id: 'c1', trackId: 'midi-src-muted', type: 'midi' })],
+            });
+            const dest = createTrack({
+                id: 'midi-dest',
+                kind: 'midi',
+                devices: [
+                    {
+                        id: 'synth-1',
+                        name: 'Synth',
+                        type: 'external-plugin',
+                        bypassed: false,
+                        parameterValues: {},
+                        externalInstanceId: 'inst-1',
+                    },
+                ],
+                clips: [],
+            });
+
+            const programme = projectProgramme({
+                stripTracks: [mutedYeastSource, dest],
+                attachedInstanceIds: new Set(['inst-1']),
+            });
+
+            expect(programme.webVoicedStripIds.has('midi-dest')).toBe(false);
+            expect(programme.webVoicedStripIds.has('midi-src-muted')).toBe(false);
+        });
     });
 });

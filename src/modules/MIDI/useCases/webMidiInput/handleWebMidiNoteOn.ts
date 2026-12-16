@@ -31,6 +31,7 @@ import { resolveAdmittedEventPosition } from './resolveAdmittedEventPosition';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveChannelBendAtNoteStart } from './resolveChannelBendAtNoteStart';
 import { resolveDeviceNode } from './resolveDeviceNode';
+import { resolveHostedLiveSink } from './resolveHostedLiveSink';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
@@ -51,19 +52,18 @@ let nextNoteInstanceSerial = 0;
 
 function resolveLiveYeastOwner(
     targetTrack: Track | undefined,
-    instrumentTrack: Track | undefined,
-    toasterChildPad: number | null
+    instrumentTrack: Track | undefined
 ): { track: Track; device: Device } | null {
     if (targetTrack) {
         const targetYeast = findMidiTransformDevice(targetTrack.devices);
         if (targetYeast) {
             return { track: targetTrack, device: targetYeast };
         }
-        if (!targetTrack.midiOutputTrackId && toasterChildPad !== null && instrumentTrack) {
-            const parentYeast = findMidiTransformDevice(instrumentTrack.devices);
-            if (parentYeast) {
-                return { track: instrumentTrack, device: parentYeast };
-            }
+    }
+    if (instrumentTrack) {
+        const destYeast = findMidiTransformDevice(instrumentTrack.devices);
+        if (destYeast) {
+            return { track: instrumentTrack, device: destYeast };
         }
     }
     return null;
@@ -165,6 +165,7 @@ export const handleWebMidiNoteOn = inject({
                 trackId: targetTrackId,
                 recordingClipId,
                 instrumentTrackId,
+                toasterChildPad,
                 noteInstanceId,
                 pressure: memberExpression?.pressure,
                 slide: memberExpression?.slide,
@@ -213,7 +214,7 @@ export const handleWebMidiNoteOn = inject({
 
             const strip = engine.ensureTrackStrip(instrumentTrackId);
 
-            const yeastOwner = resolveLiveYeastOwner(targetTrack, instrumentTrack, toasterChildPad);
+            const yeastOwner = resolveLiveYeastOwner(targetTrack, instrumentTrack);
             const yeastDevice = yeastOwner?.device;
             const yeastOwnerTrackId = yeastOwner?.track.id ?? targetTrackId;
             if (instrumentTrack && yeastDevice) {
@@ -405,7 +406,11 @@ export const handleWebMidiNoteOn = inject({
             // The native body precedes every built-in branch below: a device the
             // engine is carrying is silent on Web Audio, so a carried device must
             // never fall into a built-in branch that would voice it there instead.
-            const nativeSink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
+            const rawNativeSink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
+            let nativeSink = rawNativeSink;
+            if (rawNativeSink?.externalInstanceId !== undefined) {
+                nativeSink = resolveHostedLiveSink(instrumentTrack, deps, targetTrack);
+            }
             if (nativeSink) {
                 noteData.nativeDeviceId = nativeSink.id;
                 void deps.sendNativeLiveMidiNote({

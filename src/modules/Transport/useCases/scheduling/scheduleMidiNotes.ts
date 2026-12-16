@@ -833,6 +833,39 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
+        const frozenBufferId = frozenBufferIdOf(track);
+        if (frozenBufferId) {
+            keepHeldNoteExpressionOnReceiver(track.id, undefined);
+            if (shouldWithholdTrackMidi(track, busTrackIds)) {
+                noteStoredControllersTrackMuteWithheld(track.id);
+                completeTrack();
+                continue;
+            }
+            // Dedup per session (same contract as scheduleAudioClips): the
+            // whole frozen buffer is scheduled in a single shot anchored to the
+            // absolute start time, so without the guard every 10 ms tick would
+            // layer another copy of the track on top of the previous ones.
+            // The key includes the frozenBufferId so an unfreeze → refreeze
+            // (same track.id, new buffer) invalidates the dedup entry and the
+            // refrozen render is scheduled instead of staying silent for the
+            // rest of the session.
+            const frozenKey = `${track.id}:${frozenBufferId}`;
+            if (!scheduledFrozenTracks.has(frozenKey)) {
+                const scheduled = scheduleFrozenTrack(
+                    track,
+                    accumulatedPosition,
+                    activeAudioSources,
+                    currentTempo,
+                    floorsToWindowStart ? fromBeat : null,
+                    initialSchedulingAnchor
+                );
+                if (scheduled) {
+                    scheduledFrozenTracks.add(frozenKey);
+                }
+            }
+            completeTrack();
+            continue;
+        }
         const destinationTrack = resolveMidiOutputDestinationTrack(tracks, track);
         if (
             !destinationTrack ||
@@ -863,34 +896,6 @@ export async function scheduleMidiNotes(
             continue;
         }
 
-        const frozenBufferId = frozenBufferIdOf(track);
-        if (frozenBufferId) {
-            // Dedup per session (same contract as scheduleAudioClips): the
-            // whole frozen buffer is scheduled in a single shot anchored to the
-            // absolute start time, so without the guard every 10 ms tick would
-            // layer another copy of the track on top of the previous ones.
-            // The key includes the frozenBufferId so an unfreeze → refreeze
-            // (same track.id, new buffer) invalidates the dedup entry and the
-            // refrozen render is scheduled instead of staying silent for the
-            // rest of the session.
-            const frozenKey = `${track.id}:${frozenBufferId}`;
-            if (!scheduledFrozenTracks.has(frozenKey)) {
-                const scheduled = scheduleFrozenTrack(
-                    track,
-                    accumulatedPosition,
-                    activeAudioSources,
-                    currentTempo,
-                    floorsToWindowStart ? fromBeat : null,
-                    initialSchedulingAnchor
-                );
-                if (scheduled) {
-                    scheduledFrozenTracks.add(frozenKey);
-                }
-            }
-            completeTrack();
-            continue;
-        }
-
         const resumesAfterMute = takeResumeAfterMute(track);
         const activeMidiClips = resolveMidiWindowClips(track, fromBeat, toBeat);
         if (activeMidiClips.length === 0) {
@@ -909,7 +914,7 @@ export async function scheduleMidiNotes(
         const drumKit = receivesOnDrumKit && !drumKitDef ? resolveDrumKit(instrumentTrack.devices) : null;
         const drumKitGain = resolveDrumKitOutputGain(instrumentTrack.devices);
         const withheldNoteVoicingDevice = findWithheldNoteVoicingDevice(instrumentTrack, tracks);
-        const yeastDevice = findMidiTransformDevice(track.devices);
+        const yeastDevice = findMidiTransformDevice(track.devices) ?? findMidiTransformDevice(instrumentTrack.devices);
         let yeastNotes: PreparedYeastTrackNotes | null | undefined;
         if (preparedInitialWindow) {
             yeastNotes = preparedInitialWindow.yeastByTrack.get(track.id);
@@ -922,7 +927,8 @@ export async function scheduleMidiNotes(
                 toBeat,
                 changes,
                 transport,
-                cancellation
+                cancellation,
+                yeastDevice
             );
         }
         if (yeastDevice && !yeastNotes) {

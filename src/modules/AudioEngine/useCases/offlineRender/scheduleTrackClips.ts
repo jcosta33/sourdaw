@@ -973,12 +973,13 @@ export async function scheduleTrackClips({
         }
     }
 
+    const trackHasYeast = track.devices.some((device) => isMidiTransformDevice(device.type));
     const yeastSourceTracks = new Map<string, Track>();
     if (processYeastMidi && !isToasterChild) {
         for (const { sourceTrack } of clipsToProcess) {
             if (
                 sourceTrack.kind === 'midi' &&
-                sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))
+                (trackHasYeast || sourceTrack.devices.some((device) => isMidiTransformDevice(device.type)))
             ) {
                 yeastSourceTracks.set(sourceTrack.id, sourceTrack);
             }
@@ -1136,8 +1137,12 @@ export async function scheduleTrackClips({
             }
         }
         if (iterations.length > 0) {
+            let yeastTrackId = track.id;
+            if (yeastSourceTrack.devices.some((device) => isMidiTransformDevice(device.type))) {
+                yeastTrackId = yeastSourceTrack.id;
+            }
             const scheduledNotes = projectOfflineYeastTrackNotes({
-                trackId: yeastSourceTrack.id,
+                trackId: yeastTrackId,
                 iterations,
                 sampleRate: offlineCtx.sampleRate,
                 blockStartSamples: Math.floor(regionStartSec * offlineCtx.sampleRate),
@@ -1206,7 +1211,7 @@ export async function scheduleTrackClips({
             const sourceNotes = frozenSource
                 ? []
                 : selectMidiNotesForRecordingPass(midi.notesByClipId[clip.id] ?? [], clip.midiTakeRecordingPassIndex);
-            const hasYeast = sourceTrack.devices.some((device) => isMidiTransformDevice(device.type));
+            const hasYeast = trackHasYeast || sourceTrack.devices.some((device) => isMidiTransformDevice(device.type));
             if (isToasterChild || (hasYeast && processYeastMidi)) {
                 continue;
             }

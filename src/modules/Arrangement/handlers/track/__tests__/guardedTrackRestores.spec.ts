@@ -283,17 +283,23 @@ describe('guarded track restores', () => {
             expect(mocks.updateTrack).not.toHaveBeenCalled();
         });
 
-        it('reports no-write, and is a noop, when the routing already matches the replacement', () => {
+        it('reports no-write, and is a noop only when both expected and replacement match live routing', () => {
             withTrack({ id: 't1', kind: 'midi', midiOutputTrackId: 't2' });
-            const action = {
+            const matchingAction = {
                 type: 'restoreMidiOutput',
                 payload: { trackId: 't1', expected: 't2', replacement: 't2' },
             } as const;
 
-            expect(handleRestoreMidiOutput.execute(action)).toEqual({
+            expect(handleRestoreMidiOutput.execute(matchingAction)).toEqual({
                 status: 'no-write',
             });
-            expect(handleRestoreMidiOutput.isNoop?.(action)).toBe(true);
+            expect(handleRestoreMidiOutput.isNoop?.(matchingAction)).toBe(true);
+            expect(
+                handleRestoreMidiOutput.isNoop?.({
+                    type: 'restoreMidiOutput',
+                    payload: { trackId: 't1', expected: null, replacement: 't2' },
+                })
+            ).toBe(false);
             expect(mocks.updateTrack).not.toHaveBeenCalled();
         });
 

@@ -347,7 +347,10 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 if (!midiDestinationTrack || midiDestinationTrack.disabled) {
                     continue;
                 }
-                if (midiDestinationTrack.id !== track.id && bakedStripIds.has(midiDestinationTrack.id)) {
+                if (
+                    midiDestinationTrack.id !== track.id &&
+                    (track.muted || bakedStripIds.has(midiDestinationTrack.id))
+                ) {
                     continue;
                 }
                 // An instrument the engine holds takes its notes through

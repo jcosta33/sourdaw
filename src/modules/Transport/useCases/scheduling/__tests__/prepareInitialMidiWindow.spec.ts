@@ -117,11 +117,23 @@ function makeProgramme(tracks: Track[]) {
 describe('prepareInitialMidiWindow', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(prepareYeastTrackNotes).mockImplementation(async (track): Promise<PreparedYeastTrackNotes> => ({
-            yeastDevice: track.devices[0],
-            liveYeastNotesByRoute: new Map(),
-            trackScopedYeastNoteIds: new Set(),
-        }));
+        vi.mocked(prepareYeastTrackNotes).mockImplementation(
+            async (
+                track,
+                _clips,
+                _midi,
+                _from,
+                _to,
+                _changes,
+                _transport,
+                _cancel,
+                yeastDeviceOverride
+            ): Promise<PreparedYeastTrackNotes> => ({
+                yeastDevice: yeastDeviceOverride ?? track.devices[0],
+                liveYeastNotesByRoute: new Map(),
+                trackScopedYeastNoteIds: new Set(),
+            })
+        );
     });
 
     it('skips a disabled unmuted MIDI track with a Yeast device while preparing an enabled Yeast track', async () => {
@@ -202,5 +214,41 @@ describe('prepareInitialMidiWindow', () => {
         expect(enabledResult?.yeastByTrack.has(mutedYeastTrack.id)).toBe(true);
         expect(prepareYeastTrackNotes).toHaveBeenCalledTimes(1);
         expect(vi.mocked(prepareYeastTrackNotes).mock.calls[0]?.[0].id).toBe(mutedYeastTrack.id);
+    });
+
+    it('prepares a routed MIDI source track using its destination Yeast device when destination is active', async () => {
+        const destYeast = makeYeastDevice('yeast-dest');
+        const sourceTrack = makeTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            devices: [],
+            clips: [makeMidiClip({ id: 'clip-src', trackId: 'src-track' })],
+        });
+        const mutedSourceTrack = makeTrack({
+            id: 'src-muted',
+            muted: true,
+            midiOutputTrackId: 'dest-track',
+            devices: [],
+            clips: [makeMidiClip({ id: 'clip-muted-src', trackId: 'src-muted' })],
+        });
+        const destTrack = makeTrack({
+            id: 'dest-track',
+            devices: [destYeast],
+            clips: [],
+        });
+
+        const result = await prepareInitialMidiWindow(
+            0,
+            4,
+            defaultTransportState,
+            makeCancellation(),
+            makeProgramme([sourceTrack, mutedSourceTrack, destTrack])
+        );
+
+        expect(result).not.toBeNull();
+        expect(result?.yeastByTrack.get('src-track')?.yeastDevice).toBe(destYeast);
+        expect(result?.yeastByTrack.has('src-muted')).toBe(false);
+        expect(prepareYeastTrackNotes).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(prepareYeastTrackNotes).mock.calls[0]?.[8]).toBe(destYeast);
     });
 });
