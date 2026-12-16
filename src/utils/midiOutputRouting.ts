@@ -79,10 +79,10 @@ export function validateMidiOutputRoute({
  * Follow `midiOutputTrackId` from `sourceTrack` to the final destination MIDI track.
  * Returns `sourceTrack` when unrouted, or `null` on missing, non-MIDI, or cyclic routes.
  */
-export function resolveMidiOutputDestinationTrack<T extends MidiOutputRoutingTrack>(
-    tracks: readonly T[],
-    sourceTrack: T
-): T | null {
+export function resolveMidiOutputDestinationTrack<TTrack extends MidiOutputRoutingTrack>(
+    tracks: readonly TTrack[],
+    sourceTrack: TTrack
+): TTrack | null {
     if (!sourceTrack.midiOutputTrackId) {
         return sourceTrack;
     }

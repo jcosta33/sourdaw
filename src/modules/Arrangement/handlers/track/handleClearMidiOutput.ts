@@ -22,6 +22,7 @@ export const handleClearMidiOutput = createHandler<'clearMidiOutput'>({
             return { status: 'conflict', reason: refusal };
         }
         updateTrack(alpha.payload.trackId, (track) => ({ ...track, midiOutputTrackId: null }));
+        return { status: 'written' };
     },
     describe: (alpha) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);

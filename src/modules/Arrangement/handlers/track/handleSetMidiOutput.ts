@@ -25,6 +25,7 @@ export const handleSetMidiOutput = createHandler<'setMidiOutput'>({
             ...track,
             midiOutputTrackId: alpha.payload.destinationTrackId,
         }));
+        return { status: 'written' };
     },
     describe: (alpha) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);

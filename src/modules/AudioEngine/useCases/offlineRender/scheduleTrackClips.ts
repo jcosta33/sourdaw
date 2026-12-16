@@ -1,4 +1,4 @@
-import { getGainEnvelopeSeries, type Track } from '#/modules/Arrangement/stores';
+import { getGainEnvelopeSeries, type TakeLaneStoreState, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { buildOfflineModulatorPlans, getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import {
