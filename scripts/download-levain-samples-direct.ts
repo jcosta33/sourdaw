@@ -486,7 +486,7 @@ const INSTRUMENTS: {
 
 // ─── Main ────────────────────────────────────────────────────────────────
 
-async function main(readBlob: (id: string) => Promise<Buffer>) {
+async function main(reader: ReturnType<typeof createLevainBlobReader>) {
     if (!shouldContinueWithPublicSampleDownload()) {
         return;
     }
@@ -537,7 +537,7 @@ async function main(readBlob: (id: string) => Promise<Buffer>) {
             }
             const result = await processArt({
                 blobs,
-                readBlob,
+                readBlob: reader.readBlob,
                 files,
                 outDir,
                 vscoPath: art.vscoPath,
@@ -545,7 +545,7 @@ async function main(readBlob: (id: string) => Promise<Buffer>) {
                 artId: art.artId,
                 loopMode: art.loopMode,
                 keyRange,
-            });
+            }).finally(reader.close);
 
             if (!result) {
                 incomplete = true;
@@ -583,7 +583,7 @@ async function main(readBlob: (id: string) => Promise<Buffer>) {
 async function run() {
     const reader = createLevainBlobReader();
     try {
-        await main(reader.readBlob);
+        await main(reader);
     } finally {
         await reader.close();
     }

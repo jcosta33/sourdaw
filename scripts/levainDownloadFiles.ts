@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
 import { basename, join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { gitObjectSha } from './checkLevainUpstreamProof.ts';
 import { LEVAIN_SOURCE } from './levainSource.ts';
@@ -64,6 +64,7 @@ export function createLevainBlobReader() {
         async close() {
             if (directory) {
                 await rm(directory, { recursive: true, force: true });
+                directory = undefined;
             }
         },
     };
