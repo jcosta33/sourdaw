@@ -139,12 +139,17 @@ export function pinnedDirectFiles(
     parseable: (name: string) => boolean
 ): Set<string> {
     const prefix = `${path}/`;
-    return new Set(
-        [...blobs.keys()]
-            .filter((key) => key.startsWith(prefix))
-            .map((key) => key.slice(prefix.length))
-            .filter((name) => isSampleName(name) && parseable(name))
-    );
+    const files = new Set<string>();
+    for (const key of blobs.keys()) {
+        if (!key.startsWith(prefix)) {
+            continue;
+        }
+        const name = key.slice(prefix.length);
+        if (isSampleName(name) && parseable(name)) {
+            files.add(name);
+        }
+    }
+    return files;
 }
 
 export function hasCompleteRecordedFiles(entry: ExistingArticulation, expected: Set<string>): boolean {

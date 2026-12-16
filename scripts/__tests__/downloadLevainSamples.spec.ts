@@ -175,25 +175,28 @@ describe.each(scripts)('%s', (script) => {
         );
         const zones = manifest.articulations.at(-1).zones;
         expect(zones).toHaveLength(direct ? 60 : 3);
-        if (!direct) {
-            expect(
-                zones.map(
-                    (zone: {
-                        rootNote: number;
-                        loKey: number;
-                        hiKey: number;
-                        loVel: number;
-                        hiVel: number;
-                        rrPos: number;
-                        rrLen: number;
-                    }) => [zone.rootNote, zone.loKey, zone.hiKey, zone.loVel, zone.hiVel, zone.rrPos, zone.rrLen]
-                )
-            ).toEqual([
-                [60, 55, 62, 0, 63, 0, 2],
-                [60, 55, 62, 0, 63, 1, 2],
-                [63, 63, 103, 64, 127, 0, 1],
-            ]);
-        }
+        const checkedZones = direct ? [] : zones;
+        expect(
+            checkedZones.map(
+                (zone: {
+                    rootNote: number;
+                    loKey: number;
+                    hiKey: number;
+                    loVel: number;
+                    hiVel: number;
+                    rrPos: number;
+                    rrLen: number;
+                }) => [zone.rootNote, zone.loKey, zone.hiKey, zone.loVel, zone.hiVel, zone.rrPos, zone.rrLen]
+            )
+        ).toEqual(
+            direct
+                ? []
+                : [
+                      [60, 55, 62, 0, 63, 0, 2],
+                      [60, 55, 62, 0, 63, 1, 2],
+                      [63, 63, 103, 64, 127, 0, 1],
+                  ]
+        );
     });
 });
 
@@ -287,11 +290,14 @@ it.each([
     const damagedBytes = damage === 'truncated' ? wav.subarray(0, 44) : wav;
     writeFileSync(damaged, damagedBytes);
     const path = join(output, 'manifest.json');
-    const prior = complete
-        ? readFileSync(resolve('public/samples/levain/violin-1/manifest.json'), 'utf8')
-        : JSON.stringify({
-              articulations: [{ type: 'spiccato', id: 7, zones: recoveryFiles.slice(0, -1).map((file) => ({ file })) }],
-          });
+    let prior: string;
+    if (complete) {
+        prior = readFileSync(resolve('public/samples/levain/violin-1/manifest.json'), 'utf8');
+    } else {
+        prior = JSON.stringify({
+            articulations: [{ type: 'spiccato', id: 7, zones: recoveryFiles.slice(0, -1).map((file) => ({ file })) }],
+        });
+    }
     writeFileSync(path, prior);
     const script = 'download-levain-samples-direct.ts';
     expect(run(script, cwd, preload, '1').stderr).toContain(pinnedFile);
@@ -306,9 +312,7 @@ it.each([
             (entry: { type: string }) => entry.type === 'spiccato'
         ).zones
     ).toHaveLength(60);
-    if (complete) {
-        expect(readFileSync(path, 'utf8')).toBe(prior);
-    }
+    expect(readFileSync(path, 'utf8') === prior).toBe(complete);
 });
 
 it.each(['fresh', 'legacy', 'interrupted'])(
@@ -348,10 +352,8 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const complete = readFileSync(path, 'utf8');
         const manifest = JSON.parse(complete);
         expect(manifest.articulations).toHaveLength(1);
-        if (scenario === 'legacy') {
-            expect(manifest.micPositions).toEqual(['close', 'room']);
-            expect(manifest.legatoTransitions).toEqual([{ mode: 'custom' }]);
-        }
+        expect(manifest.micPositions).toEqual(scenario === 'legacy' ? ['close', 'room'] : ['close']);
+        expect(manifest.legatoTransitions).toEqual(scenario === 'legacy' ? [{ mode: 'custom' }] : undefined);
         expect(new Set(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file))).toEqual(
             new Set(recoveryFiles)
         );
