@@ -91,17 +91,27 @@ export async function publishDownload(directory: string, filename: string, data:
     }
 }
 
-export function recordedFiles(entry: ExistingArticulation): Set<string> {
-    const files = new Set<string>();
+function recordedZones(entry: ExistingArticulation): Map<string, object> {
+    const recorded = new Map<string, object>();
     if (Array.isArray(entry.zones)) {
         const zones: unknown[] = entry.zones;
         for (const zone of zones) {
-            if (zone !== null && typeof zone === 'object' && 'file' in zone && typeof zone.file === 'string') {
-                files.add(zone.file);
+            if (
+                zone !== null &&
+                typeof zone === 'object' &&
+                'file' in zone &&
+                typeof zone.file === 'string' &&
+                !recorded.has(zone.file)
+            ) {
+                recorded.set(zone.file, zone);
             }
         }
     }
-    return files;
+    return recorded;
+}
+
+export function recordedFiles(entry: ExistingArticulation): Set<string> {
+    return new Set(recordedZones(entry).keys());
 }
 
 export function preserveAuthoredZones<
@@ -115,21 +125,7 @@ export function preserveAuthoredZones<
         rrLen: number;
     },
 >(entry: ExistingArticulation, zones: T[]): T[] {
-    const recorded = new Map<string, object>();
-    if (Array.isArray(entry.zones)) {
-        const prior: unknown[] = entry.zones;
-        for (const zone of prior) {
-            if (
-                zone !== null &&
-                typeof zone === 'object' &&
-                'file' in zone &&
-                typeof zone.file === 'string' &&
-                !recorded.has(zone.file)
-            ) {
-                recorded.set(zone.file, zone);
-            }
-        }
-    }
+    const recorded = recordedZones(entry);
     return zones.map((zone) => {
         const authored = recorded.get(zone.file);
         if (!authored) {

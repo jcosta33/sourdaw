@@ -181,11 +181,14 @@ function velLayers(dynamics: string[]) {
     if (sorted.length > 128) {
         throw new Error('More velocity layers than MIDI velocity values');
     }
+    if (sorted.length === 128) {
+        return sorted.map((dynamic, velocity) => ({ dynamic, loVel: velocity, hiVel: velocity }));
+    }
     const n = sorted.length;
     return sorted.map((d, i) => ({
         dynamic: d,
-        loVel: n === 128 ? i : Math.round((i / n) * 127),
-        hiVel: n === 128 ? i : i < n - 1 ? Math.round(((i + 1) / n) * 127) - 1 : 127,
+        loVel: Math.round((i / n) * 127),
+        hiVel: i < n - 1 ? Math.round(((i + 1) / n) * 127) - 1 : 127,
     }));
 }
 
@@ -472,11 +475,12 @@ const INSTRUMENTS: {
     },
 ];
 
-async function main(reader: ReturnType<typeof createLevainBlobReader>) {
+async function main() {
     if (!shouldContinueWithPublicSampleDownload()) {
         return;
     }
 
+    const reader = createLevainBlobReader();
     console.log('🎻 Levain Sample Downloader (direct — no API rate limit)\n');
     const blobs = checkLevainUpstreamProof(resolve(import.meta.dirname, '..'), {
         source: LEVAIN_SOURCE,
@@ -583,17 +587,8 @@ async function main(reader: ReturnType<typeof createLevainBlobReader>) {
     }
 }
 
-async function run() {
-    const reader = createLevainBlobReader();
-    try {
-        await main(reader);
-    } finally {
-        await reader.close();
-    }
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    run().catch((error) => {
+    main().catch((error) => {
         console.error('❌', error);
         process.exit(1);
     });
