@@ -1,7 +1,7 @@
 import { inject } from '#/infra/di/inject';
 
 import { interpolateMorphSnapshot } from '../../models/MorphInterpolation';
-import { bacteriaStore, getBacteriaState, setBacteriaParam } from '../../stores/bacteriaStore';
+import { getBacteriaState, isBacteriaPatchHydrated, setBacteriaParam } from '../../stores/bacteriaStore';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
 
 import { bacteriaParamBridgeDependencies } from './bacteriaParamBridgeDependencies';
@@ -37,7 +37,7 @@ export const applyBacteriaMorphWithAudio = inject(bacteriaParamBridgeDependencie
         if (target.status !== 'eligible') {
             return;
         }
-        if (!(deviceId in (bacteriaStore.value ?? {}))) {
+        if (!isBacteriaPatchHydrated(deviceId)) {
             hydrateBacteriaPatchFromProject(deviceId);
         }
 

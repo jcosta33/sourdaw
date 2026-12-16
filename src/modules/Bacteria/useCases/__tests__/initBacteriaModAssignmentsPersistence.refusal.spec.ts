@@ -11,8 +11,9 @@ import { resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { fromBacteriaModAssignmentsState } from '../../models/BacteriaModAssignmentsState';
-import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
-import { bacteriaStore, setBacteriaModAssignments } from '../../stores/bacteriaStore';
+import { DEFAULT_PATCH, type BacteriaModAssignment, type BacteriaSnapshot } from '../../models/BacteriaPatch';
+import { fromBacteriaSnapshotsState, toBacteriaSnapshotsState } from '../../models/BacteriaSnapshotsState';
+import { bacteriaStore, setBacteriaModAssignments, setBacteriaSnapshotValues } from '../../stores/bacteriaStore';
 import { initBacteriaModAssignmentsPersistence } from '../initBacteriaModAssignmentsPersistence';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -51,6 +52,11 @@ const lock = () =>
     });
 const unlock = () => agentProjectRepairStateStore.set(null);
 const documentRows = () => fromBacteriaModAssignmentsState(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+const documentSnapshots = () => fromBacteriaSnapshotsState(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+
+function expectedSnapshotsWithCornerA(paramValues: Record<string, number>): BacteriaSnapshot[] {
+    return DEFAULT_PATCH.snapshots.map((snapshot, index) => (index === 0 ? { ...snapshot, paramValues } : snapshot));
+}
 
 describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
     let stopPersistence: () => void;
@@ -114,11 +120,78 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
         setBacteriaModAssignments(DEVICE_ID, []);
         const dispatched = vi.spyOn(trackStore, 'set');
+        try {
+            unlock();
+            await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+            expect(dispatched).not.toHaveBeenCalled();
+            expect(documentRows()).toBeNull();
+        } finally {
+            dispatched.mockRestore();
+        }
+    });
+
+    it('writes the refused captured snapshots once the project is unlocked, without a further edit', async () => {
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35, band0_drive: 40 });
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
+        expect(documentSnapshots()).toBeNull();
 
         unlock();
+
+        await vi.waitFor(() =>
+            expect(documentSnapshots()).toEqual(expectedSnapshotsWithCornerA({ mix: 0.35, band0_drive: 40 }))
+        );
+    });
+
+    it('writes nothing on unlock when snapshots were edited back to what the document holds', async () => {
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35 });
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
+        setBacteriaSnapshotValues(DEVICE_ID, 0, {});
+        const dispatched = vi.spyOn(trackStore, 'set');
+        try {
+            unlock();
+            await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+            expect(dispatched).not.toHaveBeenCalled();
+            expect(documentSnapshots()).toBeNull();
+        } finally {
+            dispatched.mockRestore();
+        }
+    });
+
+    it('does not write refused snapshots into the project that replaced the one it was refused in', async () => {
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.35 });
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
+
+        resetCrdtProjectAuthority('Replacement');
+        trackStore.set({ ...defaultTrackState, tracks: makeBacteriaTracks() });
+        await vi.waitFor(() => expect(agentProjectRepairStateStore.value).toBeNull());
         await new Promise<void>((resolve) => queueMicrotask(resolve));
 
-        expect(dispatched).not.toHaveBeenCalled();
-        expect(documentRows()).toBeNull();
+        expect(documentSnapshots()).toBeNull();
+    });
+
+    it('clears edited snapshot state after a clean commit so a later modAssignments refusal replay preserves externally changed document snapshots', async () => {
+        unlock();
+        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.25 });
+        await vi.waitFor(() => expect(documentSnapshots()?.[0]?.paramValues).toEqual({ mix: 0.25 }));
+        await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+        const externalSnapshots = expectedSnapshotsWithCornerA({ mix: 0.99 });
+        const updatedTracks = structuredClone(trackStore.value?.tracks ?? []);
+        const targetDevice = updatedTracks[0]?.devices[0];
+        if (!targetDevice) {
+            throw new Error('Expected Bacteria device in trackStore');
+        }
+        targetDevice.deviceState = toBacteriaSnapshotsState(externalSnapshots);
+        trackStore.set({ ...defaultTrackState, tracks: updatedTracks });
+
+        lock();
+        setBacteriaModAssignments(DEVICE_ID, [row()]);
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledTimes(1));
+
+        unlock();
+        await vi.waitFor(() => expect(documentRows()).toEqual([row()]));
+        expect(documentSnapshots()?.[0]?.paramValues).toEqual({ mix: 0.99 });
     });
 });

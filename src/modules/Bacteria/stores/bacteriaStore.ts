@@ -38,6 +38,34 @@ type BacteriaInstances = Record<string, BacteriaState>;
 
 export const bacteriaStore = createStore<BacteriaInstances>({ initialData: {} });
 
+const hydratedProjectDevices = new Set<string>();
+
+bacteriaStore.subscribe((instances) => {
+    if (!instances) {
+        hydratedProjectDevices.clear();
+        return;
+    }
+    for (const deviceId of hydratedProjectDevices) {
+        if (!(deviceId in instances)) {
+            hydratedProjectDevices.delete(deviceId);
+        }
+    }
+});
+
+/**
+ * Whether `deviceId`'s current store entry has been hydrated from project truth
+ * since it entered `bacteriaStore`. UI-level or meter writes that create the
+ * store entry before mount/capture/morph do not count as project hydration.
+ */
+export function isBacteriaPatchHydrated(deviceId: string): boolean {
+    return hydratedProjectDevices.has(deviceId);
+}
+
+/** Mark `deviceId`'s live store entry as hydrated from project truth. */
+export function markBacteriaPatchHydrated(deviceId: string): void {
+    hydratedProjectDevices.add(deviceId);
+}
+
 export function getBacteriaState(deviceId: string): BacteriaState {
     return bacteriaStore.value?.[deviceId] ?? { ...DEFAULT_BACTERIA_STATE, patch: { ...DEFAULT_PATCH } };
 }

@@ -1,12 +1,11 @@
+import { BACTERIA_DEVICE_STATE_VERSION } from './BacteriaModAssignmentsState';
 import { type BacteriaSnapshot } from './BacteriaPatch';
 
 /**
- * Wire version of the Bacteria XY-morph snapshots chunk. **Never renamed,
- * never reused.** Bump this only when the payload shape changes in a way an
- * older reader would misread; a reader that does not recognise the version
- * treats the chunk as absent rather than guessing at the fields.
+ * Wire version of the Bacteria XY-morph snapshots chunk, aliasing the shared
+ * Bacteria `deviceState` envelope version. **Never renamed, never reused.**
  */
-export const BACTERIA_SNAPSHOTS_STATE_VERSION = 1;
+export const BACTERIA_SNAPSHOTS_STATE_VERSION = BACTERIA_DEVICE_STATE_VERSION;
 
 export type BacteriaSnapshotsStateValue =
     string | number | boolean | null | BacteriaSnapshotsStateValue[] | { [key: string]: BacteriaSnapshotsStateValue };
@@ -62,7 +61,7 @@ export function toBacteriaSnapshotsState(
     existingData?: Record<string, BacteriaSnapshotsStateValue>
 ): BacteriaSnapshotsStateChunk {
     return {
-        version: BACTERIA_SNAPSHOTS_STATE_VERSION,
+        version: BACTERIA_DEVICE_STATE_VERSION,
         data: {
             ...existingData,
             snapshots: encodeBacteriaSnapshotsData(snapshots),
@@ -120,7 +119,7 @@ export function snapshotsEqual(a: readonly BacteriaSnapshot[], b: readonly Bacte
  * corner `{ id, name: id, paramValues: {} }`.
  */
 export function fromBacteriaSnapshotsState(chunk: unknown): BacteriaSnapshot[] | null {
-    if (!isRecord(chunk) || chunk.version !== BACTERIA_SNAPSHOTS_STATE_VERSION) {
+    if (!isRecord(chunk) || chunk.version !== BACTERIA_DEVICE_STATE_VERSION) {
         return null;
     }
     if (!isRecord(chunk.data) || !Array.isArray(chunk.data.snapshots)) {

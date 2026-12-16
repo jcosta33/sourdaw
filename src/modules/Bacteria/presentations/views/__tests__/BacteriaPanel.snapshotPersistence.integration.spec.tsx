@@ -96,8 +96,16 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { toBacteriaModAssignmentsState } from '../../../models/BacteriaModAssignmentsState';
-import { type BacteriaModAssignment } from '../../../models/BacteriaPatch';
-import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
+import { type BacteriaModAssignment, type BacteriaSnapshot } from '../../../models/BacteriaPatch';
+import { toBacteriaSnapshotsState } from '../../../models/BacteriaSnapshotsState';
+import {
+    bacteriaStore,
+    getBacteriaState,
+    setBacteriaUiLevel,
+    updateBacteriaMeters,
+} from '../../../stores/bacteriaStore';
+import { applyBacteriaMorphWithAudio } from '../../../useCases/bacteriaParamBridge/applyBacteriaMorph';
+import { captureBacteriaSnapshot } from '../../../useCases/bacteriaParamBridge/captureBacteriaSnapshot';
 import { paramBatcher } from '../../../useCases/bacteriaParamBridge/helpers';
 import { selectBacteriaFactoryPreset } from '../../../useCases/bacteriaParamBridge/selectBacteriaFactoryPreset';
 import { setBacteriaBandParamWithAudio } from '../../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
@@ -391,6 +399,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
         for (const corner of CORNERS) {
             expectCaptureUnpopulated(container, corner);
         }
+        expect(getBacteriaState(DEVICE).patch.mix).toBe(0.65);
         expect(getBacteriaState(DEVICE).patch.snapshots).toEqual([
             { id: 'A', name: 'A', paramValues: {} },
             { id: 'B', name: 'B', paramValues: {} },
@@ -434,5 +443,91 @@ describe('Bacteria snapshot persistence round-trip', () => {
         expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual(capturedSnapshots);
         expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
         expectCapturePopulated(container, 'A');
+    });
+
+    it('captures current project parameter values on first sight without a mounted panel or prior param edits', async () => {
+        seedBacteriaTrack([device(DEVICE, { mix: 0.35 }), device(SENTINEL, { mix: 0.42 })]);
+        expect(bacteriaStore.value).toEqual({});
+
+        captureBacteriaSnapshot(DEVICE, 0);
+
+        await waitFor(() => {
+            expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual([
+                expect.objectContaining({
+                    id: 'A',
+                    name: 'A',
+                    paramValues: expect.objectContaining({ mix: 0.35 }),
+                }),
+                { id: 'B', name: 'B', paramValues: {} },
+                { id: 'C', name: 'C', paramValues: {} },
+                { id: 'D', name: 'D', paramValues: {} },
+            ]);
+        });
+    });
+
+    it('hydrates saved snapshots before morphing when pre-mount meters and UI level populated bacteriaStore first', () => {
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.2, band0_drive: 10 } },
+            { id: 'B', name: 'B', paramValues: { mix: 0.8, band0_drive: 90 } },
+            { id: 'C', name: 'C', paramValues: { mix: 0.4, band0_drive: 20 } },
+            { id: 'D', name: 'D', paramValues: { mix: 0.8, band0_drive: 80 } },
+        ];
+        seedBacteriaTrack([
+            device(DEVICE, { mix: 0.5, band0_drive: 25 }, toBacteriaSnapshotsState(savedSnapshots)),
+            device(SENTINEL, { mix: 0.42 }),
+        ]);
+        expect(bacteriaStore.value).toEqual({});
+
+        updateBacteriaMeters(DEVICE, -18, -18);
+        setBacteriaUiLevel(DEVICE, 2);
+        expect(DEVICE in (bacteriaStore.value ?? {})).toBe(true);
+
+        scalar.mockClear();
+        persistSpy.mockClear();
+
+        applyBacteriaMorphWithAudio(DEVICE, 0.5, 0.5);
+        flushRaf();
+
+        const mixCall = scalar.mock.calls.find(([t, d, key]) => t === TRACK && d === DEVICE && key === 'mix');
+        const driveCall = scalar.mock.calls.find(([t, d, key]) => t === TRACK && d === DEVICE && key === 'band0_drive');
+        expect(mixCall?.[3]).toBeCloseTo(0.55, 6);
+        expect(driveCall?.[3]).toBeCloseTo(50, 6);
+
+        const persistedMix = persistSpy.mock.calls.find(([d, key]) => d === DEVICE && key === 'mix');
+        const persistedDrive = persistSpy.mock.calls.find(([d, key]) => d === DEVICE && key === 'band0_drive');
+        expect(persistedMix?.[2]).toBeCloseTo(0.55, 6);
+        expect(persistedDrive?.[2]).toBeCloseTo(50, 6);
+    });
+
+    it('hydrates saved snapshots before capturing corner A when pre-mount UI level populated bacteriaStore first', async () => {
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.1, band0_drive: 5 } },
+            { id: 'B', name: 'B', paramValues: { mix: 0.9, band0_drive: 90 } },
+            { id: 'C', name: 'C', paramValues: { mix: 0.3, band0_drive: 30 } },
+            { id: 'D', name: 'D', paramValues: { mix: 0.7, band0_drive: 70 } },
+        ];
+        seedBacteriaTrack([
+            device(DEVICE, { mix: 0.42, band0_drive: 33 }, toBacteriaSnapshotsState(savedSnapshots)),
+            device(SENTINEL, { mix: 0.42 }),
+        ]);
+        expect(bacteriaStore.value).toEqual({});
+
+        setBacteriaUiLevel(DEVICE, 2);
+        expect(DEVICE in (bacteriaStore.value ?? {})).toBe(true);
+
+        captureBacteriaSnapshot(DEVICE, 0);
+
+        await waitFor(() => {
+            expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual([
+                expect.objectContaining({
+                    id: 'A',
+                    name: 'A',
+                    paramValues: expect.objectContaining({ mix: 0.42, band0_drive: 33 }),
+                }),
+                savedSnapshots[1],
+                savedSnapshots[2],
+                savedSnapshots[3],
+            ]);
+        });
     });
 });

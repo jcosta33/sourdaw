@@ -49,6 +49,35 @@ function resolveWriteFlags(
     };
 }
 
+function dispatchCommit(input: {
+    deviceId: string;
+    episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>;
+    flags: { writeModAssignments: boolean; writeSnapshots: boolean };
+    editedModDevices: Set<string>;
+    editedSnapshotDevices: Set<string>;
+}): void {
+    const { deviceId, episodes, flags, editedModDevices, editedSnapshotDevices } = input;
+    void Promise.resolve(commitBacteriaDeviceState(deviceId, episodes, flags)).then(
+        (outcome) => {
+            if (outcome !== 'committed') {
+                return undefined;
+            }
+            const latest = bacteriaStore.value?.[deviceId];
+            if (
+                flags.writeModAssignments &&
+                (!latest || isBacteriaModAssignmentsDocumented(deviceId, latest.patch.modAssignments))
+            ) {
+                editedModDevices.delete(deviceId);
+            }
+            if (flags.writeSnapshots && (!latest || isBacteriaSnapshotsDocumented(deviceId, latest.patch.snapshots))) {
+                editedSnapshotDevices.delete(deviceId);
+            }
+            return undefined;
+        },
+        () => undefined
+    );
+}
+
 /**
  * Mirror every Bacteria modulation-routing and morph-snapshot edit into project truth.
  *
@@ -85,20 +114,15 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
             if (!state) {
                 return;
             }
-            const { writeModAssignments, writeSnapshots } = resolveWriteFlags(
-                deviceId,
-                state,
-                editedModDevices,
-                editedSnapshotDevices
-            );
-            if (!writeModAssignments) {
+            const flags = resolveWriteFlags(deviceId, state, editedModDevices, editedSnapshotDevices);
+            if (!flags.writeModAssignments) {
                 editedModDevices.delete(deviceId);
             }
-            if (!writeSnapshots) {
+            if (!flags.writeSnapshots) {
                 editedSnapshotDevices.delete(deviceId);
             }
-            if (writeModAssignments || writeSnapshots) {
-                commitBacteriaDeviceState(deviceId, episodes, { writeModAssignments, writeSnapshots });
+            if (flags.writeModAssignments || flags.writeSnapshots) {
+                dispatchCommit({ deviceId, episodes, flags, editedModDevices, editedSnapshotDevices });
             }
         },
     });
@@ -130,14 +154,9 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
             });
 
             if (shouldWriteMod || shouldWriteSnaps) {
-                const { writeModAssignments, writeSnapshots } = resolveWriteFlags(
-                    deviceId,
-                    state,
-                    editedModDevices,
-                    editedSnapshotDevices
-                );
-                if (writeModAssignments || writeSnapshots) {
-                    commitBacteriaDeviceState(deviceId, episodes, { writeModAssignments, writeSnapshots });
+                const flags = resolveWriteFlags(deviceId, state, editedModDevices, editedSnapshotDevices);
+                if (flags.writeModAssignments || flags.writeSnapshots) {
+                    dispatchCommit({ deviceId, episodes, flags, editedModDevices, editedSnapshotDevices });
                 }
             }
         }

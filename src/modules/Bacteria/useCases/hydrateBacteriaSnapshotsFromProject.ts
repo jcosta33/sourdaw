@@ -1,7 +1,7 @@
-import { trackStore } from '#/modules/Arrangement/stores';
-
 import { type BacteriaSnapshot } from '../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
+
+import { findProjectDeviceState } from './findProjectDeviceState';
 
 /**
  * Read back the XY-morph snapshots project truth holds for a device, or null
@@ -12,21 +12,9 @@ import { fromBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
  * edit for the persistence subscriber watching that store.
  */
 export function hydrateBacteriaSnapshotsFromProject(deviceId: string): BacteriaSnapshot[] | null {
-    const tracks = trackStore.value?.tracks;
-    if (!tracks) {
+    const deviceState = findProjectDeviceState(deviceId);
+    if (!deviceState) {
         return null;
     }
-
-    for (const track of tracks) {
-        for (const device of track.devices) {
-            if (device.id !== deviceId) {
-                continue;
-            }
-            if (!device.deviceState) {
-                return null;
-            }
-            return fromBacteriaSnapshotsState(device.deviceState);
-        }
-    }
-    return null;
+    return fromBacteriaSnapshotsState(deviceState);
 }

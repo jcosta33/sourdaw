@@ -24,5 +24,5 @@ export function commitBacteriaModAssignments(
     deviceId: string,
     episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>
 ): void {
-    commitBacteriaDeviceState(deviceId, episodes, { writeModAssignments: true, writeSnapshots: false });
+    void commitBacteriaDeviceState(deviceId, episodes, { writeModAssignments: true, writeSnapshots: false });
 }

@@ -14,7 +14,7 @@ import {
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState, snapshotsEqual } from '../models/BacteriaSnapshotsState';
-import { getBacteriaState, loadBacteriaPatch } from '../stores/bacteriaStore';
+import { bacteriaStore, getBacteriaState, loadBacteriaPatch, markBacteriaPatchHydrated } from '../stores/bacteriaStore';
 
 import { bacteriaFactoryPatchPublication } from './bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import {
@@ -296,6 +296,9 @@ export function hydrateBacteriaPatchFromProject(deviceId: string, factory?: Fact
     const { patch, routingChanged } = projectDevicePatch(current, device, factory);
     if (patch !== current) {
         loadBacteriaPatch(deviceId, patch);
+        markBacteriaPatchHydrated(deviceId);
+    } else if (deviceId in (bacteriaStore.value ?? {})) {
+        markBacteriaPatchHydrated(deviceId);
     }
     if (routingChanged) {
         pushBacteriaModAssignmentsToEngine(deviceId, patch.modAssignments);

@@ -37,7 +37,12 @@ describe('BacteriaSnapshotsState codec', () => {
         expect(chunk.data).toMatchObject({
             modAssignments: [{ sourceId: 'macro1', targetParam: 'mix', amount: 0.25, bipolar: false }],
             exportMetadata: { label: 'Guitar' },
-            snapshots: encodeBacteriaSnapshotsData(makeCorners()),
+            snapshots: [
+                { id: 'A', name: 'Dry', paramValues: { mix: 0.1, band0_drive: 15 } },
+                { id: 'B', name: 'Crunch', paramValues: { mix: 0.9, band0_drive: 85 } },
+                { id: 'C', name: 'Wash', paramValues: { mix: 0.4, band0_drive: 30 } },
+                { id: 'D', name: 'Chaos', paramValues: { mix: 1, band0_drive: 100 } },
+            ],
         });
     });
 
@@ -118,5 +123,56 @@ describe('BacteriaSnapshotsState codec', () => {
         expect(snapshotsEqual(a, b)).toBe(true);
         expect(snapshotsEqual(a, differentValue)).toBe(false);
         expect(snapshotsEqual(a, extraKey)).toBe(false);
+    });
+
+    it('strips non-finite numbers, non-numbers, and prototype-polluting keys in encodeBacteriaSnapshotsData and toBacteriaSnapshotsState', () => {
+        const parsed: unknown = JSON.parse(
+            '{"mix": 0.35, "band0_drive": 42, "__proto__": 99, "constructor": 1, "prototype": 2, "badString": "nope"}'
+        );
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+            throw new Error('Expected JSON object');
+        }
+        const dirtyParams: Record<string, number> = {};
+        for (const key of Object.keys(parsed)) {
+            const descriptor = Object.getOwnPropertyDescriptor(parsed, key);
+            if (descriptor) {
+                Object.defineProperty(dirtyParams, key, descriptor);
+            }
+        }
+        Reflect.set(dirtyParams, 'nanValue', Number.NaN);
+        Reflect.set(dirtyParams, 'posInf', Number.POSITIVE_INFINITY);
+        Reflect.set(dirtyParams, 'negInf', Number.NEGATIVE_INFINITY);
+
+        const input: BacteriaSnapshot[] = [
+            { id: 'A', name: 'Alpha', paramValues: dirtyParams },
+            ...DEFAULT_PATCH.snapshots.slice(1),
+        ];
+
+        const encoded = encodeBacteriaSnapshotsData(input);
+        const chunk = toBacteriaSnapshotsState(input);
+        const expectedCorners = [
+            { id: 'A', name: 'Alpha', paramValues: { mix: 0.35, band0_drive: 42 } },
+            { id: 'B', name: 'B', paramValues: {} },
+            { id: 'C', name: 'C', paramValues: {} },
+            { id: 'D', name: 'D', paramValues: {} },
+        ];
+
+        expect(encoded).toEqual(expectedCorners);
+        expect(chunk).toEqual({
+            version: BACTERIA_SNAPSHOTS_STATE_VERSION,
+            data: { snapshots: expectedCorners },
+        });
+        const firstEncoded = encoded[0];
+        if (typeof firstEncoded !== 'object' || firstEncoded === null || Array.isArray(firstEncoded)) {
+            throw new Error('Expected encoded snapshot object');
+        }
+        const firstParamValues = firstEncoded.paramValues;
+        if (typeof firstParamValues !== 'object' || firstParamValues === null || Array.isArray(firstParamValues)) {
+            throw new Error('Expected encoded paramValues object');
+        }
+        expect(Object.keys(firstParamValues)).toEqual(['mix', 'band0_drive']);
+        expect(Object.hasOwn(firstParamValues, '__proto__')).toBe(false);
+        expect(Object.hasOwn(firstParamValues, 'constructor')).toBe(false);
+        expect(Object.hasOwn(firstParamValues, 'prototype')).toBe(false);
     });
 });

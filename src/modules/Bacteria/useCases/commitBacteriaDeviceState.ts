@@ -1,34 +1,30 @@
-import { type DeviceStateChunk, type DeviceStateValue, trackStore } from '#/modules/Arrangement/stores';
-import { type createUserAppActionRefusalEpisodes } from '#/modules/Command/useCases';
+import { type DeviceStateChunk, type DeviceStateValue } from '#/modules/Arrangement/stores';
+import { type createUserAppActionRefusalEpisodes, type UserAppActionOutcome } from '#/modules/Command/useCases';
 
-import { toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
-import { encodeBacteriaSnapshotsData } from '../models/BacteriaSnapshotsState';
+import { BACTERIA_DEVICE_STATE_VERSION, toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
+import { toBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
 import { type BacteriaState, bacteriaStore } from '../stores/bacteriaStore';
+
+import { findProjectDeviceState } from './findProjectDeviceState';
 
 type CommitBacteriaDeviceStateOptions = {
     writeModAssignments: boolean;
     writeSnapshots: boolean;
 };
 
-function buildDeviceStateData(
+function buildDeviceStateChunk(
     prior: DeviceStateChunk | undefined,
     state: BacteriaState,
     options: CommitBacteriaDeviceStateOptions
-): Record<string, DeviceStateValue> {
-    const updates: Record<string, DeviceStateValue> = {};
+): DeviceStateChunk {
+    let data: Record<string, DeviceStateValue> = prior?.version === BACTERIA_DEVICE_STATE_VERSION ? prior.data : {};
     if (options.writeModAssignments) {
-        const encodedModAssignments = toBacteriaModAssignmentsState(state.patch.modAssignments).data.modAssignments;
-        if (encodedModAssignments !== undefined) {
-            updates.modAssignments = encodedModAssignments;
-        }
+        data = toBacteriaModAssignmentsState(state.patch.modAssignments, data).data;
     }
     if (options.writeSnapshots) {
-        updates.snapshots = encodeBacteriaSnapshotsData(state.patch.snapshots);
+        data = toBacteriaSnapshotsState(state.patch.snapshots, data).data;
     }
-    if (prior?.version === 1) {
-        return { ...prior.data, ...updates };
-    }
-    return updates;
+    return { version: BACTERIA_DEVICE_STATE_VERSION, data };
 }
 
 /**
@@ -41,22 +37,19 @@ export function commitBacteriaDeviceState(
     deviceId: string,
     episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>,
     options: CommitBacteriaDeviceStateOptions
-): void {
+): Promise<UserAppActionOutcome> {
     const state = bacteriaStore.value?.[deviceId];
     if (!state || (!options.writeModAssignments && !options.writeSnapshots)) {
-        return;
+        return Promise.resolve('skipped');
     }
 
-    const device = trackStore.value?.tracks
-        .flatMap((track) => track.devices)
-        .find((candidate) => candidate.id === deviceId);
-    const data = buildDeviceStateData(device?.deviceState, state, options);
+    const chunk = buildDeviceStateChunk(findProjectDeviceState(deviceId), state, options);
 
-    void episodes.execute(
+    return episodes.execute(
         deviceId,
         {
             type: 'setDeviceState',
-            payload: { deviceId, state: { version: 1, data } },
+            payload: { deviceId, state: chunk },
         },
         { skipMacroRecording: true }
     );
