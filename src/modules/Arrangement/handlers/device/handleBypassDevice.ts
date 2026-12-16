@@ -12,6 +12,16 @@ function findDevice(deviceId: string) {
 
 export const handleBypassDevice = createHandler<'bypassDevice'>({
     canReportConflict: true,
+    validateSessionEntry: ({ action, inverseAction, redoAction }) =>
+        action.type === 'bypassDevice' &&
+        inverseAction?.type === 'bypassDevice' &&
+        redoAction?.type === 'bypassDevice' &&
+        inverseAction.payload.deviceId === action.payload.deviceId &&
+        redoAction.payload.deviceId === action.payload.deviceId &&
+        inverseAction.payload.expectedBypassed === action.payload.bypassed &&
+        redoAction.payload.bypassed === action.payload.bypassed &&
+        typeof redoAction.payload.expectedBypassed === 'boolean' &&
+        inverseAction.payload.bypassed === redoAction.payload.expectedBypassed,
     execute: (alpha) => {
         if (alpha.payload.expectedBypassed !== undefined) {
             const device = findDevice(alpha.payload.deviceId);

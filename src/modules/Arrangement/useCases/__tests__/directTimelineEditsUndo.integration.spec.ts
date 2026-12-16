@@ -23,6 +23,7 @@ import { clearHandlerRegistry, macroStore, undoStore } from '#/modules/Command/s
 import {
     clearUndoHistory,
     executeAppAction,
+    getExecutableCommandRegistration,
     redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
@@ -264,8 +265,9 @@ describe('direct timeline and mixer edits and Undo', () => {
                                 type: 'audio',
                                 startBeat: 0,
                                 endBeat: 8,
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
                                 gain: 1,
-                                pan: 0,
                                 muted: false,
                                 locked: false,
                                 color: '#4488ff',
@@ -326,5 +328,57 @@ describe('direct timeline and mixer edits and Undo', () => {
         expect(undoStore.value?.future).toHaveLength(1);
         expect(notifications.at(-1)?.message).toContain('Cannot redo');
         expect(gainEnvelopeStore.value?.envelopes['clip-vox']).toBeUndefined();
+    });
+
+    it('drops legacy unguarded bypassDevice, addDevice, and gain-envelope session entries on hydration', () => {
+        const legacyBypass = {
+            id: 'legacy-bypass',
+            kind: 'action',
+            label: 'Bypass device',
+            timestamp: 1,
+            source: 'manual',
+            action: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: true } },
+            inverseAction: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: false } },
+            actionOperationVersion: getExecutableCommandRegistration('bypassDevice').operationVersion,
+            inverseActionOperationVersion: getExecutableCommandRegistration('bypassDevice').operationVersion,
+        };
+        const legacyAdd = {
+            id: 'legacy-add',
+            kind: 'action',
+            label: 'Add EQ',
+            timestamp: 2,
+            source: 'manual',
+            action: { type: 'addDevice', payload: { trackId: 't-drums', deviceType: 'builtin-eq', deviceId: 'd2' } },
+            inverseAction: { type: 'removeDevice', payload: { deviceId: 'd2' } },
+            actionOperationVersion: getExecutableCommandRegistration('addDevice').operationVersion,
+            inverseActionOperationVersion: getExecutableCommandRegistration('removeDevice').operationVersion,
+        };
+        const legacyToggleEnvelope = {
+            id: 'legacy-toggle-env',
+            kind: 'action',
+            label: 'Toggle gain envelope',
+            timestamp: 3,
+            source: 'manual',
+            action: { type: 'toggleClipGainEnvelope', payload: { clipId: 'clip-vox' } },
+            inverseAction: { type: 'toggleClipGainEnvelope', payload: { clipId: 'clip-vox' } },
+            actionOperationVersion: getExecutableCommandRegistration('toggleClipGainEnvelope').operationVersion,
+            inverseActionOperationVersion: getExecutableCommandRegistration('toggleClipGainEnvelope').operationVersion,
+        };
+
+        sessionStorage.setItem(
+            'sourdaw-undo-session',
+            JSON.stringify({
+                past: [legacyBypass, legacyToggleEnvelope],
+                future: [legacyBypass, legacyAdd],
+            })
+        );
+        clearHandlerRegistry();
+        undoStore.set({ past: [], future: [] });
+
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+
+        expect(undoStore.value?.past).toEqual([]);
+        expect(undoStore.value?.future).toEqual([]);
+        sessionStorage.removeItem('sourdaw-undo-session');
     });
 });

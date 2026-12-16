@@ -248,8 +248,8 @@ describe('handleRemoveDevice', () => {
                     expectedFrozen: false,
                 },
             });
-            if (!desc.redoAction) {
-                throw new Error('Expected guarded redoAction');
+            if (desc.redoAction?.type !== 'removeDevice') {
+                throw new Error('Expected guarded removeDevice redoAction');
             }
 
             // Redo conflicts when collaborator froze track, changed chain, or removed target

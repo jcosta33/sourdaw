@@ -137,15 +137,17 @@ describe('handleBypassDevice', () => {
             type: 'bypassDevice',
             payload: { deviceId: 'd1', bypassed: true },
         });
-        expect(desc.inverseAction).toBeTruthy();
+        if (desc.inverseAction?.type !== 'bypassDevice') {
+            throw new Error('Expected bypassDevice inverseAction');
+        }
 
         // Collaborator flips d1 back to bypassed: false (or changes it) before undo runs.
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [{ id: 't1', devices: [{ id: 'd1', bypassed: false }] }],
         });
 
-        expect(handleBypassDevice.isNoop?.(desc.inverseAction!)).toBe(false);
-        const result = handleBypassDevice.execute(desc.inverseAction!);
+        expect(handleBypassDevice.isNoop?.(desc.inverseAction)).toBe(false);
+        const result = handleBypassDevice.execute(desc.inverseAction);
         expect(result).toEqual({ status: 'conflict' });
         expect(mocks.bypassDevice).not.toHaveBeenCalled();
     });
@@ -158,12 +160,15 @@ describe('handleBypassDevice', () => {
             type: 'bypassDevice',
             payload: { deviceId: 'd1', bypassed: true },
         });
+        if (desc.inverseAction?.type !== 'bypassDevice') {
+            throw new Error('Expected bypassDevice inverseAction');
+        }
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [{ id: 't1', devices: [] }],
         });
 
-        expect(handleBypassDevice.isNoop?.(desc.inverseAction!)).toBe(false);
-        expect(handleBypassDevice.execute(desc.inverseAction!)).toEqual({ status: 'conflict' });
+        expect(handleBypassDevice.isNoop?.(desc.inverseAction)).toBe(false);
+        expect(handleBypassDevice.execute(desc.inverseAction)).toEqual({ status: 'conflict' });
         expect(mocks.bypassDevice).not.toHaveBeenCalled();
     });
 
@@ -179,5 +184,43 @@ describe('handleBypassDevice', () => {
         });
 
         expect(result).toEqual({ status: 'conflict' });
+    });
+
+    it('rejects unguarded pre-PR session entries and accepts guarded bypassDevice session entries', () => {
+        expect(handleBypassDevice.validateSessionEntry).toBeDefined();
+
+        // Pre-PR unguarded persisted entry: inverse lacks expectedBypassed, redoAction undefined
+        expect(
+            handleBypassDevice.validateSessionEntry?.({
+                action: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: true } },
+                inverseAction: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: false } },
+            })
+        ).toBe(false);
+
+        // Guarded entry produced by describe()
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', devices: [{ id: 'd1', bypassed: false }] }],
+        });
+        const action = { type: 'bypassDevice' as const, payload: { deviceId: 'd1', bypassed: true } };
+        const desc = handleBypassDevice.describe(action);
+        expect(
+            handleBypassDevice.validateSessionEntry?.({
+                action,
+                inverseAction: desc.inverseAction,
+                redoAction: desc.redoAction,
+            })
+        ).toBe(true);
+
+        // Mismatched redo expectedBypassed
+        expect(
+            handleBypassDevice.validateSessionEntry?.({
+                action,
+                inverseAction: desc.inverseAction,
+                redoAction: {
+                    type: 'bypassDevice',
+                    payload: { deviceId: 'd1', bypassed: true, expectedBypassed: true },
+                },
+            })
+        ).toBe(false);
     });
 });

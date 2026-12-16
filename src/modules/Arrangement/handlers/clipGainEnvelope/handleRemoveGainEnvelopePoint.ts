@@ -5,11 +5,13 @@ import { getEnvelope } from '../../stores/gainEnvelopeStore';
 import { removeGainEnvelopePoint } from '../../useCases/clipGainEnvelope/removeGainEnvelopePoint';
 
 import { preflightGainEnvelopeClip } from './preflightGainEnvelopeClip';
+import { isRemoveGainEnvelopePointSessionEntry } from './validateGainEnvelopeSessionEntry';
 
 const pendingReplacementPointIds = new WeakMap<object, string>();
 
 export const handleRemoveGainEnvelopePoint = createHandler<'removeGainEnvelopePoint'>({
     canReportConflict: true,
+    validateSessionEntry: isRemoveGainEnvelopePointSessionEntry,
     execute: (action) => {
         const preflightFailure = preflightGainEnvelopeClip(
             action.payload.clipId,

@@ -412,4 +412,131 @@ describe('handleSetClipGainEnvelope', () => {
         ).toEqual({ status: 'conflict' });
         expect(toggleClipGainEnvelope).not.toHaveBeenCalled();
     });
+
+    it('rejects unguarded pre-PR gain envelope session entries and accepts newly described guarded entries', () => {
+        expect(handleSetClipGainEnvelope.validateSessionEntry).toBeDefined();
+        expect(handleRemoveGainEnvelopePoint.validateSessionEntry).toBeDefined();
+        expect(handleResetClipGainEnvelope.validateSessionEntry).toBeDefined();
+        expect(handleToggleClipGainEnvelope.validateSessionEntry).toBeDefined();
+        expect(handleAddGainEnvelopePoint.validateSessionEntry).toBeDefined();
+
+        // Pre-PR unguarded entries (no expected* and no redoAction) are rejected
+        expect(
+            handleSetClipGainEnvelope.validateSessionEntry?.({
+                action: { type: 'setClipGainEnvelope', payload: { clipId: 'clip-vox', envelope: null } },
+                inverseAction: {
+                    type: 'setClipGainEnvelope',
+                    payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRemoveGainEnvelopePoint.validateSessionEntry?.({
+                action: { type: 'removeGainEnvelopePoint', payload: { clipId: 'clip-vox', pointId: 'p2' } },
+                inverseAction: {
+                    type: 'setClipGainEnvelope',
+                    payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleResetClipGainEnvelope.validateSessionEntry?.({
+                action: { type: 'resetClipGainEnvelope', payload: { clipId: 'clip-vox' } },
+                inverseAction: {
+                    type: 'setClipGainEnvelope',
+                    payload: { clipId: 'clip-vox', envelope: priorEnvelope },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleToggleClipGainEnvelope.validateSessionEntry?.({
+                action: { type: 'toggleClipGainEnvelope', payload: { clipId: 'clip-vox' } },
+                inverseAction: { type: 'toggleClipGainEnvelope', payload: { clipId: 'clip-vox' } },
+            })
+        ).toBe(false);
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                action: {
+                    type: 'addGainEnvelopePoint',
+                    payload: { clipId: 'clip-vox', beatOffset: 2, gainDb: -3, pointId: 'gep-1' },
+                },
+                inverseAction: { type: 'removeGainEnvelopePoint', payload: { clipId: 'clip-vox', pointId: 'gep-1' } },
+            })
+        ).toBe(false);
+
+        // Guarded entries emitted by describe() are accepted across all 5 handlers
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+
+        const setAction = { type: 'setClipGainEnvelope' as const, payload: { clipId: 'clip-vox', envelope: null } };
+        const setDesc = handleSetClipGainEnvelope.describe(setAction);
+        expect(
+            handleSetClipGainEnvelope.validateSessionEntry?.({
+                action: setAction,
+                inverseAction: setDesc.inverseAction,
+                redoAction: setDesc.redoAction,
+            })
+        ).toBe(true);
+
+        const rmAction = { type: 'removeGainEnvelopePoint' as const, payload: { clipId: 'clip-vox', pointId: 'p2' } };
+        const rmDesc = handleRemoveGainEnvelopePoint.describe(rmAction);
+        expect(
+            handleRemoveGainEnvelopePoint.validateSessionEntry?.({
+                action: rmAction,
+                inverseAction: rmDesc.inverseAction,
+                redoAction: rmDesc.redoAction,
+            })
+        ).toBe(true);
+
+        const resetAction = { type: 'resetClipGainEnvelope' as const, payload: { clipId: 'clip-vox' } };
+        const resetDesc = handleResetClipGainEnvelope.describe(resetAction);
+        expect(
+            handleResetClipGainEnvelope.validateSessionEntry?.({
+                action: resetAction,
+                inverseAction: resetDesc.inverseAction,
+                redoAction: resetDesc.redoAction,
+            })
+        ).toBe(true);
+
+        const toggleAction = { type: 'toggleClipGainEnvelope' as const, payload: { clipId: 'clip-vox' } };
+        const toggleExistingDesc = handleToggleClipGainEnvelope.describe(toggleAction);
+        expect(
+            handleToggleClipGainEnvelope.validateSessionEntry?.({
+                action: toggleAction,
+                inverseAction: toggleExistingDesc.inverseAction,
+                redoAction: toggleExistingDesc.redoAction,
+            })
+        ).toBe(true);
+
+        const addNonEmptyAction = {
+            type: 'addGainEnvelopePoint' as const,
+            payload: { clipId: 'clip-vox', beatOffset: 2, gainDb: -3, pointId: 'gep-1' },
+        };
+        const addNonEmptyDesc = handleAddGainEnvelopePoint.describe(addNonEmptyAction);
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                action: addNonEmptyAction,
+                inverseAction: addNonEmptyDesc.inverseAction,
+                redoAction: addNonEmptyDesc.redoAction,
+            })
+        ).toBe(true);
+
+        mockedGetEnvelope.mockReturnValue(undefined);
+        const toggleCreatedDesc = handleToggleClipGainEnvelope.describe(toggleAction);
+        expect(
+            handleToggleClipGainEnvelope.validateSessionEntry?.({
+                action: toggleAction,
+                inverseAction: toggleCreatedDesc.inverseAction,
+                redoAction: toggleCreatedDesc.redoAction,
+            })
+        ).toBe(true);
+
+        const addCreatedDesc = handleAddGainEnvelopePoint.describe(addNonEmptyAction);
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                action: addNonEmptyAction,
+                inverseAction: addCreatedDesc.inverseAction,
+                redoAction: addCreatedDesc.redoAction,
+            })
+        ).toBe(true);
+    });
 });

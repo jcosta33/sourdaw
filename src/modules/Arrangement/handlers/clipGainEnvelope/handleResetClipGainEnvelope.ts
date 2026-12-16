@@ -4,9 +4,12 @@ import { getEnvelope } from '../../stores/gainEnvelopeStore';
 import { resetClipGainEnvelope } from '../../useCases/clipGainEnvelope/resetClipGainEnvelope';
 import { isMidiClip } from '../isMidiClip';
 
+import { isResetClipGainEnvelopeSessionEntry } from './validateGainEnvelopeSessionEntry';
+
 const pendingDefaultPointIds = new WeakMap<object, string>();
 
 export const handleResetClipGainEnvelope = createHandler<'resetClipGainEnvelope'>({
+    validateSessionEntry: isResetClipGainEnvelopeSessionEntry,
     execute: (action) => {
         if (isMidiClip(action.payload.clipId)) {
             return { status: 'no-write' };

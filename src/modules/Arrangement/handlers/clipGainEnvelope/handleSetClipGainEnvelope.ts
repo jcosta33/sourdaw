@@ -5,6 +5,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type ClipGainEnvelope, getEnvelope, removeEnvelope, setEnvelope } from '../../stores/gainEnvelopeStore';
 
 import { preflightGainEnvelopeClip } from './preflightGainEnvelopeClip';
+import { isSetClipGainEnvelopeSessionEntry } from './validateGainEnvelopeSessionEntry';
 
 type SetClipGainEnvelopeAction = Extract<AppAction, { type: 'setClipGainEnvelope' }>;
 
@@ -28,6 +29,7 @@ function thawEnvelope(snapshot: Exclude<SetClipGainEnvelopeAction['payload']['en
  */
 export const handleSetClipGainEnvelope = createHandler<'setClipGainEnvelope'>({
     canReportConflict: true,
+    validateSessionEntry: isSetClipGainEnvelopeSessionEntry,
     execute: (action) => {
         const preflightFailure = preflightGainEnvelopeClip(
             action.payload.clipId,

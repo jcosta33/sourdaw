@@ -4,11 +4,13 @@ import { getEnvelope } from '../../stores/gainEnvelopeStore';
 import { toggleClipGainEnvelope } from '../../useCases/clipGainEnvelope/toggleClipGainEnvelope';
 
 import { preflightGainEnvelopeClip } from './preflightGainEnvelopeClip';
+import { isToggleClipGainEnvelopeSessionEntry } from './validateGainEnvelopeSessionEntry';
 
 const pendingDefaultPointIds = new WeakMap<object, string>();
 
 export const handleToggleClipGainEnvelope = createHandler<'toggleClipGainEnvelope'>({
     canReportConflict: true,
+    validateSessionEntry: isToggleClipGainEnvelopeSessionEntry,
     execute: (action) => {
         const preflightFailure = preflightGainEnvelopeClip(
             action.payload.clipId,

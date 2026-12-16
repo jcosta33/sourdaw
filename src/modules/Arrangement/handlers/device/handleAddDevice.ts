@@ -1,7 +1,7 @@
 import { hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerSessionActionEntry, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
@@ -188,8 +188,55 @@ function describeAddDeviceRedoAction(
     return { type: 'addDevice', payload: redoPayload };
 }
 
+function isAddDeviceInverseConsistent(
+    action: AddDeviceAction,
+    inverseAction: HandlerSessionActionEntry['inverseAction']
+): inverseAction is Extract<AppAction, { type: 'removeDevice' }> {
+    if (inverseAction?.type !== 'removeDevice') {
+        return false;
+    }
+    const deviceId = inverseAction.payload.deviceId;
+    return (
+        deviceId.length > 0 &&
+        (action.payload.deviceId === undefined || action.payload.deviceId === deviceId) &&
+        inverseAction.payload.expectedTrackId === action.payload.trackId &&
+        Array.isArray(inverseAction.payload.expectedDeviceIds) &&
+        inverseAction.payload.expectedDeviceIds.includes(deviceId) &&
+        (inverseAction.payload.expectedFrozen === undefined ||
+            typeof inverseAction.payload.expectedFrozen === 'boolean')
+    );
+}
+
+function isAddDeviceRedoConsistent(
+    action: AddDeviceAction,
+    inverseAction: Extract<AppAction, { type: 'removeDevice' }>,
+    redoAction: HandlerSessionActionEntry['redoAction']
+): boolean {
+    if (redoAction?.type !== 'addDevice') {
+        return false;
+    }
+    const redo = redoAction.payload;
+    return (
+        redo.trackId === action.payload.trackId &&
+        redo.deviceType === action.payload.deviceType &&
+        redo.deviceId === inverseAction.payload.deviceId &&
+        redo.afterDeviceId === action.payload.afterDeviceId &&
+        Array.isArray(redo.expectedDeviceIds) &&
+        redo.expectedDeviceIds.length === (inverseAction.payload.expectedDeviceIds?.length ?? 0) - 1 &&
+        inverseAction.payload.expectedFrozen === redo.expectedFrozen
+    );
+}
+
+function isAddDeviceSessionEntry({ action, inverseAction, redoAction }: HandlerSessionActionEntry): boolean {
+    if (action.type !== 'addDevice' || !isAddDeviceInverseConsistent(action, inverseAction)) {
+        return false;
+    }
+    return isAddDeviceRedoConsistent(action, inverseAction, redoAction);
+}
+
 export const handleAddDevice = createHandler<'addDevice'>({
     canReportConflict: true,
+    validateSessionEntry: isAddDeviceSessionEntry,
     materializeCommandArguments: (action, context) => {
         if (context?.undoEntryId !== undefined) {
             return;

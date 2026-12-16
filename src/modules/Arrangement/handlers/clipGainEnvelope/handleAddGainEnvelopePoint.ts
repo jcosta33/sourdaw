@@ -5,6 +5,8 @@ import { getEnvelope } from '../../stores/gainEnvelopeStore';
 import { addGainEnvelopePoint } from '../../useCases/clipGainEnvelope/addGainEnvelopePoint';
 import { isMidiClip } from '../isMidiClip';
 
+import { isAddGainEnvelopePointSessionEntry } from './validateGainEnvelopeSessionEntry';
+
 type AddGainEnvelopePointAction = Extract<AppAction, { type: 'addGainEnvelopePoint' }>;
 
 const pendingDefaultPointIds = new WeakMap<object, string>();
@@ -36,6 +38,7 @@ function insertGainEnvelopePoint(
 }
 
 export const handleAddGainEnvelopePoint = createHandler<'addGainEnvelopePoint'>({
+    validateSessionEntry: isAddGainEnvelopePointSessionEntry,
     execute: (action) => {
         if (isMidiClip(action.payload.clipId)) {
             return { status: 'no-write' };

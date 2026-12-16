@@ -661,8 +661,8 @@ describe('handleAddDevice', () => {
                 expectedFrozen: false,
             },
         });
-        if (!desc.redoAction) {
-            throw new Error('Expected guarded redoAction');
+        if (desc.redoAction?.type !== 'addDevice') {
+            throw new Error('Expected guarded addDevice redoAction');
         }
 
         // Collaborator freezes the track or alters the device chain before redo
@@ -738,5 +738,74 @@ describe('handleAddDevice', () => {
                 },
             })
         ).toEqual({ status: 'conflict' });
+    });
+
+    it('rejects unguarded pre-PR addDevice session entries and accepts guarded ones', () => {
+        expect(handleAddDevice.validateSessionEntry).toBeDefined();
+
+        // Pre-PR unguarded persisted entry: no expectedDeviceIds / expectedFrozen / redoAction
+        expect(
+            handleAddDevice.validateSessionEntry?.({
+                action: {
+                    type: 'addDevice',
+                    payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+                },
+                inverseAction: {
+                    type: 'removeDevice',
+                    payload: { deviceId: 'd-new' },
+                },
+            })
+        ).toBe(false);
+
+        // Guarded entry produced by describe() + execute()
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        };
+        const desc = handleAddDevice.describe(action);
+        mocks.writeDeviceToProject.mockReturnValue({
+            id: 'd-new',
+            type: 'builtin-eq',
+            name: 'EQ',
+            bypassed: false,
+            parameterValues: {},
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    frozen: false,
+                    devices: [{ id: 'd-existing' }, { id: 'd-new' }],
+                },
+            ],
+        });
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+
+        expect(
+            handleAddDevice.validateSessionEntry?.({
+                action,
+                inverseAction: desc.inverseAction,
+                redoAction: desc.redoAction,
+            })
+        ).toBe(true);
+
+        // Mismatched expectedFrozen between inverse and redo
+        if (desc.redoAction?.type !== 'addDevice') {
+            throw new Error('Expected guarded addDevice redoAction');
+        }
+        expect(
+            handleAddDevice.validateSessionEntry?.({
+                action,
+                inverseAction: desc.inverseAction,
+                redoAction: {
+                    ...desc.redoAction,
+                    payload: { ...desc.redoAction.payload, expectedFrozen: true },
+                },
+            })
+        ).toBe(false);
     });
 });
