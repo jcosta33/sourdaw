@@ -129,9 +129,13 @@ export async function waitForLivePluginOnTrack(
     while (!isCancelled() && Date.now() < deadline) {
         const title = await readTitle();
         const elapsedMs = Date.now() - startedAt;
-        if (isCancelled() || elapsedMs >= timeoutMs) break;
+        if (isCancelled() || elapsedMs >= timeoutMs) {
+            break;
+        }
         recordSample({ title, elapsedMs });
-        if (hasLivePluginOnTrack(title)) return;
+        if (hasLivePluginOnTrack(title)) {
+            return;
+        }
         await sleep(250);
     }
     throw new Error('the plugin never went live on a track');

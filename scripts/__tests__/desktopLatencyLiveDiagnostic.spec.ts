@@ -3,7 +3,10 @@ import { confirmPluginLive } from '../desktopLatencyConnect.ts';
 
 const live = 'Engine: ready device instances: 1, audio track strips: 1';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+});
 
 describe('packaged plugin live diagnostic', () => {
     it('reports the last completed sample when the outer step expires', async () => {
@@ -20,29 +23,29 @@ describe('packaged plugin live diagnostic', () => {
 
     it('reports no sample and ignores a late live result', async () => {
         vi.useFakeTimers();
-        let resolve!: (title: string) => void;
+        let resolveTitle!: (title: string) => void;
         const evaluate = vi.fn(
             () =>
-                new Promise<string>((done) => {
-                    resolve = done;
+                new Promise<string>((resolve) => {
+                    resolveTitle = resolve;
                 })
         );
         const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
         expect(error.message).toContain('no completed engine title sample');
-        resolve(live);
+        resolveTitle(live);
         await vi.runAllTimersAsync();
         expect(evaluate).toHaveBeenCalledTimes(1);
     });
 
     it('retains the last sample when an in-flight read resolves after expiry', async () => {
         vi.useFakeTimers();
-        let resolve!: (title: string) => void;
+        let resolveTitle!: (title: string) => void;
         const evaluate = vi.fn().mockImplementation(() =>
             evaluate.mock.calls.length === 60
-                ? new Promise<string>((done) => {
-                      resolve = done;
+                ? new Promise<string>((resolve) => {
+                      resolveTitle = resolve;
                   })
                 : Promise.resolve('waiting')
         );
@@ -50,7 +53,7 @@ describe('packaged plugin live diagnostic', () => {
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
         expect(error.message).toContain('engine title "waiting" at 14500 ms');
-        resolve(live);
+        resolveTitle(live);
         await vi.runAllTimersAsync();
         expect(evaluate).toHaveBeenCalledTimes(60);
     });
@@ -67,7 +70,6 @@ describe('packaged plugin live diagnostic', () => {
         expect(error.message).toContain('engine title "waiting" at 14750 ms');
         await vi.runAllTimersAsync();
         expect(evaluate).toHaveBeenCalledTimes(60);
-        vi.restoreAllMocks();
     });
 
     it('passes immediately for an in-window live title', async () => {
