@@ -1,5 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getSynthParamsForTrack } from '#/modules/Arrangement/useCases';
 import {
     applyNoteExpression,
@@ -95,6 +95,19 @@ import type { LiveYeastNote } from './processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from './schedulerCancellation';
 
 type NoteReceivingInstrumentKind = NonNullable<ReturnType<typeof classifyNoteReceivingDevice>>;
+
+function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
+    return new Set(
+        tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
+    );
+}
+
+function shouldWithholdTrackMidi(track: Track, busTrackIds: ReadonlySet<string>): boolean {
+    if (track.disabled) {
+        return true;
+    }
+    return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+}
 
 // A Toaster child's notes go to its parent's kit, whatever else the parent's
 // chain holds; only this parent arm looks for a toaster outside the receiver.
@@ -544,9 +557,7 @@ export async function scheduleMidiNotes(
     // post-fader send dies with the mute and a send to a bus that no longer
     // exists reaches nothing, so both stay skipped, as the audio twin skips
     // them.
-    const busTrackIds = new Set(
-        tracks.filter((candidate) => candidate.kind === 'bus').map((candidate) => candidate.id)
-    );
+    const busTrackIds = collectEnabledBusIds(tracks);
     // The devices a relocating window restored, so the sweep after the tracks
     // lifts only what no track restored.
     const restoredStoredControllerDevices = new Set<string>();
@@ -766,7 +777,7 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
-        if (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId))) {
+        if (shouldWithholdTrackMidi(track, busTrackIds)) {
             noteStoredControllersTrackMuteWithheld(track.id);
             completeTrack();
             continue;
