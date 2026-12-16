@@ -19,11 +19,11 @@ import {
     setVcaRuntimeProjectionDependencies,
 } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
-    getExecutableCommandRegistration,
+    getExecutableCommandRegistrations,
     redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
@@ -331,6 +331,9 @@ describe('direct timeline and mixer edits and Undo', () => {
     });
 
     it('drops legacy unguarded bypassDevice, addDevice, and gain-envelope session entries on hydration', () => {
+        const versionOf = (actionType: string): number =>
+            getExecutableCommandRegistrations().find((registration) => registration.actionType === actionType)
+                ?.operationVersion ?? 1;
         const legacyBypass = {
             id: 'legacy-bypass',
             kind: 'action',
@@ -339,8 +342,24 @@ describe('direct timeline and mixer edits and Undo', () => {
             source: 'manual',
             action: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: true } },
             inverseAction: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: false } },
-            actionOperationVersion: getExecutableCommandRegistration('bypassDevice').operationVersion,
-            inverseActionOperationVersion: getExecutableCommandRegistration('bypassDevice').operationVersion,
+            actionOperationVersion: versionOf('bypassDevice'),
+            inverseActionOperationVersion: versionOf('bypassDevice'),
+        };
+        const guardedBypass = {
+            id: 'guarded-bypass',
+            kind: 'action',
+            label: 'Bypass device',
+            timestamp: 4,
+            source: 'manual',
+            action: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: true } },
+            inverseAction: {
+                type: 'bypassDevice',
+                payload: { deviceId: 'd1', bypassed: false, expectedBypassed: true },
+            },
+            redoAction: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: true, expectedBypassed: false } },
+            actionOperationVersion: versionOf('bypassDevice'),
+            inverseActionOperationVersion: versionOf('bypassDevice'),
+            redoActionOperationVersion: versionOf('bypassDevice'),
         };
         const legacyAdd = {
             id: 'legacy-add',
@@ -350,8 +369,8 @@ describe('direct timeline and mixer edits and Undo', () => {
             source: 'manual',
             action: { type: 'addDevice', payload: { trackId: 't-drums', deviceType: 'builtin-eq', deviceId: 'd2' } },
             inverseAction: { type: 'removeDevice', payload: { deviceId: 'd2' } },
-            actionOperationVersion: getExecutableCommandRegistration('addDevice').operationVersion,
-            inverseActionOperationVersion: getExecutableCommandRegistration('removeDevice').operationVersion,
+            actionOperationVersion: versionOf('addDevice'),
+            inverseActionOperationVersion: 1,
         };
         const legacyToggleEnvelope = {
             id: 'legacy-toggle-env',
@@ -361,24 +380,24 @@ describe('direct timeline and mixer edits and Undo', () => {
             source: 'manual',
             action: { type: 'toggleClipGainEnvelope', payload: { clipId: 'clip-vox' } },
             inverseAction: { type: 'toggleClipGainEnvelope', payload: { clipId: 'clip-vox' } },
-            actionOperationVersion: getExecutableCommandRegistration('toggleClipGainEnvelope').operationVersion,
-            inverseActionOperationVersion: getExecutableCommandRegistration('toggleClipGainEnvelope').operationVersion,
+            actionOperationVersion: versionOf('toggleClipGainEnvelope'),
+            inverseActionOperationVersion: versionOf('toggleClipGainEnvelope'),
         };
 
         sessionStorage.setItem(
             'sourdaw-undo-session',
             JSON.stringify({
-                past: [legacyBypass, legacyToggleEnvelope],
+                past: [legacyBypass, legacyToggleEnvelope, guardedBypass],
                 future: [legacyBypass, legacyAdd],
             })
         );
         clearHandlerRegistry();
-        undoStore.set({ past: [], future: [] });
+        undoHistoryStore.set({ past: [], future: [] });
 
         registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
 
-        expect(undoStore.value?.past).toEqual([]);
-        expect(undoStore.value?.future).toEqual([]);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual(['guarded-bypass']);
+        expect(undoHistoryStore.value?.future).toEqual([]);
         sessionStorage.removeItem('sourdaw-undo-session');
     });
 });
