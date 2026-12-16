@@ -1744,6 +1744,7 @@ impl LevainEngine {
     /// entry's delay elapses (audit F14).
     fn fire_deferred_release(&mut self, note: u8, cc1: f32, lookahead: usize) {
         self.auto_divisi.note_off(note);
+        self.fallback.note_off(note);
         self.voice_pool.release_note(note);
         self.legato.note_off(note);
         self.trigger_release_if_available(note, cc1, lookahead);
@@ -3564,6 +3565,95 @@ mod tests {
         assert!(
             is_note_releasing(&engine, 60),
             "the deferred note-off must fire exactly when the value reaches 0"
+        );
+    }
+
+    #[test]
+    fn fallback_sustain_deferred_note_off_releases_on_every_nonzero_to_zero_edge() {
+        for seq in [&[127_u8, 0][..], &[127_u8, 63, 0][..]] {
+            let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.clear_zones();
+            engine.handle_cc(64, seq[0]);
+            engine.note_on(60, 100);
+            render(&mut engine, 1);
+            engine.note_off(60);
+            render(&mut engine, 1);
+
+            for &value in &seq[1..seq.len() - 1] {
+                engine.handle_cc(64, value);
+                render(&mut engine, 1);
+            }
+
+            assert!(
+                engine.fallback.has_started_note(60),
+                "fallback note 60 must remain held before CC64=0 for sequence {seq:?}"
+            );
+            assert!(
+                engine.active_voice_count() > 0,
+                "fallback voice must remain active before CC64=0 for sequence {seq:?}"
+            );
+
+            engine.handle_cc(64, 0);
+            let tail = render(&mut engine, 1600);
+            let final_block = &tail[tail.len() - 128..];
+            assert!(
+                !engine.fallback.has_started_note(60),
+                "fallback note 60 must release after CC64=0 for sequence {seq:?}"
+            );
+            assert_eq!(
+                engine.active_voice_count(),
+                0,
+                "fallback voices must drain to zero after CC64=0 for sequence {seq:?}"
+            );
+            assert_eq!(
+                peak(final_block),
+                0.0,
+                "final block must be silent after fallback release for sequence {seq:?}"
+            );
+        }
+
+        // Multi-note staggered pedal release with intermediate partial pedal step.
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.clear_zones();
+        engine.handle_cc(64, 127);
+        engine.note_on(60, 100);
+        engine.note_on(64, 100);
+        render(&mut engine, 1);
+        engine.note_off(60);
+        engine.note_off(64);
+        render(&mut engine, 1);
+        engine.handle_cc(64, 63);
+        render(&mut engine, 1);
+
+        assert!(
+            engine.fallback.has_started_note(60) && engine.fallback.has_started_note(64),
+            "both fallback notes must remain held before CC64=0"
+        );
+        assert!(
+            engine.active_voice_count() > 0,
+            "fallback voices must remain active before CC64=0"
+        );
+
+        engine.handle_cc(64, 0);
+        let tail = render(&mut engine, 1600);
+        let final_block = &tail[tail.len() - 128..];
+        assert!(
+            !engine.fallback.has_started_note(60),
+            "first staggered fallback note 60 must release after CC64=0"
+        );
+        assert!(
+            !engine.fallback.has_started_note(64),
+            "staggered fallback note 64 must release after CC64=0"
+        );
+        assert_eq!(
+            engine.active_voice_count(),
+            0,
+            "all staggered fallback voices must drain to zero after CC64=0"
+        );
+        assert_eq!(
+            peak(final_block),
+            0.0,
+            "final block must be silent after staggered fallback release"
         );
     }
 
