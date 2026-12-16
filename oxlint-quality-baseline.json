@@ -13992,17 +13992,8 @@
         }
     },
     "src/modules/MIDI/repositories/webMidi/lifecycle/initWebMidi.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 1
         }
     },
     "src/modules/MIDI/repositories/webMidi/messageHandlers.ts": {
