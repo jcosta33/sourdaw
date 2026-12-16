@@ -6,10 +6,10 @@ import { type HandlerMaterializationContext } from '#/utils/handlerContract';
 import { type RestoreTrackPayloadSnapshot } from '../events/arrangementTrackSnapshots';
 import { projectsTakeLaneState } from '../models/ProjectsTakeLaneStateByActionType';
 import { getHeldClips } from '../models/TrackAlternativeClips';
-import { buildRoutingPatchesForRemoval } from '../services/buildRoutingPatchesForRemoval';
 import { readClipSatelliteEntry } from '../stores/clipSatelliteState';
 import { takeLaneStore } from '../stores/takeLaneStore';
 
+import { buildRoutingPatchesForRemoval } from './buildRoutingPatchesForRemoval';
 import { compRegionInterval } from './comping/compRegionInterval';
 import { getTrackStoreState } from './getTrackStoreState';
 

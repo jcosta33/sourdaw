@@ -1,5 +1,7 @@
 import { type AppAction } from '#/utils/handlerContract';
 
+import { readCreatedTrackIdFromAction } from '../readCreatedTrackIdFromAction';
+
 function insertTrackIdAt(trackIds: readonly string[], trackId: string, index?: number): readonly string[] {
     if (trackIds.includes(trackId)) {
         return trackIds;
@@ -21,20 +23,12 @@ function applyTrackIdChange(trackIds: readonly string[], action: AppAction): rea
     if (action.type === 'removeAllTracks') {
         return [];
     }
-    if (action.type === 'addTrack') {
-        return insertTrackIdAt(trackIds, action.payload.id);
-    }
-    if (action.type === 'createBus') {
-        return insertTrackIdAt(trackIds, action.payload.busId);
-    }
-    if (action.type === 'createFolder') {
-        return insertTrackIdAt(trackIds, action.payload.folderTrackId);
-    }
-    if (action.type === 'duplicateTrack') {
-        return insertTrackIdAt(trackIds, action.payload.targetTrackId);
-    }
     if (action.type === 'restoreTrack') {
         return insertTrackIdAt(trackIds, action.payload.trackId, action.payload.trackIndex);
+    }
+    const createdId = readCreatedTrackIdFromAction(action);
+    if (createdId !== undefined) {
+        return insertTrackIdAt(trackIds, createdId);
     }
     return trackIds;
 }

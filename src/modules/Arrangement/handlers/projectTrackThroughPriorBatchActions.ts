@@ -5,30 +5,11 @@ import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterR
 import { type Track } from '../stores/trackStore';
 import { getPlatformPlugins } from '../useCases/getPlatformPlugins';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
+import { readCreatedTrackIdFromAction } from '../useCases/readCreatedTrackIdFromAction';
 
 import { projectTrackAction } from './projectTrackAction';
 
 type TrackResolver = (prefixContext: HandlerValidationContext, trackId: string) => Track | null;
-
-/** Returns the track id created or restored by an action when it introduces a track to the batch. */
-export function collectCandidateTrackIdFromAction(action: AppAction): string | undefined {
-    if (action.type === 'addTrack') {
-        return action.payload.id;
-    }
-    if (action.type === 'createBus') {
-        return action.payload.busId;
-    }
-    if (action.type === 'createFolder') {
-        return action.payload.folderTrackId;
-    }
-    if (action.type === 'duplicateTrack') {
-        return action.payload.targetTrackId;
-    }
-    if (action.type === 'restoreTrack') {
-        return action.payload.trackId;
-    }
-    return undefined;
-}
 
 function lookupTrackForRemoval(
     trackId: string,
@@ -40,6 +21,38 @@ function lookupTrackForRemoval(
         return resolvePlannedTrack(prefixContext, trackId);
     }
     return liveTracks.find((candidate) => candidate.id === trackId) ?? null;
+}
+
+/**
+ * Collects every track that survives the batch prefix up to `context.actionIndex`,
+ * excluding `excludedTrackIds` and prepending any caller-supplied `initialTracks`.
+ */
+export function collectPlannedRemainingTracks(options: {
+    readonly context: HandlerValidationContext;
+    readonly excludedTrackIds: ReadonlySet<string>;
+    readonly resolvePlannedTrack?: TrackResolver;
+    readonly initialTracks?: readonly Track[];
+}): Track[] {
+    const { context, excludedTrackIds, resolvePlannedTrack, initialTracks = [] } = options;
+    const liveTracks = getTrackStoreState()?.tracks ?? [];
+    const candidateIds = new Set<string>(liveTracks.map((track) => track.id));
+    for (const prior of context.actions.slice(0, context.actionIndex)) {
+        const createdId = readCreatedTrackIdFromAction(prior);
+        if (createdId !== undefined) {
+            candidateIds.add(createdId);
+        }
+    }
+    const remainingTracks: Track[] = [...initialTracks];
+    for (const candidateId of candidateIds) {
+        if (excludedTrackIds.has(candidateId)) {
+            continue;
+        }
+        const survivor = lookupTrackForRemoval(candidateId, liveTracks, context, resolvePlannedTrack);
+        if (survivor !== null) {
+            remainingTracks.push(survivor);
+        }
+    }
+    return remainingTracks;
 }
 
 function shouldReconcileRemovedTrack(
@@ -73,23 +86,12 @@ function reconcileProjectedTrackAfterRemoval(
 ): void {
     const liveTracks = getTrackStoreState()?.tracks ?? [];
     const removedTrack = lookupTrackForRemoval(removedTrackId, liveTracks, prefixContext, resolvePlannedTrack);
-    const candidateIds = new Set<string>(liveTracks.map((track) => track.id));
-    for (const prior of prefixContext.actions.slice(0, prefixContext.actionIndex)) {
-        const createdId = collectCandidateTrackIdFromAction(prior);
-        if (createdId !== undefined) {
-            candidateIds.add(createdId);
-        }
-    }
-    const remainingTracks: Track[] = [projected];
-    for (const candidateId of candidateIds) {
-        if (candidateId === removedTrackId || candidateId === projected.id) {
-            continue;
-        }
-        const survivor = lookupTrackForRemoval(candidateId, liveTracks, prefixContext, resolvePlannedTrack);
-        if (survivor !== null) {
-            remainingTracks.push(survivor);
-        }
-    }
+    const remainingTracks = collectPlannedRemainingTracks({
+        context: prefixContext,
+        excludedTrackIds: new Set([removedTrackId, projected.id]),
+        resolvePlannedTrack,
+        initialTracks: [projected],
+    });
     const { tracks } = reconcileRoutingAfterRemoval({
         removedTrackId,
         removedOutputId: removedTrack?.outputId,

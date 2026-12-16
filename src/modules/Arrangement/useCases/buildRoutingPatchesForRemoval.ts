@@ -1,7 +1,6 @@
 import { type RestoreTrackPayloadSnapshot } from '../events/arrangementTrackSnapshots';
 import { type Track } from '../models/Track';
-
-import { reconcileRoutingAfterRemoval } from './reconcileRoutingAfterRemoval';
+import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterRemoval';
 
 /**
  * Computes routing patches for every remaining track whose output or sends reference
@@ -16,7 +15,7 @@ export function buildRoutingPatchesForRemoval(options: {
     const reconciledTracks = reconcileRoutingAfterRemoval({
         removedTrackId,
         removedOutputId,
-        remainingTracks,
+        remainingTracks: [...remainingTracks],
     }).tracks;
     const reconciledById = new Map(reconciledTracks.map((candidate) => [candidate.id, candidate]));
     return structuredClone(

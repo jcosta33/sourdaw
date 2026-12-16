@@ -1,16 +1,9 @@
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { removeSend } from '../../useCases/device/sendManagement/removeSend';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
-
-function resolveTrackForDescribe(context: HandlerValidationContext | undefined, trackId: string) {
-    if (context) {
-        return getPlannedTrackState(context, trackId);
-    }
-    return getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
-}
+import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
 export const handleRemoveSend = createHandler<'removeSend'>({
     canReapplyAfterDivergence: (action) =>
@@ -47,7 +40,7 @@ export const handleRemoveSend = createHandler<'removeSend'>({
         };
     },
     describe: (alpha, context) => {
-        const track = resolveTrackForDescribe(context, alpha.payload.trackId);
+        const track = readPlannedDisplayTrack(alpha.payload.trackId, context);
         const existing = track?.sends.find((state) => state.busId === alpha.payload.busId);
         if (!existing) {
             return { label: 'Remove send', inverseAction: null };

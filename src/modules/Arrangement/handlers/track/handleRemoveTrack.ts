@@ -5,19 +5,22 @@ import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { type Track } from '../../models/Track';
 import { getAlternativeClips } from '../../models/TrackAlternativeClips';
-import { buildRoutingPatchesForRemoval } from '../../services/buildRoutingPatchesForRemoval';
+import { decodeTrackSnapshot } from '../../stores/trackStore';
 import { getVcaGroupsState } from '../../stores/vcaGroupStore';
+import { buildRoutingPatchesForRemoval } from '../../useCases/buildRoutingPatchesForRemoval';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
 import { publishTrackRemoved } from '../../useCases/publishTrackRemoved';
+import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdFromAction';
 import { removeTrack } from '../../useCases/removeTrack';
 import { removeTrackModulationReferences } from '../../useCases/removeTrackModulationReferences';
 import { getPlannedTrackState } from '../getPlannedTrackState';
-import { collectCandidateTrackIdFromAction } from '../projectTrackThroughPriorBatchActions';
+import { collectPlannedRemainingTracks } from '../projectTrackThroughPriorBatchActions';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
+import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 type RemoveTrackAction = Extract<AppAction, { type: 'removeTrack' }>;
 type RestoreTrackAction = Extract<AppAction, { type: 'restoreTrack' }>;
@@ -27,15 +30,8 @@ type TrackRemovalSnapshot = NonNullable<ReturnType<typeof captureTrackRemovalSna
 // then fill it from the live post-prefix stores right before `removeTrack` runs.
 const pendingInverseCaptures = new WeakMap<object, RestoreTrackAction>();
 
-function resolveCurrentTrack(trackId: string, context?: HandlerValidationContext) {
-    if (context) {
-        return getPlannedTrackState(context, trackId);
-    }
-    return getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
-}
-
 function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidationContext): boolean {
-    const currentTrack = resolveCurrentTrack(action.payload.trackId, context);
+    const currentTrack = readPlannedDisplayTrack(action.payload.trackId, context);
     const hasStateGuard =
         action.payload.expectedKind !== undefined ||
         action.payload.expectedMuted !== undefined ||
@@ -100,32 +96,63 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
     return true;
 }
 
-function collectPlannedRemainingTracks(context: HandlerValidationContext, excludedTrackId: string): Track[] {
-    const liveTracks = getTrackStoreState()?.tracks ?? [];
-    const candidateIds = new Set<string>(liveTracks.map((track) => track.id));
-    for (const prior of context.actions.slice(0, context.actionIndex)) {
-        const createdId = collectCandidateTrackIdFromAction(prior);
-        if (createdId !== undefined) {
-            candidateIds.add(createdId);
-        }
+function applyRemovedSiblingRouting(options: {
+    readonly projectedTrack: Track;
+    readonly trackId: string;
+    readonly removedId: string;
+    readonly removeIndex: number;
+    readonly context: HandlerValidationContext;
+}): void {
+    const { projectedTrack, trackId, removedId, removeIndex, context } = options;
+    const priorActions = context.actions.slice(0, context.actionIndex);
+    const laterActions = priorActions.slice(removeIndex + 1);
+    const stateBeforeRemoval = getPlannedTrackState({ ...context, actionIndex: removeIndex }, trackId);
+    if (!stateBeforeRemoval) {
+        return;
     }
-    const remainingTracks: Track[] = [];
-    for (const candidateId of candidateIds) {
-        if (candidateId === excludedTrackId) {
+    const outputEditedLater = laterActions.some(
+        (action) => action.type === 'setTrackOutput' && action.payload.trackId === trackId
+    );
+    if (stateBeforeRemoval.outputId === removedId && !outputEditedLater) {
+        projectedTrack.outputId = removedId;
+    }
+    for (const send of stateBeforeRemoval.sends) {
+        if (send.busId !== removedId) {
             continue;
         }
-        const candidate = getPlannedTrackState(context, candidateId);
-        if (candidate !== null) {
-            remainingTracks.push(candidate);
+        const sendEditedLater = laterActions.some(
+            (action) =>
+                (action.type === 'addSend' || action.type === 'removeSend' || action.type === 'setSend') &&
+                action.payload.trackId === trackId &&
+                action.payload.busId === removedId
+        );
+        if (!sendEditedLater && !projectedTrack.sends.some((existing) => existing.busId === removedId)) {
+            projectedTrack.sends.push(structuredClone(send));
         }
     }
-    return remainingTracks;
+}
+
+function preservePriorRemovedRouting(projectedTrack: Track, trackId: string, context: HandlerValidationContext): Track {
+    const next = structuredClone(projectedTrack);
+    for (const [removeIndex, prior] of context.actions.slice(0, context.actionIndex).entries()) {
+        if (prior.type === 'removeTrack' && prior.payload.trackId !== trackId) {
+            applyRemovedSiblingRouting({
+                projectedTrack: next,
+                trackId,
+                removedId: prior.payload.trackId,
+                removeIndex,
+                context,
+            });
+        }
+    }
+    return next;
 }
 
 /**
  * The track and its surviving routing patches are projected as the earlier actions
  * of the batch leave them, so isolated previews and compensation checks see the
- * post-prefix clip gains, sends, outputs, display state, and routing patches.
+ * post-prefix clip gains, sends, outputs, display state, and routing patches,
+ * while preserving pre-removal routing to sibling tracks removed earlier in the batch.
  */
 function withBatchStateOfSnapshot(
     snapshot: TrackRemovalSnapshot,
@@ -138,7 +165,11 @@ function withBatchStateOfSnapshot(
     if (!plannedTrack) {
         return snapshot;
     }
-    const remainingTracks = collectPlannedRemainingTracks(context, snapshot.trackId);
+    const remainingTracks = collectPlannedRemainingTracks({
+        context,
+        excludedTrackIds: new Set([snapshot.trackId]),
+        resolvePlannedTrack: getPlannedTrackState,
+    });
     const routingPatches = buildRoutingPatchesForRemoval({
         removedTrackId: snapshot.trackId,
         removedOutputId: plannedTrack.outputId,
@@ -146,7 +177,7 @@ function withBatchStateOfSnapshot(
     });
     return {
         ...snapshot,
-        trackSnapshot: structuredClone(plannedTrack),
+        trackSnapshot: preservePriorRemovedRouting(plannedTrack, snapshot.trackId, context),
         trackName: plannedTrack.name,
         trackKind: plannedTrack.kind,
         trackGain: plannedTrack.gain,
@@ -163,7 +194,8 @@ function buildPlannedTrackRemovalSnapshot(
     if (!plannedTrack) {
         return null;
     }
-    const priorRestore = [...context.actions.slice(0, context.actionIndex)]
+    const priorRestore = context.actions
+        .slice(0, context.actionIndex)
         .reverse()
         .find(
             (action): action is RestoreTrackAction =>
@@ -202,6 +234,66 @@ function buildPlannedTrackRemovalSnapshot(
     return withBatchStateOfSnapshot(baseSnapshot, context);
 }
 
+function collectActivePriorRemovedTrackIds(priorActions: readonly AppAction[]): Set<string> {
+    const removedIds = new Set<string>();
+    for (const prior of priorActions) {
+        if (prior.type === 'removeTrack') {
+            removedIds.add(prior.payload.trackId);
+            continue;
+        }
+        const createdId = readCreatedTrackIdFromAction(prior);
+        if (createdId !== undefined) {
+            removedIds.delete(createdId);
+        }
+    }
+    return removedIds;
+}
+
+function mergePreservedRoutingOntoActualSnapshot(
+    actualSnapshot: TrackRemovalSnapshot,
+    pendingPayload: TrackRemovalSnapshot,
+    priorRemovedIds: ReadonlySet<string>
+): void {
+    const actualTrack = decodeTrackSnapshot(actualSnapshot.trackSnapshot);
+    const pendingTrack = decodeTrackSnapshot(pendingPayload.trackSnapshot);
+    if (!actualTrack || !pendingTrack) {
+        return;
+    }
+    if (priorRemovedIds.has(pendingTrack.outputId)) {
+        actualTrack.outputId = pendingTrack.outputId;
+    }
+    for (const send of pendingTrack.sends) {
+        if (priorRemovedIds.has(send.busId) && !actualTrack.sends.some((existing) => existing.busId === send.busId)) {
+            actualTrack.sends.push(structuredClone(send));
+        }
+    }
+    actualSnapshot.trackSnapshot = actualTrack;
+}
+
+function finalizePendingInverseCapture(action: RemoveTrackAction, context: HandlerValidationContext | undefined): void {
+    const pendingInverse = pendingInverseCaptures.get(action);
+    pendingInverseCaptures.delete(action);
+    if (!pendingInverse) {
+        return;
+    }
+    const actualSnapshot = captureTrackRemovalSnapshot(action.payload.trackId);
+    if (!actualSnapshot) {
+        return;
+    }
+    const priorActions = context ? context.actions.slice(0, context.actionIndex) : [];
+    const priorRemovedIds = collectActivePriorRemovedTrackIds(priorActions);
+    if (priorRemovedIds.size > 0) {
+        const createdInPriorBatch = priorActions.some(
+            (prior) => readCreatedTrackIdFromAction(prior) === action.payload.trackId
+        );
+        if (!createdInPriorBatch) {
+            actualSnapshot.trackIndex = pendingInverse.payload.trackIndex;
+        }
+        mergePreservedRoutingOntoActualSnapshot(actualSnapshot, pendingInverse.payload, priorRemovedIds);
+    }
+    pendingInverse.payload = actualSnapshot;
+}
+
 export const handleRemoveTrack = createHandler<'removeTrack'>({
     validate: (action, context) => currentStateMatches(action, context),
     execute: (action, context) => {
@@ -215,14 +307,7 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
         if (removedTrack && context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, [removedTrack]);
         }
-        const pendingInverse = pendingInverseCaptures.get(action);
-        pendingInverseCaptures.delete(action);
-        if (pendingInverse) {
-            const actualSnapshot = captureTrackRemovalSnapshot(action.payload.trackId);
-            if (actualSnapshot) {
-                pendingInverse.payload = actualSnapshot;
-            }
-        }
+        finalizePendingInverseCapture(action, context);
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
         const result = removeTrack(action.payload.trackId, {
             deferRuntimeEffects: true,

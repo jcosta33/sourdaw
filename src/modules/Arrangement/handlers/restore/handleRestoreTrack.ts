@@ -16,6 +16,7 @@ import { insertTakeLane } from '../../useCases/comping/insertTakeLane';
 import { decodeRestoredTrackRows } from '../../useCases/decodeRestoredTrackRows';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
+import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdFromAction';
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
 import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesState';
 import { setTrackState } from '../../useCases/setTrackState';
@@ -228,22 +229,6 @@ function addRestoredClipOccupiedClips(
     }
 }
 
-function resolveCreatedTrackIdFromPrefixAction(prior: AppAction): string | undefined {
-    if (prior.type === 'addTrack') {
-        return prior.payload.id;
-    }
-    if (prior.type === 'createBus') {
-        return prior.payload.busId;
-    }
-    if (prior.type === 'createFolder') {
-        return prior.payload.folderTrackId;
-    }
-    if (prior.type === 'duplicateTrack') {
-        return prior.payload.targetTrackId;
-    }
-    return undefined;
-}
-
 function applyTrackPresencePrefixAction(
     prior: AppAction,
     presentTrackIds: Set<string>,
@@ -264,7 +249,7 @@ function applyTrackPresencePrefixAction(
         addRestoredTrackOccupiedClips(prior, occupiedByTrack);
         return true;
     }
-    const createdId = resolveCreatedTrackIdFromPrefixAction(prior);
+    const createdId = readCreatedTrackIdFromAction(prior);
     if (createdId !== undefined) {
         presentTrackIds.add(createdId);
         return true;

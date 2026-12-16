@@ -80,9 +80,10 @@ function requestedGain(action: SetClipGainAction, currentGain: number): LevelRes
 
 function plannedClipFor(clipId: string, context: HandlerValidationContext) {
     const trackId = findPlannedClipTrackId(clipId, context);
-    return trackId
-        ? getPlannedTrackState(context, trackId)?.clips.find((candidate) => candidate.id === clipId)
-        : undefined;
+    if (!trackId) {
+        return undefined;
+    }
+    return getPlannedTrackState(context, trackId)?.clips.find((candidate) => candidate.id === clipId);
 }
 
 function assessRequest(action: SetClipGainAction, context: HandlerValidationContext): LevelAssessment {
@@ -139,9 +140,11 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         // what earlier actions leave the clip at: `describe` runs for every
         // action before any `execute`, so a live-only prediction here would
         // miss restored clips or build a stale `expectedGain`.
-        let previousClip = findClipLocation(alpha.payload.clipId)?.clip;
+        let previousClip;
         if (context) {
             previousClip = plannedClipFor(alpha.payload.clipId, context);
+        } else {
+            previousClip = findClipLocation(alpha.payload.clipId)?.clip;
         }
         if (previousClip === undefined) {
             return { label: 'Set clip gain', inverseAction: null };

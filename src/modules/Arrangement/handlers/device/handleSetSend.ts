@@ -13,6 +13,7 @@ import { getTrackEligibility } from '../../stores/trackEligibility';
 import { setSend } from '../../useCases/device/sendManagement/setSend';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
 type SetSendAction = Extract<AppAction, { type: 'setSend' }>;
 
@@ -50,13 +51,6 @@ function assessRequest(action: SetSendAction, context: HandlerValidationContext)
         return REFUSED_BY_GUARD;
     }
     return assessLevelResolution(requestedLevel(action, existing.level));
-}
-
-function resolveTrackForDescribe(context: HandlerValidationContext | undefined, trackId: string) {
-    if (context) {
-        return getPlannedTrackState(context, trackId);
-    }
-    return getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
 }
 
 export const handleSetSend = createHandler<'setSend'>({
@@ -131,8 +125,8 @@ export const handleSetSend = createHandler<'setSend'>({
         );
     },
     describe: (alpha, context) => {
-        const track = resolveTrackForDescribe(context, alpha.payload.trackId);
-        const target = resolveTrackForDescribe(context, alpha.payload.busId);
+        const track = readPlannedDisplayTrack(alpha.payload.trackId, context);
+        const target = readPlannedDisplayTrack(alpha.payload.busId, context);
         const label = 'Set send level';
         if (
             !track ||
