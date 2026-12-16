@@ -366,10 +366,12 @@ export function recordedPublicationReplay(
     actorNodeId: string,
     port: PublishReviewPort,
     recoveryLiveHead?: string,
-    roundBundle?: string
+    roundBundle?: string,
+    expectedGeneral = false
 ): number | undefined {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
     if (
+        !expectedGeneral &&
         readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true &&
         !isGeneralDossier(bundle, roundBundle, port)
     ) {
@@ -385,9 +387,15 @@ export function recordedPublicationReplay(
     const dossierPath = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
     const dossierRead = readBundleFile(port, dossierPath);
     if (!dossierRead.present) {
+        if (expectedGeneral) {
+            fail('general replay requires the original dossier');
+        }
         return undefined;
     }
     const dossier = parseNativeReviewDossier(dossierRead.value);
+    if (expectedGeneral && dossier.format !== 'dossier-v2') {
+        fail('general replay requires the original v2 dossier');
+    }
     assertGeneralDossierContext(dossier, number, head, bundle);
     const recorded = publishedReviewId(dossier);
     if (recorded === undefined) {
@@ -430,6 +438,38 @@ function assertCompleteReviewerIdentityForBinding(state: ReviewState, reviewId: 
     }
 }
 
+function assertExpectedGeneralFormat(
+    dossier: ReturnType<typeof parseNativeReviewDossier>,
+    expectedGeneral: boolean
+): void {
+    if (expectedGeneral && dossier.format !== 'dossier-v2') {
+        fail('general review requires the original v2 dossier after publication');
+    }
+}
+
+function requiresPublicationBinding(
+    bundle: string,
+    roundBundle: string | undefined,
+    port: PublishReviewPort,
+    expectedGeneral: boolean
+): boolean {
+    if (expectedGeneral) {
+        return true;
+    }
+    if (
+        readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true &&
+        !isGeneralDossier(bundle, roundBundle, port)
+    ) {
+        if (readBundleGeneratedSet(bundle)?.has(REVIEW_RISK_PLAN_NAME) === true) {
+            fail(
+                `missing review risk plan at ${join(bundle, REVIEW_RISK_PLAN_NAME)}; the bundle manifest records generating it`
+            );
+        }
+        return false;
+    }
+    return true;
+}
+
 /**
  * Appends the landed publication's public ids to the head's dossier (#3375, spec #3367 AC-004):
  * one `review-published` and one `finding-published` per posted comment, matched to the review
@@ -448,26 +488,22 @@ export function recordPublicationBindings(
     reviewId: number,
     port: PublishReviewPort,
     authorizeDelivery = true,
-    roundBundle?: string
+    roundBundle?: string,
+    expectedGeneral = false
 ): void {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    if (
-        readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true &&
-        !isGeneralDossier(bundle, roundBundle, port)
-    ) {
-        if (readBundleGeneratedSet(bundle)?.has(REVIEW_RISK_PLAN_NAME) === true) {
-            fail(
-                `missing review risk plan at ${join(bundle, REVIEW_RISK_PLAN_NAME)}; the bundle manifest records generating it`
-            );
-        }
+    if (!requiresPublicationBinding(bundle, roundBundle, port, expectedGeneral)) {
         return;
     }
     const dossierPath = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
     const dossierRead = readBundleFile(port, dossierPath);
     if (!dossierRead.present) {
-        fail(`missing review dossier at ${dossierPath} after review ${reviewId} posted`);
+        fail(
+            `missing ${expectedGeneral ? 'general ' : ''}review dossier at ${dossierPath} after review ${reviewId} posted`
+        );
     }
     const dossier = parseNativeReviewDossier(dossierRead.value);
+    assertExpectedGeneralFormat(dossier, expectedGeneral);
     assertGeneralDossierContext(dossier, number, head, bundle);
     if (publishedReviewId(dossier) !== undefined) {
         fail(

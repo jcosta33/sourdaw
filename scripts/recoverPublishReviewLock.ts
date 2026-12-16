@@ -216,25 +216,8 @@ async function recoverFromPersistedReceiptIfPossible(
         fail(`review-publication recovery requires the general dossier at ${round}`);
     }
     if (!planExists && !generatedPolicy && !landedBundleManifestRecordsRiskPlan(bundle)) {
-        const attestation: AttestedRecoveryOwner = {
-            originalOwner,
-            journaledOwner: originalOwner,
-            legacyIncident: undefined,
-            expectedHead: originalOwner.expectedHead,
-            expectedActorNodeId: originalOwner.reviewerActorNodeId,
-            attestAbsent: false,
-        };
-        const document = readRecoveryBundleDocument(primaryRoot, number, attestation);
-        const historicalDigest = reviewPublicationPayloadDigest(
-            reviewPublicationPayload({
-                commitId: originalOwner.expectedHead,
-                event: document.event,
-                body: document.body,
-                comments: document.comments,
-            })
-        );
-        if (historicalDigest !== originalOwner.payloadDigest) {
-            fail('planless recovery cannot prove the retained historical publication payload');
+        if (originalOwner.payloadDigest.startsWith('general-v1:')) {
+            fail('general recovery requires the original canonical dossier');
         }
         console.log(`review-publication-lock-already-recovered:${number}:${ownerOid}`);
         return 0;
@@ -603,6 +586,7 @@ function releaseAdoptedOwnerWithRecoveryReceipt(
                 state: second.state,
                 reviewId: second.reviews[0]!.id,
                 actorNodeId: attestation.expectedActorNodeId,
+                expectedGeneral: attestation.journaledOwner?.payloadDigest.startsWith('general-v1:') === true,
                 roundBundle: afterApprovalRoundFor(
                     primaryRoot,
                     number,

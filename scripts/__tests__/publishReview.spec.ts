@@ -77,7 +77,12 @@ import {
 } from '../reviewPublicationBinding.ts';
 import { legacyReviewPublicationIncidents } from '../reviewPublicationLegacyIncidents.ts';
 import { recordRecoveredPublicationBindings } from '../reviewPublicationRecoveryBinding.ts';
-import { OPERATOR_ABSENT_ATTESTATION, type RecoveryReceipt } from '../reviewPublicationRecoveryReceipt.ts';
+import {
+    isMatchingRecoveryReceipt,
+    OPERATOR_ABSENT_ATTESTATION,
+    recoveryReceipt,
+    type RecoveryReceipt,
+} from '../reviewPublicationRecoveryReceipt.ts';
 import {
     exactPublishedReview,
     inspectReviewPublicationRemote,
@@ -540,6 +545,72 @@ function recoveryDependencies(
 }
 
 describe('review publish', () => {
+    it('parses tagged review journals and receipts while preserving historical case rules', () => {
+        const fixture = createJournaledRecoveryFixture();
+        try {
+            const owner = readPullRequestMutationLockOwner(fixture.root, fixture.ownerOid, fixture.number);
+            if (owner.version !== 3 || owner.operation !== 'review-publication') {
+                throw new Error('expected review owner');
+            }
+            const tagged = `general-v1:${'A'.repeat(64)}`;
+            const oid = writePullRequestMutationLockOwner(
+                fixture.root,
+                { ...owner, payloadDigest: tagged },
+                fixture.number
+            );
+            expect(readPullRequestMutationLockOwner(fixture.root, oid, fixture.number)).toMatchObject({
+                payloadDigest: tagged.toLowerCase(),
+            });
+            const receipt = recoveryReceipt(
+                fixture.number,
+                fixture.ownerOid,
+                oid,
+                fixture.head,
+                tagged.toLowerCase(),
+                'landed'
+            );
+            expect(isMatchingRecoveryReceipt(receipt, fixture.number, fixture.ownerOid)).toBe(true);
+            expect(
+                isMatchingRecoveryReceipt({ ...receipt, payloadDigest: tagged }, fixture.number, fixture.ownerOid)
+            ).toBe(false);
+            expect(
+                isMatchingRecoveryReceipt(
+                    { ...receipt, payloadDigest: 'a'.repeat(64) },
+                    fixture.number,
+                    fixture.ownerOid
+                )
+            ).toBe(true);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('replays an already-recovered historical receipt after its bundle is cleaned', async () => {
+        const fixture = createJournaledRecoveryFixture();
+        const landed = {
+            id: 1,
+            state: 'APPROVED',
+            body: 'Attacked; held.',
+            commitId: fixture.head,
+            actorNodeId: REVIEWER_BOT_NODE_ID,
+            comments: [],
+        };
+        const dependencies = recoveryDependencies(fixture.root, (head) => ({ state: 'OPEN', head, reviews: [landed] }));
+        try {
+            await expect(
+                runRecoverPublishReviewLockCli([String(fixture.number), '--owner', fixture.ownerOid], dependencies)
+            ).resolves.toBe(0);
+            rmSync(join(fixture.root, '.agents', 'review-bundles', `${fixture.number}-${fixture.head}`), {
+                recursive: true,
+            });
+            await expect(
+                runRecoverPublishReviewLockCli([String(fixture.number), '--owner', fixture.ownerOid], dependencies)
+            ).resolves.toBe(0);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
     it('refuses fresh approval when the publication context reader is absent', () => {
         const fixture = fakePort();
         expect(() => publishReview(42, { ...fixture.port, assertApprovalContext: undefined })).toThrow(
@@ -5536,7 +5607,7 @@ describe('fresh reviewer dossier publication', () => {
             postReview: (review) => {
                 calls.push('post');
                 posted.review = review;
-                return { id: 99, actorNodeId: REVIEWER_BOT_NODE_ID, login: 'renamed-reviewer[bot]' };
+                return { id: 99, actorNodeId: REVIEWER_BOT_NODE_ID, login: 'renamed-reviewer[bot]', commitId: head };
             },
             reviewComments: (_publishedNumber, reviewId) => {
                 calls.push(`reviewComments:${reviewId}`);
@@ -5634,6 +5705,117 @@ describe('fresh reviewer dossier publication', () => {
             expect(() => delivery.reviewBundleDeliveryAuthorization(number, head)).toThrow();
             rmSync(dossierPath);
             expect(() => delivery.reviewBundleDeliveryAuthorization(number, head)).toThrow(/missing its dossier/);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('refuses when the general dossier disappears during the review POST', () => {
+        const document = {
+            format: 'compact-v1',
+            event: 'APPROVE',
+            body: 'The change held.',
+            comments: [],
+            evidence: approvalEvidence(head),
+        };
+        const fixture = dossierFixture({
+            draws: null,
+            document,
+            manifest: {
+                pr: number,
+                baseRefName: 'main',
+                baseSha: base,
+                headSha: head,
+                reviewPolicy: 'general-v1',
+                generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+            },
+        });
+        fixture.port.liveReviewMergeBase = () => base;
+        fixture.port.liveReviewBaseRefName = () => 'main';
+        fixture.port.generalReviewPolicy = () => true;
+        fixture.port.assertApprovalContext = () => ({ ...approvalContext(head, number), baseSha: base });
+        fixture.port.postReview = () => {
+            rmSync(join(fixture.bundle, 'dossier.json'));
+            return { id: 99, actorNodeId: REVIEWER_BOT_NODE_ID, login: 'reviewer', commitId: head };
+        };
+        try {
+            expect(() => publishReview(number, fixture.port)).toThrow(/general.*dossier/i);
+            expect(existsSync(join(fixture.bundle, 'dossier.json'))).toBe(false);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('rejects a v1 record in the exact general binding and recovery reads', () => {
+        const dossier = derivedRecord().dossier;
+        const fixture = dossierFixture({ dossier, draws: null, document: reviewDocument });
+        try {
+            expect(() =>
+                recordPublicationBindings(
+                    number,
+                    head,
+                    parseReviewDocument(reviewDocument),
+                    99,
+                    fixture.port,
+                    true,
+                    undefined,
+                    true
+                )
+            ).toThrow(/original v2 dossier/);
+            expect(() =>
+                recordRecoveredPublicationBindings(
+                    {
+                        number,
+                        head,
+                        liveHead: head,
+                        state: 'OPEN',
+                        reviewId: 99,
+                        actorNodeId: REVIEWER_BOT_NODE_ID,
+                        expectedGeneral: true,
+                    },
+                    parseReviewDocument(reviewDocument),
+                    fixture.port
+                )
+            ).toThrow(/original v2 dossier/);
+            expect(fixture.writes).toEqual([]);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('refuses a general review response naming another commit', () => {
+        const document = {
+            format: 'compact-v1',
+            event: 'APPROVE',
+            body: 'The change held.',
+            comments: [],
+            evidence: approvalEvidence(head),
+        };
+        const fixture = dossierFixture({
+            draws: null,
+            document,
+            manifest: {
+                pr: number,
+                baseRefName: 'main',
+                baseSha: base,
+                headSha: head,
+                reviewPolicy: 'general-v1',
+                generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+            },
+        });
+        fixture.port.liveReviewMergeBase = () => base;
+        fixture.port.liveReviewBaseRefName = () => 'main';
+        fixture.port.generalReviewPolicy = () => true;
+        fixture.port.assertApprovalContext = () => ({ ...approvalContext(head, number), baseSha: base });
+        fixture.port.postReview = () => ({
+            id: 99,
+            actorNodeId: REVIEWER_BOT_NODE_ID,
+            login: 'reviewer',
+            commitId: 'e'.repeat(40),
+        });
+        try {
+            expect(() => publishReview(number, fixture.port)).toThrow(/response does not match the prepared head/);
+            expect(deliveryAuthorization(parseNativeReviewDossier(fixture.readDossier()))).toBeUndefined();
         } finally {
             removeTemporaryDirectory(fixture.root);
         }
@@ -7075,7 +7257,7 @@ describe('fresh reviewer dossier publication', () => {
                 JSON.stringify(Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== 'reviewPolicy')))
             );
             await expect(runRecoverPublishReviewLockCli([String(number), '--owner', owner], recovery)).rejects.toThrow(
-                /cannot prove the retained historical publication payload/
+                /general recovery requires the original canonical dossier/
             );
         } finally {
             removeTemporaryDirectory(fixture.root);

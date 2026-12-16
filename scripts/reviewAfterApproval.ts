@@ -49,7 +49,16 @@ export function assertPriorApproval(
     const prior = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
     if (
         prior.event !== 'APPROVE' ||
-        recordedPublicationReplay(number, head, prior, REVIEWER_BOT_NODE_ID, port, recoveryLiveHead) !== approvalId
+        recordedPublicationReplay(
+            number,
+            head,
+            prior,
+            REVIEWER_BOT_NODE_ID,
+            port,
+            recoveryLiveHead,
+            undefined,
+            dossier.format === 'dossier-v2'
+        ) !== approvalId
     ) {
         fail('after-approval requires the exact recorded reviewer approval to stand live');
     }

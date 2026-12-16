@@ -43,7 +43,7 @@ function recordPlanlessRecovery(
         fail('general recovery requires the original canonical dossier');
     }
     // General recovery requires the canonical record persisted before the landed POST.
-    if (isGeneralDossier(bundle, publication.roundBundle, port)) {
+    if (publication.expectedGeneral === true || isGeneralDossier(bundle, publication.roundBundle, port)) {
         const record = readBundleFile(port, join(publication.roundBundle ?? bundle, REVIEW_DOSSIER_NAME));
         if (!record.present) {
             fail('general recovery requires the original dossier');
@@ -71,7 +71,8 @@ function recordPlanlessRecovery(
             reviewId,
             port,
             publication.state === 'OPEN' && publication.liveHead === head,
-            publication.roundBundle
+            publication.roundBundle,
+            publication.expectedGeneral === true
         );
     } else {
         recordPublicationBindings(number, head, document, reviewId, port);
@@ -98,12 +99,27 @@ export function recordRecoveredPublicationBindings(
         reviewId: number;
         actorNodeId: string;
         roundBundle?: string;
+        expectedGeneral?: boolean;
     },
     document: ReviewDocument,
     port: PublishReviewPort
 ): void {
     const { number, head, reviewId } = publication;
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
+    if (publication.expectedGeneral === true) {
+        const original = readBundleFile(port, join(publication.roundBundle ?? bundle, REVIEW_DOSSIER_NAME));
+        if (!original.present) {
+            fail('general recovery requires the original canonical dossier');
+        }
+        const dossier = parseNativeReviewDossier(original.value);
+        if (dossier.format !== 'dossier-v2') {
+            fail('general recovery requires the original v2 dossier');
+        }
+        assertGeneralDossierContext(dossier, number, head, bundle);
+        if (hasRiskPlan(bundle, port)) {
+            fail('general recovery cannot use a historical risk plan');
+        }
+    }
     const recorded = bundleRecordedPublicationId(publication.roundBundle ?? bundle, port);
     if (recorded !== undefined && recorded !== reviewId) {
         fail(`review dossier binds publication ${recorded}, not the recovered landed review ${reviewId}`);
@@ -116,7 +132,8 @@ export function recordRecoveredPublicationBindings(
             publication.actorNodeId,
             port,
             publication.liveHead,
-            publication.roundBundle
+            publication.roundBundle,
+            publication.expectedGeneral === true
         ) !== undefined
     ) {
         return;

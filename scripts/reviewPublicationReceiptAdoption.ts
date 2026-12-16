@@ -108,6 +108,7 @@ export async function adoptLandedRecoveryReceipt(
                         state: second.state,
                         reviewId: second.reviews[0]!.id,
                         actorNodeId: attestation.expectedActorNodeId,
+                        expectedGeneral: originalOwner.payloadDigest.startsWith('general-v1:'),
                         roundBundle: afterApprovalRoundFor(
                             primaryRoot,
                             number,

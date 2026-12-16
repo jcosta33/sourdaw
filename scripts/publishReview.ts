@@ -11,7 +11,7 @@ import {
     spawnCapture,
     type GhSession,
 } from './githubAppIdentity.ts';
-import { composeReviewCommentBody, fail, PR_STATE } from './prContract.ts';
+import { composeReviewCommentBody, fail } from './prContract.ts';
 import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
 import {
     type PullRequestRemoteMutationBoundary,
@@ -51,7 +51,12 @@ import {
     type ReviewDocument,
     type ReviewEvent,
 } from './reviewDocumentParser.ts';
-import { assertFreshReviewAdmission, selectGeneralReviewContext } from './reviewFreshAdmission.ts';
+import {
+    assertFreshReviewAdmission,
+    assertPreparedReviewContext,
+    assertPostedReviewIdentity,
+    selectGeneralReviewContext,
+} from './reviewFreshAdmission.ts';
 import { assertGeneralReviewDocumentShape } from './reviewGeneralPublication.ts';
 import {
     REVIEW_RISK_PLAN_NAME,
@@ -191,7 +196,11 @@ export function reviewPublicationPayload(input: {
 
 export function reviewPublicationPayloadDigest(payload: string, generalBase?: string): string {
     const framed = generalBase === undefined ? payload : JSON.stringify(['general-v1', generalBase, payload]);
-    return createHash('sha256').update(framed).digest('hex');
+    const digest = createHash('sha256').update(framed).digest('hex');
+    if (generalBase !== undefined) {
+        return `general-v1:${digest}`;
+    }
+    return digest;
 }
 
 export type PreparedReviewPublication = {
@@ -323,34 +332,6 @@ function prepareReviewPublication(
     };
 }
 
-function assertPreparedReviewContext(
-    number: number,
-    prepared: PreparedReviewPublication,
-    port: PublishReviewPort
-): void {
-    const pullRequest = port.pullRequest(number);
-    if (pullRequest.state !== PR_STATE.OPEN) {
-        fail(`pull request is ${pullRequest.state}; refusing to post a review`);
-    }
-    if (pullRequest.head !== prepared.head) {
-        fail('pull-request head moved; refusing to post a stale review');
-    }
-    if (
-        prepared.generalBaseRefName !== undefined &&
-        port.liveReviewBaseRefName?.(number, prepared.head) !== prepared.generalBaseRefName
-    ) {
-        fail('review base branch moved; refusing to post a stale review');
-    }
-    if (prepared.blindSessionBase !== undefined) {
-        if (
-            port.liveReviewMergeBase === undefined ||
-            port.liveReviewMergeBase(number, prepared.head) !== prepared.blindSessionBase
-        ) {
-            fail('review governing merge base moved; refusing to post a stale review');
-        }
-    }
-}
-
 function publishPreparedReviewForActor(
     actorNodeId: string,
     number: number,
@@ -399,7 +380,8 @@ function publishPreparedReviewForActor(
             actorNodeId,
             port,
             undefined,
-            roundBundle
+            roundBundle,
+            prepared.generalBase !== undefined
         );
         if (replayed !== undefined) {
             port.log(String(replayed));
@@ -425,20 +407,18 @@ function publishPreparedReviewForActor(
         body,
         comments: document.comments,
     });
-    if (posted.actorNodeId !== actorNodeId) {
-        fail(`review was posted by actor ${posted.actorNodeId} (${posted.login}), not ${actorNodeId}`);
-    }
-    if (
-        actorNodeId === ORCHESTRATOR_USER_NODE_ID &&
-        (posted.actorType !== 'User' || posted.commitId !== prepared.head)
-    ) {
-        fail('orchestrator acceptance response does not match the User actor and prepared head');
-    }
-    if (prepared.afterApprovalId !== undefined && posted.commitId !== prepared.head) {
-        fail('after-approval review response does not match the prepared head');
-    }
+    assertPostedReviewIdentity(posted, actorNodeId, prepared);
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID) {
-        recordPublicationBindings(number, prepared.head, document, posted.id, port, true, roundBundle);
+        recordPublicationBindings(
+            number,
+            prepared.head,
+            document,
+            posted.id,
+            port,
+            true,
+            roundBundle,
+            prepared.generalBase !== undefined
+        );
     } else {
         recordAcceptanceAuthorization(number, prepared.head, document.authorization, posted.id, port);
     }

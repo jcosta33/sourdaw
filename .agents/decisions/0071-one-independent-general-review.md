@@ -28,7 +28,9 @@ For governing revisions carrying the general review marker at the verified merge
 trusted ancestor, publication derives `dossier-v2` from one verdict, inline findings and approval
 evidence. It carries no stance, model, session or private candidate fields. A current reviewer-App
 approval binds delivery authority to the head and record. The existing publication, repair, replay,
-recovery and delivery fences remain. This replaces the draw floor and reviewer-tier rules of ADRs
+recovery and delivery fences remain. A general publication journal stores `general-v1:` followed by
+a SHA-256 digest over the version, verified base and payload. Historical bare hexadecimal journal
+digests retain their original interpretation and bytes. This replaces the draw floor and reviewer-tier rules of ADRs
 0054 and 0057 for the new mode.
 
 ## Consequence
