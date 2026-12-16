@@ -137,16 +137,13 @@ test.describe('Punch Recording Controls', () => {
 });
 
 test.describe('Solo Mode Cycle', () => {
-    test('Solo mode cycles SIP → AFL → PFL → SIP', async ({ page }) => {
+    test('Solo mode cycles SIP → PFL → SIP', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
         const solo_group = page.getByRole('radiogroup', { name: 'Solo mode' });
 
         await expect(solo_group.getByRole('radio', { name: 'SIP' })).toBeChecked();
-
-        await solo_group.getByRole('radio', { name: 'AFL' }).click();
-        await expect(solo_group.getByRole('radio', { name: 'AFL' })).toBeChecked();
 
         await solo_group.getByRole('radio', { name: 'PFL' }).click();
         await expect(solo_group.getByRole('radio', { name: 'PFL' })).toBeChecked();

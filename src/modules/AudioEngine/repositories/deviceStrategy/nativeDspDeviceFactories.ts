@@ -172,6 +172,27 @@ function createRuntimeFailureChannel(): RuntimeFailureChannel {
     };
 }
 
+function offlineEffectFactory(
+    createNode: typeof createProofNode | typeof createGlutenNode | typeof createBacteriaNode
+) {
+    return async (ctx: BaseAudioContext): Promise<NativeDspNode> => {
+        const failure = createRuntimeFailureChannel();
+        const node = await createNode(ctx, undefined, undefined, undefined, failure.report);
+        return {
+            ...node,
+            runtimeFailure: failure.promise,
+            // Rendering can finish before the last fault message arrives. A latency
+            // reply crosses the same ordered port and rejects for a faulted engine.
+            runtimeHealthCheck: async () => {
+                if (!node.requestLatencySamples) {
+                    throw new Error('Offline effect cannot confirm processor health');
+                }
+                await node.requestLatencySamples();
+            },
+        };
+    };
+}
+
 async function createFermenterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
     const runtimeFailure = createRuntimeFailureChannel();
     const node = await createFermenterNode(ctx, undefined, runtimeFailure.report);
@@ -322,7 +343,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'gluten',
         matches: isGlutenDevice,
-        create: (ctx) => createGlutenNode(ctx),
+        create: offlineEffectFactory(createGlutenNode),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
@@ -334,7 +355,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'bacteria',
         matches: isBacteriaDevice,
-        create: (ctx) => createBacteriaNode(ctx),
+        create: offlineEffectFactory(createBacteriaNode),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
@@ -346,7 +367,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'proof',
         matches: isProofDevice,
-        create: (ctx) => createProofNode(ctx),
+        create: offlineEffectFactory(createProofNode),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {

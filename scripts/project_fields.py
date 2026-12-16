@@ -83,8 +83,15 @@ def inventory():
 
 
 def read(number):
-    query = "query($n:Int!){" + REPO + "{issue(number:$n){" + ISSUE + "}}}"
-    return api(query, n=number)["repository"]["issue"]
+    query = "query($n:Int!){" + REPO + "{issueOrPullRequest(number:$n){__typename ... on Issue{" + ISSUE + "}}}}"
+    item = api(query, n=number)["repository"]["issueOrPullRequest"]
+    if not item:
+        raise ValueError(f"Missing issue or pull request #{number}")
+    if item["__typename"] == "PullRequest":
+        return None
+    if item["__typename"] != "Issue" or item["state"] not in ("OPEN", "CLOSED"):
+        raise ValueError(f"Unexpected response for issue #{number}")
+    return item
 
 
 def event_issue(number):

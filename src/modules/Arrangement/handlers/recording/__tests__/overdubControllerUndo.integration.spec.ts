@@ -17,6 +17,7 @@ const liveMidi = vi.hoisted(() => {
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { logger } from '#/infra/logger/appLogger';
@@ -35,6 +36,7 @@ import {
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
+    undoRecordingSettlementPort,
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
@@ -81,6 +83,7 @@ import { takeOwnsRecordingRoot } from '../../../useCases/recording/takeOwnsRecor
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    registerKernelPorts();
 });
 
 registerDeviceEnginePorts();
@@ -156,7 +159,15 @@ describe('overdubbed controller rows and undo', () => {
         setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+        if (activeSnapshotHolds.some((hold) => !hold.released)) {
+            for (const hold of activeSnapshotHolds) {
+                hold.release();
+            }
+            await Promise.allSettled(activeSnapshotHolds.map((hold) => hold.settled));
+            await transactSnapshot(async () => undefined);
+        }
+        activeSnapshotHolds.length = 0;
         transportStore.set({ ...transportStore.value!, isRecording: false, overdubEnabled: false });
         destroyWebMidi();
         clearHandlerRegistry();
@@ -538,11 +549,13 @@ describe('overdubbed controller rows and undo', () => {
         expect(remaining.map((row) => row.id)).toEqual([firstRow!.id, 'peer-cc']);
     });
 
+    const activeSnapshotHolds: Array<{ released: boolean; release: () => void; settled: Promise<unknown> }> = [];
+
     /** Hold the project's snapshot transaction, as a collaboration persist does, until `release` is called. */
     async function holdSnapshotTransaction(): Promise<{ release: () => void; settled: Promise<unknown> }> {
-        let release!: () => void;
+        let releaseImpl!: () => void;
         const released = new Promise<void>((resolve) => {
-            release = resolve;
+            releaseImpl = resolve;
         });
         let markStarted!: () => void;
         const started = new Promise<void>((resolve) => {
@@ -553,7 +566,16 @@ describe('overdubbed controller rows and undo', () => {
             await released;
         });
         await started;
-        return { release, settled };
+        const entry = {
+            released: false,
+            release: () => {
+                entry.released = true;
+                releaseImpl();
+            },
+            settled,
+        };
+        activeSnapshotHolds.push(entry);
+        return { release: entry.release, settled };
     }
 
     describe('under a production brief lock', () => {
@@ -767,6 +789,108 @@ describe('overdubbed controller rows and undo', () => {
 
             expect(countSettledTakes()).toBe(settledBefore);
             expect(isTransportIdle()).toBe(true);
+        });
+
+        it('Delayed overdub landing behind transactSnapshot', async () => {
+            const clipId = await recordFirstTake();
+            const takeRows = readRows(clipId);
+            const held = await holdSnapshotTransaction();
+            playOverdubPass();
+            const waitForSettlement = undoRecordingSettlementPort.read('spec');
+            const enteredWait = Promise.withResolvers<void>();
+            undoRecordingSettlementPort.setProvider(() => {
+                const pending = waitForSettlement();
+                if (pending) {
+                    enteredWait.resolve();
+                }
+                return pending;
+            });
+            let undone = false;
+            let waitState: 'waiting' | 'settled-early';
+            let undoneBeforeRelease: boolean;
+            const stopping = stopPlayback();
+            const undoing = undo().then(() => {
+                undone = true;
+            });
+            try {
+                waitState = await Promise.race([
+                    enteredWait.promise.then(() => 'waiting' as const),
+                    undoing.then(() => 'settled-early' as const),
+                ]);
+                undoneBeforeRelease = undone;
+            } finally {
+                undoRecordingSettlementPort.setProvider(waitForSettlement);
+                held.release();
+            }
+            await held.settled;
+            await stopping;
+            await undoing;
+            flushAutomergeStorageWrites();
+
+            expect(waitState).toBe('waiting');
+            expect(undoneBeforeRelease).toBe(false);
+            expect(readRows(clipId)).toEqual(takeRows);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(readRows(clipId)).not.toEqual(takeRows);
+        });
+
+        it('Normal Stop (no transactSnapshot barrier)', async () => {
+            const clipId = await recordFirstTake();
+            const takeRows = readRows(clipId);
+            playOverdubPass();
+            const stopping = stopPlayback();
+            const undoing = undo();
+            await Promise.all([stopping, undoing]);
+            flushAutomergeStorageWrites();
+
+            expect(readRows(clipId)).toEqual(takeRows);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+        });
+
+        it('In-flight take commit behind transactSnapshot', async () => {
+            const clipId = await startLiveTake();
+            sendLive(4.5, 0xb0, 1, 55);
+            sendLive(8, 0xe0, 104, 71);
+            const held = await holdSnapshotTransaction();
+            const waitForSettlement = undoRecordingSettlementPort.read('spec');
+            const enteredWait = Promise.withResolvers<void>();
+            undoRecordingSettlementPort.setProvider(() => {
+                const pending = waitForSettlement();
+                if (pending) {
+                    enteredWait.resolve();
+                }
+                return pending;
+            });
+            let undone = false;
+            let waitState: 'waiting' | 'settled-early';
+            let undoneBeforeRelease: boolean;
+            const stopping = stopPlayback();
+            const undoing = undo().then(() => {
+                undone = true;
+            });
+            try {
+                waitState = await Promise.race([
+                    enteredWait.promise.then(() => 'waiting' as const),
+                    undoing.then(() => 'settled-early' as const),
+                ]);
+                undoneBeforeRelease = undone;
+            } finally {
+                undoRecordingSettlementPort.setProvider(waitForSettlement);
+                held.release();
+            }
+            await held.settled;
+            await stopping;
+            await undoing;
+            flushAutomergeStorageWrites();
+
+            expect(waitState).toBe('waiting');
+            expect(undoneBeforeRelease).toBe(false);
+            expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+            expect(undoHistoryStore.value?.future ?? []).toHaveLength(1);
+            expect(midiStore.value?.ccByClipId[clipId]).toBeUndefined();
         });
     });
 
