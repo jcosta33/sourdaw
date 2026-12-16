@@ -103,6 +103,22 @@ function fakePort(root: string) {
 }
 
 describe('review prepare', () => {
+    it('generates a general bundle without a risk plan only when trusted policy selects it', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-general-bundle-'));
+        try {
+            const { port } = fakePort(root);
+            port.generalReviewPolicy = (base) => base === 'mergebasesha';
+            const bundle = prepareReview(42, port);
+            const manifest = JSON.parse(readFileSync(join(bundle, 'manifest.json'), 'utf8'));
+            expect(manifest.reviewPolicy).toBe('general-v1');
+            expect(manifest.generated).not.toContain('risk-plan.json');
+            expect(existsSync(join(bundle, 'risk-plan.json'))).toBe(false);
+            expect(existsSync(join(bundle, 'diff.patch'))).toBe(true);
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
     it('installs the exact non-UTF8 patch bytes produced by real Git', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-bytes-'));
         try {
@@ -343,6 +359,8 @@ describe('review prepare', () => {
             'scripts/reviewDossierChain.ts',
             'scripts/reviewDossierReassessed.ts',
             'scripts/reviewDossierViews.ts',
+            'scripts/reviewGeneralDossier.ts',
+            'scripts/reviewPolicyMarker.ts',
             'scripts/reviewRepair.ts',
             'scripts/reviewRiskPolicy.ts',
             'scripts/reviewRoundEscalation.ts',

@@ -69,12 +69,14 @@ import {
     publishedFindings,
     publishedReviewId,
 } from '../reviewDossierViews.ts';
+import { assembleGeneralReviewDossier, parseNativeReviewDossier } from '../reviewGeneralDossier.ts';
 import {
     PLANLESS_REVIEW_BUNDLE_CUTOVER,
     recordedPublicationReplay,
     recordPublicationBindings,
 } from '../reviewPublicationBinding.ts';
 import { legacyReviewPublicationIncidents } from '../reviewPublicationLegacyIncidents.ts';
+import { recordRecoveredPublicationBindings } from '../reviewPublicationRecoveryBinding.ts';
 import { OPERATOR_ABSENT_ATTESTATION, type RecoveryReceipt } from '../reviewPublicationRecoveryReceipt.ts';
 import {
     exactPublishedReview,
@@ -373,8 +375,8 @@ async function runFailingReviewPublication(root: string, number: number, head: s
         serializeMutation: withPullRequestReviewPublicationMutationLock,
         authenticateReviewer: async () => ({ minted: { actorNodeId: REVIEWER_BOT_NODE_ID }, session }),
         repositoryName: () => 'jcosta33/sourdaw',
-        reviewPort: (portSession, primaryRoot, markRemoteMutationAttempt, markDefinitiveNoMutationHttpStatus) =>
-            shellPort(
+        reviewPort: (portSession, primaryRoot, markRemoteMutationAttempt, markDefinitiveNoMutationHttpStatus) => ({
+            ...shellPort(
                 portSession,
                 primaryRoot,
                 (command, args) => {
@@ -437,6 +439,8 @@ async function runFailingReviewPublication(root: string, number: number, head: s
                 markRemoteMutationAttempt,
                 markDefinitiveNoMutationHttpStatus
             ),
+            generalReviewPolicy: () => false,
+        }),
         publish: publishPreparedReview,
     };
     await expect(coordinatePublishReview(number, dependencies)).rejects.toThrow(
@@ -2558,6 +2562,8 @@ describe('shellPort postReview state verification', () => {
                 throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
             });
 
+            port.liveReviewMergeBase = () => 'b'.repeat(40);
+            port.generalReviewPolicy = () => false;
             expect(() => publishReview(42, port)).toThrow(/matches one of the PR's authoring models/u);
         } finally {
             removeTemporaryDirectory(root);
@@ -5568,6 +5574,273 @@ describe('fresh reviewer dossier publication', () => {
         };
     }
 
+    it('publishes a general approval and binds the actual reviewer authorization', () => {
+        const document = {
+            format: 'compact-v1',
+            event: 'APPROVE',
+            body: 'The full change held.',
+            comments: [],
+            evidence: approvalEvidence(head),
+        };
+        const fixture = dossierFixture({
+            draws: null,
+            document,
+            manifest: {
+                pr: number,
+                baseRefName: 'main',
+                baseSha: base,
+                headSha: head,
+                reviewPolicy: 'general-v1',
+                generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+            },
+        });
+        fixture.port.liveReviewMergeBase = () => base;
+        fixture.port.generalReviewPolicy = () => true;
+        fixture.port.liveReviewBaseRefName = () => 'main';
+        fixture.port.assertApprovalContext = () => ({ ...approvalContext(head, number), baseSha: base });
+        try {
+            expect(publishReview(number, fixture.port)).toBe(99);
+            expect(fixture.posted.review?.event).toBe('APPROVE');
+            expect(fixture.readDossier()).toMatchObject({
+                format: 'dossier-v2',
+                pr: number,
+                headSha: head,
+                baseSha: base,
+                recommendation: 'approve',
+                events: [
+                    { kind: 'review-published', reviewId: 99 },
+                    { kind: 'delivery-authorized', reviewId: 99, approvalReviewId: 99 },
+                ],
+            });
+            const delivery = deliverShellPort(
+                'jcosta33/sourdaw',
+                {
+                    capture: () => {
+                        throw new Error('injected policy should avoid shell');
+                    },
+                    run: () => {
+                        throw new Error('unexpected shell write');
+                    },
+                },
+                { primaryRoot: fixture.root, reviewPolicy: () => ({ general: true, base }) }
+            );
+            expect(delivery.reviewBundleDeliveryAuthorization(number, head)).toMatchObject({
+                kind: 'required',
+                authorization: { reviewId: 99, approvalReviewId: 99 },
+            });
+            const dossierPath = join(fixture.bundle, 'dossier.json');
+            const original = readFileSync(dossierPath, 'utf8');
+            writeFileSync(dossierPath, JSON.stringify({ ...JSON.parse(original), headSha: 'e'.repeat(40) }));
+            expect(() => delivery.reviewBundleDeliveryAuthorization(number, head)).toThrow();
+            rmSync(dossierPath);
+            expect(() => delivery.reviewBundleDeliveryAuthorization(number, head)).toThrow(/missing its dossier/);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('posts general findings and replays the exact published review', () => {
+        const comment = {
+            path: 'scripts/target.ts',
+            line: 5,
+            side: 'RIGHT' as const,
+            defect: 'wrong base',
+            consequence: 'review misses changes',
+            done: 'bind the base',
+        };
+        const document = { event: 'REQUEST_CHANGES', body: 'A blocker.', comments: [comment] };
+        const fixture = dossierFixture({
+            draws: null,
+            document,
+            diff: targetDiff,
+            manifest: {
+                pr: number,
+                baseRefName: 'main',
+                baseSha: base,
+                headSha: head,
+                reviewPolicy: 'general-v1',
+                generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+            },
+            reviewComments: [
+                {
+                    id: 100,
+                    path: comment.path,
+                    line: comment.line,
+                    side: comment.side,
+                    body: composeReviewCommentBody(comment),
+                },
+            ],
+        });
+        fixture.port.liveReviewMergeBase = () => base;
+        fixture.port.generalReviewPolicy = () => true;
+        fixture.port.liveReviewBaseRefName = () => 'main';
+        fixture.port.remoteReview = () => ({
+            id: 99,
+            state: 'CHANGES_REQUESTED',
+            body: document.body,
+            commitId: head,
+            actorNodeId: REVIEWER_BOT_NODE_ID,
+            comments: [
+                { path: comment.path, line: comment.line, side: comment.side, body: composeReviewCommentBody(comment) },
+            ],
+        });
+        try {
+            expect(publishReview(number, fixture.port)).toBe(99);
+            const count = fixture.calls.filter((call) => call === 'post').length;
+            expect(publishReview(number, fixture.port)).toBe(99);
+            expect(fixture.calls.filter((call) => call === 'post')).toHaveLength(count);
+            expect(parseNativeReviewDossier(fixture.readDossier()).format).toBe('dossier-v2');
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('binds an interrupted general approval without authorizing a moved head', () => {
+        const document = {
+            format: 'compact-v1',
+            event: 'APPROVE',
+            body: 'Attacked; held.',
+            comments: [],
+            evidence: approvalEvidence(head),
+        } as const;
+        const dossier = assembleGeneralReviewDossier({
+            pr: number,
+            headSha: head,
+            baseSha: base,
+            events: [],
+            evidence: document.evidence.claims,
+            recommendation: 'approve',
+        });
+        const fixture = dossierFixture({
+            draws: null,
+            document,
+            dossier,
+            manifest: {
+                pr: number,
+                baseRefName: 'main',
+                baseSha: base,
+                headSha: head,
+                reviewPolicy: 'general-v1',
+                generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+            },
+        });
+        try {
+            recordRecoveredPublicationBindings(
+                {
+                    number,
+                    head,
+                    liveHead: 'f'.repeat(40),
+                    state: 'OPEN',
+                    reviewId: 99,
+                    actorNodeId: REVIEWER_BOT_NODE_ID,
+                },
+                parseReviewDocument(document),
+                fixture.port
+            );
+            const bound = parseNativeReviewDossier(fixture.readDossier());
+            expect(publishedReviewId(bound)).toBe(99);
+            expect(deliveryAuthorization(bound)).toBeUndefined();
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('refuses a same-base retarget before the general review POST', () => {
+        const document = {
+            event: 'REQUEST_CHANGES',
+            body: 'A blocker.',
+            comments: [
+                {
+                    path: 'scripts/target.ts',
+                    line: 5,
+                    side: 'RIGHT',
+                    defect: 'wrong base',
+                    consequence: 'review misses changes',
+                    done: 'bind the base',
+                },
+            ],
+        };
+        const fixture = dossierFixture({
+            draws: null,
+            document,
+            diff: targetDiff,
+            manifest: {
+                pr: number,
+                baseRefName: 'main',
+                baseSha: base,
+                headSha: head,
+                reviewPolicy: 'general-v1',
+                generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+            },
+        });
+        fixture.port.liveReviewMergeBase = () => base;
+        fixture.port.generalReviewPolicy = () => true;
+        let reads = 0;
+        fixture.port.liveReviewBaseRefName = () => (++reads < 3 ? 'main' : 'other');
+        try {
+            expect(() => publishReview(number, fixture.port)).toThrow(/base branch moved/);
+            expect(fixture.calls).not.toContain('post');
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('refuses a general review when its selected base moves before the live comparison', () => {
+        const movedBase = 'e'.repeat(40);
+        const document = {
+            event: 'REQUEST_CHANGES',
+            body: 'A blocker.',
+            comments: [
+                {
+                    path: 'scripts/target.ts',
+                    line: 5,
+                    side: 'RIGHT',
+                    defect: 'wrong base',
+                    consequence: 'review misses changes',
+                    done: 'bind the base',
+                },
+            ],
+        };
+        const fixture = dossierFixture({
+            draws: null,
+            document,
+            diff: targetDiff,
+            live: { mergeBase: movedBase },
+            manifest: {
+                pr: number,
+                baseRefName: 'main',
+                baseSha: movedBase,
+                headSha: head,
+                reviewPolicy: 'general-v1',
+                generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+            },
+        });
+        fixture.port.liveReviewMergeBase = () => base;
+        fixture.port.generalReviewPolicy = () => true;
+        fixture.port.liveReviewBaseRefName = () => 'main';
+        try {
+            expect(refusedBeforeSideEffects(fixture)).toMatch(/live comparison/);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('does not treat a planless legacy dossier as replay when a fresh approval has open threads', () => {
+        const record = appendReviewDossierEvents(derivedRecord().dossier, [{ kind: 'review-published', reviewId: 88 }]);
+        const fixture = dossierFixture({ dossier: record, document: reviewDocument, draws: null });
+        fixture.port.reviewState = () => ({
+            latestReviewerStateOnHead: 'APPROVED',
+            latestReviewerReviewDatabaseId: 88,
+            latestReviewerCommitOid: head,
+            unresolvedThreads: 1,
+        });
+        try {
+            expect(refusedBeforeSideEffects(fixture)).toMatch(/unresolved|threads/i);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
     function acceptanceDocument() {
         return {
             format: 'compact-v1',
@@ -6596,7 +6869,7 @@ describe('fresh reviewer dossier publication', () => {
                         throw new Error('the dossier reader must not use the shell');
                     },
                 },
-                { primaryRoot: fixture.root }
+                { primaryRoot: fixture.root, reviewPolicy: () => ({ general: false, base }) }
             );
 
             const binding = deliverPort.reviewBundleDeliveryAuthorization(number, head);
@@ -6626,6 +6899,184 @@ describe('fresh reviewer dossier publication', () => {
                 throw new Error('unreachable');
             }
             expect(rebinding.dossierDigest).not.toBe(binding.dossierDigest);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('posts and replays a same-head general follow-up without changing its approval', async () => {
+        const approval = {
+            format: 'compact-v1',
+            event: 'APPROVE',
+            body: 'The change held.',
+            comments: [],
+            evidence: approvalEvidence(head),
+        };
+        const fixture = dossierFixture({
+            draws: null,
+            document: approval,
+            diff: targetDiff,
+            manifest: {
+                pr: number,
+                baseRefName: 'main',
+                baseSha: base,
+                headSha: head,
+                reviewPolicy: 'general-v1',
+                generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+            },
+        });
+        fixture.port.liveReviewMergeBase = () => base;
+        fixture.port.generalReviewPolicy = () => true;
+        fixture.port.liveReviewBaseRefName = () => 'main';
+        fixture.port.assertApprovalContext = () => ({ ...approvalContext(head, number), baseSha: base });
+        const remote: Record<number, RemotePublishedReview> = {
+            99: {
+                id: 99,
+                state: 'APPROVED',
+                body: approval.body,
+                commitId: head,
+                actorNodeId: REVIEWER_BOT_NODE_ID,
+                comments: [],
+            },
+        };
+        let posts = 0;
+        let beforeBinding = '';
+        try {
+            expect(publishReview(number, fixture.port)).toBe(99);
+            const original = readFileSync(join(fixture.bundle, 'dossier.json'));
+            const round = join(fixture.bundle, 'after-approval', '99');
+            mkdirSync(round, { recursive: true });
+            const comment = {
+                path: 'scripts/target.ts',
+                line: 5,
+                side: 'RIGHT' as const,
+                defect: 'wrong base',
+                consequence: 'review misses a change',
+                done: 'bind the base',
+            };
+            writeFileSync(
+                join(round, 'review.json'),
+                JSON.stringify({ event: 'REQUEST_CHANGES', body: 'Blocker.', comments: [comment] })
+            );
+            const port: PublishReviewPort = {
+                ...fixture.port,
+                writeBundleText: (path, text) => {
+                    if (path === join(round, 'dossier.json') && beforeBinding === '') {
+                        beforeBinding = text;
+                    }
+                    writeFileSync(path, text);
+                },
+                remoteReview: (_number, id) => remote[id],
+                postReview: (review) => {
+                    posts++;
+                    remote[100] = {
+                        id: 100,
+                        state: 'CHANGES_REQUESTED',
+                        body: review.body,
+                        commitId: head,
+                        actorNodeId: REVIEWER_BOT_NODE_ID,
+                        comments: review.comments.map((entry) => ({
+                            path: entry.path,
+                            line: entry.line,
+                            side: entry.side,
+                            body: composeReviewCommentBody(entry),
+                        })),
+                    };
+                    return { id: 100, actorNodeId: REVIEWER_BOT_NODE_ID, login: 'reviewer', commitId: head };
+                },
+                reviewComments: () => [
+                    {
+                        id: 101,
+                        path: comment.path,
+                        line: comment.line,
+                        side: comment.side,
+                        body: composeReviewCommentBody(comment),
+                    },
+                ],
+                reviewState: () => ({
+                    latestReviewerStateOnHead: posts ? 'CHANGES_REQUESTED' : 'APPROVED',
+                    latestReviewerReviewDatabaseId: posts ? 100 : 99,
+                    latestReviewerCommitOid: head,
+                    unresolvedThreads: 0,
+                }),
+            };
+            const dependencies: PublishReviewCoordinatorDependencies = {
+                primaryRoot: () => fixture.root,
+                authenticateReviewer: async () => ({
+                    minted: { actorNodeId: REVIEWER_BOT_NODE_ID },
+                    session: { configDir: fixture.root, env: {}, dispose: () => undefined },
+                }),
+                repositoryName: () => 'jcosta33/sourdaw',
+                reviewPort: () => port,
+                publish: publishPreparedReview,
+                serializeMutation: async (_root, _number, operation) =>
+                    operation({
+                        ownerOid: 'f'.repeat(40),
+                        journalReviewPublication: () => undefined,
+                        markRemoteMutationAttempt: () => undefined,
+                        markDefinitiveNoMutationHttpStatus: () => undefined,
+                        registerSuccessfulCompletion: () => undefined,
+                    }),
+            };
+            await coordinatePublishReview(number, dependencies, 99);
+            await coordinatePublishReview(number, dependencies, 99);
+            expect(posts).toBe(1);
+            expect(readFileSync(join(fixture.bundle, 'dossier.json'))).toEqual(original);
+            expect(parseNativeReviewDossier(JSON.parse(readFileSync(join(round, 'dossier.json'), 'utf8'))).format).toBe(
+                'dossier-v2'
+            );
+            const bound = readFileSync(join(round, 'dossier.json'));
+            expect(beforeBinding).not.toBe('');
+            writeFileSync(join(round, 'dossier.json'), beforeBinding);
+            runGit(fixture.root, ['init']);
+            const published = remote[100]!;
+            const payload = reviewPublicationPayload({
+                commitId: head,
+                event: 'REQUEST_CHANGES',
+                body: published.body,
+                comments: parseReviewDocument(JSON.parse(readFileSync(join(round, 'review.json'), 'utf8'))).comments,
+            });
+            const owner = writePullRequestMutationLockOwner(
+                fixture.root,
+                {
+                    version: 3,
+                    pid: 999_999,
+                    token: '11111111-1111-4111-8111-111111111111',
+                    operation: 'review-publication',
+                    number,
+                    expectedHead: head,
+                    payloadDigest: reviewPublicationPayloadDigest(payload, base),
+                    reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                    afterApprovalId: 99,
+                    ownerFence: { kind: 'pid', pid: 999_999, startedAt: 'Thu Jan 01 00:00:00 1970' },
+                    mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
+                },
+                number
+            );
+            runGit(fixture.root, ['update-ref', pullRequestMutationLockRef(number), owner]);
+            remote[99] = { ...remote[99]!, state: 'DISMISSED' };
+            const inspect = vi.fn(() => ({ state: 'OPEN', head: 'e'.repeat(40), reviews: [remote[99]!, published] }));
+            const recovery = { ...recoveryDependencies(fixture.root, inspect), publicationPort: () => port };
+            await expect(runRecoverPublishReviewLockCli([String(number), '--owner', owner], recovery)).resolves.toBe(0);
+            expect(readFileSync(join(round, 'dossier.json'))).toEqual(bound);
+            await expect(runRecoverPublishReviewLockCli([String(number), '--owner', owner], recovery)).resolves.toBe(0);
+            expect(inspect).toHaveBeenCalledTimes(4);
+            rmSync(join(round, 'dossier.json'));
+            await expect(runRecoverPublishReviewLockCli([String(number), '--owner', owner], recovery)).rejects.toThrow(
+                /requires the general dossier/
+            );
+            const manifestPath = join(fixture.bundle, 'manifest.json');
+            const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+            if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) {
+                throw new Error('expected manifest');
+            }
+            writeFileSync(
+                manifestPath,
+                JSON.stringify(Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== 'reviewPolicy')))
+            );
+            await expect(runRecoverPublishReviewLockCli([String(number), '--owner', owner], recovery)).rejects.toThrow(
+                /cannot prove the retained historical publication payload/
+            );
         } finally {
             removeTemporaryDirectory(fixture.root);
         }
@@ -7633,7 +8084,7 @@ describe('fresh reviewer dossier publication', () => {
                         throw new Error('the dossier reader must not use the shell');
                     },
                 },
-                { primaryRoot: fixture.root }
+                { primaryRoot: fixture.root, reviewPolicy: () => ({ general: false, base }) }
             );
             const binding = deliverPort.reviewBundleDeliveryAuthorization(number, head);
             if (binding.kind !== 'required') {

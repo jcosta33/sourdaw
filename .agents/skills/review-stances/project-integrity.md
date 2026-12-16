@@ -10,7 +10,7 @@ actions and real Automerge bytes (save, binary reload, fresh projections, hydrat
 beside every projection; a probe that mocks the owner, starts at epoch 0 or stays in memory observes none of these
 boundaries.
 
-Split out (a stance matching one carries that file, not this one): replay against foreign or replaced truth in
+Related defect classes: replay against foreign or replaced truth in
 `replay-authority.md`; Command entry, state oracles and regeneration footprints in
 `command-entry-and-state-oracles.md`; runtime-monitor companions in `session-lifecycle.md` and
 `input-monitoring-ownership.md`.
@@ -147,7 +147,7 @@ Split out (a stance matching one carries that file, not this one): replay agains
    expected revision. Every restoration route, ownerless and private bypass included, against active project
    identity, canonical document contents and catalog selection.
 10. **Recovery and retry must preserve the running project, history and bound undo (#3338, #5595, #3356).**
-    Runs: CI; the reviewer reads the "Affected end-to-end" jobs on the head for the same-tab recovery cases, and
+    Read the "Affected end-to-end" jobs on the head for the same-tab recovery cases, and
     runs the branch-switch and retry-budget cases under the focused guard. Failure: recovery navigates, replaces, or
     restores outgoing undo onto a different document truth. Probe: failed branch switch whose durable recovery
     selects a third branch: final active document and undo history agree (exact rollback is the positive control).
@@ -156,7 +156,7 @@ Split out (a stance matching one carries that file, not this one): replay agains
     (`performance.timeOrigin` changed). Corrupt retry-budget storage fails closed with one budget across host and
     child; a late entry error to a dirty running project navigates and consumes nothing.
 11. **A saved parameter reaches the first visible control without optional engine registration (#5749; restore
-    paths from #109 and #4169).** Runs: CI; the reviewer reads the "Affected end-to-end" jobs on the head for the
+    paths from #109 and #4169).** Read the "Affected end-to-end" jobs on the head for the
     page-reopen case and runs the mounted-panel cases under the focused guard. Failure: a saved Proof scalar first
     appears at its default until optional engine registration hydrates the cache. Probe: save a non-default
     parameter, close the page, and reopen the explicitly saved snapshot in a fresh runtime before playback or

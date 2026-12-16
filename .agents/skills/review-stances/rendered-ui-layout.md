@@ -10,12 +10,12 @@ row multiplicity.
 
 ## Standing probes
 
-1. **Dock allocation is judged on the rendered viewports (#4027).** Runs: CI; the reviewer reads the affected
+1. **Dock allocation is judged on the rendered viewports (#4027).** Read the affected
    end-to-end job that runs the dock case on the head, and from the fixed commit checks that the case reads
    rendered viewport rectangles rather than pane state. Exercise the editor and the virtual keyboard together and
    inspect the rendered main and editor viewports. Individual pane state or class assertions cannot prove the
    remaining canvas stays usable; the case must fail when the docked panes together leave it unusable.
-2. **A fixed-height status strip holds at every UI scale (#4054).** Runs: CI; the reviewer reads the affected
+2. **A fixed-height status strip holds at every UI scale (#4054).** Read the affected
    end-to-end job that runs the status-strip case on the head, and from the fixed commit checks that every
    admitted UI scale is measured. Measure the effective CSS viewport at each scale. Keep engine and active
    monitoring states direct, and move optional metrics or actions through one React-owned disclosure. CSS-hidden
@@ -35,8 +35,7 @@ src/modules/WorkspaceShell/presentations/views/__tests__/StatusBar.spec.tsx`. Fo
    Project Links items across real mode changes is observed only in the browser: read the affected end-to-end job
    that runs "restores focus from portaled Project Links items after each mode change at 2 UI scale" in
    `tests/e2e/statusBarResponsive.spec.ts` on the head.
-4. **A canvas surface proves a fresh paint, not presence (Crumbs waveform, #5780; ruler, #5247).** Runs: CI; the
-   reviewer reads the affected end-to-end job that runs the paint case on the head, and runs the ruler
+4. **A canvas surface proves a fresh paint, not presence (Crumbs waveform, #5780; ruler, #5247).** Read the affected end-to-end job that runs the paint case on the head, and run the ruler
    subscription mutation against
    `src/modules/Arrangement/presentations/views/__tests__/BeatRulerBar.meterMap.integration.spec.tsx` under the
    focused guard. A setter call, mounted canvas, counter or an older matching frame cannot show stale pixels.
@@ -49,7 +48,7 @@ src/modules/WorkspaceShell/presentations/views/__tests__/StatusBar.spec.tsx`. Fo
    after each, observing the real painter's fill, labels and strokes; a matching earlier frame is not a fresh
    read. Restoring the empty-data early return, or replacing the subscribed hook with an imperative read, must
    fail the unchanged pixel, stopped map-change or history paint case.
-5. **The requested size and the allocated rectangle are asserted separately.** Runs: CI; the reviewer reads the
+5. **The requested size and the allocated rectangle are asserted separately.** Read the
    affected end-to-end job that runs the panel case on the head, and from the fixed commit checks that both
    values are asserted. An element's inline `style.height` (or flex basis) is the requested CSS size; its
    bounding rect is what layout allocated, and flex can shrink a panel below its request. Make a sibling push the
@@ -94,14 +93,14 @@ src/modules/WorkspaceShell/presentations/views/__tests__/AgentWorkspace.spec.tsx
    placeholder must remain at least 4.5:1 without becoming the entered-value color. Inactive or disabled controls are
    exempt from this contrast floor. Reverting either route to `placeholder:text-text-primary` must fail the hierarchy
    assertion even when the contrast assertion still passes.
-10. **Timeline menus stay reachable through positioned and clipped ancestors (#6989, #7013).** Runs: orchestrator.
+10. **Timeline menus stay reachable through positioned and clipped ancestors (#6989, #7013).**
     In Chromium, compare the section menu's rendered top-left to the right-click's client coordinates at two
     horizontal scroll offsets with sidebars open and closed. Require at most four CSS pixels of drift away from
     viewport edges. Check clamping and hit-test the menu items at the edges. Open New Adjustment Layer from the
     actual button with zero and three layers, including a bottom-edge trigger. Require every option's rendered
     bounds to fit and its center to hit the option. Choose the effect by keyboard and pointer, and test Escape
     and trigger focus return. Activate Add Section and compare its snapped beat to the original click.
-    The reviewer checks the fixed command payload and runs one focused mutation at a time. Set `portal={false}`
+    Inspect the fixed command payload and check one mutation at a time. Set `portal={false}`
     at the section or add-layer caller. Under `src/modules/Arrangement/presentations/views/__tests__/`, the
     corresponding case must fail. Run “anchors Add Section outside the clipped bar and retains the clicked
     beat across scrolling” in `ArrangementBar.spec.tsx` or “opens the full Add menu outside the clipped strip
@@ -109,7 +108,7 @@ src/modules/WorkspaceShell/presentations/views/__tests__/AgentWorkspace.spec.tsx
     context-menu propagation guard to fail the section test's original clicked-beat assertion. The focused
     cases observe ancestry, inline positions, action payloads and focus. Chromium supplies the allocated
     geometry and reachability.
-11. **Track-height mode changes row geometry, hit targets and scroll together (#7000, #7013).** Runs: orchestrator.
+11. **Track-height mode changes row geometry, hit targets and scroll together (#7000, #7013).**
     Cycle Compact, Normal and Large on a fixture with distinct stored track heights, a folder, a clip and visible
     alternative lanes. In both Canvas2D and WebGPU, compare actual header bounds and fresh canvas pixels for row
     heights and origins. Hit the clip body and the alternative lane in each mode. Shrink from a scrolled Large
@@ -119,7 +118,7 @@ src/modules/WorkspaceShell/presentations/views/__tests__/AgentWorkspace.spec.tsx
     Automerge heads, Undo/Redo stacks and the clean project state survive the cycle. Drag-resize in Compact.
     Require one committed height change using the CSS delta divided by the display scale, then check the exact
     project value and row through real Undo and Redo.
-    The reviewer checks the fixed tests and runs one focused mutation per check. Substitute scale 1 at the
+    Inspect the fixed tests and use one focused mutation per check. Substitute scale 1 at the
     render-model or header call to `getTimelineTrackHeight`. This must fail “reprojects stored row heights and
     clip hit targets when only the display mode changes” in `src/modules/Arrangement/useCases/__tests__/buildTimelineRenderModel.spec.ts`
     or “scales the actual header bounds on a local preference change and keeps folders fixed” in
@@ -132,25 +131,25 @@ src/modules/WorkspaceShell/presentations/views/__tests__/AgentWorkspace.spec.tsx
     unscaled action on release” in `src/modules/Arrangement/presentations/views/TrackHeader/__tests__/ResizeHandle.spec.tsx`.
     The focused cases observe projected heights, header CSS requests, renderer calls, store offsets and resize
     dispatch. Chromium supplies the measured layout and committed history.
-12. **Automation marquee paint preserves the lane color and underlying points (#6986, #7015).** Runs: orchestrator.
+12. **Automation marquee paint preserves the lane color and underlying points (#6986, #7015).**
     In Chromium, drag a marquee over known points with OKLCH, hex and CSS-variable-backed lane colors. Compare the
     SVG rectangle's computed fill to the resolved lane color and require computed fill opacity greater than zero
     and below 0.25. Read the selection IDs after equivalent forward and reverse drags at different scroll offsets.
-    The reviewer restores the `15` alpha suffix on the marquee's fill and removes its separate `fillOpacity`.
+    Restore the `15` alpha suffix on the marquee's fill and removes its separate `fillOpacity`.
     This must fail “paints the marquee with its lane color %s and a translucent interior” in
     `src/modules/TimelineEditor/presentations/views/AutomationView/__tests__/AutomationLaneRow.spec.tsx`.
     The focused case checks the authored SVG attributes. Chromium resolves the fill and drives the selection gesture.
-13. **A replaced automation viewport loses its live width measurement (#7015).** Runs: orchestrator.
+13. **A replaced automation viewport loses its live width measurement (#7015).**
     In Chromium, open the panel with no selected track, select one, then populate the lane list. Close and reopen
     the track-list sidebar. Measure the active viewport and actual rendered lane widths at distinct widths in each
     branch. Resize again after each switch and require the lane to follow the mounted viewport. Drive a resize
     immediately before replacing a viewport and check that detached or stale measurements never change the current
-    lane width. The reviewer restores the stable object ref and one-shot layout effect in
+    lane width. Restore the stable object ref and one-shot layout effect in
     `AutomationBottomPanel.tsx`. This must fail “measures the mounted lane viewport after selecting a track and
     toggling the sidebar” in `src/modules/TimelineEditor/presentations/views/__tests__/AutomationBottomPanel.spec.tsx`.
     That case feeds widths to the observed node, checks that only the active node remains registered and reads
     the lane's width prop. Chromium measures allocated widths and the live observer after replacement.
-14. **A short modulation form can leave the existing list unreachable (#6988, #7015).** Runs: orchestrator.
+14. **A short modulation form can leave the existing list unreachable (#6988, #7015).**
     Put a mapped source A and enough cards and mappings to overflow in ModulationMatrix. Open the New Modulator form
     for B and test an ordinary panel and one 220 CSS pixels tall. Measure both allocated scroll regions and the
     field group at narrow and wide viewport widths. Require the group to fit the available width and stay within
@@ -159,12 +158,12 @@ src/modules/WorkspaceShell/presentations/views/__tests__/AgentWorkspace.spec.tsx
     Read scroll offsets and confirm each target fits its clipped region and remains actionable.
     Remove the nonshrinking form's max-height to reproduce the unbounded allocation, then separately remove
     the field group's max-width. Those mutations must fail the corresponding Chromium measurements.
-    The reviewer checks “focuses native controls in the open creation form and the existing mapping list” in
+    Check “focuses native controls in the open creation form and the existing mapping list” in
     `src/modules/Automation/presentations/views/__tests__/ModulationMatrix.spec.tsx`. Remove either region's
     accessible name or set the Remove mapping button's `tabIndex` to `-1` to fail the focused case. It checks
     initial focus on the name input and native child focus and tab stops. Chromium exercises actual Tab
     navigation followed by PageDown and measures scroll movement and reachability.
-15. **The piano-roll note selection summary needs a full rendered line (#3606).** Runs: orchestrator.
+15. **The piano-roll note selection summary needs a full rendered line (#3606).**
     A focused listbox and a fully visible active option left the selection summary clipped. In Chromium, open
     Note navigator on a clip with more notes than the mounted option window. Press Home, Space, End and Space.
     Require the “2 notes selected” status to have its full computed line height inside the dialog at 1440 × 900

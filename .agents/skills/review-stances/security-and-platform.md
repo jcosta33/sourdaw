@@ -31,7 +31,7 @@ reviewer prompts and tiers are unestablished unless a probe says otherwise. Repo
    installation on their file type or link count. Removing a current-path refusal must fail
    `scripts/__tests__/installCleanupLanes.spec.ts` at the matching alias case; restoring the old-path gate must
    fail its "leaves obsolete primary" cases.
-4. **The first launch must exercise launchd's pre-exec paths (#5869, #5940).** Runs: orchestrator. `launchctl bootstrap` and
+4. **The first launch must exercise launchd's pre-exec paths (#5869, #5940).** `launchctl bootstrap` and
    `launchctl print` prove registration; even a counted run may end at `78: EX_CONFIG` before Node executes.
    On an external primary, launchd's working directory and stdout/stderr formerly pointed there; the system log
    showed `Unable to open stdout path ... Operation not permitted`, with no worker log. A fixture whose home and
@@ -65,7 +65,7 @@ reviewer prompts and tiers are unestablished unless a probe says otherwise. Repo
    symlinks and real targets against that selected Node's official distribution; refuse unrecognized launchers
    without deleting recognized peers, and preserve Node, npm, npx, Yarn and unrelated files. Removing the shim
    cleanup or the foreign-launcher refusal must fail `scripts/__tests__/setupPnpm.spec.ts`.
-7. **Private install ownership must not omit a cross-environment setting.** Runs: author. CI defaults an unset
+7. **Private install ownership must not omit a cross-environment setting.** CI defaults an unset
    virtual-store setting to false while local freshness comparison sees it unset, so ownership checks could accept
    an install that an ordinary local package command refused (no security exposure established). The author runs
    the real package manager on a private offline install under CI, then local and CI package commands using
@@ -92,7 +92,7 @@ reviewer prompts and tiers are unestablished unless a probe says otherwise. Repo
    `scripts/__tests__/hostedWasmArtifacts.spec.ts`. On the fixed head revert only the `mtime` option and require
    the codeqlNightlyEvidence case "keeps a valid evidence fixture readable across a forced DOS timestamp boundary"
    to fail; never relax the parser. This proves boundary behavior, not a hosted failure's clock interval or frequency.
-10. **A scanner exception admits only its audited finding (#5746, #5748).** Runs: author. A replacement PR that
+10. **A scanner exception admits only its audited finding (#5746, #5748).** A replacement PR that
     composes a public protocol fixture at runtime and excludes the original commit from its range still leaves
     that commit reachable from a retained branch, so the nightly full-history scan reports it; a clean
     replacement diff does not establish a clean full-history scan. The value was the RFC 6455 section 1.2 example
@@ -103,7 +103,7 @@ reviewer prompts and tiers are unestablished unless a probe says otherwise. Repo
     checks at the fixed commit that `.gitleaksignore` gains only that commit/path/rule/line fingerprint, that
     `.gitleaks.toml` gains no path or rule allowlist, and that every byte-exact reader of the configuration
     (`scripts/test-health-gate-scripts.sh`) is unchanged.
-11. **The PR security scan must cover every main comparison configuration (#3170, #4854).** Runs: author. Moving
+11. **The PR security scan must cover every main comparison configuration (#3170, #4854).** Moving
     the main CodeQL producer between workflows leaves the older main configuration in analysis history, and a PR
     scan under one workflow's default identity is distinct from another workflow's main category; successful
     scans and Gate do not prove every main configuration was compared. The reviewer paginates all main analysis
@@ -112,7 +112,7 @@ reviewer prompts and tiers are unestablished unless a probe says otherwise. Repo
     and the hosted PR summary. Before any authorized retirement inspect alert continuity and the documented
     deletion and historical-data consequences. The author mutates or omits the PR category, re-records the
     workflow snapshot with `pnpm test:health-gates:record`, and requires `pnpm test:health-gates` to fail.
-12. **Accepted NAM dimensions must not exceed the runtime input width (#5209).** Runs: author. The LSTM loader
+12. **Accepted NAM dimensions must not exceed the runtime input width (#5209).** The LSTM loader
     sized deeper cells to `hidden_size` while rendering passed a one-element input to every cell, a contradiction
     for `num_layers > 1 && hidden_size > 1`; the missing obligation was the layer/width cross-product. The author
     passes an exact-layout, finite-weight file with `num_layers` 2 and `hidden_size` 2 through the public import
@@ -141,7 +141,7 @@ reviewer prompts and tiers are unestablished unless a probe says otherwise. Repo
     Cargo process stage an existing artifact, or disconnecting the CLI runner must redden
     `scripts/__tests__/buildNativeAddon.spec.ts`. Its filesystem and subprocess-boundary doubles do not prove
     actual cross-platform compilation or loadability.
-14. **A MIDI permission denial is not absent capability.** Runs: author. Capability to request access and
+14. **A MIDI permission denial is not absent capability.** Capability to request access and
     permission to enumerate are distinct: treating a denial as absent capability removes the recovery route. The
     author drives a real browser-capability snapshot with the API present and its first request denied: a truthful
     error, supported state, accessible Refresh and footer error; remount without another request, then grant

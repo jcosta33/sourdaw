@@ -16,6 +16,7 @@ import {
 } from './prValidationScopeCheckout.ts';
 import { hasIsolatedValidationCommandChange, VALIDATION_WORKFLOW } from './prValidationWorkflowScope.ts';
 import { isRepositoryTooling } from './repositoryToolingPaths.ts';
+import { REVIEW_TOOLING } from './reviewToolingScope.ts';
 import { isPlaywrightCollected, isVitestCollected } from './vitestCollectionPatterns.ts';
 
 import type { AffectedSelection, RuntimeGraph } from './e2eAffectedGraph.ts';
@@ -24,77 +25,6 @@ import type { CoverageSelection } from './e2eCoverageSelection.ts';
 export { parseChangedPaths } from './prValidationScopeCheckout.ts';
 
 export const SMOKE_SPEC = 'tests/e2e/smoke.spec.ts';
-
-// Explicit operational entry points: adding a new script never silently opts out.
-const REVIEW_TOOLING = new Set([
-    'agentDeliveryScripts',
-    'acceptReview',
-    'claimTrackerIssue',
-    'cleanupLanes',
-    'cleanupLanesCli',
-    'installCleanupLanes',
-    'laneActivity',
-    'laneOperationProbe',
-    'confirmReviewRepairs',
-    'deliverPullRequest',
-    'fileTrackerIssue',
-    'prepareReview',
-    'prepareReviewEntry',
-    'publishLane',
-    'publishReview',
-    'reconcileTrackerIssue',
-    'reconstructReviewRounds',
-    'recoverDeliveryLock',
-    'recoverPublishReviewLock',
-    'repairReviewFinding',
-    'resolveThread',
-    'reviewApprovalFormat',
-    'reviewDocumentParser',
-    'reviewDossier',
-    'reviewDossierBindings',
-    'reviewDossierChain',
-    'reviewDossierPublication',
-    'reviewDossierReassessed',
-    'reviewDossierViews',
-    'reviewPublicationBinding',
-    'reviewAfterApproval',
-    'reviewPublicationShellPort',
-    'reviewPublicationEscalation',
-    'reviewPublicationRecoveryDocument',
-    'reviewPublicationLegacyIncidents',
-    'reviewPublicationReceiptAdoption',
-    'reviewPublicationRecoveryReceipt',
-    'reviewPublicationRemoteInspection',
-    'reviewerModelDiversity',
-    'reviewRoundEscalation',
-    'reviewRiskPolicy',
-    'reviewStructuralAdmission',
-    'reviewRepair',
-    'reviewShadowStatus',
-    'savedProjectStatePaths',
-    'reviewDiffSummary',
-    'reviewCommentDiffPreflight',
-    'reviewBundleLocator',
-    'reviewApprovalContext',
-    'deliveryRemoteInspection',
-    'deliveryLockLegacyIncidents',
-    'pullRequestReviewState',
-    'pullRequestMutationLock',
-    'prValidationScope',
-    'prValidationScopeCheckout',
-    'pruneLane',
-    'removeLane',
-    'retargetCapabilityPlan',
-    'retargetCapabilitySnapshot',
-    'rulesetHardening',
-    'stackedLanes',
-    'stampLaneIdentity',
-    'supersedePullRequest',
-    'supersedePullRequestGh',
-    'syncParentLane',
-    'trustedGithubWriteBootstrap',
-    'trackerIssueReconciliation',
-]);
 
 const REVIEW_TOOLING_SPEC_ONLY = new Set([
     'deliveryRiskPlanLoss',

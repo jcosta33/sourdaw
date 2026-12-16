@@ -56,10 +56,10 @@ credentials after the check. When the primary check fails, report the blocker.
 
 [Claim refusals](references/lane-publication.md#issue-claims) · [Stack procedure](references/lane-publication.md#stack-synchronization)
 
-### b. Brief and dispatch the author
+### b. Author the change
 
 Use an owned lane and checkpoint commits as required by root [Worktrees](../../../AGENTS.md#worktrees).
-Use the [author brief](#author-brief) and satisfy the native PR requirements in [step d](#d-publish).
+Satisfy the native PR requirements in [step d](#d-publish).
 
 ### c. Before publishing
 
@@ -109,25 +109,15 @@ and read `git show <baseSha>:<repo-relative-path>` using the manifest's merge-ba
 nested references at that same revision. Use the bundle's `diff.patch` and
 `git show <headSha>:<repo-relative-path>` for the code and proposed guidance under review.
 
-Apply the pinned Review rules to derive the stances, including the human minimum and its
-exception. Use the bundle's `risk-plan.json` with the pinned risk-class rules to determine the
-machine floor. The risk-class table is in the merge-base delivery guidance or the reference it names.
-
-Apply the pinned [Review](../../../AGENTS.md#review) rules. When required by the governing
-revision, the senior worker reviews the full exact coder diff and records evidence-backed sign-off
-before blind dispatch; a changed head requires fresh applicable sign-off. Record the actual model
-and fresh session evidence for each stance under the governing revision. Review the whole exact
-head before reading any stance report. The worker adjudicates findings and owns rework. The policy
-change itself follows its governing revision. Use the [reviewer brief](#reviewer-brief) and see
-[review records](references/review-records.md).
+Obtain one fresh independent general review of the complete published diff at the fixed head.
+The reviewer is independent of the author and earlier reviewers. Examine relevant code, material
+risks and tests, report concrete findings or none, and state verification and limits. A changed head
+needs a fresh review. Follow the governing revision when it predates this policy.
 
 ### g. Validate findings
 
-Apply the pinned Review rules against the exact reviewed head.
-Reproduce blockers, record discards privately, and combine duplicate findings into one comment
-whose `sources` names every draw that independently detected it. A global-only blocker needs
-blind reproduction before publication. Hold approval when an unresolved concern leaves the
-head unfit.
+Validate findings against the reviewed head. Hold approval for unresolved blockers and publish
+validated blockers before repair. See [review records](references/review-records.md).
 
 ### h. Write `review.json`
 
@@ -161,14 +151,14 @@ Find the publication, replay and refusal rules in the merge-base review-records 
 
 Only after publishing a validated blocker:
 
-1. Dispatch the [repair brief](#repair-brief). Reassess scope first if a new mechanism or outcome
+1. Start the [repair](#repair-brief). Reassess scope first if a new mechanism or outcome
    is needed. The author commits in the lane. Read the diff and publish through `lane:publish`.
 2. From the primary, record each repair as author App with
    `pnpm review:repair <pr> --thread <thread-id> --head <full-sha> --commit <full-sha> --summary "<one line>"`.
    Leave the thread open.
 3. From the primary, run `pnpm review:confirm <pr> --head <full-sha>`. The reviewer App resolves
    only threads with valid author records. Follow the refusal if confirmation resolves nothing.
-4. Prepare a fresh bundle and run a new blind round on the new head.
+4. Prepare a fresh bundle and obtain a fresh independent review of the new head.
 
 [Repair eligibility, evidence and recovery](references/repair-and-lock-recovery.md#thread-resolution)
 
@@ -267,13 +257,8 @@ After repair, follow [step k](#k-repair), including a fresh review on the new he
 
 ### Reviewer brief
 
-Give the fixed bundle, exact head, one stance, and neutral conditions from the request and pinned
-contract. Apply root [Review](../../../AGENTS.md#review) for pinned sources, evidence and mutation
-probes. Run probes only under the pinned exclusive-lane rules; an unrun probe must name the mutation,
-check and limitation. Record the actual model and session evidence required by the governing base.
-Return reports only to the orchestrator: the strongest surviving findings with `path`, `line`,
-`side`, `defect`, `consequence`, `done`, and reproduction with observed result, or a clean report
-with probe results.
+Provide the exact head, bundle, request and governing contract. Ask the independent reviewer to
+examine the complete published diff and report findings, observed verification and limitations.
 
 ## Freeze
 

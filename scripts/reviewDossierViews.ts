@@ -10,6 +10,7 @@ import type {
     CompletedReviewStance,
     ReviewDossier,
     ReviewDossierStance,
+    ReviewDossierEventRecord,
 } from './reviewDossier.ts';
 
 /**
@@ -42,7 +43,7 @@ export function completedStances(dossier: ReviewDossier): CompletedReviewStance[
         }));
 }
 
-export function acceptedFindings(dossier: ReviewDossier): AcceptedReviewFinding[] {
+export function acceptedFindings(dossier: { events: ReviewDossierEventRecord[] }): AcceptedReviewFinding[] {
     return dossier.events
         .filter((event) => event.kind === 'finding-accepted')
         .map((event) => {
@@ -68,7 +69,7 @@ export function discardedDispositions(
 }
 
 /** The one publication the record binds, or undefined while none has been recorded. */
-export function publishedReviewId(dossier: ReviewDossier): number | undefined {
+export function publishedReviewId(dossier: { events: ReviewDossierEventRecord[] }): number | undefined {
     return dossier.events.find((event) => event.kind === 'review-published')?.reviewId;
 }
 
@@ -90,7 +91,9 @@ export type RecordedDeliveryAuthorization = {
 };
 
 /** The one delivery authorization the record binds, or undefined while none has been recorded. */
-export function deliveryAuthorization(dossier: ReviewDossier): RecordedDeliveryAuthorization | undefined {
+export function deliveryAuthorization(dossier: {
+    events: ReviewDossierEventRecord[];
+}): RecordedDeliveryAuthorization | undefined {
     const event = dossier.events.find((entry) => entry.kind === 'delivery-authorized');
     if (!event) {
         return undefined;
