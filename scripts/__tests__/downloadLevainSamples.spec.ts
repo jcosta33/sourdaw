@@ -175,28 +175,33 @@ describe.each(scripts)('%s', (script) => {
         );
         const zones = manifest.articulations.at(-1).zones;
         expect(zones).toHaveLength(direct ? 60 : 3);
-        const checkedZones = direct ? [] : zones;
+        const directExpected = [
+            [43, 43, 44, 0, 63, 0, 2],
+            [43, 43, 44, 0, 63, 1, 2],
+            [43, 43, 44, 64, 127, 0, 2],
+            [43, 43, 44, 64, 127, 1, 2],
+        ];
+        const legacyExpected = [
+            [60, 55, 62, 0, 63, 0, 2],
+            [60, 55, 62, 0, 63, 1, 2],
+            [63, 63, 103, 64, 127, 0, 1],
+        ];
+        const expected = direct ? directExpected : legacyExpected;
         expect(
-            checkedZones.map(
-                (zone: {
-                    rootNote: number;
-                    loKey: number;
-                    hiKey: number;
-                    loVel: number;
-                    hiVel: number;
-                    rrPos: number;
-                    rrLen: number;
-                }) => [zone.rootNote, zone.loKey, zone.hiKey, zone.loVel, zone.hiVel, zone.rrPos, zone.rrLen]
-            )
-        ).toEqual(
-            direct
-                ? []
-                : [
-                      [60, 55, 62, 0, 63, 0, 2],
-                      [60, 55, 62, 0, 63, 1, 2],
-                      [63, 63, 103, 64, 127, 0, 1],
-                  ]
-        );
+            zones
+                .slice(0, expected.length)
+                .map(
+                    (zone: {
+                        rootNote: number;
+                        loKey: number;
+                        hiKey: number;
+                        loVel: number;
+                        hiVel: number;
+                        rrPos: number;
+                        rrLen: number;
+                    }) => [zone.rootNote, zone.loKey, zone.hiKey, zone.loVel, zone.hiVel, zone.rrPos, zone.rrLen]
+                )
+        ).toEqual(expected);
     });
 });
 
