@@ -1,7 +1,9 @@
 import { wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { isRoutingEditTargetingTrack } from '#/utils/isRoutingEditTargetingTrack';
 import { runAllAsyncEffects } from '#/utils/runEffects';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
 import { getAlternativeClips } from '../../models/TrackAlternativeClips';
@@ -96,16 +98,6 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
     return true;
 }
 
-function isRoutingEditTargetingTrack(action: AppAction, trackId: string): boolean {
-    return (
-        (action.type === 'setTrackOutput' ||
-            action.type === 'addSend' ||
-            action.type === 'removeSend' ||
-            action.type === 'setSend') &&
-        action.payload.trackId === trackId
-    );
-}
-
 function applyRemovedSiblingRouting(options: {
     readonly projectedTrack: Track;
     readonly trackId: string;
@@ -115,8 +107,20 @@ function applyRemovedSiblingRouting(options: {
     readonly preserveOutput: boolean;
 }): boolean {
     const { projectedTrack, trackId, removedId, removeIndex, context, preserveOutput } = options;
-    const laterActions = context.actions.slice(removeIndex + 1, context.actionIndex);
-    if (laterActions.some((action) => isRoutingEditTargetingTrack(action, trackId))) {
+    const laterStart = removeIndex + 1;
+    const hasEffectiveRoutingEdit = context.actions.slice(laterStart, context.actionIndex).some((action, offset) => {
+        if (!isRoutingEditTargetingTrack(action, trackId)) {
+            return false;
+        }
+        const stepIndex = laterStart + offset;
+        const before = getPlannedTrackState({ ...context, actionIndex: stepIndex }, trackId);
+        const after = getPlannedTrackState({ ...context, actionIndex: stepIndex + 1 }, trackId);
+        if (!before || !after) {
+            return true;
+        }
+        return before.outputId !== after.outputId || !valuesEqual(before.sends, after.sends);
+    });
+    if (hasEffectiveRoutingEdit) {
         return false;
     }
     const stateBeforeRemoval = getPlannedTrackState({ ...context, actionIndex: removeIndex }, trackId);
@@ -213,8 +217,7 @@ function buildPlannedTrackRemovalSnapshot(
     }
     const priorRestore = context.actions
         .slice(0, context.actionIndex)
-        .reverse()
-        .find(
+        .findLast(
             (action): action is RestoreTrackAction =>
                 action.type === 'restoreTrack' && action.payload.trackId === trackId
         );

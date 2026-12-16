@@ -24,7 +24,7 @@ import {
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { trackStore } from '../../../stores/trackStore';
+import { decodeTrackSnapshot, trackStore } from '../../../stores/trackStore';
 import { handleRemoveTrack } from '../handleRemoveTrack';
 
 beforeEach(() => {
@@ -797,9 +797,7 @@ describe('handleRemoveTrack', () => {
             if (sourceDesc.inverseAction?.type !== 'restoreTrack') {
                 throw new Error('Expected restoreTrack inverse');
             }
-            expect(
-                (sourceDesc.inverseAction.payload.trackSnapshot as { clips: { gain: number }[] }).clips[0]?.gain
-            ).toBe(0.4);
+            expect(decodeTrackSnapshot(sourceDesc.inverseAction.payload.trackSnapshot)?.clips[0]?.gain).toBe(0.4);
 
             const setSendAction = {
                 type: 'setSend' as const,
@@ -908,6 +906,35 @@ describe('handleRemoveTrack', () => {
             expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
                 outputId: 'hw_out',
                 sends: [],
+            });
+        });
+
+        it('preserves removed-bus outputId in describe when an intervening setTrackOutput to master is a no-op', () => {
+            mocks.takeLaneStoreValue.value = { lanes: [] };
+            const bus1 = TrackDummy.create({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' });
+            const t1 = TrackDummy.create({
+                id: 't1',
+                name: 'Track 1',
+                kind: 'audio',
+                outputId: 'bus-1',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [t1, bus1], selectedTrackId: null });
+
+            const removeBus1 = { type: 'removeTrack' as const, payload: { trackId: 'bus-1' } };
+            const noopSetOutput = { type: 'setTrackOutput' as const, payload: { trackId: 't1', outputId: 'master' } };
+            const removeT1 = { type: 'removeTrack' as const, payload: { trackId: 't1' } };
+
+            const desc = handleRemoveTrack.describe(removeT1, {
+                actions: [removeBus1, noopSetOutput, removeT1],
+                actionIndex: 2,
+            });
+            if (desc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+            expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
+                outputId: 'bus-1',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
             });
         });
     });

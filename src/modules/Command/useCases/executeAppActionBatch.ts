@@ -57,6 +57,7 @@ import { recordedHistoryExecutionContext } from './recordedHistoryExecutionConte
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
 import { traceAppAction } from './traceAppAction';
+import { withBatchRestoreTracks } from './withBatchRestoreTracks';
 
 type ExecutedBatchAction = {
     action: AppAction;
@@ -511,81 +512,6 @@ function prepareBatchHistoryMetadata(
         });
     }
     return entries;
-}
-
-function isRoutingEditTargetingTrack(action: AppAction, trackId: string): boolean {
-    return (
-        (action.type === 'setTrackOutput' ||
-            action.type === 'addSend' ||
-            action.type === 'removeSend' ||
-            action.type === 'setSend') &&
-        action.payload.trackId === trackId
-    );
-}
-
-function resolveRestoreTrackBatchSiblings(
-    inverseAction: Extract<AppAction, { type: 'restoreTrack' }>,
-    preparedIndex: number,
-    historyActions: readonly PreparedBatchAction[],
-    batchRestoreTracks: ReadonlyArray<{ trackId: string; trackIndex: number }>
-): Array<{ trackId: string; trackIndex: number }> {
-    const patches = inverseAction.payload.routingPatches;
-    return batchRestoreTracks.filter((candidate) => {
-        if (candidate.trackId === inverseAction.payload.trackId) {
-            return true;
-        }
-        if (!patches.some((patch) => patch.trackId === candidate.trackId)) {
-            return true;
-        }
-        const siblingIndex = historyActions.findIndex(
-            (other, index) =>
-                index > preparedIndex &&
-                other.description?.inverseAction?.type === 'restoreTrack' &&
-                other.description.inverseAction.payload.trackId === candidate.trackId
-        );
-        if (siblingIndex === -1) {
-            return true;
-        }
-        return !historyActions
-            .slice(preparedIndex + 1, siblingIndex)
-            .some((intervening) => isRoutingEditTargetingTrack(intervening.action, candidate.trackId));
-    });
-}
-
-function withBatchRestoreTracks(
-    inverseAction: AppAction | null,
-    options: {
-        readonly historyGroupId: string | undefined;
-        readonly stableHistoryGroupId: string | undefined;
-        readonly preparedIndex: number;
-        readonly historyActions: readonly PreparedBatchAction[];
-        readonly batchRestoreTracks: ReadonlyArray<{ trackId: string; trackIndex: number }>;
-    }
-): AppAction | null {
-    const { historyGroupId, stableHistoryGroupId, preparedIndex, historyActions, batchRestoreTracks } = options;
-    if (
-        inverseAction?.type !== 'restoreTrack' ||
-        historyGroupId !== stableHistoryGroupId ||
-        batchRestoreTracks.length <= 1
-    ) {
-        return inverseAction;
-    }
-    const filteredBatchRestoreTracks = resolveRestoreTrackBatchSiblings(
-        inverseAction,
-        preparedIndex,
-        historyActions,
-        batchRestoreTracks
-    );
-    if (filteredBatchRestoreTracks.length <= 1) {
-        return inverseAction;
-    }
-    return {
-        ...inverseAction,
-        payload: {
-            ...inverseAction.payload,
-            batchRestoreTracks: filteredBatchRestoreTracks,
-        },
-    };
 }
 
 function recordCommittedBatch(
