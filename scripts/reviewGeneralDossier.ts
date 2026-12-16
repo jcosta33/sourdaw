@@ -64,7 +64,9 @@ const GENERAL_DOSSIER_KEYS = [
     'dossierDigest',
 ] as const;
 
-function validateGeneralInput(input: GeneralDossierInput): GeneralDossierInput {
+function validateGeneralInput(
+    input: GeneralDossierInput
+): GeneralDossierInput & { events: ReviewDossierEvent[]; evidence: ReviewEvidence[] } {
     const pr = readPositiveInteger('pr', input.pr);
     const headSha = readNonBlankString('headSha', input.headSha);
     const baseSha = readNonBlankString('baseSha', input.baseSha);

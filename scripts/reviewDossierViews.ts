@@ -74,9 +74,9 @@ export function publishedReviewId(dossier: { events: ReviewDossierEventRecord[] 
 }
 
 /** The public comment id each accepted finding produced, bound to the recorded review. */
-export function publishedFindings(
-    dossier: ReviewDossier
-): { findingId: string; reviewId: number; commentId: number }[] {
+export function publishedFindings(dossier: {
+    events: ReviewDossierEventRecord[];
+}): { findingId: string; reviewId: number; commentId: number }[] {
     return dossier.events
         .filter((event) => event.kind === 'finding-published')
         .map((event) => ({ findingId: event.findingId, reviewId: event.reviewId, commentId: event.commentId }));
