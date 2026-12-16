@@ -189,6 +189,28 @@ function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+/** Runs a post-commit observer in isolation, logging and returning any failure as an observer warning. */
+function runBatchPostCommitObserver(
+    label: string,
+    run: () => void,
+    batchLogger: Pick<typeof logger, 'error'>
+): BatchWarningDetail | null {
+    try {
+        run();
+        return null;
+    } catch (error) {
+        const warning = `${label}: ${failureReason(error)}`;
+        batchLogger.error(new Error(warning, { cause: error }));
+        return { kind: 'observer', message: warning };
+    }
+}
+
+function appendBatchWarning(warningDetails: BatchWarningDetail[], warning: BatchWarningDetail | null): void {
+    if (warning !== null) {
+        warningDetails.push(warning);
+    }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -519,11 +541,6 @@ function recordCommittedBatch(
     metadataByCommandId: ReadonlyMap<string, ActionHistoryMetadata>,
     evictedEntryIds: readonly string[]
 ): void {
-    if (!options?.skipMacroRecording) {
-        for (const { action } of preparedActions) {
-            recordAction(action);
-        }
-    }
     const historyActions = preparedActions.filter(
         ({ description, handler }) => !options?.skipUndo && handler.undoable && description !== null
     );
@@ -1185,14 +1202,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
             const warningDetails: BatchWarningDetail[] = [];
 
             try {
-                options?.onCommitted?.(committedActions);
-            } catch (error) {
-                const warning = `Committed observer failed: ${failureReason(error)}`;
-                logger.error(new Error(warning, { cause: error }));
-                warningDetails.push({ kind: 'observer', message: warning });
-            }
-
-            try {
                 for (const executed of executedActions) {
                     executed.commitValidation?.afterPublication?.();
                 }
@@ -1201,6 +1210,32 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 const warning = failureReason(error);
                 logger.error(new Error('Action batch history recording failed after commit', { cause: error }));
                 warningDetails.push({ kind: 'history', message: warning });
+            }
+
+            appendBatchWarning(
+                warningDetails,
+                runBatchPostCommitObserver(
+                    'Committed observer failed',
+                    () => {
+                        options?.onCommitted?.(committedActions);
+                    },
+                    logger
+                )
+            );
+
+            if (!options?.skipMacroRecording) {
+                appendBatchWarning(
+                    warningDetails,
+                    runBatchPostCommitObserver(
+                        'Macro recording failed',
+                        () => {
+                            for (const { action } of executedActions) {
+                                recordAction(action);
+                            }
+                        },
+                        logger
+                    )
+                );
             }
 
             for (const executed of executedActions) {
