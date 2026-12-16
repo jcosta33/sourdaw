@@ -32,8 +32,9 @@ export async function publishDownload(directory: string, filename: string, data:
 export function recordedFiles(entry: ExistingArticulation): Set<string> {
     const files = new Set<string>();
     if (Array.isArray(entry.zones)) {
-        for (const zone of entry.zones) {
-            if (typeof zone?.file === 'string') {
+        const zones: unknown[] = entry.zones;
+        for (const zone of zones) {
+            if (zone !== null && typeof zone === 'object' && 'file' in zone && typeof zone.file === 'string') {
                 files.add(zone.file);
             }
         }

@@ -2164,12 +2164,6 @@
         },
         {
             "surface": "levain-sample-bank",
-            "file": "scripts/download-levain-samples-direct.ts",
-            "value": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/${slot}",
-            "templateSha256": "c1c4dd6ac9e3b00c3d2e0db33c7ebbf5330e1b17263fc32709a93adec824c655"
-        },
-        {
-            "surface": "levain-sample-bank",
             "file": "scripts/download-levain-samples.ts",
             "value": "https://api.github.com/repos/sgossner/VSCO-2-CE/contents/${slot}?ref=${slot}",
             "templateSha256": "c39e3dc432711c375ed9ca9c7c71dda45fdb8af88adabab878d6d067fbee4b87"
@@ -2179,6 +2173,12 @@
             "file": "scripts/download-levain-samples.ts",
             "value": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/${slot}",
             "templateSha256": "c1c4dd6ac9e3b00c3d2e0db33c7ebbf5330e1b17263fc32709a93adec824c655"
+        },
+        {
+            "surface": "levain-sample-bank",
+            "file": "scripts/levainDownloadFiles.ts",
+            "value": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/${slot}",
+            "templateSha256": "50ed8602a74bcd44b00f0363d55fa56d8c74c465a9f7ed6cc2e9225530bcb5e5"
         },
         {
             "surface": "levain-sample-bank",
