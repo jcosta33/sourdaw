@@ -13,6 +13,7 @@
 import { type Page } from 'playwright';
 
 import {
+    describePageErrors,
     readEngineTitle,
     waitForLivePluginOnTrack,
     type Diagnostics,
@@ -84,12 +85,7 @@ export async function confirmPluginLive(
             lastSample === undefined
                 ? 'no completed engine title sample'
                 : `engine title ${JSON.stringify(lastSample.title)} at ${String(lastSample.elapsedMs)} ms`;
-        let errors = '(none)';
-        if (pageErrors.length > 0) {
-            errors = pageErrors
-                .map((entry) => `${entry.at} [${entry.step === '' ? '(none)' : entry.step}] ${entry.text}`)
-                .join('; ');
-        }
+        const errors = describePageErrors(pageErrors);
         throw new Error(
             `${error instanceof Error ? error.message : String(error)} — ${sample}; page errors: ${errors}`,
             { cause: error }

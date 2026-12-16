@@ -108,6 +108,14 @@ export async function describeElementAtCentre(
         : `<${at.tag} role=${at.role ?? 'null'} aria-label=${at.ariaLabel ?? 'null'}> "${at.text30}"`;
 }
 
+export function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
+    return pageErrors.length === 0
+        ? '(none)'
+        : pageErrors
+              .map((entry) => `${entry.at} [${entry.step === '' ? '(none)' : entry.step}] ${entry.text}`)
+              .join('; ');
+}
+
 export type PluginLiveSample = { title: string; elapsedMs: number };
 
 /**
