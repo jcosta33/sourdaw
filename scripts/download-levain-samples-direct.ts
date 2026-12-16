@@ -26,7 +26,9 @@ import {
     createLevainBlobReader,
     isSampleName,
     publishDownload,
-    readExistingArticulations,
+    readExistingManifest,
+    pinnedDirectFiles,
+    hasCompleteRecordedFiles,
     recordedFiles,
 } from './levainDownloadFiles.ts';
 import { LEVAIN_SOURCE } from './levainSource.ts';
@@ -59,8 +61,6 @@ function shouldContinueWithPublicSampleDownload(): boolean {
     return false;
 }
 
-// ─── Note name → MIDI ────────────────────────────────────────────────────
-
 const NOTE_NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 function noteNameToMidi(name: string) {
@@ -85,8 +85,6 @@ function noteNameToMidi(name: string) {
     }
     return (parseInt(octStr, 10) + 1) * 12 + semitone;
 }
-
-// ─── Parse filename → { midi, dynamic, rrPos } ───────────────────────────
 
 function parseFilename(filename: string) {
     // Map Timpani arbitrary index to common timpani tuning and strip "Hit"
@@ -157,23 +155,17 @@ function parseFilename(filename: string) {
     return { midi, dynamic, rrPos };
 }
 
-// ─── Download one file ───────────────────────────────────────────────────
-
-// ─── Key range builder ──────────────────────────────────────────────────
-
 function buildKeyRanges(sortedMidis: number[], [rangeMin, rangeMax]: [number, number]) {
     return sortedMidis.map((midi, i) => {
         const prev = sortedMidis[i - 1];
         const next = sortedMidis[i + 1];
         return {
             midi,
-            loKey: prev !== undefined ? Math.round((prev + midi) / 2) + 1 : rangeMin,
-            hiKey: next !== undefined ? Math.round((midi + next) / 2) : rangeMax,
+            loKey: prev !== undefined ? Math.round((prev + midi) / 2) + 1 : Math.min(rangeMin, midi),
+            hiKey: next !== undefined ? Math.round((midi + next) / 2) : Math.max(rangeMax, midi),
         };
     });
 }
-
-// ─── Velocity layer builder ─────────────────────────────────────────────
 
 // Named layers sit beside their conventional piano, mezzo and forte equivalents.
 const DYN_ORDER = ['ppp', 'pp', 'soft', 'p', 'mp', 'medium', 'mf', 'f', 'loud', 'ff', 'fff'];
@@ -194,8 +186,6 @@ function velLayers(dynamics: string[]) {
         hiVel: i < n - 1 ? Math.round(((i + 1) / n) * 127) - 1 : 127,
     }));
 }
-
-// ─── Process one articulation from a hardcoded file list ────────────────
 
 export async function processArt({
     blobs,
@@ -308,8 +298,6 @@ export async function processArt({
     return { type: artType, id: artId, zones };
 }
 
-// ─── Fetch file list via SFZ-free approach: built from common patterns ──
-
 async function fetchFileList(vscoPath: string) {
     // SFZ-free approach: scrape the directory listing HTML from github directly.
     // This avoids the restrictive 60 req/hr API limit from api.github.com.
@@ -340,8 +328,6 @@ async function fetchFileList(vscoPath: string) {
     }
     return [...uniqueFiles];
 }
-
-// ─── Instrument definitions with all expected articulations ─────────────
 
 const INSTRUMENTS: {
     id: string;
@@ -484,8 +470,6 @@ const INSTRUMENTS: {
     },
 ];
 
-// ─── Main ────────────────────────────────────────────────────────────────
-
 async function main(reader: ReturnType<typeof createLevainBlobReader>) {
     if (!shouldContinueWithPublicSampleDownload()) {
         return;
@@ -502,7 +486,8 @@ async function main(reader: ReturnType<typeof createLevainBlobReader>) {
         await mkdir(outDir, { recursive: true });
 
         const manifestPath = join(outDir, 'manifest.json');
-        const resultArts = await readExistingArticulations(manifestPath, id);
+        const prior = await readExistingManifest(manifestPath, id);
+        const resultArts = prior.articulations;
         let changed = false;
         for (const art of articulations) {
             const index = resultArts.findIndex((entry) => entry.type === art.artType);
@@ -524,6 +509,13 @@ async function main(reader: ReturnType<typeof createLevainBlobReader>) {
             }
 
             const expected = new Set(files.filter((file) => parseFilename(file) !== null));
+            const pinned = pinnedDirectFiles(blobs, art.vscoPath, (file) => parseFilename(file) !== null);
+            if (expected.size !== pinned.size || [...expected].some((file) => !pinned.has(file))) {
+                console.warn(`Incomplete listing for ${id} ${art.artType}, preserving existing zones`);
+                incomplete = true;
+                continue;
+            }
+            const complete = existing && hasCompleteRecordedFiles(existing, expected);
             if (existing) {
                 const current = recordedFiles(existing);
                 if ([...current].some((file) => !expected.has(file))) {
@@ -531,7 +523,7 @@ async function main(reader: ReturnType<typeof createLevainBlobReader>) {
                     incomplete = true;
                     continue;
                 }
-                if (current.size === expected.size && (await allSamplesCached(outDir, current, art.vscoPath, blobs))) {
+                if (complete && (await allSamplesCached(outDir, current, art.vscoPath, blobs))) {
                     continue;
                 }
             }
@@ -551,6 +543,9 @@ async function main(reader: ReturnType<typeof createLevainBlobReader>) {
                 incomplete = true;
                 continue;
             }
+            if (complete) {
+                continue;
+            }
             changed = true;
             if (existing) {
                 resultArts[index] = { ...existing, ...result };
@@ -565,6 +560,7 @@ async function main(reader: ReturnType<typeof createLevainBlobReader>) {
                 instrumentId: id,
                 sampleRate: 44100,
                 micPositions: ['close'],
+                ...prior.metadata,
                 articulations: resultArts,
             };
             await publishDownload(outDir, 'manifest.json', JSON.stringify(manifest, null, 2));

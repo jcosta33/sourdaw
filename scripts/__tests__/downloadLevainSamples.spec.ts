@@ -21,7 +21,10 @@ const names = ['Test_C4_v1_rr1.wav', 'Test_C4_v1_rr2.wav', 'Test_Eb4_v2_rr1.wav'
 
 const pinnedFile = 'LLVln_spic_E4_v2_rr1.wav';
 const pinnedPath = resolve('public/samples/levain/violin-1', pinnedFile);
-const recoveryFiles = ['LLVln_spic_C4_v1_rr1.wav', 'LLVln_spic_C4_v1_rr2.wav', pinnedFile];
+const recoveryFiles = readdirSync(resolve('public/samples/levain/violin-1'))
+    .filter((name) => name.startsWith('LLVln_spic_') && name.endsWith('.wav'))
+    .filter((name) => name !== pinnedFile)
+    .concat(pinnedFile);
 
 function pinnedSample(name: string) {
     return readFileSync(resolve('public/samples/levain/violin-1', name));
@@ -29,7 +32,9 @@ function pinnedSample(name: string) {
 
 function git(cwd: string, args: string[]) {
     const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
-    if (result.status !== 0) throw new Error(result.stderr);
+    if (result.status !== 0) {
+        throw new Error(result.stderr);
+    }
     return result.stdout.trim();
 }
 
@@ -169,25 +174,81 @@ describe.each(scripts)('%s', (script) => {
             script.includes('-direct')
         );
         const zones = manifest.articulations.at(-1).zones;
-        expect(zones).toHaveLength(3);
-        expect(
-            zones.map(
-                (zone: {
-                    rootNote: number;
-                    loKey: number;
-                    hiKey: number;
-                    loVel: number;
-                    hiVel: number;
-                    rrPos: number;
-                    rrLen: number;
-                }) => [zone.rootNote, zone.loKey, zone.hiKey, zone.loVel, zone.hiVel, zone.rrPos, zone.rrLen]
-            )
-        ).toEqual([
-            [60, 55, 62, 0, 63, 0, 2],
-            [60, 55, 62, 0, 63, 1, 2],
-            [direct ? 64 : 63, 63, 103, 64, 127, 0, 1],
-        ]);
+        expect(zones).toHaveLength(direct ? 60 : 3);
+        if (!direct) {
+            expect(
+                zones.map(
+                    (zone: {
+                        rootNote: number;
+                        loKey: number;
+                        hiKey: number;
+                        loVel: number;
+                        hiVel: number;
+                        rrPos: number;
+                        rrLen: number;
+                    }) => [zone.rootNote, zone.loKey, zone.hiKey, zone.loVel, zone.hiVel, zone.rrPos, zone.rrLen]
+                )
+            ).toEqual([
+                [60, 55, 62, 0, 63, 0, 2],
+                [60, 55, 62, 0, 63, 1, 2],
+                [63, 63, 103, 64, 127, 0, 1],
+            ]);
+        }
     });
+});
+
+it('rejects sparse listings before fetching or publishing', () => {
+    const { cwd, preload } = fixture(recoveryFiles.slice(0, 2));
+    const output = join(cwd, 'public/samples/levain/violin-1');
+    const result = run('download-levain-samples-direct.ts', cwd, preload, '1');
+    expect(result.stderr).toContain('Incomplete listing');
+    expect(existsSync(join(output, 'manifest.json'))).toBe(false);
+    expect(existsSync(join(cwd, 'git.log'))).toBe(false);
+    expect(recoveryFiles).toHaveLength(60);
+    for (const name of recoveryFiles) {
+        writeFileSync(join(output, name), pinnedSample(name));
+    }
+    const preloadText = readFileSync(preload, 'utf8');
+    writeFileSync(
+        preload,
+        preloadText.replace(JSON.stringify(recoveryFiles.slice(0, 2)), JSON.stringify(recoveryFiles))
+    );
+    const recovered = run('download-levain-samples-direct.ts', cwd, preload, '1');
+    expect(recovered.status, recovered.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8')).articulations[0].zones).toHaveLength(60);
+});
+
+it('rebuilds duplicate recorded zones from the complete listing', () => {
+    const { cwd, preload } = fixture(recoveryFiles);
+    const output = join(cwd, 'public/samples/levain/violin-1');
+    mkdirSync(output, { recursive: true });
+    for (const name of recoveryFiles) {
+        writeFileSync(join(output, name), pinnedSample(name));
+    }
+    const zones = recoveryFiles.concat(recoveryFiles[0]).map((file) => ({ file }));
+    writeFileSync(join(output, 'manifest.json'), JSON.stringify({ articulations: [{ type: 'spiccato', zones }] }));
+    const result = run('download-levain-samples-direct.ts', cwd, preload, '1');
+    expect(result.status, result.stderr).toBe(0);
+    const rebuilt = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8')).articulations[0].zones;
+    expect(rebuilt).toHaveLength(60);
+    expect(new Set(rebuilt.map((zone: { file: string }) => zone.file)).size).toBe(60);
+});
+
+it('repairs a sample without changing the shipped complete manifest', () => {
+    const { cwd, preload } = fixture(recoveryFiles);
+    const output = join(cwd, 'public/samples/levain/violin-1');
+    mkdirSync(output, { recursive: true });
+    for (const name of recoveryFiles.slice(0, -1)) {
+        writeFileSync(join(output, name), pinnedSample(name));
+    }
+    const manifestPath = join(output, 'manifest.json');
+    const prior = readFileSync(resolve('public/samples/levain/violin-1/manifest.json'));
+    writeFileSync(manifestPath, prior);
+    makeAvailable(cwd);
+    const result = run('download-levain-samples-direct.ts', cwd, preload, '1');
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(manifestPath)).toEqual(prior);
+    expect(readFileSync(join(output, pinnedFile))).toEqual(pinnedSample(pinnedFile));
 });
 
 it.each([
@@ -210,14 +271,14 @@ it.each([
     const { cwd, preload } = fixture(recoveryFiles);
     const output = join(cwd, 'public/samples/levain/violin-1');
     mkdirSync(output, { recursive: true });
-    for (const name of recoveryFiles.slice(0, 2)) {
+    for (const name of recoveryFiles.slice(0, -1)) {
         writeFileSync(join(output, name), pinnedSample(name));
     }
     const damaged = join(output, pinnedFile);
     const damagedBytes = damage === 'truncated' ? wav.subarray(0, 44) : wav;
     writeFileSync(damaged, damagedBytes);
     const path = join(output, 'manifest.json');
-    const recorded = complete ? recoveryFiles : recoveryFiles.slice(0, 2);
+    const recorded = complete ? recoveryFiles : recoveryFiles.slice(0, -1);
     const prior = JSON.stringify({
         articulations: [{ type: 'spiccato', id: 7, zones: recorded.map((file) => ({ file })) }],
     });
@@ -230,7 +291,10 @@ it.each([
     const result = run(script, cwd, preload, '1');
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(damaged).equals(readFileSync(pinnedPath))).toBe(true);
-    expect(JSON.parse(readFileSync(path, 'utf8')).articulations[0].zones).toHaveLength(3);
+    expect(JSON.parse(readFileSync(path, 'utf8')).articulations[0].zones).toHaveLength(60);
+    if (complete) {
+        expect(readFileSync(path, 'utf8')).toBe(prior);
+    }
 });
 
 it.each(['fresh', 'legacy', 'interrupted'])(
@@ -241,7 +305,7 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const output = join(cwd, 'public/samples/levain/violin-1');
         mkdirSync(output, { recursive: true });
         const path = join(output, 'manifest.json');
-        const cached = recoveryFiles.slice(0, 2);
+        const cached = recoveryFiles.slice(0, -1);
         for (const name of cached) {
             writeFileSync(join(output, name), pinnedSample(name));
         }
@@ -249,6 +313,8 @@ it.each(['fresh', 'legacy', 'interrupted'])(
             writeFileSync(
                 path,
                 JSON.stringify({
+                    micPositions: ['close', 'room'],
+                    transition: { mode: 'custom' },
                     articulations: [{ type: 'spiccato', id: 7, zones: cached.map((file) => ({ file })) }],
                 })
             );
@@ -268,7 +334,18 @@ it.each(['fresh', 'legacy', 'interrupted'])(
         const complete = readFileSync(path, 'utf8');
         const manifest = JSON.parse(complete);
         expect(manifest.articulations).toHaveLength(1);
-        expect(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file)).toEqual(recoveryFiles);
+        if (scenario === 'legacy') {
+            expect(manifest.micPositions).toEqual(['close', 'room']);
+            expect(manifest.transition).toEqual({ mode: 'custom' });
+        }
+        expect(new Set(manifest.articulations[0].zones.map((zone: { file: string }) => zone.file))).toEqual(
+            new Set(recoveryFiles)
+        );
+        expect(manifest.articulations[0].zones).toHaveLength(60);
+        for (const zone of manifest.articulations[0].zones) {
+            expect(zone.loKey).toBeLessThanOrEqual(zone.rootNote);
+            expect(zone.hiKey).toBeGreaterThanOrEqual(zone.rootNote);
+        }
         expect(readFileSync(join(output, pinnedFile)).equals(readFileSync(pinnedPath))).toBe(true);
         expect(run(script, cwd, preload, '1').status).toBe(0);
         expect(readFileSync(path, 'utf8')).toEqual(complete);

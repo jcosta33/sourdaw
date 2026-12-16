@@ -104,9 +104,12 @@ export function recordedFiles(entry: ExistingArticulation): Set<string> {
     return files;
 }
 
-export async function readExistingArticulations(manifestPath: string, id: string): Promise<ExistingArticulation[]> {
+export async function readExistingManifest(
+    manifestPath: string,
+    id: string
+): Promise<{ metadata: Record<string, unknown>; articulations: ExistingArticulation[] }> {
     if (!existsSync(manifestPath)) {
-        return [];
+        return { metadata: {}, articulations: [] };
     }
     try {
         const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
@@ -116,17 +119,43 @@ export async function readExistingArticulations(manifestPath: string, id: string
             !('articulations' in manifest) ||
             !Array.isArray(manifest.articulations)
         ) {
-            return [];
+            return { metadata: {}, articulations: [] };
         }
         const entries: unknown[] = manifest.articulations;
         if (entries.every((entry): entry is ExistingArticulation => entry !== null && typeof entry === 'object')) {
-            return entries;
+            return { metadata: Object.fromEntries(Object.entries(manifest)), articulations: entries };
         }
-        return [];
+        return { metadata: {}, articulations: [] };
     } catch {
         console.warn(`  ⚠️  Could not read manifest for ${id}; rebuilding`);
-        return [];
+        return { metadata: {}, articulations: [] };
     }
+}
+
+export function pinnedDirectFiles(
+    blobs: ReadonlyMap<string, string>,
+    path: string,
+    parseable: (name: string) => boolean
+): Set<string> {
+    const prefix = `${path}/`;
+    return new Set(
+        [...blobs.keys()]
+            .filter((key) => key.startsWith(prefix))
+            .map((key) => key.slice(prefix.length))
+            .filter((name) => !name.includes('/') && parseable(name))
+    );
+}
+
+export function hasCompleteRecordedFiles(entry: ExistingArticulation, expected: Set<string>): boolean {
+    if (!Array.isArray(entry.zones)) {
+        return false;
+    }
+    const current = recordedFiles(entry);
+    return (
+        entry.zones.length === current.size &&
+        current.size === expected.size &&
+        [...current].every((file) => expected.has(file))
+    );
 }
 
 export function completeWave(header: Buffer, size: number): boolean {
