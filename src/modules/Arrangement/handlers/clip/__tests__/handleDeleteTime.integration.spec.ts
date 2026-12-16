@@ -2248,11 +2248,106 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             expect(undoStore.value?.past).toEqual([]);
         }
 
+        // 3e. Conflicting lane.id across retiredLanes and reKeyedLanes on 'track-1'
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{ lane: { id: string } }>;
+            };
+            takeLanes.retiredLanes[0]!.lane.id = 'conflicting-retired-lane';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3f. Duplicate take.id in takeLanes.retiredLanes[0].lane.takes
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    lane: { takes: Array<Record<string, unknown>> };
+                    retiredTakeIds?: string[];
+                }>;
+            };
+            const dupTake = { ...createTake('peer-clip', 'Peer dup take', 2, 4), id: retiredTake.id };
+            takeLanes.retiredLanes[0]!.lane.takes.unshift(dupTake);
+            takeLanes.retiredLanes[0]!.retiredTakeIds = [retiredTake.id];
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3g. Duplicate take.id in takeLanes.reKeyedLanes[0].takesBefore / takesAfter
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                }>;
+            };
+            const peerDup = { ...createTake('peer-clip', 'Peer dup rekey', 20, 22), id: 'dup-rekey-take' };
+            const selDup = { ...createTake('gone', 'Selected dup rekey', 3, 5), id: 'dup-rekey-take' };
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerDup, selDup);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerDup), structuredClone(selDup));
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
         // 4. Control: untampered entry with active midi, automation, and takeLanes.retiredLanes still hydrates
         sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
         projectCrdtToStores({ resetProjections: true });
         hydrateProductionContracts();
         expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('refuses live undo when a retired lane id collides with a different track lane in takeLaneStore', async () => {
+        hydrateProductionContracts();
+        const goneClip = ClipDummy.create({ id: 'gone', trackId: 'track-1', startBeat: 3, endBeat: 5 });
+        const peerClip = ClipDummy.create({ id: 'peer-clip', trackId: 'peer-track', startBeat: 2, endBeat: 8 });
+        const retiredTake = createTake('gone', 'Gone take', 3, 5);
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [goneClip] }),
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...createTakeLane('track-1'),
+                    id: 'shared-lane',
+                    takes: [retiredTake],
+                    activeCompRegions: [{ startBeat: 3, endBeat: 5, takeId: retiredTake.id }],
+                },
+            ],
+        });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({ envelopes: {} });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        flushAutomergeStorageWrites();
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        const peerTake = createTake('peer-clip', 'Peer take', 2, 8);
+        const livePeerLane: TakeLane = {
+            ...createTakeLane('peer-track'),
+            id: 'shared-lane',
+            takes: [peerTake],
+            activeCompRegions: [{ startBeat: 2, endBeat: 8, takeId: peerTake.id }],
+        };
+        takeLaneStore.set({ lanes: [livePeerLane] });
+        flushAutomergeStorageWrites();
+        const afterPeerLane = durableOwners();
+
+        const undoResult = await undo();
+        flushAutomergeStorageWrites();
+        expect(undoResult.headConsumed).toBe(false);
+        expectDurableOwners(afterPeerLane);
     });
 
     async function verifySelectedSpanningSatelliteRoundTrip(

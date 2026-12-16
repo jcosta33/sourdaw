@@ -300,28 +300,35 @@ function clipSatellitesTouchesOnlySelected(clipSatellitesPlan: unknown, selected
     return entriesTouchOnlySelected(plan.expected.entries) && entriesTouchOnlySelected(plan.replacement.entries);
 }
 
-function mapClipIdByTakeId(takes: readonly unknown[]): Map<string, string> {
+function mapClipIdByTakeId(takes: readonly unknown[]): Map<string, string> | null {
     const clipIdByTakeId = new Map<string, string>();
     for (const take of takes) {
-        if (isRecord(take) && typeof take.id === 'string' && typeof take.clipId === 'string') {
-            clipIdByTakeId.set(take.id, take.clipId);
+        if (!isRecord(take) || typeof take.id !== 'string' || typeof take.clipId !== 'string') {
+            return null;
         }
+        if (clipIdByTakeId.has(take.id)) {
+            return null;
+        }
+        clipIdByTakeId.set(take.id, take.clipId);
     }
     return clipIdByTakeId;
 }
 
 function retiredTakeIdsTouchOnlySelected(
     retiredTakeIds: unknown,
-    laneTakes: unknown,
+    laneTakes: readonly unknown[],
     selectedClipIds: ReadonlySet<string>
 ): boolean {
+    const clipIdByTakeId = mapClipIdByTakeId(laneTakes);
+    if (!clipIdByTakeId) {
+        return false;
+    }
     if (retiredTakeIds === undefined) {
         return true;
     }
-    if (!Array.isArray(retiredTakeIds) || !Array.isArray(laneTakes)) {
+    if (!Array.isArray(retiredTakeIds)) {
         return false;
     }
-    const clipIdByTakeId = mapClipIdByTakeId(laneTakes);
     return retiredTakeIds.every((takeId) => {
         if (typeof takeId !== 'string') {
             return false;
@@ -339,8 +346,10 @@ function retiredLaneTouchesOnlySelected(
     if (
         !isRecord(retired) ||
         !isRecord(retired.lane) ||
+        typeof retired.lane.id !== 'string' ||
         typeof retired.lane.trackId !== 'string' ||
-        !selectedTrackIds.has(retired.lane.trackId)
+        !selectedTrackIds.has(retired.lane.trackId) ||
+        !Array.isArray(retired.lane.takes)
     ) {
         return false;
     }
@@ -381,6 +390,9 @@ function unselectedRegionsMatch(
         return false;
     }
     const clipIdByTakeId = mapClipIdByTakeId(takes);
+    if (!clipIdByTakeId) {
+        return false;
+    }
     return regions.every((region) => {
         if (!isRecord(region) || typeof region.takeId !== 'string') {
             return false;
@@ -393,16 +405,31 @@ function unselectedRegionsMatch(
     });
 }
 
+function takesAreDistinctAndUnchanged(
+    takesBefore: unknown,
+    takesAfter: unknown,
+    selectedClipIds: ReadonlySet<string>
+): boolean {
+    if (!Array.isArray(takesBefore) || !Array.isArray(takesAfter)) {
+        return false;
+    }
+    if (mapClipIdByTakeId(takesBefore) === null || mapClipIdByTakeId(takesAfter) === null) {
+        return false;
+    }
+    return unselectedClipRecordsMatch(takesBefore, takesAfter, selectedClipIds);
+}
+
 function reKeyedLaneTouchesOnlySelected(
     transition: unknown,
     selectedTrackIds: ReadonlySet<string>,
     selectedClipIds: ReadonlySet<string>
 ): boolean {
-    if (!isRecord(transition) || typeof transition.trackId !== 'string' || !selectedTrackIds.has(transition.trackId)) {
+    const identity = readReKeyedLaneIdentity(transition);
+    if (!identity || !selectedTrackIds.has(identity.trackId) || !isRecord(transition)) {
         return false;
     }
     return (
-        unselectedClipRecordsMatch(transition.takesBefore, transition.takesAfter, selectedClipIds) &&
+        takesAreDistinctAndUnchanged(transition.takesBefore, transition.takesAfter, selectedClipIds) &&
         unselectedRegionsMatch(
             transition.regionsBefore,
             transition.regionsAfter,
@@ -421,6 +448,58 @@ function reKeyedLaneTouchesOnlySelected(
             selectedClipIds
         )
     );
+}
+
+function readRetiredLaneIdentity(entry: unknown): { laneId: string; trackId: string } | null {
+    if (!isRecord(entry) || !isRecord(entry.lane)) {
+        return null;
+    }
+    if (typeof entry.lane.id !== 'string' || typeof entry.lane.trackId !== 'string') {
+        return null;
+    }
+    return { laneId: entry.lane.id, trackId: entry.lane.trackId };
+}
+
+function readReKeyedLaneIdentity(entry: unknown): { laneId: string; trackId: string } | null {
+    if (!isRecord(entry) || typeof entry.laneId !== 'string' || typeof entry.trackId !== 'string') {
+        return null;
+    }
+    return { laneId: entry.laneId, trackId: entry.trackId };
+}
+
+function collectUniqueLaneMaps(
+    entries: readonly unknown[],
+    readIdentity: (entry: unknown) => { laneId: string; trackId: string } | null
+): { trackByLaneId: Map<string, string>; laneIdByTrack: Map<string, string> } | null {
+    const trackByLaneId = new Map<string, string>();
+    const laneIdByTrack = new Map<string, string>();
+    for (const entry of entries) {
+        const identity = readIdentity(entry);
+        if (!identity || trackByLaneId.has(identity.laneId) || laneIdByTrack.has(identity.trackId)) {
+            return null;
+        }
+        trackByLaneId.set(identity.laneId, identity.trackId);
+        laneIdByTrack.set(identity.trackId, identity.laneId);
+    }
+    return { trackByLaneId, laneIdByTrack };
+}
+
+function takeLaneIdentitiesConsistent(retiredLanes: readonly unknown[], reKeyedLanes: readonly unknown[]): boolean {
+    const retired = collectUniqueLaneMaps(retiredLanes, readRetiredLaneIdentity);
+    const reKeyed = collectUniqueLaneMaps(reKeyedLanes, readReKeyedLaneIdentity);
+    if (!retired || !reKeyed) {
+        return false;
+    }
+    for (const [laneId, trackId] of reKeyed.trackByLaneId) {
+        const retiredTrack = retired.trackByLaneId.get(laneId);
+        const retiredLaneId = retired.laneIdByTrack.get(trackId);
+        const idMismatch = retiredTrack !== undefined && retiredTrack !== trackId;
+        const trackMismatch = retiredLaneId !== undefined && retiredLaneId !== laneId;
+        if (idMismatch || trackMismatch) {
+            return false;
+        }
+    }
+    return true;
 }
 
 function takeLanesTouchesOnlySelected(
@@ -448,13 +527,17 @@ function takeLanesTouchesOnlySelected(
     ) {
         return false;
     }
-    return (
-        takeLanes.reKeyedLanes === undefined ||
-        (Array.isArray(takeLanes.reKeyedLanes) &&
-            takeLanes.reKeyedLanes.every((transition) =>
+    if (
+        takeLanes.reKeyedLanes !== undefined &&
+        (!Array.isArray(takeLanes.reKeyedLanes) ||
+            !takeLanes.reKeyedLanes.every((transition) =>
                 reKeyedLaneTouchesOnlySelected(transition, selectedTrackIds, selectedClipIds)
             ))
-    );
+    ) {
+        return false;
+    }
+    const reKeyedLanes = Array.isArray(takeLanes.reKeyedLanes) ? takeLanes.reKeyedLanes : [];
+    return takeLaneIdentitiesConsistent(takeLanes.retiredLanes, reKeyedLanes);
 }
 
 export function selectedRangeTouchesOnlyTrackIds(
