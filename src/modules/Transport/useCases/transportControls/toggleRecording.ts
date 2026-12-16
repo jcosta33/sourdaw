@@ -11,6 +11,7 @@ import {
     openCachedAudioBufferHold,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getTempoAtBeat, samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
@@ -573,6 +574,9 @@ async function beginActualRecording(
     }
     bindManualRecordingOwners(clips, captureOwners);
     updateTransportState({ isRecording: true });
+    if (!isDesktopRuntime() && captureOwners.some(({ track }) => clips.some((clip) => clip.trackId === track.id))) {
+        notifyUser('Browser recording in Arrangement captures one input channel per audio track.', 'info');
+    }
     return true;
 }
 
