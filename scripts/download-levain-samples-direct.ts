@@ -486,7 +486,7 @@ const INSTRUMENTS: {
 
 // ─── Main ────────────────────────────────────────────────────────────────
 
-async function main() {
+async function main(readBlob: (id: string) => Promise<Buffer>) {
     if (!shouldContinueWithPublicSampleDownload()) {
         return;
     }
@@ -497,87 +497,79 @@ async function main() {
         samples: [],
     });
     let incomplete = false;
-    const reader = createLevainBlobReader();
-    try {
-        for (const { id, keyRange, articulations } of INSTRUMENTS) {
-            const outDir = join(OUT_DIR, id);
-            await mkdir(outDir, { recursive: true });
+    for (const { id, keyRange, articulations } of INSTRUMENTS) {
+        const outDir = join(OUT_DIR, id);
+        await mkdir(outDir, { recursive: true });
 
-            const manifestPath = join(outDir, 'manifest.json');
-            const resultArts = await readExistingArticulations(manifestPath, id);
-            let changed = false;
-            for (const art of articulations) {
-                const index = resultArts.findIndex((entry) => entry.type === art.artType);
-                const existing = resultArts[index];
-                // Preserve opaque entries outside the direct downloader's zone format.
-                if (existing && !Array.isArray(existing.zones)) {
-                    continue;
-                }
-                const files = await fetchFileList(art.vscoPath);
-                if (!files) {
-                    console.warn(`    ⚠️  Rate limited, skipping`);
-                    incomplete = true;
-                    continue;
-                }
-                if (files.length === 0) {
-                    console.warn(`    ⚠️  No WAV files found`);
-                    incomplete = true;
-                    continue;
-                }
-
-                const expected = new Set(files.filter((file) => parseFilename(file) !== null));
-                if (existing) {
-                    const current = recordedFiles(existing);
-                    if ([...current].some((file) => !expected.has(file))) {
-                        console.warn(`Incomplete listing for ${id} ${art.artType}, preserving existing zones`);
-                        incomplete = true;
-                        continue;
-                    }
-                    if (
-                        current.size === expected.size &&
-                        (await allSamplesCached(outDir, current, art.vscoPath, blobs))
-                    ) {
-                        continue;
-                    }
-                }
-                const result = await processArt({
-                    blobs,
-                    readBlob: reader.readBlob,
-                    files,
-                    outDir,
-                    vscoPath: art.vscoPath,
-                    artType: art.artType,
-                    artId: art.artId,
-                    loopMode: art.loopMode,
-                    keyRange,
-                });
-
-                if (!result) {
-                    incomplete = true;
-                    continue;
-                }
-                changed = true;
-                if (existing) {
-                    resultArts[index] = { ...existing, ...result };
-                } else {
-                    resultArts.push(result);
-                }
+        const manifestPath = join(outDir, 'manifest.json');
+        const resultArts = await readExistingArticulations(manifestPath, id);
+        let changed = false;
+        for (const art of articulations) {
+            const index = resultArts.findIndex((entry) => entry.type === art.artType);
+            const existing = resultArts[index];
+            // Preserve opaque entries outside the direct downloader's zone format.
+            if (existing && !Array.isArray(existing.zones)) {
+                continue;
+            }
+            const files = await fetchFileList(art.vscoPath);
+            if (!files) {
+                console.warn(`    ⚠️  Rate limited, skipping`);
+                incomplete = true;
+                continue;
+            }
+            if (files.length === 0) {
+                console.warn(`    ⚠️  No WAV files found`);
+                incomplete = true;
+                continue;
             }
 
-            if (changed) {
-                const manifest = {
-                    version: 1,
-                    instrumentId: id,
-                    sampleRate: 44100,
-                    micPositions: ['close'],
-                    articulations: resultArts,
-                };
-                await publishDownload(outDir, 'manifest.json', JSON.stringify(manifest, null, 2));
-                console.log(`  📋 manifest.json written (${resultArts.length} articulations)`);
+            const expected = new Set(files.filter((file) => parseFilename(file) !== null));
+            if (existing) {
+                const current = recordedFiles(existing);
+                if ([...current].some((file) => !expected.has(file))) {
+                    console.warn(`Incomplete listing for ${id} ${art.artType}, preserving existing zones`);
+                    incomplete = true;
+                    continue;
+                }
+                if (current.size === expected.size && (await allSamplesCached(outDir, current, art.vscoPath, blobs))) {
+                    continue;
+                }
+            }
+            const result = await processArt({
+                blobs,
+                readBlob,
+                files,
+                outDir,
+                vscoPath: art.vscoPath,
+                artType: art.artType,
+                artId: art.artId,
+                loopMode: art.loopMode,
+                keyRange,
+            });
+
+            if (!result) {
+                incomplete = true;
+                continue;
+            }
+            changed = true;
+            if (existing) {
+                resultArts[index] = { ...existing, ...result };
+            } else {
+                resultArts.push(result);
             }
         }
-    } finally {
-        await reader.close();
+
+        if (changed) {
+            const manifest = {
+                version: 1,
+                instrumentId: id,
+                sampleRate: 44100,
+                micPositions: ['close'],
+                articulations: resultArts,
+            };
+            await publishDownload(outDir, 'manifest.json', JSON.stringify(manifest, null, 2));
+            console.log(`  📋 manifest.json written (${resultArts.length} articulations)`);
+        }
     }
 
     if (incomplete) {
@@ -588,8 +580,17 @@ async function main() {
     }
 }
 
+async function run() {
+    const reader = createLevainBlobReader();
+    try {
+        await main(reader.readBlob);
+    } finally {
+        await reader.close();
+    }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    main().catch((error) => {
+    run().catch((error) => {
         console.error('❌', error);
         process.exit(1);
     });

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -43,8 +44,7 @@ function fixture(listing = names, articulation = 'spic') {
     writeFileSync(
         preload,
         `
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-const wav = ${JSON.stringify([...wav])};
+import { appendFileSync } from 'node:fs';
 const revision = ${JSON.stringify(LEVAIN_SOURCE.revision)};
 const names = ${JSON.stringify(listing)};
 const api = 'https://api.github.com/repos/sgossner/VSCO-2-CE/contents/';
@@ -76,7 +76,7 @@ function run(script: string, cwd: string, preload: string, optIn: string | undef
         ...process.env,
         NODE_OPTIONS: `--import=${preload}`,
         GIT_CONFIG_COUNT: '1',
-        GIT_CONFIG_KEY_0: `url.file://${join(cwd, 'upstream.git')}.insteadOf`,
+        GIT_CONFIG_KEY_0: `url.${pathToFileURL(join(cwd, 'upstream.git')).href}.insteadOf`,
         GIT_CONFIG_VALUE_0: LEVAIN_SOURCE.repository,
         GIT_ALLOW_PROTOCOL: 'file',
         GIT_TRACE: join(cwd, 'git.log'),
