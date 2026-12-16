@@ -294,6 +294,58 @@ describe('isMoveClipsSessionEntry', () => {
         expect(isMoveClipsSessionEntry(validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 6 }]))).toBe(
             false
         );
+        expect(isMoveClipsSessionEntry(validEntry([]))).toBe(false);
+
+        const emptyMovedEntry = validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }]);
+        if (emptyMovedEntry.inverseAction?.type !== 'restoreClipMoves') {
+            throw new Error('Expected restoreClipMoves inverse');
+        }
+        emptyMovedEntry.inverseAction.payload.movedClips = [];
+        expect(isMoveClipsSessionEntry(emptyMovedEntry)).toBe(false);
+
+        const withNeighborEntry = (placements: ExpectedMovePlacements): HandlerSessionActionEntry => ({
+            action: {
+                type: 'moveClips',
+                payload: { moves: [{ clipId: 'c1', trackId: 't1', startBeat: 6 }], ripple: true },
+            },
+            inverseAction: {
+                type: 'restoreClipMoves',
+                payload: {
+                    movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                    neighborShifts: [{ clipId: 'c9', origStartBeat: 4, origEndBeat: 8 }],
+                    expectedPlacements: placements,
+                },
+            },
+        });
+        expect(
+            isMoveClipsSessionEntry(
+                withNeighborEntry([
+                    { clipId: 'c1', trackId: 't1', startBeat: 6, endBeat: 10 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 10, endBeat: 14 },
+                ])
+            )
+        ).toBe(true);
+        expect(
+            isMoveClipsSessionEntry(withNeighborEntry([{ clipId: 'c1', trackId: 't1', startBeat: 6, endBeat: 10 }]))
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withNeighborEntry([
+                    { clipId: 'c1', trackId: 't1', startBeat: 6, endBeat: 10 },
+                    { clipId: 'c1', trackId: 't1', startBeat: 6, endBeat: 10 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 10, endBeat: 14 },
+                ])
+            )
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withNeighborEntry([
+                    { clipId: 'c1', trackId: 't1', startBeat: 6, endBeat: 10 },
+                    { clipId: 'c9', trackId: 't1', startBeat: 10, endBeat: 14 },
+                    { clipId: 'c-extra', trackId: 't1', startBeat: 14, endBeat: 18 },
+                ])
+            )
+        ).toBe(false);
     });
 });
 

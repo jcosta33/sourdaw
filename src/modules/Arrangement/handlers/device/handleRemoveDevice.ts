@@ -101,29 +101,76 @@ function readInitialRemovalOwner(
     return getDevicePatchOwnerIncarnation({ trackId: target.track.id, deviceId: target.device.id });
 }
 
+function applyPriorRemovalOffsets(plannedIndex: number, earlierIndices: readonly number[]): number {
+    let adjustedIndex = plannedIndex;
+    for (const earlierIndex of earlierIndices.toSorted((left, right) => left - right)) {
+        if (earlierIndex <= adjustedIndex) {
+            adjustedIndex += 1;
+        }
+    }
+    return adjustedIndex;
+}
+
+function earlierAdjustedRemovalIndices(trackId: string, context: HandlerValidationContext): number[] {
+    const earlierIndices: number[] = [];
+    for (let index = 0; index < context.actionIndex; index++) {
+        const priorAction = context.actions[index];
+        if (priorAction?.type !== 'removeDevice') {
+            continue;
+        }
+        const priorOwner = findPlannedDeviceOwner(priorAction.payload.deviceId, { ...context, actionIndex: index });
+        if (priorOwner?.id !== trackId) {
+            continue;
+        }
+        const priorPlannedIndex = priorOwner.devices.findIndex((device) => device.id === priorAction.payload.deviceId);
+        if (priorPlannedIndex >= 0) {
+            earlierIndices.push(applyPriorRemovalOffsets(priorPlannedIndex, earlierIndices));
+        }
+    }
+    return earlierIndices;
+}
+
+function resolveRestoreOwner(target: RemovalTarget, deviceId: string, context?: HandlerValidationContext) {
+    let ownerTrack = target.track;
+    let plannedIndex = target.deviceIndex;
+    let plannedDevice = target.device;
+    if (context) {
+        const plannedOwner = findPlannedDeviceOwner(deviceId, context);
+        if (plannedOwner) {
+            ownerTrack = plannedOwner;
+            const index = plannedOwner.devices.findIndex((device) => device.id === deviceId);
+            if (index >= 0) {
+                plannedIndex = index;
+                plannedDevice = plannedOwner.devices[index] ?? target.device;
+            }
+        }
+    }
+    let deviceIndex = plannedIndex;
+    if (context) {
+        deviceIndex = applyPriorRemovalOffsets(plannedIndex, earlierAdjustedRemovalIndices(ownerTrack.id, context));
+    }
+    return { ownerTrack, plannedDevice, deviceIndex };
+}
+
 function describeRestoreDevice(
     target: RemovalTarget,
     deviceId: string,
     removedOwner: DeviceOwnerIncarnation | null,
     context?: HandlerValidationContext
 ): RestoreDeviceAction {
+    const { ownerTrack, plannedDevice, deviceIndex } = resolveRestoreOwner(target, deviceId, context);
     const payload: RestoreDeviceAction['payload'] = {
-        trackId: target.track.id,
-        deviceSnapshot: structuredClone(target.device),
-        deviceIndex: target.deviceIndex,
+        trackId: ownerTrack.id,
+        deviceSnapshot: structuredClone(plannedDevice),
+        deviceIndex,
     };
     if (removedOwner) {
         payload.removedOwner = removedOwner;
     }
-    let plannedOwner: ReturnType<typeof findPlannedDeviceOwner>;
-    if (context) {
-        plannedOwner = findPlannedDeviceOwner(deviceId, context);
+    if (typeof ownerTrack.frozen === 'boolean') {
+        payload.expectedFrozen = ownerTrack.frozen;
     }
-    const expectedFrozen = plannedOwner?.frozen ?? target.track.frozen;
-    if (typeof expectedFrozen === 'boolean') {
-        payload.expectedFrozen = expectedFrozen;
-    }
-    payload.expectedDeviceIds = target.track.devices
+    payload.expectedDeviceIds = ownerTrack.devices
         .filter((device) => device.id !== deviceId)
         .map((device) => device.id);
     return { type: 'restoreDevice', payload };

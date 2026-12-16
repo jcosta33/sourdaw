@@ -363,5 +363,79 @@ describe('handleRemoveDevice', () => {
                 payload: { trackId: 't1', expectedFrozen: true },
             });
         });
+
+        it('captures post-batch expectedDeviceIds and sibling-adjusted indices when earlier batch actions mutate the chain', () => {
+            const eq = { id: 'eq', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} };
+            const delay = { id: 'delay', name: 'Delay', type: 'builtin-delay', bypassed: false, parameterValues: {} };
+            const reverb = {
+                id: 'reverb',
+                name: 'Reverb',
+                type: 'builtin-reverb',
+                bypassed: false,
+                parameterValues: {},
+            };
+
+            // 1. [addDevice(d2), removeDevice(eq)] on [eq] -> inverse expects ['d2'], not []
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [eq] }],
+            });
+            const adds = {
+                type: 'addDevice',
+                payload: { trackId: 't1', deviceType: 'builtin-delay', deviceId: 'd2' },
+            } as const;
+            const removesEq = { type: 'removeDevice', payload: { deviceId: 'eq' } } as const;
+            const addThenRemove = handleRemoveDevice.describe(removesEq, {
+                actions: [adds, removesEq],
+                actionIndex: 1,
+            });
+            expect(addThenRemove.inverseAction).toMatchObject({
+                type: 'restoreDevice',
+                payload: { trackId: 't1', deviceIndex: 0, expectedDeviceIds: ['d2'], expectedFrozen: false },
+            });
+
+            // 2. [removeDevice(eq), removeDevice(reverb)] on [eq, delay, reverb]
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [eq, delay, reverb] }],
+            });
+            const removesReverb = { type: 'removeDevice', payload: { deviceId: 'reverb' } } as const;
+            const forwardPair = [removesEq, removesReverb];
+            expect(
+                handleRemoveDevice.describe(removesEq, { actions: forwardPair, actionIndex: 0 }).inverseAction
+            ).toMatchObject({
+                type: 'restoreDevice',
+                payload: { deviceIndex: 0, expectedDeviceIds: ['delay', 'reverb'] },
+            });
+            expect(
+                handleRemoveDevice.describe(removesReverb, { actions: forwardPair, actionIndex: 1 }).inverseAction
+            ).toMatchObject({
+                type: 'restoreDevice',
+                payload: { deviceIndex: 2, expectedDeviceIds: ['delay'] },
+            });
+
+            // 3. [removeDevice(reverb), removeDevice(eq)] on [eq, delay, reverb]
+            const reversePair = [removesReverb, removesEq];
+            expect(
+                handleRemoveDevice.describe(removesReverb, { actions: reversePair, actionIndex: 0 }).inverseAction
+            ).toMatchObject({
+                type: 'restoreDevice',
+                payload: { deviceIndex: 2, expectedDeviceIds: ['eq', 'delay'] },
+            });
+            expect(
+                handleRemoveDevice.describe(removesEq, { actions: reversePair, actionIndex: 1 }).inverseAction
+            ).toMatchObject({
+                type: 'restoreDevice',
+                payload: { deviceIndex: 0, expectedDeviceIds: ['delay'] },
+            });
+
+            // 4. [removeDevice(delay), removeDevice(eq), removeDevice(reverb)] -> adjusted indices 1, 0, 2
+            const removesDelay = { type: 'removeDevice', payload: { deviceId: 'delay' } } as const;
+            const triple = [removesDelay, removesEq, removesReverb];
+            expect(
+                handleRemoveDevice.describe(removesReverb, { actions: triple, actionIndex: 2 }).inverseAction
+            ).toMatchObject({
+                type: 'restoreDevice',
+                payload: { deviceIndex: 2, expectedDeviceIds: [] },
+            });
+        });
     });
 });

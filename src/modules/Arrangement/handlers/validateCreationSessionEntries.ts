@@ -182,6 +182,37 @@ function isValidMoveTarget(move: { clipId: string; trackId: string; startBeat: n
     return move.clipId.length > 0 && move.trackId.length > 0 && Number.isFinite(move.startBeat) && move.startBeat >= 0;
 }
 
+type RestoreClipMovesPayload = Extract<AppAction, { type: 'restoreClipMoves' }>['payload'];
+
+function moveClipsPlacementsCoverAllTargets(inverse: RestoreClipMovesPayload): boolean {
+    if (inverse.expectedPlacements === undefined || !isValidExpectedPlacements(inverse.expectedPlacements)) {
+        return false;
+    }
+    const expectedIds = new Set<string>();
+    for (const moved of inverse.movedClips) {
+        expectedIds.add(moved.clipId);
+    }
+    for (const shifted of inverse.neighborShifts) {
+        expectedIds.add(shifted.clipId);
+    }
+    const placementIds = new Set<string>();
+    for (const placement of inverse.expectedPlacements) {
+        if (placementIds.has(placement.clipId)) {
+            return false;
+        }
+        placementIds.add(placement.clipId);
+    }
+    if (placementIds.size !== expectedIds.size) {
+        return false;
+    }
+    for (const clipId of expectedIds) {
+        if (!placementIds.has(clipId)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 export function isMoveClipsSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'moveClips' ||
@@ -192,7 +223,12 @@ export function isMoveClipsSessionEntry(entry: HandlerSessionActionEntry): boole
     }
     const action = entry.action.payload;
     const inverse = entry.inverseAction.payload;
-    if (typeof action.ripple !== 'boolean' || action.moves.length === 0 || !action.moves.every(isValidMoveTarget)) {
+    if (
+        typeof action.ripple !== 'boolean' ||
+        action.moves.length === 0 ||
+        !action.moves.every(isValidMoveTarget) ||
+        inverse.movedClips.length === 0
+    ) {
         return false;
     }
     const requestedClipIds = new Set(action.moves.map((move) => move.clipId));
@@ -202,7 +238,5 @@ export function isMoveClipsSessionEntry(entry: HandlerSessionActionEntry): boole
     const movedValid = inverse.movedClips.every(
         (restored) => requestedClipIds.has(restored.clipId) && isValidMoveTarget(restored)
     );
-    return (
-        movedValid && inverse.expectedPlacements !== undefined && isValidExpectedPlacements(inverse.expectedPlacements)
-    );
+    return movedValid && moveClipsPlacementsCoverAllTargets(inverse);
 }
