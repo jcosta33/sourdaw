@@ -108,14 +108,6 @@ export async function describeElementAtCentre(
         : `<${at.tag} role=${at.role ?? 'null'} aria-label=${at.ariaLabel ?? 'null'}> "${at.text30}"`;
 }
 
-function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
-    return pageErrors.length === 0
-        ? '(none)'
-        : pageErrors
-              .map((entry) => `${entry.at} [${entry.step === '' ? '(none)' : entry.step}] ${entry.text}`)
-              .join('; ');
-}
-
 /**
  * The next gate the driver checks — a running master meter — holds on an
  * empty project too, so it cannot tell "the plugin loaded" from "nothing is
@@ -124,22 +116,22 @@ function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
  * so a load click that silently failed is caught here instead of producing a
  * baseline over a silent app with no hint why.
  */
+export type PluginLiveSample = { title: string; elapsedMs: number };
+
 export async function waitForLivePluginOnTrack(
     page: Page,
-    pageErrors: readonly DiagnosticsEntry[],
-    timeoutMs: number
+    startedAt: number,
+    timeoutMs: number,
+    recordSample: (sample: PluginLiveSample) => void
 ): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
+    const deadline = startedAt + timeoutMs;
     while (Date.now() < deadline) {
-        if (hasLivePluginOnTrack(await readEngineTitle(page))) {
-            return;
-        }
+        const title = await readEngineTitle(page);
+        const elapsedMs = Date.now() - startedAt;
+        if (elapsedMs >= timeoutMs) break;
+        recordSample({ title, elapsedMs });
+        if (hasLivePluginOnTrack(title)) return;
         await sleep(250);
     }
-    const engineTitle = await readEngineTitle(page);
-    const rowCount = await page.locator('[role="row"]').count();
-    throw new Error(
-        `the plugin never went live on a track — engine dot "${engineTitle}", ` +
-            `${String(rowCount)} track-list rows, page errors: ${describePageErrors(pageErrors)}`
-    );
+    throw new Error('the plugin never went live on a track');
 }
