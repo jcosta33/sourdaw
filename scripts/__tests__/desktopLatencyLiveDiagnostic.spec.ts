@@ -55,6 +55,21 @@ describe('packaged plugin live diagnostic', () => {
         expect(evaluate).toHaveBeenCalledTimes(60);
     });
 
+    it('does not poll after outer expiry when the inner clock starts one millisecond later', async () => {
+        vi.useFakeTimers();
+        const now = Date.now.bind(Date);
+        let calls = 0;
+        vi.spyOn(Date, 'now').mockImplementation(() => now() + (calls++ === 0 ? 0 : 1));
+        const evaluate = vi.fn().mockResolvedValue('waiting');
+        const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
+        await vi.advanceTimersByTimeAsync(15_000);
+        const error = await result;
+        expect(error.message).toContain('engine title "waiting" at 14750 ms');
+        await vi.runAllTimersAsync();
+        expect(evaluate).toHaveBeenCalledTimes(60);
+        vi.restoreAllMocks();
+    });
+
     it('passes immediately for an in-window live title', async () => {
         vi.useFakeTimers();
         const evaluate = vi.fn().mockResolvedValue(live);
