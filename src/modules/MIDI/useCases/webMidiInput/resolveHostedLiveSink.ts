@@ -11,12 +11,16 @@ import type { Device, Track } from '#/modules/Arrangement/stores';
  */
 export function resolveHostedLiveSink(
     instrumentTrack: Track | undefined,
-    deps: NativeNoteSinkDependencies
+    deps: NativeNoteSinkDependencies,
+    targetTrack?: Track
 ): Device | null {
     if (!instrumentTrack) {
         return null;
     }
-    if (findMidiTransformDevice(instrumentTrack.devices)) {
+    if (
+        findMidiTransformDevice(instrumentTrack.devices) ||
+        (targetTrack && findMidiTransformDevice(targetTrack.devices))
+    ) {
         return null;
     }
     const sink = resolveNativeNoteSink(instrumentTrack, deps);

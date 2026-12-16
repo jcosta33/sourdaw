@@ -6931,14 +6931,24 @@ describe('scheduleMidiNotes MIDI output routing', () => {
             id: 'dest-frozen',
             freezeState: { status: 'frozen', frozenBufferId: 'buf-dest' },
         });
+        const cycleA = midiTrack({
+            id: 'cycle-a',
+            midiOutputTrackId: 'cycle-b',
+            clips: [midiClip({ id: 'c4', trackId: 'cycle-a', startBeat: 0, endBeat: 4 })],
+        });
+        const cycleB = midiTrack({
+            id: 'cycle-b',
+            midiOutputTrackId: 'cycle-a',
+        });
         (trackStore as { value: unknown }).value = {
-            tracks: [brokenSource, disabledSource, destDisabled, frozenSource, destFrozen],
+            tracks: [brokenSource, disabledSource, destDisabled, frozenSource, destFrozen, cycleA, cycleB],
         };
         (midiStore as { value: unknown }).value = {
             notesByClipId: {
                 c1: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
                 c2: [{ id: 'n2', pitch: 62, startBeat: 0, duration: 1, velocity: 100 }],
                 c3: [{ id: 'n3', pitch: 64, startBeat: 0, duration: 1, velocity: 100 }],
+                c4: [{ id: 'n4', pitch: 65, startBeat: 0, duration: 1, velocity: 100 }],
             },
             ccByClipId: {},
             pitchBendByClipId: {},
@@ -6949,5 +6959,106 @@ describe('scheduleMidiNotes MIDI output routing', () => {
         expect(scheduleNote).not.toHaveBeenCalled();
         expect(scheduleFrozenTrack).toHaveBeenCalledTimes(1);
         expect(vi.mocked(scheduleFrozenTrack).mock.calls[0]?.[0]?.id).toBe('dest-frozen');
+    });
+
+    it('withholds routed MIDI into a muted destination and chases stored CCs when unmuted', async () => {
+        vi.mocked(projectClipControllerRestore).mockImplementation(realMidiUseCases.projectClipControllerRestore);
+        const levainNoteOn = vi.fn();
+        const levainNoteOff = vi.fn();
+        const levainHandleCc = vi.fn();
+        engineStub.nodesFor = (trackId: string) => {
+            if (trackId !== 'dest-track') {
+                return [];
+            }
+            return [
+                {
+                    deviceId: 'lev-1',
+                    type: 'levain',
+                    levainControls: {
+                        ready: true,
+                        noteOn: levainNoteOn,
+                        noteOff: levainNoteOff,
+                        handleCc: levainHandleCc,
+                    },
+                },
+            ];
+        };
+        const source = midiTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+        });
+        let destMuted = true;
+        const setTracks = () => {
+            (trackStore as { value: unknown }).value = {
+                tracks: [
+                    source,
+                    midiTrack({
+                        id: 'dest-track',
+                        muted: destMuted,
+                        devices: [{ id: 'lev-1', type: 'levain', bypassed: false, parameterValues: {} }],
+                    }),
+                ],
+            };
+        };
+        setTracks();
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 100 }] },
+            ccByClipId: { c1: [{ id: 'cc1', controller: 64, value: 127, beat: 0.5, channel: 0 }] },
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 1, 0, new Set(), [], defaultTransportState, 120);
+        expect(levainNoteOn).not.toHaveBeenCalled();
+        expect(levainHandleCc).not.toHaveBeenCalled();
+
+        destMuted = false;
+        setTracks();
+        await scheduleMidiNotes(1, 2, 0, new Set(), [], defaultTransportState, 120);
+        expect(levainHandleCc).toHaveBeenCalledWith(64, 127, 24_000, true);
+        expect(levainNoteOn).not.toHaveBeenCalled();
+    });
+
+    it('withholds routed MIDI into a muted Toaster child pad and ignores pre-fader cue sends on a muted routed source', async () => {
+        const parent = midiTrack({
+            id: 'toaster-parent',
+            kind: 'folder',
+            devices: [{ id: 'toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+        });
+        const mutedChild = midiTrack({
+            id: 'toaster-child',
+            parentId: 'toaster-parent',
+            muted: true,
+        });
+        const srcToToaster = midiTrack({
+            id: 'src-toaster',
+            midiOutputTrackId: 'toaster-child',
+            clips: [midiClip({ id: 'c-toast', trackId: 'src-toaster', startBeat: 0, endBeat: 4 })],
+        });
+        const enabledBus = midiTrack({ id: 'bus-1', kind: 'bus', disabled: false });
+        const mutedCueSource = midiTrack({
+            id: 'src-muted-cue',
+            muted: true,
+            sends: [{ busId: 'bus-1', level: 1, preFader: true }],
+            midiOutputTrackId: 'dest-unmuted',
+            clips: [midiClip({ id: 'c-cue', trackId: 'src-muted-cue', startBeat: 0, endBeat: 4 })],
+        });
+        const unmutedDest = midiTrack({ id: 'dest-unmuted', muted: false });
+
+        (trackStore as { value: unknown }).value = {
+            tracks: [parent, mutedChild, srcToToaster, enabledBus, mutedCueSource, unmutedDest],
+        };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {
+                'c-toast': [{ id: 'n-toast', pitch: 36, startBeat: 0, duration: 1, velocity: 100 }],
+                'c-cue': [{ id: 'n-cue', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(scheduleNote).not.toHaveBeenCalled();
     });
 });

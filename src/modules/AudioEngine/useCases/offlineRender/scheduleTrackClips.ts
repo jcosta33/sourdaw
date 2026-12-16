@@ -247,7 +247,12 @@ function isRoutedMidiSourceForTarget(input: {
     if (candidate.id === targetTrackId || candidate.kind !== 'midi' || candidate.disabled) {
         return false;
     }
-    if ((honorMuted && candidate.muted) || !candidate.midiOutputTrackId || excludedSourceIds?.has(candidate.id)) {
+    if (
+        (honorMuted && candidate.muted) ||
+        !candidate.midiOutputTrackId ||
+        excludedSourceIds?.has(candidate.id) ||
+        readPlayedFrozenBufferId(candidate) !== null
+    ) {
         return false;
     }
     return resolveMidiOutputDestinationTrack(allTracks, candidate)?.id === targetTrackId;
@@ -306,7 +311,11 @@ function collectToasterOfflineClips(input: {
             continue;
         }
         toasterChildIds.add(childTrack.id);
-        if (!(honorMuted && childTrack.muted) && !childTrack.disabled) {
+        if (
+            !(honorMuted && childTrack.muted) &&
+            !childTrack.disabled &&
+            readPlayedFrozenBufferId(childTrack) === null
+        ) {
             const childClips = resolveTrackClipsWithComping(childTrack.id, childTrack.clips, takeLanes, tempoTimeline);
             for (const clip of childClips) {
                 if (clip.type === 'midi' && childTrack.midiOutputTrackId) {
@@ -314,16 +323,16 @@ function collectToasterOfflineClips(input: {
                 }
                 clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
             }
+            collectRoutedMidiClipsIntoTarget({
+                targetTrackId: childTrack.id,
+                padIndex: index,
+                allTracks,
+                honorMuted,
+                takeLanes,
+                tempoTimeline,
+                clipsToProcess,
+            });
         }
-        collectRoutedMidiClipsIntoTarget({
-            targetTrackId: childTrack.id,
-            padIndex: index,
-            allTracks,
-            honorMuted,
-            takeLanes,
-            tempoTimeline,
-            clipsToProcess,
-        });
     }
     return toasterChildIds;
 }

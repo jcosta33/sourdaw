@@ -25,8 +25,12 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
 });
 
 vi.mock('#/components/daw/DawCompactCheckbox', () => ({
-    DawCompactCheckbox: ({ checked, onChange }: { checked: boolean; onChange: () => void }) => (
-        <input type="checkbox" data-testid="checkbox" checked={checked} onChange={onChange} />
+    DawCompactCheckbox: ({
+        checked,
+        onChange,
+        ...props
+    }: React.InputHTMLAttributes<HTMLInputElement> & { checked: boolean; onChange: () => void }) => (
+        <input type="checkbox" checked={checked} onChange={onChange} {...props} />
     ),
 }));
 
@@ -35,12 +39,13 @@ vi.mock('#/components/daw/DawCompactSelect', () => ({
         value,
         onChange,
         children,
-    }: {
+        ...props
+    }: React.SelectHTMLAttributes<HTMLSelectElement> & {
         value: string;
         onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
         children: React.ReactNode;
     }) => (
-        <select data-testid="select" value={value} onChange={onChange}>
+        <select value={value} onChange={onChange} {...props}>
             {children}
         </select>
     ),
@@ -96,6 +101,10 @@ describe('TrackMidiOutputSection', () => {
         vi.clearAllMocks();
     });
 
+    const getDestinationSelect = () =>
+        screen.getByRole('combobox', { name: 'MIDI output destination' }) as HTMLSelectElement;
+    const getFollowChordCheckbox = () => screen.getByRole('checkbox', { name: 'Follow chord track' });
+
     it('should render without crashing', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
         expect(screen.getByText('MIDI Output')).toBeInTheDocument();
@@ -103,7 +112,7 @@ describe('TrackMidiOutputSection', () => {
 
     it('should render output destination select', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
-        expect(screen.getByTestId('select')).toBeInTheDocument();
+        expect(getDestinationSelect()).toBeInTheDocument();
     });
 
     it('should show "No MIDI routing" option', () => {
@@ -123,9 +132,16 @@ describe('TrackMidiOutputSection', () => {
         expect(optionTexts).not.toContain('Test Track');
     });
 
-    it('excludes non-MIDI tracks and cycle-forming MIDI tracks from select options', () => {
+    it('excludes non-MIDI, disabled, frozen, and cycle-forming MIDI tracks from select options', () => {
         const audioTrack: Track = { ...mockTrack, id: 'audio-1', name: 'Audio Track', kind: 'audio' };
         const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus Track', kind: 'bus' };
+        const disabledTrack: Track = { ...mockTrack, id: 'disabled-1', name: 'Disabled Track', disabled: true };
+        const frozenTrack: Track = {
+            ...mockTrack,
+            id: 'frozen-1',
+            name: 'Frozen Track',
+            freezeState: { status: 'frozen', frozenBufferId: 'buf-1' },
+        };
         const directCycleTrack: Track = {
             ...mockTrack,
             id: 'cycle-direct',
@@ -146,6 +162,8 @@ describe('TrackMidiOutputSection', () => {
                     ...mockAllTracks.slice(1),
                     audioTrack,
                     busTrack,
+                    disabledTrack,
+                    frozenTrack,
                     directCycleTrack,
                     indirectCycleHop,
                 ]}
@@ -157,8 +175,7 @@ describe('TrackMidiOutputSection', () => {
 
     it('should dispatch setMidiOutput via executeUserAppAction when a destination is selected', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
-        const select = screen.getByTestId('select');
-        fireEvent.change(select, { target: { value: 'track-2' } });
+        fireEvent.change(getDestinationSelect(), { target: { value: 'track-2' } });
         expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
             type: 'setMidiOutput',
             payload: { trackId: 'track-1', destinationTrackId: 'track-2' },
@@ -168,8 +185,7 @@ describe('TrackMidiOutputSection', () => {
     it('should dispatch clearMidiOutput via executeUserAppAction when "No MIDI routing" is selected', () => {
         const trackWithOutput = { ...mockTrack, midiOutputTrackId: 'track-2' };
         render(<TrackMidiOutputSection track={trackWithOutput} allTracks={mockAllTracks} />);
-        const select = screen.getByTestId('select');
-        fireEvent.change(select, { target: { value: '' } });
+        fireEvent.change(getDestinationSelect(), { target: { value: '' } });
         expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
             type: 'clearMidiOutput',
             payload: { trackId: 'track-1' },
@@ -178,26 +194,23 @@ describe('TrackMidiOutputSection', () => {
 
     it('should render follow chord track checkbox', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
-        expect(screen.getByTestId('checkbox')).toBeInTheDocument();
+        expect(getFollowChordCheckbox()).toBeInTheDocument();
     });
 
     it('should show follow chord track as unchecked by default', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
-        const checkbox = screen.getByTestId('checkbox');
-        expect(checkbox).not.toBeChecked();
+        expect(getFollowChordCheckbox()).not.toBeChecked();
     });
 
     it('should show follow chord track as checked when enabled', () => {
         const trackWithFollow = { ...mockTrack, followChordTrack: true };
         render(<TrackMidiOutputSection track={trackWithFollow} allTracks={mockAllTracks} />);
-        const checkbox = screen.getByTestId('checkbox');
-        expect(checkbox).toBeChecked();
+        expect(getFollowChordCheckbox()).toBeChecked();
     });
 
     it('should call toggleChordTrackFollow when checkbox is clicked', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
-        const checkbox = screen.getByTestId('checkbox');
-        fireEvent.click(checkbox);
+        fireEvent.click(getFollowChordCheckbox());
         expect(mockToggleChordTrackFollow).toHaveBeenCalledWith('track-1');
     });
 
@@ -211,5 +224,73 @@ describe('TrackMidiOutputSection', () => {
         const trackWithOutput = { ...mockTrack, midiOutputTrackId: 'track-2' };
         render(<TrackMidiOutputSection track={trackWithOutput} allTracks={mockAllTracks} />);
         expect(screen.getByText(/MIDI events from this track are routed/i)).toBeInTheDocument();
+    });
+
+    it('renders a disabled fallback option and unavailable notice for missing, disabled, frozen, non-MIDI, or cyclic routes and allows clearing', () => {
+        const cases: Array<{ name: string; targetId: string; tracks: Track[]; label: string }> = [
+            {
+                name: 'missing',
+                targetId: 'missing-track',
+                tracks: [mockTrack],
+                label: 'Unavailable (missing track)',
+            },
+            {
+                name: 'disabled',
+                targetId: 'disabled-dest',
+                tracks: [mockTrack, { ...mockTrack, id: 'disabled-dest', name: 'Disabled Dest', disabled: true }],
+                label: 'Unavailable (Disabled Dest)',
+            },
+            {
+                name: 'frozen',
+                targetId: 'frozen-dest',
+                tracks: [
+                    mockTrack,
+                    {
+                        ...mockTrack,
+                        id: 'frozen-dest',
+                        name: 'Frozen Dest',
+                        freezeState: { status: 'frozen', frozenBufferId: 'buf-1' },
+                    },
+                ],
+                label: 'Unavailable (Frozen Dest)',
+            },
+            {
+                name: 'non-MIDI',
+                targetId: 'audio-dest',
+                tracks: [mockTrack, { ...mockTrack, id: 'audio-dest', name: 'Audio Dest', kind: 'audio' }],
+                label: 'Unavailable (Audio Dest)',
+            },
+            {
+                name: 'cyclic',
+                targetId: 'cycle-dest',
+                tracks: [
+                    mockTrack,
+                    { ...mockTrack, id: 'cycle-dest', name: 'Cycle Dest', midiOutputTrackId: 'track-1' },
+                ],
+                label: 'Unavailable (Cycle Dest)',
+            },
+        ];
+
+        for (const scenario of cases) {
+            mockExecuteUserAppAction.mockClear();
+            const sourceTrack = { ...mockTrack, midiOutputTrackId: scenario.targetId };
+            const { unmount } = render(
+                <TrackMidiOutputSection track={sourceTrack} allTracks={[sourceTrack, ...scenario.tracks.slice(1)]} />
+            );
+            const select = getDestinationSelect();
+            expect(select.value).toBe(scenario.targetId);
+            expect(select.selectedIndex).toBeGreaterThan(0);
+            const fallbackOption = screen.getByRole('option', { name: scenario.label }) as HTMLOptionElement;
+            expect(fallbackOption.disabled).toBe(true);
+            expect(screen.getByText(/MIDI routing unavailable/i)).toBeInTheDocument();
+            expect(screen.queryByText(/MIDI events from this track are routed/i)).not.toBeInTheDocument();
+
+            fireEvent.change(select, { target: { value: '' } });
+            expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+                type: 'clearMidiOutput',
+                payload: { trackId: 'track-1' },
+            });
+            unmount();
+        }
     });
 });

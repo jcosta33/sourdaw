@@ -107,14 +107,18 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         const targetTrackId = noteData.trackId;
         const instrumentTrackId = noteData.instrumentTrackId;
         const instrumentTrackState = deps.getTrackStoreState();
+        const targetTrack = instrumentTrackState?.tracks.find((candidate) => candidate.id === targetTrackId);
         const instrumentTrack = instrumentTrackState?.tracks.find((candidate) => candidate.id === instrumentTrackId);
 
         // The release goes through the Yeast the note-on went through, never
         // through one the chain gained since.
         const yeastDeviceId = noteData.yeastDeviceId;
-        const yeastDevice = instrumentTrack?.devices.find(
-            (device) => yeastDeviceId !== undefined && device.id === yeastDeviceId && isMidiTransformDevice(device.type)
-        );
+        const isYeastDevice = (device: { id: string; type: string }): boolean =>
+            yeastDeviceId !== undefined && device.id === yeastDeviceId && isMidiTransformDevice(device.type);
+        const yeastOnTarget = targetTrack?.devices.find(isYeastDevice);
+        const yeastOnInstrument = yeastOnTarget ? undefined : instrumentTrack?.devices.find(isYeastDevice);
+        const yeastDevice = yeastOnTarget ?? yeastOnInstrument;
+        const yeastOwnerTrackId = yeastOnTarget ? targetTrackId : instrumentTrackId;
         if (yeastDeviceId !== undefined && yeastDevice === undefined) {
             // No key-up reaches the rack, so the note's idle pump is retired
             // here: a batch it still hands back voices nothing (#5222).
@@ -287,7 +291,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                                 yeastDeviceId: yeastDevice.id,
                                 chainDevices: deps
                                     .getTrackStoreState()
-                                    ?.tracks.find((track) => track.id === instrumentTrackId)?.devices,
+                                    ?.tracks.find((track) => track.id === yeastOwnerTrackId)?.devices,
                                 sampleFrame: Math.round(context.currentTime * context.sampleRate),
                             })
                         ) {
@@ -371,7 +375,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
 
         if (noteData.osc) {
             const now = dispatchFrame / engine.context.sampleRate;
-            const synthParams = deps.getSynthParamsForTrack(targetTrackId);
+            const synthParams = deps.getSynthParamsForTrack(instrumentTrackId);
             const releaseTime = synthParams.release;
             if (noteData.osc._env) {
                 noteData.osc._env.gain.cancelScheduledValues(now);

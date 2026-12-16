@@ -1242,5 +1242,39 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
 
             expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
         });
+
+        it('degrades to Web Audio when an unsoloed routed source feeds a soloed Web Audio destination track', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                soloed: false,
+                midiOutputTrackId: 'dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+            const dest = createTrack({
+                id: 'dest',
+                name: 'Soloed Dest',
+                kind: 'midi',
+                soloed: true,
+                devices: [],
+                clips: [],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source, dest],
+                scheduledTracks: [dest],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({
+                engine: 'web-audio/offline',
+                reason: 'track "Source" plays MIDI programme',
+                degraded: true,
+            });
+        });
     });
 });

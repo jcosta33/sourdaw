@@ -518,21 +518,42 @@ function scheduledEvents(
     return mergeChannelMessages(events, messages);
 }
 
-function collectDestinationSourceTracks(destinationTrack: Track, stripTracks: readonly Track[]): Track[] {
+function isRoutedDestinationSourceTrack(
+    candidate: Track,
+    destinationTrack: Track,
+    stripTracks: readonly Track[],
+    bakedStripIds: ReadonlySet<string>
+): boolean {
+    if (
+        candidate.id === destinationTrack.id ||
+        candidate.kind !== 'midi' ||
+        candidate.disabled ||
+        candidate.muted ||
+        bakedStripIds.has(candidate.id)
+    ) {
+        return false;
+    }
+    const isFrozenSource = candidate.freezeState.status === 'frozen' && Boolean(candidate.freezeState.frozenBufferId);
+    if (isFrozenSource || !candidate.midiOutputTrackId) {
+        return false;
+    }
+    if (candidate.devices.some((device) => isMidiTransformDevice(device.type))) {
+        return false;
+    }
+    return resolveMidiOutputDestinationTrack(stripTracks, candidate)?.id === destinationTrack.id;
+}
+
+function collectDestinationSourceTracks(
+    destinationTrack: Track,
+    stripTracks: readonly Track[],
+    bakedStripIds: ReadonlySet<string>
+): Track[] {
     const sourceTracks: Track[] = [];
     if (!destinationTrack.midiOutputTrackId) {
         sourceTracks.push(destinationTrack);
     }
     for (const candidate of stripTracks) {
-        if (
-            candidate.id !== destinationTrack.id &&
-            candidate.kind === 'midi' &&
-            !candidate.disabled &&
-            !candidate.muted &&
-            Boolean(candidate.midiOutputTrackId) &&
-            !candidate.devices.some((device) => isMidiTransformDevice(device.type)) &&
-            resolveMidiOutputDestinationTrack(stripTracks, candidate)?.id === destinationTrack.id
-        ) {
+        if (isRoutedDestinationSourceTrack(candidate, destinationTrack, stripTracks, bakedStripIds)) {
             sourceTracks.push(candidate);
         }
     }
@@ -603,7 +624,7 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         }
         nativeVoicedStripIds.add(track.id);
 
-        const sourceTracks = collectDestinationSourceTracks(track, stripTracks);
+        const sourceTracks = collectDestinationSourceTracks(track, stripTracks, input.bakedStripIds);
         const { clips, notes } = projectDestinationClipNotes(
             sourceTracks,
             sink.device.type,

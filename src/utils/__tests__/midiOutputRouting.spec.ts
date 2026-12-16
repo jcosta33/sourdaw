@@ -178,5 +178,16 @@ describe('midiOutputRouting', () => {
                 expect(resolveMidiOutputDestinationTrack([aNonMidi, dest], aNonMidi)).toBeNull();
             }
         });
+
+        it('returns null when a direct destination or intermediate hop is disabled', () => {
+            const directSrc = track('a', 'midi', 'b');
+            const disabledDirect = { ...track('b'), disabled: true };
+            expect(resolveMidiOutputDestinationTrack([directSrc, disabledDirect], directSrc)).toBeNull();
+
+            const chainedSrc = track('a', 'midi', 'b');
+            const disabledHop = { ...track('b', 'midi', 'c'), disabled: true };
+            const activeDest = track('c');
+            expect(resolveMidiOutputDestinationTrack([chainedSrc, disabledHop, activeDest], chainedSrc)).toBeNull();
+        });
     });
 });

@@ -4713,4 +4713,143 @@ describe('scheduleTrackClips — MIDI output routing', () => {
         )?.clips.map((entry) => entry.clip.id);
         expect(passedClipIds).toEqual(['clip-b']);
     });
+
+    it('skips frozen routed source tracks and routed MIDI into disabled, muted, or frozen Toaster children', async () => {
+        const makeClip = (id: string, trackId: string) => ({
+            id,
+            trackId,
+            name: id,
+            startBeat: 0,
+            endBeat: 4,
+            type: 'midi' as const,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#00ff00',
+            locked: false,
+            muted: false,
+        });
+        const parent = TrackDummy.create({
+            id: 'toaster-parent',
+            kind: 'midi',
+            devices: [{ id: 'toaster-1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            clips: [],
+        });
+        const mutedChild = TrackDummy.create({
+            id: 'child-muted',
+            kind: 'midi',
+            parentId: 'toaster-parent',
+            muted: true,
+            clips: [],
+        });
+        const disabledChild = TrackDummy.create({
+            id: 'child-disabled',
+            kind: 'midi',
+            parentId: 'toaster-parent',
+            disabled: true,
+            clips: [],
+        });
+        const frozenChild = TrackDummy.create({
+            id: 'child-frozen',
+            kind: 'midi',
+            parentId: 'toaster-parent',
+            freezeState: { status: 'frozen', frozenBufferId: 'buf-child' },
+            clips: [],
+        });
+        const activeChild = TrackDummy.create({
+            id: 'child-active',
+            kind: 'midi',
+            parentId: 'toaster-parent',
+            clips: [],
+        });
+        const frozenRoutedSource = TrackDummy.create({
+            id: 'src-frozen',
+            kind: 'midi',
+            midiOutputTrackId: 'child-active',
+            freezeState: { status: 'frozen', frozenBufferId: 'buf-src' },
+            clips: [makeClip('clip-frozen-src', 'src-frozen')],
+        });
+        const srcToMutedChild = TrackDummy.create({
+            id: 'src-to-muted',
+            kind: 'midi',
+            midiOutputTrackId: 'child-muted',
+            clips: [makeClip('clip-to-muted', 'src-to-muted')],
+        });
+        const srcToDisabledChild = TrackDummy.create({
+            id: 'src-to-disabled',
+            kind: 'midi',
+            midiOutputTrackId: 'child-disabled',
+            clips: [makeClip('clip-to-disabled', 'src-to-disabled')],
+        });
+        const srcToFrozenChild = TrackDummy.create({
+            id: 'src-to-frozen',
+            kind: 'midi',
+            midiOutputTrackId: 'child-frozen',
+            clips: [makeClip('clip-to-frozen', 'src-to-frozen')],
+        });
+        const srcToActiveChild = TrackDummy.create({
+            id: 'src-to-active',
+            kind: 'midi',
+            midiOutputTrackId: 'child-active',
+            clips: [makeClip('clip-to-active', 'src-to-active')],
+        });
+
+        const midi: MidiStoreState = {
+            probabilitySeed: 1,
+            notesByClipId: {
+                'clip-frozen-src': [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+                'clip-to-muted': [{ id: 'n2', pitch: 61, startBeat: 0, duration: 1, velocity: 100 }],
+                'clip-to-disabled': [{ id: 'n3', pitch: 62, startBeat: 0, duration: 1, velocity: 100 }],
+                'clip-to-frozen': [{ id: 'n4', pitch: 63, startBeat: 0, duration: 1, velocity: 100 }],
+                'clip-to-active': [{ id: 'n5', pitch: 64, startBeat: 0, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+        const entry = makeInstrumentEntry();
+        entry.deviceId = 'toaster-1';
+        entry.deviceType = 'toaster';
+        const pendingWorkletEvents: PendingWorkletEvent[] = [];
+
+        await scheduleTrackClips({
+            offlineCtx: makeOfflineCtx(),
+            track: parent,
+            midi,
+            trackInputNode: {} as GainNode,
+            trackGainNode: {} as GainNode,
+            trackPanNode: {} as StereoPannerNode,
+            destination: {} as AudioNode,
+            durationSeconds: 4,
+            defaultTempo: 120,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                processYeastMidi,
+                resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
+                selectMidiEventProbability: mocks.shouldPlayMidiEvent,
+                projectChordPitch: mocks.projectChordPitch,
+                evaluateAutomationValue: mocks.evaluateAutomationValue,
+                projectChannelBend: vi.fn(() => []),
+            },
+            pendingWorkletEvents,
+            allTracks: [
+                parent,
+                mutedChild,
+                disabledChild,
+                frozenChild,
+                activeChild,
+                frozenRoutedSource,
+                srcToMutedChild,
+                srcToDisabledChild,
+                srcToFrozenChild,
+                srcToActiveChild,
+            ],
+            deviceEntriesByTrack: new Map([['toaster-parent', [entry]]]),
+            honorMuted: true,
+        });
+
+        const noteOns = pendingWorkletEvents.filter(isPendingNoteWorkletEvent).filter((event) => event.type === 'on');
+        expect(noteOns.map((event) => event.toasterPadIndex)).toEqual([3]);
+    });
 });

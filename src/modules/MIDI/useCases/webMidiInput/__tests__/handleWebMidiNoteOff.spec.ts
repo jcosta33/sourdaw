@@ -2109,4 +2109,83 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
             });
         }
     });
+
+    it('reads synth release params from instrumentTrackId and routes release through source-track Yeast', async () => {
+        const getSynthParamsForTrack = vi.fn(() => ({ release: 0.25 }));
+        const setTargetAtTime = vi.fn();
+        const cancelScheduledValues = vi.fn();
+        const stop = vi.fn();
+        const oscKey = createWebMidiNoteKey(0, 60);
+        activeNotes.set(oscKey, {
+            channel: 0,
+            note: 60,
+            velocity: 100,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            startTime: 0,
+            startBeat: 0,
+            osc: {
+                _env: { gain: { cancelScheduledValues, setTargetAtTime } },
+                stop,
+            } as never,
+        });
+
+        const fnOsc = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getSynthParamsForTrack,
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'track-1', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                        { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [], clips: [] },
+                    ],
+                }),
+            })
+        );
+        await fnOsc(0, 60, 64);
+
+        expect(getSynthParamsForTrack).toHaveBeenCalledWith('dest-track');
+        expect(stop).toHaveBeenCalled();
+
+        const processRealtimeMidiInput = vi.fn(async () => []);
+        const yeastKey = createWebMidiNoteKey(0, 62);
+        activeNotes.set(yeastKey, {
+            channel: 0,
+            note: 62,
+            velocity: 100,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            startTime: 0,
+            startBeat: 0,
+            yeastDeviceId: 'yeast-1',
+        });
+
+        const fnYeast = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                processRealtimeMidiInput,
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'track-1',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            devices: [{ id: 'yeast-1', type: 'yeast', bypassed: false, parameterValues: {} }],
+                            clips: [],
+                        },
+                        { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [], clips: [] },
+                    ],
+                }),
+            })
+        );
+        await fnYeast(0, 62, 64);
+
+        expect(processRealtimeMidiInput).toHaveBeenCalledWith(
+            expect.objectContaining({
+                rackId: 'yeast-1',
+                routeId: 'dest-track',
+                trackId: 'dest-track',
+                note: 62,
+                isNoteOn: false,
+            })
+        );
+    });
 });

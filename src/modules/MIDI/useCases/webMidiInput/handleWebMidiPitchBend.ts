@@ -20,19 +20,24 @@ import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 
 const CENTS_PER_SEMITONE = 100;
 
-function resolveTargetSynthDetune(
+function resolvePitchBendRoute(
     deps: {
         getTrackStoreState: () => Parameters<typeof resolveInstrumentTrack>[0];
         getSynthParamsForTrack: (trackId: string) => { detune: number };
     },
     targetTrackId: string | null
-): number {
+): { aborted: true } | { aborted: false; baseDetune: number } {
     if (!targetTrackId) {
-        return 0;
+        return { aborted: false, baseDetune: 0 };
     }
-    const resolved = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId);
-    const instrumentTrackId = resolved ? resolved.instrumentTrack.id : targetTrackId;
-    return deps.getSynthParamsForTrack(instrumentTrackId).detune;
+    const trackState = deps.getTrackStoreState();
+    const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
+    const resolvedInstrument = resolveInstrumentTrack(trackState, targetTrackId);
+    if (targetTrack && resolvedInstrument === null) {
+        return { aborted: true };
+    }
+    const instrumentTrackId = resolvedInstrument ? resolvedInstrument.instrumentTrack.id : targetTrackId;
+    return { aborted: false, baseDetune: deps.getSynthParamsForTrack(instrumentTrackId).detune };
 }
 
 export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
@@ -63,7 +68,11 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
             const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
             const bendCents = (bendValue / PITCH_BEND_CENTER) * bendRangeSemitones * CENTS_PER_SEMITONE;
             const targetTrackId = getTargetTrackId();
-            const baseDetune = resolveTargetSynthDetune(deps, targetTrackId);
+            const pitchBendRoute = resolvePitchBendRoute(deps, targetTrackId);
+            if (pitchBendRoute.aborted) {
+                return;
+            }
+            const { baseDetune } = pitchBendRoute;
 
             if (mpeEnabled && channel >= MPE_FIRST_MEMBER_CHANNEL) {
                 setMemberExpression(channel, { pitchBend: bendValue });

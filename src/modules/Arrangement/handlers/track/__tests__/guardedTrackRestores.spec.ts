@@ -7,6 +7,7 @@ import { handleRestoreTrackInput } from '../restoreTrackInput';
 
 type TrackFixture = {
     readonly id: string;
+    readonly kind?: string;
     readonly disabled?: boolean;
     readonly midiOutputTrackId?: string | null;
     readonly inputId?: string | null;
@@ -203,7 +204,12 @@ describe('guarded track restores', () => {
 
     describe('restoreMidiOutput', () => {
         it('writes the replacement routing when the live routing is the expected one', () => {
-            withTrack({ id: 't1', midiOutputTrackId: null });
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    { id: 't1', kind: 'midi', midiOutputTrackId: null },
+                    { id: 't2', kind: 'midi', midiOutputTrackId: null },
+                ],
+            });
 
             expect(
                 handleRestoreMidiOutput.execute({
@@ -214,14 +220,15 @@ describe('guarded track restores', () => {
 
             const [trackId, updater] = mocks.updateTrack.mock.calls[0] ?? [];
             expect(trackId).toBe('t1');
-            expect(updater?.({ id: 't1', midiOutputTrackId: null })).toEqual({
+            expect(updater?.({ id: 't1', kind: 'midi', midiOutputTrackId: null })).toEqual({
                 id: 't1',
+                kind: 'midi',
                 midiOutputTrackId: 't2',
             });
         });
 
         it('refuses without writing when the routing was repointed after the entry was filed', () => {
-            withTrack({ id: 't1', midiOutputTrackId: 't3' });
+            withTrack({ id: 't1', kind: 'midi', midiOutputTrackId: 't3' });
 
             expect(
                 handleRestoreMidiOutput.execute({
@@ -229,6 +236,38 @@ describe('guarded track restores', () => {
                     payload: { trackId: 't1', expected: null, replacement: 't2' },
                 })
             ).toEqual({ status: 'conflict' });
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+        });
+
+        it('refuses when the replacement destination is missing or would create a routing cycle', () => {
+            withTrack({ id: 't1', kind: 'midi', midiOutputTrackId: null });
+
+            expect(
+                handleRestoreMidiOutput.execute({
+                    type: 'restoreMidiOutput',
+                    payload: { trackId: 't1', expected: null, replacement: 'missing' },
+                })
+            ).toEqual({
+                status: 'conflict',
+                reason: 'Destination track "missing" was not found',
+            });
+
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    { id: 't1', kind: 'midi', midiOutputTrackId: null },
+                    { id: 't2', kind: 'midi', midiOutputTrackId: 't1' },
+                ],
+            });
+
+            expect(
+                handleRestoreMidiOutput.execute({
+                    type: 'restoreMidiOutput',
+                    payload: { trackId: 't1', expected: null, replacement: 't2' },
+                })
+            ).toEqual({
+                status: 'conflict',
+                reason: 'Routing MIDI from "t1" to "t2" would create a routing cycle',
+            });
             expect(mocks.updateTrack).not.toHaveBeenCalled();
         });
 
@@ -245,7 +284,7 @@ describe('guarded track restores', () => {
         });
 
         it('reports no-write, and is a noop, when the routing already matches the replacement', () => {
-            withTrack({ id: 't1', midiOutputTrackId: 't2' });
+            withTrack({ id: 't1', kind: 'midi', midiOutputTrackId: 't2' });
             const action = {
                 type: 'restoreMidiOutput',
                 payload: { trackId: 't1', expected: 't2', replacement: 't2' },

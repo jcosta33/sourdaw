@@ -13,6 +13,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -30,6 +31,7 @@ import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { handleClearMidiOutput } from '../handleClearMidiOutput';
 import { handleSetMidiOutput } from '../handleSetMidiOutput';
+import { handleRestoreMidiOutput } from '../restoreMidiOutput';
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -174,5 +176,73 @@ describe('handleSetMidiOutput and handleClearMidiOutput', () => {
             status: 'conflict',
             reason: 'Track "missing" was not found',
         });
+    });
+
+    it('clears MIDI output through executeAppAction with undo and redo', async () => {
+        await run({ type: 'setMidiOutput', payload: { trackId: 'midi-1', destinationTrackId: 'midi-2' } });
+        expect(track('midi-1')?.midiOutputTrackId).toBe('midi-2');
+
+        await run({ type: 'clearMidiOutput', payload: { trackId: 'midi-1' } });
+        expect(track('midi-1')?.midiOutputTrackId).toBeNull();
+
+        await undo();
+        expect(track('midi-1')?.midiOutputTrackId).toBe('midi-2');
+
+        await redo();
+        expect(track('midi-1')?.midiOutputTrackId).toBeNull();
+    });
+
+    it('declares batchExecution singleton and is refused by executeAppActionBatch when batched with another action', async () => {
+        expect(handleSetMidiOutput.batchExecution).toBe('singleton');
+        expect(handleClearMidiOutput.batchExecution).toBe('singleton');
+
+        const setBatchResult = await executeAppActionBatch([
+            { type: 'setMidiOutput', payload: { trackId: 'midi-1', destinationTrackId: 'midi-2' } },
+            { type: 'renameTrack', payload: { trackId: 'midi-2', name: 'Renamed' } },
+        ]);
+        expect(setBatchResult).toEqual({
+            status: 'rejected',
+            reason: 'Action must execute as a singleton batch: setMidiOutput',
+            actions: [],
+        });
+        expect(track('midi-1')?.midiOutputTrackId).toBeNull();
+        expect(track('midi-2')?.name).toBe('Synth');
+
+        await run({ type: 'setMidiOutput', payload: { trackId: 'midi-1', destinationTrackId: 'midi-2' } });
+        const clearBatchResult = await executeAppActionBatch([
+            { type: 'clearMidiOutput', payload: { trackId: 'midi-1' } },
+            { type: 'renameTrack', payload: { trackId: 'midi-2', name: 'Renamed' } },
+        ]);
+        expect(clearBatchResult).toEqual({
+            status: 'rejected',
+            reason: 'Action must execute as a singleton batch: clearMidiOutput',
+            actions: [],
+        });
+        expect(track('midi-1')?.midiOutputTrackId).toBe('midi-2');
+    });
+
+    it('refuses dangling or cyclic replacement in handleRestoreMidiOutput without mutating trackStore', async () => {
+        expect(
+            handleRestoreMidiOutput.execute({
+                type: 'restoreMidiOutput',
+                payload: { trackId: 'midi-1', expected: null, replacement: 'deleted-track' },
+            })
+        ).toEqual({
+            status: 'conflict',
+            reason: 'Destination track "deleted-track" was not found',
+        });
+        expect(track('midi-1')?.midiOutputTrackId).toBeNull();
+
+        await run({ type: 'setMidiOutput', payload: { trackId: 'midi-2', destinationTrackId: 'midi-1' } });
+        expect(
+            handleRestoreMidiOutput.execute({
+                type: 'restoreMidiOutput',
+                payload: { trackId: 'midi-1', expected: null, replacement: 'midi-2' },
+            })
+        ).toEqual({
+            status: 'conflict',
+            reason: 'Routing MIDI from "midi-1" to "midi-2" would create a routing cycle',
+        });
+        expect(track('midi-1')?.midiOutputTrackId).toBeNull();
     });
 });

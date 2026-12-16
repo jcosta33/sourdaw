@@ -597,12 +597,19 @@ export async function scheduleMidiNotes(
     // What a relocation's restore sends for one routed destination device, from every active track routed to it:
     // a destination inside a clip and one across a gap run the same restore.
     const resolveStoredControllerClipsForDestination = (instrumentTrack: SchedulerTrack) => {
+        if (shouldWithholdTrackMidi(instrumentTrack, busTrackIds)) {
+            return [];
+        }
         const clips = [];
         for (const candidate of tracks) {
+            let candidateWithheld = candidate.muted;
+            if (candidate.id === instrumentTrack.id) {
+                candidateWithheld = shouldWithholdTrackMidi(candidate, busTrackIds);
+            }
             if (
                 candidate.kind !== 'midi' ||
                 candidate.disabled ||
-                (candidate.muted && !candidate.sends.some((send) => send.preFader && busTrackIds.has(send.busId))) ||
+                candidateWithheld ||
                 frozenBufferIdOf(candidate) ||
                 candidate.devices.some((device) => isMidiTransformDevice(device.type))
             ) {
@@ -842,8 +849,16 @@ export async function scheduleMidiNotes(
         // the next note the instrument starts on that pitch.
         const playbackReceiverId = resolvePlaybackReceiverId(instrumentTrack.devices);
         keepHeldNoteExpressionOnReceiver(track.id, playbackReceiverId);
-        if (shouldWithholdTrackMidi(track, busTrackIds)) {
+        const destinationWithheld = shouldWithholdTrackMidi(destinationTrack, busTrackIds);
+        let trackWithheld = destinationWithheld;
+        if (track.id !== destinationTrack.id) {
+            trackWithheld = track.disabled || track.muted || destinationWithheld;
+        }
+        if (trackWithheld) {
             noteStoredControllersTrackMuteWithheld(track.id);
+            if (track.id !== destinationTrack.id && destinationWithheld) {
+                noteStoredControllersTrackMuteWithheld(destinationTrack.id);
+            }
             completeTrack();
             continue;
         }

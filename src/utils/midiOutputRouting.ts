@@ -1,6 +1,7 @@
 export type MidiOutputRoutingTrack = {
     readonly id: string;
     readonly kind: string;
+    readonly disabled?: boolean;
     readonly midiOutputTrackId?: string | null;
 };
 
@@ -94,7 +95,7 @@ export function resolveMidiOutputDestinationTrack<TTrack extends MidiOutputRouti
         }
         visited.add(currentId);
         const candidate = tracks.find((track) => track.id === currentId);
-        if (!candidate || !canTrackReceiveMidi(candidate)) {
+        if (!candidate || candidate.disabled || !canTrackReceiveMidi(candidate)) {
             return null;
         }
         if (!candidate.midiOutputTrackId) {

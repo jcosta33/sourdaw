@@ -16,6 +16,7 @@ function findRefusal(action: Extract<AppAction, { type: 'setMidiOutput' }>): str
 }
 
 export const handleSetMidiOutput = createHandler<'setMidiOutput'>({
+    batchExecution: 'singleton',
     execute: (alpha) => {
         const refusal = findRefusal(alpha);
         if (refusal !== null) {
