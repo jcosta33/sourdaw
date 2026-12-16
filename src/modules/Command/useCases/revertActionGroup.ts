@@ -30,7 +30,7 @@ function revertEntry(entry: UndoEntry, authorizeFirstHandler?: () => string | nu
 
 async function replayEntryInverse(entry: UndoEntry, authorizeFirstHandler?: () => string | null): Promise<boolean> {
     if (entry.kind === 'callback') {
-        if (!runCallbackTransition(entry.undo, UNDO_CONFLICT)) {
+        if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
             throw new AppActionConflictError('callbackUndo', 'Project state has changed');
         }
         return true;

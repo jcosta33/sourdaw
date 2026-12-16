@@ -1,6 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { createStore } from '#/infra/store/createStore';
+import {
+    configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
+    createAutomergeStorage,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
@@ -87,6 +94,11 @@ describe('undo', () => {
         mocks.undoTreeMoveTo.mockReset();
         mocks.undoStoreValue.value = { past: [], future: [] };
         clearHandlerRegistry();
+    });
+
+    afterEach(() => {
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
     });
 
     it('notifies once after a successful callback undo settles the history', async () => {
@@ -626,5 +638,79 @@ describe('undo', () => {
                 onCommitted: expect.any(Function),
             }
         );
+    });
+
+    it('keeps callback CRDT writes deferred when no sibling entry carries prepareSiblingReplay', async () => {
+        const doc: Record<string, unknown> = { editingTool: { tool: 'select' } };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
+        storage.hydrate();
+        const store = createStore<{ tool: string }>({
+            storage,
+            initialData: { tool: 'select' },
+        });
+
+        const entry = callbackEntry({
+            id: 'cb-deferred',
+            undo: () => {
+                store.set({ tool: 'marquee' });
+            },
+        });
+        mocks.undoStoreValue.value = { past: [entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(doc.editingTool).toEqual({ tool: 'select' });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        flushAutomergeStorageWrites();
+        expect(doc.editingTool).toEqual({ tool: 'marquee' });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('commits callback CRDT writes synchronously before afterReplay when a sibling carries prepareSiblingReplay', async () => {
+        const doc: Record<string, unknown> = { editingTool: { tool: 'select' } };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
+        storage.hydrate();
+        const store = createStore<{ tool: string }>({
+            storage,
+            initialData: { tool: 'select' },
+        });
+
+        let observedInAfterReplay: unknown;
+        const sibling = callbackEntry({
+            id: 'sibling-observer',
+            prepareSiblingReplay: () => () => {
+                observedInAfterReplay = structuredClone(doc.editingTool);
+            },
+        });
+        const entry = callbackEntry({
+            id: 'cb-sync',
+            undo: () => {
+                store.set({ tool: 'marquee' });
+            },
+        });
+        mocks.undoStoreValue.value = { past: [sibling, entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(doc.editingTool).toEqual({ tool: 'marquee' });
+        expect(observedInAfterReplay).toEqual({ tool: 'marquee' });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
     });
 });

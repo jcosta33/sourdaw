@@ -193,7 +193,7 @@ function executeRedo(entry: UndoEntry): Promise<RedoOutcome> {
 
 async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
     if (entry.kind === 'callback') {
-        if (!runCallbackTransition(entry.redo, REDO_NOT_APPLIED)) {
+        if (!runCallbackTransition(entry.redo, REDO_NOT_APPLIED, { entry })) {
             return { status: 'not-applied' };
         }
         return { status: 'applied', committed: true };

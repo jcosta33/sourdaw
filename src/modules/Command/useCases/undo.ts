@@ -97,7 +97,7 @@ async function executeUndo(input: ExecuteUndoInput): Promise<AppliedUndoOutcome>
 
 async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
     if (entry.kind === 'callback') {
-        if (!runCallbackTransition(entry.undo, UNDO_CONFLICT)) {
+        if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
             return { status: 'conflict' };
         }
         return { status: 'undone', applied: true };
