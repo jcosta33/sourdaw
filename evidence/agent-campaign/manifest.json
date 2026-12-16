@@ -255,7 +255,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/verifiedBatchReceipt.spec.ts",
-                    "digest": "ae899cf60444342841584f7eac55c230df926844c823d7cc6cff5a14406066dc"
+                    "digest": "5836a77f336d65ce8382ac89df50282ab8cc2a3623e7105a62dbd408981be776"
                 }
             ]
         },
