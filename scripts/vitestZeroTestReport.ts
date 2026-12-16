@@ -33,6 +33,7 @@ export type VitestJsonTestResult = {
     name: string;
     status: string;
     assertionResults: readonly VitestJsonAssertionResult[];
+    hasFileFailureMessage?: boolean;
 };
 
 export type VitestJsonReport = {
@@ -136,6 +137,7 @@ export function readVitestJsonReport(source: string): VitestJsonReport {
         return {
             name: file.name,
             status: file.status,
+            hasFileFailureMessage: typeof file.message === 'string' && file.message.length > 0,
             assertionResults,
         };
     });

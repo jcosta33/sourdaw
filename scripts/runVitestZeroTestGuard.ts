@@ -267,7 +267,10 @@ function retainFailures(progress: string, cwd: string, report: VitestJsonReport)
     let suiteTotal = 0;
     for (const file of report.testResults) {
         const path = failurePath(cwd, file.name);
-        if (file.status === 'failed' && !file.assertionResults.some((assertion) => assertion.status === 'failed')) {
+        if (
+            file.status === 'failed' &&
+            (file.hasFileFailureMessage || !file.assertionResults.some((assertion) => assertion.status === 'failed'))
+        ) {
             suiteTotal++;
             if (path !== undefined && suites.length < MAX_FAILURE_IDENTITIES) {
                 suites.push(path);

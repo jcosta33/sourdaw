@@ -256,7 +256,6 @@ describe('runZeroTestGuard', () => {
     it('retains bounded failed case identities from a completed run', async () => {
         const fake = fakeVitest('identities');
         const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        let progress: string | undefined;
         try {
             const body = JSON.stringify({
                 success: false,
@@ -265,6 +264,7 @@ describe('runZeroTestGuard', () => {
                     {
                         name: join(repoRoot, 'a.spec.ts'),
                         status: 'failed',
+                        message: 'private suite message',
                         assertionResults: [{ status: 'passed' }, { status: 'failed', fullName: 'secret' }],
                     },
                     {
@@ -290,27 +290,28 @@ describe('runZeroTestGuard', () => {
                     env: { FAKE_VITEST_JSON: body, FAKE_VITEST_EXIT: '1', SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root },
                 })
             ).toBe(1);
-            progress = (JSON.parse(readFileSync(fake.envPath, 'utf8')) as { progress: string }).progress;
+            const progress = (JSON.parse(readFileSync(fake.envPath, 'utf8')) as { progress: string }).progress;
             const evidence = JSON.parse(readFileSync(join(progress, 'metadata', 'failures.json'), 'utf8'));
             expect(evidence).toMatchObject({
                 total: 104,
                 omitted: 4,
-                suiteTotal: 1,
+                suiteTotal: 2,
                 suitesOmitted: 0,
-                suites: ['suite.spec.ts'],
+                suites: ['a.spec.ts', 'suite.spec.ts'],
                 cases: expect.arrayContaining([
                     { path: 'a.spec.ts', ordinal: 2 },
                     { path: 'b.spec.ts', ordinal: 1, location: { line: 3, column: 2 } },
                 ]),
             });
             expect(evidence.cases).toHaveLength(100);
+            expect(JSON.stringify(evidence)).not.toContain('private suite message');
+            expect(JSON.stringify(stderr.mock.calls)).not.toContain('private suite message');
             expect(JSON.stringify(evidence)).not.toContain('secret');
             expect(JSON.stringify(evidence)).not.toContain('/outside.spec.ts');
             expect(JSON.stringify(stderr.mock.calls)).not.toContain('secret');
             expect(JSON.stringify(stderr.mock.calls)).not.toContain('a.spec.ts');
         } finally {
             stderr.mockRestore();
-            if (progress) rmSync(progress, { recursive: true, force: true });
             rmSync(fake.root, { recursive: true, force: true });
         }
     });
