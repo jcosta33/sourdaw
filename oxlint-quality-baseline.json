@@ -7391,9 +7391,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/freezeBounce/captureSelectionBounceSource.ts": {
@@ -11632,11 +11629,6 @@
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
-        }
-    },
-    "src/modules/Command/useCases/createCallbackUndoEntry.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
         }
     },
     "src/modules/Command/useCases/createExecutionCommandEnvelope.ts": {

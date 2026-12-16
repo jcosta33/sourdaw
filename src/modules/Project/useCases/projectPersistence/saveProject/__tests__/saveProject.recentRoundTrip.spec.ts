@@ -268,6 +268,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     resetActionReplayAuthority: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     syncActionReplayMetadata: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/stores', () => ({

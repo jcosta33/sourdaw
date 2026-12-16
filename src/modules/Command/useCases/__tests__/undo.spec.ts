@@ -1,12 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { createStore } from '#/infra/store/createStore';
+import {
+    configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
+    createAutomergeStorage,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undo } from '../undo';
 import { undoRecordingSettlementPort } from '../undoRecordingSettlementPort';
+import { UNDO_CONFLICT } from '../undoResult';
 
 import type { ActionUndoEntry, CallbackUndoEntry, UndoEntry } from '../../models/UndoEntry';
 
@@ -88,6 +96,11 @@ describe('undo', () => {
         clearHandlerRegistry();
     });
 
+    afterEach(() => {
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+    });
+
     it('notifies once after a successful callback undo settles the history', async () => {
         const entry = callbackEntry();
         mocks.undoStoreValue.value = { past: [entry], future: [] };
@@ -142,6 +155,26 @@ describe('undo', () => {
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({
             past: [],
             future: [entry],
+        });
+    });
+
+    it('keeps a callback entry on past and notifies once when its undo returns UNDO_CONFLICT', async () => {
+        const emit = vi.fn(() => Promise.resolve());
+        setNotificationEventBus({ emit, on: () => () => undefined });
+        const undoFn = vi.fn(() => UNDO_CONFLICT);
+        const entry = callbackEntry({ label: 'Bounce Selection', undo: undoFn });
+        mocks.undoStoreValue.value = { past: [entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+        expect(undoFn).toHaveBeenCalledOnce();
+        expect(mocks.undoStoreValue.value).toEqual({ past: [entry], future: [] });
+        expect(mocks.undoTreeMoveTo).not.toHaveBeenCalled();
+        expect(emit).toHaveBeenCalledTimes(1);
+        expect(emit).toHaveBeenCalledWith('ui.notify', {
+            message: 'Cannot undo "Bounce Selection": project state has changed',
+            level: 'warning',
+            action: undefined,
         });
     });
 
@@ -605,5 +638,79 @@ describe('undo', () => {
                 onCommitted: expect.any(Function),
             }
         );
+    });
+
+    it('keeps callback CRDT writes deferred when no sibling entry carries prepareSiblingReplay', async () => {
+        const doc: Record<string, unknown> = { editingTool: { tool: 'select' } };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
+        storage.hydrate?.();
+        const store = createStore<{ tool: string }>({
+            storage,
+            initialData: { tool: 'select' },
+        });
+
+        const entry = callbackEntry({
+            id: 'cb-deferred',
+            undo: () => {
+                store.set({ tool: 'marquee' });
+            },
+        });
+        mocks.undoStoreValue.value = { past: [entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(doc.editingTool).toEqual({ tool: 'select' });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        flushAutomergeStorageWrites();
+        expect(doc.editingTool).toEqual({ tool: 'marquee' });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('commits callback CRDT writes synchronously before afterReplay when a sibling carries prepareSiblingReplay', async () => {
+        const doc: Record<string, unknown> = { editingTool: { tool: 'select' } };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
+        storage.hydrate?.();
+        const store = createStore<{ tool: string }>({
+            storage,
+            initialData: { tool: 'select' },
+        });
+
+        let observedInAfterReplay: unknown;
+        const sibling = callbackEntry({
+            id: 'sibling-observer',
+            prepareSiblingReplay: () => () => {
+                observedInAfterReplay = structuredClone(doc.editingTool);
+            },
+        });
+        const entry = callbackEntry({
+            id: 'cb-sync',
+            undo: () => {
+                store.set({ tool: 'marquee' });
+            },
+        });
+        mocks.undoStoreValue.value = { past: [sibling, entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(doc.editingTool).toEqual({ tool: 'marquee' });
+        expect(observedInAfterReplay).toEqual({ tool: 'marquee' });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
     });
 });
