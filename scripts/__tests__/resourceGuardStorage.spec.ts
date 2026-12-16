@@ -1661,9 +1661,10 @@ setInterval(() => {}, 1000);
                     }
                     const start = relativeNs(String(span.start));
                     const end = relativeNs(String(span.end));
-                    return start !== 'unknown' && end !== 'unknown' && span.start <= span.end
-                        ? { start, end }
-                        : 'unknown';
+                    if (start === 'unknown' || end === 'unknown' || span.start > span.end) {
+                        return 'unknown';
+                    }
+                    return { start, end };
                 };
                 const output = JSON.stringify({
                     fixtureReadiness: {
@@ -1736,7 +1737,7 @@ setInterval(() => {}, 1000);
             const recovery = await runMarkedGuard(root, 'provedFileState');
             expect(isAlive(started.pid)).toBe(false);
             expectMarkedRecovery(root, prior, recovery);
-            if (scenario === 'supervisor crash' && program === 'single-line program') {
+            {
                 const receipt = JSON.parse(String(emittedReceipt));
                 expect(receipt).toMatchObject({
                     fixtureReadiness: {
@@ -1755,16 +1756,26 @@ setInterval(() => {}, 1000);
                     },
                 });
                 const { lookup, previousLookup, deadlineRead } = receipt.fixtureReadiness;
-                for (const span of [lookup.span, previousLookup.span, deadlineRead.span]) {
-                    if (span !== 'unknown') {
-                        expect(span).toEqual({
-                            start: expect.stringMatching(/^\d+$/),
-                            end: expect.stringMatching(/^\d+$/),
-                        });
-                        expect(BigInt(span.start)).toBeLessThanOrEqual(BigInt(span.end));
-                        expect(BigInt(span.end)).toBeLessThanOrEqual(60_000_000_000n);
+                const validSpan = (span: unknown): boolean => {
+                    if (span === 'unknown') {
+                        return true;
                     }
-                }
+                    if (typeof span !== 'object' || span === null || !('start' in span) || !('end' in span)) {
+                        return false;
+                    }
+                    if (
+                        Object.keys(span).length !== 2 ||
+                        typeof span.start !== 'string' ||
+                        typeof span.end !== 'string'
+                    ) {
+                        return false;
+                    }
+                    if (!/^\d+$/.test(span.start) || !/^\d+$/.test(span.end)) {
+                        return false;
+                    }
+                    return BigInt(span.start) <= BigInt(span.end) && BigInt(span.end) <= 60_000_000_000n;
+                };
+                expect([lookup.span, previousLookup.span, deadlineRead.span].every(validSpan)).toBe(true);
                 expect([true, false, 'unknown']).toContain(previousLookup.present);
                 expect([true, false, 'unknown']).toContain(deadlineRead.expired);
             }
