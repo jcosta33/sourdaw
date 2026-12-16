@@ -1,3 +1,4 @@
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -34,7 +35,7 @@ const wasmBytes = readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_d
 const wasmModule = new WebAssembly.Module(wasmBytes);
 
 function send(processor: LevainProcessorLike, data: unknown): void {
-    processor.port.onmessage?.({ data });
+    processor.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 function posted(processor: LevainProcessorLike): Posted[] {

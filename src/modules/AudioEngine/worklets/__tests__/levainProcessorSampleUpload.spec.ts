@@ -1,3 +1,4 @@
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -53,7 +54,7 @@ function pcm(length: number, seed = 0): Float32Array {
 }
 
 function send(processor: LevainProcessorLike, data: unknown): void {
-    processor.port.onmessage?.({ data });
+    processor.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 function posted(processor: LevainProcessorLike): Posted[] {

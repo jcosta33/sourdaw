@@ -1,3 +1,4 @@
+import { LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { LEVAIN_SAMPLE_CHUNK_FLOATS, LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT } from '#/infra/audioWorklet/levainSampleChunk';
 import { LEVAIN_ZONE_TABLE_CHUNK_ENTRIES } from '#/infra/audioWorklet/levainZoneTableChunk';
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
@@ -5,6 +6,8 @@ import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 import { decodedBankResource } from './decodedBankResource';
 import { type SampleLodConfig } from './helpers';
 import { SharedBankOwnerEndedError } from './sharedBankOwnerEnded';
+
+import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 
 import type { DecodedBank, DecodedBankLease } from './createDecodedBankResource';
 
@@ -37,7 +40,7 @@ type SampleBankHandshake = {
     markCommitPosted: () => void;
 };
 
-/** One zone's place in the lookup tables, numbered as its `addZone` message is. */
+/** One zone's place in the lookup tables, numbered as its descriptor is. */
 export type LevainZoneSpan = {
     zoneId: number;
     articulationId: number;
@@ -339,7 +342,7 @@ function releaseRetiredBank(nodePort: MessagePort, loads: PortLoads, loadToken: 
     request();
 }
 
-type ChunkReservation = { kind: 'sample'; sampleId: number } | { kind: 'zone' };
+type ChunkReservation = { kind: 'sample'; sampleId: number } | { kind: 'zone' } | { kind: 'descriptor'; start: number };
 
 type ChunkPacer = {
     /** Resolve when a chunk may be posted; reject if the load was aborted, the worklet refused it or the processor ended. */
@@ -428,6 +431,7 @@ function createChunkPacer(
     loadToken: number,
     signal: AbortSignal | undefined,
     onSampleActivity: () => void,
+    onDescriptorActivity: () => void,
     onZoneActivity: () => void
 ): ChunkPacer {
     const held: ChunkReservation[] = [];
@@ -474,10 +478,17 @@ function createChunkPacer(
         if (message.loadToken !== loadToken) {
             return;
         }
-        if (message.type === 'sampleChunkWritten' || message.type === 'zoneTableChunkWritten') {
+        if (
+            message.type === 'sampleChunkWritten' ||
+            message.type === 'zoneTableChunkWritten' ||
+            message.type === 'zoneDescriptorChunkWritten'
+        ) {
             const index = held.findIndex((reservation) => {
                 if (message.type === 'sampleChunkWritten') {
                     return reservation.kind === 'sample' && reservation.sampleId === message.sampleId;
+                }
+                if (message.type === 'zoneDescriptorChunkWritten') {
+                    return reservation.kind === 'descriptor' && reservation.start === message.start;
                 }
                 return reservation.kind === 'zone';
             });
@@ -486,7 +497,9 @@ function createChunkPacer(
                 if (!ended && !failure && !signal?.aborted) {
                     if (reservation?.kind === 'sample') {
                         onSampleActivity();
-                    } else {
+                    } else if (reservation?.kind === 'descriptor') {
+                        onDescriptorActivity();
+                    } else if (reservation?.kind === 'zone') {
                         onZoneActivity();
                     }
                 }
@@ -537,7 +550,8 @@ function createChunkPacer(
     nodePort.addEventListener('message', onMessage);
     return {
         reserve,
-        hasOutstandingZoneChunks: () => held.some((reservation) => reservation.kind === 'zone'),
+        hasOutstandingZoneChunks: () =>
+            held.some((reservation) => reservation.kind === 'zone' || reservation.kind === 'descriptor'),
         stopped: stop.signal,
         dispose: (abortDelivered) => {
             ended = true;
@@ -768,14 +782,24 @@ export async function loadInstrumentFromManifest({
         shipment = { bankKey: bank.bankKey, group: Symbol('Levain PCM shipment') };
         sharedShipments.set(loadToken, shipment);
         registeredLoadToken = loadToken;
-        const pacer = createChunkPacer(nodePort, loadToken, signal, lease.reportSharedShipmentActivity, () => {
-            if (uploadsPcm && sharedShipments.get(loadToken) === shipment) {
-                lease.reportSharedShipmentActivity();
-            } else {
+        const pacer = createChunkPacer(
+            nodePort,
+            loadToken,
+            signal,
+            lease.reportSharedShipmentActivity,
+            () => {
                 lease.reportActivity();
+                joinOwnerShipment();
+            },
+            () => {
+                if (uploadsPcm && sharedShipments.get(loadToken) === shipment) {
+                    lease.reportSharedShipmentActivity();
+                } else {
+                    lease.reportActivity();
+                }
+                joinOwnerShipment();
             }
-            joinOwnerShipment();
-        });
+        );
         chunkPacer = pacer;
         nodePort.postMessage({
             type: 'beginSampleBank',
@@ -809,6 +833,7 @@ export async function loadInstrumentFromManifest({
 
         const zoneSpans: LevainZoneSpan[] = [];
         let zoneId = 0;
+        let descriptors: LevainZoneDescriptor[] = [];
         for (const { zone, articulationId } of bank.zones) {
             signal?.throwIfAborted();
             const sampleId = sampleIdMap.get(zone.file);
@@ -830,9 +855,7 @@ export async function loadInstrumentFromManifest({
                 loopEnd = zone.loop.endFrame === 'sample-end' ? decoded.frameCount : zone.loop.endFrame;
                 loopCrossfade = zone.loop.crossfadeFrames;
             }
-            nodePort.postMessage({
-                type: 'addZone',
-                loadToken,
+            descriptors.push({
                 zoneId,
                 sampleId,
                 articulationId,
@@ -865,6 +888,17 @@ export async function loadInstrumentFromManifest({
                 hiVel: zone.hiVel,
             });
             zoneId++;
+            if (descriptors.length === LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE) {
+                const start = zoneId - descriptors.length;
+                await pacer.reserve({ kind: 'descriptor', start });
+                nodePort.postMessage({ type: 'zoneDescriptorChunk', loadToken, start, descriptors });
+                descriptors = [];
+            }
+        }
+        if (descriptors.length > 0) {
+            const start = zoneId - descriptors.length;
+            await pacer.reserve({ kind: 'descriptor', start });
+            nodePort.postMessage({ type: 'zoneDescriptorChunk', loadToken, start, descriptors });
         }
 
         // Recorded interval samples. The engine prefers one of these over its

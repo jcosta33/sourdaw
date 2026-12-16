@@ -18,7 +18,7 @@
  *   { type: 'beginSample', loadToken, sampleId, frameCount, channels, sampleRate }
  *   { type: 'sampleChunk', loadToken, sampleId, data }
  *   { type: 'sealSample', loadToken, sampleId }
- *   { type: 'addZone', loadToken, ... }
+ *   { type: 'zoneDescriptorChunk', loadToken, start, descriptors }
  *   { type: 'addLegatoTransition', loadToken, sampleId, interval, ... }
  *   { type: 'reserveZoneTables', loadToken, numArticulations, numMics, lutEntries, arenaEntries }
  *   { type: 'zoneTableChunk', loadToken, table: 'lut' | 'arena', start, data }
@@ -89,6 +89,8 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, LevainInstance } from '../wasm/daw_dsp.js';
 
+import { registerZoneDescriptor, validateZoneDescriptorChunk } from './levainZoneDescriptorChunk';
+import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { hasLevainOutput, LevainRenderOutput, type LevainOutput } from './levainRenderOutput';
 
 const PARAM_MAP: Record<string, string> = {
@@ -131,38 +133,6 @@ type LevainAddLegatoTransitionMsg = {
     transitionType: string;
     dynamic: string;
     crossfadeOutMs: number;
-};
-
-type LevainAddZoneMsg = {
-    type: 'addZone';
-    loadToken: number;
-    zoneId: number;
-    sampleId: number;
-    articulationId: number;
-    rootNote: number;
-    /**
-     * Fine tuning against `rootNote`, in cents. Optional because no bank
-     * format authors it yet; the DSP zone carries the field either way, so a
-     * bank that starts authoring one only has to send it.
-     */
-    tuneCents?: number;
-    loKey: number;
-    hiKey: number;
-    loVel: number;
-    hiVel: number;
-    rrPos: number;
-    rrLen: number;
-    micId: number;
-    isRelease?: boolean;
-    loopMode?: string;
-    loopStart: number;
-    loopEnd: number;
-    loopCrossfade: number;
-    gainDb: number;
-    attack: number;
-    decay: number;
-    sustain: number;
-    release: number;
 };
 
 /**
@@ -222,7 +192,7 @@ type LevainMsg =
       }
     | { type: 'sampleChunk'; loadToken: number; sampleId: number; data: Float32Array }
     | { type: 'sealSample'; loadToken: number; sampleId: number }
-    | LevainAddZoneMsg
+    | { type: 'zoneDescriptorChunk'; loadToken: number; start: number; descriptors: LevainZoneDescriptor[] }
     | LevainAddLegatoTransitionMsg
     | {
           type: 'reserveZoneTables';
@@ -291,6 +261,7 @@ class LevainProcessor extends AudioWorkletProcessor {
     _bankKey: string | null = null;
     _bankRole: BankRole | null = null;
     _bankLoadToken: number | null = null;
+    _nextZoneDescriptor = 0;
     // A follower's `commitSampleBank` that arrived before the owner's bank
     // published; it commits once the shared bank attaches.
     _pendingBankCommit = false;
@@ -416,6 +387,7 @@ class LevainProcessor extends AudioWorkletProcessor {
         this._retiredBankToken = null;
         this._bankKey = bankKey;
         this._bankLoadToken = loadToken;
+        this._nextZoneDescriptor = 0;
         this._pendingBankCommit = false;
 
         const inFlight = inFlightBanks.get(bankKey);
@@ -838,43 +810,23 @@ class LevainProcessor extends AudioWorkletProcessor {
                     throw new Error('Levain DSP could not seal a sample whose PCM is incomplete');
                 }
                 break;
-            case 'addZone': {
+            case 'zoneDescriptorChunk': {
                 if (msg.loadToken !== this._bankLoadToken) {
                     break;
                 }
-                const loopMode = (() => {
-                    if (msg.loopMode === 'forward') {
-                        return 1;
-                    }
-                    if (msg.loopMode === 'pingpong') {
-                        return 2;
-                    }
-                    return 0;
-                })();
-                inst.add_zone(
-                    msg.zoneId,
-                    msg.sampleId,
-                    msg.articulationId,
-                    msg.rootNote,
-                    msg.tuneCents ?? 0,
-                    msg.loKey,
-                    msg.hiKey,
-                    msg.loVel,
-                    msg.hiVel,
-                    msg.rrPos,
-                    msg.rrLen,
-                    msg.micId,
-                    !!msg.isRelease,
-                    loopMode,
-                    msg.loopStart,
-                    msg.loopEnd,
-                    msg.loopCrossfade,
-                    msg.gainDb,
-                    msg.attack,
-                    msg.decay,
-                    msg.sustain,
-                    msg.release
-                );
+                if (msg.start !== this._nextZoneDescriptor) {
+                    throw new Error('Invalid Levain zone descriptor chunk');
+                }
+                validateZoneDescriptorChunk(msg.descriptors, this._nextZoneDescriptor);
+                for (const zone of msg.descriptors) {
+                    registerZoneDescriptor(inst, zone);
+                }
+                this._nextZoneDescriptor += msg.descriptors.length;
+                this.port.postMessage({
+                    type: 'zoneDescriptorChunkWritten',
+                    loadToken: msg.loadToken,
+                    start: msg.start,
+                });
                 break;
             }
             case 'addLegatoTransition': {

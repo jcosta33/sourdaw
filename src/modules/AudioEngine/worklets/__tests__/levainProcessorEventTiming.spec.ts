@@ -1,3 +1,4 @@
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -60,24 +61,26 @@ function loadNeutralBank(send: Deliver, layered: boolean): void {
             ),
         });
         send({ type: 'sealSample', loadToken: LOAD_TOKEN, sampleId });
-        send({
-            type: 'addZone',
-            loadToken: LOAD_TOKEN,
-            ...zone,
-            sampleId,
-            rootNote: NOTE,
-            rrPos: 0,
-            rrLen: 1,
-            loopMode: 'none',
-            loopStart: 0,
-            loopEnd: SAMPLE_FRAMES,
-            loopCrossfade: 0,
-            gainDb: 0,
-            attack: 0.005,
-            decay: 0.1,
-            sustain: 1,
-            release: 0.005,
-        });
+        send(
+            descriptorChunkFixture({
+                type: 'addZone',
+                loadToken: LOAD_TOKEN,
+                ...zone,
+                sampleId,
+                rootNote: NOTE,
+                rrPos: 0,
+                rrLen: 1,
+                loopMode: 'none',
+                loopStart: 0,
+                loopEnd: SAMPLE_FRAMES,
+                loopCrossfade: 0,
+                gainDb: 0,
+                attack: 0.005,
+                decay: 0.1,
+                sustain: 1,
+                release: 0.005,
+            })
+        );
     }
     stageAndCommitBank(send, wasmModule, LOAD_TOKEN, {
         zones,

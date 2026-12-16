@@ -1,3 +1,4 @@
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -41,7 +42,7 @@ const wasmBytes = readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_d
 const wasmModule = new WebAssembly.Module(wasmBytes);
 
 function send(processor: LevainProcessorLike, data: unknown): void {
-    processor.port.onmessage?.({ data });
+    processor.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 function posted(processor: LevainProcessorLike): Posted[] {
@@ -254,6 +255,51 @@ afterEach(() => {
 });
 
 describe('shipped LevainProcessor zone-table staging', () => {
+    it('registers a descriptor chunk before acknowledging and rejects a sparse chunk before writes', async () => {
+        const processor = await createProcessor();
+        const engine = engineOf(processor);
+        const add = vi.spyOn(engine as Engine & { add_zone: (...args: number[]) => void }, 'add_zone');
+        send(processor, {
+            type: 'beginSampleBank',
+            bankKey: 'descriptor-test',
+            instrumentId: 'violin-1',
+            loadToken: 7,
+        });
+        const descriptor = (zoneId: number) => ({
+            zoneId,
+            sampleId: 0,
+            articulationId: 0,
+            rootNote: 60,
+            loKey: 0,
+            hiKey: 127,
+            loVel: 0,
+            hiVel: 127,
+            rrPos: 0,
+            rrLen: 1,
+            micId: 0,
+            loopStart: 0,
+            loopEnd: 0,
+            loopCrossfade: 0,
+            gainDb: 0,
+            attack: 0,
+            decay: 0,
+            sustain: 1,
+            release: 0,
+        });
+        send(processor, {
+            type: 'zoneDescriptorChunk',
+            loadToken: 7,
+            start: 0,
+            descriptors: [descriptor(0), descriptor(1)],
+        });
+        expect(add).toHaveBeenCalledTimes(2);
+        expect(posted(processor)).toContainEqual({ type: 'zoneDescriptorChunkWritten', loadToken: 7, start: 0 });
+        const sparse = [descriptor(2), , descriptor(4)];
+        send(processor, { type: 'zoneDescriptorChunk', loadToken: 7, start: 2, descriptors: sparse });
+        expect(add).toHaveBeenCalledTimes(2);
+        expect(bankErrors(processor)).toContain('Invalid Levain zone descriptor chunk');
+    });
+
     it('pins the loader chunk size to the engine window, which holds one LUT chunk', async () => {
         const processor = await createProcessor();
 

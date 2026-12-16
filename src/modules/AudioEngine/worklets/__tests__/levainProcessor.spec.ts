@@ -1,3 +1,4 @@
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
@@ -251,7 +252,7 @@ async function loadProcessor(): Promise<LevainProcessorLike> {
 }
 
 function send(proc: LevainProcessorLike, data: unknown): void {
-    proc.port.onmessage?.({ data });
+    proc.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 /** One sample as the loader posts it: a begin, its PCM in a single chunk, and a seal. */
@@ -940,7 +941,7 @@ describe('LevainProcessor message handling', () => {
         const baseZone = {
             type: 'addZone',
             loadToken: 1,
-            zoneId: 1,
+            zoneId: 0,
             sampleId: 2,
             articulationId: 0,
             rootNote: 60,
@@ -962,9 +963,9 @@ describe('LevainProcessor message handling', () => {
         };
 
         send(proc, { ...baseZone, isRelease: true, loopMode: 'forward' });
-        send(proc, { ...baseZone, zoneId: 2, loopMode: 'pingpong' });
-        send(proc, { ...baseZone, zoneId: 3, loopMode: 'something' });
-        send(proc, { ...baseZone, zoneId: 4 }); // no loopMode
+        send(proc, { ...baseZone, zoneId: 1, loopMode: 'pingpong' });
+        send(proc, { ...baseZone, zoneId: 2, loopMode: 'something' });
+        send(proc, { ...baseZone, zoneId: 3 }); // no loopMode
 
         const zones = calls.filter((c) => c.method === 'add_zone');
         // add_zone(zoneId, sampleId, articulationId, rootNote, tuneCents[4], loKey,
@@ -994,7 +995,7 @@ describe('LevainProcessor message handling', () => {
         const baseZone = {
             type: 'addZone',
             loadToken: 1,
-            zoneId: 1,
+            zoneId: 0,
             sampleId: 2,
             articulationId: 0,
             rootNote: 60,
@@ -1016,7 +1017,7 @@ describe('LevainProcessor message handling', () => {
         };
 
         send(proc, { ...baseZone, tuneCents: -37 });
-        send(proc, { ...baseZone, zoneId: 2 });
+        send(proc, { ...baseZone, zoneId: 1 });
 
         const zones = calls.filter((c) => c.method === 'add_zone');
         expect(zones[0]!.args[4]).toBe(-37);

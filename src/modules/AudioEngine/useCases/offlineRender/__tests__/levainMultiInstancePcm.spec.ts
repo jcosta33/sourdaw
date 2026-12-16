@@ -408,7 +408,9 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
                 loadToken: begin?.loadToken,
                 uploadRequired: true,
             });
-            expect(node.sent).toContainEqual(expect.objectContaining({ type: 'addZone', loadToken: begin?.loadToken }));
+            expect(node.sent).toContainEqual(
+                expect.objectContaining({ type: 'zoneDescriptorChunk', loadToken: begin?.loadToken })
+            );
             expect(node.received).toContainEqual({ type: 'sampleBankLoaded', loadToken: begin?.loadToken });
             expect(node.received).not.toContainEqual(expect.objectContaining({ type: 'sampleBankError' }));
             expect(node.received).not.toContainEqual(expect.objectContaining({ type: 'error' }));
