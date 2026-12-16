@@ -9,7 +9,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { runAiActionWithToast } from '#/modules/AiRuntime/useCases';
-import { detectTempo, detectKey, describeDetectedKey } from '#/modules/AudioAnalysis/useCases';
+import { detectTempo } from '#/modules/AudioAnalysis/useCases';
 import { executeAppAction, executeAppActionBatch, executeUserAppAction } from '#/modules/Command/useCases';
 import {
     projectRevisionMatchesLiveIgnoringSaveWrites,
@@ -148,7 +148,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                 role="menuitem"
                 onClick={act(() => {
                     if (clip?.audioBufferId) {
-                        notifyUser(describeDetectedKey(detectKey(clip.audioBufferId)));
+                        void executeUserAppAction({ type: 'detectKey', payload: { clipId } });
                     }
                 })}
             >
