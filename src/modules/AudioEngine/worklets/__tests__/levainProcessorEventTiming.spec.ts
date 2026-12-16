@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
-import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { type Deliver, stageAndCommitBank, WIDE_ZONE } from './levainZoneTableHarness';
 
 import type { LevainInstance } from '../../wasm/daw_dsp.js';
@@ -61,26 +60,29 @@ function loadNeutralBank(send: Deliver, layered: boolean): void {
             ),
         });
         send({ type: 'sealSample', loadToken: LOAD_TOKEN, sampleId });
-        send(
-            descriptorChunkFixture({
-                type: 'addZone',
-                loadToken: LOAD_TOKEN,
-                ...zone,
-                sampleId,
-                rootNote: NOTE,
-                rrPos: 0,
-                rrLen: 1,
-                loopMode: 'none',
-                loopStart: 0,
-                loopEnd: SAMPLE_FRAMES,
-                loopCrossfade: 0,
-                gainDb: 0,
-                attack: 0.005,
-                decay: 0.1,
-                sustain: 1,
-                release: 0.005,
-            })
-        );
+        send({
+            type: 'zoneDescriptorChunk',
+            loadToken: LOAD_TOKEN,
+            start: zone.zoneId,
+            descriptors: [
+                {
+                    ...zone,
+                    sampleId,
+                    rootNote: NOTE,
+                    rrPos: 0,
+                    rrLen: 1,
+                    loopMode: 'none',
+                    loopStart: 0,
+                    loopEnd: SAMPLE_FRAMES,
+                    loopCrossfade: 0,
+                    gainDb: 0,
+                    attack: 0.005,
+                    decay: 0.1,
+                    sustain: 1,
+                    release: 0.005,
+                },
+            ],
+        });
     }
     stageAndCommitBank(send, wasmModule, LOAD_TOKEN, {
         zones,
