@@ -117,9 +117,10 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
             tail.evaluate((element) => {
                 const canvas = element.getBoundingClientRect();
                 const viewport = element.closest('[aria-label="Dutch Oven controls"]')?.getBoundingClientRect();
-                return viewport
-                    ? Math.max(0, Math.min(canvas.bottom, viewport.bottom) - Math.max(canvas.top, viewport.top))
-                    : 0;
+                if (!viewport) {
+                    return 0;
+                }
+                return Math.max(0, Math.min(canvas.bottom, viewport.bottom) - Math.max(canvas.top, viewport.top));
             });
         for (let attempt = 0; attempt < 12 && (await tailIntersection()) === 0; attempt += 1) {
             const before = await panel.evaluate((element) => element.scrollTop);
