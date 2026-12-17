@@ -5,6 +5,9 @@ import {
     RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS,
     type RuntimeAction,
 } from '../../models/RuntimeAction';
+import { describeLevelRefusal } from '../describeLevelRefusal';
+import { describeRejectedActions } from '../describeRejectedActions';
+import { listRejectedActions } from '../listRejectedActions';
 import { validateActions } from '../validateActions';
 
 const { mockLogger } = vi.hoisted(() => ({
@@ -370,5 +373,100 @@ describe('validateActions', () => {
         ];
 
         expect(validateActions(actions)).toEqual(actions);
+    });
+});
+
+describe('naming why a level request was refused', () => {
+    const CEILING_6 = "9.5 dB is above this control's ceiling of 6.0 dB.";
+
+    it.each<{ label: string; action: RuntimeAction; reason: string | null }>([
+        {
+            label: 'a linear track gain above the fader ceiling',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 3 } },
+            reason: CEILING_6,
+        },
+        {
+            label: 'a linear master gain above the fader ceiling',
+            action: { type: 'setMasterGain', payload: { gain: 3 } },
+            reason: CEILING_6,
+        },
+        {
+            label: 'a track gain in dB above the ceiling',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gainDb: 9.5 } },
+            reason: CEILING_6,
+        },
+        {
+            label: 'a track gain in dB below the floor',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gainDb: -70 } },
+            reason: "-70.0 dB is below this control's floor of -60.0 dB.",
+        },
+        {
+            label: 'a send level in dB above its unity ceiling',
+            action: { type: 'setSend', payload: { trackId: 'track-1', busId: 'bus-1', levelDb: 3 } },
+            reason: "3.0 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a linear send level above unity',
+            action: { type: 'addSend', payload: { trackId: 'track-1', busId: 'bus-1', level: 2 } },
+            reason: "6.0 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a metronome volume in dB above its ceiling',
+            action: { type: 'setMetronomeVolume', payload: { volumeDb: 3 } },
+            reason: "3.0 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a clip gain in dB above the clip ceiling',
+            action: { type: 'setClipGain', payload: { clipId: 'clip-1', gainDb: 12 } },
+            reason: "12.0 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            label: 'a VCA gain in dB above its ceiling',
+            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gainDb: 12 } },
+            reason: "12.0 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            label: 'an in-range send level on a send from a track to itself',
+            action: { type: 'setSend', payload: { trackId: 'track-1', busId: 'track-1', levelDb: -3 } },
+            reason: null,
+        },
+        {
+            label: 'a level stated in two forms',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 3, gainDb: 3 } },
+            reason: null,
+        },
+        {
+            label: 'a relative change beyond the delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 90 } },
+            reason: null,
+        },
+        {
+            label: 'an action that carries no level',
+            action: { type: 'setTrackPan', payload: { trackId: 'track-1', pan: 80 } },
+            reason: null,
+        },
+    ])('describes $label', ({ action, reason }) => {
+        expect(describeLevelRefusal(action)).toBe(reason);
+    });
+
+    it('names the refused level by action type and leaves other rejections as the bare type', () => {
+        const refusedLevel: RuntimeAction = { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 3 } };
+        const otherInvalid: RuntimeAction = { type: 'setTrackPan', payload: { trackId: 'track-1', pan: 80 } };
+        const fine: RuntimeAction = { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 0.5 } };
+        const actions = [refusedLevel, otherInvalid, fine];
+
+        const rejected = listRejectedActions(actions, validateActions(actions));
+
+        expect(rejected).toEqual([
+            { type: 'setTrackGain', reason: CEILING_6 },
+            { type: 'setTrackPan', reason: null },
+        ]);
+        expect(describeRejectedActions(rejected)).toBe(`setTrackGain: ${CEILING_6}, setTrackPan`);
+    });
+
+    it('lists nothing when every action survives validation', () => {
+        const actions: RuntimeAction[] = [{ type: 'setTrackGain', payload: { trackId: 'track-1', gain: 0.5 } }];
+
+        expect(listRejectedActions(actions, validateActions(actions))).toEqual([]);
     });
 });

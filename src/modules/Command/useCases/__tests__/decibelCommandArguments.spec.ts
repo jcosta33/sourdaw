@@ -788,7 +788,10 @@ describe('decibel arguments on level-bearing commands', () => {
             expect(result).toMatchObject({ reason: expect.stringContaining(reason) });
         });
 
-        it('setTempo inside a tempo ramp', async () => {
+        it.each([
+            { label: 'by default', options: undefined },
+            { label: 'under atomic compensation', options: { requireCompensation: true } },
+        ])('setTempo inside a tempo ramp $label', async ({ options }) => {
             tempoMapStore.set({
                 changes: [
                     { id: 'tc-a', beat: 0, tempo: 90, curve: 'linear' },
@@ -797,10 +800,10 @@ describe('decibel arguments on level-bearing commands', () => {
             });
             transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
 
-            const result = await executeAppActionBatch([{ type: 'setTempo', payload: { bpm: 111 } }]);
+            const result = await executeAppActionBatch([{ type: 'setTempo', payload: { bpm: 111 } }], options);
 
             expect(result).toMatchObject({
-                status: 'conflicted',
+                status: options === undefined ? 'conflicted' : 'rejected',
                 reason: expect.stringContaining('the playhead is inside a tempo ramp'),
             });
         });

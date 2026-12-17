@@ -4934,7 +4934,7 @@
     },
     "src/modules/AiRuntime/useCases/validateActionPayload.ts": {
         "eslint/complexity": {
-            "count": 5
+            "count": 3
         },
         "typescript/no-unnecessary-type-parameters": {
             "count": 1

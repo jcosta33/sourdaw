@@ -843,6 +843,20 @@ describe('parsePromptToActions', () => {
         expect(generateToolCalls).not.toHaveBeenCalled();
     });
 
+    it('names the fader ceiling when the fast path asks for a level above it', async () => {
+        vi.mocked(tryParameterizedPath).mockImplementation(actualParsing.tryParameterizedPath);
+        const context: ProjectContext = { ...createMixerContext(), selectedTrackId: 'track-vocals' };
+        vi.mocked(getProjectContext).mockReturnValue(context);
+
+        const result = await parsePromptToActions({ prompt: 'set volume to 300', context });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejectionReason).toBe(
+            "Recognized command failed runtime validation: setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB."
+        );
+        expect(generateToolCalls).not.toHaveBeenCalled();
+    });
+
     it('preserves user text case for track names when creating multiple tracks through compound fast path', async () => {
         vi.mocked(tryCompoundFastPath).mockImplementation(actualParsing.tryCompoundFastPath);
 

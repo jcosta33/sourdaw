@@ -1,0 +1,49 @@
+import { gainToDb, resolveLevelArgument } from '#/utils/audioLevelLaw';
+
+import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
+
+import {
+    LEVEL_PAYLOAD_FIELDS,
+    statesLevelOnce,
+    type LevelPayloadActionType,
+    type LevelPayloadFields,
+} from './levelPayloadFields';
+
+function isLevelPayloadActionType(actionType: RuntimeActionType): actionType is LevelPayloadActionType {
+    return Object.hasOwn(LEVEL_PAYLOAD_FIELDS, actionType);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function refusalOf(resolution: ReturnType<typeof resolveLevelArgument>): string | null {
+    return resolution.ok ? null : resolution.reason;
+}
+
+/**
+ * Why the level law refuses a payload's level, in the law's own words, or `null` when it does not
+ * (another field is wrong, the level is stated twice or not at all, or the level is in range).
+ */
+export function describeLevelRefusal(action: RuntimeAction): string | null {
+    if (!isLevelPayloadActionType(action.type)) {
+        return null;
+    }
+    const payload: unknown = action.payload;
+    if (!isRecord(payload)) {
+        return null;
+    }
+    const fields: LevelPayloadFields = LEVEL_PAYLOAD_FIELDS[action.type];
+    if (!statesLevelOnce(payload, fields.linearKey, fields.absoluteKey)) {
+        return null;
+    }
+    const linear = payload[fields.linearKey];
+    const absolute = payload[fields.absoluteKey];
+    if (typeof linear === 'number' && Number.isFinite(linear) && linear > fields.linearMax) {
+        return refusalOf(resolveLevelArgument({ absoluteDb: gainToDb(linear) }, 1, fields.law));
+    }
+    if (typeof absolute === 'number' && Number.isFinite(absolute)) {
+        return refusalOf(resolveLevelArgument({ absoluteDb: absolute }, 1, fields.law));
+    }
+    return null;
+}

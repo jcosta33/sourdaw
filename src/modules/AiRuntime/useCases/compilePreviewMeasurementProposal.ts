@@ -17,6 +17,8 @@ import { bridgeGroundedLlmToolCalls } from './agentReference/bridgeGroundedLlmTo
 import { materializeBatchLocalActionIdentities } from './agentReference/materializeBatchLocalActionIdentities';
 import { compileArbitraryCommandList } from './compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from './compilePlannedActionCommandBatch';
+import { describeRejectedActions } from './describeRejectedActions';
+import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
 import { materializeTransformToolCalls } from './materializeTransformToolCalls';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
@@ -147,7 +149,9 @@ function admitRetainedCommands(input: CompilePreviewMeasurementProposalInput, re
     }
     const validated = validateActions(bridged.actions, bridged.batchLocalActionIdentities);
     if (validated.length !== bridged.actions.length) {
-        return { status: 'rejected' as const, reason: 'The proposal list failed runtime validation.' };
+        const named = listRejectedActions(bridged.actions, validated).filter(({ reason }) => reason !== null);
+        const detail = named.length === 0 ? '' : ` ${describeRejectedActions(named)}`;
+        return { status: 'rejected' as const, reason: `The proposal list failed runtime validation.${detail}` };
     }
     const materialized = materializeBatchLocalActionIdentities(validated, bridged.batchLocalActionIdentities ?? []);
     if (materialized.status === 'rejected') {
