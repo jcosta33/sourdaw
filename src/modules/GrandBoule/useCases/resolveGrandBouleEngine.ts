@@ -77,7 +77,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             (input.runtimeControls === undefined || candidateNode.grandBouleControls === input.runtimeControls)
     )?.grandBouleControls;
     const trackId = track.id;
-    const allNotesOff = () => silenceGrandBouleVoices(trackId, input.deviceId, controls);
+    const allNotesOff = createGrandBoulePanic(trackId, input.deviceId, controls);
     if (!strip) {
         return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff };
     }
@@ -190,7 +190,9 @@ function sendPedalToNativeBody(trackId: string, deviceId: string, controller: nu
     void sendNativeLiveMidiControl({ trackId, deviceId, controller, value, channel: PEDAL_CHANNEL });
 }
 
-function silenceGrandBouleVoices(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls): void {
-    controls?.allNotesOff();
-    void sendNativeLiveMidiControl({ trackId, deviceId, controller: CC_ALL_SOUND_OFF, value: 0, channel: 0 });
+function createGrandBoulePanic(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls): () => void {
+    return function allNotesOff() {
+        controls?.allNotesOff();
+        void sendNativeLiveMidiControl({ trackId, deviceId, controller: CC_ALL_SOUND_OFF, value: 0, channel: 0 });
+    };
 }
