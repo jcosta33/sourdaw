@@ -77,4 +77,3 @@ export function isCompleteCapturedSubtree(base: unknown, desired: unknown, prese
     }
     return matchingCapturedKeys(base, desired, presence, keys);
 }
-
