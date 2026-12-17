@@ -1,7 +1,13 @@
-import { CLOSER_WORDS, STAY_VERB } from './readProtectionSlots';
+import { CLOSER_WORDS, FILLER_WORDS, STAY_VERB } from './readProtectionSlots';
 
-/** A closer, with the stay verb before it, that a member of a list ends on ("the drums stay locked"). */
-const TRAILING_CLOSER = new RegExp(String.raw`(?:\s+${STAY_VERB})?\s+(?:${CLOSER_WORDS})\s*$`, 'iu');
+/**
+ * A closer, with the stay verb before it and the filler after it, that a member of a list ends on
+ * ("the drums stay locked", "the drums locked please").
+ */
+const TRAILING_CLOSER = new RegExp(
+    String.raw`(?:\s+${STAY_VERB})?\s+(?:${CLOSER_WORDS})(?:[\s,]+(?:${FILLER_WORDS}))*\s*$`,
+    'iu'
+);
 const TRAILING_STAY_VERB = new RegExp(String.raw`\s+${STAY_VERB}\s*$`, 'iu');
 
 /**

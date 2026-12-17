@@ -48,14 +48,13 @@ export const CLOSER_WORDS = String.raw`alone|intact|be|as\s+they\s+are|${refinem
 const closerPattern = new RegExp(String.raw`\b(?:${CLOSER_WORDS})\b`, 'giu');
 /** What separates the members of a protection list. */
 export const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
-const STARTS_WITH_MEMBER_SEPARATOR = new RegExp(String.raw`^(?:${MEMBER_SEPARATOR.source})`, 'iu');
 const headlessCloserPattern = new RegExp(
     String.raw`\b(?:as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change|intact)\b`,
     'giu'
 );
 /** Marks a search over a piece with no protection verb, where `intact` closes only after a state verb. */
 const HEADLESS = 'headless';
-const FILLER_WORDS = String.raw`please|thanks|thank\s+you|too|now|for\s+now`;
+export const FILLER_WORDS = String.raw`please|thanks|thank\s+you|too|now|for\s+now`;
 const TRAILING_FILLER = new RegExp(String.raw`^[\s,]*(?:(?:${FILLER_WORDS})[\s,]*)*$`, 'iu');
 /**
  * The marks that only close what a held state ends ("(keep Vocals locked)", "keep Vocals locked..."); a mark that
@@ -320,7 +319,8 @@ function closesAsHeldState(
     found: { from: number; matchIndex: number; closerEnd: number; end: number },
     verb: string | null
 ): boolean {
-    if (!HELD_STATE_TAIL.test(masked.slice(found.closerEnd, found.end))) {
+    const tail = masked.slice(found.closerEnd, found.end);
+    if (!HELD_STATE_TAIL.test(tail) && !tailStatesAction(tail)) {
         return false;
     }
     if (verb === HEADLESS) {
@@ -354,6 +354,30 @@ function findCloser(masked: string, from: number, end: number, pattern: RegExp, 
     return null;
 }
 
+/** A member that opens with an instruction verb or a control word used as a verb states a change, not a protection. */
+function statesAction(member: string): boolean {
+    const text = member.trimStart();
+    return (
+        instructionStartPattern.test(` ${text}`) ||
+        protectionObjectForms.isControl(/^\S*/u.exec(text)?.[0].toLowerCase() ?? '')
+    );
+}
+
+/** Whether what follows a held state, after filler and a member separator, is a member that states an action. */
+function tailStatesAction(tail: string): boolean {
+    const [lead = '', ...members] = tail.split(MEMBER_SEPARATOR);
+    return TRAILING_FILLER.test(lead) && members.some(statesAction);
+}
+
+/**
+ * Whether the text between two closers continues the list: after at most filler it holds a member separator,
+ * and no member it holds states an action.
+ */
+function continuesList(between: string): boolean {
+    const [lead = '', ...members] = between.split(MEMBER_SEPARATOR);
+    return members.length > 0 && TRAILING_FILLER.test(lead) && !members.some(statesAction);
+}
+
 /**
  * The closer that ends a verb-led slot. A closed member followed by a separator and another member that closes
  * under its own rules continues the list, so the slot ends at the last such closer.
@@ -362,7 +386,7 @@ function findLastListCloser(masked: string, from: number, end: number, verb: str
     let last = findCloser(masked, from, end, closerPattern, verb);
     while (last !== null) {
         const next = findCloser(masked, last.end, end, closerPattern, verb);
-        if (next === null || !STARTS_WITH_MEMBER_SEPARATOR.test(masked.slice(last.end, next.start))) {
+        if (next === null || !continuesList(masked.slice(last.end, next.start))) {
             return last;
         }
         last = next;

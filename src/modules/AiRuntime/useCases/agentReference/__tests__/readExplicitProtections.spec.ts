@@ -1287,6 +1287,54 @@ describe('readExplicitProtections', () => {
             expect(read.protectedTrackIds).toEqual([drums.id]);
         });
 
+        it.each([
+            ['keep Drums unchanged and mute Bass and Vocals unchanged', [drums.id]],
+            ['keep Drums unchanged, solo Bass, Vocals unchanged', [drums.id]],
+            ['keep Drums unchanged and arm Bass and Vocals unchanged', [drums.id]],
+            ['keep the Vocals locked and mute the Bass, the Drums locked', [vocals.id]],
+            ['leave Drums alone and mute Bass, Vocals alone', [drums.id]],
+        ])('stops a closed list at a member that states an action in "%s"', (protection, expected) => {
+            const read = readExplicitProtections(`lower the Keys and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toHaveLength(expected.length);
+            expect(read.protectedTrackIds).toEqual(expect.arrayContaining(expected));
+            expect(read.protectedControls.filter((control) => control.trackId === bass.id)).toEqual([]);
+            expect(read.unresolved).toEqual([]);
+        });
+
+        it.each(['keep the Drums locked to the grid and mute the Bass', 'the Drums are frozen and mute the Bass'])(
+            'closes nothing when a held word is not clause-final in "%s"',
+            (protection) => {
+                const read = readExplicitProtections(`lower the Keys and ${protection}`, context);
+
+                expect(read.protectedTrackIds).toEqual([]);
+                expect(read.protectedControls).toEqual([]);
+            }
+        );
+
+        it('closes a clause-final held word before a member that states an action', () => {
+            const read = readExplicitProtections(
+                'lower the Keys and keep the Vocals locked and mute the Bass',
+                context
+            );
+
+            expect(read.protectedTrackIds).toEqual([vocals.id]);
+            expect(read.protectedControls.filter((control) => control.trackId === bass.id)).toEqual([]);
+        });
+
+        it.each([
+            'keep Drums locked please and Bass locked',
+            'keep Drums locked now and Bass locked',
+            'keep Drums locked too and Bass locked too',
+            'keep Drums unchanged please and Bass unchanged',
+        ])('continues a closed list past a filler word after a member in "%s"', (protection) => {
+            const read = readExplicitProtections(`turn the Keys down 3 dB and ${protection}`, context);
+
+            expect(read.protectedTrackIds).toHaveLength(2);
+            expect(read.protectedTrackIds).toEqual(expect.arrayContaining([drums.id, bass.id]));
+            expect(read.unresolved).toEqual([]);
+        });
+
         it('keeps a track whose name ends in a stay word whole', () => {
             const bassStays = createTrack('track-bass-stays', 'Bass Stays');
             const project = { ...context, tracks: [...context.tracks, bassStays] };

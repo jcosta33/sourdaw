@@ -1632,6 +1632,24 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             expect(readRouteOutcomes(prompt, bass, bassSelected)).toEqual(refusedOnEveryRoute(bass));
         });
 
+        it('admits the Bass mute a list member states, beside a closed member before and after it', () => {
+            const prompt = 'lower the Keys and keep Drums unchanged and mute Bass and Vocals unchanged';
+            const result = bridge(
+                [{ name: 'muteTrack', arguments: { trackId: bass.id, muted: true } }],
+                prompt,
+                bassSelected
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['muteTrack']);
+        });
+
+        it('refuses the Drums cut beside the same list', () => {
+            const prompt = 'turn the Drums down 3 dB and keep Drums unchanged and mute Bass and Vocals unchanged';
+
+            expect(readRouteOutcomes(prompt, drums, bassSelected)).toEqual(refusedOnEveryRoute(drums));
+        });
+
         it('refuses a position the resolver does not bind, as "alone" does, on every route', () => {
             const prompt = 'turn the Drums down 3 dB and keep the second track fixed';
             const result = bridge([gainCall(drums.id, { deltaDb: -3 })], prompt, drumsSecond);
