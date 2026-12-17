@@ -1665,6 +1665,33 @@ enum StripOutput {
 }
 
 #[derive(Clone, Debug)]
+struct RealizedClip {
+    id: usize,
+    material: Option<Arc<()>>,
+    placement: ClipPlacement,
+    window: ClipWindow,
+    fade: ClipFade,
+    scope: ClipPassScope,
+    rate: u32,
+    gain: u32,
+}
+
+impl RealizedClip {
+    fn identical(&self, other: &Self) -> bool {
+        self.material
+            .as_ref()
+            .zip(other.material.as_ref())
+            .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+            && self.placement == other.placement
+            && self.window == other.window
+            && self.fade == other.fade
+            && self.scope == other.scope
+            && self.rate == other.rate
+            && self.gain == other.gain
+    }
+}
+
+#[derive(Clone, Debug)]
 struct StripEntry {
     native_id: usize,
     kind: StripKind,
@@ -1675,7 +1702,7 @@ struct StripEntry {
     device_ids: Vec<String>,
     /// The engine clip ids scheduled on this strip, so a later batch can take
     /// them off again; the strip's clip capacity is counted against them.
-    clip_ids: Vec<usize>,
+    clips: Arc<Vec<RealizedClip>>,
     send_bus_ids: Vec<String>,
     output: StripOutput,
 }
@@ -5382,7 +5409,7 @@ fn map_command(
                     vca_multiplier: vca,
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
-                    clip_ids: Vec::new(),
+                    clips: Arc::new(Vec::new()),
                     send_bus_ids: Vec::new(),
                     output: StripOutput::Master,
                 },
@@ -5495,7 +5522,7 @@ fn map_command(
                     vca_multiplier: vca,
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
-                    clip_ids: Vec::new(),
+                    clips: Arc::new(Vec::new()),
                     send_bus_ids: Vec::new(),
                     output: StripOutput::Master,
                 },
@@ -6710,13 +6737,13 @@ fn map_schedule_clip(
             track_id: playback.track_id.clone(),
         });
     }
-    if strip.clip_ids.len() == MAX_TRACK_CLIPS {
+    if strip.clips.len() == MAX_TRACK_CLIPS {
         return Err(GraphRefusal::ClipCapacity {
             track_id: playback.track_id.clone(),
         });
     }
     let native_track_id = strip.native_id;
-    let sample = samples
+    let (sample, material_identity) = samples
         .resolve_timeline_sample(
             timeline_lease,
             &playback.source.source_id,
@@ -6828,7 +6855,36 @@ fn map_schedule_clip(
         },
     ));
 
+    let scope = playback
+        .pass_scope
+        .map_or(ClipPassScope::EveryPass, Into::into);
+    let fade = ClipFade {
+        fade_in_frames,
+        fade_out_frames,
+        micro_fade_frames,
+    };
+    let actual_playback = ClipPlayback {
+        gain: gain as f32,
+        fade,
+        playback_rate: effective_rate as f32,
+    };
     let clip_id = registry.allocate_node_id();
+    let realized = RealizedClip {
+        id: clip_id,
+        material: if actual_playback.playback_rate.is_finite()
+            && actual_playback.playback_rate > 0.0
+        {
+            material_identity.cloned()
+        } else {
+            None
+        },
+        placement,
+        window,
+        fade: actual_playback.fade,
+        scope,
+        rate: actual_playback.playback_rate.to_bits(),
+        gain: actual_playback.gain.to_bits(),
+    };
     let clip = TimelineClip::new(
         clip_id,
         // Shared, never copied: a take comped into forty regions, or looped
@@ -6836,33 +6892,23 @@ fn map_schedule_clip(
         Arc::clone(&sample.left),
         Arc::clone(&sample.right),
         placement,
-        ClipPlayback {
-            gain: gain as f32,
-            fade: ClipFade {
-                fade_in_frames,
-                fade_out_frames,
-                micro_fade_frames,
-            },
-            playback_rate: effective_rate as f32,
-        },
+        actual_playback,
     )
-    .with_pass_scope(
-        playback
-            .pass_scope
-            .map_or(ClipPassScope::EveryPass, Into::into),
-    )
+    .with_pass_scope(scope)
     .with_window(window)
     .ok_or(GraphRefusal::ClipWindowPastParent {
         to_frame: window.parent_offset.saturating_add(placement.length_frames),
         parent_length: window.parent_length,
     })?;
     ops.push(GraphCommand::AddClip(native_track_id, clip));
-    registry
-        .strips
-        .get_mut(&playback.track_id)
-        .ok_or_else(unknown_strip)?
-        .clip_ids
-        .push(clip_id);
+    Arc::make_mut(
+        &mut registry
+            .strips
+            .get_mut(&playback.track_id)
+            .ok_or_else(unknown_strip)?
+            .clips,
+    )
+    .push(realized);
     Ok(())
 }
 
@@ -6946,13 +6992,81 @@ fn map_clear_clips(
     // A bus holds no clips (`schedule-clip` refuses one), so clearing it
     // removes nothing.
     let native_track_id = strip.native_id;
+    let clips = std::mem::take(&mut strip.clips);
     ops.extend(
-        strip
-            .clip_ids
-            .drain(..)
-            .map(|clip_id| GraphCommand::RemoveClip(native_track_id, clip_id)),
+        clips
+            .iter()
+            .map(|clip| GraphCommand::RemoveClip(native_track_id, clip.id)),
     );
     Ok(())
+}
+
+fn canonical_clip_replacement(batch: &GraphBatchPayload) -> Option<HashSet<&str>> {
+    if batch.schema_version != 1
+        || batch.timeline_lease.is_none()
+        || batch.replace_topology
+        || batch.commands.is_empty()
+    {
+        return None;
+    }
+    let mut strips = HashSet::new();
+    let mut current = None;
+    for command in &batch.commands {
+        match command {
+            GraphCommandPayload::ClearClips { track_id } => {
+                if !strips.insert(track_id.as_str()) {
+                    return None;
+                }
+                current = Some(track_id.as_str());
+            }
+            GraphCommandPayload::ScheduleClip { playback }
+                if current == Some(playback.track_id.as_str()) => {}
+            _ => return None,
+        }
+    }
+    Some(strips)
+}
+
+// Mapping validated the placements; generation, material and ring admission still follow.
+// Keep the empty fence and revision so the ledger and engine observe the same sequence.
+fn elide_unchanged_clip_replacement(
+    batch: &GraphBatchPayload,
+    installed: &GraphRegistry,
+    working: &mut GraphRegistry,
+    mapped: &mut MappedBatch,
+) {
+    let Some(strips) = canonical_clip_replacement(batch) else {
+        return;
+    };
+    let matches: Option<Vec<_>> = working
+        .strips
+        .iter_mut()
+        .filter(|(id, _)| strips.contains(id.as_str()))
+        .map(|(id, new)| {
+            let old = installed.strips.get(id)?;
+            if old.clips.len() != new.clips.len()
+                || !old
+                    .clips
+                    .iter()
+                    .zip(new.clips.iter())
+                    .all(|(a, b)| a.identical(b))
+            {
+                return None;
+            }
+            Some((new, &old.clips))
+        })
+        .collect();
+    let Some(matches) = matches else {
+        return;
+    };
+    if matches.len() != strips.len() {
+        return;
+    }
+    for (new, clips) in matches {
+        new.clips = Arc::clone(clips);
+    }
+    working.next_node_id = installed.next_node_id;
+    mapped.ops.clear();
 }
 
 // ── Command bodies ──────────────────────────────────────────────────────────
@@ -7501,6 +7615,8 @@ pub(super) async fn apply_live_batch(
             )
         }
     };
+
+    elide_unchanged_clip_replacement(&batch, &registry_guard, &mut working, &mut mapped);
 
     working.grinder_models.retain(|id, entry| {
         working
@@ -8921,7 +9037,7 @@ mod tests {
                     let standing_pcm = pool
                         .resolve_timeline_sample(Some(&standing_lease), "take", Some("v1"))
                         .unwrap();
-                    assert_eq!(standing_pcm.left.as_ref(), &[0.25f32; 4]);
+                    assert_eq!(standing_pcm.0.left.as_ref(), &[0.25f32; 4]);
                     if change != "retired-unrelated" {
                         assert!(pool.timeline_lease_owner(&incoming_lease).is_err());
                         assert_eq!(
@@ -8942,7 +9058,7 @@ mod tests {
                 let standing_pcm = pool
                     .resolve_timeline_sample(Some(&standing_lease), "take", Some("v1"))
                     .unwrap();
-                assert_eq!(standing_pcm.left.as_ref(), &[0.25f32; 4]);
+                assert_eq!(standing_pcm.0.left.as_ref(), &[0.25f32; 4]);
             }
             if change == "retired-unrelated" {
                 assert_eq!(result["application"], "applied");
@@ -10114,8 +10230,22 @@ mod tests {
             vec![(t1, first_ids[0]), (t1, first_ids[1])]
         );
         let replacement = added_clip_ids(&resent.ops);
-        assert_eq!(registry.strips["t1"].clip_ids, replacement);
-        assert_eq!(registry.strips["t2"].clip_ids, vec![first_ids[2]]);
+        assert_eq!(
+            registry.strips["t1"]
+                .clips
+                .iter()
+                .map(|clip| clip.id)
+                .collect::<Vec<_>>(),
+            replacement
+        );
+        assert_eq!(
+            registry.strips["t2"]
+                .clips
+                .iter()
+                .map(|clip| clip.id)
+                .collect::<Vec<_>>(),
+            vec![first_ids[2]]
+        );
 
         let refusal = map_unbound_batch(
             &batch(json!([{ "kind": "clear-clips", "trackId": "missing" }])),
@@ -14219,7 +14349,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -14316,7 +14446,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -14414,7 +14544,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -14507,7 +14637,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -15199,7 +15329,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -15573,7 +15703,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: Vec::new(),
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -15714,7 +15844,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: Vec::new(),
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -21562,7 +21692,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -21706,7 +21836,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec!["d-glu".to_string()],
-                clip_ids: Vec::new(),
+                clips: Arc::new(Vec::new()),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -23267,6 +23397,217 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unchanged_dense_live_clip_replacement_sends_only_a_fence() {
+        use crate::commands::timeline_sample_lifecycle::{
+            register_timeline_material, timeline_sample_lifecycle,
+        };
+        let state = AppState::default();
+        let (engine, mut rx, _retired) =
+            daw_engine::engine_handle_for_command_capture(16384).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        let opened = timeline_sample_lifecycle(json!({"action":"open"}), &state)
+            .await
+            .unwrap();
+        let prepared = timeline_sample_lifecycle(json!({"action":"prepare", "owner":opened["owner"],
+            "materials":[{"sourceId":"take", "version":"v1", "frames":4, "channels":1, "sampleRate":48000}]}), &state).await.unwrap();
+        let lease = prepared["lease"].as_str().unwrap();
+        register_timeline_material(
+            lease.into(),
+            "take".into(),
+            "v1".into(),
+            48000.0,
+            1,
+            vec![0; 16],
+            &state,
+        )
+        .await
+        .unwrap();
+        let mut initial = Vec::new();
+        let mut replacement = Vec::new();
+        for track in 0..48 {
+            let id = format!("t{track}");
+            initial.push(track_strip(&id));
+            replacement.push(json!({"kind":"clear-clips", "trackId":id}));
+            for index in 0..64 {
+                let clip = json!({"kind":"schedule-clip", "playback":{"trackId":id,
+                    "source":{"sourceId":"take", "materialVersion":"v1"}, "startTime": index as f64 * 4.0 / 48000.0,
+                    "sourceOffsetSeconds":0, "durationSeconds":4.0 / 48000.0, "playbackRate":1,
+                    "gain":1, "fade":{"microFadeSeconds":0}}});
+                initial.push(clip.clone());
+                replacement.push(clip);
+            }
+        }
+        let second_lease = timeline_sample_lifecycle(json!({"action":"prepare", "owner":opened["owner"],
+            "materials":[{"sourceId":"take", "version":"v1", "frames":4, "channels":1, "sampleRate":48000}]}), &state).await.unwrap();
+        let second_lease = second_lease["lease"].as_str().unwrap();
+        let crumbs = CrumbsState::default();
+        let first = apply_graph_commands(
+            json!({"schemaVersion":1, "timelineLease":lease, "commands":initial}),
+            &state,
+            &crumbs,
+        )
+        .await
+        .unwrap();
+        assert_eq!(first["application"], "applied");
+        let mut adds = 0;
+        while let Ok(op) = rx.pop() {
+            if matches!(op, GraphCommand::AddClip(..)) {
+                adds += 1;
+            }
+        }
+        assert_eq!(adds, 3072);
+        let (ids, allocator, revision) = {
+            let registry = state.graph.lock().unwrap();
+            (
+                registry
+                    .strips
+                    .iter()
+                    .map(|(id, strip)| {
+                        (
+                            id.clone(),
+                            strip.clips.iter().map(|clip| clip.id).collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect::<HashMap<_, _>>(),
+                registry.next_node_id,
+                registry.runtime_revision,
+            )
+        };
+        let second = apply_graph_commands(json!({"schemaVersion":1, "timelineLease":second_lease, "commands":replacement.clone()}), &state, &crumbs).await.unwrap();
+        assert_eq!(second["application"], "applied");
+        assert_eq!(
+            second["admittedBatch"].as_u64(),
+            first["admittedBatch"].as_u64().map(|n| n + 1)
+        );
+        let mut fences = 0;
+        let mut body = 0;
+        while let Ok(op) = rx.pop() {
+            if let GraphCommand::BeginBatch { commands } = op {
+                fences += 1;
+                assert_eq!(commands, 0);
+            } else {
+                body += 1;
+            }
+        }
+        assert_eq!(fences, 1);
+        {
+            let registry = state.graph.lock().unwrap();
+            assert_eq!(registry.runtime_revision, revision + 1);
+            assert_eq!(registry.next_node_id, allocator);
+            assert!(registry
+                .strips
+                .iter()
+                .all(|(id, strip)| ids[id]
+                    == strip.clips.iter().map(|clip| clip.id).collect::<Vec<_>>()));
+            assert_eq!(
+                body, 0,
+                "unchanged 48 by 64 clip restatement must not replace the callback programme"
+            );
+        }
+        let mut windowed = replacement.clone();
+        windowed[1]["playback"]["durationSeconds"] = json!(5.0 / 48000.0);
+        windowed[1]["playback"]["window"] =
+            json!({"fromFrame": 1, "toFrame": 5, "atFrame": 0, "sampleRate": 48000});
+        let mut scoped = replacement.clone();
+        scoped[1]["playback"]["passScope"] = json!("after-wrap");
+        let mut reordered = replacement.clone();
+        reordered.swap(1, 2);
+        let newer = timeline_sample_lifecycle(json!({"action":"prepare", "owner":opened["owner"],
+            "materials":[{"sourceId":"take", "version":"v2", "frames":4, "channels":1, "sampleRate":48000}]}), &state).await.unwrap();
+        let newer_lease = newer["lease"].as_str().unwrap();
+        register_timeline_material(
+            newer_lease.into(),
+            "take".into(),
+            "v2".into(),
+            48000.0,
+            1,
+            [0.5f32; 4]
+                .iter()
+                .flat_map(|sample| sample.to_le_bytes())
+                .collect(),
+            &state,
+        )
+        .await
+        .unwrap();
+        let mut changed_material = replacement.clone();
+        for command in &mut changed_material {
+            if command["kind"] == "schedule-clip" {
+                command["playback"]["source"]["materialVersion"] = json!("v2");
+            }
+        }
+        for (case, (lease, commands)) in [
+            (second_lease, windowed),
+            (second_lease, scoped),
+            (second_lease, reordered),
+            (newer_lease, changed_material),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let result = apply_graph_commands(
+                json!({"schemaVersion":1, "timelineLease":lease, "commands":commands}),
+                &state,
+                &crumbs,
+            )
+            .await
+            .unwrap();
+            assert_eq!(result["application"], "applied");
+            let mut additions = 0;
+            while let Ok(op) = rx.pop() {
+                if let GraphCommand::AddClip(_, clip) = op {
+                    if case == 0 && additions == 0 {
+                        assert_eq!(clip.window().parent_offset, 1);
+                        assert_eq!(clip.placement().length_frames, 4);
+                        assert_eq!(clip.pass_scope(), ClipPassScope::EveryPass);
+                    }
+                    if case == 1 && additions == 0 {
+                        assert_eq!(clip.pass_scope(), ClipPassScope::AfterWrap);
+                    }
+                    additions += 1;
+                }
+            }
+            assert_eq!(
+                additions, 3072,
+                "a changed programme must take the full path"
+            );
+            let restored = apply_graph_commands(json!({"schemaVersion":1, "timelineLease":second_lease, "commands":replacement.clone()}), &state, &crumbs).await.unwrap();
+            assert_eq!(restored["application"], "applied");
+            while rx.pop().is_ok() {}
+        }
+        let mut noncanonical = replacement.clone();
+        noncanonical.insert(0, json!({"kind":"clear-clips", "trackId":"t0"}));
+        let admitted = apply_graph_commands(
+            json!({"schemaVersion":1, "timelineLease":second_lease, "commands":noncanonical}),
+            &state,
+            &crumbs,
+        )
+        .await
+        .unwrap();
+        assert_eq!(admitted["application"], "applied");
+        assert!(
+            matches!(rx.pop(), Ok(GraphCommand::BeginBatch { commands: 6144 })),
+            "a repeated strip clear must follow the full path"
+        );
+        while rx.pop().is_ok() {}
+        let refused = apply_graph_commands(
+            json!({"schemaVersion":1, "timelineLease":"closed", "commands":replacement}),
+            &state,
+            &crumbs,
+        )
+        .await
+        .unwrap();
+        assert_eq!(refused["acceptance"], "rejected");
+        assert!(refused["reason"]
+            .as_str()
+            .unwrap()
+            .contains("lease is closed"));
+        assert!(
+            rx.pop().is_err(),
+            "a refused lease must not publish a fence"
+        );
+    }
+
+    #[tokio::test]
     async fn native_timeline_residency_fifty_mapped_clips_keep_one_allocation_until_the_real_reader_releases(
     ) {
         use crate::commands::timeline_sample_lifecycle::{
@@ -23343,8 +23684,8 @@ mod tests {
             let sample = samples
                 .resolve_timeline_sample(Some(lease), "take", Some("v1"))
                 .unwrap();
-            assert_eq!(Arc::strong_count(&sample.left), 51);
-            assert_eq!(Arc::strong_count(&sample.right), 51);
+            assert_eq!(Arc::strong_count(&sample.0.left), 51);
+            assert_eq!(Arc::strong_count(&sample.0.right), 51);
             assert_eq!(samples.total_bytes(), 32);
             ops
         };
