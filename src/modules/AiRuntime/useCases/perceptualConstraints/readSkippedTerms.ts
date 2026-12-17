@@ -13,9 +13,13 @@ const UNMEASURED_RUN = String.raw`(?:${UNMEASURED_COMPARATIVE}${MOVE_JOIN})*`;
  * louder, punchier or brighter"), or one unmeasured move alone ("don't make the drums punchier"). An
  * unmeasured member after the last measured one ("louder or harsher") is the tail, read below.
  */
-export const OPENING_MOVES = String.raw`(?<direction>(?:${LISTED_MOVE}${MOVE_JOIN})*${DIRECTION}|${UNMEASURED_COMPARATIVE})`;
-/** The moves a later object goes on to name, which hold at least one measured move: "the drums punchier or louder". */
-export const CONTINUATION_MOVES = String.raw`(?<direction>${UNMEASURED_RUN}${DIRECTION}(?:${MOVE_JOIN}${LISTED_MOVE})*)`;
+export const OPENING_MOVES = String.raw`(?<moves>(?<direction>(?:${LISTED_MOVE}${MOVE_JOIN})*${DIRECTION}|${UNMEASURED_COMPARATIVE}))`;
+/**
+ * The moves a later object goes on to name, which hold at least one measured move: "the drums punchier or
+ * louder". `moves` marks a move list, the one `direction` whose unmeasured words a part collects; a level
+ * verb's `direction` is a verb, never a comparative.
+ */
+export const CONTINUATION_MOVES = String.raw`(?<moves>(?<direction>${UNMEASURED_RUN}${DIRECTION}(?:${MOVE_JOIN}${LISTED_MOVE})*))`;
 /**
  * A later object with a measured move of its own, which a direction clause ends before: "don't make it
  * louder or the vocal quieter", "don't make the vocal louder or the drums punchier or louder".

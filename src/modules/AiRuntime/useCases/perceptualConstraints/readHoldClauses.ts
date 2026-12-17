@@ -226,8 +226,15 @@ function holdPattern(source: string, continuations: readonly RegExp[]): HoldPatt
 const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a request asked for through "make sure": a later object restating the negation, or any direction continuation. */
 const ASSURED_CONTINUATIONS = [RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
-/** What may follow a modal negation: a later object restating it, or any direction continuation. */
-const MODAL_CONTINUATIONS = [MODAL_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
+/**
+ * What may follow a modal negation: a later object restating it, in its own modal or as a plain "don't"
+ * (a "doesn't" the modal pattern reads on the same span as the purpose's), or any direction continuation.
+ */
+const MODAL_CONTINUATIONS = [
+    MODAL_RESTATED_CONTINUATION,
+    PURPOSE_RESTATED_CONTINUATION,
+    ...DIRECTION_CONTINUATIONS,
+];
 /** What may follow a purpose's negation: a later object restating it, or any direction continuation. */
 const PURPOSE_CONTINUATIONS = [PURPOSE_RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
@@ -452,7 +459,7 @@ function readDirectionPart(match: RegExpExecArray, lead: PartLead, previous: Hol
         constraintIds: directionPartIds(match, lead.head),
         object,
         unreadable: null,
-        unmeasured: readUnmeasuredWords(match.groups?.direction ?? ''),
+        unmeasured: readUnmeasuredWords(match.groups?.moves ?? ''),
     };
 }
 
@@ -503,16 +510,15 @@ function continuationAt(continuations: readonly RegExp[], at: number, masked: st
 }
 
 /**
- * The first continuation, in the order they are listed, that reads right at `end`, or right after the
- * unmeasured members standing there: "or harsher and the drums don't get punchier".
+ * The first continuation, in the order they are listed, that reads right after the unmeasured members
+ * standing at `end` ("or harsher and the drums don't get punchier"), else right at `end`. The members
+ * come first because an object member holds words no measurement reads, so read at `end` the object of
+ * "the drums punchier or the bass louder" would run on through "punchier or the bass".
  */
 function nextContinuation(continuations: readonly RegExp[], end: number, masked: string): RegExpExecArray | null {
-    const direct = continuationAt(continuations, end, masked);
-    if (direct !== null) {
-        return direct;
-    }
     const afterTail = skipUnmeasuredMembers(masked, end);
-    return afterTail === end ? null : continuationAt(continuations, afterTail, masked);
+    const afterMembers = afterTail === end ? null : continuationAt(continuations, afterTail, masked);
+    return afterMembers ?? continuationAt(continuations, end, masked);
 }
 
 /**
