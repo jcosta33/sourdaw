@@ -336,7 +336,9 @@ export function syncCrumbsNativeInstances(): () => void {
         for (const [deviceId, token] of live) {
             finishNativeOpening(deviceId, token.opening, false);
             // An undispatched successor owns no native instance to retire; keep its predecessor's hold.
-            if (!token.dispatched) continue;
+            if (!token.dispatched) {
+                continue;
+            }
             holdCrumbsInstanceAttachment(deviceId);
             const hold = { destroyed: false };
             heldIds.set(deviceId, hold);
@@ -353,7 +355,9 @@ export function syncCrumbsNativeInstances(): () => void {
             });
         }
         live.clear();
-        for (const [deviceId, hold] of heldIds) releaseDestroyedHoldIfAbsent(deviceId, hold);
+        for (const [deviceId, hold] of heldIds) {
+            releaseDestroyedHoldIfAbsent(deviceId, hold);
+        }
     });
 
     const unsubscribe = trackStore.subscribe((state) => {
@@ -406,7 +410,9 @@ export function syncCrumbsNativeInstances(): () => void {
                     removeSliceInstance(deviceId);
                 }
                 const hold = heldIds.get(deviceId);
-                if (hold) releaseDestroyedHoldIfAbsent(deviceId, hold);
+                if (hold) {
+                    releaseDestroyedHoldIfAbsent(deviceId, hold);
+                }
             }
         }
     });
@@ -415,7 +421,9 @@ export function syncCrumbsNativeInstances(): () => void {
         active = false;
         unsubscribe();
         unsubscribeRetirement();
-        for (const deviceId of heldIds.keys()) releaseCrumbsInstanceAttachment(deviceId);
+        for (const deviceId of heldIds.keys()) {
+            releaseCrumbsInstanceAttachment(deviceId);
+        }
         for (const [deviceId, token] of live) {
             finishNativeOpening(deviceId, token.opening, false);
             void syncCrumbsRecordingState(deviceId, 'detach');

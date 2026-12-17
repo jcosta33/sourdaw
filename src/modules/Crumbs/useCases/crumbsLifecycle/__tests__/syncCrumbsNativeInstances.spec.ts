@@ -209,12 +209,16 @@ describe('syncCrumbsNativeInstances', () => {
         let successorCreated = false;
         try {
             createMock.mockImplementation(async () => {
-                if (destroyMock.mock.calls.length > 0) successorCreated = true;
+                if (destroyMock.mock.calls.length > 0) {
+                    successorCreated = true;
+                }
                 return { attached: true };
             });
             destroyMock.mockReturnValueOnce(destroy.promise);
             loadSampleMock.mockImplementation(async () => {
-                if (!successorCreated) throw new Error('Successor carrier not created');
+                if (!successorCreated) {
+                    throw new Error('Successor carrier not created');
+                }
                 return { ...loadedSample(), sampleId: 23 };
             });
             stop = syncCrumbsNativeInstances();
@@ -283,7 +287,9 @@ describe('syncCrumbsNativeInstances', () => {
             const current = trackStore.value;
             const track = current?.tracks[0];
             const original = track?.devices[0];
-            if (!current || !track || !original) throw new Error('Expected the project fixture');
+            if (!current || !track || !original) {
+                throw new Error('Expected the project fixture');
+            }
             trackStore.set({ ...current, tracks: [{ ...track, devices: [original, { ...original, id: other }] }] });
             await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[other]).toBe('bound'));
             await loadSampleFromPath(other, '/samples/independent.wav');

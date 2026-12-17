@@ -57,8 +57,9 @@ export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent)
     if (!captureOwner || owner === null || owner === undefined) {
         return;
     }
-    const isCurrentOwner = (): boolean =>
-        crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
+    function isCurrentOwner(): boolean {
+        return crumbsSampleProjectAccess.current === captureOwner && captureOwner?.(instanceId) === owner;
+    }
     const filePath = await getDroppedCrumbsFilePath({ file });
 
     if (filePath && isCurrentOwner()) {

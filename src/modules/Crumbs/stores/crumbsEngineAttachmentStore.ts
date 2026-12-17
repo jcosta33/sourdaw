@@ -52,7 +52,9 @@ export function releaseCrumbsInstanceAttachment(deviceId: string): void {
 }
 
 export function markCrumbsInstanceAttached(deviceId: string): void {
-    if (heldAttachments.has(deviceId)) return;
+    if (heldAttachments.has(deviceId)) {
+        return;
+    }
     crumbsEngineAttachmentStore.update((current) => {
         const attached = current ?? new Set<string>();
         if (attached.has(deviceId)) {
