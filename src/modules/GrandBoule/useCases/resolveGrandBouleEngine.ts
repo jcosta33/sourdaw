@@ -66,23 +66,21 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
     }
 
     const strip = input.runtimeControls === undefined ? ensureTrackStrip(track.id) : getTrackStrip(track.id);
-    if (!strip) {
-        return {
-            ...createDisconnectedGrandBouleEngineHandle(),
-            allNotesOff: () => silenceGrandBouleVoices(track.id, input.deviceId),
-        };
-    }
     // Scope to the addressed piano. `input.deviceId` located the owning track
     // above and was then discarded here, so on a track hosting two GrandBoules
     // the whole returned handle — noteOn, setParam, setSustain
     // — drove the first instance.
-    const controls = strip.deviceNodes.find(
+    const controls = strip?.deviceNodes.find(
         (candidateNode) =>
             candidateNode.deviceId === input.deviceId &&
             candidateNode.grandBouleControls?.ready &&
             (input.runtimeControls === undefined || candidateNode.grandBouleControls === input.runtimeControls)
     )?.grandBouleControls;
     const trackId = track.id;
+    const allNotesOff = () => silenceGrandBouleVoices(trackId, input.deviceId, controls);
+    if (!strip) {
+        return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff };
+    }
     // Native carriage can change while the same handle is mounted, including before
     // the Worker loads and publishes a connected handle.
     function startPreviewNote(noteInput: Parameters<GrandBouleEngineHandle['startPreviewNote']>[0]) {
@@ -100,7 +98,6 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         }
         return undefined;
     }
-    const allNotesOff = () => silenceGrandBouleVoices(trackId, input.deviceId, controls);
     if (controls === undefined) {
         return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff };
     }

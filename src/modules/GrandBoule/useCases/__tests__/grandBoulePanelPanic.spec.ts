@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
     sendNativeLiveMidiControl: vi.fn(async () => true),
     isDeviceCarriedByNativeSession: vi.fn(() => false),
     stripAvailable: true,
+    startNativeGrandBoulePreviewNote: vi.fn(),
     controls: { ready: true, allNotesOff: vi.fn() },
     otherControls: { ready: true, allNotesOff: vi.fn() },
 }));
@@ -27,7 +28,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => {
         getTrackStrip: getStrip,
         getAudioSampleRate: () => 48_000,
         isDeviceCarriedByNativeSession: mocks.isDeviceCarriedByNativeSession,
-        startNativeGrandBoulePreviewNote: vi.fn(),
+        startNativeGrandBoulePreviewNote: mocks.startNativeGrandBoulePreviewNote,
         sendNativeLiveMidiControl: mocks.sendNativeLiveMidiControl,
         writeNativeBuiltinParameters: vi.fn(),
     };
@@ -43,7 +44,8 @@ describe('Grand Boule panel panic', () => {
         mocks.controls.allNotesOff.mockClear();
         mocks.otherControls.allNotesOff.mockClear();
         mocks.sendNativeLiveMidiControl.mockClear();
-        mocks.isDeviceCarriedByNativeSession.mockClear();
+        mocks.isDeviceCarriedByNativeSession.mockReset().mockReturnValue(false);
+        mocks.startNativeGrandBoulePreviewNote.mockClear();
     });
 
     it('silences the addressed ready Web and native bodies', () => {
@@ -77,9 +79,11 @@ describe('Grand Boule panel panic', () => {
 
     it('sends native panic when the owning track has no Web strip', () => {
         mocks.stripAvailable = false;
+        mocks.isDeviceCarriedByNativeSession.mockReturnValue(true);
         const engine = resolveGrandBouleEngine({ deviceId: 'grand-1', runtimeControls: null });
         expect(engine.isReady()).toBe(false);
         expect(engine.startPreviewNote({ midiNote: 60, velocity: 0.5 })).toBeUndefined();
+        expect(mocks.startNativeGrandBoulePreviewNote).not.toHaveBeenCalled();
         panicGrandBoule({ engine });
         expect(mocks.controls.allNotesOff).not.toHaveBeenCalled();
         expect(mocks.sendNativeLiveMidiControl).toHaveBeenCalledExactlyOnceWith({
