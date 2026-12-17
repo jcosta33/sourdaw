@@ -78,13 +78,17 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         const cards = presets.locator('button.grinder-window');
         const first = await cards.nth(0).boundingBox();
         const second = await cards.nth(1).boundingBox();
-        if (!first || !second) throw new Error('Preset cards have no layout');
+        if (!first || !second) {
+            throw new Error('Preset cards have no layout');
+        }
         expect(Math.abs(first.y - second.y)).toBeLessThan(2);
         const categoryGap = await cards.first().evaluate((card) => {
             const spans = card.querySelectorAll('div > span');
             const name = spans[0]?.getBoundingClientRect();
             const category = spans[1]?.getBoundingClientRect();
-            if (!name || !category) throw new Error('Preset name or category missing');
+            if (!name || !category) {
+                throw new Error('Preset name or category missing');
+            }
             return category.left - name.right;
         });
         expect(categoryGap).toBeLessThan(32);
@@ -105,7 +109,9 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         const dialog = page.getByRole('dialog', { name: 'Grinder', exact: true });
         const clean = await dialog.getByRole('button', { name: 'Clean', exact: true }).boundingBox();
         const lead = await dialog.getByRole('button', { name: 'Lead', exact: true }).boundingBox();
-        if (!clean || !lead) throw new Error('Voice controls have no layout');
+        if (!clean || !lead) {
+            throw new Error('Voice controls have no layout');
+        }
         expect(Math.abs(clean.y - lead.y)).toBeLessThan(2);
         const solidState = dialog.getByRole('button', { name: 'solid-state', exact: true });
         const lineCount = await solidState.evaluate((element) => {
@@ -128,7 +134,9 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
             const firstAmp = await dialog.getByRole('button', { name: /Clean Twin/ }).boundingBox();
             const controlsBox = await controls.boundingBox();
             const voice = await dialog.getByText('Voice switches', { exact: true }).boundingBox();
-            if (!lineup || !firstAmp || !controlsBox || !voice) throw new Error('Amp layout missing');
+            if (!lineup || !firstAmp || !controlsBox || !voice) {
+                throw new Error('Amp layout missing');
+            }
             expect(firstAmp.y + firstAmp.height).toBeLessThanOrEqual(
                 Math.min(controlsBox.y + controlsBox.height, viewport.height)
             );
@@ -137,7 +145,9 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         await dialog.getByRole('separator', { name: 'Resize Grinder width' }).press('Home');
         await dialog.getByRole('separator', { name: 'Resize Grinder height' }).press('Home');
         const floor = await dialog.boundingBox();
-        if (!floor) throw new Error('Grinder dialog has no layout');
+        if (!floor) {
+            throw new Error('Grinder dialog has no layout');
+        }
         expect(floor.width).toBe(320);
         expect(floor.height).toBe(160);
         const dimensions = await controls.evaluate((element) => ({
