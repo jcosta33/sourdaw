@@ -154,6 +154,7 @@ describe('prepareOfflineGrandBoule', () => {
         const state = createDefaultGrandBouleState();
         createGrandBouleStore(deviceId).set({
             ...state,
+            config: { ...state.config, stretchAmount: 0, attackBite: 0.4 },
             midiCalibration: { ...state.midiCalibration, sustainThreshold: 0.6, ccSmoothingMs: 40 },
         });
         const morph = {
@@ -180,6 +181,8 @@ describe('prepareOfflineGrandBoule', () => {
             { type: 'param', name: 'tone_tilt', value: NEUTRAL_PARAMETERS.toneTilt },
             { type: 'param', name: 'stereo_width', value: NEUTRAL_PARAMETERS.stereoWidth },
             { type: 'param', name: 'velocity_curve', value: NEUTRAL_PARAMETERS.velocityCurve },
+            { type: 'param', name: 'stretch_amount', value: 0 },
+            { type: 'param', name: 'attack_bite', value: 0.4 },
             { type: 'param', name: 'sustain_threshold', value: 0.6 },
             { type: 'param', name: 'cc_smoothing_ms', value: 40 },
         ]);
