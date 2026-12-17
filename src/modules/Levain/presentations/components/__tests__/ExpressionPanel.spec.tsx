@@ -20,7 +20,7 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
 describe('ExpressionPanel', () => {
     it('should render', () => {
         const patch = createDefaultPatch('violin-1');
-        const { container } = render(
+        render(
             <ExpressionPanel
                 expression={patch.expression}
                 legato={patch.legato}
@@ -28,7 +28,11 @@ describe('ExpressionPanel', () => {
                 onChangeLeg={vi.fn()}
             />
         );
-        expect(container.querySelector('canvas')).toBeTruthy();
+        expect(
+            screen.getByRole('img', { name: 'CC1 dynamics response: S-Curve, levels from pp to ff' })
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'S-Curve' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('100ms')).toBeInTheDocument();
     });
 
     it('forwards the chosen CC1 curve through onChangeExp when a curve chip is clicked', () => {
