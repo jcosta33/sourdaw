@@ -3263,10 +3263,12 @@ describe('withheld Yeast MIDI-effect tools', () => {
         );
     });
 
-    it('are the only commands a provider-authored list refuses; retired hidden and visible ones are not', () => {
-        expect(WITHHELD_YEAST_TOOLS.map((actionType) => isProviderWithheldAppActionType(actionType))).toEqual(
-            WITHHELD_YEAST_TOOLS.map(() => true)
-        );
+    it('are exactly the registered commands a provider-authored list refuses; retired, visible and unknown names are not', () => {
+        const refused = getExecutableCommandRegistrations()
+            .map((registration) => registration.actionType)
+            .filter((actionType) => isProviderWithheldAppActionType(actionType));
+
+        expect([...refused].sort()).toEqual([...WITHHELD_YEAST_TOOLS].sort());
         expect(
             [...RETIRED_RANGE_TOOLS, 'setTrackGain', 'notACommand'].map((actionType) =>
                 isProviderWithheldAppActionType(actionType)
