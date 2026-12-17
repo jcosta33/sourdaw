@@ -187,17 +187,16 @@ export class Arpeggiator extends BaseMidiProcessor {
                 this.renderSteps(output, Math.min(time, blockEnd), { stepLenSamples }, preview);
                 this.emitPendingRatchets(output, Math.min(time, blockEnd), preview);
             }
-            let restart = false;
-            do {
-                const event = events[index++];
-                if (!event) {
-                    break;
-                }
-                if (event.kind.type === 'noteOn') {
-                    restart = true;
-                }
-                this.applyInputEvent(event, output);
-            } while (events[index]?.timeSamples === time);
+            let restart = firstEvent.kind.type === 'noteOn';
+            this.applyInputEvent(firstEvent, output);
+            index++;
+            let nextEvent = events[index];
+            while (nextEvent && nextEvent.timeSamples === time) {
+                restart ||= nextEvent.kind.type === 'noteOn';
+                this.applyInputEvent(nextEvent, output);
+                index++;
+                nextEvent = events[index];
+            }
             if (restart || this.getEffectivePool().length === 0) {
                 this.pendingRatchets.length = 0;
             }

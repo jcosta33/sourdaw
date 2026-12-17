@@ -668,16 +668,14 @@ describe('MidiRack', () => {
                 }
                 const ons = emitted.filter(isNoteOn);
                 const offs = emitted.filter(isNoteOff);
-                expect(ons.map((e) => [e.timeSamples, e.kind.note])).toEqual(
-                    restart
-                        ? [
-                              [0, 60],
-                              [100, 62],
-                              [6100, 62],
-                          ]
-                        : [[0, 60]]
-                );
-                expect(offs.map((e) => e.timeSamples)).toEqual(restart ? [4800, 4900, 10900] : [4800]);
+                const expectedNotes = [[0, 60]];
+                const expectedReleases = [4800];
+                if (restart) {
+                    expectedNotes.push([100, 62], [6100, 62]);
+                    expectedReleases.push(4900, 10900);
+                }
+                expect(ons.map((e) => [e.timeSamples, e.kind.note])).toEqual(expectedNotes);
+                expect(offs.map((e) => e.timeSamples)).toEqual(expectedReleases);
                 expect(offs.map((e) => e.noteInstanceId)).toEqual(ons.map((e) => e.noteInstanceId));
             }
         }
