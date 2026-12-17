@@ -1,10 +1,12 @@
+import { isNativeProgrammeOutputOwned } from '#/modules/AudioEngine/useCases';
 import { getClipAutomationMoveState } from '#/modules/Automation/useCases';
 import { createHandler } from '#/utils/createHandler';
 
 import { type ClipMoveActionSnapshot } from '../../events/arrangementClipAppActions';
 import { moveClip } from '../../useCases/clip/moveClip';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+import { nativeClipMoveEffect } from './nativeClipMoveEffect';
 
 import { isMoveClipSessionEntry } from './validateClipPlacementSessionEntries';
 
@@ -40,9 +42,27 @@ function placementsMatch(left: ClipMoveActionSnapshot, right: ClipMoveActionSnap
 export const handleMoveClip = createHandler<'moveClip'>({
     validateSessionEntry: isMoveClipSessionEntry,
     execute: (action) => {
-        return toHandlerExecutionResult(
-            moveClip(action.payload.clipId, action.payload.trackId, action.payload.startBeat)
-        );
+        const source = isNativeProgrammeOutputOwned()
+            ? getTrackStoreState()?.tracks.find((track) =>
+                  track.clips.some((clip) => clip.id === action.payload.clipId)
+              )
+            : undefined;
+        const clip = source?.clips.find((candidate) => candidate.id === action.payload.clipId);
+        const afterCommit =
+            clip?.type === 'audio' && source
+                ? nativeClipMoveEffect(
+                      clip.id,
+                      source.id,
+                      action.payload.trackId,
+                      action.payload.startBeat,
+                      action.payload.startBeat + (clip.endBeat - clip.startBeat)
+                  )
+                : undefined;
+        if (!moveClip(action.payload.clipId, action.payload.trackId, action.payload.startBeat))
+            return { status: 'no-write' };
+        return afterCommit
+            ? { status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }
+            : { status: 'written' };
     },
     describe: (action) => {
         const state = getTrackStoreState();

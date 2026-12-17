@@ -1,3 +1,4 @@
+import { isNativeProgrammeOutputOwned } from '#/modules/AudioEngine/useCases';
 import { clipAutomationMoveStateMatches, restoreClipAutomationMoveState } from '#/modules/Automation/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
@@ -6,6 +7,8 @@ import { type ClipMoveActionSnapshot } from '../../events/arrangementClipAppActi
 import { moveClip } from '../../useCases/clip/moveClip';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectClipThroughPriorBatchActions, type ProjectedClipState } from '../projectClipThroughPriorBatchActions';
+
+import { nativeClipMoveEffect } from './nativeClipMoveEffect';
 
 import { isRestoreClipPlacementSessionPayload } from './validateClipPlacementSessionEntries';
 
@@ -104,6 +107,21 @@ export const handleRestoreClipPlacement = createHandler<'restoreClipPlacement'>(
                 afterClipId: action.payload.replacement.afterClipId,
             };
         }
+        const currentClip = isNativeProgrammeOutputOwned()
+            ? getTrackStoreState()
+                  ?.tracks.find((track) => track.id === action.payload.expected.trackId)
+                  ?.clips.find((clip) => clip.id === action.payload.clipId)
+            : undefined;
+        const afterCommit =
+            currentClip?.type === 'audio'
+                ? nativeClipMoveEffect(
+                      action.payload.clipId,
+                      action.payload.expected.trackId,
+                      action.payload.replacement.trackId,
+                      action.payload.replacement.startBeat,
+                      action.payload.replacement.endBeat
+                  )
+                : undefined;
         const moved = moveClip(
             action.payload.clipId,
             action.payload.replacement.trackId,
@@ -118,7 +136,9 @@ export const handleRestoreClipPlacement = createHandler<'restoreClipPlacement'>(
         ) {
             return { status: 'conflict' };
         }
-        return { status: 'written' };
+        return afterCommit
+            ? { status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }
+            : { status: 'written' };
     },
     describe: () => ({ label: 'Restore clip placement', inverseAction: null }),
     isNoop: (action) => {

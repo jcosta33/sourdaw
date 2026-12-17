@@ -165,6 +165,8 @@ function installSession(scheduledStripIds: readonly string[]): void {
         ],
         sampleRate: SAMPLE_RATE,
         scheduledStripIds: new Set(scheduledStripIds),
+        installedClipCounts: new Map(scheduledStripIds.map((id) => [id, 1])),
+        flatTempoBpm: 120,
         capacityExcludedClipIds: new Set(),
     };
 }

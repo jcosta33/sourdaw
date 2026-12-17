@@ -32,6 +32,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
 import { capacityExcludedClipIds } from './capacityExcludedClipIds';
+import { installedClipCounts } from './installedClipCounts';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { type LoopSeconds } from './loopSeamFrames';
 import { nativeLiveGraphSession, type NativeClipProgrammeSource } from './nativeLiveGraphSessionState';
@@ -102,7 +103,8 @@ export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | n
     // producer), so the clips it cannot carry are absent from the batch; say so
     // for the strips this batch replaces, as session start does for all.
     logProgrammeExclusions(programme.exclusions.filter((exclusion) => source.scheduledStripIds.has(exclusion.stripId)));
-    const result = await backend.apply({ schemaVersion: 1, commands: clipReplacementCommands(source, programme) });
+    const commands = clipReplacementCommands(source, programme);
+    const result = await backend.apply({ schemaVersion: 1, commands });
     if (result.application !== 'applied') {
         // A refused batch leaves the clips cut for the previous region until
         // the next play places them again; one that needs reconciling is the
@@ -116,6 +118,7 @@ export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | n
     if (nativeLiveGraphSession.clipProgrammeSource === source) {
         nativeLiveGraphSession.clipProgrammeSource = {
             ...source,
+            installedClipCounts: installedClipCounts(commands),
             capacityExcludedClipIds: capacityExcludedClipIds(programme.exclusions),
         };
     }

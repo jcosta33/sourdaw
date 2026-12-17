@@ -1,0 +1,363 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { gainEnvelopeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { transportStore } from '#/modules/Transport/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppActionBatch,
+    redo,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    undo,
+} from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+
+const mocks = vi.hoisted(() => ({
+    setEngineTransportMaps: vi.fn(),
+    readBuffer: vi.fn(),
+    warn: vi.fn(),
+    notifyUser: vi.fn(),
+}));
+
+vi.mock('#/infra/logger/appLogger', () => ({
+    logger: { error: vi.fn(), warn: mocks.warn, info: vi.fn(), debug: vi.fn() },
+}));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
+vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
+    setEngineTransportMaps: mocks.setEngineTransportMaps,
+}));
+vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
+    rearmNativeLiveAutomationWriterInPlace: vi.fn(),
+}));
+vi.mock('../rearmNativeLiveMidiWriterInPlace', () => ({
+    rearmNativeLiveMidiWriterInPlace: vi.fn(() => Promise.resolve()),
+}));
+vi.mock('../../../stores/audioBufferCache', () => ({
+    audioBufferCache: { get: mocks.readBuffer },
+}));
+
+import {
+    type AudioGraphApplyResult,
+    type AudioGraphBackend,
+    type AudioGraphCommandBatch,
+} from '../../../models/AudioGraphBackend';
+import { type EngineLoopRegion, type EngineTransportMaps } from '../../../models/EngineTransportPosition';
+import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { armNativeLiveAutomationWriter } from '../armNativeLiveAutomationWriter';
+import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
+import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
+
+const SAMPLE_RATE = 48_000;
+/** Beats 4 to 8 at 120 BPM. */
+const LOOP: EngineLoopRegion = { enabled: true, startSeconds: 2, endSeconds: 4 };
+
+const APPLIED: AudioGraphApplyResult = {
+    acceptance: 'accepted',
+    application: 'applied',
+    runtimeRevision: 1,
+    reports: [],
+};
+
+function createTrack(id: string, clips: Track['clips']): Track {
+    return {
+        id,
+        name: id,
+        kind: 'audio',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: 1,
+        pan: 0,
+        color: '#ff0000',
+        clips,
+        devices: [],
+        sends: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: 'hw_out',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        midiFx: [],
+    };
+}
+
+function audioClip(
+    trackId: string,
+    startBeat: number,
+    endBeat: number,
+    id = `${trackId}-clip`
+): Track['clips'][number] {
+    return {
+        id,
+        trackId,
+        name: 'clip',
+        startBeat,
+        endBeat,
+        type: 'audio',
+        audioBufferId: 'take',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '#00ff00',
+        locked: false,
+        muted: false,
+    };
+}
+
+function mapsWith(loopRegion: EngineLoopRegion | null): EngineTransportMaps {
+    return { tempo: [{ startSeconds: 0, beatsPerMinute: 120 }], timeSignature: [], loopRegion };
+}
+
+function appliedMaps(loopEnabled: boolean): unknown {
+    return {
+        outcome: 'applied',
+        applied: { sampleRate: SAMPLE_RATE, tempoSegments: 1, timeSignatureSegments: 1, loopEnabled, admittedBatch: 3 },
+    };
+}
+
+const applied: AudioGraphCommandBatch[] = [];
+
+function installSession(): void {
+    const backend: AudioGraphBackend = {
+        backendId: 'native/live',
+        apply: (batch) => {
+            applied.push(batch);
+            return Promise.resolve(APPLIED);
+        },
+        dispose: () => undefined,
+    };
+    nativeLiveGraphSession.backend = backend;
+}
+
+beforeEach(() => {
+    applied.length = 0;
+    mocks.warn.mockClear();
+    mocks.notifyUser.mockClear();
+    gainEnvelopeStore.set({ envelopes: {} });
+    mocks.readBuffer.mockReturnValue({ duration: 10, length: 480_000, sampleRate: SAMPLE_RATE, numberOfChannels: 2 });
+    offlinePpqEndpointProjectorState.project = ({ startPpq, endPpq, sampleRate }) => ({
+        startSamples: startPpq * 0.5 * sampleRate,
+        endSamples: endPpq * 0.5 * sampleRate,
+        durationSamples: (endPpq - startPpq) * 0.5 * sampleRate,
+        startSeconds: startPpq * 0.5,
+        endSeconds: endPpq * 0.5,
+        durationSeconds: (endPpq - startPpq) * 0.5,
+    });
+    offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => 120;
+});
+
+afterEach(() => {
+    nativeLiveGraphSession.backend = null;
+    nativeLiveGraphSession.clipProgrammeSource = null;
+    nativeLiveGraphSession.compensationDelaysByStripId = new Map();
+    offlinePpqEndpointProjectorState.project = null;
+    offlinePpqEndpointProjectorState.resolveTempoAtBeat = null;
+});
+
+describe('committed audio clip moves during native play', () => {
+    it('replaces impacted clips on move, undo and redo', async () => {
+        fillCommandRegisteredPorts();
+        resetCrdtProjectAuthority('native clip move integration');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort({
+            record: () => [],
+            markReverted: () => ({ status: 'unavailable' }),
+            clear: () => undefined,
+        });
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        const source = createTrack('source', [audioClip('source', 0, 4, 'moving')]);
+        const target = createTrack('target', [audioClip('target', 8, 12, 'other')]);
+        trackStore.set({ tracks: [source, target], selectedTrackId: source.id, ghostClips: [] });
+        installSession();
+        nativeLiveGraphSession.clipProgrammeSource = {
+            stripTracks: [source, target],
+            sampleRate: SAMPLE_RATE,
+            scheduledStripIds: new Set(['source', 'target']),
+            installedClipCounts: new Map([
+                ['source', 1],
+                ['target', 1],
+            ]),
+            flatTempoBpm: 120,
+            capacityExcludedClipIds: new Set(),
+        };
+        nativeLiveGraphSession.loopRegion = { enabled: true, startSeconds: 0, endSeconds: 20 };
+        nativeLiveGraphSession.loopEnabled = true;
+        nativeLiveGraphSession.rolling = true;
+        nativeLiveGraphSession.audibleCarrier = true;
+        nativeLiveGraphSession.programmeCarrier = true;
+        nativeLiveGraphSession.carriedStripIds = new Set(['source', 'target']);
+        const transportBefore = transportStore.value;
+        if (!transportBefore) throw new Error('Expected transport state');
+        transportStore.set({ ...transportBefore, isPlaying: true });
+        armNativeLiveAutomationWriter({
+            stripTracks: [source, target],
+            sampleRate: SAMPLE_RATE,
+            programmeEndSeconds: 20,
+            positionSeconds: 0,
+            provenAfterBatch: null,
+        });
+        function expectBatch(expected: Array<{ trackId: string; startTime: number }>) {
+            expect(applied).toHaveLength(1);
+            const commands = applied[0]!.commands;
+            expect(
+                commands
+                    .filter((c) => c.kind === 'clear-clips')
+                    .map((c) => c.trackId)
+                    .sort()
+            ).toEqual(['source', 'target']);
+            expect(commands.every((c) => c.kind === 'clear-clips' || c.kind === 'schedule-clip')).toBe(true);
+            const scheduled = commands.filter((c) => c.kind === 'schedule-clip');
+            expect(scheduled.map((c) => ({ trackId: c.playback.trackId, startTime: c.playback.startTime }))).toEqual(
+                expect.arrayContaining(expected)
+            );
+            expect(scheduled).toHaveLength(expected.length);
+            applied.length = 0;
+        }
+        try {
+            expect(
+                await executeAppActionBatch(
+                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 4 } }],
+                    { source: 'manual', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            await nativeLiveGraphSession.pending;
+            expect(trackStore.value?.tracks[1]?.clips.map((clip) => clip.id)).toEqual(['other', 'moving']);
+            expectBatch([
+                { trackId: 'target', startTime: 4 },
+                { trackId: 'target', startTime: 2 },
+            ]);
+            await undo();
+            await nativeLiveGraphSession.pending;
+            expectBatch([
+                { trackId: 'source', startTime: 0 },
+                { trackId: 'target', startTime: 4 },
+            ]);
+            await redo();
+            await nativeLiveGraphSession.pending;
+            expectBatch([
+                { trackId: 'target', startTime: 4 },
+                { trackId: 'target', startTime: 2 },
+            ]);
+            mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+            await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+            expect(applied).toHaveLength(1);
+            expect(
+                applied[0]!.commands
+                    .filter((c) => c.kind === 'schedule-clip')
+                    .every((c) => c.playback.trackId === 'target')
+            ).toBe(true);
+            applied.length = 0;
+            await undo();
+            await nativeLiveGraphSession.pending;
+            expect(applied).toHaveLength(1);
+            expect(
+                applied[0]!.commands.some((c) => c.kind === 'schedule-clip' && c.playback.trackId === 'source')
+            ).toBe(true);
+            applied.length = 0;
+            let rejectNext = true;
+            nativeLiveGraphSession.backend = {
+                backendId: 'native/live',
+                apply: (batch) => {
+                    applied.push(batch);
+                    if (rejectNext)
+                        return Promise.resolve({
+                            acceptance: 'rejected',
+                            application: 'not-applied',
+                            reason: 'test refusal',
+                        });
+                    return Promise.resolve(APPLIED);
+                },
+                dispose: () => undefined,
+            };
+            const baseline = nativeLiveGraphSession.clipProgrammeSource;
+            await executeAppActionBatch(
+                [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 5 } }],
+                { source: 'manual', requireCompensation: true }
+            );
+            await nativeLiveGraphSession.pending;
+            expect(applied).toHaveLength(1);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(baseline);
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Stop and play again to refresh native playback for this clip edit.',
+                'warning'
+            );
+            applied.length = 0;
+            rejectNext = false;
+            const barrier = Promise.withResolvers<void>();
+            nativeLiveGraphSession.pending = barrier.promise;
+            await executeAppActionBatch(
+                [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 6 } }],
+                { source: 'manual', requireCompensation: true }
+            );
+            await executeAppActionBatch(
+                [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 7 } }],
+                { source: 'manual', requireCompensation: true }
+            );
+            barrier.resolve();
+            await nativeLiveGraphSession.pending;
+            expect(applied).toHaveLength(1);
+            expect(
+                nativeLiveGraphSession.clipProgrammeSource?.stripTracks
+                    .find((track) => track.id === 'target')
+                    ?.clips.find((clip) => clip.id === 'moving')?.startBeat
+            ).toBe(7);
+            applied.length = 0;
+            const beforeTempoMove = nativeLiveGraphSession.clipProgrammeSource;
+            const currentTransport = transportStore.value;
+            if (!currentTransport) throw new Error('Expected transport state');
+            transportStore.set({ ...currentTransport, tempo: 130 });
+            expect(
+                await executeAppActionBatch(
+                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 8 } }],
+                    { source: 'manual', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            await nativeLiveGraphSession.pending;
+            expect(applied).toEqual([]);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(beforeTempoMove);
+        } finally {
+            disarmNativeLiveAutomationWriter();
+            transportStore.set(transportBefore);
+            nativeLiveGraphSession.loopRegion = null;
+            nativeLiveGraphSession.loopEnabled = false;
+            nativeLiveGraphSession.rolling = false;
+            nativeLiveGraphSession.audibleCarrier = false;
+            nativeLiveGraphSession.programmeCarrier = false;
+            nativeLiveGraphSession.carriedStripIds = new Set();
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            clearHandlerRegistry();
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            removeCrdtDoc('root');
+        }
+    });
+});
