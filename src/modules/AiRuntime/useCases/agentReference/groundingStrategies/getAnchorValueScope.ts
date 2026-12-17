@@ -45,9 +45,10 @@ function getAnchorNumbers<Figure extends { index: number }>(
         .reduce((first, reference) => Math.min(first, reference.start), anchorClause.end);
     const firstClauseFigure = upToClauseEnd.find((number) => number.index >= anchorClause.start);
     const isFigureFirstContinuation = firstClauseFigure !== undefined && firstClauseFigure.index < anchorReferenceStart;
-    return isFigureFirstContinuation
-        ? upToClauseEnd.filter((number) => number.index >= anchorClause.start)
-        : upToClauseEnd;
+    if (isFigureFirstContinuation) {
+        return upToClauseEnd.filter((number) => number.index >= anchorClause.start);
+    }
+    return upToClauseEnd;
 }
 
 /**
