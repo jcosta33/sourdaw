@@ -27,8 +27,13 @@ at record admission. Keep it distinct from the existing browser/default
 `Track.inputId` semantics. Preserve the stored selection when the endpoint is
 lost. Surface an unresolvable endpoint, invalid layout or unavailable channel
 before capture. Never silently remap an explicit route or reinterpret old
-browser IDs. A backend may expose fallback only as an explicit capability and
-policy.
+browser IDs. When the backend reports a detectable topology change, revalidate
+the selected channels' meaning. An endpoint ID and an in-range channel number
+are insufficient after reordering. If the previous meaning cannot be confirmed,
+preserve the selection, surface the stale or unresolvable route and require
+explicit reselection before capture. CPAL does not provide a promised stable
+identity for each port. A backend may expose fallback only as an explicit
+capability and policy.
 
 Multiple native input streams may be admitted only with evidence of a common
 sample clock domain and an explicit valid capture-to-engine correlation for
@@ -41,7 +46,8 @@ clock change. Unknown, degraded, incompatible, discontinuous or stale mappings
 cannot produce sample-accurate accepted audio.
 
 This decision does not add Windows WASAPI capture or change current runtime
-behavior. Preserve the Windows named-input refusal and existing monitoring,
+behavior. On Windows, `open_default_input` returns
+`InputOpenRefusal::CaptureUnsupportedOnPlatform`. Preserve existing monitoring,
 retrospective and browser behavior. Full writer integration and migration remain
 later work. [#4696](https://github.com/jcosta33/sourdaw/issues/4696) AC-001's
 32 WAVs at 48 kHz / 128 frames with zero XRUNs and AC-002's physical count-in
@@ -71,8 +77,9 @@ from AUHAL host time. The [upstream virtual-device report](https://github.com/Ru
 illustrates a timestamp offset in a virtual loopback oracle. It establishes
 neither physical accuracy nor a universal correction.
 
-Apple distinguishes [clock source and drift correction](https://support.apple.com/en-us/102171)
-from equal sample rates. Its [AudioTimeStamp](https://developer.apple.com/documentation/CoreAudioTypes/AudioTimeStamp)
+Apple's [Aggregate Device setup](https://support.apple.com/en-us/102171) explains
+that reordering subdevices changes input and output numbers. It distinguishes
+clock source and drift correction from equal sample rates. Its [AudioTimeStamp](https://developer.apple.com/documentation/CoreAudioTypes/AudioTimeStamp)
 exposes timestamp fields whose validity must be checked. Microsoft's
 [GetBuffer contract](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer)
 reports packet device position, QPC position and status flags. These are
