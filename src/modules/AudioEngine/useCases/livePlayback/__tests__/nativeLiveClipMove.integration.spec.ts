@@ -241,6 +241,8 @@ describe('committed audio clip moves during native play', () => {
             applied.length = 0;
         }
         try {
+            nativeLiveGraphSession.audibleCarrier = false;
+            nativeLiveGraphSession.auditionOutputSuppressed = true;
             expect(
                 await executeAppActionBatch(
                     [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 4 } }],
@@ -248,6 +250,8 @@ describe('committed audio clip moves during native play', () => {
                 )
             ).toMatchObject({ status: 'committed' });
             await nativeLiveGraphSession.pending;
+            nativeLiveGraphSession.audibleCarrier = true;
+            nativeLiveGraphSession.auditionOutputSuppressed = false;
             expect(trackStore.value?.tracks[1]?.clips.map((clip) => clip.id)).toEqual(['other', 'moving']);
             expectBatch([
                 { trackId: 'target', startTime: 4 },
@@ -310,6 +314,13 @@ describe('committed audio clip moves during native play', () => {
                 'warning'
             );
             applied.length = 0;
+            await executeAppActionBatch(
+                [{ type: 'moveClip', payload: { clipId: 'other', trackId: 'target', startBeat: 10 } }],
+                { source: 'manual', requireCompensation: true }
+            );
+            await nativeLiveGraphSession.pending;
+            expect(mocks.notifyUser).toHaveBeenCalledTimes(2);
+            applied.length = 0;
             rejectNext = false;
             const barrier = Promise.withResolvers<void>();
             nativeLiveGraphSession.pending = barrier.promise;
@@ -330,6 +341,21 @@ describe('committed audio clip moves during native play', () => {
                     ?.clips.find((clip) => clip.id === 'moving')?.startBeat
             ).toBe(7);
             applied.length = 0;
+            rejectNext = true;
+            await executeAppActionBatch(
+                [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 8 } }],
+                { source: 'manual', requireCompensation: true }
+            );
+            await nativeLiveGraphSession.pending;
+            expect(mocks.notifyUser).toHaveBeenCalledTimes(3);
+            await executeAppActionBatch(
+                [{ type: 'moveClip', payload: { clipId: 'other', trackId: 'target', startBeat: 11 } }],
+                { source: 'manual', requireCompensation: true }
+            );
+            await nativeLiveGraphSession.pending;
+            expect(mocks.notifyUser).toHaveBeenCalledTimes(3);
+            rejectNext = false;
+            applied.length = 0;
             const beforeTempoMove = nativeLiveGraphSession.clipProgrammeSource;
             const currentTransport = transportStore.value;
             if (!currentTransport) {
@@ -338,7 +364,7 @@ describe('committed audio clip moves during native play', () => {
             transportStore.set({ ...currentTransport, tempo: 130 });
             expect(
                 await executeAppActionBatch(
-                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 8 } }],
+                    [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 9 } }],
                     { source: 'manual', requireCompensation: true }
                 )
             ).toMatchObject({ status: 'committed' });
@@ -397,6 +423,7 @@ describe('committed audio clip moves during native play', () => {
             nativeLiveGraphSession.loopEnabled = false;
             nativeLiveGraphSession.rolling = false;
             nativeLiveGraphSession.audibleCarrier = false;
+            nativeLiveGraphSession.auditionOutputSuppressed = false;
             nativeLiveGraphSession.programmeCarrier = false;
             nativeLiveGraphSession.carriedStripIds = new Set();
             clearUndoHistory();

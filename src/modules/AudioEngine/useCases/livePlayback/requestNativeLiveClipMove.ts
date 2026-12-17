@@ -10,6 +10,7 @@ import {
     type AudioGraphCommand,
 } from '../../models/AudioGraphBackend';
 
+import { isNativeProgrammeOutputOwned } from './isNativeProgrammeOutputOwned';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import {
     nativeLiveGraphSession,
@@ -38,17 +39,22 @@ type Plan = Readonly<{
 }>;
 
 const generations = new WeakMap<object, Map<string, number>>();
-const warnedBackends = new WeakSet<object>();
+const unresolvedNotices = new WeakMap<object, Set<string>>();
 // A debug measurement took about 0.24 ms to clear one 64-clip strip.
 // Bound rolling work to two such clears and matching additions until matched desktop timing.
 const MAX_REMOVED_CLIPS = 128;
 const MAX_CLIP_MUTATIONS = 256;
 
-function warn(backend: object, ownsProject: () => boolean): void {
-    if (nativeLiveGraphSession.backend !== backend || !ownsProject() || warnedBackends.has(backend)) {
+function warn(backend: object, request: Request): void {
+    if (nativeLiveGraphSession.backend !== backend || !request.ownsProject()) {
         return;
     }
-    warnedBackends.add(backend);
+    const clips = unresolvedNotices.get(backend) ?? new Set<string>();
+    if (clips.has(request.clipId)) {
+        return;
+    }
+    clips.add(request.clipId);
+    unresolvedNotices.set(backend, clips);
     notifyUser('Stop and play again to refresh native playback for this clip edit.', 'warning');
 }
 
@@ -71,7 +77,7 @@ function activeSession(): boolean {
     const session = nativeLiveGraphSession;
     return (
         session.rolling &&
-        session.audibleCarrier &&
+        isNativeProgrammeOutputOwned() &&
         transportStore.value?.isPlaying === true &&
         session.startsPending === 0
     );
@@ -216,37 +222,43 @@ function buildPlan(move: Move): Plan | null {
     return { source, rows, counts, commands };
 }
 
+function adoptPlan(owner: AudioGraphBackend, request: Request, plan: Plan): void {
+    const session = nativeLiveGraphSession;
+    if (session.backend === owner && session.clipProgrammeSource === plan.source && request.ownsProject()) {
+        session.clipProgrammeSource = { ...plan.source, stripTracks: plan.rows, installedClipCounts: plan.counts };
+        unresolvedNotices.get(owner)?.delete(request.clipId);
+    }
+}
+
 async function applyMove(owner: AudioGraphBackend, request: Request): Promise<void> {
     if (!activeSession()) {
         return;
     }
     if (readRecordingEngaged()) {
-        warn(owner, request.ownsProject);
+        warn(owner, request);
         return;
     }
     const move = readMove(request);
     if (!move) {
-        warn(owner, request.ownsProject);
+        warn(owner, request);
         return;
     }
     const oldClip = move.oldTrack.clips.find((clip) => clip.id === request.clipId);
     if (move.oldTrack.id === move.target.id && valuesEqual(oldClip, move.placement.clip)) {
+        unresolvedNotices.get(owner)?.delete(request.clipId);
         return;
     }
     const plan = buildPlan(move);
     if (!plan) {
-        warn(owner, request.ownsProject);
+        warn(owner, request);
         return;
     }
     const result = await owner.apply({ schemaVersion: 1, commands: plan.commands });
     if (result.application !== 'applied') {
-        warn(owner, request.ownsProject);
+        warn(owner, request);
         return;
     }
-    const session = nativeLiveGraphSession;
-    if (session.backend === owner && session.clipProgrammeSource === plan.source && request.ownsProject()) {
-        session.clipProgrammeSource = { ...plan.source, stripTracks: plan.rows, installedClipCounts: plan.counts };
-    }
+    adoptPlan(owner, request, plan);
 }
 
 /** Enqueues only a committed single-clip move; the installed source remains authoritative. */
@@ -276,7 +288,7 @@ export function requestNativeLiveClipMove(request: Request): void {
     })
         .catch((error: unknown) => {
             logger.warn(new Error('Native clip move could not be applied', { cause: error }));
-            warn(owner, request.ownsProject);
+            warn(owner, request);
         })
         .finally(() => {
             if (pending.get(request.clipId) === generation) {
