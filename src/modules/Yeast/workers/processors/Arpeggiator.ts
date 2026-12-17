@@ -116,22 +116,8 @@ export class Arpeggiator extends BaseMidiProcessor {
         const blockEnd = resolveBlockEndSamples(transport, blockStart, EMIT_FALLBACK_BLOCK_SPAN_SAMPLES);
         const stepLenSamples = rateToBeats(this.rate) * samplesPerBeat(transport);
         this.periodicStepsRemaining = 64;
+        const hasDeferredInput = this.prepareInput(input, blockEnd);
         const events = this.inputScratch;
-        events.length = 0;
-        this.futureInput.drainRangeInto(-Infinity, blockEnd, events);
-        const hasDeferredInput = events.length > 0;
-        for (const event of input) {
-            if (
-                this.restartMode === 'restartOnNote' &&
-                event.timeSamples >= blockEnd &&
-                (event.kind.type === 'noteOn' || event.kind.type === 'noteOff')
-            ) {
-                // A future note must not affect an earlier attack in the next block.
-                this.futureInput.push(event);
-            } else {
-                events.push(event);
-            }
-        }
         if (this.restartMode !== 'restartOnNote') {
             this.pendingRatchets.length = 0;
             if (hasDeferredInput) {
@@ -160,13 +146,33 @@ export class Arpeggiator extends BaseMidiProcessor {
         this.processOnNote(output, transport, { blockStart, blockEnd, stepLenSamples }, preview);
     }
 
+    private prepareInput(input: readonly MidiEvent[], blockEnd: number): boolean {
+        const events = this.inputScratch;
+        events.length = 0;
+        this.futureInput.drainRangeInto(-Infinity, blockEnd, events);
+        const hasDeferredInput = events.length > 0;
+        for (const event of input) {
+            if (
+                this.restartMode === 'restartOnNote' &&
+                event.timeSamples >= blockEnd &&
+                (event.kind.type === 'noteOn' || event.kind.type === 'noteOff')
+            ) {
+                // A future note must not affect an earlier attack in the next block.
+                this.futureInput.push(event);
+            } else {
+                events.push(event);
+            }
+        }
+        return hasDeferredInput;
+    }
+
     private processOnNote(
         output: MidiEvent[],
         transport: TransportInfo,
         timing: { blockStart: number; blockEnd: number; stepLenSamples: number },
         preview?: YeastPreviewDecisionSink
     ): void {
-        const { blockStart, blockEnd, stepLenSamples } = timing;
+        const { blockEnd, stepLenSamples } = timing;
         const events = this.inputScratch;
         events.sort((a, b) => a.timeSamples - b.timeSamples);
 
@@ -204,6 +210,16 @@ export class Arpeggiator extends BaseMidiProcessor {
                 this.renderSteps(output, time, { stepLenSamples, firstStepTime: time }, preview);
             }
         }
+        this.finishOnNoteWindow(output, transport, timing, preview);
+    }
+
+    private finishOnNoteWindow(
+        output: MidiEvent[],
+        transport: TransportInfo,
+        timing: { blockStart: number; blockEnd: number; stepLenSamples: number },
+        preview?: YeastPreviewDecisionSink
+    ): void {
+        const { blockStart, blockEnd, stepLenSamples } = timing;
         this.inputScratch.length = 0;
         if (transport.isPlaying && this.getEffectivePool().length > 0) {
             if (this.lastStepTimeSamples === -Infinity) {
