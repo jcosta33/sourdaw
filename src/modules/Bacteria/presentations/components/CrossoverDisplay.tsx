@@ -158,7 +158,7 @@ export const CrossoverDisplay = ({
                         className="absolute top-0 pointer-events-none"
                         style={{ left: x, width: 1, height: DISPLAY_HEIGHT, background: 'rgba(255,249,242,0.04)' }}
                     >
-                        <span className="absolute bottom-0.5 left-1 text-[6px] text-muted-foreground font-mono">
+                        <span className="absolute bottom-0.5 left-1 text-[10px] text-muted-foreground font-mono">
                             {freq >= 1000 ? `${freq / 1000}k` : freq}
                         </span>
                     </div>

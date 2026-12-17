@@ -44,8 +44,74 @@ test.describe('All device panels — open, verify, close', () => {
     });
 
     test('Bacteria FX panel opens and closes', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
         await addDeviceAndOpenPanel(page, 'Bacteria');
         await expect(page.getByLabel('Search Bacteria presets')).toBeVisible();
+        const dialog = page.getByRole('dialog', { name: 'Bacteria' });
+        const controls = page.getByRole('region', { name: 'Bacteria controls' });
+        const snapshots = page.getByRole('group', { name: 'Morph snapshots' });
+        const captures = ['A', 'B', 'C', 'D'].map((id) =>
+            snapshots.getByRole('button', { name: `Capture snapshot ${id}` })
+        );
+        const boxes = [];
+        for (const capture of captures) {
+            await expect(capture).toHaveCount(1);
+            const box = await capture.boundingBox();
+            if (!box) throw new Error('Capture button has no bounding box');
+            boxes.push(box);
+            const inset = await capture.evaluate((button) => {
+                const rect = button.getBoundingClientRect();
+                if (!button.parentElement) throw new Error('Capture button has no card');
+                const card = button.parentElement.getBoundingClientRect();
+                return Math.min(rect.left - card.left, card.right - rect.right);
+            });
+            expect(inset).toBeGreaterThanOrEqual(1.5);
+            const face = await controls.boundingBox();
+            if (!face) throw new Error('Bacteria controls have no bounding box');
+            expect(box.y + box.height).toBeLessThanOrEqual(face.y + face.height + 0.5);
+            expect(box.y).toBeGreaterThanOrEqual(face.y - 0.5);
+        }
+        expect(Math.max(...boxes.map((box) => box.y)) - Math.min(...boxes.map((box) => box.y))).toBeLessThan(1);
+        const gainBoxes = await Promise.all(
+            ['Input', 'Output', 'Mix'].map((name) => controls.getByRole('slider', { name, exact: true }).boundingBox())
+        );
+        const face = await controls.boundingBox();
+        const [input, , mix] = gainBoxes;
+        if (!input || !mix || !face) throw new Error('Gain controls or face have no bounding box');
+        expect(mix.x - input.x).toBeGreaterThan(face.width / 2);
+        const macroBoxes = await Promise.all(
+            Array.from({ length: 8 }, (_, i) => controls.getByRole('slider', { name: `Macro ${i + 1}` }).boundingBox())
+        );
+        const rows = new Map<number, number>();
+        for (const box of macroBoxes) {
+            if (!box) throw new Error('Macro control has no bounding box');
+            const y = Math.round(box.y);
+            rows.set(y, (rows.get(y) ?? 0) + 1);
+        }
+        expect(new Set(rows.values()).size).toBe(1);
+        await dialog.getByLabel('Resize Bacteria width', { exact: true }).press('Home');
+        const heightHandle = dialog.getByLabel('Resize Bacteria height', { exact: true });
+        for (let step = 0; step < 100; step++) {
+            const height = await dialog.evaluate((element) => Math.round(element.getBoundingClientRect().height));
+            if (height <= 160) break;
+            await heightHandle.press('ArrowUp');
+        }
+        await expect
+            .poll(() => dialog.evaluate((element) => Math.round(element.getBoundingClientRect().width)))
+            .toBe(320);
+        await expect
+            .poll(() => dialog.evaluate((element) => Math.round(element.getBoundingClientRect().height)))
+            .toBe(160);
+        await expect.poll(() => controls.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+        const captureD = snapshots.getByRole('button', { name: 'Capture snapshot D' });
+        await captureD.scrollIntoViewIfNeeded();
+        await captureD.focus();
+        await expect(captureD).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(captureD).toHaveAttribute(
+            'aria-description',
+            'Populated; capturing overwrites the stored snapshot'
+        );
         await closePanel(page, 'Bacteria');
     });
 
