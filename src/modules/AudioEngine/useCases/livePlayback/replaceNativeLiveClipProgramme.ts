@@ -31,6 +31,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
+import { applyNativeClipBatch } from './applyNativeClipBatch';
 import { capacityExcludedClipIds } from './capacityExcludedClipIds';
 import { installedClipCounts } from './installedClipCounts';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
@@ -104,12 +105,11 @@ export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | n
     // for the strips this batch replaces, as session start does for all.
     logProgrammeExclusions(programme.exclusions.filter((exclusion) => source.scheduledStripIds.has(exclusion.stripId)));
     const commands = clipReplacementCommands(source, programme);
-    const result = await backend.apply({ schemaVersion: 1, commands });
+    const result = await applyNativeClipBatch({ backend, source, batch: { schemaVersion: 1, commands } });
     if (result.application !== 'applied') {
-        // A refused batch leaves the clips cut for the previous region until
-        // the next play places them again; one that needs reconciling is the
-        // backend's to report like any other. Either way the musician hears
-        // the loop as it played before the edit, which is worth a trace.
+        // A confirmed refusal keeps the previous cuts. An uncertain result
+        // cannot establish what the engine holds, so the shared apply helper
+        // drops the installed-source proof until the next play.
         logger.warn('[nativeLiveGraph] clip re-placement for the new loop region did not apply', {
             reason: result.reason,
         });

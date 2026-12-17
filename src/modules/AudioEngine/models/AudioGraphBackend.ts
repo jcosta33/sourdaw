@@ -1203,6 +1203,8 @@ export type AudioGraphApplyResult =
     | (Readonly<{
           acceptance: 'rejected';
           application: 'not-applied';
+          /** The transport may have admitted the batch before its reply failed. */
+          admissionUnknown?: true;
           reason: string;
       }> &
           AudioGraphCallAttachedCrumbs)

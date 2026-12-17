@@ -10,6 +10,7 @@ import {
     type AudioGraphCommand,
 } from '../../models/AudioGraphBackend';
 
+import { applyNativeClipBatch } from './applyNativeClipBatch';
 import { isNativeProgrammeOutputOwned } from './isNativeProgrammeOutputOwned';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import {
@@ -253,7 +254,11 @@ async function applyMove(owner: AudioGraphBackend, request: Request): Promise<vo
         warn(owner, request);
         return;
     }
-    const result = await owner.apply({ schemaVersion: 1, commands: plan.commands });
+    const result = await applyNativeClipBatch({
+        backend: owner,
+        source: plan.source,
+        batch: { schemaVersion: 1, commands: plan.commands },
+    });
     if (result.application !== 'applied') {
         warn(owner, request);
         return;

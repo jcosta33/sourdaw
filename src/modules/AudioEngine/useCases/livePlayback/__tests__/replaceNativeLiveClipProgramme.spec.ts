@@ -55,6 +55,7 @@ import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineS
 import { clipProgrammeSource } from '../clipProgrammeSource';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
+import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
 import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
 
 const SAMPLE_RATE = 48_000;
@@ -216,6 +217,61 @@ function clipBatchShape(batch: AudioGraphCommandBatch | undefined): unknown[] | 
 }
 
 describe('re-placing the clip programme when the loop region moves', () => {
+    it('keeps installed clips but invalidates the clock after an uncertain changed-loop map', async () => {
+        installSession(['compensated']);
+        const installed = nativeLiveGraphSession.clipProgrammeSource;
+        const backend = nativeLiveGraphSession.backend;
+        mocks.setEngineTransportMaps.mockRejectedValueOnce(new Error('map reply lost'));
+        await expect(updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) })).rejects.toThrow(
+            'map reply lost'
+        );
+        expect(applied).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBe(backend);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toEqual({ ...installed, flatTempoBpm: null });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks).toBe(installed?.stripTracks);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.installedClipCounts).toBe(installed?.installedClipCounts);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds).toBe(installed?.scheduledStripIds);
+    });
+
+    it('keeps installed clips but invalidates the clock when loop rearm throws before recutting', async () => {
+        installSession(['compensated']);
+        const installed = nativeLiveGraphSession.clipProgrammeSource;
+        const backend = nativeLiveGraphSession.backend;
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+        vi.mocked(rearmNativeLiveMidiWriterInPlace).mockRejectedValueOnce(new Error('rearm failed'));
+        await expect(updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) })).rejects.toThrow(
+            'rearm failed'
+        );
+        expect(applied).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBe(backend);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toEqual({ ...installed, flatTempoBpm: null });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks).toBe(installed?.stripTracks);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.installedClipCounts).toBe(installed?.installedClipCounts);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds).toBe(installed?.scheduledStripIds);
+    });
+
+    it('drops the installed source after an uncertain recut and sends no later recut', async () => {
+        installSession(['compensated']);
+        const apply = vi.fn(() =>
+            Promise.resolve({
+                acceptance: 'accepted' as const,
+                application: 'needs-reconcile' as const,
+                compensation: 'not-attempted' as const,
+                reason: 'uncertain',
+                runtimeRevision: 1,
+                reports: [],
+            })
+        );
+        nativeLiveGraphSession.backend = { backendId: 'native/live', apply, dispose: () => undefined };
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        expect(apply).toHaveBeenCalledOnce();
+        expect(nativeLiveGraphSession.clipProgrammeSource).toBeNull();
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith({ ...LOOP, endSeconds: 5 }) });
+        expect(apply).toHaveBeenCalledOnce();
+    });
+
     it('seeds a witness only when startup maps and actual projection agree', () => {
         const base = {
             topology: { stripTracks: [] },
