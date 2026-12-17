@@ -210,14 +210,16 @@ pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|ne
 
 Choose `ready` when the next work is ready, `tracking` for ongoing tracking, or `needs-evidence`
 when the next action requires evidence. The command requires the original unedited current claim,
-the merged related PR and its exact immutable native delivery receipt. A claim and PR created in the same timestamp second are refused because their order cannot be proven.
-Legacy or multiple receipts,
-newer claims, successor work, incomplete inventories, and unsafe project cards refuse handback. Remove the delivered worktree through native cleanup before handback; the exact delivered branch ref may remain.
+the merged related PR and its exact immutable native delivery receipt. A claim and PR created in the
+same timestamp second are refused because their order cannot be proven. Legacy v1 or multiple
+receipts, newer claims, successor work, incomplete inventories, and unsafe project cards refuse
+handback. Remove the delivered worktree through native cleanup before handback. The exact delivered
+branch ref may remain.
+
 It changes only issue status labels and existing project Status fields. The same-primary sanctioned
-lease serializes cooperating writers; external GitHub changes do not participate. The durable intent
-precedes the first write. A partial failure stops: inspect the reported state, resolve its cause and
-replay the exact same arguments only when that intent and state remain valid. Never blindly roll back
-or remove a malformed journal. Do not experiment on live issues to verify this operation.
+lease serializes cooperating writers. External GitHub changes do not participate. The durable intent
+precedes the first write. A partial failure stops the operation. Inspect the reported state, resolve
+its cause and replay the exact same arguments only when that intent and state remain valid. Never blindly roll back or remove a malformed journal. Do not experiment on live issues to verify this operation.
 
 `issue:reconcile` performs the delivery-time reconciliation `deliver` does not perform itself, in two
 modes: replacing exact text in an open issue's body (an `--edits-file` JSON array of 1–64
