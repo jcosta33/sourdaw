@@ -16,6 +16,7 @@ import {
 import { projectPendingFlush } from './projectPendingFlush';
 import { rebaseDurableFields } from './rebaseDurableFields';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
+import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
 import { type StorageAdapter, type StorageHydrateOptions } from './types';
 
 type AutomergeStorageDocId = string;
@@ -226,21 +227,10 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     }) => void;
     /**
      * Explicit metadata-aware mutation path. Unlike the legacy `mutateCrdt`
-     * hook, this receives whole-slot clears and fresh decoded authority.
+     * hook, this receives whole-slot clears. The function form receives fresh
+     * decoded authority; the object form opts out of that decode.
      */
-    mutateCrdtWithMetadata?: (input: {
-        doc: AutomergeStorageMutableDoc;
-        key: string;
-        /** Fresh decoded slot authority from the draft being changed. */
-        authorityValue: TData | null;
-        /** The value this write was derived from, already narrowed by `toCrdt`. */
-        baseValue: Partial<TData> | null;
-        value: TData | null;
-        /** Immutable owner-local intent captured by the adapter's opt-in write hook. */
-        metadata: TWriteMetadata | null;
-        /** Apply a domain-replayed value through the adapter's ordinary identity-aware reconciler. */
-        reconcile(value: TData | null, baseValue: Partial<TData> | null): void;
-    }) => void;
+    mutateCrdtWithMetadata?: MetadataMutation<TData, TWriteMetadata>;
     /**
      * Whether an exact raw slot value is written in this adapter's own wire
      * encoding rather than the store's shape.
@@ -1889,30 +1879,32 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             changeFn: (doc) => {
                 validateBeforeMutation?.({ doc, key, metadata });
                 if (mutateCrdtWithMetadata) {
-                    const authorityValue = decodeDocumentValue(doc) ?? null;
-                    mutateCrdtWithMetadata({
-                        doc,
-                        key,
-                        authorityValue,
-                        baseValue: crdtBaseValue,
-                        value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
-                        metadata,
-                        reconcile: (nextValue, nextBaseValue) => {
-                            const nextCrdtValue = nextValue !== null && toCrdt ? toCrdt(nextValue) : nextValue;
-                            if (nextCrdtValue === null) {
-                                delete doc[key];
-                                return;
-                            }
-                            reconcileCrdtSlot({
-                                doc,
-                                key,
-                                baseValue: nextBaseValue,
-                                value: toDocSafe(nextCrdtValue),
-                                identityByField: crdtEntityIdentity,
-                                documentPresence: baseDocumentPresence,
-                            });
-                        },
-                    });
+                    runMetadataMutation(
+                        mutateCrdtWithMetadata,
+                        () => decodeDocumentValue(doc) ?? null,
+                        () => ({
+                            doc,
+                            key,
+                            baseValue: crdtBaseValue,
+                            value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
+                            metadata,
+                            reconcile: (nextValue, nextBaseValue) => {
+                                const nextCrdtValue = nextValue !== null && toCrdt ? toCrdt(nextValue) : nextValue;
+                                if (nextCrdtValue === null) {
+                                    delete doc[key];
+                                    return;
+                                }
+                                reconcileCrdtSlot({
+                                    doc,
+                                    key,
+                                    baseValue: nextBaseValue,
+                                    value: toDocSafe(nextCrdtValue),
+                                    identityByField: crdtEntityIdentity,
+                                    documentPresence: baseDocumentPresence,
+                                });
+                            },
+                        })
+                    );
                     return;
                 }
                 if (crdtValue === null) {
