@@ -227,23 +227,22 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             <div className="font-mono text-xs text-text-primary">{a4Reference} Hz</div>
                         </div>
                     </div>
-                    <dl className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 border-t border-border-soft pt-1 text-[10px] leading-tight text-text-secondary @[570px]:col-span-1 @[570px]:gap-3 @[570px]:border-t-0 @[570px]:border-l @[570px]:pt-0 @[570px]:pl-4">
+                    <dl className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-t border-border-soft pt-1 text-[10px] leading-tight text-text-secondary @[570px]:col-span-1 @[570px]:gap-3 @[570px]:border-t-0 @[570px]:border-l @[570px]:pt-0 @[570px]:pl-4">
                         <div>
-                            <dt className={active ? undefined : 'sr-only'}>{active ? 'Tracking' : 'Pitch status'}</dt>
+                            <dt className="sr-only">Pitch status</dt>
                             <dd className={`font-semibold ${toneColor}`}>
                                 {active ? (
-                                    <span className="text-sm">
-                                        {noteName}
-                                        {octave}
+                                    <span className="text-lg @[570px]:text-2xl">
+                                        <span>
+                                            {noteName}
+                                            {octave}
+                                        </span>{' '}
+                                        <span className="font-mono @[570px]:text-xl">{centsText}¢</span>
                                     </span>
                                 ) : (
                                     'Waiting for pitch'
                                 )}
                             </dd>
-                        </div>
-                        <div>
-                            <dt>Cents</dt>
-                            <dd className={`font-mono text-xs ${toneColor}`}>{centsText}</dd>
                         </div>
                         <div>
                             <dt>Pitch</dt>
@@ -425,11 +424,30 @@ const NeedleDisplay = ({
             const radius = height * 0.7;
             const maxAngle = Math.PI * 0.4;
 
-            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-            ctx.lineWidth = 3;
+            const angleForCents = (value: number): number => Math.PI * 1.5 + (value / 50) * maxAngle;
+            ctx.fillStyle = 'rgb(12,14,18)';
+            ctx.fillRect(0, 0, width, height);
+            ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+            ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.arc(centerX, centerY, radius, Math.PI + maxAngle, -maxAngle, false);
+            ctx.arc(centerX, centerY, radius, angleForCents(-50), angleForCents(50));
             ctx.stroke();
+            ctx.font = '12px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = 'white';
+            for (const value of [-50, -25, 0, 25, 50]) {
+                const angle = angleForCents(value);
+                ctx.beginPath();
+                ctx.moveTo(centerX + Math.cos(angle) * (radius - 6), centerY + Math.sin(angle) * (radius - 6));
+                ctx.lineTo(centerX + Math.cos(angle) * (radius + 4), centerY + Math.sin(angle) * (radius + 4));
+                ctx.stroke();
+                ctx.fillText(
+                    value > 0 ? `+${value}` : `${value}`,
+                    centerX + Math.cos(angle) * (radius + 18),
+                    centerY + Math.sin(angle) * (radius + 18)
+                );
+            }
 
             const zones = [
                 { range: 2, color: 'rgba(52,220,160,0.18)' },
@@ -447,21 +465,8 @@ const NeedleDisplay = ({
                 ctx.fill();
             }
 
-            ctx.save();
-            ctx.shadowColor = 'rgba(52,220,160,0.4)';
-            ctx.shadowBlur = 6;
-            ctx.strokeStyle = 'rgba(52,220,160,0.6)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            const topX = centerX;
-            const topY = centerY - radius - 8;
-            ctx.moveTo(topX, topY);
-            ctx.lineTo(topX, topY + 12);
-            ctx.stroke();
-            ctx.restore();
-
             if (currentActive) {
-                const angle = Math.PI * 1.5 + (currentCents / 50) * maxAngle;
+                const angle = angleForCents(Math.max(-50, Math.min(50, currentCents)));
                 const needleLength = radius * 0.9;
                 const needleX = centerX + Math.cos(angle) * needleLength;
                 const needleY = centerY + Math.sin(angle) * needleLength;
@@ -634,6 +639,7 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const historyRef = useRef<Float32Array>(createCompactFloatBuffer({ length: HISTORY_GRAPH_WINDOW }));
     const posRef = useRef(0);
+    const lastBucketRef = useRef<number | null>(null);
     const centsRef = useRef(cents);
     const activeRef = useRef(active);
     const rafRef = useRef(0);
@@ -656,19 +662,27 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
         // Handle high-DPI displays
         const dpr = window.devicePixelRatio || 1;
         const logicalWidth = 720;
-        const logicalHeight = 56;
+        const logicalHeight = 112;
         canvas.width = logicalWidth * dpr;
         canvas.height = logicalHeight * dpr;
         ctx.scale(dpr, dpr);
 
-        const draw = (): void => {
+        const draw = (timestamp: number): void => {
             const currentCents = centsRef.current;
             const currentActive = activeRef.current;
             const history = historyRef.current;
-
-            if (currentActive) {
-                history[posRef.current % HISTORY_GRAPH_WINDOW] = currentCents;
-                posRef.current++;
+            // Five seconds at a fixed 60 samples per second, independent of display refresh.
+            const bucket = Math.floor(timestamp / (1000 / 60));
+            const previous = lastBucketRef.current;
+            if (previous === null || bucket > previous) {
+                const elapsed = previous === null ? 1 : Math.min(bucket - previous, HISTORY_GRAPH_WINDOW);
+                for (let i = 0; i < elapsed; i += 1) {
+                    // A suspended frame cannot establish what happened between observations.
+                    history[posRef.current % HISTORY_GRAPH_WINDOW] =
+                        i === elapsed - 1 && currentActive ? currentCents : Number.NaN;
+                    posRef.current++;
+                }
+                lastBucketRef.current = bucket;
             }
 
             const historyLength = Math.min(posRef.current, HISTORY_GRAPH_WINDOW);
@@ -677,6 +691,10 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
 
             const width = logicalWidth;
             const height = logicalHeight;
+            const left = 42;
+            const right = width - 4;
+            const top = 14;
+            const bottom = height - 20;
             const background = ctx.createLinearGradient(0, 0, 0, height);
             background.addColorStop(0, 'rgb(8,8,11)');
             background.addColorStop(1, 'rgb(4,4,6)');
@@ -687,16 +705,16 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
             ctx.lineWidth = 0.5;
             for (const fraction of [0.25, 0.75]) {
                 ctx.beginPath();
-                ctx.moveTo(0, height * fraction);
-                ctx.lineTo(width, height * fraction);
+                ctx.moveTo(left, top + (bottom - top) * fraction);
+                ctx.lineTo(right, top + (bottom - top) * fraction);
                 ctx.stroke();
             }
 
             ctx.strokeStyle = 'rgba(52,220,160,0.15)';
             ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.moveTo(0, height / 2);
-            ctx.lineTo(width, height / 2);
+            ctx.moveTo(left, (top + bottom) / 2);
+            ctx.lineTo(right, (top + bottom) / 2);
             ctx.stroke();
 
             if (historyLength >= 2) {
@@ -710,19 +728,38 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
                 ctx.strokeStyle = 'rgba(140,200,220,0.7)';
                 ctx.lineWidth = 1.5;
                 ctx.beginPath();
+                let drawing = false;
                 for (let index = 0; index < historyLength; index += 1) {
-                    const x = (index / HISTORY_GRAPH_WINDOW) * width;
-                    const y = height / 2 - (readHistory(index) / 50) * (height / 2);
-                    if (index === 0) {
-                        ctx.moveTo(x, y);
-                    } else {
+                    const value = readHistory(index);
+                    if (!Number.isFinite(value)) {
+                        drawing = false;
+                        continue;
+                    }
+                    const x =
+                        left +
+                        ((HISTORY_GRAPH_WINDOW - historyLength + index) / (HISTORY_GRAPH_WINDOW - 1)) * (right - left);
+                    const y = (top + bottom) / 2 - (value / 50) * ((bottom - top) / 2);
+                    if (drawing) {
                         ctx.lineTo(x, y);
+                    } else {
+                        ctx.moveTo(x, y);
+                        drawing = true;
                     }
                 }
                 ctx.stroke();
                 ctx.restore();
             }
 
+            ctx.font = '14px sans-serif';
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.textAlign = 'left';
+            ctx.fillText('+50¢', 2, top + 5);
+            ctx.fillText('0¢', 2, (top + bottom) / 2 + 5);
+            ctx.fillText('−50¢', 2, bottom + 5);
+            ctx.textAlign = 'right';
+            ctx.fillText('now', right, height - 2);
+            ctx.textAlign = 'left';
+            ctx.fillText('−5s', left, height - 2);
             rafRef.current = requestAnimationFrame(draw);
         };
 
