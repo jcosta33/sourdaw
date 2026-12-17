@@ -1520,7 +1520,7 @@ export class TrackNode {
                 const index = this.strip.deviceNodes.indexOf(node);
                 if (index < 0) {
                     rollbackEffects.push(() => {
-                        throw new Error('New Crumbs slot changed during compensation');
+                        throw new Error('New Crumbs slot changed during compensation', { cause: error });
                     });
                     rollbackEffects.push(() => this.retireCrumbsCarrier(node));
                     continue;

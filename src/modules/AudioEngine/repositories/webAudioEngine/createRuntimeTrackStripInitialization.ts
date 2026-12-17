@@ -235,6 +235,69 @@ function hydrateUnroutedStrip({
     }
 }
 
+function rehydrateRetiredCrumbs(
+    ports: RuntimeTrackStripInitializationPorts,
+    delta: RuntimeGraphTrackStripInitializationDelta,
+    token: symbol
+): RetiredCrumbsInitializationResult {
+    const refusal = admitRuntimeGraphDelta(ports, delta.correlation, delta.nodes, 'initialization');
+    if (refusal) {
+        return refusal;
+    }
+    const source = delta.nodes[0];
+    if (!source) {
+        return rejectRuntimeGraphDelta('Compiled runtime graph initialization has no source strip');
+    }
+    const existing = ports.readTrackNode(source.id);
+    if (
+        !existing ||
+        existing.strip.outputId === undefined ||
+        !matchesExistingStrip(existing, source, delta.output, ports.readToasterPadBinding(source.id))
+    ) {
+        return rejectRuntimeGraphDelta('Live source strip does not match the compiled initialization snapshot');
+    }
+    const destination = admitDestinationStrip(ports, delta);
+    if (destination) {
+        return destination;
+    }
+    try {
+        const result = ports.mutateRuntimeGraph(() => {
+            if (
+                !ports.isCurrentCrumbsRetirement(token) ||
+                ports.readTrackNode(source.id) !== existing ||
+                existing.strip.outputId === undefined ||
+                !matchesExistingStrip(existing, source, delta.output, ports.readToasterPadBinding(source.id)) ||
+                admitDestinationStrip(ports, delta)
+            ) {
+                throw new RuntimeGraphMutationRejected(
+                    'Live source strip changed before Crumbs rehydration',
+                    new Error('stale strip')
+                );
+            }
+            const deviceIds = existing.rehydrateRetiredCrumbsWorklets(token);
+            if (deviceIds.length === 0) {
+                throw new RuntimeGraphMutationRejected(
+                    'No retired Crumbs slot matches this token',
+                    new Error('stale token')
+                );
+            }
+            return { value: deviceIds, changed: true };
+        });
+        return {
+            acceptance: 'accepted',
+            application: 'applied',
+            correlation: delta.correlation,
+            runtimeRevision: result.runtimeRevision,
+            deviceIds: result.value,
+        };
+    } catch (error) {
+        if (error instanceof RuntimeGraphMutationFailure) {
+            ports.recordRuntimeGraphMutation(error.mutation);
+        }
+        return classifyInitializationFailure(delta, error, ports.readRevision());
+    }
+}
+
 /**
  * Creates a missing strip from one compiled project snapshot. The source is
  * kept private until its full ordered chain and output route are valid, so a
@@ -302,71 +365,9 @@ export function createRuntimeTrackStripInitialization(
         }
     }
 
-    function rehydrateRetiredCrumbs(
-        delta: RuntimeGraphTrackStripInitializationDelta,
-        token: symbol
-    ): RetiredCrumbsInitializationResult {
-        const refusal = admitRuntimeGraphDelta(ports, delta.correlation, delta.nodes, 'initialization');
-        if (refusal) {
-            return refusal;
-        }
-        const source = delta.nodes[0];
-        if (!source) {
-            return rejectRuntimeGraphDelta('Compiled runtime graph initialization has no source strip');
-        }
-        const existing = ports.readTrackNode(source.id);
-        if (
-            !existing ||
-            existing.strip.outputId === undefined ||
-            !matchesExistingStrip(existing, source, delta.output, ports.readToasterPadBinding(source.id))
-        ) {
-            return rejectRuntimeGraphDelta('Live source strip does not match the compiled initialization snapshot');
-        }
-        const destination = admitDestinationStrip(ports, delta);
-        if (destination) {
-            return destination;
-        }
-        try {
-            const result = ports.mutateRuntimeGraph(() => {
-                if (
-                    !ports.isCurrentCrumbsRetirement(token) ||
-                    ports.readTrackNode(source.id) !== existing ||
-                    existing.strip.outputId === undefined ||
-                    !matchesExistingStrip(existing, source, delta.output, ports.readToasterPadBinding(source.id)) ||
-                    admitDestinationStrip(ports, delta)
-                ) {
-                    throw new RuntimeGraphMutationRejected(
-                        'Live source strip changed before Crumbs rehydration',
-                        new Error('stale strip')
-                    );
-                }
-                const deviceIds = existing.rehydrateRetiredCrumbsWorklets(token);
-                if (deviceIds.length === 0) {
-                    throw new RuntimeGraphMutationRejected(
-                        'No retired Crumbs slot matches this token',
-                        new Error('stale token')
-                    );
-                }
-                return { value: deviceIds, changed: true };
-            });
-            return {
-                acceptance: 'accepted',
-                application: 'applied',
-                correlation: delta.correlation,
-                runtimeRevision: result.runtimeRevision,
-                deviceIds: result.value,
-            };
-        } catch (error) {
-            if (error instanceof RuntimeGraphMutationFailure) {
-                ports.recordRuntimeGraphMutation(error.mutation);
-            }
-            return classifyInitializationFailure(delta, error, ports.readRevision());
-        }
-    }
-
     return {
         apply,
-        rehydrateRetiredCrumbs,
+        rehydrateRetiredCrumbs: (delta, token) => rehydrateRetiredCrumbs(ports, delta, token),
         forgetWithheldDeviceNotices: () => withheldDeviceNotices.clear(),
     };
 }

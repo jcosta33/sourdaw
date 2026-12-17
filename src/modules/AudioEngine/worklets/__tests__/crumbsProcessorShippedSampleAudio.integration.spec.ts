@@ -4,10 +4,10 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
-import { TrackNode, type TrackNodeDeps } from '../../engine/TrackNode';
-import { createDeviceReadinessDiagnostics } from '../../engine/deviceReadinessDiagnostics';
-import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 
+import { createDeviceReadinessDiagnostics } from '../../engine/deviceReadinessDiagnostics';
+import { TrackNode, type TrackNodeDeps } from '../../engine/TrackNode';
+import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
 type CrumbsProcessorLike = {
