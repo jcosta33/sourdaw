@@ -142,7 +142,9 @@ class CrustProcessor extends AudioWorkletProcessor {
                     this._initWasm(wasmModule);
                     wasmModule = null;
                 } else if (msg.type === 'admit-crust-offline-automation') {
-                    if (this._offline) this._admitAutomation(msg);
+                    if (this._offline) {
+                        this._admitAutomation(msg);
+                    }
                 } else if (
                     msg.type === INIT_SAB_MESSAGE_TYPE &&
                     msg.sab instanceof SharedArrayBuffer &&
@@ -228,15 +230,23 @@ class CrustProcessor extends AudioWorkletProcessor {
 
     _stampAutomation(buffer: Float32Array, frame: number, frames: number): number {
         const segments = this._segments;
-        if (!segments) return frames;
+        if (!segments) {
+            return frames;
+        }
         let first = frames;
         let index = this._segmentIndex;
         for (let offset = 0; offset < frames; offset++) {
             const at = frame + offset;
-            while (index + 1 < segments.length && segments[index + 1]!.startFrame <= at) index++;
+            while (index + 1 < segments.length && segments[index + 1]!.startFrame <= at) {
+                index++;
+            }
             const segment = segments[index]!;
-            if (at < segment.startFrame) continue;
-            if (first === frames) first = offset;
+            if (at < segment.startFrame) {
+                continue;
+            }
+            if (first === frames) {
+                first = offset;
+            }
             const duration = segment.endFrame - segment.startFrame;
             const fraction = duration === 0 ? 1 : Math.min(1, (at - segment.startFrame) / duration);
             buffer[offset] = segment.startValue + (segment.endValue - segment.startValue) * fraction;
@@ -398,7 +408,9 @@ class CrustProcessor extends AudioWorkletProcessor {
             let outLeftPtr: number;
             if (this._segments !== null && this._clock.frame + frames > this._segments[0]!.startFrame) {
                 const automation = this._automationInstance;
-                if (!automation || frames > 4096) throw new Error('Crust automation ABI unavailable');
+                if (!automation || frames > 4096) {
+                    throw new Error('Crust automation ABI unavailable');
+                }
                 const values = this._automationView.get(mem, this._automationPtr, 4096);
                 const first = this._stampAutomation(values, this._clock.frame, frames);
                 outLeftPtr = automation.process_with_sat_mix_automation(frames, first);

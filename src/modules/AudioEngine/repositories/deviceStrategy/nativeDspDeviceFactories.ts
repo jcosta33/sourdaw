@@ -208,7 +208,9 @@ async function createCrustOfflineNode(ctx: BaseAudioContext): Promise<NativeDspN
         undefined,
         runtimeFailure.report,
         (worklet, admit) => {
-            if (!isOfflineAudioContext(ctx)) throw new Error('Crust offline plan unavailable');
+            if (!isOfflineAudioContext(ctx)) {
+                throw new Error('Crust offline plan unavailable');
+            }
             return registerOfflineWorkletPlan(ctx, worklet, admit);
         }
     );
@@ -216,7 +218,9 @@ async function createCrustOfflineNode(ctx: BaseAudioContext): Promise<NativeDspN
         ...node,
         runtimeFailure: runtimeFailure.promise,
         runtimeHealthCheck: async () => {
-            if (!node.requestLatencySamples) throw new Error('Offline Crust cannot confirm processor health');
+            if (!node.requestLatencySamples) {
+                throw new Error('Offline Crust cannot confirm processor health');
+            }
             await node.requestLatencySamples();
         },
     };

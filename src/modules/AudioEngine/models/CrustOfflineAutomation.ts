@@ -23,7 +23,9 @@ export type AdmitCrustOfflineAutomation = {
 };
 
 export function isValidCrustOfflineSchedule(segments: readonly CrustOfflineSegment[], horizon: number): boolean {
-    if (!Number.isSafeInteger(horizon) || horizon < 0 || segments.length === 0) return false;
+    if (!Number.isSafeInteger(horizon) || horizon < 0 || segments.length === 0) {
+        return false;
+    }
     let end = 0;
     for (const segment of segments) {
         if (
@@ -38,8 +40,9 @@ export function isValidCrustOfflineSchedule(segments: readonly CrustOfflineSegme
             !Number.isFinite(segment.endValue) ||
             segment.endValue < 0 ||
             segment.endValue > 100
-        )
+        ) {
             return false;
+        }
         end = segment.endFrame;
     }
     return true;
