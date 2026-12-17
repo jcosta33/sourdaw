@@ -7,44 +7,38 @@
 
 [Open the studio](https://app.sourdaw.studio/) · [Website](https://www.sourdaw.studio/) · [User manual](./docs/manual/README.md) · [Build from source](#run-it)
 
-</div>
-
 **“If I can vibe code, can I vibe mix?”**
-
-The sensible thing would’ve been to write a plugin or something, but for some
-reason I decided to build an entire DAW instead. Anyway, the answer is yeah, kinda.
 
 [![Concrete Pulse playing in Sourdaw. The kick, clap and hi-hats sit between the instrument browser and the master effects.](./docs/concrete-pulse.png)](https://app.sourdaw.studio/)
 
+</div>
+
 ## Try it
 
-If you’re curious what the project in the screenshot sounds like, you can open
-it yourself.
+**Concrete Pulse** is the editable techno project shown above.
 
-1. Open [Sourdaw](https://app.sourdaw.studio/) in a Chromium browser.
+1. Open [Sourdaw](https://app.sourdaw.studio/) in a Chromium-based browser.
 2. Open the **Project menu** next to the project name and choose **Load Demo Project…**.
-3. Pick **Concrete Pulse** and hit **Play**.
+3. Select **Concrete Pulse** and press **Play**.
 
-Try muting the kick for a few bars. You’ll miss it pretty quickly.
+## Recording and instruments
 
-If you’d rather start from scratch, you can record audio, play MIDI, arrange clips
-and automate the mix. Save the project locally or work on it with a friend.
+Record audio, play MIDI, arrange clips and automate your mix. You can save
+projects locally and collaborate with other musicians.
 
-| If you want to…           | Start here                                                                                                                                      |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Make a beat               | [Toaster](./docs/manual/devices/16-toaster.md) has 16 drum pads and a step sequencer. Use **To timeline** to include your pattern in an export. |
-| Design a bass sound       | Open [Fermenter](./docs/manual/devices/17-fermenter.md), play a note and move the filter cutoff.                                                |
-| Play a sound you recorded | Load it into [Crumbs](./docs/manual/devices/18-crumbs.md) and play it from a MIDI keyboard.                                                     |
+- [Toaster](./docs/manual/devices/16-toaster.md) is a drum machine with 16 pads and a step sequencer.
+  Choose **To timeline** to include your pattern in an export.
+- [Fermenter](./docs/manual/devices/17-fermenter.md) is a synth with wavetable and analog-style oscillators.
+  Hold a note and adjust **Cutoff** in the **Filter** tab.
+- [Crumbs](./docs/manual/devices/18-crumbs.md) is a sampler that lets you play a recording from a MIDI keyboard.
 
 ## Mix with an agent
 
-Say you’ve been listening to the same eight bars for half an hour and you’re
-starting to think the bass is a bit loud. Ask the agent to turn it down a little.
-If you liked it better before, hit **Undo**. It works just like moving the fader
-yourself.
+You can ask the built-in AI agent to edit tracks, clips, MIDI, devices,
+routing and automation. For example, ask it to turn down the bass track.
+Use **Undo** to restore the previous level.
 
-The agent can also edit tracks, clips, MIDI, devices, routing and automation.
-Sourdaw checks the proposed edits and asks for confirmation when needed.
+Sourdaw checks proposed edits and asks for confirmation when needed.
 
 - **Local models** run through WebLLM on the web and desktop with WebGPU.
   If WebGPU is unavailable, Sourdaw won’t silently switch to a hosted provider.
