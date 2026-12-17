@@ -105,6 +105,7 @@ describe('createCrustNode control protocol', () => {
                 horizon: 512,
                 segments: [{ ...segment, startValue: 20 }],
             },
+            'Crust offline automation admission',
             { signal: expect.any(AbortSignal), readyMessageType: CRUST_OFFLINE_AUTOMATION_READY }
         );
         const options = request.mock.calls[0]?.[3];
