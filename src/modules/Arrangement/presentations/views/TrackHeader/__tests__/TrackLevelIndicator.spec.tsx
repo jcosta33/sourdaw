@@ -141,13 +141,17 @@ describe('TrackLevelIndicator', () => {
         expect(getTrackAnalyser).toHaveBeenCalledTimes(8);
         expect(vi.getTimerCount()).toBe(8);
         vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-        act(() => document.dispatchEvent(new Event('visibilitychange')));
+        act(() => {
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
         expect(vi.getTimerCount()).toBe(0);
         vi.mocked(getTrackAnalyser).mockClear();
         fireFrame();
         expect(getTrackAnalyser).not.toHaveBeenCalled();
         vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
-        act(() => document.dispatchEvent(new Event('visibilitychange')));
+        act(() => {
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
         expect(getTrackAnalyser).toHaveBeenCalledTimes(8);
         expect(vi.getTimerCount()).toBe(8);
         unmount();
