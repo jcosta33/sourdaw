@@ -17,6 +17,22 @@ class CrustInstanceMock {
         throw new Error('Crust test render trap');
     }
 
+    get_input_right_ptr(): number {
+        return 512;
+    }
+    get_right_ptr(): number {
+        return 1536;
+    }
+    process(_frames: number): number {
+        return 1024;
+    }
+    get_sat_mix_automation_ptr(): number {
+        return 4096;
+    }
+    process_with_sat_mix_automation(_frames: number, _offset: number): number {
+        return 1024;
+    }
+
     set_param(name: string, value: number): void {
         paramCalls.push({ name, value });
     }
@@ -33,13 +49,13 @@ vi.mock('../../wasm/daw_dsp.js', () => ({
 
 const MINIMAL_WASM_MODULE = new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 
-async function loadProcessor(): Promise<CrustProcessorLike> {
+async function loadProcessor(options: Record<string, unknown> = {}): Promise<CrustProcessorLike> {
     await import('../crustProcessor');
     const Ctor = registry.get('crust-processor');
     if (!Ctor) {
         throw new Error('crust-processor was not registered');
     }
-    return new Ctor({ processorOptions: { wasmModule: MINIMAL_WASM_MODULE } });
+    return new Ctor({ processorOptions: { wasmModule: MINIMAL_WASM_MODULE, ...options } });
 }
 
 function send(proc: CrustProcessorLike, data: unknown): void {
@@ -209,5 +225,107 @@ describe('CrustProcessor control protocol', () => {
         send(proc, { ...control('ceiling', -5, 2), value: Number.NaN });
 
         expect(paramCalls).toEqual([{ name: 'ceiling', value: -1 }]);
+    });
+});
+
+describe('Crust offline Sat Mix automation', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    function plan(
+        segments: unknown = [
+            { startFrame: 133, endFrame: 136, startValue: 20, endValue: 50 },
+            { startFrame: 136, endFrame: 136, startValue: 70, endValue: 70 },
+            { startFrame: 136, endFrame: 138, startValue: 60, endValue: 0 },
+        ]
+    ) {
+        return {
+            type: 'admit-crust-offline-automation',
+            schemaVersion: 1,
+            workletGeneration: 7,
+            parameter: 'satMix',
+            horizon: 512,
+            segments,
+        };
+    }
+
+    async function offline() {
+        const proc = await loadProcessor({ offline: true, horizon: 512, workletGeneration: 7 });
+        send(proc, { type: 'init' });
+        proc.port.postMessage.mockClear();
+        return proc;
+    }
+
+    function block(proc: CrustProcessorLike) {
+        const input = [new Float32Array(128), new Float32Array(128)];
+        const output = [new Float32Array(128), new Float32Array(128)];
+        proc.process([input], [output]);
+    }
+
+    it('stamps an off-grid plan on the corrected frame clock in one whole-block call', async () => {
+        vi.stubGlobal('currentFrame', 0);
+        const proc = await offline();
+        vi.spyOn(CrustInstanceMock.prototype, 'get_input_left_ptr').mockReturnValue(0);
+        const fixed = vi.spyOn(CrustInstanceMock.prototype, 'process');
+        const scheduled = vi.spyOn(CrustInstanceMock.prototype, 'process_with_sat_mix_automation');
+        const pointer = vi.spyOn(CrustInstanceMock.prototype, 'get_sat_mix_automation_ptr');
+        send(proc, plan());
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'crust-offline-automation-ready' });
+        expect(pointer).toHaveBeenCalledOnce();
+        block(proc);
+        expect(fixed).toHaveBeenCalledExactlyOnceWith(128);
+        expect(scheduled).not.toHaveBeenCalled();
+        block(proc); // raw currentFrame intentionally remains zero
+        expect(scheduled).toHaveBeenCalledExactlyOnceWith(128, 5);
+        expect(pointer).toHaveBeenCalledOnce();
+        const values = new Float32Array(memory.buffer, 4096, 128);
+        expect(Array.from(values.slice(5, 13))).toEqual([20, 30, 40, 60, 30, 0, 0, 0]);
+    });
+
+    it.each([
+        ['stale generation', { ...plan(), workletGeneration: 8 }],
+        ['malformed segment', plan([null])],
+        [
+            'overlapping segments',
+            plan([
+                { startFrame: 1, endFrame: 5, startValue: 0, endValue: 10 },
+                { startFrame: 4, endFrame: 6, startValue: 10, endValue: 20 },
+            ]),
+        ],
+    ])('refuses %s without a ready receipt', async (_label, request) => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const proc = await offline();
+        send(proc, request);
+        expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'crust-offline-automation-ready' });
+        expect(proc.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    });
+
+    it('refuses a duplicate and a plan after rendering starts', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const proc = await offline();
+        send(proc, plan());
+        proc.port.postMessage.mockClear();
+        send(proc, plan());
+        expect(proc.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+        const late = await offline();
+        vi.spyOn(CrustInstanceMock.prototype, 'get_input_left_ptr').mockReturnValue(0);
+        block(late);
+        late.port.postMessage.mockClear();
+        send(late, plan());
+        expect(late.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    });
+
+    it('ignores the private command on a healthy live processor', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        proc.port.postMessage.mockClear();
+        send(proc, plan());
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 10 + paramCalls.length,
+        });
     });
 });

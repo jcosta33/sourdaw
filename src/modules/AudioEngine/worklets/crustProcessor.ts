@@ -13,6 +13,11 @@ import {
 } from '#/infra/audioWorklet/workletFrameClock';
 
 import {
+    CRUST_OFFLINE_AUTOMATION_READY,
+    isValidCrustOfflineSchedule,
+    type CrustOfflineSegment,
+} from '../models/CrustOfflineAutomation';
+import {
     applyCrustParam,
     CRUST_RUNTIME_PARAMETER_COUNT,
     isCrustRuntimeParameterId,
@@ -60,8 +65,29 @@ function isNonNegativeSafeInteger(value: unknown): value is number {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+type AutomationInstance = CrustInstance & {
+    get_sat_mix_automation_ptr(): number;
+    process_with_sat_mix_automation(blockSize: number, firstActiveOffset: number): number;
+};
+
+function supportsAutomation(instance: CrustInstance): instance is AutomationInstance {
+    return (
+        typeof Reflect.get(instance, 'get_sat_mix_automation_ptr') === 'function' &&
+        typeof Reflect.get(instance, 'process_with_sat_mix_automation') === 'function'
+    );
+}
+
 class CrustProcessor extends AudioWorkletProcessor {
     _instance: CrustInstance | null = null;
+    _offline = false;
+    _horizon: number | null = null;
+    _generation: number | null = null;
+    _renderStarted = false;
+    _segments: readonly CrustOfflineSegment[] | null = null;
+    _segmentIndex = 0;
+    _automationView = new WasmView();
+    _automationInstance: AutomationInstance | null = null;
+    _automationPtr = 0;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
     _clock = createWorkletFrameClock();
@@ -90,6 +116,16 @@ class CrustProcessor extends AudioWorkletProcessor {
     constructor(...args: unknown[]) {
         super();
         let wasmModule = resolveProcessorWasmModule(args[0]);
+        const options = isRecord(args[0]) && isRecord(args[0].processorOptions) ? args[0].processorOptions : null;
+        if (
+            options?.offline === true &&
+            isNonNegativeSafeInteger(options.horizon) &&
+            isPositiveSafeInteger(options.workletGeneration)
+        ) {
+            this._offline = true;
+            this._horizon = options.horizon;
+            this._generation = options.workletGeneration;
+        }
         this.port.onmessage = (event: MessageEvent<unknown>) => {
             const msg = event.data;
             try {
@@ -105,6 +141,8 @@ class CrustProcessor extends AudioWorkletProcessor {
                     }
                     this._initWasm(wasmModule);
                     wasmModule = null;
+                } else if (msg.type === 'admit-crust-offline-automation') {
+                    if (this._offline) this._admitAutomation(msg);
                 } else if (
                     msg.type === INIT_SAB_MESSAGE_TYPE &&
                     msg.sab instanceof SharedArrayBuffer &&
@@ -132,6 +170,79 @@ class CrustProcessor extends AudioWorkletProcessor {
                 });
             }
         };
+    }
+
+    _admitAutomation(message: UnknownRecord): void {
+        if (
+            !this._offline ||
+            this._renderStarted ||
+            this._segments !== null ||
+            !this._ready ||
+            !this._instance ||
+            !this._memory ||
+            this._faulted ||
+            !supportsAutomation(this._instance) ||
+            !hasOnlyKeys(message, ['type', 'schemaVersion', 'workletGeneration', 'parameter', 'horizon', 'segments']) ||
+            message.schemaVersion !== 1 ||
+            message.workletGeneration !== this._generation ||
+            message.parameter !== 'satMix' ||
+            message.horizon !== this._horizon ||
+            !Array.isArray(message.segments) ||
+            this._horizon === null
+        ) {
+            throw new Error('Crust offline automation admission refused');
+        }
+        const segments: CrustOfflineSegment[] = [];
+        for (const item of message.segments) {
+            if (
+                !isRecord(item) ||
+                !(
+                    hasOnlyKeys(item, ['startFrame', 'endFrame', 'startValue', 'endValue']) ||
+                    (hasOnlyKeys(item, ['startFrame', 'endFrame', 'startValue', 'endValue', 'restatesSeed']) &&
+                        item.restatesSeed === true)
+                ) ||
+                typeof item.startFrame !== 'number' ||
+                typeof item.endFrame !== 'number' ||
+                typeof item.startValue !== 'number' ||
+                typeof item.endValue !== 'number'
+            ) {
+                throw new Error('Invalid Crust offline automation segment');
+            }
+            segments.push({
+                startFrame: item.startFrame,
+                endFrame: item.endFrame,
+                startValue: item.startValue,
+                endValue: item.endValue,
+            });
+        }
+        if (!isValidCrustOfflineSchedule(segments, this._horizon)) {
+            throw new Error('Invalid Crust offline automation schedule');
+        }
+        const ptr = this._instance.get_sat_mix_automation_ptr();
+        this._automationView.get(this._memory.buffer, ptr, 4096);
+        this._automationInstance = this._instance;
+        this._automationPtr = ptr;
+        this._segments = segments;
+        this.port.postMessage({ type: CRUST_OFFLINE_AUTOMATION_READY });
+    }
+
+    _stampAutomation(buffer: Float32Array, frame: number, frames: number): number {
+        const segments = this._segments;
+        if (!segments) return frames;
+        let first = frames;
+        let index = this._segmentIndex;
+        for (let offset = 0; offset < frames; offset++) {
+            const at = frame + offset;
+            while (index + 1 < segments.length && segments[index + 1]!.startFrame <= at) index++;
+            const segment = segments[index]!;
+            if (at < segment.startFrame) continue;
+            if (first === frames) first = offset;
+            const duration = segment.endFrame - segment.startFrame;
+            const fraction = duration === 0 ? 1 : Math.min(1, (at - segment.startFrame) / duration);
+            buffer[offset] = segment.startValue + (segment.endValue - segment.startValue) * fraction;
+        }
+        this._segmentIndex = index;
+        return first;
     }
 
     _initializeFallbackControl(message: UnknownRecord): boolean {
@@ -253,6 +364,7 @@ class CrustProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        this._renderStarted = true;
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (!this._ready || this._faulted) {
             return true;
@@ -283,7 +395,16 @@ class CrustProcessor extends AudioWorkletProcessor {
             this._inLeftView.get(mem, inLeftPtr, frames).set(in0);
             this._inRightView.get(mem, inRightPtr, frames).set(input[1] ?? in0);
 
-            const outLeftPtr = inst.process(frames);
+            let outLeftPtr: number;
+            if (this._segments !== null && this._clock.frame + frames > this._segments[0]!.startFrame) {
+                const automation = this._automationInstance;
+                if (!automation || frames > 4096) throw new Error('Crust automation ABI unavailable');
+                const values = this._automationView.get(mem, this._automationPtr, 4096);
+                const first = this._stampAutomation(values, this._clock.frame, frames);
+                outLeftPtr = automation.process_with_sat_mix_automation(frames, first);
+            } else {
+                outLeftPtr = inst.process(frames);
+            }
             const outRightPtr = inst.get_right_ptr();
 
             // Re-read the live buffer AFTER process(): a Rust-side allocation
