@@ -898,24 +898,20 @@ export function scheduleAudioClips(
             if (reachesTransportLoopEnd(emission, clip.startBeat)) {
                 continue;
             }
+            if (clip.startBeat > toBeat || clip.endBeat < emission.fromBeat) {
+                continue;
+            }
             const bufferId = playableAudioBufferId(clip);
             if (bufferId === null) {
                 continue;
             }
             const clipKey = audioPartKey(clip, bufferId);
-            const outsideWindow = clip.startBeat > toBeat || clip.endBeat < emission.fromBeat;
             if (scheduledAudioClipsSet.has(clipKey)) {
                 // Emitted by an earlier pass: what continues it may have been
                 // replaced since by an edit this pass's reconciliation cut.
-                if (!outsideWindow) {
-                    emitContinuingParts(emission, resolvedAudioClips, clip, windowTiming);
-                }
+                emitContinuingParts(emission, resolvedAudioClips, clip, windowTiming);
                 continue;
             }
-            if (outsideWindow) {
-                continue;
-            }
-
             const buffer = getCachedAudioBuffer({ bufferId });
             if (!buffer) {
                 const isRecordingClip = bufferId.startsWith('rec-');
