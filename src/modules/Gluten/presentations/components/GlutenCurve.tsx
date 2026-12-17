@@ -7,7 +7,6 @@ type GlutenCurveProps = {
     ratio: number;
     knee: number;
     makeup: number;
-    grDb: number;
     inputDb: number;
     width?: number;
     height?: number;
@@ -44,7 +43,6 @@ export const GlutenCurve = ({
     ratio,
     knee,
     makeup,
-    grDb,
     inputDb,
     width = 340,
     height = 180,
@@ -103,7 +101,7 @@ export const GlutenCurve = ({
         ctx.fillRect(0, 0, width, height);
 
         ctx.lineWidth = 0.75;
-        ctx.font = '8px monospace';
+        ctx.font = '12px monospace';
         ctx.textAlign = 'center';
         for (const db of [-48, -36, -24, -12, 0]) {
             ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.04)';
@@ -115,7 +113,7 @@ export const GlutenCurve = ({
             ctx.moveTo(dbToX(db), pad);
             ctx.lineTo(dbToX(db), height - pad);
             ctx.stroke();
-            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.fillStyle = 'rgba(255,255,255,0.72)';
             ctx.fillText(`${db}`, dbToX(db), height - 2);
         }
 
@@ -202,29 +200,16 @@ export const GlutenCurve = ({
             ctx.fill();
         }
 
-        if (grDb < -0.1) {
-            const meterWidth = 7;
-            const meterHeight = Math.min(plotH, (-grDb / 30) * plotH);
-            const meterX = width - pad - meterWidth;
-            const meterY = pad;
-            ctx.fillStyle = `${accent}88`;
-            ctx.fillRect(meterX, meterY, meterWidth, meterHeight);
-            ctx.fillStyle = accent;
-            ctx.font = 'bold 9px monospace';
-            ctx.textAlign = 'right';
-            ctx.fillText(`${grDb.toFixed(1)}`, meterX - 3, meterY + meterHeight + 11);
-        }
-
         ctx.font = 'bold 10px monospace';
         ctx.textAlign = 'right';
         ctx.fillStyle = `${accent}cc`;
         ctx.fillText(ratio >= 20 ? '∞:1' : `${ratio.toFixed(1)}:1`, width - pad - 11, pad + 14);
 
-        ctx.font = '8px monospace';
+        ctx.font = '10px monospace';
         ctx.textAlign = 'left';
-        ctx.fillStyle = `${accent}99`;
+        ctx.fillStyle = `${accent}ee`;
         ctx.fillText(`T ${threshold.toFixed(0)} dB`, pad + 2, pad + 12);
-    }, [accentColor, grDb, height, inputDb, knee, makeup, ratio, threshold, width]);
+    }, [accentColor, height, inputDb, knee, makeup, ratio, threshold, width]);
 
     function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>): void {
         if (!onThresholdChange) {
