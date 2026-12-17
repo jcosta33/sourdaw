@@ -141,8 +141,32 @@ describe('readRequestTimePhrases', () => {
         ['mute it at "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
         ['mute it "twice"', [{ kind: 'quoted-time', text: '"twice"' }]],
         ['mute the Drum Beat clip for "2 bars"', [{ kind: 'quoted-time', text: '"2 bars"' }]],
+        ['mute it a couple times', [{ kind: 'repetition', text: 'a couple times' }]],
+        ['mute it a handful of times', [{ kind: 'repetition', text: 'a handful of times' }]],
+        ['mute it 3 more times', [{ kind: 'repetition', text: '3 more times' }]],
+        ['mute it two more times', [{ kind: 'repetition', text: 'two more times' }]],
+        ['mute it at about "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it at roughly the "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it at exactly "13"', [{ kind: 'quoted-time', text: '"13"' }]],
+        ['mute it at #"bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it at "the end"', [{ kind: 'quoted-time', text: '"the end"' }]],
+        ['mute it until "Big Finish"', [{ kind: 'quoted-time', text: '"Big Finish"' }]],
+        ['mute it from "the playhead"', [{ kind: 'quoted-time', text: '"the playhead"' }]],
     ])('reads "%s"', (prompt, phrases) => {
         expect(read(prompt)).toEqual(phrases);
+    });
+
+    it.each([
+        ['mute it to "bar 13"', [{ kind: 'quoted-time', text: '"bar 13"' }]],
+        ['mute it on a "bar 9"', [{ kind: 'quoted-time', text: '"bar 9"' }]],
+        ['mute it in - "2 bars"', [{ kind: 'quoted-time', text: '"2 bars"' }]],
+        ['rename it to "Take 2"', []],
+        ['rename it to "Intro bar 1"', []],
+        ['mute it to "the end"', []],
+    ])('reads "%s" with no called command taking a name or label', (prompt, phrases) => {
+        const reading = readRequestTimePhrases(prompt, context, { quotedTimeAfterNameIntroducers: true });
+
+        expect(reading.phrases.map(({ kind, text }) => ({ kind, text }))).toEqual(phrases);
     });
 
     it.each([
@@ -170,6 +194,10 @@ describe('readRequestTimePhrases', () => {
         ['at ２１', ['２１']],
         ['at ⅓', ['⅓']],
         ['at bar3', ['bar3']],
+        ['at one', ['one']],
+        ['from the first', ['first']],
+        ['until the thirteenth', ['thirteenth']],
+        ['at about the twentieth', ['twentieth']],
     ])('reads the unread figures of "%s"', (prompt, figures) => {
         expect(readRequestTimePhrases(prompt, context).figures.map(({ text }) => text)).toEqual(figures);
     });
@@ -182,6 +210,10 @@ describe('readRequestTimePhrases', () => {
         'reverse the Drum Beat clip',
         'import the MP3 file',
         'it has a 4x4 feel',
+        'mute track one',
+        'mute the first track',
+        'mute one track',
+        'the one with the long tail',
     ])('reads no unread figure in "%s"', (prompt) => {
         expect(readRequestTimePhrases(prompt, context).figures).toEqual([]);
     });

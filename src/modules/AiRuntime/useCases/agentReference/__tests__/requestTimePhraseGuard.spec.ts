@@ -511,6 +511,168 @@ describe('a time phrase in the clause of a called command that declares no time 
     });
 });
 
+const SOLO_DRUMS: Call = { name: 'soloTrack', arguments: { trackId: 'track-drums', soloed: true } };
+
+function refusesRemovalQuoting(prompt: string, call: Call, phrase: string, label: string): void {
+    const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, call], prompt);
+
+    expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: cannotHonourTime(phrase, label) }]);
+}
+
+describe('a meter command beside a level command', () => {
+    // Index 1 is the level call's own grounding, which is not what these rows claim.
+    it.each([
+        [`${REMOVE} and set the Drums to -6 dB`, -6],
+        [`${REMOVE} and set the Drums gain to -3 dB`, -3],
+        [`${REMOVE} and set the Drums volume to -6 dB`, -6],
+        [`${REMOVE} and turn the Drums down 3 dB`, -3],
+    ])('does not refuse the removal in "%s", whose level clause is its own', (prompt, gainDb) => {
+        const result = ground(
+            [
+                { name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE },
+                { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb } },
+            ],
+            prompt
+        );
+
+        expect(result.rejections.filter((rejection) => rejection.index === 0)).toEqual([]);
+    });
+});
+
+describe('a number or ordinal word in a time position beside another command', () => {
+    it.each([
+        [`${REMOVE} and mute the Drums at one`, 'one'],
+        [`${REMOVE} and mute the Drums at the first`, 'first'],
+        [`${REMOVE} and mute the Drums at the thirteenth`, 'thirteenth'],
+    ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
+        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, FIGURE);
+    });
+
+    it.each([
+        [`${REMOVE} and mute the first track`, MUTE_DRUMS],
+        [`${REMOVE} and mute track one`, MUTE_DRUMS],
+        [`${REMOVE} and solo the second track`, SOLO_DRUMS],
+        [`${REMOVE} and mute the Drums at one track`, MUTE_DRUMS],
+    ])('does not refuse the removal in "%s"', (prompt, call) => {
+        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, call], prompt);
+
+        expect(result.rejections.filter((rejection) => rejection.index === 0)).toEqual([]);
+    });
+});
+
+describe('a figure after on or in beside another command', () => {
+    it.each([
+        [`${REMOVE} and mute the Drums on the 13th`, '13th'],
+        [`${REMOVE} and mute the Drums in 13`, '13'],
+    ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
+        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, FIGURE);
+    });
+
+    it.each([
+        [`${REMOVE} and mute track 3`, MUTE_DRUMS],
+        [`${REMOVE} and set the Drums to -6 dB`, SET_DRUMS_GAIN],
+        [`${REMOVE} and rename Keys to Take 5`, { name: 'renameTrack', arguments: { trackId: 'track-keys', name: 'Take 5' } }],
+    ])('does not refuse the removal in "%s"', (prompt, call) => {
+        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, call], prompt);
+
+        expect(result.rejections.filter((rejection) => rejection.index === 0)).toEqual([]);
+    });
+});
+
+describe('a hedge or number sign between a time preposition and its figure or quote', () => {
+    it.each([
+        [`${REMOVE} and mute the Drums at about 13`, '13'],
+        [`${REMOVE} and mute the Drums at approximately 13`, '13'],
+        [`${REMOVE} and mute the Drums at #13`, '13'],
+        [`${REMOVE} and mute the Drums between 13 and 15`, '13'],
+    ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
+        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, FIGURE);
+    });
+
+    it.each([
+        [`${REMOVE} and mute the Drums at about "bar 13"`, '"bar 13"'],
+        [`${REMOVE} and mute the Drums at exactly "13"`, '"13"'],
+    ])('refuses "%s", whose quoted time follows a hedge, quoting %s', (prompt, phrase) => {
+        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, 'a quoted time');
+    });
+
+    it('refuses a quoted time past a hedge after the meter change own time', () => {
+        const result = ground(
+            [{ name: METER_CHANGE, arguments: METER_AT_BAR_NINE }],
+            'add a time signature change to 3/4 at bar 9 at about "bar 13"'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: METER_CHANGE, reason: cannotHonour('"bar 13"', 'a quoted time', SINGLE_POINT_FORMS) },
+        ]);
+    });
+});
+
+describe('a quoted place after a time preposition beside another command', () => {
+    it.each([
+        [`${REMOVE} and mute the Drums at "the end"`, '"the end"'],
+        [`${REMOVE} and mute the Drums until "the Chorus"`, '"the Chorus"'],
+    ])('refuses "%s", quoting %s', (prompt, phrase) => {
+        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, 'a quoted time');
+    });
+});
+
+describe('a quoted time after to, on or in', () => {
+    it('refuses one when no called command takes a name or label', () => {
+        refusesRemovalQuoting(`${REMOVE} and mute the Drums to "bar 13"`, MUTE_DRUMS, '"bar 13"', 'a quoted time');
+    });
+
+    it('leaves it to a called command that takes a name', () => {
+        const result = ground(
+            [
+                { name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE },
+                {
+                    name: 'renameSection',
+                    arguments: { startBeat: 0, endBeat: 32, name: 'Chorus', newName: 'bar 13' },
+                },
+            ],
+            `${REMOVE} and rename the section Chorus to "bar 13"`
+        );
+
+        expect(result.rejections).toEqual([]);
+    });
+});
+
+describe('a repetition beside another command', () => {
+    it.each([
+        [`${REMOVE} and mute the Drums a couple times`, 'a couple times'],
+        [`${REMOVE} and mute the Drums 3 more times`, '3 more times'],
+        [`${REMOVE} and mute the Drums a handful of times`, 'a handful of times'],
+    ])('refuses "%s", quoting "%s"', (prompt, phrase) => {
+        refusesRemovalQuoting(prompt, MUTE_DRUMS, phrase, REPETITION);
+    });
+
+    it('refuses a repetition of the meter change itself, quoting it', () => {
+        const result = ground(
+            [{ name: METER_CHANGE, arguments: METER_AT_BAR_NINE }],
+            'add a time signature change to 3/4 at bar 9 a couple times'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: METER_CHANGE, reason: cannotHonour('a couple times', REPETITION, SINGLE_POINT_FORMS) },
+        ]);
+    });
+});
+
+describe('a figure after a time preposition that a value unit or an object noun answers for', () => {
+    // No sign beside the figure: only the unit (or the noun) keeps it the other command's own.
+    it.each([
+        [`${REMOVE} and set the Drums gain at 6 dB`, SET_DRUMS_GAIN],
+        [`${REMOVE} and mute the Drums from 2 tracks`, MUTE_DRUMS],
+    ])('does not refuse the removal in "%s"', (prompt, call) => {
+        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }, call], prompt);
+
+        expect(result.rejections.filter((rejection) => rejection.index === 0)).toEqual([]);
+    });
+});
+
 describe('a quoted time', () => {
     it.each([
         ['add a time signature change to 3/4 at bar 9 for "2 bars"', METER_CHANGE, METER_AT_BAR_NINE, '"2 bars"'],
