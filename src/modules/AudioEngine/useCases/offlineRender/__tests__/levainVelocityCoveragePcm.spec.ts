@@ -151,7 +151,7 @@ async function renderBank(
         },
         close() {},
     };
-    let disposed = false;
+    const disposal = { done: false };
     processor.port.postMessage.mockImplementation((data: unknown) => {
         if (
             typeof data === 'object' &&
@@ -161,7 +161,7 @@ async function renderBank(
             'done' in data &&
             data.done === true
         ) {
-            disposed = true;
+            disposal.done = true;
         }
         const event = { data } as MessageEvent;
         port.onmessage?.(event);
@@ -227,10 +227,10 @@ async function renderBank(
     }
     const output = notes.map(([note, velocity]) => sound(note, velocity));
     port.postMessage({ type: 'dispose' });
-    for (let step = 0; step < 1000 && !disposed; step++) {
+    for (let step = 0; step < 1000 && !disposal.done; step++) {
         port.postMessage({ type: 'releaseDisposedBanks' });
     }
-    expect(disposed).toBe(true);
+    expect(disposal.done).toBe(true);
     return output;
 }
 
@@ -243,6 +243,9 @@ it('sounds the recorded pizzicato at all velocities', async () => {
     for (const [index, delta] of deltas.entries()) {
         const note = index < 4 ? 93 : 96;
         const velocity = [1, 63, 64, 127][index % 4];
+        if (velocity === undefined) {
+            throw new Error(`Missing velocity for case ${index}`);
+        }
         expect(delta, `note ${note} velocity ${velocity}`).toBeGreaterThan(1e-5);
     }
 }, 30000);
@@ -329,7 +332,7 @@ it('covers attack keys across every shipped manifest without altering authored c
                 }
                 if (!actual.some((id) => !zones[id]!.isRelease) || actual.join(',') !== expected.join(',')) {
                     throw new Error(
-                        `${path} art=${art} mic=${mic} note=${note} velocity=${velocity} expected=${expected} actual=${actual}`
+                        `${path} art=${art} mic=${mic} note=${note} velocity=${velocity} expected=${expected.join(',')} actual=${actual.join(',')}`
                     );
                 }
                 if (
