@@ -7,6 +7,7 @@ import { maskQuotedLabels } from './maskQuotedLabels';
 import { readCompatibilityForm, type CompatibilityForm } from './readCompatibilityForm';
 import { readFigureTimePhrases } from './readFigureTimePhrases';
 import { readPlaceTimePhrases } from './readPlaceTimePhrases';
+import { readQuotedTimePhrases } from './readQuotedTimePhrases';
 import { readUnreadFigures } from './readUnreadFigures';
 import { readWordedTimePhrases } from './readWordedTimePhrases';
 import { type RequestTimePhrase, type TimePhraseSpan } from './requestTimePhrase';
@@ -134,11 +135,14 @@ function quoteRequest(prompt: string, compatibility: CompatibilityForm, read: Ti
  * read. The request is read in its NFKC compatibility form, so "２１" and "⅓" are figures, while each phrase quotes
  * the characters the request wrote. Every project object name and quoted label is blanked first, the longer name
  * winning, so "the Drum Beat clip" states no time, "the Take 2 track" and "the Reverb 2 device" no figure; a
+ * quoted label that stands in a time position ("for "2 bars"") or is a repetition is a time phrase of its own,
+ * quoted with its quotation marks (`readQuotedTimePhrases`); a
  * section or marker is read by its name, with the ordinal before it, and then blanked, so "Bar 9 Drop" states no
  * bar and "the second Chorus" is one place.
  */
 export function readRequestTimePhrases(prompt: string, context: ProjectContext): RequestTimePhraseReading {
-    const masked = maskQuotedLabels(maskObjectNames(prompt, context, []));
+    const objectNamesMasked = maskObjectNames(prompt, context, []);
+    const masked = maskQuotedLabels(objectNamesMasked);
     const compatibility = readCompatibilityForm(prompt);
     const referencedRequest = maskQuotedLabels(maskObjectNames(prompt, withoutPlaces(context), []));
     const referenced = compatibility.write(referencedRequest);
@@ -157,7 +161,10 @@ export function readRequestTimePhrases(prompt: string, context: ProjectContext):
     const spans = [...places, ...readFigureTimePhrases(placeless), ...readWordedTimePhrases(placeless)].toSorted(
         (left, right) => left.start - right.start
     );
-    const phrases = joinBarsBeforeSections(placeless, spans).map((span) => quoteRequest(prompt, compatibility, span));
+    const phrases = [
+        ...joinBarsBeforeSections(placeless, spans).map((span) => quoteRequest(prompt, compatibility, span)),
+        ...readQuotedTimePhrases(prompt, objectNamesMasked),
+    ].toSorted((left, right) => left.start - right.start);
     const figures = readUnreadFigures(blankRanges(placeless, spans)).map((span) =>
         quoteRequest(prompt, compatibility, span)
     );

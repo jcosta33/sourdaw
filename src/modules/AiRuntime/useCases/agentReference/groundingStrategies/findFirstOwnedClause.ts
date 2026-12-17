@@ -1,18 +1,11 @@
-import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
-
-import { type getPromptClauses } from './getPromptClauses';
-import { readClauseCommand } from './readClauseCommand';
+import { type ClauseOwners } from './attributeTimePhrases';
 
 /**
- * The first of the clauses whose time phrases the whole-request time-phrase guard gives the command clause at
- * `index`: the request's first clause when no clause before it opens a command, since a clause before every command
- * belongs to the first ("At bar 9, add a time signature change"), and otherwise its own.
+ * The first of the clauses the whole-request time-phrase guard gives the command clause at `index`
+ * (`readClauseOwners`): the clauses before every command when it is the first command, otherwise its own. The
+ * clause itself when the guard gives it none.
  */
-export function findFirstOwnedClause(
-    index: number,
-    clauses: readonly ReturnType<typeof getPromptClauses>[number][],
-    catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>
-): number {
-    const leading = clauses.slice(0, index);
-    return leading.some((clause) => readClauseCommand(clause, catalog) !== undefined) ? index : 0;
+export function findFirstOwnedClause(index: number, { owners }: ClauseOwners): number {
+    const first = owners.indexOf(index);
+    return first < 0 ? index : first;
 }

@@ -41,6 +41,21 @@ function findOwnerClause(
 }
 
 /**
+ * What each clause of a request commands (undefined when it opens no command, null when it opens one that
+ * resolves no action) and the command clause each belongs to, the one reading the whole-request guard attributes
+ * its phrases by and a timeline edit reads its range from.
+ */
+export type ClauseOwners = {
+    commands: readonly (string | null | undefined)[];
+    owners: readonly (number | null)[];
+};
+
+export function readClauseOwners(clauses: readonly PromptClause[], catalog: GroundingCatalog): ClauseOwners {
+    const commands = clauses.map((clause) => readClauseCommand(clause, catalog));
+    return { commands, owners: clauses.map((_, index) => findOwnerClause(index, clauses, commands, catalog)) };
+}
+
+/**
  * Each time phrase of the request with the command clause it belongs to, the actions its clauses command, and the
  * clauses the request splits into, which each owner's clause index names.
  */
@@ -51,10 +66,10 @@ export function attributeTimePhrases(
     catalog: GroundingCatalog
 ): { claims: TimePhraseClaim[]; commandedActions: ReadonlySet<string>; clauses: readonly PromptClause[] } {
     const clauses = getPromptClauses(prompt, masked);
-    const commands = clauses.map((clause) => readClauseCommand(clause, catalog));
+    const { commands, owners } = readClauseOwners(clauses, catalog);
     const claims = phrases.map((phrase) => {
         const index = clauses.findIndex((clause) => phrase.start >= clause.start && phrase.start < clause.end);
-        const clause = index < 0 ? null : findOwnerClause(index, clauses, commands, catalog);
+        const clause = owners[index] ?? null;
         return {
             phrase,
             clause: index,

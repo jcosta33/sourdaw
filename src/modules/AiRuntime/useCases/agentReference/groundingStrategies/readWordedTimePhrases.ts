@@ -28,6 +28,16 @@ const FRACTION_OF_UNIT =
 const NOTE_VALUE =
     /\b(?:dotted\s+)?(?:whole|half|quarter|eighth|sixteenth|8th|16th|32nd)[-\s]+notes?(?:[-\s]+triplets?)?\b/giu;
 
+/** The number words a count of times is spelled with, as a pattern source. */
+const REPETITION_NUMBER_WORDS =
+    'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen';
+
+/** A repetition: "once", "twice", "thrice", or a figure or number word before "times" ("3 times", "four times"). */
+const REPETITION_PHRASE = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:once|twice|thrice|(?:\p{Nd}+(?:[.,]\p{Nd}+)?|${REPETITION_NUMBER_WORDS})\s+times)(?![\p{L}\p{N}])`,
+    'giu'
+);
+
 const TIME_UNITS: ReadonlySet<StatedQuantity['unit']> = new Set(['beat', 'bar', 'clock']);
 
 type ReadStretch = { start: number; end: number };
@@ -57,11 +67,27 @@ function readPositionAnchors(text: string): TimePhraseSpan[] {
     return anchors;
 }
 
+/** Each repetition the text states: no command declares a repetition, so none consumes one. */
+export function readRepetitionPhrases(text: string): TimePhraseSpan[] {
+    return Array.from(text.matchAll(REPETITION_PHRASE), (match): TimePhraseSpan => ({
+        kind: 'repetition',
+        start: match.index,
+        end: match.index + match[0].length,
+    }));
+}
+
+/** Whether the whole text, trimmed, is one repetition. */
+export function isRepetitionPhrase(text: string): boolean {
+    const trimmed = text.trim().normalize('NFKC');
+    const [only, ...others] = readRepetitionPhrases(trimmed);
+    return only !== undefined && others.length === 0 && only.start === 0 && only.end === trimmed.length;
+}
+
 /**
  * Each time the text states that no figure resolves: a count spelled in words ("two bars"), a share of a unit
  * ("half a bar"), a note value ("a quarter note"), a place on the timeline named in words ("at the end", "from
- * here"), a unit word nothing else reads ("bar five", "the last bar") and a portion of a target ("the second
- * half").
+ * here"), a unit word nothing else reads ("bar five", "the last bar"), a portion of a target ("the second
+ * half") and a repetition ("twice", "3 times").
  */
 export function readWordedTimePhrases(text: string): TimePhraseSpan[] {
     const quantities = readStatedQuantities(text);
@@ -78,5 +104,5 @@ export function readWordedTimePhrases(text: string): TimePhraseSpan[] {
         .filter((word) => !isRead(read, word.index) && !isOrdinalSecond(text, word))
         .map(toSpan);
     const portions = Array.from(text.matchAll(PORTION_PHRASE), toSpan);
-    return [...spelled, ...shares, ...unreadUnitWords, ...portions];
+    return [...spelled, ...shares, ...unreadUnitWords, ...portions, ...readRepetitionPhrases(text)];
 }

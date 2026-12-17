@@ -62,6 +62,10 @@ function describeUncalled(phrase: RequestTimePhrase): string {
     return `The request states ${describePhrase(phrase)}, for a command no call in this batch carries`;
 }
 
+function describeUnhonourable(phrase: RequestTimePhrase): string {
+    return `The request states ${describePhrase(phrase)}, for a command that cannot honour a time`;
+}
+
 function findBinding(phrase: RequestTimePhrase, bindings: readonly TimePhraseBinding[]): TimePhraseBinding | null {
     return bindings.find((binding) => binding.kinds.some((kind) => kind === phrase.kind)) ?? null;
 }
@@ -102,6 +106,21 @@ function isUncalled(claim: TimePhraseClaim, { plannedActionNames }: ClaimScope):
     return action !== undefined && action !== null && !plannedActionNames.includes(action);
 }
 
+/**
+ * Whether a claim belongs to a command clause whose action the batch calls but whose grounding declares no time
+ * phrases, so nothing reads the time it states. An action that declares them answers for its own phrases through
+ * its own guard call, so a claim of its clauses is exempt here.
+ */
+function isForCommandWithoutTime(claim: TimePhraseClaim, { plannedActionNames }: ClaimScope): boolean {
+    const action = claim.owner?.actionType;
+    return (
+        action !== undefined &&
+        action !== null &&
+        plannedActionNames.includes(action) &&
+        getExecutableAppActionGroundingRules(action)?.timePhrases === undefined
+    );
+}
+
 /** The refusal of a claim no call answers for: one no command owns, or one whose command no call carries. */
 function refuseUnanswered(claims: readonly TimePhraseClaim[], scope: ClaimScope): string | null {
     const unclaimed = claims.find((claim) => isUnclaimed(claim, scope));
@@ -137,6 +156,10 @@ function refuseTimePhrases(
     const unanswered = refuseUnanswered(claims, scope);
     if (unanswered !== null) {
         return unanswered;
+    }
+    const unhonourable = claims.find((claim) => isForCommandWithoutTime(claim, scope));
+    if (unhonourable !== undefined) {
+        return describeUnhonourable(unhonourable.phrase);
     }
     const own = readOwnClaims(claims, scope);
     const clauses = [...new Set(own.map((claim) => claim.owner?.clause))];
@@ -217,7 +240,8 @@ function refuseUnreadFigures(
  * other action and for a request this call may run on. It reads every time phrase the request states, gives
  * each to the command clause it belongs to, and refuses when a phrase belongs to no command (or, while a clause
  * commands this action, to a command clause that resolves no action), when it belongs to a command whose action
- * no call in the batch carries, when a phrase of this action's clauses is one it cannot bind, or when two bind to
+ * no call in the batch carries or that a call carries without declaring any time phrase (the time would vanish
+ * with that command), when a phrase of this action's clauses is one it cannot bind, or when two bind to
  * one argument. It then fails closed on every figure or number word no time phrase reads: one no command owns,
  * one whose command no call carries, one in this action's clauses that no figure the action declares consumes,
  * and a second of a declared form in one command clause's figures, is refused. A phrase or figure the clause of
