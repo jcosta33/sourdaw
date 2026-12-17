@@ -24,7 +24,8 @@ export function closeLevainPort(port: MessagePort): void {
 
 export function levainPortCloseReason(signal: AbortSignal): Error {
     const reason: unknown = signal.reason;
-    return reason instanceof Error
-        ? reason
-        : new Error('Levain processor ended during sample-bank loading: port closed');
+    if (reason instanceof Error) {
+        return reason;
+    }
+    return new Error('Levain processor ended during sample-bank loading: port closed');
 }

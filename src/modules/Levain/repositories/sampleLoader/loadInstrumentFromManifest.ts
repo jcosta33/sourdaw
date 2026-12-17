@@ -3,6 +3,7 @@ import { LEVAIN_SAMPLE_CHUNK_FLOATS, LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT } from '#/in
 import { LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { LEVAIN_ZONE_TABLE_CHUNK_ENTRIES } from '#/infra/audioWorklet/levainZoneTableChunk';
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
+import { logger } from '#/infra/logger/appLogger';
 
 import { decodedBankResource } from './decodedBankResource';
 import { describeZoneDescriptor } from './describeZoneDescriptor';
@@ -330,8 +331,7 @@ function releaseRetiredBank(
     nodePort: MessagePort,
     loads: PortLoads,
     loadToken: number,
-    onOver: () => void,
-    canRequest = true
+    { onOver, canRequest = true }: { onOver: () => void; canRequest?: boolean }
 ): void {
     const portClosed = getLevainPortCloseSignal(nodePort);
     let stopped = false;
@@ -347,8 +347,9 @@ function releaseRetiredBank(
     function request(): void {
         try {
             nodePort.postMessage({ type: 'releaseRetiredBank', loadToken });
-        } catch {
+        } catch (error) {
             // Keep the fence until an authoritative end, even if posting failed.
+            logger.warn('Levain retired bank release post failed', error);
         }
     }
     function onMessage(event: MessageEvent<unknown>): void {
@@ -1033,7 +1034,7 @@ export async function loadInstrumentFromManifest({
         completed = true;
         releaseStarted = true;
         pacer.allowRetirement();
-        releaseRetiredBank(nodePort, loads, loadToken, over.resolve);
+        releaseRetiredBank(nodePort, loads, loadToken, { onOver: over.resolve });
         return bank;
     } finally {
         lease.setSharedShipmentGroup(undefined);
@@ -1055,7 +1056,10 @@ export async function loadInstrumentFromManifest({
                 // it, or committed it before the abort arrived. Either way the
                 // load is over only once that bank is freed, and the port
                 // delivers this request after the abort.
-                releaseRetiredBank(nodePort, loads, postedLoadToken, over.resolve, canRequestRetirement);
+                releaseRetiredBank(nodePort, loads, postedLoadToken, {
+                    onOver: over.resolve,
+                    canRequest: canRequestRetirement,
+                });
             }
         }
         lease.release();

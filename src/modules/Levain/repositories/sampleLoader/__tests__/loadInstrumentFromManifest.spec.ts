@@ -1087,11 +1087,11 @@ describe('loadInstrumentFromManifest', () => {
                 const controller = new AbortController();
                 const first = loadChunkBank(closed, 'closed-a', controller.signal);
                 void first.catch(() => {});
-                let second: Promise<unknown> | undefined;
+                const settlements: Promise<unknown>[] = [first];
                 try {
                     await vi.waitFor(() => expect(chunkCount(closed)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT));
-                    second = loadChunkBank(waiting, 'closed-b');
-                    void second.catch(() => {});
+                    const second = loadChunkBank(waiting, 'closed-b');
+                    settlements.push(Promise.allSettled([second]));
                     await vi.waitFor(() => expect(postedTypes(waiting)).toContain('beginSample'));
                     controller.abort();
                     await expect(first).rejects.toMatchObject({ name: 'AbortError' });
@@ -1104,7 +1104,7 @@ describe('loadInstrumentFromManifest', () => {
                     controller.abort();
                     closed.emit({ type: 'disposed' });
                     waiting.emit({ type: 'disposed' });
-                    await Promise.allSettled([first, ...(second ? [second] : [])]);
+                    await Promise.allSettled(settlements);
                 }
             }, 5000);
 
@@ -1356,6 +1356,50 @@ describe('loadInstrumentFromManifest', () => {
                 expect(postedTypes(port)).not.toContain('sealSample');
             }, 2000);
 
+            it('holds credits and the same-port fence when a retirement post throws', async () => {
+                stubManyChunks();
+                const holder = makePort({ chunkAnswers: 'never' });
+                holder.close = vi.fn();
+                const forward = holder.postMessage.getMockImplementation();
+                if (!forward) {
+                    throw new Error('Expected fake post implementation');
+                }
+                holder.postMessage.mockImplementation((message: unknown) => {
+                    if (isRecord(message) && message.type === 'releaseRetiredBank') {
+                        throw new Error('retirement post failed');
+                    }
+                    return forward(message);
+                });
+                const controller = new AbortController();
+                const first = loadChunkBank(holder, 'retire-throw-holder', controller.signal);
+                const settlements = [Promise.allSettled([first])];
+                const other = makePort({ chunkAnswers: 'later' });
+                try {
+                    await vi.waitFor(() => expect(chunkCount(holder)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT));
+                    const waiting = loadChunkBank(other, 'retire-throw-other');
+                    settlements.push(Promise.allSettled([waiting]));
+                    await vi.waitFor(() => expect(postedTypes(other)).toContain('beginSample'));
+                    const same = loadChunkBank(holder, 'retire-throw-same');
+                    settlements.push(Promise.allSettled([same]));
+                    await vi.waitFor(() => expect(decodedBankResource.getDiagnostics().activeLeases).toBe(3));
+                    expect(postedTypes(holder).filter((type) => type === 'beginSampleBank')).toHaveLength(1);
+                    controller.abort();
+                    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+                    expect(postedTypes(holder)).toContain('releaseRetiredBank');
+                    expect(chunkCount(other)).toBe(0);
+                    expect(postedTypes(holder).filter((type) => type === 'beginSampleBank')).toHaveLength(1);
+                    closeLevainPort(holder);
+                    await expect(same).rejects.toThrow('port closed');
+                    await vi.waitFor(() => expect(chunkCount(other)).toBe(8));
+                    await waiting;
+                } finally {
+                    controller.abort();
+                    holder.emit({ type: 'disposed' });
+                    other.emit({ type: 'disposed' });
+                    await Promise.all(settlements);
+                }
+            }, 5000);
+
             it('returns only the credit for a chunk whose post throws', async () => {
                 stubManyChunks();
                 const holder = makePort({ chunkAnswers: 'never', manualRelease: true });
@@ -1376,14 +1420,13 @@ describe('loadInstrumentFromManifest', () => {
                     return forward(message);
                 });
                 const first = loadChunkBank(holder, 'throw-holder');
-                void first.catch(() => {});
+                const settlements = [Promise.allSettled([first])];
                 const waiter = makePort({ chunkAnswers: 'never' });
                 const controller = new AbortController();
-                let second: Promise<unknown> | undefined;
                 try {
                     await expect(first).rejects.toThrow('chunk post failed');
-                    second = loadChunkBank(waiter, 'throw-waiter', controller.signal);
-                    void second.catch(() => {});
+                    const second = loadChunkBank(waiter, 'throw-waiter', controller.signal);
+                    settlements.push(Promise.allSettled([second]));
                     await vi.waitFor(() => expect(chunkCount(waiter)).toBe(1));
                     expect(chunkCount(waiter)).toBe(1);
                     closeLevainPort(holder);
@@ -1392,7 +1435,7 @@ describe('loadInstrumentFromManifest', () => {
                     controller.abort();
                     holder.emit({ type: 'disposed' });
                     waiter.emit({ type: 'disposed' });
-                    await Promise.allSettled([first, ...(second ? [second] : [])]);
+                    await Promise.all(settlements);
                 }
             }, 5000);
 
@@ -1403,12 +1446,11 @@ describe('loadInstrumentFromManifest', () => {
                 const successor = makePort({ chunkAnswers: 'later' });
                 const controller = new AbortController();
                 const first = loadChunkBank(holder, 'closed-holder', controller.signal);
-                void first.catch(() => {});
-                let second: Promise<unknown> | undefined;
+                const settlements = [Promise.allSettled([first])];
                 try {
                     await vi.waitFor(() => expect(chunkCount(holder)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT));
-                    second = loadChunkBank(successor, 'closed-successor');
-                    void second.catch(() => {});
+                    const second = loadChunkBank(successor, 'closed-successor');
+                    settlements.push(Promise.allSettled([second]));
                     await vi.waitFor(() => expect(postedTypes(successor)).toContain('beginSample'));
                     expect(chunkCount(successor)).toBe(0);
 
@@ -1424,7 +1466,7 @@ describe('loadInstrumentFromManifest', () => {
                 } finally {
                     holder.emit({ type: 'disposed' });
                     successor.emit({ type: 'disposed' });
-                    await Promise.allSettled([first, ...(second ? [second] : [])]);
+                    await Promise.all(settlements);
                 }
             }, 5000);
 
@@ -1914,12 +1956,11 @@ describe('loadInstrumentFromManifest', () => {
                 nodePort: port,
             });
         const first = load();
-        void first.catch(() => {});
-        let second: Promise<unknown> | undefined;
+        const settlements = [Promise.allSettled([first])];
         try {
             await vi.waitFor(() => expect(postedTypes(port)).toContain('commitSampleBank'));
-            second = load();
-            void second.catch(() => {});
+            const second = load();
+            settlements.push(Promise.allSettled([second]));
             await vi.waitFor(() => expect(decodedBankResource.getDiagnostics().activeLeases).toBe(2));
             expect(postedTypes(port).filter((type) => type === 'beginSampleBank')).toHaveLength(1);
             closeLevainPort(port);
@@ -1930,7 +1971,7 @@ describe('loadInstrumentFromManifest', () => {
             expect(port.postMessage).toHaveBeenCalledTimes(count);
         } finally {
             port.emit({ type: 'disposed' });
-            await Promise.allSettled([first, ...(second ? [second] : [])]);
+            await Promise.all(settlements);
         }
     });
 
