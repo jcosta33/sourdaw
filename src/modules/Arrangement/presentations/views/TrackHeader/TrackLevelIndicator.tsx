@@ -52,6 +52,36 @@ const dbToColor = (db: number): string => {
     return `rgb(255, ${lerp(51, 20, time)}, ${lerp(0, 10, time)})`;
 };
 
+const visibilityListeners = new Map<Element, (visible: boolean) => void>();
+let visibilityObserver: IntersectionObserver | null = null;
+
+const observeMeter = (canvas: HTMLCanvasElement, listener: (visible: boolean) => void): (() => void) => {
+    if (typeof IntersectionObserver === 'undefined') {
+        listener(true);
+        return () => {};
+    }
+    if (!visibilityObserver) {
+        const observer = new IntersectionObserver((entries) => {
+            if (visibilityObserver !== observer) return;
+            const latest = new Map(entries.map((entry) => [entry.target, entry.isIntersecting]));
+            for (const [target, visible] of latest) {
+                visibilityListeners.get(target)?.(visible);
+            }
+        });
+        visibilityObserver = observer;
+    }
+    visibilityListeners.set(canvas, listener);
+    visibilityObserver.observe(canvas);
+    return () => {
+        visibilityListeners.delete(canvas);
+        visibilityObserver?.unobserve(canvas);
+        if (visibilityListeners.size === 0) {
+            visibilityObserver?.disconnect();
+            visibilityObserver = null;
+        }
+    };
+};
+
 export const TrackLevelIndicator = ({ trackId, height }: TrackLevelIndicatorProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -70,7 +100,9 @@ export const TrackLevelIndicator = ({ trackId, height }: TrackLevelIndicatorProp
         canvas.height = height * dpr;
         ctx.scale(dpr, dpr);
 
-        let rafId = 0;
+        let rafId: number | null = null;
+        let visible = false;
+        let disposed = false;
         let smoothedDb = DB_FLOOR;
         // §185.x — reuse a single Float32Array across frames. The analyser's
         // fftSize can change over a node's lifetime, so reallocate only when
@@ -119,12 +151,35 @@ export const TrackLevelIndicator = ({ trackId, height }: TrackLevelIndicatorProp
             rafId = requestAnimationFrame(draw);
         };
 
-        draw();
-        return () => cancelAnimationFrame(rafId);
+        const update = (): void => {
+            if (disposed) return;
+            if (!visible || document.hidden) {
+                if (rafId !== null) {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                    smoothedDb = DB_FLOOR;
+                    ctx.clearRect(0, 0, BAR_WIDTH, height);
+                }
+                return;
+            }
+            if (rafId === null) draw();
+        };
+        const stopObserving = observeMeter(canvas, (nextVisible) => {
+            visible = nextVisible;
+            update();
+        });
+        document.addEventListener('visibilitychange', update);
+        return () => {
+            disposed = true;
+            stopObserving();
+            document.removeEventListener('visibilitychange', update);
+            if (rafId !== null) cancelAnimationFrame(rafId);
+        };
     }, [trackId, height]);
 
     return (
         <canvas
+            key={`${trackId}:${height}`}
             ref={canvasRef}
             width={BAR_WIDTH}
             height={height}
