@@ -336,11 +336,13 @@ function isCompleteCapturedSubtree(base: unknown, desired: unknown, presence: un
         Object.getPrototypeOf(base) !== prototype ||
         Object.getPrototypeOf(desired) !== prototype ||
         Object.getPrototypeOf(presence) !== prototype
-    )
+    ) {
         return false;
+    }
     const keys = Reflect.ownKeys(base);
-    if (Reflect.ownKeys(desired).length !== keys.length || Reflect.ownKeys(presence).length !== keys.length)
+    if (Reflect.ownKeys(desired).length !== keys.length || Reflect.ownKeys(presence).length !== keys.length) {
         return false;
+    }
     if (
         array &&
         (keys.length !== base.length + 1 ||
@@ -348,11 +350,16 @@ function isCompleteCapturedSubtree(base: unknown, desired: unknown, presence: un
             !Array.isArray(presence) ||
             base.length !== desired.length ||
             base.length !== presence.length)
-    )
+    ) {
         return false;
+    }
     for (const key of keys) {
-        if (typeof key !== 'string') return false;
-        if (array && key === 'length') continue;
+        if (typeof key !== 'string') {
+            return false;
+        }
+        if (array && key === 'length') {
+            continue;
+        }
         const left = Object.getOwnPropertyDescriptor(base, key);
         const middle = Object.getOwnPropertyDescriptor(desired, key);
         const right = Object.getOwnPropertyDescriptor(presence, key);
@@ -367,12 +374,15 @@ function isCompleteCapturedSubtree(base: unknown, desired: unknown, presence: un
             !('value' in middle) ||
             !('value' in right) ||
             !isCompleteCapturedSubtree(left.value, middle.value, right.value)
-        )
+        ) {
             return false;
+        }
     }
     if (array) {
         for (let index = 0; index < base.length; index += 1) {
-            if (!Object.hasOwn(base, index)) return false;
+            if (!Object.hasOwn(base, index)) {
+                return false;
+            }
         }
     }
     return true;

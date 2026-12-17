@@ -864,10 +864,14 @@ describe('unchanged captured subtree access', () => {
         const initial = from<Doc>({ slot });
         const result = change(initial, (draft) => {
             const liveSlot = draft.slot;
-            if (typeof liveSlot !== 'object' || liveSlot === null) throw new Error('Missing slot');
+            if (typeof liveSlot !== 'object' || liveSlot === null) {
+                throw new Error('Missing slot');
+            }
             const counted = new Proxy(liveSlot, {
                 get(target, key, receiver) {
-                    if (key === 'rows') reads += 1;
+                    if (key === 'rows') {
+                        reads += 1;
+                    }
                     return Reflect.get(target, key, receiver);
                 },
             });
