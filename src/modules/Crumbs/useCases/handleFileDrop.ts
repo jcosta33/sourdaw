@@ -9,6 +9,7 @@ import { isAudioFile } from '#/utils/audioFileExtensions';
 
 import { getDroppedCrumbsFilePath } from '../repositories/get-dropped-crumbs-file-path';
 import { isCrumbsNativeAvailable } from '../repositories/is-crumbs-native-available';
+import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
 import { crumbsStore } from '../stores/crumbsStore';
 
 import { loadSampleFromPath } from './loadSample';
@@ -51,10 +52,20 @@ export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent)
         return;
     }
 
+    const captureOwner = crumbsSampleProjectAccess.current;
+    const owner = captureOwner?.(instanceId);
+    if (!captureOwner || owner === null || owner === undefined) {
+        return;
+    }
+    const isCurrentOwner = (): boolean =>
+        crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
     const filePath = await getDroppedCrumbsFilePath({ file });
 
-    if (filePath) {
+    if (filePath && isCurrentOwner()) {
         await loadSampleFromPath(instanceId, filePath);
+        if (!isCurrentOwner()) {
+            return;
+        }
 
         const state = crumbsStore.value?.[instanceId];
         if (state?.activeSample) {

@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { configureCrumbsSampleProjectAccess } from '../configureCrumbsSampleProjectAccess';
 import { handleCrumbsFileDrop } from '../handleFileDrop';
 
 const mocks = vi.hoisted(() => ({
@@ -48,9 +49,12 @@ function createDropEvent(file: File): DragEvent {
 }
 
 describe('handleCrumbsFileDrop', () => {
+    let disposeAccess: () => void;
     beforeEach(() => {
         vi.clearAllMocks();
+        disposeAccess = configureCrumbsSampleProjectAccess(() => 1);
     });
+    afterEach(() => disposeAccess());
 
     it('should not load and should warn when native Crumbs file drops are unavailable', async () => {
         mocks.isCrumbsNativeAvailable.mockReturnValue(false);
@@ -66,6 +70,57 @@ describe('handleCrumbsFileDrop', () => {
         expect(mocks.loadSampleFromPath).not.toHaveBeenCalled();
         expect(readBytes).not.toHaveBeenCalled();
         expect(mocks.logger.warn).toHaveBeenCalled();
+    });
+
+    it('does not load or promote a staged drop after its project owner changes', async () => {
+        let owner = 1;
+        const disposeAccess = configureCrumbsSampleProjectAccess(() => owner);
+        try {
+            const staging = Promise.withResolvers<string | null>();
+            mocks.isCrumbsNativeAvailable.mockReturnValue(true);
+            mocks.getDroppedCrumbsFilePath.mockReturnValue(staging.promise);
+            mocks.loadSampleFromPath.mockResolvedValue(undefined);
+            mocks.switchCrumbsMode.mockResolvedValue(undefined);
+            mocks.crumbsStore.value = { 'instance-1': { activeSample: { category: 'loop' } } };
+
+            const pending = handleCrumbsFileDrop('instance-1', createDropEvent(new File([], 'a.wav')));
+            expect(mocks.getDroppedCrumbsFilePath).toHaveBeenCalledOnce();
+            owner = 2;
+            staging.resolve('/a.wav');
+            await pending;
+
+            expect(mocks.loadSampleFromPath).not.toHaveBeenCalled();
+            expect(mocks.switchCrumbsMode).not.toHaveBeenCalled();
+        } finally {
+            disposeAccess();
+        }
+    });
+
+    it('does not promote a load after its project owner changes', async () => {
+        let owner = 1;
+        const disposeOwner = configureCrumbsSampleProjectAccess(() => owner);
+        try {
+            const loading = Promise.withResolvers<void>();
+            const entered = Promise.withResolvers<void>();
+            mocks.isCrumbsNativeAvailable.mockReturnValue(true);
+            mocks.getDroppedCrumbsFilePath.mockResolvedValue('/a.wav');
+            mocks.loadSampleFromPath.mockImplementation(() => {
+                entered.resolve();
+                return loading.promise;
+            });
+            mocks.crumbsStore.value = { 'instance-1': { activeSample: { category: 'loop' } } };
+
+            const pending = handleCrumbsFileDrop('instance-1', createDropEvent(new File([], 'a.wav')));
+            await entered.promise;
+            owner = 2;
+            loading.resolve();
+            await pending;
+
+            expect(mocks.loadSampleFromPath).toHaveBeenCalledWith('instance-1', '/a.wav');
+            expect(mocks.switchCrumbsMode).not.toHaveBeenCalled();
+        } finally {
+            disposeOwner();
+        }
     });
 
     it('should load the desktop path and switch to the suggested mode', async () => {

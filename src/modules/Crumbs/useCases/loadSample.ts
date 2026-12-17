@@ -10,6 +10,7 @@ import { getCrumbsDroppedSampleWrites } from '../repositories/crumbsBridge/getCr
 import { getWaveformPeaks } from '../repositories/crumbsBridge/getWaveformPeaks';
 import { loadSample } from '../repositories/crumbsBridge/loadSample';
 import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
+import { currentNativeOpening } from '../stores/nativeOpeningWitness';
 import { crumbsStore, setActiveSample, setLoading, setWaveformPeaks } from '../stores/crumbsStore';
 import { beginCrumbsSampleLoad, isLatestCrumbsSampleLoad } from '../stores/sampleLoadGate';
 
@@ -95,10 +96,9 @@ export async function loadSampleFromPath(
         return;
     }
     const sequence = beginCrumbsSampleLoad(instanceId);
-    const isCurrentLoad = (): boolean =>
-        crumbsSampleProjectAccess.current === captureOwner &&
-        captureOwner(instanceId) === owner &&
-        isLatestCrumbsSampleLoad(instanceId, sequence);
+    const isCurrentOwner = (): boolean =>
+        crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
+    const isCurrentLoad = (): boolean => isCurrentOwner() && isLatestCrumbsSampleLoad(instanceId, sequence);
     let acceptedSample: SampleMeta | undefined;
     const ownsPublication = (): boolean =>
         isCurrentLoad() &&
@@ -106,6 +106,12 @@ export async function loadSampleFromPath(
     setLoading(instanceId, true);
 
     try {
+        const opening = currentNativeOpening(instanceId);
+        if (opening && !(await opening)) {
+            if (ownsPublication()) setLoading(instanceId, false);
+            return;
+        }
+        if (!isCurrentLoad()) return;
         const result = await loadSample(instanceId, filePath);
         // Last-started-wins, the Levain bridge's load-sequence law: a decode
         // that finishes after a newer load for this device started must not
@@ -193,6 +199,7 @@ export async function loadSampleFromPath(
         if (ownsPublication()) {
             setLoading(instanceId, false);
         }
+        if (!isCurrentOwner()) return;
         throw error;
     }
 }

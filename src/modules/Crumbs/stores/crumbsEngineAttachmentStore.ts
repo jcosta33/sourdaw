@@ -40,7 +40,19 @@ export function readAttachedCrumbsInstanceIds(): ReadonlySet<string> {
     return crumbsEngineAttachmentStore.value ?? new Set<string>();
 }
 
+const heldAttachments = new Set<string>();
+
+export function holdCrumbsInstanceAttachment(deviceId: string): void {
+    heldAttachments.add(deviceId);
+    markCrumbsInstanceDetached(deviceId);
+}
+
+export function releaseCrumbsInstanceAttachment(deviceId: string): void {
+    heldAttachments.delete(deviceId);
+}
+
 export function markCrumbsInstanceAttached(deviceId: string): void {
+    if (heldAttachments.has(deviceId)) return;
     crumbsEngineAttachmentStore.update((current) => {
         const attached = current ?? new Set<string>();
         if (attached.has(deviceId)) {
