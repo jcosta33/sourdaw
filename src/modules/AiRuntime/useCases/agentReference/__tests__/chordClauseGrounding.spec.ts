@@ -157,8 +157,8 @@ describe('a chord add is read from its own clause', () => {
                 prompt: 'add a chord at beat 4, C major, lasting 2 bars',
             },
             {
-                label: 'a quality the clause names twice, one of them negated',
-                argument: 'quality',
+                label: 'a quality the clause names twice, one of them negated (the clause is unread, so the first part refuses)',
+                argument: 'root',
                 args: { beat: 4, root: 2, quality: 'minor' },
                 prompt: 'add a chord at beat 4, D major, not the D minor from the verse',
             },
@@ -415,5 +415,101 @@ describe('a chord named by its own words starts its clause', () => {
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toHaveLength(2);
+    });
+});
+
+describe('a chord clause is admitted only when every word of it is read', () => {
+    const cMajor = { beat: 4, root: 0, quality: 'major' };
+    const fMinor = { beat: 8, root: 5, quality: 'minor' };
+    const listCalls = [
+        { beat: 0, root: 0, quality: 'major' },
+        { beat: 4, root: 5, quality: 'major' },
+        { beat: 8, root: 7, quality: 'major' },
+    ];
+
+    function expectEveryCallRefused(calls: readonly ChordArguments[], prompt: string, context = fourFour) {
+        const result = ground(calls.map(call), prompt, context);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(calls.length);
+    }
+
+    it.each([
+        { label: 'a negated add', calls: [cMajor], prompt: "Don't add a C major chord at beat 4" },
+        {
+            label: 'a negated insert at a bar',
+            calls: [{ beat: 8, root: 5, quality: 'minor' }],
+            prompt: 'Do not insert an F minor chord at bar 3',
+        },
+        { label: 'a negated list', calls: listCalls, prompt: 'Never add C, F and G chords at bars 1, 2 and 3' },
+    ])('refuses $label', ({ calls, prompt }) => {
+        expectEveryCallRefused(calls, prompt);
+    });
+
+    it.each([
+        'Add a C major chord at beat 4 and remove an F minor chord at beat 8',
+        'Add a C major chord at beat 4 and instead of an F minor chord at beat 8',
+        'Add a C major chord at beat 4 and not an F minor chord at beat 8',
+    ])('refuses a chord elided after another verb: %s', (prompt) => {
+        expectEveryCallRefused([cMajor, fMinor], prompt);
+    });
+
+    it.each([
+        {
+            label: 'a qualifier that changes every member',
+            calls: listCalls,
+            prompt: 'Add C, F and G chords at bars 1, 2 and 3, all minor',
+        },
+        {
+            label: 'a bass note after the list',
+            calls: listCalls,
+            prompt: 'Add C, F and G chords at bars 1, 2 and 3 over an E bass',
+        },
+    ])('refuses a list with $label', ({ calls, prompt }) => {
+        expectEveryCallRefused(calls, prompt);
+    });
+
+    it.each([
+        {
+            label: 'a second list that has no calls',
+            calls: [
+                { beat: 0, root: 0, quality: 'major' },
+                { beat: 4, root: 5, quality: 'major' },
+            ],
+            prompt: 'Add C and F chords at bars 1 and 2. Add G and A chords at bars 3 and 4.',
+        },
+        {
+            label: 'a chord after the list that has no call',
+            calls: listCalls,
+            prompt: 'Add C, F and G chords at bars 1, 2 and 3. Then add an A minor chord at bar 4.',
+        },
+    ])('refuses a chord dropped in a later sentence: $label', ({ calls, prompt }) => {
+        expectEveryCallRefused(calls, prompt);
+    });
+
+    it.each([
+        { prompt: 'Add a C major chord at the end of bar 2', args: { ...cMajor } },
+        { prompt: 'Add a C major chord after bar 2', args: { ...cMajor } },
+        { prompt: 'Add a C major chord at beat 4 twice', args: { ...cMajor } },
+        {
+            prompt: 'Add an F minor chord at beat 4 and another F minor chord afterwards',
+            args: { beat: 4, root: 5, quality: 'minor' },
+        },
+        { prompt: 'Add a C major chord at beat 4 for a whole note', args: { ...cMajor } },
+        { prompt: 'Add a C major chord at beat 4 until the next chord', args: { ...cMajor } },
+    ])('refuses words that carry no digit: $prompt', ({ args, prompt }) => {
+        expectEveryCallRefused([args], prompt);
+    });
+
+    it('refuses a lone negated quality', () => {
+        expectEveryCallRefused([{ beat: 4, root: 0, quality: 'minor' }], 'Add a C chord at beat 4, not minor');
+    });
+
+    it('does not read the article a and the word flat as a root', () => {
+        expectEveryCallRefused([{ beat: 4, root: 8, quality: 'minor' }], 'Add a chord at beat 4, minor, a flat third');
+    });
+
+    it('still reads an A flat root', () => {
+        expectAdmitted({ beat: 4, root: 8, quality: 'major' }, 'Add an A flat major chord at beat 4');
     });
 });

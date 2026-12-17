@@ -26,8 +26,8 @@ export const CHORD_QUALITY_PHRASES = {
 
 /**
  * The spellings of each root pitch class, C = 0 through B = 11, indexed by pitch class. A spelling of
- * one or two characters is a note letter with its accidental and is matched in exactly this case, so
- * the "dB" of a level never reads as D flat and an article "a" never reads as the note A.
+ * a root is matched in exactly this case, so the "dB" of a level never reads as D flat and an article
+ * "a" before "flat" never reads as the note A; only "A flat" and "Ab" name that root.
  */
 export const PITCH_CLASS_NAMES = [
     ['C', 'B#', 'B♯', 'B sharp'],

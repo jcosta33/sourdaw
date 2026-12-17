@@ -3,6 +3,7 @@ import { getBarStartBeat } from '#/modules/Transport/useCases';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 
+import { hasUnreadWords, isNegatedBefore } from './chordResidue';
 import { getChordVocabulary, longestFirst, NUMBER_WORDS, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
 import { maskQuotedLabels } from './maskQuotedLabels';
@@ -15,7 +16,10 @@ export type ChordLengthReading = { stated: false } | { stated: true; beats: numb
  * values, or in a form the reader cannot resolve, never reads as a value.
  */
 export type ChordClauseReading = {
-    /** Whether the request holds exactly as many chord clauses as the batch holds chord calls. */
+    /**
+     * Whether the request holds exactly as many chord clauses as the batch holds chord calls, this
+     * one is not negated, and every word of it is read. Otherwise no value of the call holds.
+     */
     slotMatches: boolean;
     beat: number | null;
     roots: readonly number[];
@@ -25,7 +29,8 @@ export type ChordClauseReading = {
     length: ChordLengthReading;
 };
 
-export type ChordClause = { text: string; masked: string };
+/** `prefix` is the masked text from the start of the clause's sentence up to the clause. */
+export type ChordClause = { text: string; masked: string; prefix: string };
 
 type Span = { start: number; end: number };
 type Meter = {
@@ -37,6 +42,9 @@ type Meter = {
 const TRAILING_CONNECTIVE = /[\s,]*(?:\b(?:and|then)\b)?[\s,]*$/iu;
 const LEADING_INTENT = /^[\s,]*(?:(?:and|then)\s+)?(?:(?:add|insert|place)\s+(?:an?\s+)?)?chords?\b/iu;
 
+/** An elided chord ("an F minor chord") continues the request only straight after a bare coordinator. */
+const BARE_COORDINATOR = /(?:,|\b(?:and|then))[\s,]*$/iu;
+
 const NUMBER = String.raw`\d+(?:\.\d+)?|${Object.keys(NUMBER_WORDS).join('|')}`;
 const UNIT = String.raw`beats?|bars?`;
 const BEAT_OF_BAR = new RegExp(String.raw`\bbeats?\s+(?:${NUMBER})\s+(?:of|in)\s+bars?\s+(?:${NUMBER})`, 'iu');
@@ -47,7 +55,6 @@ const LENGTH = new RegExp(
 );
 const BASS_PHRASE = /\b(?:over|bass|inversion|slash)\b|[A-G][#b♯♭]?\s*\/\s*[A-G]/u;
 const POSITION_EPSILON = 1e-9;
-const NOTE_SPELLING_MAX_LENGTH = 2;
 const LETTER_OR_ACCIDENTAL = String.raw`\p{L}\p{N}#♯♭`;
 const LETTER_OR_DIGIT = String.raw`\p{L}\p{N}`;
 
@@ -74,10 +81,9 @@ function dropEnclosed<T extends { span: Span }>(items: readonly T[]): T[] {
 function readRoots(text: string, names: readonly (readonly string[])[]) {
     const roots = names.flatMap((spellings, pitchClass) =>
         spellings.flatMap((spelling) => {
-            const flags = spelling.length <= NOTE_SPELLING_MAX_LENGTH ? 'gu' : 'giu';
             const pattern = new RegExp(
                 `(?<![${LETTER_OR_ACCIDENTAL}])${escapeRegExp(spelling)}(?![${LETTER_OR_ACCIDENTAL}])`,
-                flags
+                'gu'
             );
             return findSpans(text, pattern).map((span) => ({ pitchClass, span }));
         })
@@ -216,7 +222,9 @@ export function splitChordClauses(prompt: string): ChordClause[] {
     for (const match of masked.matchAll(buildChordStart())) {
         const elided = /^an?\s/iu.test(match[0]);
         const continuesSentence =
-            previousStart !== null && !SENTENCE_END.test(masked.slice(previousStart, match.index));
+            previousStart !== null &&
+            !SENTENCE_END.test(masked.slice(previousStart, match.index)) &&
+            BARE_COORDINATOR.test(masked.slice(0, match.index));
         if (elided && !continuesSentence) {
             continue;
         }
@@ -229,7 +237,15 @@ export function splitChordClauses(prompt: string): ChordClause[] {
         const end = Math.min(nextStart, sentence === null ? masked.length : start + sentence.index);
         const body = masked.slice(start, end);
         const trimmedEnd = start + body.search(TRAILING_CONNECTIVE);
-        clauses.push({ text: prompt.slice(start, trimmedEnd), masked: masked.slice(start, trimmedEnd) });
+        const sentenceStart = Math.max(
+            ...Array.from(masked.slice(0, start).matchAll(new RegExp(SENTENCE_END, 'gu')), (end) => end.index + 1),
+            0
+        );
+        clauses.push({
+            text: prompt.slice(start, trimmedEnd),
+            masked: masked.slice(start, trimmedEnd),
+            prefix: masked.slice(sentenceStart, start),
+        });
     }
     return clauses;
 }
@@ -249,8 +265,9 @@ export function readChordClause(
         [...roots, ...qualities].map((part) => part.span)
     );
     const beat = readBeat(remaining, context);
+    const unread = remaining.replace(BEAT_OF_BAR, ' ').replaceAll(POSITION, ' ').replaceAll(LENGTH, ' ');
     return {
-        slotMatches,
+        slotMatches: slotMatches && !isNegatedBefore(clause.prefix) && !hasUnreadWords(unread),
         beat,
         roots: distinct(roots.map((root) => root.pitchClass)),
         qualities: distinct(qualities.map((quality) => quality.quality)),

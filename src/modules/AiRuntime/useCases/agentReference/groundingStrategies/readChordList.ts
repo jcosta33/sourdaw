@@ -3,7 +3,8 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 import { getChordVocabulary, longestFirst, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
 import { escapeRegExp } from './escapeRegExp';
 import { maskQuotedLabels } from './maskQuotedLabels';
-import { readBarPositionBeat } from './readChordClause';
+import { hasUnreadWords, isNegatedBefore } from './chordResidue';
+import { readBarPositionBeat, splitChordClauses } from './readChordClause';
 
 export type ChordListMember = { beat: number; root: number; quality: string };
 
@@ -49,11 +50,6 @@ function resolvePosition(unit: string, figure: number, context: ProjectContext):
     return Number.isInteger(figure) && figure >= 1 ? readBarPositionBeat(figure, context) : null;
 }
 
-function hasUnreadQuantity(sentence: string, matchStart: number, matchEnd: number): boolean {
-    const rest = sentence.slice(0, matchStart) + ' ' + sentence.slice(matchEnd);
-    return STRAY_QUANTITY.test(rest);
-}
-
 function getSentence(masked: string, index: number): { text: string; start: number } {
     const before = masked.slice(0, index);
     const lastEnd = Math.max(
@@ -64,6 +60,22 @@ function getSentence(masked: string, index: number): { text: string; start: numb
     const after = SENTENCE_END.exec(masked.slice(index));
     const end = after === null ? masked.length : index + after.index;
     return { text: masked.slice(start, end), start };
+}
+
+/**
+ * A list is admitted only when it is the request's one chord request: it is not negated, every other
+ * word of its sentence is filler or a quantity, and no other chord clause or list stands elsewhere.
+ */
+function isReadWhole(masked: string, index: number, length: number, context: ProjectContext): boolean {
+    const sentence = getSentence(masked, index);
+    const local = index - sentence.start;
+    const before = sentence.text.slice(0, local);
+    const after = sentence.text.slice(local + length);
+    if (isNegatedBefore(before) || hasUnreadWords(`${before} ${after}`) || STRAY_QUANTITY.test(`${before} ${after}`)) {
+        return false;
+    }
+    const remainder = masked.slice(0, index) + ' '.repeat(length) + masked.slice(index + length);
+    return splitChordClauses(remainder).length === 0 && readChordList(remainder, context).kind === 'none';
 }
 
 function pairMembers(
@@ -96,10 +108,7 @@ function readRootsThenPositions(prompt: string, context: ProjectContext): ChordL
     if (match === null) {
         return NONE;
     }
-    const sentence = getSentence(masked, match.index);
-    if (
-        hasUnreadQuantity(sentence.text, match.index - sentence.start, match.index - sentence.start + match[0].length)
-    ) {
+    if (!isReadWhole(masked, match.index, match[0].length, context)) {
         return REFUSED;
     }
     const rootSpellings = match[1]!.split(new RegExp(JOINER, 'u'));
@@ -126,10 +135,7 @@ function readNamedMembers(prompt: string, context: ProjectContext): ChordListRea
     if (match === null) {
         return NONE;
     }
-    const sentence = getSentence(masked, match.index);
-    if (
-        hasUnreadQuantity(sentence.text, match.index - sentence.start, match.index - sentence.start + match[0].length)
-    ) {
+    if (!isReadWhole(masked, match.index, match[0].length, context)) {
         return REFUSED;
     }
     const itemPattern = new RegExp(item, 'gu');
