@@ -227,12 +227,11 @@ function reportReadback(request: HandbackRequest, port: HandbackPort, inspect: (
     ) {
         stopHandback('not all boards reached the destination');
     }
-    const cards =
-        final.state.boards.length === 0
-            ? 'no project cards'
-            : final.state.boards
-                  .map((board) => `project ${board.projectId}, item ${board.itemId}: ${board.status}`)
-                  .join('; ');
+    const descriptions = final.state.boards.map(
+        (board) => `project ${board.projectId}, item ${board.itemId}: ${board.status}`
+    );
+    const cardDescriptions = descriptions.join('; ');
+    const cards = descriptions.length === 0 ? 'no project cards' : cardDescriptions;
     port.log(`Issue #${request.issue} OPEN, ${final.state.statusLabels.join(', ')}; ${cards}`);
 }
 

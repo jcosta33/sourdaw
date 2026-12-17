@@ -181,10 +181,8 @@ export function readHandbackState(
     if (issue.state !== 'OPEN' && issue.state !== 'CLOSED') {
         return fail('handback issue state malformed');
     }
-    const statusLabels = nodes(issue.labels)
-        .map((label) => string(label.name))
-        .filter((label) => label.startsWith('status:'))
-        .sort();
+    const labelNames = nodes(issue.labels).map((label) => string(label.name));
+    const statusLabels = labelNames.filter((label) => label.startsWith('status:')).sort();
     const { boards, boardOptions } = planBoards(issue.projectItems, request);
     const events = projectTimeline(readSettledTimeline(request.issue, gh));
     onOptions?.(boardOptions);

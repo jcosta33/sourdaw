@@ -52,20 +52,22 @@ function deliveryGh(args: string[]): string {
     throw new Error(`unexpected endpoint ${endpoint}`);
 }
 function openGh(pulls: unknown, count: number, linkedPrs: unknown = 0, linkedBranches: unknown = 0) {
-    return (args: string[]) =>
-        args.includes('graphql')
-            ? JSON.stringify({
-                  data: {
-                      repository: {
-                          pullRequests: { totalCount: count },
-                          issue: {
-                              closedByPullRequestsReferences: { totalCount: linkedPrs },
-                              linkedBranches: { totalCount: linkedBranches },
-                          },
-                      },
-                  },
-              })
-            : JSON.stringify(pulls);
+    return (args: string[]) => {
+        if (args.includes('graphql')) {
+            return JSON.stringify({
+                data: {
+                    repository: {
+                        pullRequests: { totalCount: count },
+                        issue: {
+                            closedByPullRequestsReferences: { totalCount: linkedPrs },
+                            linkedBranches: { totalCount: linkedBranches },
+                        },
+                    },
+                },
+            });
+        }
+        return JSON.stringify(pulls);
+    };
 }
 describe('handback admission', () => {
     it('accepts immutable native merged related receipt', () => {
