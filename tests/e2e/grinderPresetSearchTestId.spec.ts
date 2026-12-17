@@ -78,8 +78,6 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         const cards = presets.locator('button.grinder-window');
         const first = await cards.nth(0).boundingBox();
         const second = await cards.nth(1).boundingBox();
-        expect(first).not.toBeNull();
-        expect(second).not.toBeNull();
         if (!first || !second) throw new Error('Preset cards have no layout');
         expect(Math.abs(first.y - second.y)).toBeLessThan(2);
         const categoryGap = await cards.first().evaluate((card) => {
@@ -107,8 +105,6 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         const dialog = page.getByRole('dialog', { name: 'Grinder', exact: true });
         const clean = await dialog.getByRole('button', { name: 'Clean', exact: true }).boundingBox();
         const lead = await dialog.getByRole('button', { name: 'Lead', exact: true }).boundingBox();
-        expect(clean).not.toBeNull();
-        expect(lead).not.toBeNull();
         if (!clean || !lead) throw new Error('Voice controls have no layout');
         expect(Math.abs(clean.y - lead.y)).toBeLessThan(2);
         const solidState = dialog.getByRole('button', { name: 'solid-state', exact: true });
@@ -122,16 +118,28 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
             ).size;
         });
         expect(lineCount).toBe(1);
-        const lineup = dialog.getByText('Amp lineup', { exact: true });
-        const lineupBox = await lineup.boundingBox();
         const controls = dialog.getByRole('region', { name: 'Grinder controls' });
-        const controlsBox = await controls.boundingBox();
-        expect(lineupBox).not.toBeNull();
-        expect(controlsBox).not.toBeNull();
-        if (!lineupBox || !controlsBox) throw new Error('Amp lineup or controls have no layout');
-        expect(lineupBox.y + lineupBox.height).toBeLessThanOrEqual(controlsBox.y + controlsBox.height);
+        for (const viewport of [
+            { width: 1280, height: 800 },
+            { width: 1680, height: 1020 },
+        ]) {
+            await page.setViewportSize(viewport);
+            const lineup = await dialog.getByText('Amp lineup', { exact: true }).boundingBox();
+            const firstAmp = await dialog.getByRole('button', { name: /Clean Twin/ }).boundingBox();
+            const controlsBox = await controls.boundingBox();
+            const voice = await dialog.getByText('Voice switches', { exact: true }).boundingBox();
+            if (!lineup || !firstAmp || !controlsBox || !voice) throw new Error('Amp layout missing');
+            expect(firstAmp.y + firstAmp.height).toBeLessThanOrEqual(
+                Math.min(controlsBox.y + controlsBox.height, viewport.height)
+            );
+            expect(Math.abs(lineup.y - voice.y)).toBeLessThan(40);
+        }
         await dialog.getByRole('separator', { name: 'Resize Grinder width' }).press('Home');
         await dialog.getByRole('separator', { name: 'Resize Grinder height' }).press('Home');
+        const floor = await dialog.boundingBox();
+        if (!floor) throw new Error('Grinder dialog has no layout');
+        expect(floor.width).toBe(320);
+        expect(floor.height).toBe(160);
         const dimensions = await controls.evaluate((element) => ({
             scrollWidth: element.scrollWidth,
             clientWidth: element.clientWidth,
@@ -143,8 +151,12 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         expect(await controls.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
         await page.keyboard.press('Home');
         expect(await controls.evaluate((element) => element.scrollTop)).toBe(0);
-        await page.keyboard.press('Tab');
-        await expect(dialog.locator(':focus')).toBeVisible();
+        const ampControl = dialog.getByRole('button', { name: 'Clean', exact: true });
+        for (let i = 0; i < 100 && !(await ampControl.evaluate((element) => element === document.activeElement)); i++) {
+            await page.keyboard.press('Tab');
+        }
+        await expect(ampControl).toBeFocused();
+        await expect(ampControl).toBeVisible();
     });
 
     test('named sections preserve an edited tone through navigation and reopen', async ({ page }) => {

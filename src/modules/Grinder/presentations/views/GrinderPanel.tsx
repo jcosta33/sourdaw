@@ -1154,7 +1154,7 @@ function DriveDeck({ deviceId, patch }: { deviceId: string; patch: GrinderPatch 
                         })}
                     </div>
                 ) : (
-                    <div className="col-span-full rounded-[18px] border border-dashed border-white/10 bg-black/18 px-4 py-4 text-[13px] text-text-primary">
+                    <div className="rounded-[18px] border border-dashed border-white/10 bg-black/18 px-4 py-4 text-[13px] text-text-primary">
                         Front-end chain order appears here once a supported pedal exists in the pre-amp lane.
                     </div>
                 )}
