@@ -5095,6 +5095,79 @@ describe('recording each protective list member, pronoun and gapped protection',
     ])('reads "%s"', readsAs);
 });
 
+describe('bounding measured members after unmeasured ones and reading restated protection continuations', () => {
+    const punchierHarsher = 'No measurement the application takes shows that “punchier” and “harsher” holds.';
+    it.each<ReadingRow>([
+        [
+            "don't make the drums punchier, harsher or louder",
+            [measured('loudness-not-raised-v1', "don't make the drums punchier, harsher or louder", onTracks('drums'))],
+            [unread("don't make the drums punchier, harsher or louder", punchierHarsher)],
+        ],
+        [
+            "don't make the drums punchier or harsher or louder",
+            [measured('loudness-not-raised-v1', "don't make the drums punchier or harsher or louder", onTracks('drums'))],
+            [unread("don't make the drums punchier or harsher or louder", punchierHarsher)],
+        ],
+        [
+            "don't make it louder, punchier or brighter",
+            [
+                measured('loudness-not-raised-v1', "don't make it louder, punchier or brighter", MIX),
+                measured('brightness-not-raised-v1', "don't make it louder, punchier or brighter", MIX),
+            ],
+            [unread("don't make it louder, punchier or brighter", unmeasured('punchier'))],
+        ],
+        [
+            "the vocal mustn't get louder and the drums mustn't get punchier",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal mustn't get louder and the drums mustn't get punchier",
+                    onTracks('vocal')
+                ),
+            ],
+            [unread("the vocal mustn't get louder and the drums mustn't get punchier", unmeasured('punchier'))],
+        ],
+        [
+            "add warmth so the vocal doesn't get louder and the drums don't get punchier",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the vocal doesn't get louder and the drums don't get punchier",
+                    onTracks('vocal')
+                ),
+            ],
+            [unread("the vocal doesn't get louder and the drums don't get punchier", unmeasured('punchier'))],
+        ],
+        // neighbours that already read as stated
+        [
+            "make sure the vocal doesn't get louder and the drums don't get punchier",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal doesn't get louder and the drums don't get punchier",
+                    onTracks('vocal')
+                ),
+            ],
+            [
+                unread(
+                    "make sure the vocal doesn't get louder and the drums don't get punchier",
+                    unmeasured('punchier')
+                ),
+            ],
+        ],
+        [
+            "don't make the drums punchier or louder",
+            [measured('loudness-not-raised-v1', "don't make the drums punchier or louder", onTracks('drums'))],
+            [unread("don't make the drums punchier or louder", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier, nor the vocal",
+            [],
+            [unread("don't make the drums punchier, nor the vocal", unmeasured('punchier'))],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
 describe('reading exemptions, time limits and releases after a protection', () => {
     it.each([
         ['keep everything from getting wider, the vocal is exempt', 'the vocal is exempt'],
