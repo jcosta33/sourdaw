@@ -301,3 +301,246 @@ mod automatable_param_contract {
         assert_eq!(normalize_automatable_param("negFeedback", f32::NAN), None);
     }
 }
+
+#[cfg(test)]
+mod nonfinite_recovery_tests {
+    use super::params::{get_automatable_param_index, GRINDER_AUTOMATABLE_PARAM_COUNT};
+    use super::{GrinderInstance, MAX_GRINDER_BLOCK_SIZE};
+
+    const BLOCK: usize = 128;
+    const POISON_FRAME: usize = 37;
+    const WARMUP_BLOCKS: usize = 4;
+    const RECOVERY_BLOCKS: usize = 4;
+    const SILENCE_BLOCKS: usize = 200;
+
+    fn configure_instance(input_mode: f32) -> GrinderInstance {
+        let mut instance = GrinderInstance::new(48_000.0);
+        instance.set_param("inputMode", input_mode);
+        instance.set_param("gateEnabled", 1.0);
+        instance.set_param("gateThreshold", -40.0);
+        instance.set_param("gateAttack", 2.0);
+        instance.set_param("gateRelease", 20.0);
+        instance.set_param("channel", 1.0);
+        instance
+    }
+
+    fn write_inputs(instance: &mut GrinderInstance, left_vals: &[f32], right_vals: &[f32]) {
+        let len = left_vals.len().min(right_vals.len());
+        assert!(len <= MAX_GRINDER_BLOCK_SIZE);
+        let in_l = instance.get_input_left_ptr();
+        let in_r = instance.get_input_right_ptr();
+        for i in 0..len {
+            // SAFETY: `in_l` and `in_r` point to `MAX_GRINDER_BLOCK_SIZE` (2048) samples
+            // allocated in `GrinderInstance::new`, and `i < len <= 2048` with no aliasing refs.
+            unsafe {
+                *in_l.add(i) = left_vals[i];
+                *in_r.add(i) = right_vals[i];
+            }
+        }
+    }
+
+    fn write_automation(
+        instance: &mut GrinderInstance,
+        frames: usize,
+        start_sample: usize,
+        offset: usize,
+    ) {
+        let ptr = instance.get_automation_values_ptr();
+        let total_len = GRINDER_AUTOMATABLE_PARAM_COUNT
+            + GRINDER_AUTOMATABLE_PARAM_COUNT * MAX_GRINDER_BLOCK_SIZE;
+        // SAFETY: `ptr` points to `automation_values` of length `GRINDER_AUTOMATION_BUFFER_SIZE`
+        // (`total_len`), allocated in `GrinderInstance::new` and never resized.
+        let buf = unsafe { std::slice::from_raw_parts_mut(ptr, total_len) };
+        buf.fill(0.0);
+
+        let gain_idx = get_automatable_param_index("gain").unwrap();
+        let input_gain_idx = get_automatable_param_index("inputGain").unwrap();
+        let master_idx = get_automatable_param_index("master").unwrap();
+
+        buf[gain_idx] = frames as f32;
+        buf[input_gain_idx] = frames as f32;
+        buf[master_idx] = frames as f32;
+
+        for f in 0..frames {
+            let phase = ((start_sample + offset + f) as f32 * 0.01).sin();
+            buf[GRINDER_AUTOMATABLE_PARAM_COUNT + gain_idx * MAX_GRINDER_BLOCK_SIZE + f] =
+                5.5 + 1.5 * phase;
+            buf[GRINDER_AUTOMATABLE_PARAM_COUNT + input_gain_idx * MAX_GRINDER_BLOCK_SIZE + f] =
+                3.0 * phase;
+            buf[GRINDER_AUTOMATABLE_PARAM_COUNT + master_idx * MAX_GRINDER_BLOCK_SIZE + f] =
+                5.0 + phase;
+        }
+    }
+
+    fn read_outputs(
+        instance: &GrinderInstance,
+        out_l: *const f32,
+        frames: usize,
+    ) -> (Vec<f32>, Vec<f32>) {
+        assert!(!out_l.is_null());
+        let out_r = instance.get_right_ptr();
+        // SAFETY: `out_l` and `out_r` point to `output_left` / `output_right` of length
+        // `MAX_GRINDER_BLOCK_SIZE` (2048) samples, `frames <= 2048`, and `instance` is not mutated
+        // while these slices are copied out.
+        unsafe {
+            (
+                std::slice::from_raw_parts(out_l, frames).to_vec(),
+                std::slice::from_raw_parts(out_r, frames).to_vec(),
+            )
+        }
+    }
+
+    fn fill_sine(left: &mut [f32], right: &mut [f32], start_sample: usize) {
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let phase = ((start_sample + i) as f32 * 2.0 * std::f32::consts::PI * 220.0) / 48_000.0;
+            let sample = phase.sin() * 0.25;
+            *l = sample;
+            *r = sample;
+        }
+    }
+
+    fn assert_all_meters_finite(instance: &GrinderInstance, context: &str) {
+        for (name, val) in [
+            ("input_db", instance.get_input_db()),
+            ("preamp_db", instance.get_preamp_db()),
+            ("power_amp_db", instance.get_power_amp_db()),
+            ("output_db", instance.get_output_db()),
+            ("gate_open", instance.get_gate_open()),
+            ("gate_envelope_db", instance.get_gate_envelope_db()),
+            ("sag_voltage", instance.get_sag_voltage()),
+        ] {
+            assert!(
+                val.is_finite(),
+                "{context}: {name} became non-finite ({val})"
+            );
+        }
+    }
+
+    fn run_instance_nonfinite_recovery(input_mode: f32, invalid: f32, automated: bool) {
+        let mut instance = configure_instance(input_mode);
+        let mut reference = configure_instance(input_mode);
+
+        let mut in_l = [0.0_f32; BLOCK];
+        let mut in_r = [0.0_f32; BLOCK];
+
+        let run_block =
+            |inst: &mut GrinderInstance, l: &[f32], r: &[f32], base: usize, off: usize| {
+                write_inputs(inst, l, r);
+                let out_l = if automated {
+                    write_automation(inst, l.len(), base, off);
+                    inst.process_automated(l.len() as u32)
+                } else {
+                    inst.process(l.len() as u32)
+                };
+                let (ol, or) = read_outputs(inst, out_l, l.len());
+                assert!(
+                    ol.iter().chain(or.iter()).all(|s| s.is_finite()),
+                    "GrinderInstance output must always be finite after boundary scrub"
+                );
+                (ol, or)
+            };
+
+        // 1. Warm up with finite audio
+        for b in 0..WARMUP_BLOCKS {
+            let base = b * BLOCK;
+            fill_sine(&mut in_l, &mut in_r, base);
+            run_block(&mut instance, &in_l, &in_r, base, 0);
+            run_block(&mut reference, &in_l, &in_r, base, 0);
+        }
+        assert_eq!(instance.get_nan_flush_count(), 0.0);
+        assert!(
+            instance.get_gate_open() > 0.99,
+            "gate should be open after warmup"
+        );
+
+        // 2. Inject one stereo poisoned frame; reference omits that frame
+        let poison_base = WARMUP_BLOCKS * BLOCK;
+        fill_sine(&mut in_l, &mut in_r, poison_base);
+        let ref_l = in_l;
+        let ref_r = in_r;
+        in_l[POISON_FRAME] = invalid;
+        in_r[POISON_FRAME] = invalid;
+
+        run_block(&mut instance, &in_l, &in_r, poison_base, 0);
+        run_block(
+            &mut reference,
+            &ref_l[..POISON_FRAME],
+            &ref_r[..POISON_FRAME],
+            poison_base,
+            0,
+        );
+        run_block(
+            &mut reference,
+            &ref_l[POISON_FRAME + 1..],
+            &ref_r[POISON_FRAME + 1..],
+            poison_base,
+            POISON_FRAME + 1,
+        );
+
+        assert_eq!(
+            instance.get_nan_flush_count(),
+            2.0,
+            "stereo poisoned frame must increment nan_flush_count by 2.0 (mode={input_mode}, invalid={invalid}, automated={automated})"
+        );
+        assert_eq!(reference.get_nan_flush_count(), 0.0);
+        assert_all_meters_finite(
+            &instance,
+            &format!("after poison (mode={input_mode}, invalid={invalid}, automated={automated})"),
+        );
+
+        // 3. Subsequent finite blocks recover and match healthy reference bit-for-bit
+        for b in 0..RECOVERY_BLOCKS {
+            let base = (WARMUP_BLOCKS + 1 + b) * BLOCK;
+            fill_sine(&mut in_l, &mut in_r, base);
+            let (act_l, act_r) = run_block(&mut instance, &in_l, &in_r, base, 0);
+            let (exp_l, exp_r) = run_block(&mut reference, &in_l, &in_r, base, 0);
+            assert_eq!(instance.get_nan_flush_count(), 2.0);
+            assert_all_meters_finite(
+                &instance,
+                &format!("recovery block {b} (mode={input_mode}, invalid={invalid}, automated={automated})"),
+            );
+            for i in 0..BLOCK {
+                assert_eq!(
+                    act_l[i].to_bits(),
+                    exp_l[i].to_bits(),
+                    "recovery left mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+                assert_eq!(
+                    act_r[i].to_bits(),
+                    exp_r[i].to_bits(),
+                    "recovery right mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+            }
+        }
+
+        // 4. Subsequent silence closes the gate cleanly and matches reference
+        in_l.fill(0.0);
+        in_r.fill(0.0);
+        for b in 0..SILENCE_BLOCKS {
+            let base = (WARMUP_BLOCKS + 1 + RECOVERY_BLOCKS + b) * BLOCK;
+            let (act_l, act_r) = run_block(&mut instance, &in_l, &in_r, base, 0);
+            let (exp_l, exp_r) = run_block(&mut reference, &in_l, &in_r, base, 0);
+            assert_eq!(instance.get_nan_flush_count(), 2.0);
+            for i in 0..BLOCK {
+                assert_eq!(act_l[i].to_bits(), exp_l[i].to_bits());
+                assert_eq!(act_r[i].to_bits(), exp_r[i].to_bits());
+            }
+        }
+        assert!(
+            instance.get_gate_open() < 0.001,
+            "gate did not close cleanly on silence (mode={input_mode}, invalid={invalid}, automated={automated}): {}",
+            instance.get_gate_open()
+        );
+    }
+
+    #[test]
+    fn grinder_instance_recovers_after_non_finite_input_frames() {
+        for input_mode in [0.0_f32, 1.0, 2.0] {
+            for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                for automated in [false, true] {
+                    run_instance_nonfinite_recovery(input_mode, invalid, automated);
+                }
+            }
+        }
+    }
+}
