@@ -42,7 +42,7 @@ const WORD = /[\p{L}\p{N}]+/gu;
 const NOTE_BOUNDARY = String.raw`\p{L}\p{N}#♯♭`;
 const CHORD_WORD = /\bchords?\b/iu;
 /** A word right before a chord request that declines, withholds or replaces it. */
-const LOCAL_NEGATION = /\b(?:no|need|cannot|can['’]t|won['’]t|shouldn['’]t|stop|avoid|without|instead)\b/iu;
+const LOCAL_NEGATION = /\b(?:no|cannot|can['’]t|won['’]t|shouldn['’]t|stop|avoid|without|instead)\b/iu;
 const PRONOUN = /\b(?:it|them|those)\b/iu;
 const CHANGE_VERB =
     /\b(?:make|turn|change|set|move|shift|transpose|raise|lower|extend|shorten|lengthen|double|swap|replace)\b/iu;

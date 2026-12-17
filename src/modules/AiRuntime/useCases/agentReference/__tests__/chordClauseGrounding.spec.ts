@@ -597,6 +597,14 @@ describe('a chord request is admitted only when nothing else of the prompt speak
         }
     );
 
+    it('grounds the chord when the request says I need you to add it', () => {
+        expectAdmitted(cMajor, 'I need you to add a C major chord at beat 4');
+    });
+
+    it('refuses the chord when the request says no need to add it', () => {
+        expectEveryCallRefused([cMajor], 'No need to add a C major chord at beat 4');
+    });
+
     it('grounds the chord when a clause of the same sentence only changes loudness', () => {
         expectAdmitted(cMajor, 'Add a C major chord at beat 4 and make it louder');
     });
