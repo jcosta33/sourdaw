@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
+import { defaultStep, withArpPatternParams } from '../../models/ArpPattern';
 import { type MidiEvent, type MidiEventKind, type TransportInfo } from '../../models/MidiEvent';
 import { PROCESSOR_TYPES, type ProcessorType } from '../../models/ProcessorCatalog';
 import {
@@ -577,6 +578,110 @@ const identitylessDecisionCases: readonly IdentitylessDecisionCase[] = [
 ];
 
 describe('MidiRack', () => {
+    it('lets a same-frame restart replace an unplayed ratchet', () => {
+        const rack = new MidiRack();
+        const arp = new Arpeggiator('arp');
+        arp.replaceParams(withArpPatternParams({ mode: 7, gate: 0.8 }, [{ ...defaultStep(), ratchet: 2 }]));
+        rack.addProcessor(arp, 'arpeggiator');
+        const output = rack.processBlock(
+            [
+                { timeSamples: 0, noteInstanceId: 'c', kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } },
+                { timeSamples: 6000, noteInstanceId: 'c', kind: { type: 'noteOff', channel: 0, note: 60 } },
+                {
+                    timeSamples: 6000,
+                    noteInstanceId: 'd',
+                    kind: { type: 'noteOn', channel: 0, note: 62, velocity: 100 },
+                },
+            ],
+            0,
+            7000,
+            { ...transport, sampleRate: 48000 },
+            'track'
+        );
+        expect(output.filter(isNoteOn).map((event) => [event.timeSamples, event.kind.note])).toEqual([
+            [0, 60],
+            [6000, 62],
+        ]);
+    });
+    it('releases the previous ratchet before a same-frame reattack', () => {
+        const rack = new MidiRack();
+        const arp = new Arpeggiator('arp');
+        arp.replaceParams(withArpPatternParams({ mode: 7, gate: 1 }, [{ ...defaultStep(), ratchet: 2 }]));
+        rack.addProcessor(arp, 'arpeggiator');
+        const output = rack.processBlock(
+            [{ timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } }],
+            0,
+            7000,
+            { ...transport, sampleRate: 48000 },
+            'track'
+        );
+        expect(output.map((event) => [event.timeSamples, event.kind.type])).toEqual([
+            [0, 'noteOn'],
+            [6000, 'noteOff'],
+            [6000, 'noteOn'],
+        ]);
+        expect(output[0]?.noteInstanceId).toBe(output[1]?.noteInstanceId);
+        expect(output[2]?.noteInstanceId).not.toBe(output[0]?.noteInstanceId);
+    });
+    it.each([128, 2400, 14400])(
+        'cancels unplayed On Note ratchets on release or restart in %i-frame windows',
+        (window) => {
+            for (const restart of [false, true]) {
+                const rack = new MidiRack();
+                const arp = new Arpeggiator('arp');
+                arp.replaceParams(withArpPatternParams({ mode: 7, gate: 0.8 }, [{ ...defaultStep(), ratchet: 2 }]));
+                rack.addProcessor(arp, 'arpeggiator');
+                const emitted: MidiEvent[] = [];
+                for (let start = 0; start < 15000; start += window) {
+                    const input: MidiEvent[] = [];
+                    if (start === 0) {
+                        input.push({
+                            timeSamples: 0,
+                            noteInstanceId: 'c',
+                            kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+                        });
+                    }
+                    if (90 >= start && 90 < start + window) {
+                        input.push({
+                            timeSamples: 90,
+                            noteInstanceId: 'c',
+                            kind: { type: 'noteOff', channel: 0, note: 60 },
+                        });
+                    }
+                    if (restart && 100 >= start && 100 < start + window) {
+                        input.push({
+                            timeSamples: 100,
+                            noteInstanceId: 'd',
+                            kind: { type: 'noteOn', channel: 0, note: 62, velocity: 100 },
+                        });
+                    }
+                    if (restart && 11000 >= start && 11000 < start + window) {
+                        input.push({
+                            timeSamples: 11000,
+                            noteInstanceId: 'd',
+                            kind: { type: 'noteOff', channel: 0, note: 62 },
+                        });
+                    }
+                    emitted.push(
+                        ...rack.processBlock(input, start, start + window, { ...transport, sampleRate: 48000 }, 'track')
+                    );
+                }
+                const ons = emitted.filter(isNoteOn);
+                const offs = emitted.filter(isNoteOff);
+                expect(ons.map((e) => [e.timeSamples, e.kind.note])).toEqual(
+                    restart
+                        ? [
+                              [0, 60],
+                              [100, 62],
+                              [6100, 62],
+                          ]
+                        : [[0, 60]]
+                );
+                expect(offs.map((e) => e.timeSamples)).toEqual(restart ? [4800, 4900, 10900] : [4800]);
+                expect(offs.map((e) => e.noteInstanceId)).toEqual(ons.map((e) => e.noteInstanceId));
+            }
+        }
+    );
     it('merges deferred and fresh notes by frame after changing restart mode', () => {
         const rack = new MidiRack();
         const arp = new Arpeggiator('arp');
@@ -2261,7 +2366,7 @@ describe('MidiRack', () => {
             }
 
             const notes = starts.map((on, index) => ({
-                pitch: pitches[index % pitches.length]!,
+                pitch: [60, 64, 67, 60][index],
                 on,
                 off: ends[index]!,
                 noteInstanceId: bypassed ? `clip:${index}` : `arp:generated:${index}`,

@@ -75,7 +75,10 @@ describe('createOfflineYeastMidiProcessor', () => {
         const events = [];
         for (let i = 0; i < 16; i++) {
             const at = 24_300 + i * 6000;
-            const note = [58, 61, 65, 70][i % 4]!;
+            const note = [58, 61, 65, 70][i % 4];
+            if (note === undefined) {
+                throw new Error('missing fixture pitch');
+            }
             events.push({
                 timeSamples: at,
                 timePpq: at / 24000,

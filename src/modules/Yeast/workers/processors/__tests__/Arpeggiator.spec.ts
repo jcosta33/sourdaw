@@ -72,19 +72,24 @@ describe('Arpeggiator', () => {
             const input: MidiEvent[] = [];
             for (let i = 0; i < 16; i++) {
                 const at = 300 + i * 6000;
-                const note = [58, 61, 65, 70][i % 4]!;
-                if (at >= start && at < start + 2400)
+                const note = [58, 61, 65, 70][i % 4];
+                if (note === undefined) {
+                    throw new Error('missing fixture pitch');
+                }
+                if (at >= start && at < start + 2400) {
                     input.push({
                         timeSamples: at,
                         noteInstanceId: `source-${i}`,
                         kind: { type: 'noteOn', channel: 0, note, velocity: 100 },
                     });
-                if (at + 6000 >= start && at + 6000 < start + 2400)
+                }
+                if (at + 6000 >= start && at + 6000 < start + 2400) {
                     input.push({
                         timeSamples: at + 6000,
                         noteInstanceId: `source-${i}`,
                         kind: { type: 'noteOff', channel: 0, note },
                     });
+                }
             }
             arp.processMidi(input, output, { ...transport, blockStartSamples: start, blockEndSamples: start + 2400 });
         }
@@ -132,10 +137,12 @@ describe('Arpeggiator', () => {
         const output: MidiEvent[] = [];
         for (let start = 0; start < 24000; start += window) {
             const input: MidiEvent[] = [];
-            if (300 >= start && 300 < start + window)
+            if (300 >= start && 300 < start + window) {
                 input.push({ timeSamples: 300, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } });
-            if (release >= start && release < start + window)
+            }
+            if (release >= start && release < start + window) {
                 input.push({ timeSamples: release, kind: { type: 'noteOff', channel: 0, note: 60 } });
+            }
             arp.processMidi(input, output, { ...transport, blockStartSamples: start, blockEndSamples: start + window });
         }
         expect(output.filter(isNoteOn).map((event) => event.timeSamples)).toEqual([300]);
@@ -151,10 +158,12 @@ describe('Arpeggiator', () => {
         const output: MidiEvent[] = [];
         for (let start = 0; start < 24000; start += window) {
             const input: MidiEvent[] = [];
-            if (300 >= start && 300 < start + window)
+            if (300 >= start && 300 < start + window) {
                 input.push({ timeSamples: 300, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } });
-            if (13000 >= start && 13000 < start + window)
+            }
+            if (13000 >= start && 13000 < start + window) {
                 input.push({ timeSamples: 13000, kind: { type: 'noteOff', channel: 0, note: 60 } });
+            }
             arp.processMidi(input, output, { ...transport, blockStartSamples: start, blockEndSamples: start + window });
         }
         const ons = output.filter(isNoteOn);
