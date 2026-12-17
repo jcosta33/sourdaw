@@ -23,12 +23,12 @@ const CURVE_LABELS: Record<CcCurve, string> = {
 const DynamicsCurve = ({ curve }: { curve: CcCurve }): ReactElement => {
     const points = Array.from({ length: 101 }, (_, i) => {
         const x = i / 100;
-        const y =
-            curve === 's-curve'
-                ? x * x * (3 - 2 * x)
-                : curve === 'logarithmic'
-                  ? Math.max(0, (Math.log(Math.max(0.01, x)) + 4.6) / 4.6)
-                  : x;
+        let y = x;
+        if (curve === 's-curve') {
+            y = x * x * (3 - 2 * x);
+        } else if (curve === 'logarithmic') {
+            y = Math.max(0, (Math.log(Math.max(0.01, x)) + 4.6) / 4.6);
+        }
         return `${2 + x * 96},${98 - y * 96}`;
     }).join(' ');
     return (
