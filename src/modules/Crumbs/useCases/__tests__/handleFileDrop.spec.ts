@@ -6,15 +6,9 @@ import { handleCrumbsFileDrop } from '../handleFileDrop';
 const mocks = vi.hoisted(() => ({
     isCrumbsNativeAvailable: vi.fn<() => boolean>(),
     getDroppedCrumbsFilePath: vi.fn<(input: { file: File }) => Promise<string | null>>(),
-    loadSampleFromPath: vi.fn<(instanceId: string, filePath: string) => Promise<void>>(),
+    loadSampleFromPath: vi.fn<typeof import('../loadSample').loadSampleFromPath>(),
     switchCrumbsMode:
         vi.fn<(instanceId: string, mode: import('../../models/CrumbsTypes').CrumbsMode) => Promise<void>>(),
-    crumbsStore: {
-        value: null as Record<
-            string,
-            { activeSample: { category: import('../../models/CrumbsTypes').SampleCategory } | null }
-        > | null,
-    },
     logger: { warn: vi.fn<() => void>() },
 }));
 
@@ -32,10 +26,6 @@ vi.mock('../loadSample', () => ({
 
 vi.mock('../setCrumbsMode', () => ({
     switchCrumbsMode: mocks.switchCrumbsMode,
-}));
-
-vi.mock('../../stores/crumbsStore', () => ({
-    crumbsStore: mocks.crumbsStore,
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -58,7 +48,6 @@ describe('handleCrumbsFileDrop', () => {
 
     it('should not load and should warn when native Crumbs file drops are unavailable', async () => {
         mocks.isCrumbsNativeAvailable.mockReturnValue(false);
-        mocks.crumbsStore.value = null;
 
         const file = new File([], 'clip.wav', { type: 'audio/wav' });
         const readBytes = vi.spyOn(file, 'arrayBuffer');
@@ -81,7 +70,6 @@ describe('handleCrumbsFileDrop', () => {
             mocks.getDroppedCrumbsFilePath.mockReturnValue(staging.promise);
             mocks.loadSampleFromPath.mockResolvedValue(undefined);
             mocks.switchCrumbsMode.mockResolvedValue(undefined);
-            mocks.crumbsStore.value = { 'instance-1': { activeSample: { category: 'loop' } } };
 
             const pending = handleCrumbsFileDrop('instance-1', createDropEvent(new File([], 'a.wav')));
             expect(mocks.getDroppedCrumbsFilePath).toHaveBeenCalledOnce();
@@ -100,7 +88,7 @@ describe('handleCrumbsFileDrop', () => {
         let owner = 1;
         const disposeOwner = configureCrumbsSampleProjectAccess(() => owner);
         try {
-            const loading = Promise.withResolvers<void>();
+            const loading = Promise.withResolvers<Awaited<ReturnType<typeof mocks.loadSampleFromPath>>>();
             const entered = Promise.withResolvers<void>();
             mocks.isCrumbsNativeAvailable.mockReturnValue(true);
             mocks.getDroppedCrumbsFilePath.mockResolvedValue('/a.wav');
@@ -108,12 +96,11 @@ describe('handleCrumbsFileDrop', () => {
                 entered.resolve();
                 return loading.promise;
             });
-            mocks.crumbsStore.value = { 'instance-1': { activeSample: { category: 'loop' } } };
 
             const pending = handleCrumbsFileDrop('instance-1', createDropEvent(new File([], 'a.wav')));
             await entered.promise;
             owner = 2;
-            loading.resolve();
+            loading.resolve(() => 'loop');
             await pending;
 
             expect(mocks.loadSampleFromPath).toHaveBeenCalledWith('instance-1', '/a.wav');
@@ -126,13 +113,8 @@ describe('handleCrumbsFileDrop', () => {
     it('should load the desktop path and switch to the suggested mode', async () => {
         mocks.isCrumbsNativeAvailable.mockReturnValue(true);
         mocks.getDroppedCrumbsFilePath.mockResolvedValue('/Users/me/Loops/clip.wav');
-        mocks.loadSampleFromPath.mockResolvedValue(undefined);
+        mocks.loadSampleFromPath.mockResolvedValue(() => 'loop');
         mocks.switchCrumbsMode.mockResolvedValue(undefined);
-        mocks.crumbsStore.value = {
-            'instance-1': {
-                activeSample: { category: 'loop' },
-            },
-        };
 
         const file = new File([], 'clip.wav', { type: 'audio/wav' });
         const event = createDropEvent(file);
@@ -148,13 +130,8 @@ describe('handleCrumbsFileDrop', () => {
     it('should load the copied IPC temp path for dropped files without a desktop path', async () => {
         mocks.isCrumbsNativeAvailable.mockReturnValue(true);
         mocks.getDroppedCrumbsFilePath.mockResolvedValue('crumbs-drops/drop-1/clip.wav');
-        mocks.loadSampleFromPath.mockResolvedValue(undefined);
+        mocks.loadSampleFromPath.mockResolvedValue(() => 'percussive');
         mocks.switchCrumbsMode.mockResolvedValue(undefined);
-        mocks.crumbsStore.value = {
-            'instance-1': {
-                activeSample: { category: 'percussive' },
-            },
-        };
 
         const file = new File([new Uint8Array([1, 2, 3])], 'clip.wav', { type: 'audio/wav' });
         const event = createDropEvent(file);

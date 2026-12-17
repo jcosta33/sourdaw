@@ -274,7 +274,7 @@ describe('sample waveform publication ownership', () => {
 
     it('rechecks ownership after synchronous metadata subscribers start a successor', async () => {
         let started = false;
-        let successor: Promise<void> | undefined;
+        let successor: ReturnType<typeof loadSampleFromPath> | undefined;
         const stop = crumbsStore.subscribe((instances) => {
             if (!started && instances?.[DEVICE]?.activeSample?.filePath === '/a.wav') {
                 started = true;
@@ -306,7 +306,7 @@ describe('sample waveform publication ownership', () => {
             return Promise.resolve(decoded(1));
         });
         let started = false;
-        let successor: Promise<void> | undefined;
+        let successor: ReturnType<typeof loadSampleFromPath> | undefined;
         const stop = crumbsStore.subscribe((instances) => {
             if (!started && instances?.[DEVICE]?.waveformPeaks === FIRST_PEAKS) {
                 started = true;

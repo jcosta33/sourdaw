@@ -506,6 +506,56 @@ describe('Crumbs waveform authority from the actual application producer', () =>
         });
     });
 
+    it('preserves the saved successor mode when a queued drop cannot load after a restore refusal', async () => {
+        await finishCurrentDrop('/saved.wav', 1);
+        const savedB = change(clone(root()), (document) => {
+            const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];
+            if (!target?.deviceState) {
+                throw new Error('Expected the saved successor device');
+            }
+            target.deviceState.data.mode = 'slice';
+        });
+        const modeRequested = Promise.withResolvers<void>();
+        const modeResponse = Promise.withResolvers<void>();
+        const invoke = native.invoke.getMockImplementation();
+        if (!invoke) {
+            throw new Error('Expected the desktop command fixture');
+        }
+        native.invoke.mockImplementation((command, input) => {
+            if (command === 'set_crumbs_mode' && input?.[1] === 'slice') {
+                modeRequested.resolve();
+                return modeResponse.promise;
+            }
+            return invoke(command, input);
+        });
+
+        await act(async () => {
+            replaceCrdtDoc({ id: 'root', doc: savedB });
+            projectCrdtToStores({ resetProjections: false });
+            await modeRequested.promise;
+        });
+        expect(screen.getByText('saved.wav', { exact: true })).toBeInTheDocument();
+        expect(screen.getByText('Loading...', { exact: true })).toBeInTheDocument();
+        await act(async () => {
+            drop('/refused.wav');
+        });
+
+        await act(async () => {
+            modeResponse.reject(new Error('Native mode restoration refused'));
+        });
+        flushAutomergeStorageWrites();
+        expect(screen.getByText('Engine unavailable', { exact: true })).toBeInTheDocument();
+        expect(
+            native.invoke.mock.calls.some(
+                ([command, input]) => command === 'load_sample' && input?.[1] === '/refused.wav'
+            )
+        ).toBe(false);
+        expect(rawDevice().deviceState).toMatchObject({
+            data: { mode: 'slice', activeSample: { filePath: '/saved.wav' } },
+        });
+        expect(within(panel).getByRole('button', { name: 'Slice', pressed: true })).toBeInTheDocument();
+    });
+
     it('retains a pending owner when another actual Crumbs device loads independently', async () => {
         const request = await beginHeldDrop('peaks');
         const otherId = `${deviceId}-independent`;
@@ -592,8 +642,9 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             } else {
                 request.response.resolve(FIRST_PEAKS);
             }
-            await awaitModeCompletions(2);
+            await request.response.promise;
         });
+        expect(modeCompletions()).toBe(1);
         expect(screen.getByText('b.wav', { exact: true })).toBeInTheDocument();
         expect(rawDevice().deviceState).toMatchObject({ data: { activeSample: { filePath: '/b.wav' } } });
         expect(paint).not.toHaveBeenCalled();
